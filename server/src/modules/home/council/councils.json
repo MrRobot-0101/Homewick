@@ -1,0 +1,5643 @@
+{
+ "source": "uk-bin-collection (MIT, © Robert Bradley) — https://github.com/robbrad/UKBinCollectionData — uk_bin_collection/tests/input.json",
+ "version": "0.173.9",
+ "generatedBy": "server/scripts/build-councils.ts",
+ "count": 351,
+ "councils": [
+  {
+   "id": "AberdeenCityCouncil",
+   "name": "Aberdeen City",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.aberdeencity.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "AberdeenshireCouncil",
+   "name": "Aberdeenshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://online.aberdeenshire.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "AdurAndWorthingCouncils",
+   "name": "Adur",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.adur-worthing.gov.uk/bin-day/?brlu-selected-address=XXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace XXXXXXXX with your UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find it."
+  },
+  {
+   "id": "AmberValleyBoroughCouncil",
+   "name": "Amber Valley",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://ambervalley.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "AngusCouncil",
+   "name": "Angus",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.angus.gov.uk/bins_litter_and_recycling/bin_collection_days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "AntrimAndNewtonabbeyCouncil",
+   "name": "Antrim and Newtownabbey",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://antrimandnewtownabbey.gov.uk/residents/bins-recycling/bins-schedule/?Id=XXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Navigate to [https://antrimandnewtownabbey.gov.uk/residents/bins-recycling/bins-schedule] and search for your street name. Use the web address with the ID to replace XXXXXXXX with your specific ID."
+  },
+  {
+   "id": "ArdsAndNorthDownCouncil",
+   "name": "Ards and North Down",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.ardsandnorthdown.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "ArgyllandButeCouncil",
+   "name": "Argyll and Bute",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.argyll-bute.gov.uk/rubbish-and-recycling/household-waste/bin-collection",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ArmaghBanbridgeCraigavonCouncil",
+   "name": "Armagh City, Banbridge and Craigavon",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.armaghbanbridgecraigavon.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "ArunCouncil",
+   "name": "Arun",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www1.arun.gov.uk/when-are-my-bins-collected",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house name/number and postcode in their boxes."
+  },
+  {
+   "id": "AshfieldDistrictCouncil",
+   "name": "Ashfield",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.ashfield.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Enter the house name/number and postcode in their boxes."
+  },
+  {
+   "id": "AshfordBoroughCouncil",
+   "name": "Ashford",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://ashford.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BaberghDistrictCouncil",
+   "name": "Babergh",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.babergh.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "BarkingDagenham",
+   "name": "Barking and Dagenham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.lbbd.gov.uk/rubbish-recycling/household-bin-collection/check-your-bin-collection-days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Use house number and postcode."
+  },
+  {
+   "id": "BarnetCouncil",
+   "name": "Barnet",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.barnet.gov.uk/recycling-and-waste/bin-collections/find-your-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Follow the instructions [here](https://www.barnet.gov.uk/recycling-and-waste/bin-collections/find-your-bin-collection-day) until you get the page listing your address, then copy the entire address text and use that in the house number field."
+  },
+  {
+   "id": "BarnsleyMBCouncil",
+   "name": "Barnsley",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://waste.barnsley.gov.uk/ViewCollection/Collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "BasildonCouncil",
+   "name": "Basildon",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://mybasildon.powerappsportals.com/check/where_i_live/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "BasingstokeCouncil",
+   "name": "Basingstoke and Deane",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.basingstoke.gov.uk/bincollection",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BassetlawDistrictCouncil",
+   "name": "Bassetlaw",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.bassetlaw.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "BathAndNorthEastSomersetCouncil",
+   "name": "Bath and North East Somerset",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.bathnes.gov.uk/webforms/waste/collectionday/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BedfordBoroughCouncil",
+   "name": "Bedford",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.bedford.gov.uk/bins-and-recycling/household-bins-and-recycling/check-your-bin-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BelfastCityCouncil",
+   "name": "Belfast",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://online.belfastcity.gov.uk/find-bin-collection-day/Default.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BexleyCouncil",
+   "name": "Bexley",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://waste.bexley.gov.uk/waste",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to locate it."
+  },
+  {
+   "id": "BirminghamCityCouncil",
+   "name": "Birmingham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.birmingham.gov.uk/info/50388/check_your_collection_day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BlabyDistrictCouncil",
+   "name": "Blaby",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.blaby.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BlackburnCouncil",
+   "name": "Blackburn with Darwen",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.blackburn.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BlackpoolCouncil",
+   "name": "Blackpool",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.blackpool.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide postcode and house number. UPRN also accepted."
+  },
+  {
+   "id": "BlaenauGwentCountyBoroughCouncil",
+   "name": "Blaenau Gwent",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.blaenau-gwent.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BolsoverCouncil",
+   "name": "Bolsover",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bolsover.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BoltonCouncil",
+   "name": "Bolton",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bolton.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search). Previously required a single field that was UPRN and full address; now requires UPRN and postcode as separate fields."
+  },
+  {
+   "id": "BostonBoroughCouncil",
+   "name": "Boston",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.boston.gov.uk/findwastecollections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "BCPCouncil",
+   "name": "Bournemouth, Christchurch and Poole",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bcpportal.bcpcouncil.gov.uk/checkyourbincollection",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BracknellForestCouncil",
+   "name": "Bracknell Forest",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://selfservice.mybfc.bracknell-forest.gov.uk/w/webpage/waste-collection-days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "BradfordMDC",
+   "name": "Bradford",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://onlineforms.bradford.gov.uk/ufs/collectiondates.eb",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search). Postcode isn't parsed by this lookup."
+  },
+  {
+   "id": "BraintreeDistrictCouncil",
+   "name": "Braintree",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.braintree.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "BrecklandCouncil",
+   "name": "Breckland",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.breckland.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BrentCouncil",
+   "name": "Brent",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://recyclingservices.brent.gov.uk/waste",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "BridgendCountyBoroughCouncil",
+   "name": "Bridgend County Borough",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.bridgend.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "BrightonandHoveCityCouncil",
+   "name": "Brighton and Hove",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://enviroservices.brighton-hove.gov.uk/link/collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Use house number and postcode."
+  },
+  {
+   "id": "BroadlandDistrictCouncil",
+   "name": "Broadland",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://area.southnorfolkandbroadland.gov.uk/FindAddress",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Use house number and postcode."
+  },
+  {
+   "id": "BromleyBoroughCouncil",
+   "name": "Bromley",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://recyclingservices.bromley.gov.uk/waste/XXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Follow the instructions [here](https://recyclingservices.bromley.gov.uk/waste) until the \"Your bin days\" page then copy the web address and paste that web address here."
+  },
+  {
+   "id": "BromsgroveDistrictCouncil",
+   "name": "Bromsgrove",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.bromsgrove.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BroxbourneCouncil",
+   "name": "Broxbourne",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.broxbourne.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "BroxtoweBoroughCouncil",
+   "name": "Broxtowe",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.broxtowe.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN and postcode. House number used as fallback if UPRN doesn't match dropdown."
+  },
+  {
+   "id": "BuckinghamshireCouncil",
+   "name": "Buckinghamshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.buckinghamshire.gov.uk/waste-and-recycling/find-out-when-its-your-bin-collection/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "BurnleyBoroughCouncil",
+   "name": "Burnley",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.burnley.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "BuryCouncil",
+   "name": "Bury",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.bury.gov.uk/waste-and-recycling/bin-collection-days-and-alerts",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and house number in their boxes."
+  },
+  {
+   "id": "CaerphillyCountyBoroughCouncil",
+   "name": "Caerphilly County Borough",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.caerphilly.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "CalderdaleCouncil",
+   "name": "Calderdale",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.calderdale.gov.uk/environment/waste/household-collections/collectiondayfinder.jsp",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "CambridgeCityCouncil",
+   "name": "Cambridge",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cambridge.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LondonBoroughCamdenCouncil",
+   "name": "Camden",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://recyclingandrubbishcollections.camden.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "CannockChaseDistrictCouncil",
+   "name": "Cannock Chase",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cannockchasedc.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "CanterburyCityCouncil",
+   "name": "Canterbury",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.canterbury.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "CardiffCouncil",
+   "name": "Cardiff",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cardiff.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "CarmarthenshireCountyCouncil",
+   "name": "Carmarthenshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.carmarthenshire.gov.wales",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "CastlepointDistrictCouncil",
+   "name": "Castle Point",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://apps.castlepoint.gov.uk/cpapps/index.cfm?fa=wastecalendar",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "For this council, 'uprn' is actually a 4-digit code for your street. Go [here](https://apps.castlepoint.gov.uk/cpapps/index.cfm?fa=wastecalendar) and inspect the source of the dropdown box to find the 4-digit number for your street."
+  },
+  {
+   "id": "BedfordshireCouncil",
+   "name": "Central Bedfordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.centralbedfordshire.gov.uk/info/163/bins_and_waste_collections_-_check_bin_collection_day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "In order to use this lookup, you must provide a valid postcode and a UPRN retrieved from the council's website for your specific address."
+  },
+  {
+   "id": "CeredigionCountyCouncil",
+   "name": "Ceredigion",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.ceredigion.gov.uk/resident/bins-recycling/",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "House Number is the full address as it appears on the drop-down on the site when you search by postcode."
+  },
+  {
+   "id": "CharnwoodBoroughCouncil",
+   "name": "Charnwood",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.charnwood.gov.uk/pages/waste_collections_calendars",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "ChelmsfordCityCouncil",
+   "name": "Chelmsford",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.chelmsford.gov.uk/bins-and-recycling/check-your-collection-day/",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Enter your postcode and the start of your address as it appears on the [council's collection day search](https://www.chelmsford.gov.uk/bins-and-recycling/check-your-collection-day/), e.g. `1` or `1 Celeborn Street`. The house number must match the beginning of exactly one address in the results (so `1` will not match `11` or `1A`); if it matches none or several, the error lists the addresses found."
+  },
+  {
+   "id": "CheltenhamBoroughCouncil",
+   "name": "Cheltenham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cheltenham.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "CherwellDistrictCouncil",
+   "name": "Cherwell",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cherwell.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "CheshireEastCouncil",
+   "name": "Cheshire East",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://online.cheshireeast.gov.uk/mycollectionday",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "CheshireWestAndChesterCouncil",
+   "name": "Cheshire West and Chester",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.cheshirewestandchester.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ChesterfieldBoroughCouncil",
+   "name": "Chesterfield",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.chesterfield.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ChichesterDistrictCouncil",
+   "name": "Chichester",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.chichester.gov.uk/checkyourbinday",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Needs the full address and postcode as it appears on [this page](https://www.chichester.gov.uk/checkyourbinday)."
+  },
+  {
+   "id": "ChorleyCouncil",
+   "name": "Chorley",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://forms.chorleysouthribble.gov.uk/xfp/form/71",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Chorley needs to be passed both a Postcode & UPRN to work. Find this on [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "BristolCityCouncil",
+   "name": "City of Bristol",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bristolcouncil.powerappsportals.com/completedynamicformunauth/?servicetypeid=7dce896c-b3ba-ea11-a812-000d3a7f1cdc",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "EdinburghCityCouncil",
+   "name": "City of Edinburgh",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.edinburgh.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number (or street name). The lookup resolves your collection schedule automatically via the Edinburgh directory."
+  },
+  {
+   "id": "LincolnCouncil",
+   "name": "City of Lincoln",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://lincoln.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "ClackmannanshireCouncil",
+   "name": "Clackmannanshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.clacks.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "ColchesterCityCouncil",
+   "name": "Colchester",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.colchester.gov.uk/your-recycling-calendar",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Enter the house name/number in the house number box."
+  },
+  {
+   "id": "CneSiarCouncil",
+   "name": "Comhairle nan Eilean Siar",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.cne-siar.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "ConwyCountyBorough",
+   "name": "Conwy",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.conwy.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "CornwallCouncil",
+   "name": "Cornwall",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cornwall.gov.uk/my-area/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "CotswoldDistrictCouncil",
+   "name": "Cotswold",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://community.cotswold.gov.uk/s/waste-collection-enquiry",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the full address in the house number and postcode in"
+  },
+  {
+   "id": "DurhamCouncil",
+   "name": "County Durham",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.durham.gov.uk/bincollections?uprn=",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "CoventryCityCouncil",
+   "name": "Coventry",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.coventry.gov.uk/XXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Use 'Find your collection day by postcode' at https://www.coventry.gov.uk/bin-collection-calendar, then follow the link to your full bin collection calendar and use that page's web address."
+  },
+  {
+   "id": "CrawleyBoroughCouncil",
+   "name": "Crawley",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.crawley.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Crawley needs to be passed both a UPRN and a USRN to work. Find these on [FindMyAddress](https://www.findmyaddress.co.uk/search) or [FindMyStreet](https://www.findmystreet.co.uk/map)."
+  },
+  {
+   "id": "CroydonCouncil",
+   "name": "Croydon",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://service.croydon.gov.uk/wasteservices/w/webpage/bin-day-enter-address",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "CumberlandCouncil",
+   "name": "Cumberland",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.cumberland.gov.uk/bins-recycling-and-street-cleaning/waste-collections/bin-collection-schedule",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "DacorumBoroughCouncil",
+   "name": "Dacorum",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://webapps.dacorum.gov.uk/bincollections/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "DarlingtonBoroughCouncil",
+   "name": "Darlington Borough Council",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.darlington.gov.uk/bins-waste-and-recycling/collection-day-lookup/",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "DartfordBoroughCouncil",
+   "name": "Dartford",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.dartford.gov.uk/waste-recycling/collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "DenbighshireCouncil",
+   "name": "Denbighshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.denbighshire.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "DerbyCityCouncil",
+   "name": "Derby",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.derby.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "DerbyshireDalesDistrictCouncil",
+   "name": "Derbyshire Dales",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.derbyshiredales.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN and postcode. To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "DoncasterCouncil",
+   "name": "Doncaster",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://doncaster-wasterecycling.oncreate.app/w/webpage/bin-query",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number (or house name) in the house number box, and the postcode in the postcode box. The council's new waste app searches by postcode and property, so a UPRN is no longer accepted."
+  },
+  {
+   "id": "DorsetCouncil",
+   "name": "Dorset Council",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.dorsetcouncil.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "DoverDistrictCouncil",
+   "name": "Dover",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://portal.waste.dover.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter postcode and/or UPRN. Uses portal.waste.dover.gov.uk API (councilId 39)."
+  },
+  {
+   "id": "DudleyCouncil",
+   "name": "Dudley",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.dudley.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "DumfriesandGallowayCouncil",
+   "name": "Dumfries and Galloway Council",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.dumfriesandgalloway.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number/name. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "DundeeCityCouncil",
+   "name": "Dundee City",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.dundeecity.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LondonBoroughEaling",
+   "name": "Ealing",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.ealing.gov.uk/site/custom_scripts/WasteCollectionWS/home/FindCollection",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "EalingCouncil",
+   "name": "Ealing (deprecated, use LondonBoroughEaling)",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.ealing.gov.uk/site/custom_scripts/WasteCollectionWS/home/FindCollection",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Deprecated duplicate of LondonBoroughEaling (#1884) - kept only for existing users' saved config. New setups should pick \"Ealing\" (LondonBoroughEaling) instead."
+  },
+  {
+   "id": "EastAyrshireCouncil",
+   "name": "East Ayrshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.east-ayrshire.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter postcode and house number or full address. Uses the ReCollect API."
+  },
+  {
+   "id": "EastCambridgeshireCouncil",
+   "name": "East Cambridgeshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.eastcambs.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "EastDevonDC",
+   "name": "East Devon",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://eastdevon.gov.uk/recycling-and-waste/recycling-waste-information/when-is-my-bin-collected/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number/name. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "EastDunbartonshireCouncil",
+   "name": "East Dunbartonshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.eastdunbarton.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "EastHampshireDC",
+   "name": "East Hampshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.easthants.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "EastHertsCouncil",
+   "name": "East Herts Council",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://east-herts.co.uk/api/services/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "EastLindseyDistrictCouncil",
+   "name": "East Lindsey",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.e-lindsey.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house name/number and postcode in their boxes."
+  },
+  {
+   "id": "EastLothianCouncil",
+   "name": "East Lothian",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://eastlothian.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes"
+  },
+  {
+   "id": "EastRenfrewshireCouncil",
+   "name": "East Renfrewshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://eastrenfrewshire.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house name/number and postcode in their boxes."
+  },
+  {
+   "id": "EastRidingCouncil",
+   "name": "East Riding of Yorkshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.eastriding.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Put the full address as it displays on the council website dropdown when you do the check manually."
+  },
+  {
+   "id": "EastStaffordshireBoroughCouncil",
+   "name": "East Staffordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.eaststaffsbc.gov.uk/bins-rubbish-recycling/collection-dates/XXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace `XXXXX` with your property's ID when selecting from https://www.eaststaffsbc.gov.uk/bins-rubbish-recycling/collection-dates."
+  },
+  {
+   "id": "EastSuffolkCouncil",
+   "name": "East Suffolk",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.eastsuffolk.gov.uk/service/Bin_collection_dates_finder",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "EastbourneBoroughCouncil",
+   "name": "Eastbourne",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.lewes-eastbourne.gov.uk/article/1158/When-is-my-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "EastleighBoroughCouncil",
+   "name": "Eastleigh",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.eastleigh.gov.uk/waste-bins-and-recycling/collection-dates/your-waste-bin-and-recycling-collections?uprn=",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "EdenDistrictCouncil",
+   "name": "Eden District (Westmorland and Furness)",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.eden.gov.uk/myeden.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "For Eden area addresses within Westmorland and Furness. Provide your UPRN. You can find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search). Note: This returns collection days (e.g., 'Wednesday') rather than specific dates."
+  },
+  {
+   "id": "ElmbridgeBoroughCouncil",
+   "name": "Elmbridge",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.elmbridge.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "EnfieldCouncil",
+   "name": "Enfield",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.enfield.gov.uk/services/rubbish-and-recycling/find-my-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "EnvironmentFirst",
+   "name": "Environment First",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://environmentfirst.co.uk/house.php?uprn=XXXXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "For properties with collections managed by Environment First, such as Lewes and Eastbourne. Replace the XXXXXXXXXX with the UPRN of your property – you can use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find this."
+  },
+  {
+   "id": "EppingForestDistrictCouncil",
+   "name": "Epping Forest",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://eppingforestdc-self.achieveservice.com/en/service/Check_your_collection_day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Add your property UPRN. Uses the current council AchieveService lookup."
+  },
+  {
+   "id": "EpsomandEwellBoroughCouncil",
+   "name": "Epsom and Ewell",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.epsom-ewell.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "ErewashBoroughCouncil",
+   "name": "Erewash",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.erewash.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ExeterCityCouncil",
+   "name": "Exeter",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.exeter.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "FalkirkCouncil",
+   "name": "Falkirk",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.falkirk.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "FarehamBoroughCouncil",
+   "name": "Fareham",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.fareham.gov.uk/bincalendar/intro.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN in the UPRN box."
+  },
+  {
+   "id": "FenlandDistrictCouncil",
+   "name": "Fenland",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.fenland.gov.uk/article/13114/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Fenland's API only understands its own numeric PremiseID, not a national UPRN. Provide your postcode and this lookup will resolve it to the PremiseID automatically. The uprn field is only used as a direct PremiseID override when no postcode is set."
+  },
+  {
+   "id": "FermanaghOmaghDistrictCouncil",
+   "name": "Fermanagh and Omagh",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.fermanaghomagh.com/services/environment-and-waste/waste-collection-calendar/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "FifeCouncil",
+   "name": "Fife",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.fife.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Enter in the house number and postcode boxes."
+  },
+  {
+   "id": "FlintshireCountyCouncil",
+   "name": "Flintshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://digital.flintshire.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "FolkestoneandHytheDistrictCouncil",
+   "name": "Folkestone and Hythe",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.folkestone-hythe.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "ForestOfDeanDistrictCouncil",
+   "name": "Forest of Dean",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://community.fdean.gov.uk/s/waste-collection-enquiry",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the full address in the house number and postcode boxes."
+  },
+  {
+   "id": "GatesheadCouncil",
+   "name": "Gateshead",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.gateshead.gov.uk/article/3150/Bin-collection-day-checker",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house name/number and postcode in their boxes."
+  },
+  {
+   "id": "GedlingBoroughCouncil",
+   "name": "Gedling",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://waste.digital.gedling.gov.uk/w/webpage/bin-collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number or name in the house number box, and the postcode in the postcode box. The address is matched by its start, so a house number and street (\"11 Arnot Hill Park\") also works."
+  },
+  {
+   "id": "GlasgowCityCouncil",
+   "name": "Glasgow City",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://onlineservices.glasgow.gov.uk/forms/refuseandrecyclingcalendar/AddressSearch.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "GloucesterCityCouncil",
+   "name": "Gloucester",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://gloucester-self.achieveservice.com/service/Bins___Check_your_bin_day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number, postcode, and UPRN in their boxes."
+  },
+  {
+   "id": "GooglePublicCalendarCouncil",
+   "name": "Google Calendar (Public)",
+   "aliases": [
+    "Trafford",
+    "Clackmannanshire",
+    "Havant",
+    "North Warwickshire",
+    "Newry and Mourne",
+    "East Dunbartonshire",
+    "Pendle",
+    "Torfaen",
+    "East Hampshire",
+    "Ribble Valley",
+    "Brentwood",
+    "Isle of Wight",
+    "Westmorland and Furness",
+    "Derry City and Strabane",
+    "Norwich",
+    "Bassetlaw District",
+    "Causeway Coast and Glens",
+    "Rossendale Borough"
+   ],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://calendar.google.com/calendar/ical/XXXXXXXX/public/basic.ics",
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "The web address should be the public ics file web address for the public Google calendar. See https://support.google.com/calendar/answer/37083?sjid=7202815583021446882-EU. Councils that currently need this are Trafford."
+  },
+  {
+   "id": "GosportBoroughCouncil",
+   "name": "Gosport Borough Council",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.gosport.gov.uk/refuserecyclingdays",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode box. this lookup uses the Supatrak API."
+  },
+  {
+   "id": "GraveshamBoroughCouncil",
+   "name": "Gravesham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://my.gravesham.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter your postcode and house number in their boxes, or alternatively a UPRN found via [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "GreatYarmouthBoroughCouncil",
+   "name": "Great Yarmouth",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://myaccount.great-yarmouth.gov.uk/article/6456/Find-my-waste-collection-days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode, and UPRN in their boxes."
+  },
+  {
+   "id": "RoyalBoroughofGreenwich",
+   "name": "Greenwich",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.royalgreenwich.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number in the house number box and your postcode in the postcode box."
+  },
+  {
+   "id": "GuildfordCouncil",
+   "name": "Guildford",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://my.guildford.gov.uk/customers/s/view-bin-collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "If the bin day is 'today' then the collectionDate will only show today's date if before 7 AM; else the date will be in 'previousCollectionDate'."
+  },
+  {
+   "id": "GwyneddCouncil",
+   "name": "Gwynedd",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://diogel.gwynedd.llyw.cymru",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "HackneyCouncil",
+   "name": "Hackney",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.hackney.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and house number in their boxes."
+  },
+  {
+   "id": "HaltonBoroughCouncil",
+   "name": "Halton",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://webapp.halton.gov.uk/PublicWebForms/WasteServiceSearchv1.aspx#collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode."
+  },
+  {
+   "id": "LondonBoroughHammersmithandFulham",
+   "name": "Hammersmith & Fulham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.lbhf.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter only the property postcode"
+  },
+  {
+   "id": "HarboroughDistrictCouncil",
+   "name": "Harborough",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.harborough.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "HaringeyCouncil",
+   "name": "Haringey",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://wastecollections.haringey.gov.uk/property",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode, and either the UPRN or the house number to disambiguate. Find your UPRN by searching your postcode at `https://wastecollections.haringey.gov.uk`."
+  },
+  {
+   "id": "HarlowCouncil",
+   "name": "Harlow",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://harlow.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "HarrogateBoroughCouncil",
+   "name": "Harrogate",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://secure.harrogate.gov.uk/inmyarea",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN, which can be found at [this site](https://secure.harrogate.gov.uk/inmyarea). web address doesn't need to be passed. Harrogate Borough Council was absorbed into North Yorkshire Council in 2023; this lookup still works, but if it stops, try the NorthYorkshire council instead."
+  },
+  {
+   "id": "LondonBoroughHarrow",
+   "name": "Harrow",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.harrow.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "HartDistrictCouncil",
+   "name": "Hart",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.hart.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "HartlepoolBoroughCouncil",
+   "name": "Hartlepool",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.hartlepool.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "HastingsBoroughCouncil",
+   "name": "Hastings",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.hastings.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LondonBoroughHavering",
+   "name": "Havering",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.havering.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "HerefordshireCouncil",
+   "name": "Herefordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.herefordshire.gov.uk/rubbish-recycling/check-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "HertsmereBoroughCouncil",
+   "name": "Hertsmere",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.hertsmere.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "HighPeakCouncil",
+   "name": "High Peak",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://bins.highpeak.gov.uk/PublicDashboard",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and the house number (or the start of the address, e.g. \"9 Ellison Street\"), or the UPRN."
+  },
+  {
+   "id": "HighlandCouncil",
+   "name": "Highland",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.highland.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "Hillingdon",
+   "name": "Hillingdon",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.hillingdon.gov.uk/collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and either the house number/name (e.g. \"2a\" or the start of the address) or the UPRN."
+  },
+  {
+   "id": "HinckleyandBosworthBoroughCouncil",
+   "name": "Hinckley and Bosworth",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.hinckley-bosworth.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter your postcode and house number/name."
+  },
+  {
+   "id": "HorshamDistrictCouncil",
+   "name": "Horsham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://satellite.horsham.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide postcode and house number. UPRN (12-digit with leading zeros) also accepted."
+  },
+  {
+   "id": "LondonBoroughHounslow",
+   "name": "Hounslow",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.hounslow.gov.uk/service/Waste_and_recycling_collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "HuntingdonDistrictCouncil",
+   "name": "Huntingdonshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "http://www.huntingdonshire.gov.uk/refuse-calendar/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "HyndburnBoroughCouncil",
+   "name": "Hyndburn",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://iapp.itouchvision.com/iappcollectionday/collection-day/?uuid=FEBA68993831481FD81B2E605364D00A8DC017A4",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "InverclydeCouncil",
+   "name": "Inverclyde",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.inverclyde.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "IpswichBoroughCouncil",
+   "name": "Ipswich",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://app.ipswich.gov.uk/bin-collection/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide only the street name (no house number) as the PAON"
+  },
+  {
+   "id": "IsleOfAngleseyCouncil",
+   "name": "Isle of Anglesey",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.anglesey.gov.wales/en/Residents/Bins-and-recycling/Waste-Collection-Day.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter either UPRN or postcode/house number. web address is not used."
+  },
+  {
+   "id": "IsleOfWightCouncil",
+   "name": "Isle of Wight",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://digitalservices.iow.gov.uk/wasteday",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter your postcode and house number/name in their boxes. The council only holds collection details for properties on a domestic round, so a non-domestic address returns no data. Dates come from the council's own round calendar PDF, which covers May to the following April and shows no collection on the two bank holidays that fall on a collection day (Christmas Day and New Year's Day in 2026/27)."
+  },
+  {
+   "id": "IslingtonCouncil",
+   "name": "Islington",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.islington.gov.uk/your-area",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter your postcode and UPRN."
+  },
+  {
+   "id": "KingsLynnandWestNorfolkBC",
+   "name": "Kings Lynn and West Norfolk",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.west-norfolk.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "HullCityCouncil",
+   "name": "Kingston upon Hull",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.hull.gov.uk/bins-and-recycling/bin-collections/bin-collection-day-checker",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "KingstonUponThamesCouncil",
+   "name": "Kingston upon Thames",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://waste-services.kingston.gov.uk/waste/XXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Follow the instructions [here](https://waste-services.kingston.gov.uk/waste) until the \"Your bin days\" page, then copy the web address and paste that web address here."
+  },
+  {
+   "id": "KirkleesCouncil",
+   "name": "Kirklees",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.kirklees.gov.uk/beta/your-property-bins-recycling/your-bins",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "KnowsleyMBCouncil",
+   "name": "Knowsley",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://knowsleytransaction.mendixcloud.com/link/youarebeingredirected?target=bincollectioninformation",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the postcode in the postcode box."
+  },
+  {
+   "id": "LondonBoroughLambeth",
+   "name": "Lambeth",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://wasteservice.lambeth.gov.uk/WhitespaceComms/GetServicesByUprn",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "LancasterCityCouncil",
+   "name": "Lancaster",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://lcc-wrp.whitespacews.com",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "LeedsCityCouncil",
+   "name": "Leeds",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.leeds.gov.uk/residents/bins-and-recycling/check-your-bin-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN."
+  },
+  {
+   "id": "LeicesterCityCouncil",
+   "name": "Leicester",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://biffaleicester.co.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LewesDistrictCouncil",
+   "name": "Lewes",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.lewes-eastbourne.gov.uk/article/1158/When-is-my-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LondonBoroughLewisham",
+   "name": "Lewisham",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.lewisham.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "LichfieldDistrictCouncil",
+   "name": "Lichfield",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.lichfielddc.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LisburnCastlereaghCityCouncil",
+   "name": "Lisburn and Castlereagh",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://lisburn.isl-fusion.com",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "LiverpoolCityCouncil",
+   "name": "Liverpool",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://liverpool.gov.uk/bins-and-recycling/bin-collections/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "LutonBoroughCouncil",
+   "name": "Luton",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://myforms.luton.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "MaidstoneBoroughCouncil",
+   "name": "Maidstone",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://my.maidstone.gov.uk/service/Find-your-bin-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "MaldonDistrictCouncil",
+   "name": "Maldon",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://maldon.suez.co.uk/maldon/ServiceSummary",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "MalvernHillsDC",
+   "name": "Malvern Hills",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://swict.malvernhills.gov.uk/mhdcroundlookup/HandleSearchScreen",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ManchesterCityCouncil",
+   "name": "Manchester",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.manchester.gov.uk/bincollections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "MansfieldDistrictCouncil",
+   "name": "Mansfield",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.mansfield.gov.uk/xfp/form/1327",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "MedwayCouncil",
+   "name": "Medway",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.medway.gov.uk/homepage/45/check_your_waste_collection_day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "MeltonBoroughCouncil",
+   "name": "Melton",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.melton.gov.uk/collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "MerthyrTydfilCountyBoroughCouncil",
+   "name": "Merthyr Tydfil County Borough",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.merthyr.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "MertonCouncil",
+   "name": "Merton",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://fixmystreet.merton.gov.uk/waste/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide postcode and house number. Merton-specific UPRN also accepted."
+  },
+  {
+   "id": "MidAndEastAntrimBoroughCouncil",
+   "name": "Mid and East Antrim",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.midandeastantrim.gov.uk/resident/waste-recycling/collection-dates/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and house name/number in their boxes."
+  },
+  {
+   "id": "MidDevonCouncil",
+   "name": "Mid Devon",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.middevon.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "MidSuffolkDistrictCouncil",
+   "name": "Mid Suffolk",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.midsuffolk.gov.uk/check-your-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "MidSussexDistrictCouncil",
+   "name": "Mid Sussex",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.midsussex.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the name of the street with the house number box."
+  },
+  {
+   "id": "MidUlsterDistrictCouncil",
+   "name": "Mid Ulster",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.midulstercouncil.org",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the full address of the house postcode as displayed on the site."
+  },
+  {
+   "id": "MiddlesbroughCouncil",
+   "name": "Middlesbrough",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.middlesbrough.gov.uk/recycling-and-rubbish/bin-collection-dates/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the entire address without postcode as it appears when you type it on the website."
+  },
+  {
+   "id": "MidlothianCouncil",
+   "name": "Midlothian",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.midlothian.gov.uk/info/1054/bins_and_recycling/343/bin_collection_days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house name/number along with the postcode box. This council is behind Cloudflare Turnstile, which a headless browser cannot get past. It needs a real, visible Chrome window on the same machine, so it works on a desktop computer (or a Linux server with Xvfb and DISPLAY set) but NOT via a remote/headless Selenium grid, which is what the Home Assistant Selenium add-on provides."
+  },
+  {
+   "id": "MiltonKeynesCityCouncil",
+   "name": "Milton Keynes",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://mycouncil.milton-keynes.gov.uk/en/service/Waste_Collection_Round_Checker",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "MoleValleyDistrictCouncil",
+   "name": "Mole Valley",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://myproperty.molevalley.gov.uk/molevalley/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "UPRN can only be parsed with a valid postcode."
+  },
+  {
+   "id": "MonmouthshireCountyCouncil",
+   "name": "Monmouthshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://maps.monmouthshire.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "MorayCouncil",
+   "name": "Moray",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bindayfinder.moray.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Find your property ID by going to (https://bindayfinder.moray.gov.uk), search for your property and extracting the ID from the web address. i.e. (https://bindayfinder.moray.gov.uk/disp_bins.php?id=00028841)"
+  },
+  {
+   "id": "NeathPortTalbotCouncil",
+   "name": "Neath Port Talbot",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.npt.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "NewForestCouncil",
+   "name": "New Forest",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://forms.newforest.gov.uk/ufs/FIND_MY_BIN_BAR.eb",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the postcode and UPRN."
+  },
+  {
+   "id": "NewarkAndSherwoodDC",
+   "name": "Newark and Sherwood",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://app.newark-sherwooddc.gov.uk/bincollection/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter your property's PID (labelled UPRN here) on its own, or a postcode and house number to search instead."
+  },
+  {
+   "id": "NewcastleCityCouncil",
+   "name": "Newcastle upon Tyne",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://new.newcastle.gov.uk/recycling-waste/check-your-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter postcode and house number or full address. Uses the ReCollect API."
+  },
+  {
+   "id": "NewcastleUnderLymeCouncil",
+   "name": "Newcastle-under-Lyme",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.newcastle-staffs.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "NewhamCouncil",
+   "name": "Newham",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bincollection.newham.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "NewportCityCouncil",
+   "name": "Newport",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.newport.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "NorthAyrshireCouncil",
+   "name": "North Ayrshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.north-ayrshire.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "NorthDevonCountyCouncil",
+   "name": "North Devon",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.northdevon.gov.uk/service/WasteRecyclingCollectionCalendar",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "NorthEastDerbyshireDistrictCouncil",
+   "name": "North East Derbyshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.ne-derbyshire.gov.uk/bins-and-recycling/bin-collection-dates",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "The council withdrew its per-address bin-day lookup, so collections are now read from the published North and South area calendars. Enter your collection area and your normal collection weekday in the house number field, separated by a comma, e.g. 'North, Monday' or 'Clay Cross, Friday'. The area is 'North' (Calendar A) or 'South' (Calendar B), or any settlement listed under 'Which calendar do I use?' on the council page; Sutton and Temple Normanton are on both calendars, so those residents must pass 'North' or 'South' explicitly. The calendars give one entry per week, so your weekday decides the dates; bank-holiday weeks are shifted a day later automatically, but the Christmas catch-up collections are not covered."
+  },
+  {
+   "id": "NorthEastLincs",
+   "name": "North East Lincolnshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.nelincs.gov.uk/refuse-collection-schedule/?view=timeline&uprn=XXXXXXXX",
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Replace XXXXXXXX with your UPRN."
+  },
+  {
+   "id": "NorthHertfordshireDistrictCouncil",
+   "name": "North Hertfordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://waste.nc.north-herts.gov.uk/w/webpage/find-bin-collection-day-input-address",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter a postcode (with space) and house_number/name. The lookup performs the Liberty Create typeahead lookup and matches house_number as a case-insensitive substring."
+  },
+  {
+   "id": "NorthKestevenDistrictCouncil",
+   "name": "North Kesteven",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.n-kesteven.org.uk/bins/display",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN in the UPRN box."
+  },
+  {
+   "id": "NorthLanarkshireCouncil",
+   "name": "North Lanarkshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.northlanarkshire.gov.uk/bin-collection-dates/XXXXXXXXXXX/XXXXXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Follow the instructions [here](https://www.northlanarkshire.gov.uk/bin-collection-dates) until you get the \"Next collections\" page, then copy the web address and paste that web address here."
+  },
+  {
+   "id": "NorthLincolnshireCouncil",
+   "name": "North Lincolnshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.northlincs.gov.uk/bins-waste-and-recycling/bin-and-box-collection-dates/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorthNorfolkDistrictCouncil",
+   "name": "North Norfolk",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.north-norfolk.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the name of the street with the house number box."
+  },
+  {
+   "id": "NorthNorthamptonshireCouncil",
+   "name": "North Northamptonshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://cms.northnorthants.gov.uk/bin-collection-search/calendarevents/{uprn}/2023-10-17/2023-10-01",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorthSomersetCouncil",
+   "name": "North Somerset",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://forms.n-somerset.gov.uk/Waste/CollectionSchedule",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and UPRN. You can find the UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorthTynesideCouncil",
+   "name": "North Tyneside",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.northtyneside.gov.uk/waste-collection-schedule/view/XXXXXXXX",
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter only the UPRN (no postcode). You can find the UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorthWarwickshireBoroughCouncil",
+   "name": "North Warwickshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.northwarks.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorthWestLeicestershire",
+   "name": "North West Leicestershire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.nwleics.gov.uk/pages/collection_information",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and house number. No UPRN needed."
+  },
+  {
+   "id": "NorthYorkshire",
+   "name": "North Yorkshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.northyorks.gov.uk/bin-calendar/lookup",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorthumberlandCouncil",
+   "name": "Northumberland",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bincollection.northumberland.gov.uk/postcode",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NorwichCityCouncil",
+   "name": "Norwich",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://bnr-wrp.whitespacews.com",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "NottinghamCityCouncil",
+   "name": "Nottingham",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://geoserver.nottinghamcity.gov.uk/bincollections2/api/collection/{uprn}",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "NuneatonBedworthBoroughCouncil",
+   "name": "Nuneaton and Bedworth",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.nuneatonandbedworth.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the name of the street ONLY in the house number box. Street name must match exactly as it appears on the council's website."
+  },
+  {
+   "id": "OadbyAndWigstonBoroughCouncil",
+   "name": "Oadby and Wigston",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.oadby-wigston.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "OldhamCouncil",
+   "name": "Oldham",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://portal.oldham.gov.uk/bincollectiondates/details?uprn=XXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace UPRN in web address with your own UPRN."
+  },
+  {
+   "id": "OrkneyIslandsCouncil",
+   "name": "Orkney Islands",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.orkney.gov.uk/bin-collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter your address or street (e.g. '1 Albert Street, Kirkwall') in the house number box, or your UPRN. Collections are per area, so a street name in your area is enough."
+  },
+  {
+   "id": "OxfordCityCouncil",
+   "name": "Oxford",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.oxford.gov.uk/xfp/form/142",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "PembrokeshireCountyCouncil",
+   "name": "Pembrokeshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://nearest.pembrokeshire.gov.uk/property/XXXXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace XXXXXXXX with your UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find it."
+  },
+  {
+   "id": "PerthAndKinrossCouncil",
+   "name": "Perth and Kinross",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.pkc.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "PeterboroughCityCouncil",
+   "name": "Peterborough",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://report.peterborough.gov.uk/waste",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the full address as it appears o nthe Peterborough website and postcode in their boxes."
+  },
+  {
+   "id": "PlymouthCouncil",
+   "name": "Plymouth",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.plymouth.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "PortsmouthCityCouncil",
+   "name": "Portsmouth",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://recyclingandrubbish.portsmouth.gov.uk/PublicDashboard",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode, and either the UPRN or the house number to disambiguate."
+  },
+  {
+   "id": "PowysCouncil",
+   "name": "Powys",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://en.powys.gov.uk/binday",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "PrestonCityCouncil",
+   "name": "Preston",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://selfservice.preston.gov.uk/service/Forms/FindMyNearest.aspx?Service=bins",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house number and postcode in their boxes."
+  },
+  {
+   "id": "ReadingBoroughCouncil",
+   "name": "Reading",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://api.reading.gov.uk/api/collections/XXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace XXXXXXXX with your property's UPRN."
+  },
+  {
+   "id": "LondonBoroughRedbridge",
+   "name": "Redbridge",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.redbridge.gov.uk/RecycleRefuse",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Follow the instructions [here](https://my.redbridge.gov.uk/RecycleRefuse) until you get the page listing your address, then copy the entire address text and use that in the house number field."
+  },
+  {
+   "id": "RedcarandClevelandCouncil",
+   "name": "Redcar and Cleveland",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.redcar-cleveland.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house name/number and postcode in their boxes"
+  },
+  {
+   "id": "RedditchBoroughCouncil",
+   "name": "Redditch",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://redditchbc.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "ReigateAndBansteadBoroughCouncil",
+   "name": "Reigate and Banstead",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.reigate-banstead.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "RenfrewshireCouncil",
+   "name": "Renfrewshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.renfrewshire.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "RhonddaCynonTaffCouncil",
+   "name": "Rhondda Cynon Taff",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.rctcbc.gov.uk/EN/Resident/RecyclingandWasteServices/Findyourrecyclingandwastecollectionday.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "To get the UPRN, you can use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "LondonBoroughOfRichmondUponThames",
+   "name": "Richmond upon Thames",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.richmond.gov.uk/my_richmond",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter UPRN (used as PID) or postcode + house number. Street search is automatic."
+  },
+  {
+   "id": "RochdaleCouncil",
+   "name": "Rochdale",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://webforms.rochdale.gov.uk/BinCalendar",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. You can find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "RochfordCouncil",
+   "name": "Rochford",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.rochford.gov.uk/bins-and-collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number/name to get exact collection dates (UPRN can be used instead of house number to select the address). If no postcode is supplied, the district-wide calendar at https://www.rochford.gov.uk/online-bin-collections-calendar is used instead, and dates should be read as 'week commencing'."
+  },
+  {
+   "id": "RotherDistrictCouncil",
+   "name": "Rother",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.rother.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "RotherhamCouncil",
+   "name": "Rotherham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.rotherham.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number (paon). Backend is the shared Imactivate API at bins.azurewebsites.net (same data the Rotherham Bins Android app uses). Rotherham's own bin-day page only links to PDF calendars."
+  },
+  {
+   "id": "RugbyBoroughCouncil",
+   "name": "Rugby",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.rugby.gov.uk/check-your-next-bin-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN and postcode. You can find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "RunnymedeBoroughCouncil",
+   "name": "Runnymede",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.runnymede.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "RushcliffeBoroughCouncil",
+   "name": "Rushcliffe",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.rushcliffe.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN and postcode. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "RushmoorCouncil",
+   "name": "Rushmoor",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.rushmoor.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "SalfordCityCouncil",
+   "name": "Salford",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.salford.gov.uk/bins-and-recycling/bin-collection-days/your-bin-collections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "SandwellBoroughCouncil",
+   "name": "Sandwell",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.sandwell.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ScottishBordersCouncil",
+   "name": "Scottish Borders",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.scotborders.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "SeftonCouncil",
+   "name": "Sefton",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.sefton.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and house number in their boxes."
+  },
+  {
+   "id": "SevenoaksDistrictCouncil",
+   "name": "Sevenoaks",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://sevenoaks-dc-host01.oncreate.app/w/webpage/waste-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house name/number in the house number box, and the postcode in the postcode box."
+  },
+  {
+   "id": "SheffieldCityCouncil",
+   "name": "Sheffield",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://wasteservices.sheffield.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "ShetlandIslandsCouncil",
+   "name": "Shetland Islands",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.shetland.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "ShropshireCouncil",
+   "name": "Shropshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://bins.shropshire.gov.uk/property/XXXXXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Follow the instructions [here](https://bins.shropshire.gov.uk/) until you get the page showing your bin collection dates, then copy the web address and paste that web address here."
+  },
+  {
+   "id": "SloughBoroughCouncil",
+   "name": "Slough",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://waste.slough.gov.uk/PublicDashboard",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode, and either the UPRN or the house number to disambiguate."
+  },
+  {
+   "id": "SolihullCouncil",
+   "name": "Solihull",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://digital.solihull.gov.uk/BinCollectionCalendar/Calendar.aspx?UPRN=XXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace `XXXXXXXX` with your UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "SomersetCouncil",
+   "name": "Somerset",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.somerset.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number and postcode"
+  },
+  {
+   "id": "SouthAyrshireCouncil",
+   "name": "South Ayrshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.south-ayrshire.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "SouthCambridgeshireCouncil",
+   "name": "South Cambridgeshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.scambs.gov.uk/recycling-and-bins/find-your-household-bin-collection-day/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "SouthDerbyshireDistrictCouncil",
+   "name": "South Derbyshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://maps.southderbyshire.gov.uk/iShareLIVE.web//getdata.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "SouthGloucestershireCouncil",
+   "name": "South Gloucestershire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://api.southglos.gov.uk/wastecomp/GetCollectionDetails",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "SouthHamsDistrictCouncil",
+   "name": "South Hams",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.southhams.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "SouthHollandDistrictCouncil",
+   "name": "South Holland",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.sholland.gov.uk/mycollections",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the UPRN and postcode in their boxes."
+  },
+  {
+   "id": "SouthKestevenDistrictCouncil",
+   "name": "South Kesteven District Council",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.southkesteven.gov.uk/binday",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number or house name in the house number box and your postcode in the postcode box. The lookup navigates the postcode bin day checker on the council's `binday` page in a browser and parses the resulting \"Your Collections\" tables. The returned bin types are normalized to `Grey Bin`, `Food Bin`, `Black Bin`, and `Purple Bin` for Home Assistant compatibility."
+  },
+  {
+   "id": "SouthLanarkshireCouncil",
+   "name": "South Lanarkshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.southlanarkshire.gov.uk/xfp/form/831",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter your postcode. If your postcode has more than one address, also pass the house name/number as paon."
+  },
+  {
+   "id": "SouthNorfolkCouncil",
+   "name": "South Norfolk",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://area.southnorfolkandbroadland.gov.uk/FindAddress",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "SouthOxfordshireCouncil",
+   "name": "South Oxfordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.southoxon.gov.uk/south-oxfordshire-district-council/recycling-rubbish-and-waste/when-is-your-collection-day/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to locate it."
+  },
+  {
+   "id": "SouthRibbleCouncil",
+   "name": "South Ribble",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://forms.chorleysouthribble.gov.uk/xfp/form/70",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "SouthStaffordshireDistrictCouncil",
+   "name": "South Staffordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.sstaffs.gov.uk/where-i-live?objectId={uprn}",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "The web address needs to be `https://www.sstaffs.gov.uk/where-i-live?objectId=<Your_UPRN>`. Replace `<Your_UPRN>` with your UPRN. The previous `?uprn=` box is a deprecated placeholder that returns the van-collection fallback message."
+  },
+  {
+   "id": "SouthTynesideCouncil",
+   "name": "South Tyneside",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.southtyneside.gov.uk/article/33352/Bin-collection-dates",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "SouthamptonCityCouncil",
+   "name": "Southampton",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.southampton.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "SouthendOnSeaCityCouncil",
+   "name": "Southend-on-Sea City",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.southend.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. If you don't know it, enter your postcode at `https://apps.cloud9technologies.com/southend/citizenmobile/openapi/addresses?postcode=SS1+1AA` and read it from the JSON."
+  },
+  {
+   "id": "SouthwarkCouncil",
+   "name": "Southwark",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://services.southwark.gov.uk/bins/lookup/XXXXXXXX",
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Replace `XXXXXXXX` with your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "SpelthorneBoroughCouncil",
+   "name": "Spelthorne",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.spelthorne.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "StAlbansCityAndDistrictCouncil",
+   "name": "St Albans",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://gis.stalbans.gov.uk/NoticeBoard9/VeoliaProxy.NoticeBoard.asmx/GetServicesByUprnAndNoticeBoard",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "StHelensBC",
+   "name": "St. Helens",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.sthelens.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Enter the house name/number in the house number box"
+  },
+  {
+   "id": "StaffordBoroughCouncil",
+   "name": "Stafford",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.staffordbc.gov.uk/address/{uprn}",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "The web address needs to be `https://www.staffordbc.gov.uk/address/<Your_UPRN>`. Replace `<Your_UPRN>` with your UPRN."
+  },
+  {
+   "id": "StaffordshireMoorlandsDistrictCouncil",
+   "name": "Staffordshire Moorlands",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bins.staffsmoorlands.gov.uk/PublicDashboard",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the postcode and either the UPRN or the house number. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "StevenageBoroughCouncil",
+   "name": "Stevenage",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.stevenage.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "StirlingCouncil",
+   "name": "Stirling",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.stirling.gov.uk/bins-and-recycling/bin-collection-dates-search/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Use the full address as it appears on the drop-down on the site when you search by postcode."
+  },
+  {
+   "id": "StockportBoroughCouncil",
+   "name": "Stockport",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://myaccount.stockport.gov.uk/bin-collections/show/XXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace `XXXXXXXX` with your UPRN."
+  },
+  {
+   "id": "StocktonOnTeesCouncil",
+   "name": "Stockton-on-Tees",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.stockton.gov.uk/bin-collection-days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Enter the house name/number and postcode in their boxes."
+  },
+  {
+   "id": "StokeOnTrentCityCouncil",
+   "name": "Stoke-on-Trent",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.stoke.gov.uk/jadu/custom/webserviceLookUps/BarTecWebServices_missed_bin_calendar.php?UPRN=XXXXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace `XXXXXXXXXX` with your property's UPRN."
+  },
+  {
+   "id": "StratfordUponAvonCouncil",
+   "name": "Stratford-on-Avon",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.stratford.gov.uk/waste-recycling/when-we-collect.cfm/part/calendar",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find it."
+  },
+  {
+   "id": "StroudDistrictCouncil",
+   "name": "Stroud",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.stroud.gov.uk/my-house?uprn={uprn}&postcode={postcode+}",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. Replace the UPRN and postcode in the web address with your own."
+  },
+  {
+   "id": "SunderlandCityCouncil",
+   "name": "Sunderland",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.sunderland.gov.uk/article/12142/Find-your-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number and postcode."
+  },
+  {
+   "id": "SurreyHeathBoroughCouncil",
+   "name": "Surrey Heath",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://asjwsw-wrpsurreyheathmunicipal-live.whitespacews.com/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "LondonBoroughSutton",
+   "name": "Sutton",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://waste-services.sutton.gov.uk/waste",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide postcode and house number. Sutton-specific UPRN (from web address) also accepted."
+  },
+  {
+   "id": "SwaleBoroughCouncil",
+   "name": "Swale",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://swale.gov.uk/bins-littering-and-the-environment/bins/collection-days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "SwanseaCouncil",
+   "name": "Swansea",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.swansea.gov.uk/recyclingsearch",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house name/number and postcode. Swansea's collection search looks addresses up by postcode, so a UPRN is no longer needed."
+  },
+  {
+   "id": "SwindonBoroughCouncil",
+   "name": "Swindon",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.swindon.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "TamesideMBCouncil",
+   "name": "Tameside",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "http://lite.tameside.gov.uk/BinCollections/CollectionService.svc/GetBinCollection",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "TamworthBoroughCouncil",
+   "name": "Tamworth Borough",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.tamworth.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Uses the Lichfield District Council shared portal, which identifies properties by its own 9-digit reference rather than a national UPRN - FindMyAddress will not give you the right number. Enter your postcode on the [bin collection dates page](https://www.lichfielddc.gov.uk/homepage/6/bin-collection-dates), select your address, and take the `uprn=` value from the resulting page's address bar."
+  },
+  {
+   "id": "TandridgeDistrictCouncil",
+   "name": "Tandridge",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://tdcws01.tandridge.gov.uk/TDCWebAppsPublic/tfaBranded/408?utm_source=pressrelease&utm_medium=smposts&utm_campaign=check_my_bin_day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to locate it."
+  },
+  {
+   "id": "TeignbridgeCouncil",
+   "name": "Teignbridge",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.teignbridge.gov.uk/recycling-and-waste/bin-and-box-collections/when-are-my-bins-and-boxes-collected/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide the UPRN. You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find it. web address doesn't need to be passed."
+  },
+  {
+   "id": "TelfordAndWrekinCouncil",
+   "name": "Telford and Wrekin",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://dac.telford.gov.uk/bindayfinder/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "TendringDistrictCouncil",
+   "name": "Tendring",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://tendring-self.achieveservice.com/en/service/Rubbish_and_recycling_collection_days",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN and postcode. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "TestValleyBoroughCouncil",
+   "name": "Test Valley",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://testvalley.gov.uk/wasteandrecycling/when-are-my-bins-collected/when-are-my-bins-collected",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number and postcode"
+  },
+  {
+   "id": "TewkesburyBoroughCouncil",
+   "name": "Tewkesbury",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://tewkesbury.gov.uk/services/waste-and-recycling/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ThanetDistrictCouncil",
+   "name": "Thanet",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.thanet.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "ValeofGlamorganCouncil",
+   "name": "The Vale of Glamorgan",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.valeofglamorgan.gov.uk/en/living/Recycling-and-Waste/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "ThreeRiversDistrictCouncil",
+   "name": "Three Rivers",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://my.threerivers.gov.uk/en/AchieveForms/?mode=fill&consentMessage=yes&form_uri=sandbox-publish://AF-Process-52df96e3-992a-4b39-bba3-06cfaabcb42b/AF-Stage-01ee28aa-1584-442c-8d1f-119b6e27114a/definition.json&process=1&process_uri=sandbox-processes://AF-Process-52df96e3-992a-4b39-bba3-06cfaabcb42b&process_id=AF-Process-52df96e3-992a-4b39-bba3-06cfaabcb42b&noLoginPrompt=1",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN and postcode. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "ThurrockCouncil",
+   "name": "Thurrock",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.thurrock.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number (or street name). The lookup resolves your collection schedule automatically via the Thurrock directory."
+  },
+  {
+   "id": "TonbridgeAndMallingBC",
+   "name": "Tonbridge and Malling",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.tmbc.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode."
+  },
+  {
+   "id": "TorbayCouncil",
+   "name": "Torbay",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.torbay.gov.uk/recycling/bin-collections/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find it."
+  },
+  {
+   "id": "TorfaenCouncil",
+   "name": "Torfaen",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.torfaen.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": ""
+  },
+  {
+   "id": "TorridgeDistrictCouncil",
+   "name": "Torridge",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://torridgedc-self.achieveservice.com",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN."
+  },
+  {
+   "id": "TowerHamletsCouncil",
+   "name": "Tower Hamlets",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.towerhamlets.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN, or your postcode and house number or name (-n). No web driver is needed."
+  },
+  {
+   "id": "TunbridgeWellsCouncil",
+   "name": "Tunbridge Wells",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://tunbridgewells.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "UttlesfordDistrictCouncil",
+   "name": "Uttlesford",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://bins.uttlesford.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your full address in the house number box and your postcode in the postcode box."
+  },
+  {
+   "id": "ValeofWhiteHorseCouncil",
+   "name": "Vale of White Horse",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://eform.whitehorsedc.gov.uk/ebase/BINZONE_DESKTOP.eb",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN."
+  },
+  {
+   "id": "WakefieldCityCouncil",
+   "name": "Wakefield",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://www.wakefield.gov.uk/where-i-live/?uprn=XXXXXXXXXXX&a=XXXXXXXXXXX&usrn=XXXXXXXXXXX&e=XXXXXXXXXXX&n=XXXXXXXXXXX&p=XXXXXXXXXXX",
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Follow the instructions [here](https://www.wakefield.gov.uk/where-i-live/) until you get the page that includes a 'Bin Collections' section, then copy the web address and paste that web address here."
+  },
+  {
+   "id": "WalsallCouncil",
+   "name": "Walsall",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://cag.walsall.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "WalthamForest",
+   "name": "Waltham Forest",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://portal.walthamforest.gov.uk/AchieveForms/?mode=fill&consentMessage=yes&form_uri=sandbox-publish://AF-Process-d62ccdd2-3de9-48eb-a229-8e20cbdd6393/AF-Stage-8bf39bf9-5391-4c24-857f-0dc2025c67f4/definition.json&process=1&process_uri=sandbox-processes://AF-Process-d62ccdd2-3de9-48eb-a229-8e20cbdd6393&process_id=AF-Process-d62ccdd2-3de9-48eb-a229-8e20cbdd6393",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "WandsworthCouncil",
+   "name": "Wandsworth",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.wandsworth.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "WarringtonBoroughCouncil",
+   "name": "Warrington",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.warrington.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "WarwickDistrictCouncil",
+   "name": "Warwick",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": false,
+    "url": true
+   },
+   "url": "",
+   "urlTemplate": "https://estates7.warwickdc.gov.uk/PropertyPortal/Property/Recycling/XXXXXXXX",
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Replace `XXXXXXXX` with your UPRN."
+  },
+  {
+   "id": "WatfordBoroughCouncil",
+   "name": "Watford",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.watford.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "WaverleyBoroughCouncil",
+   "name": "Waverley",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://wav-wrp.whitespacews.com/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Follow the instructions [here](https://wav-wrp.whitespacews.com/#!) until you get the page that shows your next scheduled collections. Then take the number from `pIndex=NUMBER` in the web address and pass it in the house number box along with your postcode in the postcode box."
+  },
+  {
+   "id": "WealdenDistrictCouncil",
+   "name": "Wealden",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.wealden.gov.uk/recycling-and-waste/bin-search/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find it."
+  },
+  {
+   "id": "WelhatCouncil",
+   "name": "Welwyn Hatfield",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.welhat.gov.uk/xfp/form/214",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode."
+  },
+  {
+   "id": "WestBerkshireCouncil",
+   "name": "West Berkshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.westberks.gov.uk/binday",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "WestDevonBoroughCouncil",
+   "name": "West Devon",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://westdevon.fccenvironment.co.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Provide postcode and house number, or UPRN."
+  },
+  {
+   "id": "WestDunbartonshireCouncil",
+   "name": "West Dunbartonshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.west-dunbarton.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "WestLancashireBoroughCouncil",
+   "name": "West Lancashire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.westlancs.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "WestLindseyDistrictCouncil",
+   "name": "West Lindsey",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.west-lindsey.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house name/number in the house number box, and postcode in the postcode box. If multiple results are returned, the first will be used."
+  },
+  {
+   "id": "WestLothianCouncil",
+   "name": "West Lothian",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.westlothian.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house name/number in the house number box and your postcode in the postcode box."
+  },
+  {
+   "id": "WestNorthamptonshireCouncil",
+   "name": "West Northamptonshire",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.westnorthants.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. You can find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "WestOxfordshireDistrictCouncil",
+   "name": "West Oxfordshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://community.westoxon.gov.uk/s/waste-collection-enquiry",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number in the house number box and your postcode in the postcode box."
+  },
+  {
+   "id": "WestSuffolkCouncil",
+   "name": "West Suffolk",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://maps.westsuffolk.gov.uk/MyWestSuffolk.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. You can find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "WestminsterCityCouncil",
+   "name": "Westminster City",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://transact.westminster.gov.uk/env/streetsearch.aspx",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": ""
+  },
+  {
+   "id": "WestMorlandAndFurness",
+   "name": "Westmorland and Furness",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.westmorlandandfurness.gov.uk/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "WiganBoroughCouncil",
+   "name": "Wigan",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://apps.wigan.gov.uk/MyNeighbourhood/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "WiltshireCouncil",
+   "name": "Wiltshire",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://ilambassadorformsprod.azurewebsites.net/wastecollectiondays/index",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN and postcode. Use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find your UPRN."
+  },
+  {
+   "id": "WinchesterCityCouncil",
+   "name": "Winchester",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://iportal.itouchvision.com/icollectionday/collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Provide your house name/number in the house number box and your postcode in the postcode box."
+  },
+  {
+   "id": "WindsorAndMaidenheadCouncil",
+   "name": "Windsor and Maidenhead",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://forms.rbwm.gov.uk/bincollections?uprn=",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN. You can find it using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "WirralCouncil",
+   "name": "Wirral",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.wirral.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": false,
+   "needsBrowser": true,
+   "note": "Enter your postcode and house number."
+  },
+  {
+   "id": "WokingBoroughCouncil",
+   "name": "Woking",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://asjwsw-wrpwokingmunicipal-live.whitespacews.com/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your house number in the house number box and postcode in the postcode box. This works with all collection areas that use Joint Waste Solutions."
+  },
+  {
+   "id": "WokinghamBoroughCouncil",
+   "name": "Wokingham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "https://www.wokingham.gov.uk/rubbish-and-recycling/waste-collection/find-your-bin-collection-day",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "WolverhamptonCityCouncil",
+   "name": "Wolverhampton",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.wolverhampton.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your postcode and house number. UPRN is also accepted but no longer required."
+  },
+  {
+   "id": "WorcesterCityCouncil",
+   "name": "Worcester",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.Worcester.gov.uk",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "You will need to use [FindMyAddress](https://www.findmyaddress.co.uk/search) to find the UPRN."
+  },
+  {
+   "id": "WrexhamCountyBoroughCouncil",
+   "name": "Wrexham",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.wrexham.gov.uk/service/when-are-my-bins-collected",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your house number in the house number box and postcode in the postcode box."
+  },
+  {
+   "id": "WychavonDistrictCouncil",
+   "name": "Wychavon",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://selfservice.wychavon.gov.uk/wdcroundlookup/wdc_search.jsp",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": true,
+   "note": "Provide your UPRN and postcode. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "WyreCouncil",
+   "name": "Wyre",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://www.wyre.gov.uk/bins-rubbish-recycling",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN. Find your UPRN using [FindMyAddress](https://www.findmyaddress.co.uk/search)."
+  },
+  {
+   "id": "WyreForestDistrictCouncil",
+   "name": "Wyre Forest",
+   "aliases": [],
+   "fields": {
+    "postcode": true,
+    "houseNumber": true,
+    "uprn": false,
+    "url": false
+   },
+   "url": "http://www.wyreforest.gov.uk/querybin.asp",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Use the House Number field to pass the STREET NAME (e.g. Lea Street). Postcode is also required."
+  },
+  {
+   "id": "YorkCouncil",
+   "name": "York",
+   "aliases": [],
+   "fields": {
+    "postcode": false,
+    "houseNumber": false,
+    "uprn": true,
+    "url": false
+   },
+   "url": "https://waste-api.york.gov.uk/api/Collections/GetBinCollectionDataForUprn/",
+   "urlTemplate": null,
+   "skipGetUrl": true,
+   "needsBrowser": false,
+   "note": "Provide your UPRN."
+  }
+ ]
+}

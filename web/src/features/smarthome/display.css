@@ -1,0 +1,30 @@
+/* The wall display's smart-home strip: the lights and scenes a grown-up allowed for this display. */
+.wd-home__controls { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(var(--u) * 0.9); min-width: 0; max-width: 60%; max-height: 100%; overflow: hidden; }
+.wd-home__control {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45em;
+  min-height: max(44px, calc(var(--u) * 4.6));
+  max-width: 100%;
+  padding: 0.2em 0.9em;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.wd-home__control svg { flex: none; width: 1.1em; height: 1.1em; }
+.wd-home__control > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wd-home__control.is-on { background: color-mix(in srgb, var(--warning) 22%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 55%, var(--border)); }
+.wd-home__control:disabled { opacity: 0.6; cursor: not-allowed; }
+.wd-home__control:active:not(:disabled) { transform: scale(0.97); }
+.wd-home__note { font-size: var(--fs-xs); font-weight: 500; color: var(--text-2); }
+/* A narrow strip (a phone, a small panel): one row of buttons that scrolls sideways, so the headline keeps its room. */
+.wd-home:has(.wd-home__controls) { container-type: inline-size; }
+@container (max-width: 440px) {
+  .wd-home__controls { flex-wrap: nowrap; justify-content: flex-start; max-width: 48%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .wd-home__control { flex: none; }
+}

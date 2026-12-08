@@ -1,0 +1,41 @@
+# Caddy in front of Hearth: automatic HTTPS with a free Let's Encrypt certificate.
+#
+# What you need first:
+#   - a domain (or subdomain) whose DNS record points at this machine, and
+#   - ports 80 and 443 reachable from the internet (forward them on your router).
+#
+# Then:
+#   1. Copy this file to deploy/Caddyfile and replace hearth.example.com below.
+#   2. Set PUBLIC_URL=https://hearth.example.com in .env so invite links,
+#      wall-display links and the calendar feed use the right address.
+#   3. Docker: uncomment the "caddy" service in compose.yaml and run
+#        docker compose up -d
+#      Bare Node: install Caddy (https://caddyserver.com/docs/install), put this
+#      in /etc/caddy/Caddyfile, change "hearth:4000" to "127.0.0.1:4000" and run
+#        sudo systemctl reload caddy
+
+hearth.example.com {
+	# Compress pages and API answers, but leave the two live streams alone so
+	# updates and Ember's replies arrive the moment they are sent.
+	@compressible not path /api/stream /api/assistant/chat
+	encode @compressible zstd gzip
+
+	# "hearth" is the Compose service name. Outside Docker use 127.0.0.1:4000.
+	# Caddy passes the original address and scheme on (X-Forwarded-*), which
+	# Hearth trusts, and it streams live updates (/api/stream) without buffering.
+	reverse_proxy hearth:4000
+
+	# Photo uploads can be large (Hearth accepts up to 40 MB per photo, 50 per
+	# batch); Caddy has no upload limit by default, so nothing to raise here.
+
+	header {
+		# Tell browsers to always use HTTPS for this site from now on.
+		Strict-Transport-Security "max-age=31536000"
+		# Hearth is a private family site: ask search engines not to index it.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+}
+
+# No domain? You do not need Caddy at all — see "Tailscale" in docs/INSTALL.md,
+# which gives you private HTTPS with one command.

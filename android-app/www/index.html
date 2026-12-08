@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F5F1E8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E1813" media="(prefers-color-scheme: dark)" />
+    <title>Homewick</title>
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link rel="stylesheet" href="connect.css" />
+  </head>
+  <body>
+    <main class="screen">
+      <header class="brand">
+        <img class="brand__icon" src="icon.svg" alt="" width="88" height="88" />
+        <h1 class="brand__name">Homewick</h1>
+        <p class="brand__by">by RalphTech</p>
+        <p class="brand__tag">Your home. Your life. Your way.</p>
+      </header>
+
+      <!-- Shown while a saved server is being checked -->
+      <section class="card" id="view-checking" hidden aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="card__lead" id="checking-text">Opening Homewick…</p>
+      </section>
+
+      <!-- Shown when the saved server does not answer -->
+      <section class="card" id="view-unreachable" hidden aria-live="polite">
+        <h2 class="card__title">Can't reach Homewick</h2>
+        <p class="card__text">
+          <span id="unreachable-address" class="address"></span> isn't answering. Check that this phone is on the
+          right Wi-Fi or VPN and that the Homewick server is running.
+        </p>
+        <div class="actions">
+          <button type="button" class="btn btn--primary" id="retry">Retry</button>
+          <button type="button" class="btn btn--ghost" id="change-server">Change server</button>
+        </div>
+      </section>
+
+      <!-- Shown when no server has been saved yet -->
+      <section class="card" id="view-connect" hidden>
+        <h2 class="card__title">Connect to your Homewick</h2>
+        <p class="card__text">
+          Enter the address of your family's Homewick server, or paste an invite link someone sent you.
+        </p>
+        <form id="connect-form" novalidate>
+          <label class="label" for="address">Homewick address or invite link</label>
+          <input
+            class="input"
+            id="address"
+            name="address"
+            type="url"
+            inputmode="url"
+            autocomplete="url"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="https://homewick.example.ts.net"
+            aria-describedby="address-help address-error"
+          />
+          <p class="error" id="address-error" role="alert" hidden></p>
+
+          <!-- Only for servers behind a reverse proxy that turns away requests without a certain header -->
+          <details class="advanced" id="advanced">
+            <summary class="advanced__summary">
+              <span id="advanced-title">Advanced: my server needs an extra header</span>
+            </summary>
+            <div class="advanced__body">
+              <p class="advanced__text" id="advanced-help">
+                Only needed when Homewick sits behind a proxy that asks for one (Pangolin, Cloudflare Access and the
+                like). The name and the value come from that proxy's settings. They stay on this phone and are sent
+                only to the address above.
+              </p>
+              <div class="hrows" id="header-rows"></div>
+              <p class="error" id="header-error" role="alert" hidden></p>
+              <div class="advanced__add">
+                <button type="button" class="chip" id="add-header">+ Add a header</button>
+                <button type="button" class="chip" id="add-pangolin" title="Adds the two header names Pangolin uses for an access token">+ Pangolin access token</button>
+                <button type="button" class="chip" id="add-basic" title="Builds an Authorization header from a username and password">+ Username and password</button>
+              </div>
+            </div>
+          </details>
+
+          <button type="submit" class="btn btn--primary btn--block" id="connect">Connect</button>
+        </form>
+        <div class="help" id="address-help">
+          <p class="help__title">It looks like one of these</p>
+          <ul class="examples">
+            <li><button type="button" class="example" data-example="https://homewick.tailnet-name.ts.net">https://homewick.tailnet-name.ts.net</button><span>Tailscale</span></li>
+            <li><button type="button" class="example" data-example="http://192.168.1.20:4000">http://192.168.1.20:4000</button><span>home Wi-Fi only</span></li>
+            <li><code class="example example--static">https://…/join?code=…</code><span>invite link</span></li>
+          </ul>
+          <p class="help__note">
+            Not sure? Ask whoever set Homewick up. They can make an invite link in Homewick under
+            Settings → Family → Invite a phone, or just read you the address from their browser.
+          </p>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <p>Homewick is self-hosted. This app only ever talks to the address you enter.</p>
+      </footer>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

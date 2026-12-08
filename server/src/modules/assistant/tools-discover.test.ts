@@ -1,0 +1,98 @@
+/**
+ * Ember's local-events tool with made-up events from a fictional venue.
+ * Suggestions only: the tool reads, never adds or books.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Role } from '@hearth/shared';
+import { addDays, localDate } from '../../core/util.js';
+import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { noInternet } from '../../test/scenario-kit.js';
+import { createEventIngest } from '../discover/events/ingest.js';
+import { localEventsOf } from '../discover/events/setup.js';
+import { SYNTHETIC_EVENTS } from '../discover/sources/synthetic-events.js';
+import './chat.js';
+import type { InjectFn } from './state.js';
+import { runTool, toolsFor, type ToolContext } from './tools.js';
+
+const WG = SYNTHETIC_EVENTS;
+
+const TZ = 'Europe/London';
+let t: TestApp;
+
+const inject: InjectFn = async (opts) => {
+  const res = await t.app.inject(opts);
+  return { statusCode: res.statusCode, body: res.body };
+};
+const ctxFor = (cookie: string, memberId: string, role: Role): ToolContext => ({
+  app: t.app,
+  inject,
+  headers: { cookie },
+  memberId,
+  role,
+  tz: TZ,
+  timeFormat: '24h',
+  today: localDate(TZ),
+  cache: new Map(),
+});
+async function use(ctx: ToolContext, input: Record<string, unknown>) {
+  const out = await runTool('find_local_events', input, ctx);
+  return { ...out, data: JSON.parse(out.content.replace(/… \[result cut short.*$/, '')) };
+}
+
+describe('Ember: find_local_events', () => {
+  beforeEach(async () => {
+    noInternet();
+    t = await createTestApp();
+    await t.api('PUT', '/api/discover/prefs', { home: { label: 'Larkmoor', latitude: 52.2, longitude: -1.2 } });
+    const le = localEventsOf(t.app)!;
+    const today = localDate(TZ);
+    createEventIngest({ store: le.service.store, timezone: le.service.tz }).ingest(WG, {
+      sourceId: 'larkmoor-hall',
+      label: 'Larkmoor Town Hall',
+      priority: 3,
+      complete: true,
+      notModified: false,
+      at: new Date(),
+      window: { from: today, to: addDays(today, 366), fromUtc: new Date(`${today}T00:00:00Z`), toUtc: new Date(`${addDays(today, 367)}T00:00:00Z`) },
+    });
+  });
+  afterEach(async () => {
+    await t.close();
+  });
+
+  it('is offered with the Discover area', () => {
+    expect(toolsFor({ app: t.app, role: 'adult' }).map((x) => x.name)).toContain('find_local_events');
+  });
+
+  it('finds events by words, budget and category, with source, link and price', async () => {
+    const ctx = ctxFor(t.cookie, t.admin.id, 'admin');
+    const r = await use(ctx, { search: 'radio', budget: 80, people: 2, category: 'music' });
+    expect(r.isError).toBe(false);
+    const radio = r.data.events.find((e: { title: string }) => e.title === 'Radio Days: a Tribute Night');
+    expect(radio).toMatchObject({ date: '2027-05-06', source: 'Larkmoor Town Hall', url: expect.stringContaining('events.example') });
+    expect(radio.price).toMatch(/^£36\.08/);
+    // Suggestions only: links to the Discover page, never "added" or "booked".
+    for (const a of r.actions) expect(a.kind).toBe('link');
+    const cheap = await use(ctx, { search: 'radio', budget: 60, people: 2 });
+    expect(cheap.data.events.map((e: { title: string }) => e.title)).not.toContain('Radio Days: a Tribute Night');
+  });
+
+  it('says whether the family calendar is free on each day, and can keep only free days', async () => {
+    const ctx = ctxFor(t.cookie, t.admin.id, 'admin');
+    // Something already on the family calendar on New Year's Eve afternoon.
+    expect((await t.api('POST', '/api/events', { title: 'Grandma visiting', allDay: true, start: '2026-12-31', end: '2026-12-31' })).status).toBe(200);
+    const r = await use(ctx, { from: '2026-12-30', to: '2026-12-31' });
+    const nye = r.data.events.filter((e: { date: string }) => e.date === '2026-12-31');
+    expect(nye.length).toBeGreaterThan(0);
+    for (const e of nye) expect(e.familyCalendarFree).toBe(false);
+    const free = await use(ctx, { from: '2026-12-30', to: '2026-12-31', onlyFreeDays: true });
+    expect(free.data.events.every((e: { date: string }) => e.date !== '2026-12-31')).toBe(true);
+  });
+
+  it('a child is not offered date-night-only events', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    const r = await use(ctxFor(finn.cookie, finn.member.id, 'child'), { category: 'date-night' });
+    expect(r.isError).toBe(false);
+    for (const e of r.data.events) expect(e.categories).toContain('family');
+  });
+});

@@ -1,0 +1,178 @@
+/** Data for local events: lists, one event, household and personal settings, feeds and (admins) sources. */
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  AddLocalEventToCalendarInput,
+  DiscoverAreaInfo,
+  DiscoverFeedsInfo,
+  DiscoverMemberPrefs,
+  DiscoverPrefs,
+  DiscoverPrefsInput,
+  DiscoverSourcePatch,
+  DiscoverSourceStatus,
+  DiscoverSourcesOverview,
+  LocalEvent,
+  LocalEventCategory,
+  LocalEventPage,
+  LocalEventQuery,
+} from '@hearth/shared';
+import { api, qs } from '../../../lib/api';
+import { toast, toastError } from '../../../ui';
+
+// Every key starts with 'discover' so the server's 'discover' live updates refresh them all.
+const K = {
+  list: (q: LocalEventQuery) => ['discover', 'local', 'list', q] as const,
+  one: (id: string) => ['discover', 'local', 'one', id] as const,
+  prefs: ['discover', 'local', 'prefs'] as const,
+  me: ['discover', 'local', 'prefs-me'] as const,
+  areas: ['discover', 'local', 'areas'] as const,
+  feeds: ['discover', 'local', 'feeds'] as const,
+  sources: ['discover', 'sources'] as const,
+};
+
+export function useLocalEvents(q: LocalEventQuery, enabled = true) {
+  return useQuery({
+    queryKey: K.list(q),
+    queryFn: () => api.get<LocalEventPage>(`/api/discover/local${qs(q as Record<string, string | number | boolean | undefined>)}`),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    enabled,
+  });
+}
+
+export function useLocalEvent(id: string | undefined) {
+  return useQuery({
+    queryKey: K.one(id ?? ''),
+    queryFn: () => api.get<LocalEvent>(`/api/discover/local/${encodeURIComponent(id!)}`),
+    enabled: Boolean(id),
+    retry: false,
+  });
+}
+
+export function useDiscoverPrefs() {
+  return useQuery({ queryKey: K.prefs, queryFn: () => api.get<DiscoverPrefs>('/api/discover/prefs'), staleTime: 5 * 60_000 });
+}
+
+export function useMyDiscoverPrefs(enabled = true) {
+  return useQuery({ queryKey: K.me, queryFn: () => api.get<DiscoverMemberPrefs>('/api/discover/prefs/me'), enabled, staleTime: 5 * 60_000 });
+}
+
+export function useAreas() {
+  return useQuery({
+    queryKey: K.areas,
+    queryFn: () => api.get<{ areas: DiscoverAreaInfo[]; categories: { id: LocalEventCategory; label: string }[] }>('/api/discover/areas'),
+    staleTime: Infinity,
+  });
+}
+
+export function useFeeds(enabled = true) {
+  return useQuery({ queryKey: K.feeds, queryFn: () => api.get<DiscoverFeedsInfo>('/api/discover/feeds'), enabled, staleTime: 5 * 60_000 });
+}
+
+export function useSources(enabled = true) {
+  return useQuery({
+    queryKey: K.sources,
+    queryFn: () => api.get<DiscoverSourcesOverview>('/api/discover/admin/sources'),
+    enabled,
+    // While something is collecting, keep the page fresh.
+    refetchInterval: (query) => ((query.state.data?.running.length ?? 0) > 0 ? 5_000 : false),
+  });
+}
+
+/** Save / hide (each person's own marks). */
+export function useMark() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, mark, on }: { id: string; mark: 'saved' | 'hidden'; on: boolean }) => api.put<LocalEvent>(`/api/discover/local/${encodeURIComponent(id)}/${mark}`, { on }),
+    onSuccess: (event, v) => {
+      qc.setQueryData(K.one(event.id), event);
+      void qc.invalidateQueries({ queryKey: ['discover', 'local', 'list'] });
+      toast(v.mark === 'saved' ? (v.on ? 'Saved' : 'Removed from saved') : v.on ? 'Hidden — you won’t see it in lists' : 'Shown again', 'success');
+    },
+    onError: toastError,
+  });
+}
+
+export function useAddToCalendar() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: AddLocalEventToCalendarInput }) => api.post<LocalEvent>(`/api/discover/local/${encodeURIComponent(id)}/calendar`, input),
+    onSuccess: (event) => {
+      qc.setQueryData(K.one(event.id), event);
+      void qc.invalidateQueries({ queryKey: ['discover'] });
+      void qc.invalidateQueries({ queryKey: ['events'] });
+    },
+    onError: toastError,
+  });
+}
+
+export function useSavePrefs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DiscoverPrefsInput) => api.put<DiscoverPrefs>('/api/discover/prefs', input),
+    onSuccess: (p) => {
+      qc.setQueryData(K.prefs, p);
+      void qc.invalidateQueries({ queryKey: ['discover'] });
+    },
+    onError: toastError,
+  });
+}
+
+export function useSaveMyPrefs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Partial<DiscoverMemberPrefs>) => api.put<DiscoverMemberPrefs>('/api/discover/prefs/me', input),
+    onSuccess: (p) => qc.setQueryData(K.me, p),
+    onError: toastError,
+  });
+}
+
+export function useFeedActions() {
+  const qc = useQueryClient();
+  const done = (info: DiscoverFeedsInfo) => qc.setQueryData(K.feeds, info);
+  return {
+    createPersonal: useMutation({ mutationFn: () => api.post<DiscoverFeedsInfo>('/api/discover/feeds/personal'), onSuccess: done, onError: toastError }),
+    revokePersonal: useMutation({ mutationFn: () => api.delete<DiscoverFeedsInfo>('/api/discover/feeds/personal'), onSuccess: done, onError: toastError }),
+    rotateHousehold: useMutation({ mutationFn: () => api.post<DiscoverFeedsInfo>('/api/discover/feeds/household/rotate'), onSuccess: done, onError: toastError }),
+  };
+}
+
+export function useSourceActions() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: K.sources });
+  return {
+    patch: useMutation({
+      mutationFn: ({ id, patch }: { id: string; patch: DiscoverSourcePatch }) => api.patch<DiscoverSourceStatus>(`/api/discover/admin/sources/${encodeURIComponent(id)}`, patch),
+      onSuccess: refresh,
+      onError: toastError,
+    }),
+    sync: useMutation({
+      mutationFn: (id: string) => api.post<DiscoverSourceStatus>(`/api/discover/admin/sources/${encodeURIComponent(id)}/sync`),
+      onMutate: () => setTimeout(refresh, 500),
+      onSuccess: (s) => {
+        void refresh();
+        void qc.invalidateQueries({ queryKey: ['discover', 'local'] });
+        const at = s.lastAttemptAt ?? '';
+        if (s.lastSuccessAt && s.lastSuccessAt >= at) toast(`${s.label} is up to date`, 'success');
+        else if (s.lastErrorAt && s.lastErrorAt >= at) toast(`${s.label}: ${s.lastError ?? 'it failed'}`, 'error');
+        else toast(`${s.label} is still collecting; it carries on in the background`, 'info');
+      },
+      onError: (err) => {
+        void refresh();
+        toastError(err);
+      },
+    }),
+    syncAll: useMutation({
+      mutationFn: () => api.post<DiscoverSourcesOverview>('/api/discover/admin/sync'),
+      onMutate: () => setTimeout(refresh, 500),
+      onSuccess: (o) => {
+        qc.setQueryData(K.sources, o);
+        void qc.invalidateQueries({ queryKey: ['discover', 'local'] });
+        toast(o.running.length ? 'Collecting; slower sources carry on in the background' : 'All sources checked', 'success');
+      },
+      onError: (err) => {
+        void refresh();
+        toastError(err);
+      },
+    }),
+  };
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F5F1E8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E1813" media="(prefers-color-scheme: dark)" />
+    <script>
+      /* Palette and light/dark before the first paint (see src/lib/theme.ts), so there is no flash of the wrong colours. */
+      (function () {
+        try {
+          var ls = localStorage, ok = /^(woodland|coastal|terracotta|lavender|slate|classic)$/, sc = /^(system|light|dark)$/;
+          var c = JSON.parse(ls.getItem('hearth-appearance') || 'null') || {};
+          if (!ok.test(c.palette)) {
+            /* First start of this version: a household that already existed keeps Classic, a new one starts on Woodland. */
+            var st = JSON.parse(ls.getItem('hearth-auth-status') || 'null'), a = st && st.appearance;
+            c = { palette: a ? a.palette : st ? 'classic' : 'woodland', scheme: a ? a.scheme : 'system' };
+          }
+          var p = c.display ? null : ls.getItem('hearth-palette'), s = c.display ? null : ls.getItem('hearth-theme');
+          p = ok.test(p) ? p : ok.test(c.palette) ? c.palette : 'woodland';
+          s = sc.test(s) ? s : sc.test(c.scheme) ? c.scheme : 'system';
+          if (s === 'system') s = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-palette', p);
+          document.documentElement.setAttribute('data-theme', s);
+        } catch (e) {}
+      })();
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Homewick" />
+    <meta name="application-name" content="Homewick" />
+    <meta name="description" content="Homewick by RalphTech: your family's calendar, lists, chores and photos, on your own server." />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
+    <title>Homewick</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

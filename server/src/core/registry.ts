@@ -1,0 +1,275 @@
+/**
+ * The household registry: one place where modules report what they cost and what is coming up,
+ * so that the money module, Today, the wall display, Ember and reminders do not need to know
+ * about every module individually.
+ *
+ *   app.registry.costs('vehicles', () => CostItem[])
+ *   app.registry.agenda('pets', (from, to) => AgendaItem[])
+ *
+ * Providers are called lazily, on each read, and must be cheap and synchronous (a query or two).
+ * A provider that throws is logged and skipped; it never breaks the others.
+ */
+import type { FastifyInstance } from 'fastify';
+import type { AgendaItem, CostItem, ID, IsoDate, SessionRole } from '@hearth/shared';
+import { displayMayUse } from './devices.js';
+import { isModuleKey } from './modules.js';
+import { addDays, badRequest, isIsoDate, localDate, localTime } from './util.js';
+
+export interface AgendaViewer {
+  role: SessionRole;
+  memberId: ID | null;
+}
+
+export interface Registry {
+  /** Register (or replace) a module's cost provider. */
+  costs(module: string, list: () => CostItem[]): void;
+  /** Register (or replace) a module's agenda provider. `from`/`to` are inclusive local dates. */
+  agenda(module: string, list: (from: IsoDate, to: IsoDate) => AgendaItem[]): void;
+  /** Every module's costs. */
+  allCosts(): CostItem[];
+  /** Every module's agenda items overlapping [from, to], soonest first; filtered for `viewer` when given. */
+  allAgenda(from: IsoDate, to: IsoDate, viewer?: AgendaViewer): AgendaItem[];
+  /** Send any agenda reminders that are due today. Returns how many were sent. Idempotent per day. */
+  sendDueReminders(now?: Date): Promise<number>;
+}
+
+/** Local time of day from which the day's agenda reminders go out. */
+const REMIND_FROM = '08:30';
+/** How far ahead reminders can be asked for. */
+const MAX_REMIND_DAYS = 120;
+
+const dayDiff = (from: IsoDate, to: IsoDate): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+function whenText(days: number): string {
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days < 14) return `In ${days} days`;
+  if (days < 60) return `In ${Math.round(days / 7)} weeks`;
+  return `In ${Math.round(days / 30)} months`;
+}
+
+/** Areas that collect bills from everywhere; an item from the area the thing belongs to is kept in preference. */
+const GENERAL_AREAS = new Set(['renewals', 'money']);
+
+/**
+ * The same bill or deadline reported by two areas on the same day (the car's MOT in Vehicles and in
+ * Renewals) becomes one item: one line on Today and the wall, one set of reminders. The item kept is
+ * the one on the calendar, else the one from the area it belongs to. Privacy only ever tightens: the
+ * merged item is grown-ups only if either was, and hidden from everyone either was hidden from.
+ */
+export function mergeSameThing(items: AgendaItem[]): AgendaItem[] {
+  const groups = new Map<string, AgendaItem[]>();
+  const out: AgendaItem[] = [];
+  for (const item of items) {
+    if (!item.subject) {
+      out.push(item);
+      continue;
+    }
+    const key = `${item.subject}|${item.date}`;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  const rank = (i: AgendaItem) => (i.eventId ? 0 : 2) + (GENERAL_AREAS.has(i.module) ? 1 : 0);
+  for (const group of groups.values()) {
+    const modules = new Set(group.map((i) => i.module));
+    if (group.length === 1 || modules.size === 1) {
+      // Two cars' MOTs on one day are two things: only different areas reporting one thing merge.
+      out.push(...group);
+      continue;
+    }
+    const sorted = [...group].sort((a, b) => rank(a) - rank(b) || a.module.localeCompare(b.module) || a.id.localeCompare(b.id));
+    const keep = { ...sorted[0]! };
+    const others = sorted.slice(1).filter((i) => i.module !== keep.module);
+    const same = sorted.slice(1).filter((i) => i.module === keep.module);
+    keep.adultOnly = group.some((i) => i.adultOnly);
+    keep.hiddenFrom = [...new Set(group.flatMap((i) => i.hiddenFrom))];
+    keep.remindDaysBefore = [...new Set([keep, ...others].flatMap((i) => i.remindDaysBefore))].sort((a, b) => b - a);
+    keep.onCalendar = group.some((i) => i.onCalendar);
+    keep.alsoIn = [...new Set(others.map((i) => i.module))];
+    out.push(keep, ...same);
+  }
+  return out;
+}
+
+export function createRegistry(app: FastifyInstance): Registry {
+  const costProviders = new Map<string, () => CostItem[]>();
+  const agendaProviders = new Map<string, (from: IsoDate, to: IsoDate) => AgendaItem[]>();
+
+  function visible(item: AgendaItem, viewer: AgendaViewer): boolean {
+    if (viewer.memberId && item.hiddenFrom.includes(viewer.memberId)) return false;
+    // A wall display is seen by everyone, so anything hidden from someone stays off it.
+    if (viewer.role === 'display' && item.hiddenFrom.length) return false;
+    if (item.adultOnly && viewer.role !== 'admin' && viewer.role !== 'adult') return false;
+    return true;
+  }
+
+  const registry: Registry = {
+    costs(module, list) {
+      costProviders.set(module, list);
+    },
+    agenda(module, list) {
+      agendaProviders.set(module, list);
+    },
+    allCosts() {
+      const out: CostItem[] = [];
+      for (const [module, list] of costProviders) {
+        if (!app.moduleEnabled(module)) continue;
+        try {
+          for (const item of list()) {
+            if (!Number.isFinite(item.amount) || item.amount <= 0) continue;
+            const kind = item.kind ?? (item.estimated ? 'estimated' : 'committed');
+            out.push({ ...item, module, kind, estimated: item.estimated || kind === 'estimated', subject: item.subject ?? null, partOf: item.partOf ?? null });
+          }
+        } catch (err) {
+          app.log.error({ err, module }, 'registry: cost provider failed');
+        }
+      }
+      // "Part of" only holds while the cost it is part of is really being reported.
+      const refs = new Set(out.map((c) => `${c.module}:${c.id}`));
+      for (const c of out) if (c.partOf && (!refs.has(c.partOf) || c.partOf === `${c.module}:${c.id}`)) c.partOf = null;
+      return out;
+    },
+    allAgenda(from, to, viewer) {
+      const out: AgendaItem[] = [];
+      for (const [module, list] of agendaProviders) {
+        if (!app.moduleEnabled(module)) continue;
+        try {
+          for (const item of list(from, to)) {
+            const end = item.endDate ?? item.date;
+            if (!isIsoDate(item.date) || end < from || item.date > to) continue;
+            const full: AgendaItem = { ...item, module };
+            // A link to a calendar event only counts while that event is still there.
+            const live = full.eventId ? (app.services.calendar?.eventExists(full.eventId) ?? false) : false;
+            full.eventId = live ? full.eventId : null;
+            full.onCalendar = live || full.onCalendar === true;
+            out.push(full);
+          }
+        } catch (err) {
+          app.log.error({ err, module }, 'registry: agenda provider failed');
+        }
+      }
+      return mergeSameThing(out)
+        .filter((item) => !viewer || visible(item, viewer))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title));
+    },
+    async sendDueReminders(now = new Date()) {
+      const notify = app.services.notify;
+      if (!notify) return 0;
+      const tz = app.settings.get().timezone;
+      if (localTime(tz, now) < REMIND_FROM) return 0;
+      const today = localDate(tz, now);
+      const members = app.listMembers();
+      const everyone = members.map((m) => m.id);
+      const adults = members.filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
+      let sent = 0;
+      for (const item of registry.allAgenda(today, addDays(today, MAX_REMIND_DAYS))) {
+        const days = dayDiff(today, item.date);
+        if (days < 0 || !item.remindDaysBefore.includes(days)) continue;
+        const pool = item.adultOnly ? adults : everyone;
+        const named = item.memberIds.filter((id) => pool.includes(id));
+        const to = (named.length ? named : pool).filter((id) => !item.hiddenFrom.includes(id));
+        if (!to.length) continue;
+        try {
+          await notify.send({
+            kind: item.notifyKind,
+            title: `${item.icon} ${item.title}`.trim(),
+            body: [whenText(days), item.detail].filter(Boolean).join(' · '),
+            url: item.url,
+            memberIds: to,
+            // A merged item keeps one key whichever area's copy is kept, so nobody is reminded twice.
+            dedupeKey: item.alsoIn?.length ? `agenda:subject:${item.subject}:${item.date}:${days}` : `agenda:${item.module}:${item.id}:${item.date}:${days}`,
+          });
+          sent++;
+        } catch (err) {
+          app.log.error({ err, module: item.module }, 'registry: reminder failed');
+        }
+      }
+      return sent;
+    },
+  };
+
+  return registry;
+}
+
+/** Routes and the reminder job. Call after auth is registered. */
+export function registerRegistry(app: FastifyInstance): void {
+  app.get('/api/agenda', async (req): Promise<AgendaItem[]> => {
+    const q = req.query as { from?: string; to?: string };
+    const today = localDate(app.settings.get().timezone);
+    const from = q.from ?? today;
+    const to = q.to ?? addDays(from, 30);
+    if (!isIsoDate(from) || !isIsoDate(to) || to < from) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
+    if (dayDiff(from, to) > 800) throw badRequest('That range is too long');
+    const items = app.registry.allAgenda(from, to, { role: req.auth!.role, memberId: req.auth!.memberId });
+    // A wall display set up to show only some areas gets nothing from the others (their routes already refuse it).
+    if (req.auth!.role !== 'display') return items;
+    return items.filter((item) => !isModuleKey(item.module) || displayMayUse(req, item.module));
+  });
+
+  app.get('/api/costs', { config: { adult: true } }, async (req): Promise<CostItem[]> => costsFor(app.registry.allCosts(), req.auth?.memberId ?? null));
+
+  app.scheduler.every('agenda-reminders', 20 * 60_000, () => app.registry.sendDueReminders(), { runAtStart: true });
+}
+
+/** Whether `viewer` may see a private cost on its own line (`CostItem.privateTo`). */
+function canSeeCost(item: CostItem, viewer: ID | null): boolean {
+  const p = item.privateTo;
+  if (!p) return true;
+  if (!viewer) return false;
+  if (p.hiddenFrom?.includes(viewer)) return false;
+  return !p.memberIds?.length || p.memberIds.includes(viewer);
+}
+
+/**
+ * Costs as one viewer may see them. A private cost (a present someone is keeping to themselves) still counts:
+ *  - for another grown-up, inside one "Presents" figure per category, frequency and kind: no label, no
+ *    recipient, no single price, and only the month of the earliest payment;
+ *  - for the person it is a surprise for (`hiddenFrom`), a plan or allowance is left out altogether (it is not
+ *    money spent, and even a pooled "Presents" figure would give the surprise away), while money actually
+ *    committed is pooled under a neutral "Private spending" line, so their household totals still add up.
+ */
+export function costsFor(items: CostItem[], viewer: ID | null): CostItem[] {
+  const shown: CostItem[] = [];
+  const pooled = new Map<string, CostItem & { pence: number }>();
+  for (const item of items) {
+    if (canSeeCost(item, viewer)) {
+      shown.push(item);
+      continue;
+    }
+    // A breakdown of another cost is already counted there: nothing to add to the pool.
+    if (item.partOf) continue;
+    const kind = item.kind ?? (item.estimated ? 'estimated' : 'committed');
+    const forMe = !!viewer && !!item.privateTo?.hiddenFrom?.includes(viewer);
+    if (forMe && (kind === 'planned' || kind === 'allowance')) continue;
+    const category = forMe ? 'other' : item.category;
+    const key = `${category}|${item.frequency}|${kind}`;
+    const month = item.nextDue ? (`${item.nextDue.slice(0, 7)}-01` as IsoDate) : null;
+    const pence = Math.round(item.amount * 100);
+    const pool = pooled.get(key);
+    if (pool) {
+      pool.pence += pence;
+      if (month && (!pool.nextDue || month < pool.nextDue)) pool.nextDue = month;
+      continue;
+    }
+    pooled.set(key, {
+      id: `private-${category}-${item.frequency}-${kind}`,
+      module: 'money',
+      label: category === 'gifts' ? 'Presents' : 'Private spending',
+      category,
+      amount: 0,
+      pence,
+      frequency: item.frequency,
+      nextDue: month,
+      endsOn: null,
+      url: '/money',
+      estimated: item.estimated,
+      kind,
+      subject: null,
+      partOf: null,
+      privateTo: null,
+    });
+  }
+  for (const { pence, ...pool } of pooled.values()) shown.push({ ...pool, amount: pence / 100 });
+  return shown;
+}

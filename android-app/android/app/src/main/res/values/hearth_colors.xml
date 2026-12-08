@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Woodland paper background (Homewick); shown behind the system bars and before the web app paints. -->
+    <color name="hearth_background">#F5F1E8</color>
+</resources>

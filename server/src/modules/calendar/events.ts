@@ -1,0 +1,559 @@
+/** Categories, events, the occurrence query and the `events` cross-module service. */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { CalendarEvent, Category, EventOccurrence, ID } from '@hearth/shared';
+import { MEMBER_COLORS } from '../../core/auth.js';
+import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
+import {
+  BIRTHDAY_PREFIX,
+  birthdayEvent,
+  birthdayOccurrences,
+  findOccurrence,
+  floatOf,
+  fromFloatOf,
+  isBirthdayId,
+  occurrencesOf,
+  sortOccurrences,
+  startFloatOf,
+  zoneOf,
+} from './occurrences.js';
+import { continueRule, countBefore, expand, hasAnyOccurrence, lastOccurrence, normaliseRule, shiftUntilTime, truncateBefore } from './recurrence.js';
+import { calendarHooks, type LocalEventChange } from './hooks.js';
+import { calendarPlatform } from './platform.js';
+import { publicEvent, type EventRecord, type Store } from './store.js';
+import { isValidIsoDate, parseInstant, parseRange, toIso } from './time.js';
+
+/* ───────────────────────────── Validation ───────────────────────────── */
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Colour must be a hex value like #D9603B');
+
+const categoryInput = z.object({
+  name: z.string().trim().min(1).max(40),
+  color: hex.optional(),
+  icon: z.string().trim().min(1).max(16).optional(),
+  sortOrder: z.number().int().min(-100_000).max(100_000).optional(),
+});
+
+const eventShape = {
+  title: z.string().trim().min(1, 'Give the event a title').max(200),
+  description: z.string().max(5000),
+  location: z.string().trim().max(300),
+  categoryId: z.string().min(1).nullable(),
+  memberIds: z.array(z.string().min(1)).max(100),
+  allDay: z.boolean(),
+  start: z.string().min(1).max(40),
+  end: z.string().min(1).max(40),
+  rrule: z.string().max(500).nullable(),
+  reminders: z.array(z.number().int().min(0).max(525_600)).max(10),
+  albumId: z.string().min(1).max(64).nullable(),
+};
+const eventCreate = z.object({
+  title: eventShape.title,
+  start: eventShape.start,
+  end: eventShape.end,
+  description: eventShape.description.optional(),
+  location: eventShape.location.optional(),
+  categoryId: eventShape.categoryId.optional(),
+  memberIds: eventShape.memberIds.optional(),
+  allDay: eventShape.allDay.optional(),
+  rrule: eventShape.rrule.optional(),
+  reminders: eventShape.reminders.optional(),
+  albumId: eventShape.albumId.optional(),
+});
+const eventPatch = eventCreate.partial();
+type EventPatch = z.infer<typeof eventPatch>;
+
+const scopeQuery = z.object({
+  scope: z.enum(['all', 'one', 'following']).optional(),
+  occurrenceStart: z.string().min(1).max(40).optional(),
+});
+
+const rangeQuery = z.object({
+  from: z.string({ error: (iss) => (iss.input === undefined ? 'from is required' : undefined) }).min(1),
+  to: z.string({ error: (iss) => (iss.input === undefined ? 'to is required' : undefined) }).min(1),
+  memberId: z.string().min(1).optional(),
+  categoryId: z.string().min(1).optional(),
+});
+
+/** Start/end in canonical form for the event kind, or a 400. */
+function checkTimes(allDay: boolean, start: string, end: string): { start: string; end: string } {
+  if (allDay) {
+    if (!isValidIsoDate(start) || !isValidIsoDate(end)) throw badRequest('All-day events need start and end as dates (YYYY-MM-DD)');
+    if (end < start) throw badRequest('The end cannot be before the start');
+    return { start, end };
+  }
+  const startMs = parseInstant(start);
+  const endMs = parseInstant(end);
+  if (startMs === null || endMs === null) {
+    throw badRequest('Timed events need start and end as UTC date-times (e.g. 2026-12-06T18:30:00.000Z)');
+  }
+  if (endMs < startMs) throw badRequest('The end cannot be before the start');
+  return { start: toIso(startMs), end: toIso(endMs) };
+}
+
+const uniq = <T>(list: T[]): T[] => [...new Set(list)];
+
+export interface CalendarCore {
+  /** All occurrences overlapping a range, sorted; optional member/category filters. */
+  occurrences(from: string, to: string, opts?: { memberId?: string; categoryId?: string; clamp?: boolean }): EventOccurrence[];
+}
+
+export function registerEvents(app: FastifyInstance, store: Store): CalendarCore {
+  const tz = (): string => app.settings.get().timezone;
+  const hooks = calendarHooks(app);
+  const platform = calendarPlatform(app, store, (changes) => hooks.emit(changes));
+
+  /* ───────────────────────────── Categories ─────────────────────────── */
+
+  app.get('/api/categories', async (): Promise<Category[]> => store.categories());
+
+  app.post('/api/categories', { config: { adult: true } }, async (req): Promise<Category> => {
+    const body = parse(categoryInput, req.body);
+    const created = store.insertCategory({
+      name: body.name,
+      color: body.color ?? MEMBER_COLORS[store.categoryCount() % MEMBER_COLORS.length],
+      icon: body.icon ?? '📌',
+      sortOrder: body.sortOrder,
+    });
+    app.bus.publish('categories');
+    return created;
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/categories/:id', { config: { adult: true } }, async (req): Promise<Category> => {
+    const current = store.category(req.params.id);
+    if (!current) throw notFound('No such category');
+    const body = parse(categoryInput.partial(), req.body ?? {});
+    const next: Category = {
+      id: current.id,
+      name: body.name ?? current.name,
+      color: body.color ?? current.color,
+      icon: body.icon ?? current.icon,
+      sortOrder: body.sortOrder ?? current.sortOrder,
+    };
+    store.updateCategory(next);
+    app.bus.publish('categories');
+    return next;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/categories/:id', { config: { adult: true } }, async (req) => {
+    if (!store.deleteCategory(req.params.id)) throw notFound('No such category');
+    // Events and feeds that used it fall back to "no category" (ON DELETE SET NULL).
+    app.bus.publish('categories');
+    app.bus.publish('events');
+    app.bus.publish('feeds');
+    return { ok: true };
+  });
+
+  /* ─────────────────────────── Shared helpers ───────────────────────── */
+
+  function checkCategory(id: ID | null): ID | null {
+    if (id !== null && !store.category(id)) throw badRequest('That category does not exist');
+    return id;
+  }
+
+  function checkMembers(ids: ID[]): ID[] {
+    const known = new Set(app.listMembers().map((m) => m.id));
+    const unknown = ids.find((id) => !known.has(id));
+    if (unknown !== undefined) throw badRequest('One of the people on this event is not in the family');
+    return uniq(ids);
+  }
+
+  /** Member ids that still exist (someone removed from the family drops off their events). */
+  function liveMembers<T extends { memberIds: ID[] }>(events: T[]): T[] {
+    if (events.every((e) => e.memberIds.length === 0)) return events;
+    const known = new Set(app.listMembers().map((m) => m.id));
+    return events.map((e) => (e.memberIds.every((id) => known.has(id)) ? e : { ...e, memberIds: e.memberIds.filter((id) => known.has(id)) }));
+  }
+  const present = (e: EventRecord): CalendarEvent => liveMembers([publicEvent(e)])[0];
+
+  const cleanReminders = (list: number[]): number[] => uniq(list).sort((a, b) => a - b);
+
+  function cleanRule(rule: string | null | undefined): string | null {
+    if (rule === null || rule === undefined || rule.trim() === '') return null;
+    return normaliseRule(rule);
+  }
+
+  /** A repeat must land on at least one date, or the event would be invisible. */
+  function assertRepeats(e: EventRecord): void {
+    if (e.rrule && !hasAnyOccurrence(e.rrule, startFloatOf(e, tz()))) throw badRequest('That repeat never lands on a date');
+  }
+
+  /**
+   * `base` with a patch applied: validates everything, converts times when
+   * the event flips between timed and all-day, and keeps a series' excluded
+   * dates and UNTIL lined up when its start moves.
+   */
+  function merge(base: EventRecord, patch: EventPatch): EventRecord {
+    const household = tz();
+    const next: EventRecord = { ...base };
+    if (patch.title !== undefined) next.title = patch.title;
+    if (patch.description !== undefined) next.description = patch.description;
+    if (patch.location !== undefined) next.location = patch.location;
+    if (patch.categoryId !== undefined) next.categoryId = checkCategory(patch.categoryId);
+    if (patch.memberIds !== undefined) next.memberIds = checkMembers(patch.memberIds);
+    if (patch.reminders !== undefined) next.reminders = cleanReminders(patch.reminders);
+    if (patch.albumId !== undefined) next.albumId = patch.albumId;
+
+    next.allDay = patch.allDay ?? base.allDay;
+    const flipped = next.allDay !== base.allDay;
+    if (patch.start !== undefined || patch.end !== undefined) {
+      if (flipped && (patch.start === undefined || patch.end === undefined)) {
+        throw badRequest('Send both start and end when switching between all-day and timed');
+      }
+      Object.assign(next, checkTimes(next.allDay, patch.start ?? base.start, patch.end ?? base.end));
+    } else if (flipped && next.allDay) {
+      // Timed → all-day: the local days it touched (an end at exactly midnight belongs to the day before).
+      const zone = zoneOf(base, household);
+      const startMs = Date.parse(base.start);
+      const endMs = Date.parse(base.end);
+      next.start = localDate(zone, new Date(startMs));
+      next.end = localDate(zone, new Date(endMs > startMs ? endMs - 1 : endMs));
+    } else if (flipped) {
+      // All-day → timed: 09:00 on its first day to 10:00 on its last keeps it visible and easy to adjust.
+      next.start = zonedToUtc(household, base.start, '09:00').toISOString();
+      next.end = zonedToUtc(household, base.end, '10:00').toISOString();
+    }
+    if (next.allDay) next.tz = null;
+
+    const givenRule = patch.rrule !== undefined ? cleanRule(patch.rrule) : undefined;
+    next.rrule = givenRule !== undefined ? givenRule : base.rrule;
+    if (!next.rrule) {
+      next.exdates = [];
+      next.tz = null;
+      return next;
+    }
+
+    const delta = startFloatOf(next, household) - startFloatOf(base, household);
+    if (delta !== 0 || flipped) {
+      if (base.rrule) {
+        next.exdates = uniq(base.exdates.map((x) => fromFloatOf(next, floatOf(base, x, household) + delta, household))).sort();
+      }
+      // An UNTIL the client did not touch follows the series to its new time of day.
+      if (givenRule === undefined || givenRule === base.rrule) next.rrule = shiftUntilTime(next.rrule, delta);
+    }
+    assertRepeats(next);
+    return next;
+  }
+
+  const earlier = (allDay: boolean, a: string, b: string): boolean => (allDay ? a < b : Date.parse(a) < Date.parse(b));
+
+  /** Does a series still have at least one occurrence that is not excluded? (Endless series always do.) */
+  function hasLiveOccurrence(e: EventRecord): boolean {
+    if (!e.rrule) return true;
+    const household = tz();
+    const startFloat = startFloatOf(e, household);
+    const last = lastOccurrence(e.rrule, startFloat);
+    if (last === null) return true;
+    const excluded = new Set(e.exdates.map((x) => floatOf(e, x, household)));
+    return expand(e.rrule, startFloat, startFloat, last).some((f) => !excluded.has(f));
+  }
+
+  type Scope =
+    | { kind: 'all' }
+    | { kind: 'one' | 'following'; occurrence: { start: string; end: string; float: number } };
+
+  /** Work out what a scoped write applies to. One-off events and `scope=all` act on the whole event. */
+  function resolveScope(e: EventRecord, query: unknown): Scope {
+    const { scope = 'all', occurrenceStart } = parse(scopeQuery, query ?? {});
+    if (!e.rrule || scope === 'all') return { kind: 'all' };
+    if (!occurrenceStart) throw badRequest('occurrenceStart is required to change one date of a repeating event');
+    const household = tz();
+    const valid = e.allDay ? isValidIsoDate(occurrenceStart) : parseInstant(occurrenceStart) !== null;
+    const occurrence = valid ? findOccurrence(e, occurrenceStart, household) : null;
+    if (!occurrence) throw badRequest('That is not one of the dates of this repeating event');
+    if (scope === 'following') {
+      // "This and following" from the first live date is simply the whole series.
+      const startFloat = startFloatOf(e, household);
+      const excluded = new Set(e.exdates.map((x) => floatOf(e, x, household)));
+      const anyBefore = expand(e.rrule, startFloat, startFloat, occurrence.float - 1).some((f) => !excluded.has(f));
+      if (!anyBefore) return { kind: 'all' };
+    }
+    return { kind: scope, occurrence };
+  }
+
+  /** A local, editable event by id — or the right refusal. */
+  function editable(id: string): EventRecord {
+    if (isBirthdayId(id)) {
+      const member = app.listMembers().find((m) => m.id === id.slice(BIRTHDAY_PREFIX.length));
+      if (!member?.birthday) throw notFound('No such event');
+      throw forbidden(`Birthdays come from the family list — change ${member.name}'s birthday there`);
+    }
+    const e = store.event(id);
+    if (!e) throw notFound('No such event');
+    if (e.source !== 'local') throw forbidden('This event comes from a subscribed calendar and cannot be changed here');
+    return e;
+  }
+
+  /* ─────────────────────────── Notifications ────────────────────────── */
+
+  function whenText(e: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>): string {
+    const settings = app.settings.get();
+    const day: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
+    if (e.allDay) {
+      const fmt = new Intl.DateTimeFormat('en-GB', { ...day, timeZone: 'UTC' });
+      const first = fmt.format(new Date(`${e.start}T00:00:00Z`));
+      return e.end === e.start ? first : `${first} – ${fmt.format(new Date(`${e.end}T00:00:00Z`))}`;
+    }
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+      ...day,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: settings.timeFormat === '12h',
+      timeZone: settings.timezone,
+    });
+    return fmt.format(new Date(e.start));
+  }
+
+  /** Tell the other people on an event that it is new or has moved. Never throws. */
+  function announce(kind: 'created' | 'moved', e: CalendarEvent, actorId: ID | null): void {
+    try {
+      const involvesOthers = e.memberIds.length === 0 || e.memberIds.some((id) => id !== actorId);
+      if (!involvesOthers) return;
+      // Filling in history: nobody needs a ping about something already over.
+      const endMs = e.allDay ? zonedToUtc(tz(), e.end, '23:59').getTime() : Date.parse(e.end);
+      if (!e.rrule && endMs < Date.now()) return;
+      const notify = app.services.notify;
+      if (!notify) return;
+      const actor = actorId ? app.listMembers().find((m) => m.id === actorId)?.name : undefined;
+      const when = whenText(e);
+      const place = e.location ? ` · ${e.location}` : '';
+      const day = e.allDay ? e.start : localDate(tz(), new Date(e.start));
+      const sent = notify.send({
+        kind: 'event',
+        title: kind === 'created' ? `New event: ${e.title}` : `Event moved: ${e.title}`,
+        body:
+          kind === 'created'
+            ? `${when}${place}${actor ? ` — added by ${actor}` : ''}`
+            : `Now ${when}${place}${actor ? ` — changed by ${actor}` : ''}`,
+        url: `/calendar?date=${day}`,
+        memberIds: e.memberIds.length > 0 ? e.memberIds : undefined,
+        exceptMemberId: actorId,
+        dedupeKey: `event-${kind}:${e.id}:${e.start}:${e.end}`,
+      });
+      Promise.resolve(sent).catch((err) => app.log.warn({ err }, 'event notification failed'));
+    } catch (err) {
+      app.log.warn({ err }, 'event notification failed');
+    }
+  }
+
+  const timeChanged = (a: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>, b: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>): boolean =>
+    a.allDay !== b.allDay || a.start !== b.start || a.end !== b.end;
+
+  /* ─────────────────────────────── Queries ──────────────────────────── */
+
+  function occurrences(from: string, to: string, opts: { memberId?: string; categoryId?: string; clamp?: boolean } = {}): EventOccurrence[] {
+    const household = tz();
+    const range = parseRange(household, from, to, opts.clamp ?? false);
+    let list: EventOccurrence[] = [];
+    for (const e of store.eventsInWindow(range.fromMs, range.toMs)) {
+      if (opts.categoryId && e.categoryId !== opts.categoryId) continue;
+      list.push(...occurrencesOf(e, range, household));
+    }
+    const members = app.listMembers();
+    if (members.some((m) => m.birthday)) {
+      const birthdayCategory = store.birthdayCategoryId();
+      if (!opts.categoryId || opts.categoryId === birthdayCategory) list.push(...birthdayOccurrences(members, birthdayCategory, range));
+    }
+    list = liveMembers(list);
+    // An event with nobody named on it is for the whole family, so it matches any member.
+    if (opts.memberId) list = list.filter((o) => o.memberIds.length === 0 || o.memberIds.includes(opts.memberId!));
+    return sortOccurrences(list, household);
+  }
+
+  app.get('/api/events', async (req): Promise<EventOccurrence[]> => {
+    const query = parse(rangeQuery, req.query);
+    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
+    const { id } = req.params;
+    if (isBirthdayId(id)) {
+      const member = app.listMembers().find((m) => m.id === id.slice(BIRTHDAY_PREFIX.length));
+      const event = member ? birthdayEvent(member, store.birthdayCategoryId()) : null;
+      if (!event) throw notFound('No such event');
+      return event;
+    }
+    const e = store.event(id);
+    if (!e) throw notFound('No such event');
+    return present(e);
+  });
+
+  /* ─────────────────────────────── Writes ───────────────────────────── */
+
+  app.post('/api/events', async (req): Promise<CalendarEvent> => {
+    const body = parse(eventCreate, req.body);
+    const allDay = body.allDay ?? false;
+    const now = nowIso();
+    const event: EventRecord = {
+      id: newId(),
+      title: body.title,
+      description: body.description ?? '',
+      location: body.location ?? '',
+      categoryId: checkCategory(body.categoryId ?? null),
+      memberIds: checkMembers(body.memberIds ?? []),
+      allDay,
+      ...checkTimes(allDay, body.start, body.end),
+      rrule: cleanRule(body.rrule),
+      exdates: [],
+      reminders: cleanReminders(body.reminders ?? []),
+      albumId: body.albumId ?? null,
+      source: 'local',
+      feedId: null,
+      createdBy: req.auth!.memberId,
+      createdAt: now,
+      updatedAt: now,
+      uid: null,
+      tz: null,
+      seriesId: null,
+      seriesStart: null,
+    };
+    assertRepeats(event);
+    store.saveEvent(event, tz());
+    app.bus.publish('events');
+    hooks.emit([{ kind: 'saved', event, previous: null }]);
+    platform.created(req, event);
+    const created = present(event);
+    announce('created', created, req.auth!.memberId);
+    return created;
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
+    const current = editable(req.params.id);
+    const patch = parse(eventPatch, req.body ?? {});
+    const scope = resolveScope(current, req.query);
+    const household = tz();
+    const actor = req.auth!.memberId;
+    const now = nowIso();
+
+    if (scope.kind === 'all') {
+      const next = merge(current, patch);
+      next.updatedAt = now;
+      store.saveEvent(next, household);
+      app.bus.publish('events');
+      hooks.emit([{ kind: 'saved', event: next, previous: current }]);
+      platform.updated(req, current, next);
+      const result = present(next);
+      if (timeChanged(current, next)) announce('moved', result, actor);
+      return result;
+    }
+
+    const occ = scope.occurrence;
+
+    if (scope.kind === 'one') {
+      // Take this date out of the series and stand a one-off event in its place.
+      const detached = merge(
+        { ...current, id: newId(), start: occ.start, end: occ.end, rrule: null, exdates: [], uid: null, tz: null },
+        { ...patch, rrule: null },
+      );
+      Object.assign(detached, { seriesId: current.id, seriesStart: occ.start, createdBy: actor, createdAt: now, updatedAt: now });
+      const master: EventRecord = { ...current, exdates: uniq([...current.exdates, occ.start]).sort(), updatedAt: now };
+      store.transaction(() => {
+        store.saveEvent(master, household);
+        store.saveEvent(detached, household);
+      });
+      app.bus.publish('events');
+      hooks.emit([
+        { kind: 'saved', event: master, previous: current },
+        { kind: 'saved', event: detached, previous: null, parentId: current.id },
+      ]);
+      platform.updated(req, { ...current, start: occ.start, end: occ.end }, detached, 'one date');
+      const result = present(detached);
+      if (timeChanged({ allDay: current.allDay, start: occ.start, end: occ.end }, detached)) announce('moved', result, actor);
+      return result;
+    }
+
+    // This and following: end the old series the day before, start a new one here.
+    const used = countBefore(current.rrule!, startFloatOf(current, household), occ.float);
+    const next = merge(
+      {
+        ...current,
+        id: newId(),
+        start: occ.start,
+        end: occ.end,
+        rrule: continueRule(current.rrule!, used),
+        exdates: current.exdates.filter((x) => !earlier(current.allDay, x, occ.start)),
+        uid: null,
+      },
+      patch,
+    );
+    Object.assign(next, { seriesId: null, seriesStart: null, createdBy: actor, createdAt: now, updatedAt: now });
+    const master: EventRecord = {
+      ...current,
+      rrule: truncateBefore(current.rrule!, occ.float),
+      exdates: current.exdates.filter((x) => earlier(current.allDay, x, occ.start)),
+      updatedAt: now,
+    };
+    store.transaction(() => {
+      store.saveEvent(master, household);
+      store.saveEvent(next, household);
+      store.moveDetached(current.id, next.id, occ.start);
+    });
+    app.bus.publish('events');
+    hooks.emit([
+      { kind: 'saved', event: master, previous: current },
+      { kind: 'saved', event: next, previous: null, parentId: current.id },
+    ]);
+    platform.updated(req, { ...current, start: occ.start, end: occ.end }, next, 'this and later dates');
+    const result = present(next);
+    if (timeChanged({ allDay: current.allDay, start: occ.start, end: occ.end }, next)) announce('moved', result, actor);
+    return result;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/events/:id', async (req) => {
+    const current = editable(req.params.id);
+    const scope = resolveScope(current, req.query);
+    const household = tz();
+    const now = nowIso();
+
+    const changes: LocalEventChange[] = [];
+    let removed: EventRecord[] | null = null;
+    const removeAll = () => {
+      removed = store.detached(current.id);
+      changes.push({ kind: 'deleted', event: current }, ...removed.map((event): LocalEventChange => ({ kind: 'deleted', event })));
+      store.deleteEvent(current.id);
+      store.deleteDetached(current.id);
+    };
+
+    store.transaction(() => {
+      if (scope.kind === 'all') return removeAll();
+      const occ = scope.occurrence;
+      if (scope.kind === 'one') {
+        const master: EventRecord = { ...current, exdates: uniq([...current.exdates, occ.start]).sort(), updatedAt: now };
+        // Removing the last remaining date removes the event.
+        if (!hasLiveOccurrence(master)) return removeAll();
+        changes.push({ kind: 'saved', event: master, previous: current });
+        return store.saveEvent(master, household);
+      }
+      const master: EventRecord = {
+        ...current,
+        rrule: truncateBefore(current.rrule!, occ.float),
+        exdates: current.exdates.filter((x) => earlier(current.allDay, x, occ.start)),
+        updatedAt: now,
+      };
+      changes.push({ kind: 'saved', event: master, previous: current }, ...store.detached(current.id, occ.start).map((event): LocalEventChange => ({ kind: 'deleted', event })));
+      store.saveEvent(master, household);
+      store.deleteDetached(current.id, occ.start);
+    });
+    hooks.emit(changes);
+    if (removed) platform.deleted(req, current, removed);
+    else if (scope.kind !== 'all') platform.removedDates(req, current, scope.kind, scope.occurrence.start);
+    app.bus.publish('events');
+    return { ok: true };
+  });
+
+  /* ─────────────────────────────── Service ──────────────────────────── */
+
+  app.services.events = {
+    occurrences: (from, to) => occurrences(from, to, { clamp: true }),
+  };
+  app.services.calendar = {
+    eventExists: (eventId) => calendarHooks(app).store.event(eventId) !== null,
+    onEventDeleted(listener) {
+      calendarHooks(app).onLocalChange((changes) => {
+        for (const change of changes) if (change.kind === 'deleted') listener(change.event.id);
+      });
+    },
+  };
+
+  return { occurrences };
+}

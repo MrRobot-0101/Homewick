@@ -1,0 +1,43 @@
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  letter-spacing: var(--tracking-body);
+  font-optical-sizing: auto;
+  /* Inter: a lower-case l with a tail and a capital I with serifs, so names and codes read clearly. */
+  font-feature-settings: 'cv05', 'cv08';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+h1, h2, h3, h4 { font-family: var(--font-display); font-weight: var(--weight-semibold); line-height: 1.2; margin: 0; letter-spacing: var(--tracking-tight); text-wrap: balance; }
+h1 { font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: 1.15; letter-spacing: var(--tracking-tighter); }
+h2 { font-size: var(--text-xl); letter-spacing: -0.018em; }
+h3 { font-size: var(--text-lg); }
+h4 { font-size: var(--text-md); letter-spacing: var(--tracking-body); }
+p { margin: 0; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:where(p, li, dd, td, label, small) a:not([class]) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+img { max-width: 100%; display: block; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+::selection { background: var(--accent-soft); }
+.tabular { font-variant-numeric: tabular-nums; }
+/* Money and number tables line their figures up. */
+table { font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

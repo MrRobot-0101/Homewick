@@ -1,0 +1,672 @@
+# Installing Homewick
+
+This guide gets Homewick running on a computer at home and reachable from the
+family's phones. It is written for someone comfortable following instructions
+in a terminal, not for an expert.
+
+- [What you need](#what-you-need)
+- [Route A: Docker](#route-a-docker-recommended) (recommended)
+- [Route B: Node.js and systemd](#route-b-nodejs-and-systemd)
+- [HTTPS: needed for phones](#https-needed-for-phones)
+- [Setting PUBLIC_URL](#setting-public_url)
+- [Ports](#ports)
+- [Backups](#backups)
+- [Updating](#updating)
+- [Checking it is healthy](#checking-it-is-healthy)
+- [Troubleshooting](#troubleshooting)
+
+## What you need
+
+- **A computer that stays on.** Any of these is fine:
+  - a Raspberry Pi 4 or 5 (2 GB of memory or more) running the **64-bit**
+    Raspberry Pi OS — the 32-bit OS is not supported;
+  - a NAS that can run Docker containers (Synology, QNAP, Unraid, TrueNAS…)
+    with an Intel/AMD or 64-bit ARM processor;
+  - any Linux PC, mini PC or old laptop.
+- **Somewhere safe for the data.** A Raspberry Pi's SD card will do to begin
+  with, but an SSD is kinder to a database and to your photos. Whatever you
+  use, set up a backup ([BACKUP.md](BACKUP.md)).
+- **About ten minutes**, plus a few more for the first build on a Pi.
+
+Homewick uses very little: a few hundred megabytes of memory and next to no
+processor time when idle. Disk space is mostly your photos.
+
+## Route A: Docker (recommended)
+
+### 1. Install Docker
+
+On Raspberry Pi OS, Debian or Ubuntu:
+
+```sh
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+```
+
+Log out and back in so the second line takes effect. On a NAS, install the
+vendor's container app instead (Synology calls it Container Manager).
+
+### 2. Download Homewick and start it
+
+```sh
+mkdir homewick && cd homewick
+curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/homewick/main/compose.yaml
+docker compose up -d
+```
+
+Docker downloads the ready-made image for your machine (ordinary PCs and NAS
+boxes, 64-bit Raspberry Pis and Apple Silicon Macs) and starts it. Nothing is
+compiled, and you do not need Node.js. Compose 2.24 or newer is needed (any
+Docker installed in the last couple of years has it).
+
+Optional settings go in a file called `.env` next to `compose.yaml`; the
+defaults are fine to start with. [`.env.example`](../.env.example) lists them
+all.
+
+One of those settings is worth knowing about from the start: Homewick can fetch
+your bin days from your council through an optional helper. To use it, put
+`HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
+image is about 300 MB bigger. See
+[Bin days from your council](INTEGRATIONS.md#bin-days-from-your-council).
+
+### 3. Open it
+
+On any device on the same network, open `http://<name-or-address>:4000` — for
+a Raspberry Pi with the default name that is `http://raspberrypi.local:4000`.
+You should see "Welcome to Homewick". Fill it in, choosing a PIN, and you are the
+family admin. Every grown-up has a PIN; children's are optional.
+
+### Where the data is
+
+Compose keeps everything in a Docker volume called `hearth-data` (shown as
+`hearth_hearth-data` in `docker volume ls`). If you would rather have it in an
+ordinary folder — easier to see and back up — edit `compose.yaml` as its
+comments describe, replacing the volume line with:
+
+```yaml
+      - ./data:/data
+```
+
+and make the folder writable by the user Homewick runs as inside the container:
+
+```sh
+mkdir -p data
+sudo chown -R 1000:1000 data
+```
+
+Homewick's own nightly backups go to a second volume, `hearth-backups`
+(`hearth_hearth-backups` in `docker volume ls`), mounted at `/backups` inside
+the container. Compose sets `BACKUP_DIR=/backups` for you. See
+[Backups](#backups) for putting them on another disk.
+
+### On a NAS
+
+Most NAS container apps can create a "project" from a `compose.yaml` file.
+Put `compose.yaml` (and `.env`, if you use one) in a folder on the NAS and
+create the project from that folder. Map the data volume to a shared folder that your
+NAS already backs up.
+
+### Without Compose
+
+```sh
+docker run -d --name hearth --init --restart unless-stopped \
+  -p 4000:4000 -v hearth-data:/data -v hearth-backups:/backups -e BACKUP_DIR=/backups \
+  ghcr.io/mrrobot-0101/homewick-server:latest
+```
+
+To build the image yourself from a copy of this repository instead:
+`docker build -t homewick .` (add `--build-arg COUNCIL_BINS=1` for the council
+helper).
+
+## Route B: Node.js and systemd
+
+Use this if you would rather not run Docker. The steps are for Raspberry Pi
+OS, Debian or Ubuntu.
+
+### 1. Install Node.js 22
+
+```sh
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs git
+node --version    # should print v22 or newer
+```
+
+### 2. Create a user and fetch the code
+
+```sh
+sudo useradd --system --create-home --home-dir /var/lib/hearth --shell /usr/sbin/nologin hearth
+sudo mkdir -p /opt/hearth
+sudo chown hearth:hearth /opt/hearth
+sudo -u hearth -H git clone https://github.com/MrRobot-0101/homewick.git /opt/hearth
+```
+
+### 3. Install and build
+
+```sh
+cd /opt/hearth
+sudo -u hearth -H npm ci
+sudo -u hearth -H npm run build
+sudo -u hearth -H cp .env.example .env
+```
+
+`npm ci` downloads ready-made builds of the two native components Homewick
+uses (the database and the image resizer). If it stops with a compiler error
+instead, install the build tools and run it again:
+
+```sh
+sudo apt-get install -y build-essential python3
+```
+
+Edit `/opt/hearth/.env` if you want to change anything (`sudoedit
+/opt/hearth/.env`). With this route the data lives in `/var/lib/hearth/data`
+unless you set `DATA_DIR` there, and the nightly backups go to
+`/var/lib/hearth/data/backups` unless you set `BACKUP_DIR` (see
+[Backups](#backups)).
+
+Optional: to have Homewick fetch bin days for councils it cannot look up by
+itself, install the council helper as well (it needs Python 3.12 or newer) —
+the four commands are under
+[Bin days from your council](INTEGRATIONS.md#switching-on-the-helper).
+
+### 4. Run it as a service
+
+```sh
+sudo cp deploy/hearth.service /etc/systemd/system/hearth.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now hearth
+```
+
+Homewick now starts on boot and restarts if it ever stops. Open
+`http://<name-or-address>:4000`.
+
+```sh
+systemctl status hearth     # is it running?
+journalctl -u hearth -f     # watch the log
+```
+
+The service file assumes npm is at `/usr/bin/npm` (run `which npm` to check)
+and that the code is in `/opt/hearth`. If either differs, edit the copy in
+`/etc/systemd/system/` and run `sudo systemctl daemon-reload` again.
+
+(For the demo family, run this once before step 4:
+`sudo -u hearth -H env DATA_DIR=/var/lib/hearth/data npm run seed`.)
+
+### Just trying it out
+
+No service needed:
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Homewick does not read `.env` by itself when started this way. To use one:
+
+```sh
+set -a; . ./.env; set +a; npm start
+```
+
+## HTTPS: needed for phones
+
+Up to here Homewick is on a plain `http://` address. That is fine on a laptop,
+but phones insist on a secure `https://` address before they will:
+
+- **install Homewick as an app** (rather than a mere bookmark),
+- **show notifications**,
+- **share location**, for "time to leave" and place reminders,
+- **receive photos from the share sheet**.
+
+So HTTPS is not an optional extra — plan to do one of the following.
+
+### Option 1: Tailscale (easiest, and private)
+
+[Tailscale](https://tailscale.com) joins your own devices into a private
+network that works at home and away, and gives the Homewick computer a proper
+HTTPS address that only your devices can reach. Nothing is opened to the
+internet and you do not need a domain name. It is free for personal use.
+
+1. Create a Tailscale account and install Tailscale on the Homewick computer:
+
+   ```sh
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   ```
+
+2. In the Tailscale admin console, on the **DNS** page, make sure **MagicDNS**
+   is on and enable **HTTPS Certificates**.
+3. Tell Tailscale to serve Homewick over HTTPS:
+
+   ```sh
+   sudo tailscale serve --bg 4000
+   ```
+
+   It prints the address, which looks like
+   `https://raspberrypi.your-tailnet.ts.net`. (`tailscale serve status` shows
+   it again; `sudo tailscale serve reset` turns it off.)
+4. Put that address in `.env` as `PUBLIC_URL` and restart Homewick — see
+   [below](#setting-public_url).
+5. Install the Tailscale app on each family phone and sign in to the same
+   Tailscale account (or invite family members to your tailnet). Homewick now
+   opens at the `https://…ts.net` address, at home or out and about, as long
+   as Tailscale is switched on on the phone.
+
+Two things to know:
+
+- A device without Tailscale cannot reach that address at all. That is the
+  point, but it includes Google's servers — so Google Calendar cannot
+  subscribe to Homewick's calendar feed through a Tailscale-only address. See
+  [PHONES.md](PHONES.md#seeing-homewick-events-in-google-calendar) for ways
+  round it.
+- A wall display on the home network does not need Tailscale; it can keep
+  using the plain `http://…:4000` address. See
+  [WALL-DISPLAY.md](WALL-DISPLAY.md).
+
+### Option 2: Caddy with your own domain
+
+If you own a domain name and are happy for Homewick to be reachable from the
+internet, [Caddy](https://caddyserver.com) will fetch and renew a free
+certificate for you automatically.
+
+1. Create a DNS record (for example `hearth.example.com`) pointing at your
+   home's public IP address. If that address changes from time to time, use
+   your router's or DNS provider's dynamic DNS feature.
+2. On your router, forward ports **80** and **443** to the Homewick computer.
+3. Copy the example configuration and put your domain in it:
+
+   ```sh
+   cp deploy/Caddyfile.example deploy/Caddyfile
+   ```
+
+4. Set `PUBLIC_URL=https://hearth.example.com` in `.env`.
+5. **Docker:** in `compose.yaml`, uncomment the `caddy` service and the
+   two `caddy-…` volumes at the bottom, then run `docker compose up -d`.
+   **Node.js route:** install Caddy from its website, copy the file to
+   `/etc/caddy/Caddyfile`, change `hearth:4000` to `127.0.0.1:4000` in it, and
+   run `sudo systemctl reload caddy`.
+
+Because this puts Homewick on the public internet, keep invite links and
+display links to yourselves, and keep Homewick updated. (Every adult already has
+a PIN: Homewick asks for one.)
+
+### Option 3: Pangolin (your own tunnel and login gate)
+
+If you already run [Pangolin](https://github.com/fosrl/pangolin), Homewick sits
+behind it like any other resource. Pangolin supplies the `https://` address
+and an extra sign-in in front of Homewick, and nothing needs opening on your
+router.
+
+1. **Connect the machine as a site.** If the machine running Homewick is not
+   already a Pangolin site, create one in the Pangolin dashboard and run its
+   connector next to Homewick. `compose.yaml` has a commented-out `newt`
+   service for this: put the three values the dashboard gives you into `.env`
+   (`PANGOLIN_ENDPOINT`, `NEWT_ID`, `NEWT_SECRET`), uncomment the service and
+   run `docker compose up -d`. (Pangolin is moving from Newt to its
+   `pangolin-cli` connector; use whichever your dashboard offers — the target
+   below is the same.)
+2. **Create a public HTTP resource** for Homewick, e.g. `hearth.example.com`,
+   with the target `hearth` port `4000` over plain `http` when the connector
+   runs in the same Compose project (otherwise the machine's LAN address and
+   the published port). If the connector cannot reach `hearth` by name, use
+   the host's address and port instead.
+3. **Set `PUBLIC_URL=https://hearth.example.com`** in `.env` and restart
+   Homewick, so invite links, display links and the calendar feed use it.
+4. **Choose how people get through Pangolin's gate.** In the resource's
+   authentication settings:
+   - *Browsers* (the installable web app, the wall display): sign in through
+     Pangolin's own login page the first time; the browser then remembers it.
+   - *The Android app*: it checks the address before opening it and does not
+     go through Pangolin's login page, so give it a header instead — either create a **Shareable Link** and use
+     its access token (two headers, `P-Access-Token-Id` and `P-Access-Token`
+     by default), or switch on **Header Auth** (a username and password, sent
+     as `Authorization: Basic …`). Type them into the app under **Advanced**
+     on its connect screen — see [ANDROID.md](ANDROID.md). Pangolin expects
+     the header on every request, and the app sends it on every request.
+5. **Let outside services reach the two things they need** (only if you use
+   them). Under the resource's **Rules** tab add *Bypass Auth* rules of type
+   Path:
+   - `ical/*` — the read-only calendar feed that Google Calendar or another
+     calendar app subscribes to. The long secret in the address is its
+     protection.
+   - `api/gcal/callback` — where Google returns after someone connects their
+     Google Calendar.
+   - `manifest.webmanifest` and `icons/*` — the app's name and icons, which
+     Chrome reads when you choose *Install*. Neither holds anything private.
+     Without them Chrome may show a plain letter for an icon and say *This app
+     cannot be installed*.
+
+   Leave everything else behind the gate.
+6. Pangolin decides who can reach Homewick; each person's Homewick PIN decides who
+   is who (every adult has one).
+7. **Check it from Homewick.** Open Homewick once through the Pangolin address,
+   then look at **Settings → Integrations** (admins). **Remote access
+   (Pangolin)** says whether requests are arriving through your `PUBLIC_URL`
+   over `https`. That is all Homewick can see: it cannot test the tunnel itself.
+
+These details come from Pangolin's documentation at the time of writing and
+have not been tested against a live Pangolin; menu names may differ between
+versions. Two things to check on your own setup: that live updates keep
+flowing (Homewick holds `/api/stream` and `/api/assistant/chat` open), and that
+photo uploads of up to 40 MB get through.
+
+### Other ways
+
+Any reverse proxy or tunnel that gives you an `https://` address will work
+(nginx, Traefik, a Cloudflare Tunnel, your NAS's built-in reverse proxy), as
+long as it:
+
+- passes on the `X-Forwarded-Proto` and `X-Forwarded-Host` headers, so Homewick
+  knows it is being reached over HTTPS;
+- does not buffer responses from `/api/stream` and `/api/assistant/chat`
+  (these are long-lived live streams);
+- allows large uploads — photos can be up to 40 MB each.
+
+## Setting PUBLIC_URL
+
+`PUBLIC_URL` is the address the family uses to reach Homewick, with no slash on
+the end, for example `PUBLIC_URL=https://raspberrypi.your-tailnet.ts.net`.
+Homewick uses it whenever it writes a link for you: invite links and QR codes,
+wall-display pairing links and the calendar feed address. Without it, Homewick
+uses whatever address the link was created from, which is usually right but
+can come out as `http://` or as a local address.
+
+Set it in `.env`, then restart:
+
+```sh
+docker compose up -d            # Docker (re-reads .env)
+sudo systemctl restart hearth   # Node.js route
+```
+
+Open Homewick through that address from then on. A phone signed in at the old
+`http://…:4000` address will need signing in again at the new one, because
+browsers treat them as different sites — an invite from **Settings → Family**
+is the quickest way.
+
+## Ports
+
+| Port | Used for | Needs opening? |
+| --- | --- | --- |
+| 4000 | Homewick itself (plain HTTP) | Only within your home network. Never forward it from your router. Change the host side with `HEARTH_PORT` in `.env` (Docker) or `PORT` (Node.js route). |
+| 80 and 443 | Caddy, if you chose Option 2 | Yes — forwarded from the router to the Homewick computer |
+| none | Tailscale | No ports to open or forward |
+
+If the computer runs a firewall, allow port 4000 from the local network, for
+example `sudo ufw allow from 192.168.0.0/16 to any port 4000 proto tcp`.
+
+## Backups
+
+Homewick backs itself up every night, checks every copy, and once a week makes
+sure the newest one can really be restored. An admin can see how it is going,
+press **Back up now** or **Test a restore**, and change the timing under
+**Settings → Backups**. The full details are in
+[BACKUP.md](BACKUP.md#homewicks-built-in-backups).
+
+**Where they are stored**
+
+| Install | Folder |
+| --- | --- |
+| Docker Compose | `/backups` in the container: the `hearth-backups` volume |
+| Docker without Compose, or Node.js | `backups` inside the data folder (`/data/backups` in a container, `/var/lib/hearth/data/backups` with the Node.js route) |
+
+Each backup is a folder named like `hearth-backup-2026-12-07-023112`, holding
+`hearth.db`, `photos/`, `attachments/`, a `manifest.json` with a checksum for
+every file, and a `verified.json` that is only written once the copy has
+passed its checks.
+
+**A different disk is much better.** A backup on the same disk does not
+survive that disk failing, and the Backups page warns you when that is the
+case. For Docker Compose, replace `hearth-backups:/backups` in
+`compose.yaml` with a folder on the other disk and make it writable by
+uid 1000:
+
+```sh
+sudo mkdir -p /mnt/usb/hearth-backups
+sudo chown -R 1000:1000 /mnt/usb/hearth-backups
+# in compose.yaml:  - /mnt/usb/hearth-backups:/backups
+docker compose up -d
+```
+
+For the Node.js route, set `BACKUP_DIR` in `.env` to a folder the `hearth`
+user can write to and restart. Keep it outside `/home`: the service file
+stops Homewick reaching anything under `/home`.
+
+**Settings in `.env`** (all optional; once an admin saves **Settings →
+Backups**, their choices win):
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `BACKUP_DIR` | `backups` inside `DATA_DIR` (Compose: `/backups`) | Where backups are written. Cannot be changed in the app. |
+| `BACKUP_ENABLED` | `1` | `0` = no nightly backups until an admin switches them on. |
+| `BACKUP_TIME` | `02:30` | Household time after which the nightly backup runs. |
+| `BACKUP_KEEP_NIGHTLY` | `7` | Days of nightly backups to keep (1–60). |
+| `BACKUP_KEEP_WEEKLY` | `4` | Weekly backups to keep as well (up to 52). |
+
+**Restoring.** A backup folder has the same layout as the data folder, so
+restoring is: stop Homewick, empty the data folder, copy `hearth.db`, `photos/`
+and `attachments/` from a backup that has a `verified.json` into it, give the
+files to the user Homewick runs as, and start Homewick. It applies any newer
+database updates as it starts. The exact commands for Docker and for the
+Node.js route are in
+[Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
+
+Your `.env`, `compose.yaml` and `deploy/Caddyfile` are not in the
+backups: keep your own copy of them.
+
+## Updating
+
+Read [CHANGELOG.md](../CHANGELOG.md) for what changes.
+
+### Docker: pull the new image
+
+Each release publishes a ready-made image (for ordinary PCs and NAS boxes, and for 64-bit Raspberry Pis and
+Apple Silicon Macs). `compose.yaml` follows **latest**, which always points at the newest approved
+release, so updating is one line, from the folder that holds `compose.yaml`:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+There is no script to run and nothing to check out. As the new version starts, **before it changes anything**:
+
+1. Homewick looks at which version last ran on your household's data.
+2. If it was an older version, it makes a backup in its backup folder (the `hearth-backups` volume, or wherever
+   [Backups](#backups) point) and **verifies it** exactly as it verifies the nightly backups: the copy is
+   re-opened, its integrity is checked, and every table and file is compared with the manifest. The backup is
+   listed in **Settings → Backups** as **Before updating to 0.5** (with its folder name), and retention keeps
+   the two newest of these apart from the nightly and weekly copies.
+3. Only then does it update the database. If the backup cannot be made (for example, the backup disk is full),
+   Homewick **does not start and does not touch the data**. `docker compose logs hearth` says why; Docker
+   keeps trying again, so fixing the cause (freeing some space) is enough, or go back to the version you had
+   (below).
+4. Admins see a one-time **Updated to 0.5** card on Today, linking to what's new and saying when a backup was
+   made first.
+
+While Homewick backs up, it does not answer yet: with many photos that can take a few minutes. Phones, wall
+displays and calendar subscriptions carry on afterwards: sign-ins, pairings and feed addresses are all kept.
+To see that it worked: **Settings → About** shows the version, and **Settings → Backups** lists the backup.
+
+**With the council helper,** `HOMEWICK_VARIANT=-council` in `.env` keeps you on the image that includes it
+(`:latest-council`).
+
+**Staying on one release.** To stop following the newest release, name one in `.env`, for example
+`HOMEWICK_TAG=0.5`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+newest release again.
+
+### Going back to the previous version
+
+If something is wrong after an update, go back to the release you had and restore the backup Homewick made
+just before it updated the data. Anything recorded in Homewick since the update is lost, so do it soon.
+
+**1. Find the backup.** It is the newest one labelled **Before updating to 0.5** in **Settings → Backups**,
+which shows its folder name (`hearth-backup-<date>-<time>`); the Today card names it too. If Homewick does not
+start, list the backups made before an update from the server:
+
+```sh
+docker compose run --rm --no-deps hearth sh -c 'grep -l "\"kind\": \"pre-upgrade\"" /backups/hearth-backup-*/manifest.json'
+```
+
+**2. Pin the previous release** by adding a line to `.env` (keep `HOMEWICK_VARIANT=-council` if you have it):
+
+```sh
+echo "HOMEWICK_TAG=0.4" >> .env
+```
+
+**3. Restore the backup with the previous release's image**, as in
+[Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup), with the folder name from step 1:
+
+```sh
+docker compose stop hearth
+docker compose pull hearth        # downloads the 0.4 image again if this machine no longer has it
+docker compose run --rm --no-deps --user root hearth sh -c '
+  set -e
+  B=/backups/hearth-backup-2026-12-08-101500
+  test -f "$B/verified.json"
+  find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
+  cp "$B/hearth.db" /data/hearth.db
+  [ -d "$B/photos" ] && cp -a "$B/photos" /data/
+  [ -d "$B/attachments" ] && cp -a "$B/attachments" /data/
+  chown -R node:node /data'
+docker compose up -d
+```
+
+This works even when the newer version will not start: the restore runs a shell in the image, not Homewick.
+`docker compose up -d` then starts the pinned release on the restored data.
+
+**If the update stopped because the backup could not be made,** the data was never changed: step 2 and
+`docker compose up -d` are enough.
+
+**Always restore, never just pin.** From 0.5 on, Homewick refuses to start on data that a newer version has
+already updated, and says so in `docker compose logs hearth`, naming the backup to restore. 0.4 and earlier
+do not check this, so going back to them without restoring the backup is not safe. (`HEARTH_ALLOW_DOWNGRADE=1`
+in `.env` starts anyway; only use it if you know the newer version changed nothing the older one relies on.)
+
+**To follow the newest release again,** remove the `HOMEWICK_TAG` line from `.env` once a fixed release is
+out, then `docker compose pull && docker compose up -d`. Homewick makes a fresh backup before it updates the
+data again.
+
+### Special cases
+
+- **A newer `compose.yaml`:** the changelog says when a release changes it. Download it again over yours
+  (keep `.env` and any services you added).
+- **Backups somewhere else:** see [Backups](#backups). Homewick's own backup before an update goes wherever
+  its backups go.
+
+### Node.js route
+
+```sh
+cd /opt/hearth
+sudo -u hearth -H git fetch --tags origin
+sudo -u hearth -H git checkout --detach v0.5      # the release you want
+sudo -u hearth -H npm ci
+sudo -u hearth -H npm run build
+sudo systemctl restart hearth
+```
+
+As with Docker, Homewick makes and verifies a backup (in `BACKUP_DIR`) before it updates its database, and
+does not start if it cannot; `journalctl -u hearth` says why. To go back, check out the previous release,
+`npm ci && npm run build`, and restore that backup as in
+[Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
+
+If you use the optional council helper for bin days, see
+[When a council changes its website](INTEGRATIONS.md#when-a-council-changes-its-website) to fetch the newest
+copy of it.
+
+Homewick upgrades its own database when it starts; there is nothing to run by hand. Phones and wall displays
+pick up the new version of the app by themselves, usually within the hour or the next time they are opened.
+
+## Checking it is healthy
+
+```sh
+curl http://localhost:4000/api/health
+```
+
+should answer `{"ok":true,"name":"hearth"}`. With Docker, `docker compose ps`
+shows `healthy` once Homewick has been up for a minute, and
+`docker compose logs -f hearth` shows its log. Inside the app,
+**Settings → About** shows "Server connected". Admins can also look at
+**Settings → Integrations**, which shows how each outside service is doing
+and when it last worked, and **Settings → Backups**, which shows the last
+checked backup and the last restore test.
+
+## Troubleshooting
+
+**"Welcome to Homewick" never appears / the page will not load.** Check that
+Homewick is running (previous section), that you are using `http://` rather
+than `https://` on port 4000, and that the device is on the same network.
+
+**Docker: the container keeps restarting with a permissions error.** The data
+folder is not writable by Homewick, which runs as user 1000 inside the
+container. Run `sudo chown -R 1000:1000 data` on the folder you mapped.
+
+**Docker: "env file .env not found".** Run `cp .env.example .env`.
+
+**"Port 4000 is already in use".** Something else has it. Set `HEARTH_PORT`
+(Docker) or `PORT` (Node.js route) in `.env` to another number, such as 4080.
+
+**Raspberry Pi: the build fails or the image will not start.** Check you are
+on the 64-bit OS: `uname -m` should print `aarch64`. If it prints `armv7l`,
+re-install Raspberry Pi OS (64-bit).
+
+**The phone will not offer to install the app, or notifications are greyed
+out.** The phone is on an `http://` address. See
+[HTTPS](#https-needed-for-phones).
+
+**Chrome says "This app cannot be installed" and shows a plain letter as the
+icon.** Something in front of Homewick (a login gate such as Pangolin) answered
+Chrome's request for the app's name and icons with its own login page. Let
+`manifest.webmanifest` and `icons/*` through without the login (see
+[Pangolin](#option-3-pangolin-your-own-tunnel-and-login-gate), step 5), then
+reload the page and try again.
+
+**Invite links or the calendar link show the wrong address.** Set
+[`PUBLIC_URL`](#setting-public_url).
+
+**Someone has forgotten their PIN.** A family admin opens **Settings →
+Family**, taps the pencil next to them and chooses **Send a PIN reset link**.
+The link works once, for 24 hours; it lets them choose a new PIN and signs out
+their other devices.
+
+**The only admin has forgotten their PIN (or is locked out).** Make a reset
+link from the server itself, using the person's name as it appears in Homewick:
+
+```sh
+# Docker
+docker compose exec hearth node --import tsx src/cli.ts reset-pin "Kate"
+
+# Node.js route
+cd /opt/hearth/server
+sudo -u hearth -H env DATA_DIR=/var/lib/hearth/data node --import tsx src/cli.ts reset-pin "Kate"
+```
+
+It prints a one-time link (24 hours). Open it on the admin's phone or computer
+and choose a new PIN. Without `PUBLIC_URL` set, the link starts
+`http://<your Homewick address>`: put in the address you normally use. Run it
+with `members` instead of `reset-pin "…"` to list everyone's names. Homewick can
+keep running meanwhile.
+
+The command only needs the database, so it also works if Homewick itself will
+not start. Docker runs it inside the running container; if the container is
+stopped, use `docker compose run --rm hearth node --import tsx src/cli.ts
+reset-pin "Kate"` instead.
+
+**"Too many wrong PINs".** After five wrong PINs for one person, signing in as
+them pauses for a minute, then longer each time it happens again (up to an
+hour); many wrong PINs from one device pause that device. Wait, or use a reset
+link. Admins can see failed attempts in **Settings → Activity**.
+
+**After updating, a grown-up is asked to "Set your PIN".** Homewick now needs a
+PIN for every adult. They stay signed in, but must choose one before they can
+change anything. Anyone who is signed out and has no PIN is greyed out on the
+sign-in screen: an admin sends them a sign-in link from **Settings → Family**.
+
+**The Backups page says a backup failed, or warns about the disk.** The
+message on the page says what went wrong; the admins also get a
+notification. The usual causes are a full disk or a backup folder Homewick
+cannot write to: with Docker the folder must belong to uid 1000
+(`sudo chown -R 1000:1000 <folder>`), with the Node.js route to the `hearth`
+user. A backup that fails its checks is deleted, so it is never mistaken for
+a good one.
+
+**Starting again from scratch.** Stop Homewick and remove its data: for Docker,
+`docker compose down -v` (this deletes the `hearth-data` volume — your
+calendar and photos — for good); for the Node.js route, stop the service and
+delete the data folder.

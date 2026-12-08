@@ -1,0 +1,57 @@
+# systemd unit for running Hearth straight on Node.js (no Docker).
+# Full walkthrough: docs/INSTALL.md → "Route B: Node.js and systemd".
+#
+# This file assumes:
+#   - the code is in /opt/hearth (with `npm ci` and `npm run build` already run);
+#     not under /home, which this unit deliberately cannot see,
+#   - a dedicated user called "hearth" owns /opt/hearth,
+#   - Node.js 22+ is installed system-wide, so npm is /usr/bin/npm
+#     (check with `which npm` and change ExecStart if yours differs),
+#   - optional settings live in /opt/hearth/.env (see .env.example).
+#
+# Install:
+#   sudo cp deploy/hearth.service /etc/systemd/system/hearth.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now hearth
+# Look at the log:
+#   journalctl -u hearth -f
+
+[Unit]
+Description=Hearth family hub
+Documentation=file:///opt/hearth/docs/INSTALL.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hearth
+Group=hearth
+WorkingDirectory=/opt/hearth
+
+# Defaults first; anything in .env overrides them. The "-" means "fine if the file is missing".
+Environment=NODE_ENV=production
+Environment=PORT=4000
+Environment=DATA_DIR=/var/lib/hearth/data
+EnvironmentFile=-/opt/hearth/.env
+
+# systemd creates /var/lib/hearth, owned by the hearth user, for the data
+# (hearth.db and photos/) and for npm's own cache and logs.
+StateDirectory=hearth
+Environment=HOME=/var/lib/hearth
+
+ExecStart=/usr/bin/npm run start
+Restart=on-failure
+RestartSec=5
+# Stop everything npm started (tsx and the server), not just npm itself.
+KillMode=control-group
+TimeoutStopSec=20
+
+# A little hardening: no privilege escalation, a private /tmp, a read-only
+# system, and no access to anyone's home folder.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

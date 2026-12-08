@@ -1,0 +1,132 @@
+name: Release
+
+# Publishes a release when a version tag (v0.5, v0.6, …) is pushed. Tags are only pushed for approved
+# stable releases, so "latest" always means the newest approved release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Which version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: v
+        name: Check the tag matches VERSION
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION (${version})"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Typecheck, test and build
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck -w server
+      - run: npm run typecheck -w web
+      - run: npm test
+      - run: npm run build
+
+  image:
+    name: Server image${{ matrix.variant }}
+    needs: [version, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - variant: ''
+            council_bins: '0'
+          - variant: '-council'
+            council_bins: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homewick-server" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.name.outputs.image }}:${{ needs.version.outputs.version }}${{ matrix.variant }}
+            ${{ steps.name.outputs.image }}:latest${{ matrix.variant }}
+          build-args: |
+            COUNCIL_BINS=${{ matrix.council_bins }}
+            HOMEWICK_VERSION=${{ needs.version.outputs.version }}
+            HOMEWICK_REVISION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=Homewick: a private, self-hosted household management app
+            org.opencontainers.image.licenses=Elastic-2.0
+          cache-from: type=gha,scope=image${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=image${{ matrix.variant }}
+
+  publish:
+    name: GitHub release
+    needs: [version, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          awk -v h="## ${VERSION}" '$0 == h {on = 1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "::error::No '## ${VERSION}' section in CHANGELOG.md"; exit 1; fi
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homewick-server"
+          {
+            echo
+            echo "**Docker image:** \`${image}:${VERSION}\` (amd64 and arm64), and \`${image}:${VERSION}-council\` with the council bin-days helper."
+            echo
+            echo "**Install or update:** see the [README](https://github.com/${GITHUB_REPOSITORY}#install-with-docker)."
+          } >> notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: gh release create "v${VERSION}" compose.yaml --repo "${GITHUB_REPOSITORY}" --title "Homewick ${VERSION}" --notes-file notes.md --verify-tag

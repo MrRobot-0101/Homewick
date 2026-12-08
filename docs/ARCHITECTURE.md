@@ -1,0 +1,661 @@
+# Homewick — architecture & build contract
+
+Homewick is a self-hosted family hub for one household: shared calendar, lists,
+chores, photo albums, bin days, weather, things-to-do suggestions, an AI helper
+called **Ember**, and a portrait wall display. One Node server holds the data;
+every phone, browser and the wall display are clients of it.
+
+```
+packages/shared   TypeScript types for every JSON shape (THE API contract)
+server            Fastify 5 + better-sqlite3, run with tsx. Feature modules in src/modules/*
+web               React 18 + Vite + TanStack Query PWA. Features in src/features/*
+android-app       Capacitor Android wrapper (own package.json, not an npm workspace)
+docs              This file + setup guides
+```
+
+## Ground rules
+
+- `packages/shared/src/index.ts` is the contract. The server returns exactly
+  those shapes and the web app consumes exactly those shapes. Read it before
+  writing anything.
+- No secrets, no telemetry, and no calls to third-party hosts other than the
+  ones a feature documents. Make `fetch` injectable or mocked in tests, and
+  never let a failed fetch crash a request.
+- UK-first defaults (Europe/London, °C, bank holidays from gov.uk) but nothing
+  hard-coded that settings already expose.
+
+## Server
+
+### Module shape
+
+`server/src/modules/<name>/index.ts` default-exports a `HearthModule`
+(`core/types.ts`): `{ name, migrations, register(app) }`. Split into more files
+inside your module folder as you like.
+
+```ts
+import { z } from 'zod';
+import type { HearthModule } from '../../core/types.js';
+import { newId, nowIso, notFound, parse } from '../../core/util.js';
+
+const mod: HearthModule = {
+  name: 'lists',
+  migrations: [{ id: 'lists-001-init', sql: `CREATE TABLE lists (...);` }],
+  register(app) {
+    app.get('/api/lists', async () => { ... });               // signed-in members + displays (GET)
+    app.post('/api/lists', { config: { adult: true } }, ...);  // admin/adult only
+    app.services.lists = { all: () => ... };                   // cross-module service
+  },
+};
+export default mod;
+```
+
+What `app` gives you (see `core/types.ts`):
+
+- `app.db` — better-sqlite3 handle (synchronous). Tables are yours; prefix them
+  sensibly. Migration ids are globally unique and append-only. Store arrays as
+  JSON text. FK to `members(id)` is fine (`ON DELETE SET NULL`/`CASCADE`).
+  Migrations run when the server starts. Before they do, `core/upgrade.ts` compares
+  the version recorded in the database (`backup_settings`, key `app-version`) with
+  the server's own: an older one gets a verified `pre-upgrade` backup first (no
+  backup, no migration), a newer one is refused.
+- `req.auth` — `{ sessionId, role, memberId }`; always set on non-public routes.
+  `role` is `admin | adult | child | display`; `memberId` is null for displays.
+- Route `config`: `{ public: true }` (no session), `{ admin: true }`,
+  `{ adult: true }`, `{ displayWritable: true }` (lets a touch wall display call
+  a non-GET route). Display sessions are otherwise read-only automatically.
+- `app.settings.get()` → full `HouseholdSettings` (timezone, lat/long, units,
+  integrations incl. keys). `app.listMembers()`, `app.getMember(id)`.
+- `app.bus.publish(topic)` — call after EVERY mutation with the `Topic` whose
+  data changed; all clients then refetch queries keyed by that topic.
+- `app.scheduler.every(name, ms, fn, { runAtStart })` — background jobs
+  (automatically disabled in tests).
+- `app.services` — typed cross-module calls (`Services` in `core/types.ts`).
+  Assign yours in `register()`. Read others lazily inside handlers/jobs and
+  tolerate `undefined` (e.g. `app.services.weather?.forecast()`).
+- Errors: `throw notFound('No such list')`, `badRequest(msg)`, `forbidden()`,
+  `httpError(status, code, msg)`. Validate bodies with zod via `parse(schema, req.body)`;
+  Zod failures become a 400 `ApiError` automatically.
+- Time: all "what day is it" logic uses the household timezone:
+  `localDate(tz)`, `localTime(tz)`, `zonedToUtc(tz, date, 'HH:mm')`, `addDays`,
+  `weekday` from `core/util.ts`. Never use the server's local time.
+- Recurrence uses the `rrule` package. Recurring things must keep their
+  wall-clock time across DST changes (a 09:00 weekly event stays 09:00).
+
+### Tests
+
+Each module ships `server/src/modules/<name>/<name>.test.ts` (vitest) using
+`createTestApp()` from `src/test/helpers.ts` (in-memory DB, admin signed in,
+`t.api(method, url, body)`, `t.addMember()`, `t.close()`). Grown-ups must have a
+PIN, so the helpers give the admin and every adult `TEST_PIN` (exported from
+`helpers.ts`) and sign in with it; children have none. To act on a wall display
+with step-up, `t.stepUp(displayCookie, memberId)` returns the header object. Run only your own:
+`cd server && npx vitest run src/modules/<name>`. Typecheck:
+`cd server && npx tsc -p tsconfig.json 2>&1 | grep modules/<name>`.
+Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
+
+### Core routes (already built)
+
+`GET /api/auth/status` · `POST /api/auth/setup|login|logout|join` ·
+`POST /api/auth/invites` · `GET /api/auth/invites/:code` · `POST /api/auth/step-up` ·
+`GET /api/auth/devices`, `DELETE /api/auth/devices/:id`, `POST /api/auth/devices/sign-out-others` ·
+`POST /api/members/:id/reset-pin` (admin) · `GET /api/auth/display` (display) ·
+`GET|POST /api/auth/display-links`, `PATCH|DELETE /api/auth/display-links/:id`,
+`GET /api/auth/display-login?key=` · `GET|POST /api/members`,
+`PATCH|DELETE /api/members/:id` · `GET|PATCH /api/settings` · `GET /api/stream` (SSE) ·
+`GET /api/health`.
+
+### Platform routes (core)
+
+Shared by every area. The services behind them (`app.services.activity`,
+`.trash`, `.search`, `.health`; contract in `PlatformServices`, `core/types.ts`)
+are created before modules register, so a module can register handlers and
+providers in `register()`; call them with `?.`. Types are from `@hearth/shared`
+(`household.ts`, `admin.ts`, `attachments.ts`).
+
+| Route | Who | Body → result |
+| --- | --- | --- |
+| `GET /api/activity?limit=&before=&module=&memberId=` | signed-in members (not displays: 403) | → `ActivityPage { entries, nextCursor }`, newest first. `limit` 1–100 (default 30); pass `nextCursor` as `before` for the next page. Every entry is filtered by its `Visibility` for the viewer; entries from switched-off areas are left out. `core/platform/activity.ts` |
+| `GET /api/trash` | signed-in members (not displays) | → `DeletedItem[]` the viewer may see |
+| `POST /api/trash/:id/restore` | whoever may see it; children only where `childrenMayRestore` | → `DeletedItem`. The area's `restore` handler re-inserts the snapshot in one transaction; a clash with an existing id answers `409` and the item stays. `core/platform/trash.ts` |
+| `DELETE /api/trash/:id` | adult | Removes it for good and runs the area's `purge` (files go then). |
+| `GET /api/search?q=` | signed-in members (not displays) | → `SearchResults { q, hits }`. Fans out to every enabled area's provider, applies each hit's `Visibility`, ranks exact title, then starts-with, then contains (newest first within a tier); at most 25 per area, 80 in all; `q` up to 100 characters. `core/platform/search.ts` |
+| `GET /api/platform/retention` · `PUT` | adult · admin | `PlatformRetention { activityDays, trashDays }` (defaults 365 and 30; limits 30–3650 and 1–365). |
+| `GET /api/admin/integrations` | admin | → `IntegrationHealth[]`: everything that has reported, plus configured-but-silent integrations (`unknown`) and those not set up (`off`). `core/health.ts` |
+| `GET /api/admin/backups` | admin | → `BackupOverview`. `core/backup.ts` |
+| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview` |
+| `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
+| `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
+| `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `hearth-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
+| `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState` (the "Finish setting up" guide). `core/onboarding.ts` |
+| `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
+| `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
+| `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
+| `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). |
+| `GET /api/display/layouts` | members (not displays: 403) | → `DisplayLayout[]`, the saved wall layouts. `core/layouts.ts` |
+| `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day. |
+
+Realtime topics: activity publishes `activity`, Recently deleted `trash`;
+backups, onboarding and retention publish `settings`.
+
+How an area uses them:
+
+- **Activity**: `app.services.activity?.record({ module, action, recordType,
+  recordId, summary, changes?, url?, actor: req, ...visibility })` after a
+  meaningful change. It never throws. Field names that look secret (`pin`,
+  `token`, `key`, `password`, `secret`…) and values that look like
+  credentials are refused centrally, but keep sensitive things out anyway.
+- **Recently deleted**: register `app.services.trash?.handler(recordType,
+  { module, restore(snapshot, by), purge?(snapshot) })` once, then call
+  `trash.put({ recordType, recordId, title, snapshot, actor, ...visibility })`
+  right after deleting. Restore must put back exactly one copy (same ids).
+  Files attached to a trashed record stay until `purge`, which calls
+  `attachments.removeFor`.
+- **Search**: `app.services.search?.provider(module, (q, viewer) => SearchHit[])`.
+  Apply your own rules in the provider and set each hit's `Visibility` too;
+  core checks it again, and treats `money`, `house`, `vehicles` and `renewals`
+  hits as adults-only whatever they say. `url` must start with `/`.
+- **Health**: `app.services.health?.report(name, { status, ok, message,
+  verified, detail })` on every success and failure of an outside service.
+  `verified: false` unless it has really been run against the live service.
+  Messages and details are scrubbed of anything that looks like a credential
+  before they are stored.
+- Jobs: `platform-tidy` (daily: prunes activity, purges expired trash) and
+  `backup-nightly` (every 10 minutes: backs up when due, then the weekly
+  restoration test).
+
+### Storage
+
+Everything lives under `DATA_DIR` (default `data/` next to the code; `/data` in
+Docker). These paths are stable: backups, restores and the export rely on them.
+
+| Path | What |
+| --- | --- |
+| `hearth.db` (+ `-wal`, `-shm`) | The SQLite database: every record, settings and keys. Migrations are recorded in `_migrations`. |
+| `photos/<albumId>/<photoId>.original.<ext>` | The photo as uploaded. Location is removed on the way out unless its private album keeps it. |
+| `photos/<albumId>/<photoId>.display.webp`, `.thumb.webp` | Renditions (about 1920 px and 400 px). |
+| `attachments/<id>.file` | An attached document, byte for byte (no extension; the type is in the database). |
+| `attachments/<id>.thumb.jpg` | Preview, pictures only. |
+| `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
+| `backups/hearth-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `hearth.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. |
+
+Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
+`BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
+time), `BACKUP_KEEP_NIGHTLY` (7), `BACKUP_KEEP_WEEKLY` (4). All but the folder
+can be changed by an admin; those choices are kept in `backup_settings` and
+win over the environment.
+
+### Feature routes (the contract — types named are from `@hearth/shared`)
+
+**calendar** (`modules/calendar`, topics `events`, `categories`, `feeds`)
+- `GET /api/categories` → `Category[]` · `POST` (adult) · `PATCH /api/categories/:id` (adult) · `DELETE /api/categories/:id` (adult; events fall back to no category). Seeds sensible defaults (Family, School, Work, Health, Sports & clubs, Social, Travel, Birthdays…).
+- `GET /api/events?from=&to=[&memberId=][&categoryId=]` → `EventOccurrence[]` — every occurrence overlapping the range (bounds are IsoDate or IsoDateTime), recurring series expanded, sorted by `occurrenceStart`. Includes read-only virtual birthday events for members with a birthday.
+- `GET /api/events/:id` → `CalendarEvent` · `POST /api/events` (`EventInput`) → `CalendarEvent`
+- `PATCH /api/events/:id[?scope=all|one|following&occurrenceStart=]` (`Partial<EventInput>`) → `CalendarEvent` (for `one`/`following` the series is split and the new event returned)
+- `DELETE /api/events/:id[?scope=all|one|following&occurrenceStart=]` → `{ ok: true }`
+- `GET /api/calendar/feeds` → `CalendarFeed[]` · `POST` (adult, `CalendarFeedInput`) · `PATCH /:id` · `DELETE /:id` · `POST /api/calendar/feeds/:id/sync` → `CalendarFeed`. Feeds re-sync hourly.
+- `POST /api/calendar/import` (multipart field `file`, an .ics) → `{ imported: number }`
+- `GET /api/calendar/export` → `CalendarExportInfo` · `POST /api/calendar/export/rotate` (admin) → `CalendarExportInfo`
+- `GET /ical/:token.ics` (public; secret token) → `text/calendar` of all local events — this is how Google Calendar on Android subscribes.
+- Service: `events.occurrences(from, to)`.
+- For other server modules: `calendarHooks(app)` (`modules/calendar/hooks.ts`) gives the calendar's `store` and `onLocalChange(listener)`, which reports every event a person saved or deleted through the routes above (`LocalEventChange[]`, after the transaction commits). Writes made straight through `store` are not reported — that is how a sync module stores what it pulled without being told about its own writes.
+
+**gcal** (`modules/gcal`, topics `feeds` for connection/link state, `events` when a pull changes events) — two-way Google Calendar sync, one Google account per adult. Uses `googleClientId` / `googleClientSecret` from `IntegrationSettings` (admin-only, blanked for everyone else). Tokens live only in SQLite (`gcal_accounts`) and are never returned or logged.
+- `GET /api/gcal/status` → `GoogleSyncStatus` (the caller's own connection; `redirectUri` is the address to register with Google)
+- `POST /api/gcal/connect` (adult, `GoogleConnectInput`) → `{ url }` — Google's consent page; carries a single-use `state` bound to the caller's session, valid 10 minutes. `409 not_configured` without client details.
+- `GET /api/gcal/callback?state=&code=` (public; validated by `state` alone) → `302 /settings/calendars?google=connected` or `?google=error&reason=expired|denied|permission|no_refresh|not_configured|unreachable|exchange|google` (an HTML hand-back page with a `hearth://open?path=…` link when the connect was started with `returnTo: 'app'`)
+- `DELETE /api/gcal/connection[?keepEvents=1|0]` (adult; default 1 = keep events as ordinary local events) → `{ ok: true, removedEvents }`
+- `GET /api/gcal/calendars` (adult) → `GoogleCalendarInfo[]` · `PUT /api/gcal/links` (adult, `GoogleLinksInput` — the complete set of linked calendars; ones left out are unlinked) → `GoogleSyncStatus` · `POST /api/gcal/sync` (adult) → `GoogleSyncStatus`
+- Job `gcal-sync` pulls every linked calendar every 5 minutes; local changes are pushed from a queue straight after the edit's response. Two-way events are ordinary `source: 'local'` events plus a row in `gcal_event_links`; events from an import-only link are `source: 'feed'` with `feedId: null` (read-only). Conflict rule: last writer wins (Google `updated` vs Homewick `updatedAt`). See the header of `modules/gcal/sync.ts`.
+
+**lists** (`modules/lists`, topic `lists`)
+- `GET /api/lists[?includeArchived=1]` → `List[]` · `POST /api/lists` (`ListInput`) → `List` · `GET /api/lists/:id` → `ListWithItems` · `PATCH /api/lists/:id` → `List` · `DELETE /api/lists/:id`
+- `POST /api/lists/:id/items` (`ListItemInput`) → `ListItem` · `PATCH /api/lists/:id/items/:itemId` (`Partial<ListItemInput>`) → `ListItem` · `DELETE /api/lists/:id/items/:itemId` — all three `displayWritable`.
+- `POST /api/lists/:id/clear-done` → `{ removed: number }` · `POST /api/lists/:id/reorder` `{ itemIds: ID[] }` → `ListWithItems`
+- `GET /api/lists/:id/suggestions?q=` → `string[]` (previously-used item texts for autocomplete, most frequent first)
+- Seeds a "Shopping" (shopping) and "To-do" (todo) list. Shopping items auto-assign a `section` (aisle) from a built-in keyword map when none given.
+- Service: `lists.all()`. Calls `services.notify` (kind `list`) when someone else adds items.
+
+**chores** (`modules/chores`, topic `chores`)
+- `GET /api/chores` → `Chore[]` · `POST` (adult, `ChoreInput`) · `PATCH /api/chores/:id` (adult) · `DELETE /api/chores/:id` (adult)
+- `GET /api/chores/schedule?from=&to=` → `ChoreOccurrence[]` (IsoDate bounds, sorted by date)
+- `POST /api/chores/:id/complete` `{ date, memberId? }` (displayWritable) → `ChoreOccurrence` · `DELETE /api/chores/:id/complete?date=` → `ChoreOccurrence`
+- `GET /api/chores/leaderboard?from=&to=` → `LeaderboardEntry[]` (every member, sorted by points desc)
+- Service: `chores.schedule(from, to)`.
+
+**photos** (`modules/photos`, topic `albums`)
+- `GET /api/albums` → `Album[]` (newest date first) · `POST` (`AlbumInput`) · `GET /api/albums/:id` → `AlbumWithPhotos` · `PATCH /api/albums/:id` · `DELETE /api/albums/:id`
+- `POST /api/albums/:id/photos` (multipart, one or more files in field `photos`) → `Photo[]`. Uses sharp to auto-rotate and write thumb (~400px) + display (~1920px) JPEG/WebP renditions under `config.dataDir/photos`; reads EXIF date with exifr.
+- `PATCH /api/photos/:id` `{ caption?, favorite?, albumId? }` → `Photo` · `DELETE /api/photos/:id`
+- `GET /api/photos/slideshow?limit=` → `Photo[]` (favourites first, then a shuffled recent mix) · `GET /api/photos/memories` → `Photo[]` (taken on this day/week in earlier years)
+- `GET /media/photos/:id/:variant` (`thumb|display|original`, cookie-authenticated, long cache headers)
+
+**home** (`modules/home`, topics `weather`, `bins`, `holidays`)
+- `GET /api/weather` → `WeatherForecast` (Open-Meteo `api.open-meteo.com/v1/forecast`, cached ~30 min, stale cache served on failure, `available:false` when no location)
+- `GET /api/geocode?q=` (public — the setup screen uses it) → `GeocodeResult[]` (Open-Meteo geocoding `geocoding-api.open-meteo.com/v1/search`; UK postcodes via `api.postcodes.io`)
+- `GET /api/bins` → `Bin[]` · `POST` (adult, `BinInput`) · `PATCH /api/bins/:id` · `DELETE /api/bins/:id`
+- `GET /api/bins/upcoming?days=` → `BinCollection[]` · `GET /api/bins/overrides` → `BinOverride[]` · `POST /api/bins/overrides` `{ binId, originalDate, newDate }` · `DELETE /api/bins/overrides/:id`
+- `GET /api/holidays?from=&to=` → `Holiday[]` (bank holidays from `https://www.gov.uk/bank-holidays.json` for the configured region, cached in DB, plus `settings.schoolHolidays`)
+- Services: `weather`, `geocode`, `bins`, `holidays`.
+- A `Bin` may carry `fromCouncil`, `datesUntil` and `knownDates`, and a `BinCollection` may carry `estimated` — all optional, present only when they apply (see "Bin days from the council" below). `Bin.rrule` may be `''` for a bin that gets its dates from the council.
+
+**home → bin days from the council** (`modules/home/council`, topic `bins`; types in the "Council bin days" section of `@hearth/shared`)
+
+| Route | Who | Body → result |
+| --- | --- | --- |
+| `GET /api/bins/council[?recheck=1]` | anyone signed in | → `CouncilBinsStatus` (`builtinCouncils`, `helper { available, version, browser, councils }`, `connection`). The address fields of `connection` are blank for children and wall displays. `recheck=1` (adults) looks again for the helper without a restart. |
+| `GET /api/bins/council/councils` | anyone signed in | → `CouncilInfo[]` — every council, with `provider: 'builtin' \| 'helper'`, the boxes it needs (`fields`), `addressSearch`, `needsBrowser`, `note`. |
+| `POST /api/bins/council/addresses` | adult | `CouncilAddressSearchInput { councilId, postcode }` → `CouncilAddress[]` (`{ id, label }`; built-in councils with `addressSearch`). `502 council_<reason>` when the council cannot be asked. |
+| `POST /api/bins/council/check` | adult | `CouncilLookupInput` → `CouncilCheckResult`: `{ ok: true, collections, suggestions }` or `{ ok: false, failure }` (still a 200). Saves nothing. |
+| `PUT /api/bins/council` | adult | `CouncilConnectionInput` (`CouncilLookupInput` + `mappings?`, `createMissing?`) → `CouncilBinsStatus`. Reuses a check made in the last 10 minutes for the same details; otherwise asks the council, and saves nothing if that fails (`502`). |
+| `POST /api/bins/council/refresh` | adult | → `CouncilBinsStatus` (a failed fetch is recorded in `connection.lastError`, not thrown). `404` when not connected. |
+| `DELETE /api/bins/council[?keep=1\|0]` | adult | → `CouncilDisconnectResult`. `keep=1` (default) leaves the fetched dates on the bins until they run out; `keep=0` drops them (bins with no repeat of their own are removed). |
+
+`400` messages name the box that is wrong (`postcode: …`, `uprn: …`). `check` and `addresses` answer `429` (`busy` / `slow_down`) rather than queue: one look-up at a time per household, a few seconds apart.
+
+- **Two kinds of provider, one interface.** `builtin` councils are TypeScript using plain `fetch` (`council/builtin/*.ts`, each exporting a `BuiltinCouncil` from `council/types.ts`: `fetchCollections(details, ctx)` and, optionally, `searchAddresses(postcode, ctx)`). `helper` councils go through the optional [uk-bin-collection](https://github.com/robbrad/UKBinCollectionData) Python package run as a child process (`council/helper.ts`). A council id with a built-in provider always uses it; the helper is only needed for the rest, and `CouncilBinsStatus.helper.available` says whether it is installed.
+- **Adding a built-in council is one file plus one line**: write `council/builtin/<council>.ts` exporting a `BuiltinCouncil` (throw `LookupFailure(reason, detail)` for anything that goes wrong, use `ctx.fetch` so tests can script the answers) and add it to the array in `council/builtin/index.ts`. The picker, set-up screens, nightly refresh, failure handling and "Works out of the box" tag all come from that list. Give its id the same name the helper uses (e.g. `ExampleCouncil`) and it replaces the helper for that council.
+- **The helper is run, never imported or shelled out to**: `spawn(python, ['-m', 'uk_bin_collection.uk_bin_collection.collect_data', <CouncilId>, <url>, '--postcode=…', '--number=…', '--uprn=…', '--skip_get_url', '--web_driver=…'])` with no shell, an environment of only `PATH`, `HOME`, `LANG`, `TZ` (none of Homewick's keys), a throwaway working folder, a time limit (`COUNCIL_BINS_TIMEOUT_MS`, default two minutes) after which the whole process group is killed, and a cap on how much output is read. The council id must be on the list and match `^[A-Za-z0-9_]+$`; a pasted web address must be http(s) and on the council's own host. Its stdout (`{"bins":[{"type","collectionDate":"DD/MM/YYYY"}]}`) is parsed leniently and normalised to `CouncilCollection[]`.
+- **The list of councils** is `council/councils.json`, a snapshot generated from the helper's own `tests/input.json` by `npx tsx server/scripts/build-councils.ts <path to input.json>` (re-run it after a helper release; it refuses to write a file that still contains an example address). When the installed helper's `input.json` can be found on disk it is read instead, so the list always matches the helper that will be run. Config: `COUNCIL_BINS_PYTHON`, `COUNCIL_BINS_WEBDRIVER`, `COUNCIL_BINS_TIMEOUT_MS` (`core/config.ts`).
+- **How dates combine** (`bins.ts`): fetched dates are stored per bin (`home_bin_dates`) and are the truth up to the last of them; after that the bin's own `rrule`, if it has one, carries on in step with the last fetched date and is flagged `estimated` while the bin is council-fed; `BinOverride`s apply on top. Reminders, Today, the wall display and Ember read `services.bins.upcoming()` / `GET /api/bins/upcoming` as before, so they follow the council's dates with no changes.
+- **Keeping up to date**: a `council-bins` job ticks every 10 minutes and fetches when due — once a night between 02:00 and 05:00 household time, about 6 hours after a failure, or when a fed bin's fetched dates have run out. Failures keep the last dates; after failures on 3 different days the admins get one `system` notification, cleared by the next success.
+
+**discover** (`modules/discover`, topic `discover`)
+- `GET /api/discover/events?from=&to=[&category=]` → `NearbyEvent[]` (Ticketmaster Discovery API when a key is configured; `[]` otherwise)
+- `GET /api/discover/deals[?kind=]` → `Deal[]` (parsed from the RSS/Atom feeds in `settings.integrations.dealFeeds`, classified by keyword)
+- `GET /api/discover/free-days?from=&to=` → `FreeDay[]`
+- `GET /api/discover/suggestions[?audience=]` → `Suggestion[]` (rules engine over weather + free days + holidays + nearby events + deals + interests; sorted by score) · `POST /api/discover/suggestions/:id/dismiss`
+- `POST /api/discover/refresh` (adult) → `{ ok: true }`
+- Service: `discover`.
+
+**notifications** (`modules/notifications`, topic `notifications`)
+- `GET /api/push/key` → `{ publicKey: string }` · `POST /api/push/subscriptions` `{ subscription: PushSubscriptionJSON }` · `DELETE /api/push/subscriptions` `{ endpoint }`
+- `GET /api/notifications[?limit=]` → `AppNotification[]` (for the caller) · `GET /api/notifications/unread-count` → `{ count }` · `POST /api/notifications/read` `{ ids?: ID[] }` (omit = all)
+- `GET /api/notifications/prefs` → `NotificationPrefs` · `PUT /api/notifications/prefs` → `NotificationPrefs`
+- `GET /api/notifications/upcoming?hours=` → `UpcomingReminder[]` (what will fire for the caller; the Android app schedules these as local notifications)
+- `POST /api/notifications/test` → sends the caller a test push
+- Service: `notify.send(...)`. Minute job: event reminders, bin-night reminders, chore reminders, daily digest.
+
+**location** (`modules/location`, topics `places`, `locations`)
+- `GET|PUT /api/location/prefs` → `LocationPrefs` · `POST /api/location` (`LocationUpdate`) → `{ location: MemberLocation | null }` (discarded unless the member opted in)
+- `GET /api/location/family` → `MemberLocation[]` · `GET /api/location/travel?eventId=&occurrenceStart=` → `TravelEstimate`
+- `GET /api/places` → `Place[]` · `POST` (adult, `PlaceInput`) · `PATCH /api/places/:id` · `DELETE /api/places/:id`
+- `GET /api/place-reminders` → `PlaceReminder[]` · `POST` (`PlaceReminderInput`) · `PATCH /:id` · `DELETE /:id`
+- Service: `location`. Fires arrive/leave place reminders on location updates and "time to leave" nudges before events.
+
+**assistant** (`modules/assistant`, topic `assistant`)
+- `GET /api/assistant/status` → `AssistantStatus`
+- `POST /api/assistant/chat` (`ChatInput`) → `text/event-stream` of `AssistantStreamEvent`
+- `GET /api/assistant/conversations` → `Conversation[]` (the caller's) · `GET /api/assistant/conversations/:id` → `ConversationWithMessages` · `DELETE /api/assistant/conversations/:id`
+- `GET|PUT /api/assistant/prefs` → `AssistantPrefs`
+- `GET /api/assistant/briefing?scope=me|household` → `Briefing | null` (latest) · `POST /api/assistant/briefing/generate` `{ kind: BriefingKind, scope?: 'me'|'household' }` → `Briefing`
+- Service: `assistant`. Jobs: scheduled briefings pushed through `notify`.
+
+**renewals** (`modules/renewals`, topic `renewals`) — adults only throughout (children and displays get 403 / an empty list)
+- `GET /api/renewals[?includeArchived=1]` → `RenewalView[]` (soonest first) · `POST /api/renewals` (`RenewalInput`) → `RenewalView` · `GET /api/renewals/:id` → `RenewalView` · `PATCH /api/renewals/:id` (`Partial<RenewalInput>`) → `RenewalView` · `DELETE /api/renewals/:id`
+- `POST /api/renewals/:id/renewed` (`RenewedInput`) → `RenewalView` (records history, rolls the date forward)
+- `GET /api/energy/tariff` → `EnergyTariff | null` · `PUT /api/energy/tariff` (`EnergyTariffInput`) → `EnergyTariff`
+- `GET /api/energy/comparison` → `EnergyComparison` · `POST /api/energy/comparison/refresh` → `EnergyComparison`
+- `GET /api/energy/references` → `EnergyReference[]` · `PUT /api/energy/references/manual` (a hand-entered reference tariff, e.g. a quote) · `DELETE /api/energy/references/manual`
+- Daily job: renewal reminders at each `remindDaysBefore` and energy "better deal"/"fix ending" alerts via `notify` (kind `renewal`, pref `renewalReminders`).
+
+## Web
+
+- React 18, react-router v6, TanStack Query v5, date-fns v4, lucide-react
+  icons, `rrule`, `clsx`, `qrcode`. Plain CSS files per feature (import them
+  from the component), built ONLY from the tokens in `styles/tokens.css`
+  (light + dark both must look right — never hard-code colours except
+  member/category colours coming from data).
+- A feature lives in `web/src/features/<name>/`; its `index.tsx` default-exports
+  the component mounted at `/<name>/*` (see `App.tsx`). Use nested `<Routes>`
+  inside it for sub-pages. Replace the placeholder, keep the default export.
+- Data: `api.get/post/patch/put/delete/upload` from `lib/api.ts` (throws
+  `ApiRequestError` with a human message), `qs()` for query strings.
+  **The first element of every query key must be the `Topic` it depends on**
+  (`['events', from, to]`, `['lists', id]`) — realtime invalidation relies on it.
+  After a mutation, invalidate the same way (`qc.invalidateQueries({ queryKey: ['lists'] })`);
+  use optimistic updates where it makes ticking things off feel instant.
+- Hooks in `lib/hooks.ts`: `useMembers()`, `useMemberMap()`, `useSettings()`,
+  `useUpdateSettings()`, `useCategories()`, `useTimeFormatter()`.
+  `useAuth()` from `lib/auth.tsx` → `{ me, role, isAdmin, isAdult, isDisplay, status, logout }`.
+- UI kit in `ui/index.tsx` (read it — use it instead of inventing parallel
+  primitives): `Button`, `IconButton`, `Card`, `Page`, `SectionTitle`,
+  `EmptyState`, `Spinner`, `LoadingBlock`, `Modal` (bottom sheet on phones),
+  `Field`, `TextInput`, `TextArea`, `Select`, `Switch`, `Checkbox`,
+  `SegmentedControl`, `Chip`, `ColorPicker`, `EmojiPicker`, `Avatar`,
+  `AvatarStack`, `MemberPicker`, `toast()`, `toastError()`, `confirmDialog()`.
+- Layout: phone-first (360–430px wide), fine on tablet/desktop. The shell
+  already provides the top bar, bottom tab bar / sidebar and a floating Ember
+  button at bottom-right — so **do not place your own floating buttons
+  bottom-right**; put the primary action in the `Page` `actions` slot.
+  Touch targets ≥ 44px. Every async view has loading, empty and error states.
+- Dates: the browser is assumed to be in the household timezone. Use date-fns
+  with `weekStartsOn` from settings. All-day events use `IsoDate` strings —
+  build them with `format(d, 'yyyy-MM-dd')`, parse with `parseISO`.
+- Tone: warm, plain British English, sentence case, no exclamation-mark spam.
+- Shared components other features own (import them; placeholders exist until
+  the owner fills them in — do not edit them unless you own that feature):
+  `features/assistant/Ember.tsx` → `<Ember size mood />`,
+  `features/assistant/BriefingCard.tsx` → `<BriefingCard variant="card|display" />`,
+  `features/assistant/AssistantSettings.tsx`, `features/notifications/NotificationSettings.tsx`,
+  `features/notifications/NotificationBell.tsx`, `features/location/LocationSettings.tsx`,
+  `features/location/FamilyLocations.tsx` → `<FamilyLocations variant="card|display" />`,
+  `pwa/index.ts` → `registerServiceWorker()`, `takeSharedFiles()`.
+- Check your work: `cd web && npx tsc -p tsconfig.json` must be clean. To look
+  at it for real, run a backend and Vite side by side
+  (`DATA_DIR=… PORT=… npx tsx server/src/index.ts`, then
+  `HEARTH_API=http://localhost:<port> npx vite --port <port>` from `web/`),
+  create a household with `POST /api/auth/setup`, and check it at phone
+  (390×844) and desktop (1280×800) sizes.
+
+## Offline saving (the outbox)
+
+The installed app opens offline with the last answers the service worker kept. Everyday changes made
+without a connection are kept too, and sent when it is back. Three parts; types in
+`packages/shared/src/offline.ts`.
+
+**Web: `web/src/lib/outbox/`.**
+- `outbox.send(change)` replaces `api.post/patch/delete` for a change that is safe to keep for later.
+  A `Change` is `{ method, path, body, label, topic, effect, mergeKey? }`: `label` is plain words for the
+  person ("Tick off “Milk” on Shopping"), `effect` says what it does in terms screens understand
+  (`list.add`, `list.patch`, `chore.tick`, `pet.fed`). It is written to IndexedDB (`hearth-outbox`)
+  first, then sent. `send` resolves with the server's answer, or `null` when it is waiting; it rejects
+  with `ApiRequestError` when refused straight away (roll back as before), or `HeldChangeError`
+  (`isHeld(err)`) when it is kept for review (roll back, no toast: the outbox explains it).
+- Changes go one at a time, oldest first, each with a client-made request id in `X-Hearth-Request-Id`
+  (the same id on every attempt). No answer, a 5xx, 408, 429 or `request_in_progress`: stop, keep the
+  rest in order, try again after 5 s doubling to a minute, and at once on `online`, on the app becoming
+  visible and when the live stream reconnects. 401 / `pin_required`: wait for sign-in. 409
+  `edit_conflict`, 404 and other 4xx: kept aside as a problem and the queue carries on. A tick whose
+  record has gone is dropped quietly.
+- Joining the queue (`model.ts`, `enqueue`): an edit to an item still waiting to be added is folded into
+  the add; a change with the same `mergeKey` as a waiting one merges into it (edits keep the oldest
+  `base`) or replaces it (ticks). Items added offline have `tmp-…` ids; once the add is sent, later
+  changes are pointed at the real id.
+- Staying on screen (`overlay.ts`): `api.get` passes every answer (from the network or the service
+  worker's cache) through `overlayResponse`, which lays waiting changes over `/api/lists`,
+  `/api/lists/:id`, `/api/chores/schedule`, `/api/pets/today`, `/api/pets/feeding` and `/api/pets/:id`.
+  So every cache key, page and the wall display agree, through refetches and reloads. A new overlay is
+  a pure function plus one line in `overlayResponse`.
+- Owner: entries belong to the signed-in member (or `display:<id>`); only theirs are shown and sent.
+  Signing out discards them (Settings warns first).
+- UI: `shell/OutboxStatus.tsx` (in the app shell and on the wall display) says "You're offline. 2 changes
+  waiting to send", "All changes sent" and "1 change wasn't saved — Review", through one polite
+  `role="status"`. **Review** shows both versions of each clashing field with **Use mine instead**
+  (re-sent without `base`, new request id), **Keep theirs** / **Dismiss**, and **Add it back** for an edit
+  to an item that was removed.
+- Mutations default to `networkMode: 'always'`, so anything not sent through the outbox fails at once
+  offline with "This needs a connection. Nothing was changed" instead of waiting silently in memory.
+
+**What is queued, and what is not.** Queued: adding list items (lists, Today's shopping box, meal plan →
+shopping), ticking and editing list items, ticking chores (and undo), "fed" (and undo), on phones and the
+wall display. Not queued, by design: money, PINs, sign-in, devices, settings, uploads, and deleting
+records (removing a list item, clearing ticked items, deleting anything); also reordering (positions
+shift under other people's changes), medicines (a delayed dose could be given twice; they need step-up),
+walks (undo needs the walk's server id), calendar events (recurrence scopes and Google sync have their
+own conflict rule) and the rest of the household modules. To queue another action, it must be
+idempotent with the request id, safe to apply late, and given an `effect` plus an overlay.
+
+**Server: request ids (`core/idempotency.ts`).** A signed-in `POST|PUT|PATCH|DELETE` under `/api/` with
+`X-Hearth-Request-Id` (16–64 of `A-Za-z0-9_-`; anything else is `400`) has its successful (2xx) answer
+stored in `request_log` for 14 days (`REQUEST_ID_KEEP_DAYS`; pruned hourly as answers are stored). A
+repeat from the same member (or display session), method and URL gets the stored status and body plus
+`X-Hearth-Replayed: 1` without running the route; the same id for anything else is `422
+request_id_reused`; a copy still being handled is `409 request_in_progress`. Refused requests are not
+stored (they changed nothing). The hook runs after sign-in checks, so a revoked session is never
+replayed to. Requests without the header are untouched. `request_log` is left out of the export.
+
+**Server: edit conflicts (`core/conflicts.ts`).** An edit may carry `base`: what the changed fields looked
+like when the person changed them. `editConflict({ recordType, recordId, current, change, base, fields,
+message })` compares field by field: server value still equals `base` → apply; already equals the new
+value → apply (same change); otherwise → `409 edit_conflict` with `EditConflictError { conflict: {
+recordType, recordId, fields: [{ field, base, yours, theirs }], current } }` and nothing applied. Fields
+the edit does not touch never clash, and ticks (`done`) and order are never checked. Used by
+`PATCH /api/lists/:id/items/:itemId` (`ListItemPatch`: `text`, `quantity`, `section`, `notes`,
+`assigneeId`, `dueDate`). Records have no shared `updated_at` (`list_items` has none), so the check
+uses values rather than timestamps: no schema change, and no false alarm when someone else only ticked
+the item. `HttpError` takes optional `details`, spread into the error body.
+
+**Compatibility.** Old apps send neither header nor `base`: unchanged behaviour. The new app against an
+old server: the header and `base` are ignored (no conflict check, no repeat protection); everything
+else works.
+
+## Household modules
+
+Occasions, pets, trips, "our home" (`house`), money, vehicles, meals and smart home
+(`smarthome`) are ordinary modules with three shared building blocks.
+
+**One contract file each.** A module's request/response types live in
+`packages/shared/src/<module>.ts` (re-exported from the index), so modules never
+edit the same file. Shared primitives stay in `index.ts`.
+
+**The household registry** (`server/src/core/registry.ts`, `app.registry`). In
+`register()` a module hands over two cheap, synchronous providers:
+
+```ts
+app.registry.costs('vehicles', () => CostItem[]);            // what it costs
+app.registry.agenda('pets', (from, to) => AgendaItem[]);     // what is coming up
+```
+
+Core does the rest: `GET /api/costs` (adults) feeds the money module's budget and
+forecasts; `GET /api/agenda?from&to` feeds Today, the wall display and Ember; and
+the `agenda-reminders` job sends each item's `remindDaysBefore` notifications
+(from 08:30 local, de-duplicated). `hiddenFrom` and `adultOnly` are enforced in
+core, so a present never reaches its recipient or a wall display. Modules only
+run their own job for time-of-day reminders (a feed, a dose) or live alerts.
+
+**What a cost is.** Each `CostItem` says what sort of figure it is, so Money can
+keep actual, expected and planned spending apart:
+
+| `kind` | Meaning | Example |
+| --- | --- | --- |
+| `committed` | A bill the family is signed up to | Car insurance, mortgage |
+| `estimated` | Expected but not fixed | Fuel, electricity at a rough usage |
+| `planned` | Money set aside for something chosen | A trip budget, a project |
+| `allowance` | A spending limit, not a bill | Christmas presents budget |
+
+Logged spending (what actually went out) lives in Money. Two more fields stop
+the same money being counted twice when two areas know about it:
+`subject` names the kind of bill (`car-insurance`, `energy`, `pet-insurance`… —
+the list is in `packages/shared/src/household.ts`), so Money can spot the same
+bill entered in Vehicles and Renewals and count it once; and `partOf`
+(`"<module>:<id>"`) marks a cost as a breakdown of another (a trip's flights
+inside the trip budget), shown but left out of totals. Core fills defaults and
+clears a `partOf` whose parent is no longer reported.
+
+**Calendar links.** When a record is also on the family calendar (a trip, a vet
+visit, a date night), its agenda item carries `eventId`. Core checks the event
+still exists (`app.services.calendar.eventExists`) and sets `onCalendar`, so
+Today and the wall display show it once, not twice. Modules create the event
+themselves through a server route (`POST …/calendar`) and hear about deletions
+through `app.services.calendar.onEventDeleted`.
+
+**Switching an area off.** Settings → Areas hides an area from everyone and
+stops its background jobs: a scheduler job named `<area>-…` is skipped while the
+area is off (`{ runWhenOff: true }` opts out, used by smart home to keep its
+connection state honest). Its data is kept.
+
+**Attachments** (`modules/attachments`, `<Attachments ownerType ownerId />` in
+`web/src/features/attachments`). Any record can carry files: receipts, manuals,
+booking confirmations, vaccination cards. The owner is `ownerType` ("house.item")
+plus the record id. Owner types starting `house.`, `money.`, `vehicles.`,
+`renewals.`, `trips.booking`, `pets.appointment` or `pets.insurance` are
+adults-only. Anyone who can see a record can see its files (a module can narrow
+that with `app.services.attachments.guard(prefix, check)`); adults may add and
+remove files, children only where the module's guard allows it
+(`{ childrenMayChange: true }` and a check that passes for `access: 'write'`).
+When a record is deleted its module calls
+`app.services.attachments?.removeFor(ownerType, id)`.
+
+**Keys and tokens** (Anthropic, Google, DVLA, Home Assistant, Ticketmaster) are
+kept in settings on the server. Once saved they are never sent to a browser
+again: other members get blanks, admins a mask (`••••••••` plus the last four
+characters of a long key). A form that sends the mask back keeps the saved key;
+an empty value removes it.
+
+**Moving house** (part of `house`, `server/src/modules/house/moving.ts`, types in
+`packages/shared/src/moving.ts`). One unfinished move at a time
+(`house_moves`, `house_move_steps`, `house_move_addresses`). Steps come from a
+buying or renting plan, each anchored on the offer, exchange or moving day with
+an offset, unless set by hand. While the move is `active`, steps not yet done are
+agenda items (`move-step:<id>`) with reminders: adults-only, except steps marked
+`family` once the move is shared, which children and wall displays see. A step
+that matches a "Getting settled" line shares its tick (`checklist_id`), and
+`POST …/moving/:id/finish` hands over to that checklist, so nothing is listed
+twice. The change-of-address list is worked out on read from house utilities and
+mortgages, `app.services.renewals.upcoming()` and `app.services.money.payees()`
+(names only, never amounts; skipped while that area is off). Only ticks are
+stored. `GET /api/house/moving/family` is the one route children and displays may
+read: moving day and the family steps, never the address, a price or a supplier.
+Quote comparisons are ordinary house projects with `job_kind` (and `move_id`).
+Their quotes gain a regular charge, contract length and `valid_until`, and each
+quote carries `termTotal` and `averageMonthly`. Only the one-off part of a chosen
+quote counts as planned spending, and `quote-valid:<id>` agenda items remind
+before a price runs out while nothing is chosen.
+
+Privacy rules that are enforced on the server, never only in the UI: money,
+house and vehicles are adults-only (`config: { adult: true }`); wall displays
+get read-only, non-sensitive data; a gift list is never returned to the person
+it is for. Home Assistant is reached only from the server, with the family's own
+long-lived token; nothing about the home leaves the house except to that address.
+
+## Sign-in, step-up and wall displays
+
+(Owned by core auth: `server/src/core/auth.ts`, `server/src/core/devices.ts`,
+`web/src/features/auth/`. Types in `@hearth/shared` under "Auth & members".)
+
+**Who may sign in.** Admins and adults always have a PIN (4–8 digits, hashed
+with scrypt; common and sequential PINs such as `1234`, `0000`, `2580` are
+refused for grown-ups). A grown-up with no PIN cannot be chosen on the sign-in
+screen (`POST /api/auth/login` answers `403 pin_not_set`); they get a sign-in
+link from an admin instead. A session that was signed in before PINs became
+compulsory keeps working, but `Session.mustSetPin` is true and every non-GET
+request except setting the PIN (`PATCH /api/members/<own id>` with `pin`) and
+signing out answers `403 pin_required` until it is done. Children's PINs are
+optional unless an admin switches on `HouseholdSettings.security.childPinsRequired`.
+Wrong PINs are limited per member and per client address with an escalating
+lockout (`429 locked`), and logged to the activity log as admin-only.
+
+**Sessions** slide: 60 days idle, 365 days at most. Wall display sessions live
+as long as their display link. `GET /api/auth/devices` lists sessions (admins:
+everyone's; others: their own) and `DELETE /api/auth/devices/:id` signs one out.
+
+**Step-up: identified actions on the wall display.** A wall display may tick
+off ordinary chores and list items anonymously. Anything sensitive (giving a
+medicine, anything with money, a restricted smart-home control) needs to know
+*who* is doing it. The person picks themselves on the display and types their
+PIN for that one action:
+
+1. The web app calls `POST /api/auth/step-up { memberId, pin }` → `StepUpGrant`
+   `{ token, expiresAt, member }`. It works from any signed-in session (it is
+   `displayWritable`), shares the sign-in rate limits, and needs a member who
+   has a PIN.
+2. It repeats the action with the header `X-Hearth-Step-Up: <token>`. A token is
+   good for **one** request, within **2 minutes**, from the **same session** that
+   asked for it.
+3. The route asks core who is acting:
+
+```ts
+import { requireStepUp } from '../../core/auth.js';
+
+app.post('/api/pets/:id/doses', { config: { displayWritable: true } }, async (req) => {
+  const who = requireStepUp(req, { adult: true }); // throws 403 step_up_required / forbidden
+  // who = { memberId, role, name, viaDisplay }
+  …
+  app.services.activity?.record({ …, actor: { memberId: who.memberId, viaDisplay: who.viaDisplay } });
+});
+```
+
+   - On a phone or browser session `requireStepUp` simply returns the signed-in
+     member (no PIN asked again); `{ adult: true }` still refuses children.
+   - On a wall display it needs a valid header and **uses it up** (call it once,
+     before you change anything). No header, an expired or used token, or a
+     token from another session → `403 step_up_required` (the web shows the PIN
+     dialog). A display whose admin turned step-up off → `403 step_up_off`.
+   - Routes that never call it behave as before; the guard does not let a
+     display write to a route without `displayWritable`.
+   - `peekStepUp(req)` returns the same answer without using the token up (for
+     a GET that wants to show "Signed in as Sam for this action").
+
+   In the web app wrap the call:
+
+```tsx
+import { useStepUp } from '../auth/StepUpDialog';
+const stepUp = useStepUp();
+const done = await stepUp.run({ title: 'Give Biscuit his tablet', adultsOnly: true }, (client) =>
+  client.post(`/api/pets/${id}/doses`, body));   // client: post/patch/put/delete, like `api`
+if (done === undefined) return;                   // they closed the dialog
+…
+return <>{…}{stepUp.dialog}</>;                   // render the dialog somewhere in the component
+```
+
+   On a phone `run` calls straight through with the ordinary `api`. On a wall
+   display it opens `StepUpDialog` (pick a person, enter PIN; `adultsOnly` and
+   `memberIds` narrow who is offered), then calls with the header, and if the
+   server still answers `step_up_required` asks once more.
+
+**Per-display configuration.** Every display link (`DisplayLink.config`,
+`DisplayDeviceConfig`) can override the household defaults:
+`layoutId` (a saved wall layout it shows all day; null = follow the household
+default and its times of day), `panels` (its own list, kept from before saved
+layouts and used only while `layoutId` is null; null = the household's Settings
+→ Wall display list), `pinnedListIds`
+(null = household), `areas` (null = every area that is on; otherwise only these
+areas' routes answer the display, the rest `403 display_area_off`),
+`allowTicks` (anonymous ticking of chores and list items, default on) and
+`allowStepUp` (default on). A display's `GET /api/settings` already carries its
+own panels and pinned lists, and lists the areas it may not use in
+`disabledModules`, so the display screen needs nothing extra. A module that wants
+to know which display is asking uses `displayAccess(req)` from
+`core/devices.ts` (`null` for members). Displays are restricted devices: their
+settings have the location, postcode and every integration blanked, and a
+module must never return adult-only or private fields to `role === 'display'`.
+
+### Widgets and wall layouts
+
+**One widget per area** (`packages/shared/src/widgets.ts`, `WIDGETS`): `id`,
+`module` (the switchable area that owns it, or null), `adultOnly`, `sizes`
+(`small | medium | large`), `dataRoute` (the summary route it reads), and how
+each surface shows it: `today` (the card id stored in member prefs, label,
+default size, opt-in) and `display` (the panel name, label, sizes). Card ids and
+panel names predate widgets and are stored, so never rename one. Today's card
+list (`web/src/features/home/cards.ts`), the wall display's panel names
+(`DISPLAY_PANELS`, used by `core/settings.ts`) and the settings screens all come
+from it. To add a widget for a new area: add an entry, render it on Today
+(`features/home/index.tsx`) and/or the display (`features/display/index.tsx`
+and the layout engine's tables in `layout.ts`), and the rules below apply.
+
+**The rules** (`widgetsFor(surface, viewer)`, enforced again on the server):
+a widget of a switched-off area disappears (its route answers 404 anyway); an
+adults-only widget is never offered to children and never has a display
+placement (its route refuses children and displays); a display only shows
+widgets of areas it may use (`config.areas`; the routes answer 403
+`display_area_off`). `core/dashboards.test.ts` checks every widget's route
+against these rules, so a new widget with the wrong `module` or route fails.
+
+**Today**: `MemberPrefs.todaySizes` (card id → size; missing in older prefs =
+`{}`) sits beside `todayHidden`, `todayShown` and `todayOrder`. On a wide screen
+small cards go in the narrow column, medium in the wide one, large across both;
+each card's default size is the column it always had, so an untouched Today
+looks as before. Resetting sends the four fields empty.
+
+**Wall layouts** (`core/layouts.ts`): the household default is still
+`settings.display.panels`, now with `panelSizes` (missing = all medium) and
+`schedule` (`{ from, to, layoutId }[]`, household time, may cross midnight;
+missing = none). Saved layouts are rows in `display_layouts`. `layoutPlan()`
+works out what a viewer shows over the day: a display's pinned layout, else its
+own legacy `panels`, else the household default plus the schedule; panels of
+areas the viewer may not use are dropped. `GET /api/settings` carries it as
+`display.layout` (`DisplayLayoutPlan`, read-only) and, for a display,
+`display.panels`/`panelSizes` as they are right now, so older screens keep
+working; the display switches layouts by its own clock. `/display?layout=<id>`
+previews one layout for members. The layout engine (`features/display/layout.ts`)
+gives a large panel a row of its own in portrait and more height; a small one
+less height and width; medium is exactly the old layout.
+
+## Ember
+
+The assistant is **Ember** — a small, bright flame who lives in the family
+hearth. Personality: warm, quick, lightly playful, never sarcastic; plain
+British English; brief by default; proactive about clashes, weather and
+forgotten things; kind to children; honest about what it can't do. Visually: a
+friendly animated flame with eyes, in the app's ember-orange/gold.

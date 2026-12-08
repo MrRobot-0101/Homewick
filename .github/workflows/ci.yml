@@ -1,0 +1,47 @@
+name: CI
+
+# Typecheck, test and build on every push and pull request.
+on:
+  push:
+  pull_request:
+
+# Read-only: this workflow never needs to write to the repository.
+permissions:
+  contents: read
+
+# A newer run for the same branch or pull request cancels the one in progress.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck the server
+        run: npm run typecheck -w server
+
+      - name: Typecheck the web app
+        run: npm run typecheck -w web
+
+      - name: Run the tests
+        run: npm test
+
+      - name: Build the web app
+        run: npm run build

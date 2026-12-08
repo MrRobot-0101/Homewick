@@ -1,0 +1,120 @@
+# Homewick with Docker Compose.
+#
+#   docker compose up -d          # downloads the image and starts Homewick
+#   open http://<this-machine>:4000 and set up your household
+#
+# Updating:  docker compose pull && docker compose up -d
+# Homewick makes and verifies a backup of its data before it updates the database.
+#
+# Optional settings go in a file called .env next to this one (see .env.example).
+# Phones need HTTPS to install the app, get notifications and share location:
+# see docs/INSTALL.md (Tailscale is the easiest private option).
+
+services:
+  hearth:
+    # "latest" is the newest approved release. To stay on one release, put e.g. HOMEWICK_TAG=0.5 in .env.
+    # With the optional council bin-days helper, put HOMEWICK_VARIANT=-council in .env.
+    image: ${HOMEWICK_IMAGE:-ghcr.io/mrrobot-0101/homewick-server}:${HOMEWICK_TAG:-latest}${HOMEWICK_VARIANT:-}
+    container_name: hearth
+    restart: unless-stopped
+    # A tiny init process so the server shuts down promptly and cleanly.
+    init: true
+    # Optional settings and API keys. Homewick runs without this file.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Fixed inside the container, whatever .env says. Change the port on the
+      # host with HEARTH_PORT, and where the data lives with the volumes below.
+      HOST: 0.0.0.0
+      PORT: "4000"
+      DATA_DIR: /data
+      # Nightly backups (Settings → Backups) go to their own volume, so they are
+      # not inside the data they protect. Better still, replace the volume line
+      # below with a folder on another disk, e.g.
+      #   - /mnt/usb/homewick-backups:/backups   (writable by uid 1000)
+      BACKUP_DIR: /backups
+    ports:
+      - "${HEARTH_PORT:-4000}:4000"
+    volumes:
+      # Everything Homewick stores (hearth.db, photos/ and attachments/). See docs/BACKUP.md.
+      # To keep the data in a normal folder instead, replace the line below with e.g.
+      #   - ./data:/data
+      # and make the folder writable by uid 1000:  sudo chown -R 1000:1000 ./data
+      - hearth-data:/data
+      - hearth-backups:/backups
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+  # ── Optional: HTTPS with Caddy and your own domain ─────────────────────────
+  # 1. Point a DNS record for your domain at this machine and forward ports
+  #    80 and 443 to it.
+  # 2. Save deploy/Caddyfile.example from the repository as deploy/Caddyfile
+  #    next to this file, and put your domain in it.
+  # 3. Set PUBLIC_URL=https://your-domain in .env.
+  # 4. Uncomment this service and the two caddy volumes at the bottom, then
+  #    docker compose up -d
+  # You can then remove the "ports:" section from the hearth service above so
+  # Homewick is only reachable through Caddy.
+  #
+  # caddy:
+  #   image: caddy:2
+  #   container_name: hearth-caddy
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - hearth
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #     - "443:443/udp"
+  #   volumes:
+  #     - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy-data:/data
+  #     - caddy-config:/config
+
+  # ── Optional: a web browser for council bin days ───────────────────────────
+  # Around 80 councils' websites only work in a real web browser. The set-up
+  # screen (Settings → Bin days) says so when you choose one of them. To use
+  # one:
+  # 1. Use the image with the council helper: HOMEWICK_VARIANT=-council in .env.
+  # 2. Set COUNCIL_BINS_WEBDRIVER=http://selenium:4444 in .env.
+  # 3. Uncomment this service, then: docker compose up -d
+  # It needs about 1 GB of disk and several hundred MB of memory while a
+  # lookup runs. No ports are published: it can only be reached by the other
+  # containers in this file, and it must stay that way: anything that can
+  # reach it can use the browser.
+  #
+  # selenium:
+  #   image: selenium/standalone-chromium:latest
+  #   container_name: hearth-selenium
+  #   restart: unless-stopped
+  #   shm_size: 2g
+
+  # ── Optional: remote access through Pangolin ───────────────────────────────
+  # Runs Pangolin's site connector next to Homewick, so a Pangolin resource can
+  # point at  http://hearth:4000  with no ports opened on your router.
+  # 1. In the Pangolin dashboard create a site and copy its three values into
+  #    .env: PANGOLIN_ENDPOINT, NEWT_ID, NEWT_SECRET.
+  # 2. Uncomment this service, then: docker compose up -d
+  # 3. Follow "Option 3: Pangolin" in docs/INSTALL.md.
+  #
+  # newt:
+  #   image: fosrl/newt:latest
+  #   container_name: hearth-newt
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - hearth
+  #   environment:
+  #     PANGOLIN_ENDPOINT: ${PANGOLIN_ENDPOINT}
+  #     NEWT_ID: ${NEWT_ID}
+  #     NEWT_SECRET: ${NEWT_SECRET}
+
+volumes:
+  hearth-data:
+  hearth-backups:
+  # caddy-data:
+  # caddy-config:

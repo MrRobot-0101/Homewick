@@ -1,0 +1,238 @@
+import type Database from 'better-sqlite3';
+import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@hearth/shared';
+import type { Config } from './config.js';
+import type { Migration, SettingsStore } from './types.js';
+import { badRequest } from './util.js';
+
+export const settingsMigrations: Migration[] = [
+  { id: 'core-settings-001', sql: `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);` },
+];
+
+/**
+ * Palettes arrived with Homewick. A household that already existed (it has members) keeps today's look,
+ * Classic, until an admin chooses otherwise; a new installation gets the default (Woodland) from
+ * `defaultSettings()`. Runs after the members table exists, so it goes after the auth migrations.
+ */
+export const appearanceMigrations: Migration[] = [
+  {
+    id: 'core-settings-002-appearance',
+    sql: `
+      UPDATE settings SET value = json_set(value, '$.appearance', json('{"palette":"classic","scheme":"system"}'))
+        WHERE key = 'household' AND json_valid(value) AND json_extract(value, '$.appearance') IS NULL
+          AND EXISTS (SELECT 1 FROM members);
+      INSERT INTO settings (key, value)
+        SELECT 'household', '{"appearance":{"palette":"classic","scheme":"system"}}'
+        WHERE EXISTS (SELECT 1 FROM members) AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'household');
+    `,
+  },
+];
+
+/** A stored or sent household appearance, cleaned: unknown palettes and schemes fall back to `base`. */
+export function cleanAppearance(value: unknown, base: HouseholdAppearance): HouseholdAppearance {
+  const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return { palette: isPaletteId(v.palette) ? v.palette : base.palette, scheme: isSchemeChoice(v.scheme) ? v.scheme : base.scheme };
+}
+
+/** Every panel a wall display can show (the widgets offered to the display). Anything else stored or sent as a panel name is dropped. */
+export const DISPLAY_PANELS: readonly DisplayPanel[] = WIDGET_PANELS;
+
+/**
+ * What a new household's display shows, top to bottom. Tonight's dinner is on from the start;
+ * the smart home and pets panels are there to switch on (Settings → Wall display → Panels).
+ * A household that has already chosen its panels keeps exactly that choice.
+ */
+export const DEFAULT_DISPLAY_PANELS: readonly DisplayPanel[] = ['clock', 'weather', 'dinner', 'today', 'upcoming', 'bins', 'chores', 'lists', 'suggestions', 'photos'];
+
+/** The known panel names from whatever was stored or sent, in order, each once. Not a list → the default. */
+export function cleanDisplayPanels(value: unknown): DisplayPanel[] {
+  if (!Array.isArray(value)) return [...DEFAULT_DISPLAY_PANELS];
+  const out: DisplayPanel[] = [];
+  for (const p of value) {
+    if ((DISPLAY_PANELS as readonly unknown[]).includes(p) && !out.includes(p as DisplayPanel)) out.push(p as DisplayPanel);
+  }
+  return out;
+}
+
+export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> {
+  return {
+    householdName: 'Our Family',
+    locationName: '',
+    latitude: null,
+    longitude: null,
+    postcode: '',
+    timezone: 'Europe/London',
+    country: 'GB',
+    bankHolidayRegion: 'england-and-wales',
+    weekStartsOn: 1,
+    units: 'metric',
+    timeFormat: '24h',
+    searchRadiusKm: 40,
+    interests: [],
+    schoolHolidays: [],
+    appearance: { palette: DEFAULT_PALETTE, scheme: 'system' },
+    display: {
+      theme: 'auto',
+      palette: null,
+      nightStart: '21:30',
+      nightEnd: '06:30',
+      slideshowSeconds: 20,
+      panels: [...DEFAULT_DISPLAY_PANELS],
+      pinnedListIds: [],
+      dinnerRollover: DEFAULT_DINNER_ROLLOVER,
+    },
+    integrations: { ticketmasterApiKey: '', anthropicApiKey: '', dealFeeds: [], googleClientId: '', googleClientSecret: '', dvlaApiKey: '', homeAssistantUrl: '', homeAssistantToken: '' },
+    disabledModules: [],
+    security: { childPinsRequired: false },
+  };
+}
+
+/** At most this many time-of-day layout changes. */
+export const MAX_SCHEDULE = 12;
+
+/** Valid entries only (times and a layout id); unknown layout ids are dropped later, when a plan is worked out. */
+export function cleanSchedule(value: unknown): DisplayScheduleEntry[] {
+  if (!Array.isArray(value)) return [];
+  const out: DisplayScheduleEntry[] = [];
+  for (const e of value as Record<string, unknown>[]) {
+    if (!e || typeof e !== 'object' || !isHHmm(e.from) || !isHHmm(e.to) || e.from === e.to) continue;
+    if (typeof e.layoutId !== 'string' || !e.layoutId || e.layoutId.length > 40) continue;
+    out.push({ from: e.from, to: e.to, layoutId: e.layoutId });
+    if (out.length >= MAX_SCHEDULE) break;
+  }
+  return out;
+}
+
+/** From this time ("HH:mm", household time) the wall display's dinner panel looks ahead to tomorrow. */
+export const DEFAULT_DINNER_ROLLOVER = '20:00';
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function createSettingsStore(db: Database.Database, config: Config): SettingsStore {
+  const read = db.prepare('SELECT value FROM settings WHERE key = ?');
+  const write = db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  );
+  let cache: HouseholdSettings | null = null;
+
+  function load(): HouseholdSettings {
+    const row = read.get('household') as { value: string } | undefined;
+    const stored = row ? (JSON.parse(row.value) as Partial<HouseholdSettings>) : {};
+    const d = defaultSettings();
+    const merged = {
+      ...d,
+      ...stored,
+      display: { ...d.display, ...stored.display },
+      integrations: { ...d.integrations, ...stored.integrations },
+      security: { ...d.security!, ...stored.security },
+    };
+    merged.display.panels = cleanDisplayPanels(merged.display.panels);
+    // Sizes and the time-of-day schedule came with layouts: settings saved before then have neither (all medium, no schedule).
+    merged.display.panelSizes = cleanPanelSizes(merged.display.panelSizes);
+    merged.display.schedule = cleanSchedule(merged.display.schedule);
+    delete merged.display.layout;
+    if (typeof merged.display.dinnerRollover !== 'string' || !HHMM.test(merged.display.dinnerRollover)) merged.display.dinnerRollover = DEFAULT_DINNER_ROLLOVER;
+    merged.security = { childPinsRequired: merged.security.childPinsRequired === true };
+    merged.appearance = cleanAppearance(stored.appearance, d.appearance!);
+    if (!isPaletteId(merged.display.palette)) merged.display.palette = null;
+    if (!['auto', 'light', 'dark'].includes(merged.display.theme)) merged.display.theme = 'auto';
+    // Environment variables act as fallbacks for keys not entered in Settings.
+    if (!merged.integrations.ticketmasterApiKey) merged.integrations.ticketmasterApiKey = config.ticketmasterApiKey;
+    if (!merged.integrations.anthropicApiKey) merged.integrations.anthropicApiKey = config.anthropicApiKey;
+    return {
+      ...merged,
+      integrationStatus: {
+        ticketmaster: Boolean(merged.integrations.ticketmasterApiKey),
+        ai: Boolean(merged.integrations.anthropicApiKey),
+        dealFeeds: merged.integrations.dealFeeds.length,
+      },
+    };
+  }
+
+  return {
+    get() {
+      return (cache ??= load());
+    },
+    patch(patch: SettingsPatch) {
+      const row = read.get('household') as { value: string } | undefined;
+      const stored = row ? (JSON.parse(row.value) as Record<string, unknown>) : {};
+      const { display, integrations, security, appearance, ...rest } = patch;
+      const next: Record<string, unknown> = { ...stored, ...rest };
+      if (appearance !== undefined) {
+        if (!appearance || typeof appearance !== 'object' || Array.isArray(appearance)) throw badRequest('appearance: expected an object');
+        if ('palette' in appearance && !isPaletteId(appearance.palette)) throw badRequest('appearance.palette: not a palette this version knows');
+        if ('scheme' in appearance && !isSchemeChoice(appearance.scheme)) throw badRequest('appearance.scheme: expected system, light or dark');
+        const current = cleanAppearance(stored.appearance, defaultSettings().appearance!);
+        next.appearance = cleanAppearance({ ...current, ...appearance }, current);
+      }
+      if (display) {
+        next.display = { ...(stored.display as object), ...display };
+        if ('panels' in display) {
+          // Only known panel names are ever stored (a name this version does not know is left out, not refused).
+          if (!Array.isArray(display.panels)) throw badRequest('display.panels: expected a list of panel names');
+          (next.display as { panels: DisplayPanel[] }).panels = cleanDisplayPanels(display.panels);
+        }
+        if ('panelSizes' in display) {
+          if (!display.panelSizes || typeof display.panelSizes !== 'object' || Array.isArray(display.panelSizes)) throw badRequest('display.panelSizes: expected panel names and sizes');
+          (next.display as { panelSizes: unknown }).panelSizes = cleanPanelSizes(display.panelSizes);
+        }
+        if ('schedule' in display) {
+          if (!Array.isArray(display.schedule)) throw badRequest('display.schedule: expected a list of times and layouts');
+          if (display.schedule.length > MAX_SCHEDULE) throw badRequest(`display.schedule: at most ${MAX_SCHEDULE} changes a day`);
+          for (const e of display.schedule) {
+            if (!e || !isHHmm(e.from) || !isHHmm(e.to)) throw badRequest('display.schedule: each change needs a from and to time like 07:00');
+            if (e.from === e.to) throw badRequest('display.schedule: a change has to start and end at different times');
+            if (typeof e.layoutId !== 'string' || !e.layoutId || e.layoutId.length > 40) throw badRequest('display.schedule: each change needs a layout');
+          }
+          (next.display as { schedule: unknown }).schedule = cleanSchedule(display.schedule);
+        }
+        // Filled in for each viewer when settings are read; never stored.
+        delete (next.display as { layout?: unknown }).layout;
+        if ('palette' in display && display.palette !== null && !isPaletteId(display.palette)) throw badRequest('display.palette: not a palette this version knows');
+        if ('theme' in display && !['auto', 'light', 'dark'].includes(display.theme as string)) throw badRequest('display.theme: expected auto, light or dark');
+        if ('dinnerRollover' in display && (typeof display.dinnerRollover !== 'string' || !HHMM.test(display.dinnerRollover))) {
+          throw badRequest('display.dinnerRollover: expected a time like 20:00');
+        }
+      }
+      if (security) {
+        if (typeof security !== 'object' || Array.isArray(security)) throw badRequest('security: expected an object');
+        if ('childPinsRequired' in security && typeof security.childPinsRequired !== 'boolean') throw badRequest('security.childPinsRequired: expected true or false');
+        next.security = { ...(stored.security as object), ...security };
+      }
+      if (integrations) next.integrations = { ...(stored.integrations as object), ...integrations };
+      delete next.integrationStatus;
+      write.run('household', JSON.stringify(next));
+      cache = null;
+      return load();
+    },
+  };
+}
+
+/** Keys and tokens. Once saved they never leave the server again — not even to an admin's browser. */
+const SECRET_FIELDS = ['ticketmasterApiKey', 'anthropicApiKey', 'googleClientSecret', 'dvlaApiKey', 'homeAssistantToken'] as const;
+/** What a browser gets in place of a saved secret: dots, plus the last four characters of a long one so an admin can tell keys apart. */
+export const SECRET_MASK = '••••••••';
+const masked = (value: unknown): string => (typeof value === 'string' && value ? `${SECRET_MASK}${value.length >= 12 ? value.slice(-4) : ''}` : '');
+export const isMaskedSecret = (value: unknown): boolean => typeof value === 'string' && value.startsWith(SECRET_MASK);
+
+/**
+ * What a browser may see. Non-admins and displays: every integration setting blanked.
+ * Admins: the settings, with each saved secret replaced by a mask (see `withoutMaskedSecrets`).
+ */
+export function sanitiseSettings(s: HouseholdSettings, isAdmin: boolean): HouseholdSettings {
+  if (!isAdmin) {
+    return { ...s, integrations: { ticketmasterApiKey: '', anthropicApiKey: '', dealFeeds: [], googleClientId: '', googleClientSecret: '', dvlaApiKey: '', homeAssistantUrl: '', homeAssistantToken: '' } };
+  }
+  const integrations = { ...s.integrations };
+  for (const field of SECRET_FIELDS) integrations[field] = masked(integrations[field]);
+  return { ...s, integrations };
+}
+
+/**
+ * A settings form sends back what it was given, so a secret the admin did not retype arrives as its
+ * mask: leave those fields out, which keeps the saved value. An empty string still removes a key.
+ */
+export function withoutMaskedSecrets(patch: SettingsPatch): SettingsPatch {
+  if (!patch.integrations || typeof patch.integrations !== 'object') return patch;
+  const integrations = { ...patch.integrations } as Record<string, unknown>;
+  for (const field of SECRET_FIELDS) if (isMaskedSecret(integrations[field])) delete integrations[field];
+  return { ...patch, integrations: integrations as SettingsPatch['integrations'] };
+}

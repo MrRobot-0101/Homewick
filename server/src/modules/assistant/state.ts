@@ -1,0 +1,77 @@
+/** Per-app assistant state: persistence plus the seams tests replace (model client, internal HTTP, clock). */
+import type { FastifyInstance, InjectOptions } from 'fastify';
+import { defaultClientFactory, type LlmClientFactory } from './model.js';
+import type { AssistantStore } from './store.js';
+
+/** How Ember's tools call Hearth's own routes. Defaults to `app.inject`. */
+export type InjectFn = (opts: InjectOptions) => Promise<{ statusCode: number; body: string }>;
+
+/** Sliding-window limiter, in memory (per server process). */
+export class RateLimiter {
+  private readonly hits = new Map<string, number[]>();
+
+  constructor(
+    private readonly max: number,
+    private readonly windowMs: number,
+  ) {}
+
+  /** Records a hit when allowed. `retryAfterSec` says how long until the next one would be. */
+  take(key: string, now: number): { ok: boolean; retryAfterSec: number } {
+    const recent = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
+    if (recent.length >= this.max) {
+      this.hits.set(key, recent);
+      return { ok: false, retryAfterSec: Math.max(1, Math.ceil((recent[0] + this.windowMs - now) / 1000)) };
+    }
+    recent.push(now);
+    this.hits.set(key, recent);
+    return { ok: true, retryAfterSec: 0 };
+  }
+}
+
+export interface AssistantState {
+  store: AssistantStore;
+  /** Builds the model client for an API key. Tests swap in a scripted fake. */
+  llmFactory: LlmClientFactory;
+  /** Internal HTTP used by tools. Tests can wrap it to stand in for modules that are not there. */
+  inject: InjectFn;
+  /** The clock, for anything time-dependent. */
+  now: () => Date;
+  /** Models that rejected the full request shape and are now sent the lean one. */
+  leanModels: Set<string>;
+  chatLimiter: RateLimiter;
+  generateLimiter: RateLimiter;
+  /** Guards against overlapping background ticks. */
+  tickRunning: boolean;
+}
+
+/** Chat: 30 messages per member per 10 minutes. */
+export const CHAT_RATE = { max: 30, windowMs: 10 * 60_000 };
+/** On-demand briefings: 12 per member per 10 minutes. */
+export const GENERATE_RATE = { max: 12, windowMs: 10 * 60_000 };
+
+const states = new WeakMap<FastifyInstance, AssistantState>();
+
+export function initState(app: FastifyInstance, store: AssistantStore): AssistantState {
+  const state: AssistantState = {
+    store,
+    llmFactory: defaultClientFactory,
+    inject: async (opts) => {
+      const res = await app.inject(opts);
+      return { statusCode: res.statusCode, body: res.body };
+    },
+    now: () => new Date(),
+    leanModels: new Set(),
+    chatLimiter: new RateLimiter(CHAT_RATE.max, CHAT_RATE.windowMs),
+    generateLimiter: new RateLimiter(GENERATE_RATE.max, GENERATE_RATE.windowMs),
+    tickRunning: false,
+  };
+  states.set(app, state);
+  return state;
+}
+
+/** The assistant's state for an app — throws if the module has not registered on it. */
+export function assistantState(app: FastifyInstance): AssistantState {
+  const state = states.get(app);
+  if (!state) throw new Error('assistant module is not registered on this app');
+  return state;
+}

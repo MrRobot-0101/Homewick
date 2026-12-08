@@ -1,0 +1,45 @@
+/* Guided setup and the "Finish setting up" card on Today. Tokens only. */
+.onb { display: flex; flex-direction: column; gap: var(--space-4); }
+.onb-progress { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.onb-dots { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.onb-dot { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-full); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font-weight: 600; font-size: var(--text-sm); cursor: pointer; }
+.onb-dot--done { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.onb-dot--skipped { background: var(--surface-2); color: var(--text-3); border-style: dashed; }
+.onb-dot--current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); color: var(--accent); }
+.onb-count { font-size: var(--text-sm); }
+.onb-step { display: flex; flex-direction: column; gap: var(--space-3); }
+.onb-step__head { display: flex; align-items: center; gap: var(--space-3); }
+.onb-step__icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); }
+.onb-step__eyebrow { margin: 0; font-size: var(--text-sm); }
+.onb-step__title { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); }
+.onb-step__intro { margin: 0; }
+.onb-step__has { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--success); font-size: var(--text-sm); }
+.onb-small { margin: 0; font-size: var(--text-sm); }
+.onb-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.onb-actions__right { display: flex; gap: var(--space-2); margin-left: auto; }
+.onb-roles dl { margin: 0; display: flex; flex-direction: column; }
+.onb-roles__row { padding: var(--space-3) 0; }
+.onb-roles__row + .onb-roles__row { border-top: 1px solid var(--border); }
+.onb-roles dt { font-weight: 700; }
+.onb-roles dd { margin: 4px 0 0; color: var(--text-2); }
+.onb-roles .onb-small { margin-top: var(--space-3); }
+
+.onb-card { display: flex; align-items: center; gap: var(--space-3); border: 1px solid var(--accent-soft); }
+.onb-card__icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); }
+.onb-card__main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: var(--tap); justify-content: center; color: var(--text); }
+.onb-card__main:hover { text-decoration: none; }
+.onb-card__main .muted { font-size: var(--text-sm); }
+.onb-card__arrow { flex: none; color: var(--text-3); }
+
+/* Area steps done in place (StepAreas.tsx) */
+.onb-area { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-3); }
+.onb-area__title { margin: 0; font-size: var(--text-md); font-weight: 650; }
+.onb-area__none { margin: 0; }
+.onb-added { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.onb-added li { padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); background: var(--surface-2); overflow-wrap: anywhere; }
+.onb-embed { margin-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.onb-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.onb-tab { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.onb-tab:hover { background: var(--surface-2); }
+.onb-tab.is-current { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.onb-tabpanel { display: flex; flex-direction: column; gap: var(--space-3); }

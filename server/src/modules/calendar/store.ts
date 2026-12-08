@@ -1,0 +1,414 @@
+/** Tables, row mapping and queries for the calendar module. */
+import type Database from 'better-sqlite3';
+import type { CalendarEvent, CalendarFeed, Category, ID } from '@hearth/shared';
+import type { Migration } from '../../core/types.js';
+import { newId, nowIso } from '../../core/util.js';
+import { lastOccurrence } from './recurrence.js';
+import { DAY, dayMs, toFloat } from './time.js';
+
+export const BIRTHDAYS_CATEGORY_ID = 'cat-birthdays';
+
+export const migrations: Migration[] = [
+  {
+    id: 'calendar-001-init',
+    sql: `
+      CREATE TABLE calendar_categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        icon TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT INTO calendar_categories (id, name, color, icon, sort_order) VALUES
+        ('cat-family', 'Family', '#D9603B', '🏡', 0),
+        ('cat-school', 'School', '#4A6FC4', '🎒', 1),
+        ('cat-work', 'Work', '#5F6B7A', '💼', 2),
+        ('cat-health', 'Health', '#3E8E5A', '🩺', 3),
+        ('cat-sports', 'Sports & clubs', '#2F7F86', '⚽', 4),
+        ('cat-social', 'Social', '#C74B7A', '🎉', 5),
+        ('cat-travel', 'Travel', '#8A5CB8', '✈️', 6),
+        ('${BIRTHDAYS_CATEGORY_ID}', 'Birthdays', '#C2912B', '🎂', 7),
+        ('cat-home', 'Home', '#7A6A58', '🔧', 8);
+
+      CREATE TABLE calendar_feeds (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        category_id TEXT REFERENCES calendar_categories(id) ON DELETE SET NULL,
+        member_ids TEXT NOT NULL DEFAULT '[]',
+        last_synced_at TEXT,
+        last_error TEXT,
+        event_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE calendar_events (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
+        category_id TEXT REFERENCES calendar_categories(id) ON DELETE SET NULL,
+        member_ids TEXT NOT NULL DEFAULT '[]',
+        all_day INTEGER NOT NULL DEFAULT 0,
+        start_at TEXT NOT NULL,
+        end_at TEXT NOT NULL,
+        -- Coarse bounds for range queries: the first start and the last possible end (see boundsOf).
+        start_ms INTEGER NOT NULL,
+        end_ms INTEGER NOT NULL,
+        rrule TEXT,
+        exdates TEXT NOT NULL DEFAULT '[]',
+        reminders TEXT NOT NULL DEFAULT '[]',
+        album_id TEXT,
+        source TEXT NOT NULL DEFAULT 'local',
+        feed_id TEXT REFERENCES calendar_feeds(id) ON DELETE CASCADE,
+        -- UID from an imported/subscribed calendar, for idempotent re-imports.
+        uid TEXT,
+        -- IANA zone a recurring imported event repeats in; NULL = the household timezone.
+        tz TEXT,
+        -- For an occurrence detached from a series: the series it came from and the occurrence it replaces.
+        series_id TEXT,
+        series_start TEXT,
+        created_by TEXT REFERENCES members(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX calendar_events_window ON calendar_events (start_ms, end_ms);
+      CREATE INDEX calendar_events_feed ON calendar_events (feed_id);
+      CREATE INDEX calendar_events_uid ON calendar_events (uid);
+      CREATE INDEX calendar_events_series ON calendar_events (series_id);
+
+      CREATE TABLE calendar_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `,
+  },
+];
+
+/* ───────────────────────────── Categories ───────────────────────────── */
+
+interface CategoryRow {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  sort_order: number;
+}
+const toCategory = (r: CategoryRow): Category => ({ id: r.id, name: r.name, color: r.color, icon: r.icon, sortOrder: r.sort_order });
+
+/* ─────────────────────────────── Events ─────────────────────────────── */
+
+/** A stored event: the public shape plus module-internal bookkeeping. */
+export interface EventRecord extends CalendarEvent {
+  uid: string | null;
+  tz: string | null;
+  seriesId: ID | null;
+  seriesStart: string | null;
+}
+
+interface EventRow {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  category_id: string | null;
+  member_ids: string;
+  all_day: number;
+  start_at: string;
+  end_at: string;
+  start_ms: number;
+  end_ms: number;
+  rrule: string | null;
+  exdates: string;
+  reminders: string;
+  album_id: string | null;
+  source: 'local' | 'feed';
+  feed_id: string | null;
+  uid: string | null;
+  tz: string | null;
+  series_id: string | null;
+  series_start: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function jsonArray<T>(text: string, keep: (v: unknown) => v is T): T[] {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v) ? v.filter(keep) : [];
+  } catch {
+    return [];
+  }
+}
+const isString = (v: unknown): v is string => typeof v === 'string';
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+const toRecord = (r: EventRow): EventRecord => ({
+  id: r.id,
+  title: r.title,
+  description: r.description,
+  location: r.location,
+  categoryId: r.category_id,
+  memberIds: jsonArray(r.member_ids, isString),
+  allDay: r.all_day === 1,
+  start: r.start_at,
+  end: r.end_at,
+  rrule: r.rrule,
+  exdates: jsonArray(r.exdates, isString),
+  reminders: jsonArray(r.reminders, isNumber),
+  albumId: r.album_id,
+  source: r.source,
+  feedId: r.feed_id,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  uid: r.uid,
+  tz: r.tz,
+  seriesId: r.series_id,
+  seriesStart: r.series_start,
+});
+
+/** Strip internals: exactly the `CalendarEvent` wire shape. */
+export function publicEvent(e: EventRecord): CalendarEvent {
+  return {
+    id: e.id,
+    title: e.title,
+    description: e.description,
+    location: e.location,
+    categoryId: e.categoryId,
+    memberIds: e.memberIds,
+    allDay: e.allDay,
+    start: e.start,
+    end: e.end,
+    rrule: e.rrule,
+    exdates: e.exdates,
+    reminders: e.reminders,
+    albumId: e.albumId,
+    source: e.source,
+    feedId: e.feedId,
+    createdBy: e.createdBy,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+  };
+}
+
+/** Stand-in for "never ends" in the `end_ms` column. */
+const FOREVER = 8_640_000_000_000_000;
+/** Slack for the gap between floating and real time (zone offsets) when prefiltering in SQL. */
+const SLACK = 2 * DAY;
+
+/**
+ * Coarse [start, end] of everything an event can ever occupy, used only to
+ * prefilter range queries in SQL (exact overlap is decided after expansion).
+ */
+function boundsOf(e: Pick<EventRecord, 'allDay' | 'start' | 'end' | 'rrule' | 'tz'>, householdTz: string): { startMs: number; endMs: number } {
+  const startMs = e.allDay ? dayMs(e.start) : Date.parse(e.start);
+  const endMs = e.allDay ? dayMs(e.end) + DAY : Date.parse(e.end);
+  if (!e.rrule) return { startMs, endMs };
+  const zone = e.tz ?? householdTz;
+  const startFloat = e.allDay ? startMs : toFloat(zone, startMs);
+  const last = lastOccurrence(e.rrule, startFloat);
+  return { startMs, endMs: last === null ? FOREVER : Math.max(endMs, last + (endMs - startMs)) + SLACK };
+}
+
+/* ──────────────────────────────── Feeds ─────────────────────────────── */
+
+interface FeedRow {
+  id: string;
+  name: string;
+  url: string;
+  category_id: string | null;
+  member_ids: string;
+  last_synced_at: string | null;
+  last_error: string | null;
+  event_count: number;
+  created_at: string;
+}
+const toFeed = (r: FeedRow): CalendarFeed => ({
+  id: r.id,
+  name: r.name,
+  url: r.url,
+  categoryId: r.category_id,
+  memberIds: jsonArray(r.member_ids, isString),
+  lastSyncedAt: r.last_synced_at,
+  lastError: r.last_error,
+  eventCount: r.event_count,
+});
+
+/* ──────────────────────────────── Store ─────────────────────────────── */
+
+export type Store = ReturnType<typeof createStore>;
+
+export function createStore(db: Database.Database) {
+  const q = {
+    categories: db.prepare('SELECT * FROM calendar_categories ORDER BY sort_order, name COLLATE NOCASE'),
+    category: db.prepare('SELECT * FROM calendar_categories WHERE id = ?'),
+    insertCategory: db.prepare('INSERT INTO calendar_categories (id, name, color, icon, sort_order) VALUES (@id, @name, @color, @icon, @sort_order)'),
+    updateCategory: db.prepare('UPDATE calendar_categories SET name = @name, color = @color, icon = @icon, sort_order = @sort_order WHERE id = @id'),
+    deleteCategory: db.prepare('DELETE FROM calendar_categories WHERE id = ?'),
+    maxCategoryOrder: db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS n, COUNT(*) AS c FROM calendar_categories'),
+    birthdayCategory: db.prepare(
+      `SELECT id FROM calendar_categories WHERE id = ? OR lower(name) IN ('birthdays', 'birthday') ORDER BY (id = ?) DESC LIMIT 1`,
+    ),
+
+    event: db.prepare('SELECT * FROM calendar_events WHERE id = ?'),
+    eventsInWindow: db.prepare('SELECT * FROM calendar_events WHERE start_ms < ? AND end_ms > ?'),
+    localEvents: db.prepare(`SELECT * FROM calendar_events WHERE source = 'local' ORDER BY start_ms, id`),
+    localByUid: db.prepare(`SELECT * FROM calendar_events WHERE source = 'local' AND uid = ? ORDER BY created_at LIMIT 1`),
+    feedEvents: db.prepare('SELECT * FROM calendar_events WHERE feed_id = ?'),
+    upsertEvent: db.prepare(`
+      INSERT INTO calendar_events (
+        id, title, description, location, category_id, member_ids, all_day, start_at, end_at, start_ms, end_ms,
+        rrule, exdates, reminders, album_id, source, feed_id, uid, tz, series_id, series_start, created_by, created_at, updated_at
+      ) VALUES (
+        @id, @title, @description, @location, @category_id, @member_ids, @all_day, @start_at, @end_at, @start_ms, @end_ms,
+        @rrule, @exdates, @reminders, @album_id, @source, @feed_id, @uid, @tz, @series_id, @series_start, @created_by, @created_at, @updated_at
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title, description = excluded.description, location = excluded.location,
+        category_id = excluded.category_id, member_ids = excluded.member_ids, all_day = excluded.all_day,
+        start_at = excluded.start_at, end_at = excluded.end_at, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
+        rrule = excluded.rrule, exdates = excluded.exdates, reminders = excluded.reminders, album_id = excluded.album_id,
+        source = excluded.source, feed_id = excluded.feed_id, uid = excluded.uid, tz = excluded.tz,
+        series_id = excluded.series_id, series_start = excluded.series_start, updated_at = excluded.updated_at
+    `),
+    deleteEvent: db.prepare('DELETE FROM calendar_events WHERE id = ?'),
+    detached: db.prepare('SELECT * FROM calendar_events WHERE series_id = ? ORDER BY series_start, id'),
+    detachedFrom: db.prepare('SELECT * FROM calendar_events WHERE series_id = ? AND series_start >= ? ORDER BY series_start, id'),
+    deleteDetached: db.prepare('DELETE FROM calendar_events WHERE series_id = ?'),
+    deleteDetachedFrom: db.prepare('DELETE FROM calendar_events WHERE series_id = ? AND series_start >= ?'),
+    moveDetachedFrom: db.prepare('UPDATE calendar_events SET series_id = ? WHERE series_id = ? AND series_start >= ?'),
+    retagFeedEvents: db.prepare('UPDATE calendar_events SET category_id = ?, member_ids = ? WHERE feed_id = ?'),
+
+    feeds: db.prepare('SELECT * FROM calendar_feeds ORDER BY name COLLATE NOCASE, created_at'),
+    feed: db.prepare('SELECT * FROM calendar_feeds WHERE id = ?'),
+    insertFeed: db.prepare(
+      'INSERT INTO calendar_feeds (id, name, url, category_id, member_ids, created_at) VALUES (@id, @name, @url, @category_id, @member_ids, @created_at)',
+    ),
+    updateFeed: db.prepare('UPDATE calendar_feeds SET name = @name, url = @url, category_id = @category_id, member_ids = @member_ids WHERE id = @id'),
+    feedSynced: db.prepare('UPDATE calendar_feeds SET last_synced_at = ?, last_error = NULL, event_count = ? WHERE id = ?'),
+    feedFailed: db.prepare('UPDATE calendar_feeds SET last_error = ? WHERE id = ?'),
+    deleteFeed: db.prepare('DELETE FROM calendar_feeds WHERE id = ?'),
+
+    meta: db.prepare('SELECT value FROM calendar_meta WHERE key = ?'),
+    setMeta: db.prepare('INSERT INTO calendar_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
+  };
+
+  return {
+    transaction: <T>(fn: () => T): T => db.transaction(fn)(),
+
+    /* Categories */
+    categories: (): Category[] => (q.categories.all() as CategoryRow[]).map(toCategory),
+    category(id: ID): Category | null {
+      const row = q.category.get(id) as CategoryRow | undefined;
+      return row ? toCategory(row) : null;
+    },
+    insertCategory(c: Omit<Category, 'id' | 'sortOrder'> & { sortOrder?: number }): Category {
+      const { n } = q.maxCategoryOrder.get() as { n: number };
+      const row: CategoryRow = { id: newId(), name: c.name, color: c.color, icon: c.icon, sort_order: c.sortOrder ?? n + 1 };
+      q.insertCategory.run(row);
+      return toCategory(row);
+    },
+    categoryCount: (): number => (q.maxCategoryOrder.get() as { c: number }).c,
+    updateCategory(c: Category): void {
+      q.updateCategory.run({ id: c.id, name: c.name, color: c.color, icon: c.icon, sort_order: c.sortOrder });
+    },
+    deleteCategory: (id: ID): boolean => q.deleteCategory.run(id).changes > 0,
+    /** The category birthdays are filed under, when the household still has one. */
+    birthdayCategoryId(): ID | null {
+      const row = q.birthdayCategory.get(BIRTHDAYS_CATEGORY_ID, BIRTHDAYS_CATEGORY_ID) as { id: string } | undefined;
+      return row?.id ?? null;
+    },
+
+    /* Events */
+    event(id: ID): EventRecord | null {
+      const row = q.event.get(id) as EventRow | undefined;
+      return row ? toRecord(row) : null;
+    },
+    /** Every event that could have an occurrence in [fromMs, toMs) — a superset; callers expand and filter. */
+    eventsInWindow: (fromMs: number, toMs: number): EventRecord[] =>
+      (q.eventsInWindow.all(toMs + SLACK, fromMs - SLACK) as EventRow[]).map(toRecord),
+    localEvents: (): EventRecord[] => (q.localEvents.all() as EventRow[]).map(toRecord),
+    localByUid(uid: string): EventRecord | null {
+      const row = q.localByUid.get(uid) as EventRow | undefined;
+      return row ? toRecord(row) : null;
+    },
+    feedEvents: (feedId: ID): EventRecord[] => (q.feedEvents.all(feedId) as EventRow[]).map(toRecord),
+    /** Insert, or overwrite the row with the same id (created_at/created_by of an existing row are kept). */
+    saveEvent(e: EventRecord, householdTz: string): void {
+      const { startMs, endMs } = boundsOf(e, householdTz);
+      q.upsertEvent.run({
+        id: e.id,
+        title: e.title,
+        description: e.description,
+        location: e.location,
+        category_id: e.categoryId,
+        member_ids: JSON.stringify(e.memberIds),
+        all_day: e.allDay ? 1 : 0,
+        start_at: e.start,
+        end_at: e.end,
+        start_ms: startMs,
+        end_ms: endMs,
+        rrule: e.rrule,
+        exdates: JSON.stringify(e.exdates),
+        reminders: JSON.stringify(e.reminders),
+        album_id: e.albumId,
+        source: e.source === 'feed' ? 'feed' : 'local',
+        feed_id: e.feedId,
+        uid: e.uid,
+        tz: e.tz,
+        series_id: e.seriesId,
+        series_start: e.seriesStart,
+        created_by: e.createdBy,
+        created_at: e.createdAt,
+        updated_at: e.updatedAt,
+      });
+    },
+    deleteEvent: (id: ID): boolean => q.deleteEvent.run(id).changes > 0,
+    /** Occurrences that were detached from a series (all of them, or those from `fromStart` on). */
+    detached(seriesId: ID, fromStart?: string): EventRecord[] {
+      const rows = fromStart === undefined ? q.detached.all(seriesId) : q.detachedFrom.all(seriesId, fromStart);
+      return (rows as EventRow[]).map(toRecord);
+    },
+    /** Remove occurrences that were detached from a series (all of them, or those from `fromStart` on). */
+    deleteDetached(seriesId: ID, fromStart?: string): void {
+      if (fromStart === undefined) q.deleteDetached.run(seriesId);
+      else q.deleteDetachedFrom.run(seriesId, fromStart);
+    },
+    moveDetached: (fromSeriesId: ID, toSeriesId: ID, fromStart: string): void => {
+      q.moveDetachedFrom.run(toSeriesId, fromSeriesId, fromStart);
+    },
+    retagFeedEvents: (feedId: ID, categoryId: ID | null, memberIds: ID[]): void => {
+      q.retagFeedEvents.run(categoryId, JSON.stringify(memberIds), feedId);
+    },
+
+    /* Feeds */
+    feeds: (): CalendarFeed[] => (q.feeds.all() as FeedRow[]).map(toFeed),
+    feed(id: ID): CalendarFeed | null {
+      const row = q.feed.get(id) as FeedRow | undefined;
+      return row ? toFeed(row) : null;
+    },
+    insertFeed(f: Pick<CalendarFeed, 'name' | 'url' | 'categoryId' | 'memberIds'>): CalendarFeed {
+      const row = { id: newId(), name: f.name, url: f.url, category_id: f.categoryId, member_ids: JSON.stringify(f.memberIds), created_at: nowIso() };
+      q.insertFeed.run(row);
+      return toFeed(q.feed.get(row.id) as FeedRow);
+    },
+    updateFeed(f: CalendarFeed): void {
+      q.updateFeed.run({ id: f.id, name: f.name, url: f.url, category_id: f.categoryId, member_ids: JSON.stringify(f.memberIds) });
+    },
+    feedSynced: (id: ID, eventCount: number): void => {
+      q.feedSynced.run(nowIso(), eventCount, id);
+    },
+    feedFailed: (id: ID, message: string): void => {
+      q.feedFailed.run(message, id);
+    },
+    deleteFeed: (id: ID): boolean => q.deleteFeed.run(id).changes > 0,
+
+    /* Meta */
+    meta(key: string): string | null {
+      const row = q.meta.get(key) as { value: string } | undefined;
+      return row?.value ?? null;
+    },
+    setMeta: (key: string, value: string): void => {
+      q.setMeta.run(key, value);
+    },
+  };
+}

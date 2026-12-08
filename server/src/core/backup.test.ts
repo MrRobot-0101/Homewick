@@ -1,0 +1,327 @@
+/**
+ * Built-in backups: a verified copy of the database and files, retention, the restoration test,
+ * and the admin overview. Uses a real data folder (the SQLite backup API needs a file database).
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import type { FastifyInstance } from 'fastify';
+import type { BackupOverview } from '@hearth/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../app.js';
+import { TEST_PIN } from '../test/helpers.js';
+import { backupControl, backupDefaults, planRetention, scanBackups, verifyBackup } from './backup.js';
+
+const dirs: string[] = [];
+const apps: FastifyInstance[] = [];
+
+function tmp(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-bk-'));
+  dirs.push(dir);
+  return dir;
+}
+
+const cookieOf = (res: { cookies: { name: string; value: string }[] }) => `hearth_session=${res.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+
+async function household() {
+  const dataDir = tmp();
+  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
+  apps.push(app);
+  const setup = await app.inject({
+    method: 'POST',
+    url: '/api/auth/setup',
+    payload: { householdName: 'Backup Family', member: { name: 'Alex', pin: TEST_PIN }, locationName: 'Bristol', latitude: 51.45, longitude: -2.58, timezone: 'Europe/London' },
+  });
+  expect(setup.statusCode).toBe(200);
+  const cookie = cookieOf(setup);
+  const api = async <T = any>(method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown, as = cookie) => {
+    const res = await app.inject({ method, url, payload: payload as object, headers: { cookie: as } });
+    return { status: res.statusCode, body: res.json() as T };
+  };
+  // Some household data and files.
+  await api('POST', '/api/lists', { name: 'Holiday packing', kind: 'todo' });
+  fs.mkdirSync(path.join(dataDir, 'photos', 'album1'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'photos', 'album1', 'p1.original.jpg'), Buffer.alloc(5000, 7));
+  fs.mkdirSync(path.join(dataDir, 'attachments', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'attachments', 'x', 'receipt.pdf'), Buffer.from('%PDF-1.4 receipt'));
+  // Restoration tests unpack into this household's own temporary folder, never the shared one.
+  backupControl(app).tempRoot = tmp();
+  return { app, dataDir, api, cookie };
+}
+
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close().catch(() => undefined);
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('built-in backups', () => {
+  it('makes a verified backup with the database, files and a manifest', async () => {
+    const { app, dataDir } = await household();
+    const ctl = backupControl(app);
+    expect(ctl.dir).toBe(path.join(dataDir, 'backups'));
+    const run = await ctl.run('manual');
+    expect(run.state).toBe('verified');
+    expect(run.fileCount).toBe(2);
+    const [b] = await scanBackups(ctl.dir);
+    expect(b!.verifiedAt).toBeTruthy();
+    const folder = path.join(ctl.dir, b!.name);
+    expect(fs.existsSync(path.join(folder, 'hearth.db'))).toBe(true);
+    expect(fs.readFileSync(path.join(folder, 'attachments', 'x', 'receipt.pdf'), 'utf8')).toBe('%PDF-1.4 receipt');
+    expect(b!.manifest.migrations).toContain('backup-001-init');
+    expect(b!.manifest.tables.members).toBe(1);
+    expect(b!.manifest.appVersion).toMatch(/\d+\.\d+/);
+    expect(b!.manifest.files.map((f) => f.path).sort()).toEqual(['attachments/x/receipt.pdf', 'photos/album1/p1.original.jpg']);
+    // The copy is a complete database, without -wal/-shm.
+    const copy = new Database(path.join(folder, 'hearth.db'), { readonly: true });
+    expect((copy.prepare('SELECT COUNT(*) AS n FROM lists WHERE name = ?').get('Holiday packing') as { n: number }).n).toBe(1);
+    copy.close();
+    expect(fs.existsSync(path.join(folder, 'hearth.db-wal'))).toBe(false);
+  });
+
+  it('verification catches a corrupted or tampered copy', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    const [b] = await scanBackups(ctl.dir);
+    const folder = path.join(ctl.dir, b!.name);
+    expect((await verifyBackup(folder)).ok).toBe(true);
+
+    // A damaged photo.
+    const photo = path.join(folder, 'photos', 'album1', 'p1.original.jpg');
+    fs.writeFileSync(photo, Buffer.alloc(5000, 9));
+    let v = await verifyBackup(folder);
+    expect(v.ok).toBe(false);
+    expect(v.problems.join(' ')).toContain("doesn't match its checksum");
+    fs.writeFileSync(photo, Buffer.alloc(5000, 7));
+
+    // A missing document.
+    fs.rmSync(path.join(folder, 'attachments', 'x', 'receipt.pdf'));
+    v = await verifyBackup(folder);
+    expect(v.problems.join(' ')).toContain('missing');
+    fs.writeFileSync(path.join(folder, 'attachments', 'x', 'receipt.pdf'), '%PDF-1.4 receipt');
+
+    // A damaged database file.
+    const dbFile = path.join(folder, 'hearth.db');
+    const bytes = fs.readFileSync(dbFile);
+    bytes.fill(0x41, 4096, 8192);
+    fs.writeFileSync(dbFile, bytes);
+    v = await verifyBackup(folder);
+    expect(v.ok).toBe(false);
+    expect(v.problems.join(' ')).toMatch(/checksum|integrity|opened|rows/);
+  });
+
+  it('a backup that fails verification is removed and never reported as successful', async () => {
+    const { app, api } = await household();
+    const ctl = backupControl(app);
+    // Make every copy differ from its source: a file that changes between checksum and copy.
+    const photo = path.join(app.config.dataDir, 'photos', 'album1', 'p1.original.jpg');
+    const realCopy = fs.promises.copyFile;
+    (fs.promises as { copyFile: typeof realCopy }).copyFile = async (from, to, mode) => {
+      await realCopy(from, to, mode);
+      if (String(from) === photo) fs.writeFileSync(to as string, 'tampered');
+    };
+    try {
+      const run = await ctl.run('manual');
+      expect(run.state).toBe('failed');
+      expect(run.message).toContain("didn't check out");
+    } finally {
+      (fs.promises as { copyFile: typeof realCopy }).copyFile = realCopy;
+    }
+    expect(await scanBackups(ctl.dir)).toEqual([]);
+    const o = (await api<BackupOverview>('GET', '/api/admin/backups')).body;
+    expect(o.lastVerified).toBeNull();
+    expect(o.health).toBe('error');
+    expect(o.lastAttempt?.state).toBe('failed');
+  });
+
+  it('hard-links unchanged files from the previous backup', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    // Make the first one yesterday's, so retention keeps both.
+    const [first] = await scanBackups(ctl.dir);
+    const mf = path.join(ctl.dir, first!.name, 'manifest.json');
+    fs.writeFileSync(mf, JSON.stringify({ ...JSON.parse(fs.readFileSync(mf, 'utf8')), createdAt: new Date(Date.now() - 86_400_000).toISOString() }));
+    await ctl.run('manual');
+    const [newer, older] = await scanBackups(ctl.dir);
+    expect(older!.name).toBe(first!.name);
+    const rel = ['photos', 'album1', 'p1.original.jpg'];
+    const a = fs.statSync(path.join(ctl.dir, newer!.name, ...rel));
+    const b = fs.statSync(path.join(ctl.dir, older!.name, ...rel));
+    expect(a.ino).toBe(b.ino);
+  });
+
+  it('reads the keep counts from the environment, including BACKUP_KEEP_WEEKLY=0', () => {
+    expect(backupDefaults({}).keepWeekly).toBe(4);
+    expect(backupDefaults({}).keepNightly).toBe(7);
+    expect(backupDefaults({ BACKUP_KEEP_WEEKLY: '0' }).keepWeekly).toBe(0);
+    expect(backupDefaults({ BACKUP_KEEP_WEEKLY: '' }).keepWeekly).toBe(4);
+    expect(backupDefaults({ BACKUP_KEEP_WEEKLY: '53' }).keepWeekly).toBe(4);
+    expect(backupDefaults({ BACKUP_KEEP_NIGHTLY: '3' }).keepNightly).toBe(3);
+    // At least one nightly copy is always kept (as in Settings → Backups).
+    expect(backupDefaults({ BACKUP_KEEP_NIGHTLY: '0' }).keepNightly).toBe(7);
+    expect(backupDefaults({ BACKUP_KEEP_NIGHTLY: ' ' }).keepNightly).toBe(7);
+  });
+
+  it('retention keeps N nightly and N weekly copies and always the newest', () => {
+    const backups = [];
+    // 40 daily backups at 02:30 UTC ending 2026-12-07.
+    for (let i = 0; i < 40; i++) {
+      const d = new Date(Date.UTC(2026, 11, 7 - i, 2, 30));
+      backups.push({ name: `b${i}`, createdAt: d.toISOString(), verified: true });
+    }
+    const { keep, weekly } = planRetention(backups, 7, 4, 'Europe/London');
+    // 7 newest days...
+    for (let i = 0; i < 7; i++) expect(keep.has(`b${i}`)).toBe(true);
+    // ...plus the newest of each of the 4 most recent weeks (Mon 7 Dec is a new week).
+    expect(weekly.size).toBe(4);
+    expect([...weekly]).toEqual(['b0', 'b1', 'b8', 'b15']);
+    expect(keep.size).toBe(9);
+    expect(keep.has('b39')).toBe(false);
+    // Unverified ones are never kept by the rules; the newest verified one always is.
+    const plan2 = planRetention([{ name: 'bad', createdAt: '2026-12-08T02:00:00Z', verified: false }, ...backups.slice(0, 1)], 0, 0, 'Europe/London');
+    expect([...plan2.keep]).toEqual(['b0']);
+  });
+
+  it('prunes old backups from disk by the rules, leaving other files alone', async () => {
+    const { app, api } = await household();
+    const ctl = backupControl(app);
+    await api('PUT', '/api/admin/backups/settings', { keepNightly: 1, keepWeekly: 1 });
+    await ctl.run('manual');
+    // Pretend the first backup was made a fortnight ago.
+    const [first] = await scanBackups(ctl.dir);
+    const mf = path.join(ctl.dir, first!.name, 'manifest.json');
+    const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+    m.createdAt = new Date(Date.now() - 14 * 86_400_000).toISOString();
+    fs.writeFileSync(mf, JSON.stringify(m));
+    fs.writeFileSync(path.join(ctl.dir, 'my-notes.txt'), 'not a backup');
+    await new Promise((r) => setTimeout(r, 1100));
+    await ctl.run('manual');
+    const left = await scanBackups(ctl.dir);
+    expect(left).toHaveLength(1);
+    expect(left[0]!.name).not.toBe(first!.name);
+    expect(fs.existsSync(path.join(ctl.dir, 'my-notes.txt'))).toBe(true);
+  });
+
+  it('a household restored from a backup does not report that backup as interrupted', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    await ctl.run('manual');
+    await ctl.run('manual');
+    const [newest] = await scanBackups(ctl.dir);
+    const folder = path.join(ctl.dir, newest!.name);
+    const copy = new Database(path.join(folder, 'hearth.db'), { readonly: true });
+    const states = (copy.prepare('SELECT state FROM backup_runs').all() as { state: string }[]).map((r) => r.state);
+    copy.close();
+    expect(states).toEqual(['verified']); // the earlier run is kept; the one being copied is not logged as running
+    // Restore it into a fresh data folder, as docs/BACKUP.md says, and open the Backups page there.
+    const restoredDir = tmp();
+    fs.copyFileSync(path.join(folder, 'hearth.db'), path.join(restoredDir, 'hearth.db'));
+    const restored = await buildApp({ dataDir: restoredDir, dbFile: path.join(restoredDir, 'hearth.db'), disableJobs: true, webDist: path.join(restoredDir, 'no-web') });
+    apps.push(restored);
+    const admin = (restored.db.prepare(`SELECT id FROM members WHERE role = 'admin'`).get() as { id: string }).id;
+    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: admin, pin: TEST_PIN } });
+    const o = (await restored.inject({ method: 'GET', url: '/api/admin/backups', headers: { cookie: cookieOf(login) } })).json() as BackupOverview;
+    expect(o.healthMessage).not.toContain('stopped before');
+    expect(o.lastAttempt?.state).not.toBe('failed');
+  });
+
+  it('the restoration test restores into a temporary folder, runs migrations and records the result', async () => {
+    const { app, api } = await household();
+    const ctl = backupControl(app);
+    // Its own temporary folder (not the machine's shared one, and without changing TMPDIR for anything else),
+    // so tests running at the same time can't confuse the leftovers check.
+    const tmpRoot = tmp();
+    ctl.tempRoot = tmpRoot;
+    const stale = fs.mkdtempSync(path.join(tmpRoot, 'hearth-restore-test-'));
+    fs.writeFileSync(path.join(stale, 'hearth.db'), 'left over by a test that was cut short');
+    const longAgo = new Date(Date.now() - 2 * 3_600_000);
+    fs.utimesSync(stale, longAgo, longAgo);
+    expect(await ctl.restoreTest()).toBeNull(); // nothing to test yet
+    await ctl.run('manual');
+    const test = await ctl.restoreTest();
+    expect(test?.state).toBe('passed');
+    expect(test?.message).toContain('integrity check');
+    const o = (await api<BackupOverview>('GET', '/api/admin/backups')).body;
+    expect(o.lastPassedRestoreTest?.id).toBe(test!.id);
+    expect(o.health).toBe('ok');
+    // Nothing is left behind in the temporary folder, and an old leftover from an interrupted test is cleared.
+    expect(fs.readdirSync(tmpRoot)).toEqual([]);
+
+    // A damaged backup fails its restoration test.
+    const [b] = await scanBackups(ctl.dir);
+    fs.writeFileSync(path.join(ctl.dir, b!.name, 'photos', 'album1', 'p1.original.jpg'), 'oops');
+    const bad = await ctl.restoreTest();
+    expect(bad?.state).toBe('failed');
+    const o2 = (await api<BackupOverview>('GET', '/api/admin/backups')).body;
+    expect(o2.health).toBe('warning');
+    expect(o2.healthMessage).toContain('restoration test failed');
+    expect(fs.readdirSync(tmpRoot)).toEqual([]);
+  });
+
+  it('the nightly tick backs up once after the set time, then tests a restore weekly', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    const day = (hhmm: string) => new Date(`2026-12-07T${hhmm}:00Z`); // GMT in December
+    await ctl.tick(day('01:00'));
+    expect(await scanBackups(ctl.dir)).toHaveLength(0);
+    await ctl.tick(day('02:40'));
+    // started_at is real time, so the "already done today" check uses today's real date; force today's date path:
+    const runs = app.db.prepare('SELECT * FROM backup_runs').all() as { kind: string; state: string }[];
+    expect(runs.some((r) => r.kind === 'nightly' && r.state === 'verified')).toBe(true);
+    const tests = app.db.prepare('SELECT * FROM backup_restore_tests').all() as { state: string }[];
+    expect(tests.map((t) => t.state)).toEqual(['passed']);
+  });
+
+  it('a nightly backup runs only once a day', async () => {
+    const { app } = await household();
+    const ctl = backupControl(app);
+    const now = new Date();
+    await app.inject({ method: 'GET', url: '/api/health' });
+    app.db.prepare('INSERT INTO backup_settings (key, value) VALUES (?, ?)').run('settings', JSON.stringify({ time: '00:00' }));
+    await ctl.tick(now);
+    await ctl.tick(now);
+    const runs = app.db.prepare(`SELECT * FROM backup_runs WHERE kind = 'nightly'`).all();
+    expect(runs).toHaveLength(1);
+  });
+
+  it('switched off: no nightly backups, and the overview says other backups are not visible to Homewick', async () => {
+    const { app, api } = await household();
+    const res = await api<BackupOverview>('PUT', '/api/admin/backups/settings', { enabled: false });
+    expect(res.status).toBe(200);
+    expect(res.body.health).toBe('off');
+    expect(res.body.healthMessage).toContain('not visible to Homewick');
+    await backupControl(app).tick(new Date());
+    expect(app.db.prepare('SELECT * FROM backup_runs').all()).toHaveLength(0);
+    expect((await api('PUT', '/api/admin/backups/settings', { keepNightly: 0 })).status).toBe(400);
+    expect((await api('PUT', '/api/admin/backups/settings', { time: '25:00' })).status).toBe(400);
+  });
+
+  it('backup routes are admin-only', async () => {
+    const { app, api } = await household();
+    const adult = await api<{ id: string }>('POST', '/api/members', { name: 'Sam', role: 'adult', pin: TEST_PIN });
+    const child = await api<{ id: string }>('POST', '/api/members', { name: 'Kid', role: 'child' });
+    for (const [m, pin] of [[adult.body, TEST_PIN], [child.body, undefined]] as const) {
+      const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: m.id, ...(pin ? { pin } : {}) } });
+      expect(login.statusCode).toBe(200);
+      const cookie = cookieOf(login);
+      for (const [method, url] of [
+        ['GET', '/api/admin/backups'],
+        ['POST', '/api/admin/backups/run'],
+        ['POST', '/api/admin/backups/restore-test'],
+        ['PUT', '/api/admin/backups/settings'],
+      ] as const) {
+        const res = await app.inject({ method, url, headers: { cookie }, payload: method === 'PUT' ? { enabled: false } : undefined });
+        expect(res.statusCode).toBe(403);
+      }
+    }
+    const link = await api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Hall' });
+    const dlogin = await app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
+    const display = cookieOf(dlogin);
+    expect((await app.inject({ method: 'GET', url: '/api/admin/backups', headers: { cookie: display } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: '/api/admin/backups/run', headers: { cookie: display } })).statusCode).toBe(403);
+    const anon = await app.inject({ method: 'GET', url: '/api/admin/backups' });
+    expect(anon.statusCode).toBe(401);
+  });
+});

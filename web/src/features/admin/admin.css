@@ -1,0 +1,32 @@
+/* Admin pages: integrations health, backups, export. Built from the design tokens only. */
+.adm-empty { margin: 0; }
+.adm-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
+.adm-more > .set-rows { align-self: stretch; }
+.adm-msg { margin: 0; color: var(--text); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.adm-help { margin: var(--space-2) 0 0; color: var(--text-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.adm-bad { color: var(--danger); }
+.adm-unverified { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--text-3); font-size: var(--text-xs); }
+.adm-health { align-items: flex-start; padding: var(--space-3) 0; }
+.adm-icon--success { background: var(--success-soft); color: var(--success); }
+.adm-icon--warning { background: var(--warning-soft); color: var(--warning); }
+.adm-icon--danger { background: var(--danger-soft); color: var(--danger); }
+.adm-icon--neutral { background: var(--surface-2); color: var(--text-3); }
+.adm-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.adm-grid { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+@media (min-width: 700px) {
+  .adm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .adm-grid .adm-folder { grid-column: 1 / -1; }
+}
+.adm-folder { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.adm-folder svg { flex: none; margin-top: 3px; }
+.adm-folder code { font-size: var(--text-xs); background: var(--surface-2); padding: 1px 6px; border-radius: var(--radius-sm); }
+.adm-tables { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: 0 var(--space-4); }
+@media (min-width: 700px) { .adm-tables { grid-template-columns: 1fr 1fr; } }
+.adm-tables li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+
+/* "Updated to 0.5" on Today (UpdateNoticeCard.tsx), shaped like the "Finish setting up" card. */
+.adm-update { display: flex; align-items: center; gap: var(--space-3); border: 1px solid var(--accent-soft); }
+.adm-update__icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); }
+.adm-update__main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: var(--tap); justify-content: center; }
+.adm-update__main .muted { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.adm-update__main a { display: inline-flex; align-items: center; gap: 4px; }

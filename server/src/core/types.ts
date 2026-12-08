@@ -1,0 +1,307 @@
+import type Database from 'better-sqlite3';
+import type { FastifyInstance } from 'fastify';
+import type {
+  AppNotification,
+  Briefing,
+  ListWithItems,
+  RenewalView,
+  MemberLocation,
+  BinCollection,
+  ChoreOccurrence,
+  Deal,
+  EventOccurrence,
+  GeocodeResult,
+  Holiday,
+  HouseholdSettings,
+  ID,
+  IsoDate,
+  Member,
+  NearbyEvent,
+  NotificationPrefs,
+  SessionRole,
+  SettingsPatch,
+  Topic,
+  WeatherForecast,
+  SearchHit,
+  Visibility,
+  IntegrationStatus,
+} from '@hearth/shared';
+import type { FastifyRequest } from 'fastify';
+import type { Config } from './config.js';
+import type { Registry } from './registry.js';
+
+export interface Migration {
+  /** Globally unique and never changed once shipped, e.g. "events-001-init". */
+  id: string;
+  sql: string;
+}
+
+/** A feature module: owns its tables, routes and background jobs. */
+export interface HearthModule {
+  name: string;
+  migrations?: Migration[];
+  register(app: FastifyInstance): Promise<void> | void;
+}
+
+export interface AuthContext {
+  sessionId: string;
+  role: SessionRole;
+  /** Null for display sessions. */
+  memberId: ID | null;
+}
+
+/**
+ * Cross-module services. A module assigns its entry inside `register()`;
+ * consumers must read `app.services.x` lazily (inside handlers/jobs, never at
+ * register time) and tolerate it being undefined.
+ */
+export interface Services extends PlatformServices {
+  /**
+   * Family members. When an admin removes someone, every area that names people (travellers, who walks
+   * the dog, who a present is for) is told here and tidies its own records. (Set by core auth.)
+   */
+  members?: {
+    onRemoved(listener: (memberId: ID) => void): void;
+    /**
+     * Runs just before the member's row is deleted (and with it anything that cascades, such as linked
+     * accounts), so a listener can still read it: for example to revoke a Google token. A listener that
+     * throws or rejects is logged and cannot stop the removal; a returned promise is not waited for.
+     */
+    beforeRemoved?(listener: (memberId: ID) => void | Promise<unknown>): void;
+  };
+  events?: {
+    /** Expanded occurrences overlapping [from, to]. Accepts IsoDate or IsoDateTime bounds. */
+    occurrences(from: string, to: string): EventOccurrence[];
+  };
+  /**
+   * For records that have been put on the family calendar ("Add to calendar" on a trip, a vet
+   * appointment, a date night). The record keeps the event's id; this keeps the two honest.
+   * (Set by the calendar module.)
+   */
+  calendar?: {
+    /** Is there still a calendar event with this id? */
+    eventExists(eventId: ID): boolean;
+    /** Be told when someone deletes an event from the calendar, so a record can drop its link to it. */
+    onEventDeleted(listener: (eventId: ID) => void): void;
+  };
+  chores?: {
+    schedule(from: IsoDate, to: IsoDate): ChoreOccurrence[];
+  };
+  bins?: {
+    /** Collections from today (household-local) for the next `days` days, soonest first. */
+    upcoming(days: number): BinCollection[];
+  };
+  holidays?: {
+    between(from: IsoDate, to: IsoDate): Promise<Holiday[]>;
+  };
+  weather?: {
+    forecast(): Promise<WeatherForecast>;
+  };
+  geocode?: {
+    /** Place-name / postcode search. Resolves [] on failure. */
+    search(query: string): Promise<GeocodeResult[]>;
+  };
+  discover?: {
+    nearbyEvents(from: IsoDate, to: IsoDate): Promise<NearbyEvent[]>;
+    deals(): Promise<Deal[]>;
+  };
+  location?: {
+    /** Last known location of a sharing member, or null. */
+    lastKnown(memberId: ID): MemberLocation | null;
+    /** Estimated travel for a member to a free-text location / saved place name. Null when unknown. */
+    travelMinutes(memberId: ID, destination: string): Promise<number | null>;
+  };
+  lists?: {
+    all(): ListWithItems[];
+  };
+  assistant?: {
+    /** Latest briefing for a member (null = household briefing). */
+    latestBriefing(memberId: ID | null): Briefing | null;
+  };
+  attachments?: {
+    /** Delete every file attached to a record (call when the record itself is deleted). Returns how many went. */
+    removeFor(ownerType: string, ownerId: ID): number;
+    /** How many files are attached to a record. */
+    count(ownerType: string, ownerId: ID): number;
+    /**
+     * Record-level access for owner types starting with `prefix` ("occasions.gift"): return false and the
+     * files behave as if they did not exist for that viewer (lists, counts, download, upload, rename, delete).
+     * For records that are private to some people — the attachments module itself only knows adults-only prefixes.
+     * `access` is 'read' for looking and 'write' for adding, renaming or removing a file; return false for
+     * 'write' to make a record's files read-only for that viewer.
+     * Children can never change files unless `childrenMayChange` is set AND the check allows it for the
+     * record (their own bucket-list photo, say); grown-ups can change the files of anything they can see.
+     * Optional so that tests can stub this service; call it as `app.services.attachments?.guard?.(…)`.
+     */
+    guard?(
+      prefix: string,
+      check: (ownerType: string, ownerId: ID, viewer: { role: SessionRole; memberId: ID | null }, access: 'read' | 'write') => boolean,
+      opts?: { childrenMayChange?: boolean },
+    ): void;
+  };
+  energy?: {
+    /** What the household pays for electricity, pence per kWh including VAT; null until a tariff has been entered. (Set by the renewals module.) */
+    electricityUnitRate(): number | null;
+    /** The same for gas; null when there is no gas or no figure. */
+    gasUnitRate(): number | null;
+  };
+  smarthome?: {
+    /** True when Home Assistant is set up and currently reachable. */
+    connected(): boolean;
+    /** Latest known state of a Home Assistant entity, from the live cache; null when unknown or not connected. */
+    state(entityId: string): { state: string; attributes: Record<string, unknown>; lastChanged: string | null } | null;
+  };
+  money?: {
+    /**
+     * The family's own regular payments that are still running, by name: who gets paid. Never a private
+     * one. For lists of providers (the moving-house change-of-address list); no amounts. (Set by the money module.)
+     */
+    payees(): { id: ID; name: string; kind: string; url: string }[];
+  };
+  renewals?: {
+    /**
+     * Active renewals due within `days` (overdue ones included), soonest first.
+     * With `memberId`, only those that member looks after (or that all adults share).
+     */
+    upcoming(days: number, memberId?: ID | null): RenewalView[];
+  };
+  notify?: {
+    /**
+     * Store an in-app notification and push it to subscribed devices.
+     * `memberIds` omitted/empty = everyone. `dedupeKey` makes the call idempotent.
+     */
+    send(input: {
+      kind: AppNotification['kind'];
+      title: string;
+      body: string;
+      url: string;
+      memberIds?: ID[];
+      /** Member who caused it; they are not notified. */
+      exceptMemberId?: ID | null;
+      dedupeKey?: string;
+      /**
+       * Which NotificationPrefs switch gates this for each recipient. Defaults by kind:
+       * event→eventReminders, bin→binReminders, chore→choreReminders, list→listChanges, digest→dailyDigest, system→always.
+       */
+      pref?: keyof NotificationPrefs;
+    }): Promise<void>;
+  };
+}
+
+/** Who did something: a request (its signed-in member or wall display), or stated outright (jobs, Hearth itself). */
+export type Actor = FastifyRequest | { memberId: ID | null; viaDisplay?: boolean };
+
+/**
+ * Platform services. Core creates these before modules register, but modules call them with `?.`
+ * (`app.services.activity?.record(…)`) so tests that build a bare app keep working.
+ */
+export interface PlatformServices {
+  /** The household activity log. Write a line for meaningful changes; never put secrets in `summary`/`changes`. */
+  activity?: {
+    record(
+      entry: {
+        module: string;
+        /** 'created' | 'updated' | 'deleted' | 'restored' | 'completed' | … */
+        action: string;
+        recordType: string;
+        recordId: ID | null;
+        /** Plain words, safe for everyone the visibility allows: "Kate marked the boiler service done". */
+        summary: string;
+        /** Before/after, already turned into display-safe text. Leave sensitive fields out. */
+        changes?: { field: string; from: string | null; to: string | null }[];
+        url?: string | null;
+        actor: Actor;
+      } & Visibility,
+    ): void;
+  };
+  /** Recently deleted: keep a deleted record for a while so it can be put back. */
+  trash?: {
+    /** Register how to put a record type back (re-insert from the snapshot) and how to finally remove it. */
+    handler(
+      recordType: string,
+      h: {
+        module: string;
+        restore(snapshot: unknown, by: { role: SessionRole; memberId: ID | null }): void | Promise<void>;
+        /** Final clean-up when the item is purged (files, say). Rows are already gone. */
+        purge?(snapshot: unknown): void | Promise<void>;
+      },
+    ): void;
+    /** Call right after deleting. `snapshot` must hold everything `restore` needs (child rows included). */
+    put(
+      item: {
+        recordType: string;
+        recordId: ID;
+        title: string;
+        snapshot: unknown;
+        actor: Actor;
+        /** Children who can see it may put it back too (their own list, say). Default: grown-ups only. */
+        childrenMayRestore?: boolean;
+      } & Visibility,
+    ): void;
+  };
+  /** Household-wide search. A provider filters by its own rules; core then applies each hit's Visibility. */
+  search?: {
+    provider(module: string, fn: (q: string, viewer: { role: SessionRole; memberId: ID | null }) => SearchHit[] | Promise<SearchHit[]>): void;
+  };
+  /** Integration health for the admin overview. Call on every success and failure of an outside service. */
+  health?: {
+    /** `name` is stable ("homeassistant", "dvla", "gcal", "octopus", "council-bins", "anthropic", "push", …). */
+    report(
+      name: string,
+      s: { label?: string; status: IntegrationStatus; message?: string | null; ok?: boolean; verified?: boolean; detail?: Record<string, string | number | boolean | null> },
+    ): void;
+  };
+}
+
+export interface SettingsStore {
+  /** Full settings including secrets (server-side use). */
+  get(): HouseholdSettings;
+  patch(patch: SettingsPatch): HouseholdSettings;
+}
+
+export interface Bus {
+  /** Tell every connected client that data under `topic` changed. */
+  publish(topic: Topic): void;
+}
+
+export interface Scheduler {
+  /** Run `fn` every `ms`. No-op when jobs are disabled (tests). Errors are logged, never thrown. */
+  /**
+   * Run `fn` every `ms`. A job named "<area>-…" (e.g. "vehicles-prices") is skipped while that area is
+   * switched off, so a resting area makes no calls to outside services; pass `runWhenOff` for a job
+   * that must keep running to wind things down.
+   */
+  every(name: string, ms: number, fn: () => unknown | Promise<unknown>, opts?: { runAtStart?: boolean; runWhenOff?: boolean }): void;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    config: Config;
+    db: Database.Database;
+    bus: Bus;
+    settings: SettingsStore;
+    scheduler: Scheduler;
+    services: Services;
+    /** Household registry: modules report costs and upcoming dated items here. See core/registry.ts. */
+    registry: Registry;
+    /** False when the household has switched this area off (Settings → Areas of Hearth). Unknown names are always on. */
+    moduleEnabled(key: string): boolean;
+    /** Look up a member (throws 404 when missing). */
+    getMember(id: ID): Member;
+    listMembers(): Member[];
+  }
+  interface FastifyRequest {
+    /** Set for every authenticated request; null on public routes without a session. */
+    auth: AuthContext | null;
+  }
+  interface FastifyContextConfig {
+    /** No session required. */
+    public?: boolean;
+    /** Admin members only. */
+    admin?: boolean;
+    /** Admins and adults only (no children, no displays). */
+    adult?: boolean;
+    /** Allow wall-display sessions to call this non-GET route (ticking items off on a touch display). */
+    displayWritable?: boolean;
+  }
+}

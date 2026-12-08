@@ -1,0 +1,312 @@
+# Using Homewick: help for the family
+
+Short answers to everyday questions, area by area. Grown-ups who look after
+Homewick will find more in [ADMIN.md](ADMIN.md).
+
+Some areas are for grown-ups only (Money, Vehicles and Renewals), and an admin
+may have switched off areas your family doesn't use. If you can't see
+something mentioned here, that's probably why.
+
+- [Signing in and PINs](#signing-in-and-pins)
+- [Search](#search)
+- [Today](#today)
+- [No signal? Changes wait on your phone](#no-signal-changes-wait-on-your-phone)
+- [Calendar](#calendar)
+- [Wall display layouts](#wall-display-layouts)
+- [Presents and surprises](#presents-and-surprises)
+- [Money](#money)
+- [Pets' medicines](#pets-medicines)
+- [Meals and allergies](#meals-and-allergies)
+- [Trips](#trips)
+- [Our home](#our-home)
+- [Vehicles](#vehicles)
+- [Smart home](#smart-home)
+- [Putting back something you deleted](#putting-back-something-you-deleted)
+
+## Signing in and PINs
+
+**To sign in**, pick yourself on the **Who's this?** screen and enter your
+PIN.
+
+**Every grown-up has a PIN** (4 to 8 digits), so nobody else can sign in as
+them. Children's PINs are optional unless your household asks for them.
+Homewick won't accept easy ones such as `1234` or `0000` for grown-ups.
+
+**Asked to "Set your PIN"?** Your household now needs one. Choose it, and
+carry on: you stay signed in.
+
+**To change your PIN:** Settings → Me → PIN → **Change PIN**.
+
+**Forgotten it?** Ask a family admin. They can send you a reset link that
+works once, for 24 hours. Opening it lets you choose a new PIN and signs out
+your other devices.
+
+**"Too many wrong PINs"?** After five wrong tries, signing in as you pauses
+for a minute, then longer each time. Wait, or ask an admin for a reset link.
+
+**Lost a phone?** Settings → Me → **Your devices** shows every phone and
+browser signed in as you. Sign the lost one out there, or use **Sign out
+others**.
+
+**On the wall display**, some things ask you to pick yourself and enter your
+PIN, such as giving a pet a medicine. That PIN only counts for that one thing.
+
+## Search
+
+Tap the magnifying glass at the top of any screen (or press `/` or Ctrl+K on
+a keyboard) and type. Results are grouped by area: tap one to open it. You
+only ever find things you're allowed to see, so a present someone is keeping
+secret from you won't turn up. There's no search on the wall display.
+
+## Today
+
+Today is your day at a glance: what's on, dinner, chores, bins and anything
+coming up from the other areas.
+
+- **Change what it shows:** Settings → **Shortcuts and Today**. Each person
+  chooses their own: switch cards on or off, put them in order, and choose how
+  much room each takes (narrow, wide or full width; on a phone cards are always
+  one under another). To move a card, drag its handle, or select the handle and
+  use the up and down arrow keys, or use the arrow buttons.
+- **Changed too much?** **Reset to default** puts every card back where it
+  started. Your shortcuts stay as they are.
+- **Admins** may see a **Finish setting up** card. It goes once every step is
+  done or skipped, or you can hide it; the guide stays in Settings.
+
+## No signal? Changes wait on your phone
+
+The installed app (and the wall display) keeps working without a
+connection, showing what it last saw. The everyday things still work too,
+and are sent as soon as the connection is back:
+
+- ticking things off a list, and adding to a list (shopping included);
+- changing an item's name, amount, aisle, notes, who it's for or due date;
+- ticking off chores, or taking a tick back;
+- marking a pet as fed, or taking it back.
+
+While they wait, a small note at the top says, for example, **You're
+offline. 2 changes waiting to send.** They are kept on the phone even if
+you close the app or it restarts. When they have gone you'll see **All
+changes sent**. With a connection again you can tap **Send now** rather
+than wait.
+
+**Everything else needs a connection**, and says so: anything to do with
+money, PINs, signing in, devices, settings, adding photos or files, and
+deleting things (removing an item from a list, clearing ticked items).
+Nothing is changed when that happens: try again once you're back online.
+
+**"1 change wasn't saved"?** Somebody else changed the same thing while you
+were offline (say, you both changed how much milk to buy), or it was
+removed. Homewick never quietly overwrites someone else's newer change.
+Tap **Review** to see both versions, then **Keep theirs**, or **Use mine
+instead** to put yours in after all. For something that was removed you can
+**Add it back**. Ticks never clash: if two people tick the same thing, it's
+simply ticked.
+
+**Signing out** with changes still waiting tells you first: they belong to
+you, so they go if you sign out.
+
+## Wall display layouts
+
+Admins choose what the wall display shows in Settings → **Wall display**.
+
+- **Layouts:** the household default is what every display shows. You can
+  save others, such as Morning, Evening or Guests, each with its own panels in
+  its own order and size. The preview button shows one as it will look.
+- **Times of day:** displays that follow the household default can switch to
+  a saved layout at certain times, for example Morning from 06:30 to 09:00.
+- **One screen, its own layout:** in a display's set-up, choose **Layout**.
+- A display never shows anything grown-ups-only, and nothing from an area
+  your household has switched off.
+
+## Calendar
+
+- **Add an event** with the **+** button, or tap a day and choose **Add
+  event**.
+- **Trips, vet visits and date nights** can go on the calendar from their own
+  page. They show once, not twice, and if you delete the calendar event the
+  trip or visit offers to add it again.
+- **Bills** (grown-ups): tap **Bills** above the calendar to show payments
+  from Money on their days. They're hidden to begin with.
+- **Google Calendar:** see [Settings → Calendars](#google-calendar). Events
+  that come from Google can only be changed in Google unless you've switched
+  on **Also send Homewick changes to Google**.
+
+### Google Calendar
+
+Each grown-up can connect their own Google account under **Settings →
+Calendars** and tick the calendars they want in Homewick.
+
+- **Also send Homewick changes to Google** is off to begin with. While it's
+  off, Homewick only reads your Google calendars, their events are read-only in
+  Homewick, and nothing is ever changed in Google.
+- Switch it on to send events you make in Homewick to the calendar marked **New
+  Homewick events go here**, and to send changes back to calendars set to
+  **Both ways**.
+- If an event is changed in both places at once, the most recent change wins
+  and Homewick tells you which version it kept.
+
+## Presents and surprises
+
+Presents live in **Occasions**.
+
+- **Adding a present idea:** fill in **Who is it for?**. That person never
+  sees it: not in Occasions, search, Today, the wall display, notifications
+  or Money.
+- **Keep it secret from more people:** under **Keep it secret from**, switch
+  on **All the children** (handy for Christmas) or pick people in **Also hide
+  from**.
+- **Children's ideas** have a price limit set by a grown-up. It's a limit for
+  planning ideas, not money to spend.
+- **Notes on an occasion** (Christmas plans, say) have **Who can see it?**:
+  **Grown-ups** (the usual choice, and never the person it's about), **All
+  but…** (grown-ups except the people you pick) or **Everyone**.
+- **Wishlists** let people say what they'd like.
+
+## Money
+
+Money is for grown-ups. It shows the household's costs from every area, so
+you don't type the same bill in twice.
+
+- **Figures are labelled** as what was actually spent, what's estimated, and
+  what's planned, so you can tell them apart.
+- **Log spending** records something you've spent. For presents, **Keep this
+  to myself** is on to begin with: other grown-ups only see a combined
+  **Presents** total, not what it was, who it's for or what it cost.
+- **Surprises stay surprises.** If someone is spending on a surprise for you,
+  you'll see it only as **Private spending**, with no name, item or price, so
+  your totals still add up.
+- **Same bill twice?** Homewick suggests possible duplicates and says why. It
+  never merges them without asking.
+
+## Pets' medicines
+
+- **Giving a dose:** on the Pets page, tap the button next to the medicine
+  that's due to mark it as given. Homewick records who gave it, how much and
+  when, and shows "Given by Sam at 08:02".
+- **It stops a dose being given twice.** If someone else has just recorded
+  it, Homewick says **Already given** or **Given a moment ago**. Only record
+  another if the pet really has had an extra one.
+- **The limits come from your vet.** A grown-up enters them (how often, how
+  much at a time, how many in a day) from the vet's instructions, and they
+  apply to everyone, grown-ups included. Homewick never suggests a dose itself:
+  with no limits set it says "follow your vet's instructions".
+- **Children** can record medicine only if a grown-up has allowed it for that
+  pet.
+- **Got it wrong?** A grown-up can tap **Correct or strike off this dose** and
+  give a reason. The original stays in the history, marked.
+- **On the wall display**, giving a medicine asks you to pick yourself and
+  enter your PIN.
+
+## Meals and allergies
+
+- **Who eats what** (in Meals) holds each person's diets, allergies and
+  favourites. Homewick checks meals against them and warns.
+- **Homewick never says a meal is safe.** Each recipe says what's known:
+  **A grown-up checked the ingredient labels**, **Ingredients read from the
+  recipe — labels not checked**, or **Ingredients not known**.
+- **Checked the packets?** A grown-up can press **I've checked the labels** on
+  the recipe. Changing the ingredients asks again.
+- **"Check ingredients before serving"** appears when someone eating has an
+  allergy. It doesn't say whose.
+- Meals that haven't had their labels checked aren't suggested for people
+  with a relevant allergy.
+- **Children** can ask for a meal with **I'd like…**. A grown-up can put it in
+  the plan or say "not this time".
+
+## Trips
+
+- **Passports and documents** (on the Trips page) holds each person's passport
+  and other documents with their expiry dates. Homewick never keeps passport
+  numbers.
+- **Passport checks** use each traveller's expiry date (and issue date, for
+  Europe) and the trip dates. They're for British passports. For anyone else,
+  or a country Homewick doesn't know, it says **We couldn't check this — see the
+  official entry requirements** with a link to GOV.UK.
+- A trip with nobody on it shows **No travellers yet**.
+- **Add to the family calendar** (on the trip's page) puts the trip on the
+  calendar.
+- Children can suggest ideas, but don't see costs.
+
+## Our home
+
+- **Emergency** (in Our home) shows who to ring and where things are, such as
+  the stopcock. Children can see it too.
+- **Meter readings:** if you save the same reading twice by mistake, Homewick
+  says **Already saved**. A reading lower than last time is questioned: say
+  whether it's a new meter or a correction. Corrections keep the old reading
+  in the history.
+- **The mortgage** shows Homewick's own estimate of the balance separately from
+  a figure from your lender's statement. Homewick's figure is always labelled as
+  its estimate.
+
+### Moving house
+
+Our home → **Moving house** gives you a dated plan from the offer to the first
+fortnight in the new place.
+
+- **Start the plan** with whether you are buying or renting, and the dates you
+  know. A best guess for moving day is fine. Steps are worked out from the dates
+  and move when the dates change. Until your solicitor gives you an exchange
+  date, Homewick plans for two weeks before moving day.
+- **Every dated step goes on the calendar** (Today and Ember too) with a
+  reminder. Tap the pencil on a step to set your own date, add notes, or take it
+  off the plan. **Add a step** for anything of your own.
+- **Switch off for now** keeps the plan but takes it off the calendar and stops
+  the reminders. Switch it back on whenever you like.
+- **Share moving day with the family** lets the children and the wall display
+  see the countdown and the steps marked **Whole family**. They never see the
+  new address, prices or who you are using.
+- **Who to tell about the new address** is built from the providers already in
+  Renewals, Money and Our home, plus the usual ones (your bank, the GP, DVLA,
+  the electoral register). Tick each one off, or mark it **Not needed**.
+- **We have moved in** puts the plan away and brings up **Getting settled** on
+  Our home. Anything you ticked in both places stays ticked.
+
+### Comparing quotes
+
+From Moving house, **Compare quotes** for removals, the solicitor, a survey,
+broadband, home insurance, energy or anything else. You can also add quotes to
+any project.
+
+- Type in each quote as it arrives: the price, any regular charge, the contract
+  length and how long the price stands. Homewick never fetches prices from
+  comparison sites.
+- With two or more quotes they appear **side by side**. Where there is a
+  regular charge, they are compared on the average a month over each contract,
+  so a cheap first month does not hide a dear second year. Without a contract
+  length, the first year is used.
+- **Choose this one** marks the quote you are going with. Attach the PDF or a
+  photo of the quote from the quote itself.
+- You get a reminder a few days before a price runs out, until you choose one.
+
+## Vehicles
+
+Vehicles is for grown-ups.
+
+- **MOT, tax, insurance and service dates** each say where the date came from:
+  **From DVLA**, **Worked out from first registration** or **Entered by you**.
+- Running costs keep what you've actually spent apart from Homewick's
+  estimates.
+
+## Smart home
+
+- **Children and wall displays** can only use the lights, scenes and heating
+  a grown-up has chosen for them. If something isn't there, ask a grown-up to
+  add it under **Smart home → Who can use what**.
+- **Heating** can only be set within the family's safe range, if one is set.
+- **"Confirmation pending"** means Homewick has asked Home Assistant and is
+  waiting to see that it happened. It then changes to done, **Didn't work** or
+  **Couldn't confirm**.
+- **Not connected?** Homewick keeps showing the last known state, marked as
+  such, until Home Assistant answers again.
+
+## Putting back something you deleted
+
+**Settings → Recently deleted** lists what's been deleted lately. Tap **Put
+back** to restore it as it was. Things stay there for 30 days (your admin may
+have changed this), then go for good.
+
+You only see what you're allowed to see. Children can put back their own
+things where the area allows it. Grown-ups can also **Delete for good**,
+which can't be undone.

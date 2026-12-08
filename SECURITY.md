@@ -1,0 +1,23 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report security problems privately, using GitHub's **Report a vulnerability** button on the
+[Security tab](https://github.com/MrRobot-0101/homewick/security/advisories/new). Do not open a public issue.
+
+Include what you found, how to reproduce it and the Homewick version (Settings → About, or the `VERSION`
+file). Never include real household data, PINs, tokens or API keys.
+
+You will get a reply within a week. Fixes are released as a new version and noted in the changelog.
+
+## Supported versions
+
+Only the latest release gets security fixes. Update with
+`docker compose pull && docker compose up -d`.
+
+## Keeping an installation safe
+
+- Use an `https://` address and give every adult a PIN.
+- Keep invite and wall-display links to yourselves.
+- Prefer a private network such as Tailscale to opening Homewick to the whole internet.
+- Keep backups somewhere other than the server (see [docs/BACKUP.md](docs/BACKUP.md)).

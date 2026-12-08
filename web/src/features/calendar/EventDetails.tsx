@@ -1,0 +1,256 @@
+import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
+import { AlignLeft, Bell, Bike, Cake, CalendarClock, Car, Footprints, Images, MapPin, Pencil, Repeat, Rss, Tag, TrainFront, Trash2, Users } from 'lucide-react';
+import type { TravelMode } from '@hearth/shared';
+import { useCategories, useMemberMap, useSettings } from '../../lib/hooks';
+import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal } from '../../ui';
+import { isTempId, useFeedName, useTravelEstimate, type Scope } from './data';
+import { describeWhen, joinList, parseDay, relativeDay, type Occ, type TimeFormatter } from './dates';
+import { reminderLabel } from './editorModel';
+import { useModalFocus } from './hooks';
+import { eventColor } from './parts';
+import { describeRRule } from './recurrence';
+
+const TRAVEL: Record<TravelMode, { icon: typeof Car; noun: string }> = {
+  drive: { icon: Car, noun: 'drive' },
+  walk: { icon: Footprints, noun: 'walk' },
+  cycle: { icon: Bike, noun: 'cycle' },
+  transit: { icon: TrainFront, noun: 'by public transport' },
+};
+
+function duration(minutes: number): string {
+  const m = Math.max(1, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return rest ? `${h} hr ${rest} min` : `${h} hr`;
+}
+
+function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+  return (
+    <div className="cal-detail__row">
+      <span className="cal-detail__icon" title={label} aria-hidden="true">
+        {icon}
+      </span>
+      <div className="cal-detail__content">
+        <span className="sr-only">{label}: </span>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+interface EventDetailsProps {
+  open: boolean;
+  occ: Occ | null;
+  loading: boolean;
+  fmt: TimeFormatter;
+  today: Date;
+  todayKey: string;
+  onClose: () => void;
+  onEdit: (occ: Occ) => void;
+  onDelete: (occ: Occ) => void;
+}
+
+/** The event sheet: everything about one occurrence, with Edit / Delete for events made in Hearth. */
+export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose, onEdit, onDelete }: EventDetailsProps) {
+  useModalFocus(open);
+  const navigate = useNavigate();
+  const settings = useSettings();
+  const categories = useCategories();
+  const memberMap = useMemberMap();
+  const feedName = useFeedName(open && occ?.source === 'feed' ? occ.feedId : null);
+  const upcoming = Boolean(occ && occ.e.getTime() > Date.now());
+  const travel = useTravelEstimate(occ?.id ?? null, occ?.occurrenceStart ?? null, Boolean(open && occ && occ.location && occ.source !== 'birthday' && !isTempId(occ.id) && upcoming));
+
+  if (!open) return null;
+
+  if (!occ) {
+    return (
+      <Modal open onClose={onClose} title={loading ? 'Event' : 'Event not found'} size="sm">
+        {loading ? <LoadingBlock /> : <EmptyState icon={<CalendarClock size={36} />} title="This event has gone" body="It may have been deleted, or it belongs to a calendar that is no longer shared." action={<Button onClick={onClose}>Close</Button>} />}
+      </Modal>
+    );
+  }
+
+  const when = describeWhen(occ, fmt, today);
+  const relative = relativeDay(occ.startDay, todayKey);
+  const recurrence = occ.source === 'birthday' ? 'Every year' : describeRRule(occ.rrule, occ.allDay ? parseDay(occ.start) : new Date(occ.start));
+  const category = occ.categoryId ? categories.find((c) => c.id === occ.categoryId) : undefined;
+  const people = occ.memberIds.map((id) => memberMap.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const creator = occ.createdBy ? memberMap.get(occ.createdBy) : undefined;
+  const readOnly = occ.source !== 'local';
+  const pending = isTempId(occ.id);
+  const imperial = settings?.units === 'imperial';
+  const TravelIcon = travel ? TRAVEL[travel.mode]?.icon ?? Car : Car;
+
+  const footer = readOnly ? (
+    <Button onClick={onClose}>Close</Button>
+  ) : (
+    <>
+      <Button variant="ghost" className="cal-detail__delete" icon={<Trash2 size={18} />} onClick={() => onDelete(occ)} disabled={pending}>
+        Delete
+      </Button>
+      <Button variant="primary" icon={<Pencil size={18} />} onClick={() => onEdit(occ)} disabled={pending}>
+        Edit
+      </Button>
+    </>
+  );
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        <span className="cal-detail__title" style={eventColor(occ.color)}>
+          <span className="cal-detail__swatch" aria-hidden="true" />
+          <span>{occ.title || 'Untitled event'}</span>
+        </span>
+      }
+      footer={footer}
+    >
+      <div className="cal-detail">
+        <DetailRow icon={<CalendarClock size={20} />} label="When">
+          <p className="cal-detail__strong">
+            {relative && <span className="cal-detail__rel">{relative} · </span>}
+            {when.date}
+          </p>
+          {when.time && <p className="muted">{when.time}</p>}
+        </DetailRow>
+
+        {recurrence && (
+          <DetailRow icon={<Repeat size={20} />} label="Repeats">
+            <p>{recurrence}</p>
+          </DetailRow>
+        )}
+
+        {occ.location && (
+          <DetailRow icon={<MapPin size={20} />} label="Where">
+            <p>
+              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(occ.location)}`} target="_blank" rel="noopener noreferrer">
+                {occ.location}
+              </a>
+            </p>
+            {travel && travel.minutes !== null && (
+              <p className="cal-detail__travel muted">
+                <TravelIcon size={15} aria-hidden="true" />
+                <span>
+                  About {duration(travel.minutes)} {TRAVEL[travel.mode]?.noun ?? 'away'}
+                  {travel.distanceKm !== null && ` (${imperial ? `${(travel.distanceKm * 0.621371).toFixed(travel.distanceKm < 16 ? 1 : 0)} miles` : `${travel.distanceKm.toFixed(travel.distanceKm < 10 ? 1 : 0)} km`})`}
+                  {travel.leaveAt && ` — leave by ${fmt(travel.leaveAt)}`}
+                </span>
+              </p>
+            )}
+          </DetailRow>
+        )}
+
+        <DetailRow icon={<Users size={20} />} label="Who">
+          {people.length ? (
+            <div className="cal-detail__people">
+              {people.map((m) => (
+                <span key={m.id} className="cal-detail__person">
+                  <Avatar member={m} size={28} />
+                  {m.name}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="cal-detail__person">
+              <Avatar member={null} size={28} />
+              Everyone
+            </span>
+          )}
+        </DetailRow>
+
+        {category && (
+          <DetailRow icon={<Tag size={20} />} label="Category">
+            <Chip color={category.color}>
+              <span aria-hidden="true">{category.icon}</span> {category.name}
+            </Chip>
+          </DetailRow>
+        )}
+
+        {occ.description && (
+          <DetailRow icon={<AlignLeft size={20} />} label="Notes">
+            <p className="cal-detail__notes">{occ.description}</p>
+          </DetailRow>
+        )}
+
+        {occ.reminders.length > 0 && (
+          <DetailRow icon={<Bell size={20} />} label="Reminders">
+            <p>{joinList([...occ.reminders].sort((a, b) => a - b).map((r, i) => (i === 0 ? reminderLabel(r, occ.allDay, fmt) : reminderLabel(r, occ.allDay, fmt).toLowerCase())))}</p>
+          </DetailRow>
+        )}
+
+        {occ.albumId && (
+          <DetailRow icon={<Images size={20} />} label="Photos">
+            <Button size="sm" onClick={() => navigate(`/photos/${occ.albumId}`)}>
+              Open the photo album
+            </Button>
+          </DetailRow>
+        )}
+
+        {occ.source === 'feed' && (
+          <p className="cal-detail__source">
+            <Rss size={16} aria-hidden="true" />
+            <span>
+              From {feedName ? <strong>{feedName}</strong> : 'a subscribed calendar'}. It is read-only here — change it in the calendar it comes from.
+            </span>
+          </p>
+        )}
+        {occ.source === 'birthday' && (
+          <p className="cal-detail__source">
+            <Cake size={16} aria-hidden="true" />
+            <span>Added automatically from the birthday on this person's profile. Change it in Settings.</span>
+          </p>
+        )}
+        {occ.source === 'local' && creator && (
+          <p className="cal-detail__foot muted">
+            Added by {creator.name}
+            {occ.createdAt && ` on ${format(new Date(occ.createdAt), 'd MMM yyyy')}`}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/* ───────── "Which events?" for repeating series ───────── */
+
+interface ScopeDialogProps {
+  open: boolean;
+  action: 'edit' | 'delete';
+  occ: Occ | null;
+  today: Date;
+  onPick: (scope: Scope) => void;
+  onClose: () => void;
+}
+
+export function ScopeDialog({ open, action, occ, today, onPick, onClose }: ScopeDialogProps) {
+  useModalFocus(open);
+  if (!open || !occ) return null;
+  const first = occ.occurrenceStart === occ.start;
+  const day = format(parseDay(occ.startDay), parseDay(occ.startDay).getFullYear() === today.getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+  const verb = action === 'edit' ? 'Change' : 'Delete';
+  const options: { scope: Scope; title: string; body: string }[] = [
+    { scope: 'one', title: 'Just this one', body: `${verb} only ${day}` },
+    ...(first ? [] : [{ scope: 'following' as const, title: 'This and following', body: `${verb} ${day} and every one after it` }]),
+    { scope: 'all', title: 'All events', body: `${verb} the whole series` },
+  ];
+  return (
+    <Modal open onClose={onClose} title={action === 'edit' ? 'Edit repeating event' : 'Delete repeating event'} size="sm" footer={<Button variant="ghost" onClick={onClose}>Cancel</Button>}>
+      <p className="muted">
+        “{occ.title}” repeats. Which events do you want to {action === 'edit' ? 'change' : 'delete'}?
+      </p>
+      <div className="cal-scope" role="group" aria-label="Which events">
+        {options.map((o) => (
+          <button key={o.scope} type="button" className={action === 'delete' ? 'cal-scope__option is-danger' : 'cal-scope__option'} onClick={() => onPick(o.scope)}>
+            <strong>{o.title}</strong>
+            <span className="muted">{o.body}</span>
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,1009 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Bin, BinCollection, BinOverride, GeocodeResult, Holiday, WeatherCondition, WeatherForecast } from '@hearth/shared';
+import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { addDays } from '../../core/util.js';
+import { expandBinDates, normaliseBinRule } from './bins.js';
+import { GEOCODE_RATE_LIMIT } from './geocode.js';
+import { parseBankHolidays } from './holidays.js';
+import { createWeatherService, describeWeatherCode, outdoorScore, parseOpenMeteo } from './weather.js';
+
+/* ───────────────────────────── fetch stubbing ───────────────────────────── */
+
+type Handler = (url: URL) => Response | Promise<Response>;
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+
+/** Stub `fetch`, routing by hostname. A host with no handler behaves like a blocked network. */
+function stubFetch(routes: Record<string, Handler>) {
+  const mock = vi.fn(async (input: string | URL | Request) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    const handler = routes[url.hostname];
+    if (!handler) throw new TypeError('fetch failed');
+    return handler(url);
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+const urlsOf = (mock: ReturnType<typeof stubFetch>) => mock.mock.calls.map((c) => new URL(String(c[0])));
+const offline: Handler = () => {
+  throw new TypeError('fetch failed');
+};
+
+/* ─────────────────────────────── Fixtures ──────────────────────────────── */
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Daily WMO codes used by the forecast fixture, day 0 first. */
+const DAILY_CODES = [3, 61, 0, 2, 95, 71, 45, 82, 66, 53];
+
+/**
+ * A response shaped like Open-Meteo's /v1/forecast for the variables we ask
+ * for: wall-clock times with no offset, 10 days, 240 hours.
+ */
+function openMeteoFixture(opts: {
+  startDate: string;
+  currentTime: string;
+  utcOffsetSeconds?: number;
+  timezone?: string;
+  imperial?: boolean;
+  /** Local clock times of sunrise/sunset, "HH:mm". */
+  sun?: [string, string];
+}) {
+  const { startDate, currentTime, imperial = false } = opts;
+  const [sunrise, sunset] = opts.sun ?? ['08:02', '16:03'];
+  const dayHours = [Number(sunrise.slice(0, 2)) + 1, Number(sunset.slice(0, 2))];
+  const temp = (c: number) => (imperial ? Math.round((c * 9) / 5 + 32) : c);
+  const wind = (kmh: number) => (imperial ? Math.round(kmh / 1.609344) : kmh);
+
+  const hourly = {
+    time: [] as string[],
+    temperature_2m: [] as number[],
+    precipitation_probability: [] as (number | null)[],
+    weather_code: [] as number[],
+    is_day: [] as number[],
+  };
+  const daily = {
+    time: [] as string[],
+    weather_code: DAILY_CODES,
+    temperature_2m_max: [] as number[],
+    temperature_2m_min: [] as number[],
+    precipitation_probability_max: [20, 85, 0, 10, 90, 70, 15, 100, 60, 45],
+    precipitation_sum: [0.2, 6.4, 0, 0, 12.8, 3.1, 0, 24.5, 2.2, 0.9],
+    wind_speed_10m_max: [14.2, 28.6, 9.1, 12.4, 46.8, 18.2, 6.3, 38.9, 22.0, 16.1].map(wind),
+    sunrise: [] as string[],
+    sunset: [] as string[],
+    uv_index_max: [0.8, 0.4, 1.1, 0.9, 0.3, 0.5, 0.6, 0.2, 0.4, null],
+  };
+  for (let d = 0; d < 10; d++) {
+    const date = addDays(startDate, d);
+    daily.time.push(date);
+    daily.temperature_2m_max.push(temp(9 + d));
+    daily.temperature_2m_min.push(temp(3 + d));
+    daily.sunrise.push(`${date}T${sunrise}`);
+    daily.sunset.push(`${date}T${sunset}`);
+    for (let h = 0; h < 24; h++) {
+      hourly.time.push(`${date}T${pad(h)}:00`);
+      hourly.temperature_2m.push(temp(d + h / 10));
+      // Open-Meteo has no precipitation probability for the far end of the forecast.
+      hourly.precipitation_probability.push(d >= 8 ? null : (h * 5) % 105);
+      hourly.weather_code.push(h % 2 === 0 ? 3 : 61);
+      hourly.is_day.push(h >= dayHours[0] && h <= dayHours[1] ? 1 : 0);
+    }
+  }
+
+  return {
+    latitude: 51.46,
+    longitude: -2.5999997,
+    generationtime_ms: 0.21,
+    ...(opts.utcOffsetSeconds === undefined ? {} : { utc_offset_seconds: opts.utcOffsetSeconds }),
+    timezone: opts.timezone ?? 'Europe/London',
+    timezone_abbreviation: 'GMT',
+    elevation: 11,
+    current_units: {
+      time: 'iso8601',
+      interval: 'seconds',
+      temperature_2m: imperial ? '°F' : '°C',
+      apparent_temperature: imperial ? '°F' : '°C',
+      relative_humidity_2m: '%',
+      weather_code: 'wmo code',
+      wind_speed_10m: imperial ? 'mp/h' : 'km/h',
+      is_day: '',
+    },
+    current: {
+      time: currentTime,
+      interval: 900,
+      temperature_2m: temp(8.4),
+      apparent_temperature: temp(5.9),
+      relative_humidity_2m: 81,
+      weather_code: 61,
+      wind_speed_10m: wind(17.3),
+      is_day: 1,
+    },
+    hourly_units: { time: 'iso8601', temperature_2m: imperial ? '°F' : '°C', precipitation_probability: '%', weather_code: 'wmo code', is_day: '' },
+    hourly,
+    daily_units: { time: 'iso8601', weather_code: 'wmo code', sunrise: 'iso8601', sunset: 'iso8601', precipitation_sum: 'mm' },
+    daily,
+  };
+}
+
+const winterForecast = (extra: Partial<Parameters<typeof openMeteoFixture>[0]> = {}) =>
+  openMeteoFixture({ startDate: '2026-12-06', currentTime: '2026-12-06T14:15', utcOffsetSeconds: 0, ...extra });
+
+const placeSearchFixture = {
+  results: [
+    {
+      id: 4959473,
+      name: 'Bristol',
+      latitude: 43.95757,
+      longitude: -69.50977,
+      elevation: 29,
+      feature_code: 'PPL',
+      country_code: 'US',
+      admin1_id: 4971068,
+      timezone: 'America/New_York',
+      population: 2755,
+      country_id: 6252001,
+      country: 'United States',
+      admin1: 'Maine',
+      admin2: 'Lincoln',
+    },
+    {
+      id: 2654675,
+      name: 'Bristol',
+      latitude: 51.45523,
+      longitude: -2.59665,
+      elevation: 11,
+      feature_code: 'PPLA2',
+      country_code: 'GB',
+      admin1_id: 6269131,
+      admin2_id: 3333134,
+      timezone: 'Europe/London',
+      population: 617280,
+      country_id: 2635167,
+      country: 'United Kingdom',
+      admin1: 'England',
+      admin2: 'Bristol',
+    },
+    {
+      id: 1880252,
+      name: 'Singapore',
+      latitude: 1.28967,
+      longitude: 103.85007,
+      country_code: 'SG',
+      timezone: 'Asia/Singapore',
+      country: 'Singapore',
+    },
+  ],
+  generationtime_ms: 0.61,
+};
+
+const postcodeFixture = {
+  status: 200,
+  result: {
+    postcode: 'BS1 4DJ',
+    quality: 1,
+    eastings: 358530,
+    northings: 172655,
+    country: 'England',
+    nhs_ha: 'South West',
+    longitude: -2.597927,
+    latitude: 51.451327,
+    european_electoral_region: 'South West',
+    primary_care_trust: 'Bristol',
+    region: 'South West',
+    lsoa: 'Bristol 032B',
+    msoa: 'Bristol 032',
+    incode: '4DJ',
+    outcode: 'BS1',
+    parliamentary_constituency: 'Bristol Central',
+    admin_district: 'Bristol, City of',
+    parish: 'Bristol, City of, unparished area',
+    admin_county: null,
+    admin_ward: 'Central',
+    ced: null,
+    codes: { admin_district: 'E06000023', admin_county: 'E99999999', admin_ward: 'E05010892', parish: 'E43000019' },
+  },
+};
+
+const outcodeFixture = {
+  status: 200,
+  result: {
+    outcode: 'BS1',
+    longitude: -2.5945,
+    latitude: 51.4531,
+    northings: 172855,
+    eastings: 358780,
+    admin_district: ['Bristol, City of'],
+    parish: ['Bristol, City of, unparished area'],
+    admin_county: [],
+    admin_ward: ['Central', 'Hotwells and Harbourside'],
+    country: ['England'],
+  },
+};
+
+const bankHolidayFixture = () => ({
+  'england-and-wales': {
+    division: 'england-and-wales',
+    events: [
+      { title: 'Summer bank holiday', date: '2026-08-31', notes: '', bunting: true },
+      { title: 'Christmas Day', date: '2026-12-25', notes: '', bunting: true },
+      { title: 'Boxing Day', date: '2026-12-28', notes: 'Substitute day', bunting: true },
+      { title: 'New Year’s Day', date: '2027-01-01', notes: '', bunting: true },
+      { title: 'Good Friday', date: '2027-03-26', notes: '', bunting: false },
+      { title: 'Easter Monday', date: '2027-03-29', notes: '', bunting: true },
+    ],
+  },
+  scotland: {
+    division: 'scotland',
+    events: [
+      { title: 'St Andrew’s Day', date: '2026-11-30', notes: '', bunting: true },
+      { title: 'Christmas Day', date: '2026-12-25', notes: '', bunting: true },
+      { title: 'Boxing Day', date: '2026-12-28', notes: 'Substitute day', bunting: true },
+      { title: 'New Year’s Day', date: '2027-01-01', notes: '', bunting: true },
+      { title: '2nd January', date: '2027-01-04', notes: 'Substitute day', bunting: true },
+      { title: 'Good Friday', date: '2027-03-26', notes: '', bunting: false },
+    ],
+  },
+  'northern-ireland': {
+    division: 'northern-ireland',
+    events: [
+      { title: 'Christmas Day', date: '2026-12-25', notes: '', bunting: true },
+      { title: 'Boxing Day', date: '2026-12-28', notes: 'Substitute day', bunting: true },
+      { title: 'New Year’s Day', date: '2027-01-01', notes: '', bunting: true },
+      { title: 'St Patrick’s Day', date: '2027-03-17', notes: '', bunting: true },
+    ],
+  },
+});
+
+/* ──────────────────────────────── Harness ──────────────────────────────── */
+
+/** Sunday 6 December 2026, 14:20 in Bristol (GMT). */
+const NOW = '2026-12-06T14:20:00.000Z';
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+let t: TestApp;
+
+async function setUp(now = NOW) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(now));
+  t = await createTestApp();
+}
+
+const advance = (ms: number) => vi.setSystemTime(new Date(Date.now() + ms));
+
+async function as(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) {
+  const res = await t.app.inject({ method, url, headers: { cookie }, ...(body === undefined ? {} : { payload: body as object }) });
+  return { status: res.statusCode, body: res.json() };
+}
+
+async function displayCookie(): Promise<string> {
+  const link = await t.api('POST', '/api/auth/display-links', { name: 'Hall' });
+  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
+  return `hearth_session=${login.cookies[0].value}`;
+}
+
+afterEach(async () => {
+  await t?.close();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/* ──────────────────────────────── Weather ──────────────────────────────── */
+
+describe('home: weather', () => {
+  beforeEach(() => setUp());
+
+  it('maps an Open-Meteo forecast to the contract', async () => {
+    const fetchMock = stubFetch({ 'api.open-meteo.com': () => json(winterForecast()) });
+    const res = await t.api<WeatherForecast>('GET', '/api/weather');
+    expect(res.status).toBe(200);
+    const w = res.body;
+
+    expect(w).toMatchObject({ available: true, locationName: 'Bristol', units: 'metric', fetchedAt: NOW });
+    expect(w.current).toEqual({
+      time: '2026-12-06T14:15:00.000Z',
+      temperature: 8.4,
+      feelsLike: 5.9,
+      condition: 'rain',
+      summary: 'Light rain',
+      windSpeed: 17.3,
+      humidity: 81,
+      isDay: true,
+    });
+
+    // Next 24 hours, starting with the hour in progress.
+    expect(w.hourly).toHaveLength(24);
+    expect(w.hourly[0]).toEqual({ time: '2026-12-06T14:00:00.000Z', temperature: 1.4, condition: 'cloudy', precipitationChance: 70, isDay: true });
+    expect(w.hourly[1]).toMatchObject({ time: '2026-12-06T15:00:00.000Z', condition: 'rain', precipitationChance: 75 });
+    expect(w.hourly[3]).toMatchObject({ time: '2026-12-06T17:00:00.000Z', isDay: false });
+    expect(w.hourly[23].time).toBe('2026-12-07T13:00:00.000Z');
+
+    // Today + 9 days.
+    expect(w.daily).toHaveLength(10);
+    expect(w.daily.map((d) => d.date)).toEqual(Array.from({ length: 10 }, (_, i) => addDays('2026-12-06', i)));
+    expect(w.daily[0]).toMatchObject({
+      date: '2026-12-06',
+      condition: 'cloudy',
+      summary: 'Overcast',
+      tempMax: 9,
+      tempMin: 3,
+      precipitationChance: 20,
+      precipitationMm: 0.2,
+      windSpeedMax: 14.2,
+      sunrise: '2026-12-06T08:02:00.000Z',
+      sunset: '2026-12-06T16:03:00.000Z',
+      uvIndexMax: 0.8,
+    });
+    expect(w.daily.map((d) => d.condition)).toEqual<WeatherCondition[]>([
+      'cloudy',
+      'rain',
+      'clear',
+      'partly-cloudy',
+      'thunder',
+      'snow',
+      'fog',
+      'heavy-rain',
+      'sleet',
+      'drizzle',
+    ]);
+    expect(w.daily[9].uvIndexMax).toBe(0); // provider sent null
+    for (const d of w.daily) {
+      expect(Number.isInteger(d.outdoorScore)).toBe(true);
+      expect(d.outdoorScore).toBeGreaterThanOrEqual(0);
+      expect(d.outdoorScore).toBeLessThanOrEqual(100);
+    }
+    // The clear, calm day beats the stormy and the soaking ones.
+    expect(w.daily[2].outdoorScore).toBeGreaterThan(w.daily[4].outdoorScore + 30);
+    expect(w.daily[2].outdoorScore).toBeGreaterThan(w.daily[7].outdoorScore + 30);
+
+    const [url] = urlsOf(fetchMock);
+    expect(url.origin + url.pathname).toBe('https://api.open-meteo.com/v1/forecast');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      latitude: '51.4545',
+      longitude: '-2.5879',
+      timezone: 'Europe/London',
+      current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day',
+      hourly: 'temperature_2m,precipitation_probability,weather_code,is_day',
+      daily:
+        'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max',
+      forecast_days: '10',
+    });
+  });
+
+  it('converts provider-local times to UTC across a DST offset', async () => {
+    vi.setSystemTime(new Date('2026-07-01T10:20:00.000Z')); // 11:20 BST
+    const summer = { startDate: '2026-07-01', currentTime: '2026-07-01T11:15', sun: ['04:55', '21:30'] as [string, string] };
+    stubFetch({ 'api.open-meteo.com': () => json(openMeteoFixture({ ...summer, utcOffsetSeconds: 3600 })) });
+
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(w.current?.time).toBe('2026-07-01T10:15:00.000Z');
+    expect(w.hourly[0].time).toBe('2026-07-01T10:00:00.000Z'); // 11:00 local
+    expect(w.hourly[0].temperature).toBe(1.1);
+    expect(w.hourly).toHaveLength(24);
+    expect(w.daily[0]).toMatchObject({ date: '2026-07-01', sunrise: '2026-07-01T03:55:00.000Z', sunset: '2026-07-01T20:30:00.000Z' });
+
+    // Without the provider's offset the household timezone resolves the same instants.
+    const viaZone = parseOpenMeteo(openMeteoFixture(summer), 'Europe/London', 'metric');
+    expect(viaZone.current?.time).toBe('2026-07-01T10:15:00.000Z');
+    expect(viaZone.hours[11].time).toBe('2026-07-01T10:00:00.000Z');
+    expect(viaZone.days[0].sunset).toBe('2026-07-01T20:30:00.000Z');
+
+    // ...and a zone east of Greenwich goes the other way.
+    const tokyo = parseOpenMeteo(openMeteoFixture({ ...summer, timezone: 'Asia/Tokyo' }), 'Asia/Tokyo', 'metric');
+    expect(tokyo.hours[0].time).toBe('2026-06-30T15:00:00.000Z');
+    expect(tokyo.days[0].date).toBe('2026-07-01');
+  });
+
+  it('asks for imperial units and scores them on the same scale', async () => {
+    await t.api('PATCH', '/api/settings', { units: 'imperial' });
+    const fetchMock = stubFetch({ 'api.open-meteo.com': () => json(winterForecast({ imperial: true })) });
+
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    const [url] = urlsOf(fetchMock);
+    expect(url.searchParams.get('temperature_unit')).toBe('fahrenheit');
+    expect(url.searchParams.get('wind_speed_unit')).toBe('mph');
+    expect(url.searchParams.has('precipitation_unit')).toBe(false); // precipitationMm stays millimetres
+    expect(w.units).toBe('imperial');
+    expect(w.current?.temperature).toBe(47);
+    expect(w.daily[0].tempMax).toBe(48);
+
+    const metric = parseOpenMeteo(winterForecast(), 'Europe/London', 'metric');
+    w.daily.forEach((d, i) => expect(Math.abs(d.outdoorScore - metric.days[i].outdoorScore)).toBeLessThanOrEqual(3));
+  });
+
+  it('maps every WMO code group and words clear skies for night', () => {
+    const cases: [number, WeatherCondition, string][] = [
+      [0, 'clear', 'Sunny'],
+      [1, 'clear', 'Mostly sunny'],
+      [2, 'partly-cloudy', 'Partly cloudy'],
+      [3, 'cloudy', 'Overcast'],
+      [45, 'fog', 'Fog'],
+      [48, 'fog', 'Freezing fog'],
+      [51, 'drizzle', 'Light drizzle'],
+      [55, 'drizzle', 'Heavy drizzle'],
+      [57, 'sleet', 'Freezing drizzle'],
+      [61, 'rain', 'Light rain'],
+      [63, 'rain', 'Rain'],
+      [65, 'heavy-rain', 'Heavy rain'],
+      [67, 'sleet', 'Freezing rain'],
+      [71, 'snow', 'Light snow'],
+      [75, 'snow', 'Heavy snow'],
+      [77, 'snow', 'Snow grains'],
+      [80, 'rain', 'Light showers'],
+      [82, 'heavy-rain', 'Heavy showers'],
+      [86, 'snow', 'Heavy snow showers'],
+      [95, 'thunder', 'Thunderstorm'],
+      [99, 'thunder', 'Thunderstorm with heavy hail'],
+    ];
+    for (const [code, condition, summary] of cases) expect(describeWeatherCode(code)).toEqual({ condition, summary });
+    expect(describeWeatherCode(0, false)).toEqual({ condition: 'clear', summary: 'Clear' });
+    expect(describeWeatherCode(1, false).summary).toBe('Mostly clear');
+    expect(describeWeatherCode(63, false).summary).toBe('Rain');
+    expect(describeWeatherCode(42)).toEqual({ condition: 'cloudy', summary: 'Cloudy' });
+    expect(describeWeatherCode(null)).toEqual({ condition: 'cloudy', summary: 'Cloudy' });
+  });
+
+  it('scores days for the outdoors sensibly', () => {
+    const day = { condition: 'clear' as WeatherCondition, tempMax: 20, precipitationChance: 0, precipitationMm: 0, windSpeedMax: 8 };
+    expect(outdoorScore(day, 'metric')).toBe(100);
+    expect(outdoorScore({ ...day, tempMax: 68, windSpeedMax: 5 }, 'imperial')).toBe(100);
+
+    const crisp = outdoorScore({ ...day, tempMax: 5 }, 'metric');
+    expect(crisp).toBeGreaterThan(55);
+    expect(crisp).toBeLessThan(90);
+    expect(outdoorScore({ ...day, tempMax: 34 }, 'metric')).toBeLessThan(80);
+
+    const showery = outdoorScore({ ...day, condition: 'rain', precipitationChance: 60, precipitationMm: 3 }, 'metric');
+    expect(showery).toBeLessThan(60);
+    const washout = outdoorScore({ condition: 'heavy-rain', tempMax: 6, precipitationChance: 100, precipitationMm: 25, windSpeedMax: 55 }, 'metric');
+    expect(washout).toBe(0);
+
+    // More rain, more wind or a worse sky never improves the score.
+    expect(outdoorScore({ ...day, precipitationChance: 50 }, 'metric')).toBeLessThan(100);
+    expect(outdoorScore({ ...day, windSpeedMax: 45 }, 'metric')).toBeLessThan(outdoorScore({ ...day, windSpeedMax: 25 }, 'metric'));
+    expect(outdoorScore({ ...day, condition: 'thunder' }, 'metric')).toBeLessThan(outdoorScore({ ...day, condition: 'cloudy' }, 'metric'));
+  });
+
+  it('caches for 30 minutes and serves the stale forecast when the provider fails', async () => {
+    let handler: Handler = () => json(winterForecast());
+    const fetchMock = stubFetch({ 'api.open-meteo.com': (u) => handler(u) });
+
+    const first = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    advance(29 * MINUTE);
+    const second = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(second.fetchedAt).toBe(first.fetchedAt);
+
+    // Past the TTL with the network down: same data, still a 200.
+    advance(2 * MINUTE);
+    handler = offline;
+    const stale = await t.api<WeatherForecast>('GET', '/api/weather');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(stale.status).toBe(200);
+    expect(stale.body).toMatchObject({ available: true, fetchedAt: NOW });
+    expect(stale.body.daily).toHaveLength(10);
+
+    // No hammering a provider that just failed.
+    await t.api('GET', '/api/weather');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // A 5xx and a garbage body are failures too.
+    advance(3 * MINUTE);
+    handler = () => json({ error: true, reason: 'Internal error' }, 500);
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.fetchedAt).toBe(NOW);
+    advance(10 * MINUTE);
+    handler = () => new Response('<html>Bad gateway</html>', { status: 200 });
+    const garbage = await t.api<WeatherForecast>('GET', '/api/weather');
+    expect(garbage.status).toBe(200);
+    expect(garbage.body.fetchedAt).toBe(NOW);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // The stale hourly window keeps moving with the clock (it is now 15:04).
+    expect(garbage.body.hourly[0].time).toBe('2026-12-06T15:00:00.000Z');
+    expect(garbage.body.hourly).toHaveLength(24);
+
+    // Back online: fresh data.
+    advance(3 * MINUTE);
+    handler = () => json(winterForecast({ currentTime: '2026-12-06T15:00' }));
+    const fresh = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(fresh.fetchedAt).toBe(new Date(Date.now()).toISOString());
+    expect(fresh.current?.time).toBe('2026-12-06T15:00:00.000Z');
+  });
+
+  it('drops days that have passed from a stale forecast and survives a restart via the DB', async () => {
+    stubFetch({ 'api.open-meteo.com': () => json(winterForecast()) });
+    await t.api('GET', '/api/weather');
+
+    vi.stubGlobal('fetch', vi.fn(offline));
+    advance(2 * DAY);
+    // A second service on the same database has nothing in memory, like a restarted server.
+    const restarted = createWeatherService(t.app);
+    const w = await restarted.forecast();
+    expect(w.available).toBe(true);
+    expect(w.fetchedAt).toBe(NOW);
+    expect(w.daily[0].date).toBe('2026-12-08');
+    expect(w.daily).toHaveLength(8);
+    expect(w.hourly[0].time).toBe('2026-12-08T14:00:00.000Z');
+
+    // Once nothing in the cache is about today any more, say so rather than show the past.
+    advance(20 * DAY);
+    expect(await restarted.forecast()).toMatchObject({ available: false, hourly: [], daily: [], current: null });
+  });
+
+  it('is unavailable, not an error, with no location or nothing cached', async () => {
+    const fetchMock = stubFetch({ 'api.open-meteo.com': offline });
+    const down = await t.api<WeatherForecast>('GET', '/api/weather');
+    expect(down.status).toBe(200);
+    expect(down.body).toEqual({ available: false, locationName: 'Bristol', units: 'metric', fetchedAt: null, current: null, hourly: [], daily: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await t.api('PATCH', '/api/settings', { latitude: null, longitude: null, locationName: '' });
+    fetchMock.mockClear();
+    const nowhere = await t.api<WeatherForecast>('GET', '/api/weather');
+    expect(nowhere.status).toBe(200);
+    expect(nowhere.body).toMatchObject({ available: false, locationName: '', hourly: [], daily: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keys the cache by location and units, and exposes the service', async () => {
+    const fetchMock = stubFetch({ 'api.open-meteo.com': () => json(winterForecast()) });
+    await t.api('GET', '/api/weather');
+    await t.api('PATCH', '/api/settings', { locationName: 'Edinburgh', latitude: 55.9533, longitude: -3.1883 });
+    const moved = await t.app.services.weather!.forecast();
+    expect(moved.locationName).toBe('Edinburgh');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(urlsOf(fetchMock)[1].searchParams.get('latitude')).toBe('55.9533');
+
+    // Back in Bristol within the TTL: the first answer is still good.
+    await t.api('PATCH', '/api/settings', { locationName: 'Bristol', latitude: 51.4545, longitude: -2.5879 });
+    await t.app.services.weather!.forecast();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Displays may read the weather; signed-out callers may not.
+    expect((await as(await displayCookie(), 'GET', '/api/weather')).status).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: '/api/weather' })).statusCode).toBe(401);
+  });
+});
+
+/* ──────────────────────────────── Geocode ──────────────────────────────── */
+
+describe('home: geocode', () => {
+  beforeEach(() => setUp());
+
+  const anon = async (q: string) => {
+    const res = await t.app.inject({ method: 'GET', url: `/api/geocode?q=${encodeURIComponent(q)}` });
+    return { status: res.statusCode, body: res.json() as GeocodeResult[] };
+  };
+
+  it('finds places by name without a session, home country first, and caches them', async () => {
+    const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    const res = await anon('Bristol');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      { name: 'Bristol, England, United Kingdom', latitude: 51.45523, longitude: -2.59665 },
+      { name: 'Bristol, Maine, United States', latitude: 43.95757, longitude: -69.50977 },
+      { name: 'Singapore', latitude: 1.28967, longitude: 103.85007 },
+    ]);
+
+    const [url] = urlsOf(fetchMock);
+    expect(url.origin + url.pathname).toBe('https://geocoding-api.open-meteo.com/v1/search');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ name: 'Bristol', count: '6', language: 'en' });
+
+    expect((await anon('  bristol ')).body).toEqual(res.body);
+    expect(await t.app.services.geocode!.search('BRISTOL')).toEqual(res.body);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks UK postcodes up with postcodes.io', async () => {
+    const fetchMock = stubFetch({
+      'api.postcodes.io': (u) => (u.pathname.startsWith('/outcodes/') ? json(outcodeFixture) : json(postcodeFixture)),
+    });
+    expect((await anon('bs1 4dj')).body).toEqual([{ name: 'BS1 4DJ, Bristol', latitude: 51.451327, longitude: -2.597927 }]);
+    expect(urlsOf(fetchMock)[0].href).toBe('https://api.postcodes.io/postcodes/BS14DJ');
+
+    expect((await anon('BS14DJ')).body[0].name).toBe('BS1 4DJ, Bristol');
+    expect((await anon('bs1')).body).toEqual([{ name: 'BS1, Bristol', latitude: 51.4531, longitude: -2.5945 }]);
+    expect(urlsOf(fetchMock).at(-1)!.href).toBe('https://api.postcodes.io/outcodes/BS1');
+  });
+
+  it('falls back to the place search for an unknown postcode, and to [] when everything fails', async () => {
+    const fetchMock = stubFetch({
+      'api.postcodes.io': () => json({ status: 404, error: 'Invalid postcode' }, 404),
+      'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.4 }), // no `results` key = no matches
+    });
+    const unknown = await anon('ZZ9 9ZZ');
+    expect(unknown).toEqual({ status: 200, body: [] });
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io', 'geocoding-api.open-meteo.com']);
+
+    // Provider down: [] and a 200, and the failure is not cached.
+    const down = stubFetch({});
+    expect(await anon('Cardiff')).toEqual({ status: 200, body: [] });
+    expect(await t.app.services.geocode!.search('Cardiff')).toEqual([]);
+    expect(down).toHaveBeenCalledTimes(2);
+
+    stubFetch({ 'geocoding-api.open-meteo.com': () => json({ error: true, reason: 'Parameter count must be between 1 and 100.' }, 400) });
+    expect(await anon('Swansea')).toEqual({ status: 200, body: [] });
+  });
+
+  it('ignores empty or absurd queries and rate-limits uncached searches', async () => {
+    const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    expect((await anon('')).body).toEqual([]);
+    expect((await anon('b')).body).toEqual([]);
+    expect((await anon('x'.repeat(101))).body).toEqual([]);
+    expect((await t.app.inject({ method: 'GET', url: '/api/geocode' })).json()).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    for (let i = 0; i < GEOCODE_RATE_LIMIT; i++) expect((await anon(`place ${i}`)).status).toBe(200);
+    const limited = await t.app.inject({ method: 'GET', url: '/api/geocode?q=one+too+many' });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error).toBe('rate_limited');
+    expect(fetchMock).toHaveBeenCalledTimes(GEOCODE_RATE_LIMIT);
+
+    // Cached answers stay free, and the window reopens after a minute.
+    expect((await anon('place 3')).status).toBe(200);
+    advance(61_000);
+    expect((await anon('one too many')).status).toBe(200);
+  });
+});
+
+/* ────────────────────────────────── Bins ───────────────────────────────── */
+
+describe('home: bins', () => {
+  beforeEach(() => setUp());
+
+  const addBin = async (input: Record<string, unknown>) => (await t.api<Bin>('POST', '/api/bins', input)).body;
+  const upcoming = async (days?: number) => (await t.api<BinCollection[]>('GET', `/api/bins/upcoming${days === undefined ? '' : `?days=${days}`}`)).body;
+  const summary = (list: BinCollection[]) => list.map((c) => `${c.date} ${c.bins.map((b) => b.name).join('+')}${c.moved ? ' (moved)' : ''}`);
+
+  it('creates, lists, updates and deletes bins', async () => {
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    const created = await t.api<Bin>('POST', '/api/bins', { name: ' Recycling ', rrule: 'RRULE:freq=weekly;byday=th', startDate: '2026-12-03' });
+    expect(created.status).toBe(200);
+    expect(created.body).toEqual({
+      id: expect.any(String),
+      name: 'Recycling',
+      color: '#4B5563',
+      icon: '🗑️',
+      rrule: 'FREQ=WEEKLY;BYDAY=TH',
+      startDate: '2026-12-03',
+      notes: '',
+      active: true,
+    });
+    const garden = await addBin({ name: 'Garden', color: '#8d6e63', icon: '🌿', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', startDate: '2026-12-07', notes: 'Brown lid' });
+    expect(garden).toMatchObject({ color: '#8D6E63', icon: '🌿', notes: 'Brown lid' });
+    expect((await t.api<Bin[]>('GET', '/api/bins')).body.map((b) => b.name)).toEqual(['Recycling', 'Garden']);
+
+    const patched = await t.api<Bin>('PATCH', `/api/bins/${garden.id}`, { name: 'Garden waste', active: false });
+    expect(patched.body).toMatchObject({ id: garden.id, name: 'Garden waste', active: false, rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', notes: 'Brown lid' });
+    expect(summary(await upcoming(14))).toEqual(['2026-12-10 Recycling', '2026-12-17 Recycling']); // inactive bins are not collected
+
+    expect((await t.api('DELETE', `/api/bins/${garden.id}`)).body).toEqual({ ok: true });
+    expect((await t.api('DELETE', `/api/bins/${garden.id}`)).status).toBe(404);
+    expect((await t.api('PATCH', '/api/bins/nope', { name: 'x' })).status).toBe(404);
+    expect((await t.api<Bin[]>('GET', '/api/bins')).body).toHaveLength(1);
+    expect(publish.mock.calls.filter(([topic]) => topic === 'bins')).toHaveLength(4);
+  });
+
+  it('rejects schedules it cannot use', async () => {
+    const base = { name: 'Rubbish', startDate: '2026-12-03' };
+    for (const rrule of [
+      'every thursday',
+      'INTERVAL=2;BYDAY=TH',
+      'FREQ=HOURLY',
+      'FREQ=WEEKLY;BYDAY=XX',
+      'FREQ=WEEKLY;BYHOUR=7',
+      'DTSTART:20261203T000000Z\nRRULE:FREQ=WEEKLY',
+      'FREQ=WEEKLY;UNTIL=20200101',
+      'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', // can never happen: must be refused quickly, not spin
+    ]) {
+      const res = await t.api('POST', '/api/bins', { ...base, rrule });
+      expect([rrule, res.status, res.body.error]).toEqual([rrule, 400, 'validation']);
+    }
+    expect((await t.api('POST', '/api/bins', { ...base, rrule: 'FREQ=WEEKLY', startDate: '2026-02-30' })).status).toBe(400);
+    expect((await t.api('POST', '/api/bins', { ...base, rrule: 'FREQ=WEEKLY', color: 'green' })).status).toBe(400);
+    expect((await t.api('POST', '/api/bins', { rrule: 'FREQ=WEEKLY', startDate: '2026-12-03' })).status).toBe(400);
+    const bin = await addBin({ ...base, rrule: 'FREQ=WEEKLY' });
+    expect((await t.api('PATCH', `/api/bins/${bin.id}`, { rrule: 'FREQ=NEVER' })).status).toBe(400);
+    expect((await t.api<Bin[]>('GET', '/api/bins')).body).toHaveLength(1);
+    expect(normaliseBinRule(' rrule:FREQ=MONTHLY;BYDAY=1MO; ', '2026-12-07')).toBe('FREQ=MONTHLY;BYDAY=1MO');
+  });
+
+  it('expands a weekly bin from household-local today', async () => {
+    await addBin({ name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' });
+    // Default is 30 days: Sunday 6 December through 5 January.
+    expect(summary(await upcoming())).toEqual(['2026-12-10 Food', '2026-12-17 Food', '2026-12-24 Food', '2026-12-31 Food']);
+    expect(summary(await upcoming(4))).toEqual(['2026-12-10 Food']);
+    expect(await upcoming(3)).toEqual([]);
+    expect(await upcoming(0)).toEqual([]);
+    expect((await upcoming(9999)).at(-1)!.date).toBe('2027-04-01'); // capped at 120 days
+    expect((await t.api('GET', '/api/bins/upcoming?days=soon')).status).toBe(400);
+    expect((await t.api('GET', '/api/bins/upcoming?days=-1')).status).toBe(400);
+
+    // A collection today counts; one that has not started yet does not appear early.
+    vi.setSystemTime(new Date('2026-12-10T07:00:00.000Z'));
+    expect(summary(await upcoming(7))).toEqual(['2026-12-10 Food', '2026-12-17 Food']);
+    await addBin({ name: 'Glass', rrule: 'FREQ=WEEKLY;BYDAY=TU', startDate: '2026-12-22' });
+    expect(summary(await upcoming(14))).toEqual(['2026-12-10 Food', '2026-12-17 Food', '2026-12-22 Glass', '2026-12-24 Food']);
+
+    // "Today" is the household's day, not UTC's: 07:00Z on the 10th is already 20:00 in Auckland...
+    await t.api('PATCH', '/api/settings', { timezone: 'Pacific/Auckland' });
+    vi.setSystemTime(new Date('2026-12-10T11:30:00.000Z')); // ...and 00:30 on Friday the 11th here
+    expect(summary(await upcoming(7))).toEqual(['2026-12-17 Food']);
+    expect(t.app.services.bins!.upcoming(7)).toEqual(await upcoming(7));
+  });
+
+  it('alternates two fortnightly bins and groups bins collected on the same day', async () => {
+    const recycling = await addBin({ name: 'Recycling', color: '#1565C0', icon: '♻️', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-03' });
+    await addBin({ name: 'Rubbish', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-10' });
+    await addBin({ name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-11-05' });
+    await addBin({ name: 'Garden', rrule: 'FREQ=MONTHLY;BYDAY=1MO', startDate: '2026-12-07' });
+
+    const list = await upcoming(42);
+    expect(summary(list)).toEqual([
+      '2026-12-07 Garden',
+      '2026-12-10 Rubbish+Food',
+      '2026-12-17 Recycling+Food',
+      '2026-12-24 Rubbish+Food',
+      '2026-12-31 Recycling+Food',
+      '2027-01-04 Garden',
+      '2027-01-07 Rubbish+Food',
+      '2027-01-14 Recycling+Food',
+    ]);
+    expect(list.every((c) => c.moved === false)).toBe(true);
+    expect(list[2].bins[0]).toEqual({ id: recycling.id, name: 'Recycling', color: '#1565C0', icon: '♻️' });
+
+    // Pure calendar dates: the fortnight survives the clocks changing.
+    expect(expandBinDates('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', '2026-03-19', '2026-03-01', '2026-04-30')).toEqual(['2026-03-19', '2026-04-02', '2026-04-16', '2026-04-30']);
+    expect(expandBinDates('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', '2026-10-15', '2026-10-15', '2026-11-12')).toEqual(['2026-10-15', '2026-10-29', '2026-11-12']);
+  });
+
+  it('moves and cancels single collections with overrides', async () => {
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    const food = await addBin({ name: 'Food', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' });
+    const rubbish = await addBin({ name: 'Rubbish', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-10' });
+
+    // Christmas week: Thursday's collection moves to Monday the 28th; New Year's Eve is cancelled for food only.
+    const moveFood = await t.api<BinOverride>('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-24', newDate: '2026-12-28' });
+    expect(moveFood.status).toBe(200);
+    expect(moveFood.body).toEqual({ id: expect.any(String), binId: food.id, originalDate: '2026-12-24', newDate: '2026-12-28' });
+    await t.api('POST', '/api/bins/overrides', { binId: rubbish.id, originalDate: '2026-12-24', newDate: '2026-12-28' });
+    const cancel = await t.api<BinOverride>('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-31', newDate: null });
+    expect(cancel.body.newDate).toBeNull();
+
+    expect(summary(await upcoming(35))).toEqual([
+      '2026-12-10 Food+Rubbish',
+      '2026-12-17 Food',
+      '2026-12-28 Food+Rubbish (moved)',
+      '2027-01-07 Food+Rubbish',
+    ]);
+    expect((await t.api<BinOverride[]>('GET', '/api/bins/overrides')).body.map((o) => `${o.originalDate}>${o.newDate}`)).toEqual([
+      '2026-12-24>2026-12-28',
+      '2026-12-24>2026-12-28',
+      '2026-12-31>null',
+    ]);
+
+    // Posting again for the same collection replaces the change rather than stacking a second one...
+    const again = await t.api<BinOverride>('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-24', newDate: '2026-12-29' });
+    expect(again.body.id).toBe(moveFood.body.id);
+    // ...as does moving it from the date it currently shows on.
+    const fromShown = await t.api<BinOverride>('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-29', newDate: '2026-12-23' });
+    expect(fromShown.body).toEqual({ id: moveFood.body.id, binId: food.id, originalDate: '2026-12-24', newDate: '2026-12-23' });
+    expect(summary(await upcoming(24))).toEqual(['2026-12-10 Food+Rubbish', '2026-12-17 Food', '2026-12-23 Food (moved)', '2026-12-28 Rubbish (moved)']);
+
+    // A collection moved onto a day that bin is collected anyway is not listed twice.
+    await t.api('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-10', newDate: '2026-12-17' });
+    expect(summary(await upcoming(11))).toEqual(['2026-12-10 Rubbish', '2026-12-17 Food']);
+
+    // Only real collections can be changed.
+    expect((await t.api('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-25', newDate: null })).status).toBe(400);
+    expect((await t.api('POST', '/api/bins/overrides', { binId: 'nope', originalDate: '2026-12-24', newDate: null })).status).toBe(404);
+    expect((await t.api('POST', '/api/bins/overrides', { binId: food.id, originalDate: '24/12/2026', newDate: null })).status).toBe(400);
+    expect((await t.api('POST', '/api/bins/overrides', { binId: food.id, originalDate: '2026-12-24' })).status).toBe(400);
+
+    // Deleting an override puts the collection back.
+    expect((await t.api('DELETE', `/api/bins/overrides/${cancel.body.id}`)).body).toEqual({ ok: true });
+    expect((await t.api('DELETE', `/api/bins/overrides/${cancel.body.id}`)).status).toBe(404);
+    expect(summary(await upcoming(25)).at(-1)).toBe('2026-12-31 Food');
+
+    // Changing the schedule drops overrides that no longer refer to a collection day; deleting the bin drops the rest.
+    await t.api('PATCH', `/api/bins/${food.id}`, { rrule: 'FREQ=WEEKLY;BYDAY=FR', startDate: '2026-12-04' });
+    expect((await t.api<BinOverride[]>('GET', '/api/bins/overrides')).body.map((o) => o.binId)).toEqual([rubbish.id]);
+    await t.api('DELETE', `/api/bins/${rubbish.id}`);
+    expect((await t.api<BinOverride[]>('GET', '/api/bins/overrides')).body).toEqual([]);
+    expect(summary(await upcoming(7))).toEqual(['2026-12-11 Food']);
+    expect(publish.mock.calls.every(([topic]) => topic === 'bins')).toBe(true);
+    expect(publish.mock.calls.length).toBe(11);
+  });
+
+  it('lets only adults manage bins; everyone can see them', async () => {
+    const bin = await addBin({ name: 'Rubbish', rrule: 'FREQ=WEEKLY;BYDAY=TH', startDate: '2026-12-03' });
+    const child = await t.addMember({ name: 'Robin', role: 'child' });
+    const adult = await t.addMember({ name: 'Sam', role: 'adult' });
+    const display = await displayCookie();
+    const input = { name: 'Glass', rrule: 'FREQ=WEEKLY;BYDAY=MO', startDate: '2026-12-07' };
+
+    expect((await as(child.cookie, 'POST', '/api/bins', input)).status).toBe(403);
+    expect((await as(child.cookie, 'PATCH', `/api/bins/${bin.id}`, { name: 'Mine' })).status).toBe(403);
+    expect((await as(child.cookie, 'DELETE', `/api/bins/${bin.id}`)).status).toBe(403);
+    expect((await as(display, 'POST', '/api/bins', input)).status).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/api/bins' })).statusCode).toBe(401);
+    expect((await t.app.inject({ method: 'GET', url: '/api/bins/upcoming' })).statusCode).toBe(401);
+
+    for (const cookie of [child.cookie, display]) {
+      expect((await as(cookie, 'GET', '/api/bins')).body).toHaveLength(1);
+      expect((await as(cookie, 'GET', '/api/bins/upcoming')).body).toHaveLength(4);
+      expect((await as(cookie, 'GET', '/api/bins/overrides')).status).toBe(200);
+    }
+
+    const glass = await as(adult.cookie, 'POST', '/api/bins', input);
+    expect(glass.status).toBe(200);
+    expect((await as(adult.cookie, 'PATCH', `/api/bins/${glass.body.id}`, { notes: 'Green box' })).body.notes).toBe('Green box');
+    expect((await as(adult.cookie, 'DELETE', `/api/bins/${glass.body.id}`)).status).toBe(200);
+
+    // Moving or cancelling a collection is for grown-ups, like the rest of bin setup.
+    const override = { binId: bin.id, originalDate: '2026-12-10', newDate: '2026-12-11' };
+    expect((await as(display, 'POST', '/api/bins/overrides', override)).status).toBe(403);
+    expect((await as(child.cookie, 'POST', '/api/bins/overrides', override)).status).toBe(403);
+    const made = await as(adult.cookie, 'POST', '/api/bins/overrides', override);
+    expect(made.status).toBe(200);
+    expect((await as(display, 'DELETE', `/api/bins/overrides/${made.body.id}`)).status).toBe(403);
+    expect((await as(child.cookie, 'DELETE', `/api/bins/overrides/${made.body.id}`)).status).toBe(403);
+    expect((await as(adult.cookie, 'DELETE', `/api/bins/overrides/${made.body.id}`)).status).toBe(200);
+  });
+});
+
+/* ──────────────────────────────── Holidays ─────────────────────────────── */
+
+describe('home: holidays', () => {
+  beforeEach(() => setUp());
+
+  const holidays = async (from: string, to: string) => (await t.api<Holiday[]>('GET', `/api/holidays?from=${from}&to=${to}`)).body;
+  const names = (list: Holiday[]) => list.map((h) => `${h.date} ${h.name}`);
+
+  it('returns bank holidays for the configured region and reuses the cache', async () => {
+    const fetchMock = stubFetch({ 'www.gov.uk': () => json(bankHolidayFixture()) });
+
+    const england = await holidays('2026-12-01', '2027-03-31');
+    expect(urlsOf(fetchMock)[0].href).toBe('https://www.gov.uk/bank-holidays.json');
+    expect(england).toEqual<Holiday[]>([
+      { date: '2026-12-25', endDate: '2026-12-25', name: 'Christmas Day', type: 'bank' },
+      { date: '2026-12-28', endDate: '2026-12-28', name: 'Boxing Day', type: 'bank' },
+      { date: '2027-01-01', endDate: '2027-01-01', name: 'New Year’s Day', type: 'bank' },
+      { date: '2027-03-26', endDate: '2027-03-26', name: 'Good Friday', type: 'bank' },
+      { date: '2027-03-29', endDate: '2027-03-29', name: 'Easter Monday', type: 'bank' },
+    ]);
+    // Range bounds are inclusive.
+    expect(names(await holidays('2026-12-25', '2026-12-25'))).toEqual(['2026-12-25 Christmas Day']);
+    expect(await holidays('2026-12-26', '2026-12-27')).toEqual([]);
+
+    // Other regions come from the same cached document.
+    await t.api('PATCH', '/api/settings', { bankHolidayRegion: 'scotland' });
+    expect(names(await holidays('2026-11-01', '2027-01-31'))).toEqual([
+      '2026-11-30 St Andrew’s Day',
+      '2026-12-25 Christmas Day',
+      '2026-12-28 Boxing Day',
+      '2027-01-01 New Year’s Day',
+      '2027-01-04 2nd January',
+    ]);
+    await t.api('PATCH', '/api/settings', { bankHolidayRegion: 'northern-ireland' });
+    expect(names(await holidays('2027-03-01', '2027-03-31'))).toEqual(['2027-03-17 St Patrick’s Day']);
+    expect(await t.app.services.holidays!.between('2027-03-17', '2027-03-17')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('works offline from the cache and refreshes weekly in the background', async () => {
+    let handler: Handler = () => json(bankHolidayFixture());
+    const fetchMock = stubFetch({ 'www.gov.uk': (u) => handler(u) });
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    await holidays('2026-12-01', '2026-12-31');
+
+    // Six days on, offline: no fetch attempted, cache served.
+    handler = offline;
+    advance(6 * DAY);
+    expect(await holidays('2026-12-01', '2026-12-31')).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Past a week, still offline: one attempt, cache still served, then a pause before retrying.
+    advance(2 * DAY);
+    expect(await holidays('2026-12-01', '2026-12-31')).toHaveLength(2);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setImmediate(r));
+    expect(await holidays('2026-12-01', '2026-12-31')).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(publish).not.toHaveBeenCalledWith('holidays');
+
+    // Back online with an extra bank holiday announced: picked up and announced to clients.
+    advance(31 * MINUTE);
+    handler = () => {
+      const doc = bankHolidayFixture();
+      doc['england-and-wales'].events.push({ title: 'Bank holiday for the coronation', date: '2026-12-29', notes: '', bunting: true });
+      // A date withdrawn inside the published window goes; a year that merely dropped off the front of the document is kept.
+      doc['england-and-wales'].events = doc['england-and-wales'].events.filter((e) => !['Summer bank holiday', 'Boxing Day'].includes(e.title));
+      return json(doc);
+    };
+    await holidays('2026-12-01', '2026-12-31');
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('holidays'));
+    expect(names(await holidays('2026-08-01', '2026-12-31'))).toEqual([
+      '2026-08-31 Summer bank holiday',
+      '2026-12-25 Christmas Day',
+      '2026-12-29 Bank holiday for the coronation',
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(publish.mock.calls.filter(([topic]) => topic === 'holidays')).toHaveLength(1);
+  });
+
+  it('adds school holidays that overlap the range, and still answers when gov.uk was never reached', async () => {
+    const fetchMock = stubFetch({ 'www.gov.uk': offline });
+    await t.api('PATCH', '/api/settings', {
+      schoolHolidays: [
+        { name: 'Christmas holidays', start: '2026-12-21', end: '2027-01-01' },
+        { name: 'February half term', start: '2027-02-15', end: '2027-02-19' },
+        { name: 'Autumn half term', start: '2026-10-26', end: '2026-10-30' },
+        { name: 'Backwards', start: '2027-01-10', end: '2027-01-05' },
+        { name: 'Not dates', start: 'soon', end: 'later' },
+      ],
+    });
+
+    const res = await t.api<Holiday[]>('GET', '/api/holidays?from=2026-12-01&to=2027-02-28');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual<Holiday[]>([
+      { date: '2026-12-21', endDate: '2027-01-01', name: 'Christmas holidays', type: 'school' },
+      { date: '2027-02-15', endDate: '2027-02-19', name: 'February half term', type: 'school' },
+    ]);
+    // Overlap is inclusive at both ends, and a range inside a holiday still finds it.
+    expect(names(await holidays('2027-01-01', '2027-01-31'))).toEqual(['2026-12-21 Christmas holidays']);
+    expect(names(await holidays('2026-12-28', '2026-12-29'))).toEqual(['2026-12-21 Christmas holidays']);
+    expect(names(await holidays('2026-12-01', '2026-12-21'))).toEqual(['2026-12-21 Christmas holidays']);
+    expect(await holidays('2027-01-02', '2027-02-14')).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // one failed attempt, then it backs off
+
+    // Once gov.uk answers, both kinds are merged in date order (bank first on the same day).
+    advance(31 * MINUTE);
+    stubFetch({ 'www.gov.uk': () => json(bankHolidayFixture()) });
+    await t.api('PATCH', '/api/settings', { schoolHolidays: [{ name: 'Christmas holidays', start: '2026-12-25', end: '2027-01-01' }] });
+    expect((await holidays('2026-12-20', '2027-01-05')).map((h) => `${h.date} ${h.type} ${h.name}`)).toEqual([
+      '2026-12-25 bank Christmas Day',
+      '2026-12-25 school Christmas holidays',
+      '2026-12-28 bank Boxing Day',
+      '2027-01-01 bank New Year’s Day',
+    ]);
+  });
+
+  it('validates the range, defaults it, and skips gov.uk for households outside the UK', async () => {
+    const fetchMock = stubFetch({ 'www.gov.uk': () => json(bankHolidayFixture()) });
+    expect((await t.api('GET', '/api/holidays?from=tomorrow&to=2026-12-31')).status).toBe(400);
+    expect((await t.api('GET', '/api/holidays?from=2026-12-31&to=2026-12-01')).status).toBe(400);
+    expect((await t.api('GET', '/api/holidays?from=2026-12-01&to=2026-13-01')).status).toBe(400);
+    expect(await t.app.services.holidays!.between('nonsense', '2026-12-31')).toEqual([]);
+
+    // No bounds: the year ahead from today.
+    expect(names((await t.api<Holiday[]>('GET', '/api/holidays')).body)).toEqual([
+      '2026-12-25 Christmas Day',
+      '2026-12-28 Boxing Day',
+      '2027-01-01 New Year’s Day',
+      '2027-03-26 Good Friday',
+      '2027-03-29 Easter Monday',
+    ]);
+    expect((await as(await displayCookie(), 'GET', '/api/holidays?from=2026-12-01&to=2026-12-31')).body).toHaveLength(2);
+    expect((await t.app.inject({ method: 'GET', url: '/api/holidays' })).statusCode).toBe(401);
+
+    await t.api('PATCH', '/api/settings', { country: 'FR', schoolHolidays: [{ name: 'Vacances de Noël', start: '2026-12-19', end: '2027-01-04' }] });
+    expect(names(await holidays('2026-12-01', '2027-01-31'))).toEqual(['2026-12-19 Vacances de Noël']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses the gov.uk document defensively', () => {
+    const rows = parseBankHolidays({
+      ...bankHolidayFixture(),
+      scotland: { division: 'scotland', events: [{ title: 'Hogmanay', date: 'not-a-date' }, { date: '2027-01-01' }, null, { title: ' 2nd January ', date: '2027-01-04' }] },
+      wales: { events: [{ title: 'Not a division', date: '2027-03-01' }] },
+    });
+    expect(rows.filter((r) => r.division === 'scotland')).toEqual([{ division: 'scotland', date: '2027-01-04', title: '2nd January' }]);
+    expect(rows.some((r) => r.title === 'Not a division')).toBe(false);
+    expect(() => parseBankHolidays({})).toThrow();
+    expect(() => parseBankHolidays('<html>')).toThrow();
+  });
+});

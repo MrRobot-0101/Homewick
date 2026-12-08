@@ -1,0 +1,177 @@
+/**
+ * Homewick rebrand: the visible name changed, the technical identifiers did not.
+ *
+ * Installed apps, calendar subscriptions, sign-ins and paired wall displays all depend on the old
+ * identifiers, so these tests pin them: the ICS PRODID and UIDs, the session cookie, the health
+ * endpoint's name, the PWA manifest's id and start_url, and the Android app id and resource names.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PRODUCT } from '@hearth/shared';
+import { COOKIE } from '../core/auth.js';
+import { buildIcs } from '../modules/calendar/ics.js';
+import { buildFeed } from '../modules/discover/feeds/ics.js';
+import { createTestApp, type TestApp } from './helpers.js';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const read = (rel: string) => fs.readFileSync(path.join(repo, rel), 'utf8');
+const unfold = (ics: string) => ics.replace(/\r\n[ \t]/g, '').split('\r\n');
+
+describe('brand wording', () => {
+  it('names the product Homewick by RalphTech, and remembers it was Hearth', () => {
+    expect(PRODUCT).toMatchObject({
+      name: 'Homewick',
+      vendor: 'RalphTech',
+      fullName: 'Homewick by RalphTech',
+      tagline: 'Your home. Your life. Your way.',
+      domain: 'homewick.app',
+      url: 'https://homewick.app',
+      formerName: 'Hearth',
+    });
+  });
+});
+
+describe('calendar feeds keep their identity', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+
+  it('keeps the PRODID and @hearth UIDs, and names the calendar after the household', async () => {
+    const made = await t.api<{ id: string }>('POST', '/api/events', {
+      title: 'Swimming',
+      allDay: false,
+      start: '2026-03-03T09:00:00.000Z',
+      end: '2026-03-03T10:00:00.000Z',
+      memberIds: [t.admin.id],
+    });
+    expect(made.status).toBe(200);
+    const info = await t.api<{ icsUrl: string }>('GET', '/api/calendar/export');
+    const res = await t.app.inject({ method: 'GET', url: new URL(info.body.icsUrl).pathname });
+    expect(res.statusCode).toBe(200);
+    const lines = unfold(res.body);
+    expect(lines).toContain('PRODID:-//Hearth//Family Hub//EN');
+    expect(lines).toContain(`UID:${made.body.id}@hearth`);
+    expect(lines).toContain('X-WR-CALNAME:Test Family');
+    // The file name subscribers may have saved is unchanged too.
+    expect(res.headers['content-disposition']).toBe('inline; filename="hearth.ics"');
+  });
+
+  it('falls back to the product name, not Hearth, when the household has no name', () => {
+    const lines = unfold(buildIcs({ name: '', timezone: 'Europe/London', events: [], categories: [], members: [], birthdayCategoryId: null }));
+    expect(lines).toContain('X-WR-CALNAME:Homewick');
+    expect(lines.filter((l) => l.startsWith('NAME:')).every((l) => l === 'NAME:Homewick')).toBe(true);
+    expect(lines).toContain('PRODID:-//Hearth//Family Hub//EN');
+  });
+
+  it('keeps the Discover feeds’ PRODID', () => {
+    const lines = unfold(buildFeed({ name: 'Homewick: Member days', description: 'Found by Homewick Discover', timezone: 'Europe/London', items: [] }));
+    expect(lines).toContain('PRODID:-//Hearth//Discover//EN');
+    expect(lines).toContain('X-WR-CALNAME:Homewick: Member days');
+  });
+});
+
+describe('sign-ins and monitoring keep their names', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+
+  it('uses the hearth_session cookie, so nobody is signed out and no wall display loses its pairing', async () => {
+    expect(COOKIE).toBe('hearth_session');
+    expect(t.cookie).toMatch(/^hearth_session=.+/);
+    const me = await t.app.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie: t.cookie } });
+    expect((me.json() as { session: unknown }).session).not.toBeNull();
+  });
+
+  it('still answers the health check as "hearth" (the Android app and uptime checks look for it)', async () => {
+    const res = await t.app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.json()).toMatchObject({ ok: true, name: 'hearth' });
+  });
+});
+
+describe('installed web app', () => {
+  const config = read('web/vite.config.ts');
+  const manifest = config.slice(config.indexOf('manifest: {'), config.indexOf('share_target'));
+
+  it('keeps the manifest id and start_url, so installed apps update instead of installing twice', () => {
+    // No explicit id: the id is the start_url, '/', exactly as before the rename.
+    expect(manifest).not.toMatch(/^\s*id:/m);
+    expect(manifest).toMatch(/^\s*start_url: '\/',$/m);
+    expect(manifest).toMatch(/^\s*scope: '\/',$/m);
+    expect(config).toMatch(/useCredentials: true,/);
+  });
+
+  it('is called Homewick, in Woodland colours, with the same icon paths', () => {
+    expect(manifest).toMatch(/^\s*name: 'Homewick',$/m);
+    expect(manifest).toMatch(/^\s*short_name: 'Homewick',$/m);
+    expect(manifest).toMatch(/theme_color: '#123D30'/);
+    expect(manifest).toMatch(/background_color: '#F5F1E8'/);
+    expect(manifest).not.toMatch(/Hearth/);
+    for (const icon of ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/badge-96.png', 'icons/apple-touch-icon-180.png', 'favicon.svg', 'favicon.ico']) {
+      expect(fs.existsSync(path.join(repo, 'web/public', icon)), icon).toBe(true);
+    }
+    const html = read('web/index.html');
+    expect(html).toContain('<title>Homewick</title>');
+    expect(html).not.toMatch(/Hearth/);
+  });
+
+  it('ships brand artwork with no scripts, styles, event handlers or outside references', () => {
+    const svgs = ['web/public/icon.svg', 'web/public/favicon.svg', 'web/public/icons/icon-maskable.svg', 'android-app/www/icon.svg']
+      .concat(fs.readdirSync(path.join(repo, 'web/public/brand')).map((f) => `web/public/brand/${f}`));
+    for (const file of svgs) {
+      const svg = read(file);
+      const tags = new Set([...svg.matchAll(/<([a-zA-Z][\w:-]*)/g)].map((m) => m[1]));
+      expect([...tags].filter((tag) => !['svg', 'title', 'g', 'path', 'rect', 'circle'].includes(tag)), file).toEqual([]);
+      expect(svg, file).not.toMatch(/\son\w+=|href|url\(|<script|<style|javascript:|data:/i);
+    }
+    // The in-app Logo draws from path data only.
+    const art = read('web/src/ui/logoArt.ts');
+    const paths = [...art.matchAll(/(?:d|house|ground): '([^']*)'/g)].map((m) => m[1]);
+    expect(paths.length).toBe(2 + 8 + 11); // mark outline and ground, "homewick", "by RalphTech"
+    for (const d of paths) expect(d).toMatch(/^[MLHVCSQTAZmlhvcsqtaz0-9.,\s-]+$/);
+  });
+});
+
+describe('Android app', () => {
+  const res = 'android-app/android/app/src/main/res';
+
+  it('keeps the app id, so it updates over the Hearth app and keeps its saved server', () => {
+    expect(read('android-app/capacitor.config.ts')).toMatch(/appId: 'app\.hearth\.family',/);
+    expect(read('android-app/android/app/build.gradle')).toMatch(/applicationId "app\.hearth\.family"/);
+    const strings = read(`${res}/values/strings.xml`);
+    expect(strings).toContain('<string name="app_name">Homewick</string>');
+    expect(strings).toContain('<string name="package_name">app.hearth.family</string>');
+    expect(strings).toContain('<string name="custom_url_scheme">app.hearth.family</string>');
+  });
+
+  it('has every launcher, notification and splash image its resources refer to', () => {
+    const densities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
+    const exists = (rel: string) => fs.existsSync(path.join(repo, res, rel));
+    for (const d of densities) {
+      for (const f of ['ic_launcher', 'ic_launcher_round', 'ic_launcher_foreground', 'ic_launcher_monochrome']) expect(exists(`mipmap-${d}/${f}.png`), `${d} ${f}`).toBe(true);
+      expect(exists(`drawable-${d}/ic_stat_hearth.png`), `${d} ic_stat_hearth`).toBe(true);
+      expect(exists(`drawable-port-${d}/splash.png`) && exists(`drawable-land-${d}/splash.png`), `${d} splash`).toBe(true);
+    }
+    // The web app asks Android for this small icon by name.
+    expect(read('web/src/native/reminders.ts')).toContain("const SMALL_ICON = 'ic_stat_hearth';");
+
+    const colours = fs.readdirSync(path.join(repo, res)).filter((d) => d.startsWith('values')).map((d) => fs.readdirSync(path.join(repo, res, d)).map((f) => read(`${res}/${d}/${f}`)).join('\n')).join('\n');
+    for (const file of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+      const xml = read(`${res}/mipmap-anydpi-v26/${file}`);
+      expect(xml).toMatch(/^<\?xml version="1\.0" encoding="utf-8"\?>\n<adaptive-icon [^>]+>[\s\S]*<\/adaptive-icon>\n$/);
+      for (const [, kind, name] of xml.matchAll(/@(mipmap|color|drawable)\/(\w+)/g)) {
+        if (kind === 'color') expect(colours, name).toContain(`<color name="${name}">`);
+        else expect(densities.every((d) => exists(`${kind}-${d}/${name}.png`)), name).toBe(true);
+      }
+    }
+  });
+});

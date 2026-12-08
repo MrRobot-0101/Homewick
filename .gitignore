@@ -1,0 +1,19 @@
+node_modules
+dist/
+data/
+.dev-data/
+*.log
+.DS_Store
+.env
+.env.local
+web/dev-dist/
+android-app/android/app/build/
+android-app/android/build/
+android-app/android/.gradle/
+android-app/android/local.properties
+android-app/node_modules/
+*.apk
+*.aab
+*.keystore
+# The private preview's own settings (copied from preview.env.example)
+preview.env

@@ -1,0 +1,1270 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CalendarEvent, CalendarFeed, Category, EventOccurrence } from '@hearth/shared';
+import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { expand, normaliseRule } from './recurrence.js';
+import { parseIcs, vtimezone } from './ics.js';
+import { isPrivateAddress } from './net.js';
+
+const dns = vi.hoisted(() => ({ lookup: vi.fn() }));
+vi.mock('node:dns/promises', () => ({ lookup: dns.lookup, default: { lookup: dns.lookup } }));
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+let t: TestApp;
+let published: string[];
+
+beforeEach(async () => {
+  t = await createTestApp();
+  published = [];
+  const publish = t.app.bus.publish.bind(t.app.bus);
+  t.app.bus.publish = (topic) => {
+    published.push(topic);
+    publish(topic);
+  };
+  dns.lookup.mockReset();
+  dns.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  await t.close();
+});
+
+/** Call the API as someone other than the admin. */
+function as(cookie: string) {
+  return async <T = any>(method: Method, url: string, body?: unknown): Promise<{ status: number; body: T }> => {
+    const res = await t.app.inject({ method, url, headers: { cookie }, ...(body !== undefined ? { payload: body as object } : {}) });
+    let parsed: unknown;
+    try {
+      parsed = res.json();
+    } catch {
+      parsed = res.body;
+    }
+    return { status: res.statusCode, body: parsed as T };
+  };
+}
+
+async function displayCookie(): Promise<string> {
+  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Hall' });
+  const res = await t.app.inject({ method: 'GET', url: new URL(link.body.url).pathname + new URL(link.body.url).search });
+  const c = res.cookies.find((x) => x.name === 'hearth_session');
+  return `hearth_session=${c!.value}`;
+}
+
+const list = async (from: string, to: string, extra = ''): Promise<EventOccurrence[]> => {
+  const res = await t.api<EventOccurrence[]>('GET', `/api/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${extra}`);
+  expect(res.status).toBe(200);
+  return res.body;
+};
+const starts = (occurrences: EventOccurrence[]): string[] => occurrences.map((o) => o.occurrenceStart);
+
+async function create(input: Record<string, unknown>): Promise<CalendarEvent> {
+  const res = await t.api<CalendarEvent>('POST', '/api/events', input);
+  expect(res.status).toBe(200);
+  return res.body;
+}
+
+/** A weekly Tuesday 09:00 (London) series starting 3 March 2026, while the UK is on GMT. */
+const weekly = (extra: Record<string, unknown> = {}) =>
+  create({ title: 'Swimming', start: '2026-03-03T09:00:00.000Z', end: '2026-03-03T10:00:00.000Z', rrule: 'FREQ=WEEKLY;BYDAY=TU', ...extra });
+
+const enc = encodeURIComponent;
+
+/* ───────────────────────────── Categories ───────────────────────────── */
+
+describe('categories', () => {
+  it('seeds sensible defaults in order', async () => {
+    const res = await t.api<Category[]>('GET', '/api/categories');
+    expect(res.status).toBe(200);
+    expect(res.body.map((c) => c.name)).toEqual(['Family', 'School', 'Work', 'Health', 'Sports & clubs', 'Social', 'Travel', 'Birthdays', 'Home']);
+    for (const c of res.body) {
+      expect(c.color).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(c.icon.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('lets adults create, edit and delete; events fall back to no category', async () => {
+    const made = await t.api<Category>('POST', '/api/categories', { name: 'Music', color: '#123456', icon: '🎻' });
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ name: 'Music', color: '#123456', icon: '🎻', sortOrder: 9 });
+
+    const event = await create({ title: 'Violin', start: '2026-05-01T16:00:00.000Z', end: '2026-05-01T17:00:00.000Z', categoryId: made.body.id });
+    expect(event.categoryId).toBe(made.body.id);
+
+    const edited = await t.api<Category>('PATCH', `/api/categories/${made.body.id}`, { name: 'Music lessons', sortOrder: 2 });
+    expect(edited.body).toMatchObject({ id: made.body.id, name: 'Music lessons', color: '#123456', sortOrder: 2 });
+
+    published.length = 0;
+    expect((await t.api('DELETE', `/api/categories/${made.body.id}`)).body).toEqual({ ok: true });
+    expect(published).toEqual(expect.arrayContaining(['categories', 'events']));
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body.categoryId).toBeNull();
+    expect((await t.api('DELETE', `/api/categories/${made.body.id}`)).status).toBe(404);
+    expect((await t.api('PATCH', '/api/categories/nope', { name: 'x' })).status).toBe(404);
+  });
+
+  it('validates input and keeps children out of category management', async () => {
+    expect((await t.api('POST', '/api/categories', { name: '' })).status).toBe(400);
+    expect((await t.api('POST', '/api/categories', { name: 'Bad', color: 'red' })).status).toBe(400);
+
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const api = as(child.cookie);
+    expect((await api('GET', '/api/categories')).status).toBe(200);
+    expect((await api('POST', '/api/categories', { name: 'Sweets' })).status).toBe(403);
+    expect((await api('PATCH', '/api/categories/cat-family', { name: 'Mine' })).status).toBe(403);
+    expect((await api('DELETE', '/api/categories/cat-family')).status).toBe(403);
+
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    expect((await as(adult.cookie)('POST', '/api/categories', { name: 'Garden' })).status).toBe(200);
+  });
+});
+
+/* ──────────────────────────────── Events ────────────────────────────── */
+
+describe('events CRUD', () => {
+  it('creates, reads, updates and deletes a timed event', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    published.length = 0;
+    const event = await create({
+      title: '  Dentist ',
+      description: 'Check-up',
+      location: 'High Street',
+      categoryId: 'cat-health',
+      memberIds: [sam.member.id, sam.member.id],
+      start: '2026-06-10T15:00:00+01:00',
+      end: '2026-06-10T15:30:00+01:00',
+      reminders: [60, 10, 10],
+      albumId: 'album-1',
+    });
+    expect(event).toMatchObject({
+      title: 'Dentist',
+      description: 'Check-up',
+      location: 'High Street',
+      categoryId: 'cat-health',
+      memberIds: [sam.member.id],
+      allDay: false,
+      start: '2026-06-10T14:00:00.000Z',
+      end: '2026-06-10T14:30:00.000Z',
+      rrule: null,
+      exdates: [],
+      reminders: [10, 60],
+      albumId: 'album-1',
+      source: 'local',
+      feedId: null,
+      createdBy: t.admin.id,
+    });
+    expect(published).toContain('events');
+    // Exactly the contract's keys — no internals leak.
+    expect(Object.keys(event).sort()).toEqual(
+      [
+        'albumId', 'allDay', 'categoryId', 'createdAt', 'createdBy', 'description', 'end', 'exdates', 'feedId', 'id',
+        'location', 'memberIds', 'reminders', 'rrule', 'source', 'start', 'title', 'updatedAt',
+      ].sort(),
+    );
+
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body).toEqual(event);
+
+    const patched = await t.api<CalendarEvent>('PATCH', `/api/events/${event.id}`, { title: 'Dentist (Sam)', memberIds: [] });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({ title: 'Dentist (Sam)', memberIds: [], start: event.start, location: 'High Street' });
+
+    const occ = await list('2026-06-10', '2026-06-10');
+    expect(occ).toHaveLength(1);
+    expect(occ[0]).toMatchObject({
+      id: event.id,
+      occurrenceId: `${event.id}:2026-06-10T14:00:00.000Z`,
+      occurrenceStart: '2026-06-10T14:00:00.000Z',
+      occurrenceEnd: '2026-06-10T14:30:00.000Z',
+      isRecurring: false,
+    });
+
+    expect((await t.api('DELETE', `/api/events/${event.id}`)).body).toEqual({ ok: true });
+    expect((await t.api('GET', `/api/events/${event.id}`)).status).toBe(404);
+    expect((await t.api('DELETE', `/api/events/${event.id}`)).status).toBe(404);
+    expect(await list('2026-06-10', '2026-06-10')).toEqual([]);
+  });
+
+  it('records who created an event, including children', async () => {
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const res = await as(child.cookie)<CalendarEvent>('POST', '/api/events', { title: 'Sleepover', allDay: true, start: '2026-07-03', end: '2026-07-04' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ createdBy: child.member.id, allDay: true, start: '2026-07-03', end: '2026-07-04' });
+  });
+
+  it('rejects bad input', async () => {
+    const bad = async (input: Record<string, unknown>) => (await t.api('POST', '/api/events', input)).status;
+    const ok = { title: 'x', start: '2026-06-10T14:00:00.000Z', end: '2026-06-10T15:00:00.000Z' };
+    expect(await bad({ ...ok, title: '   ' })).toBe(400);
+    expect(await bad({ start: ok.start, end: ok.end })).toBe(400);
+    expect(await bad({ ...ok, end: '2026-06-10T13:00:00.000Z' })).toBe(400); // end before start
+    expect(await bad({ ...ok, start: '2026-06-10' })).toBe(400); // a date for a timed event
+    expect(await bad({ ...ok, start: '2026-06-10T14:00:00', end: '2026-06-10T15:00:00' })).toBe(400); // no offset
+    expect(await bad({ ...ok, allDay: true })).toBe(400); // date-times for an all-day event
+    expect(await bad({ title: 'x', allDay: true, start: '2026-02-30', end: '2026-02-30' })).toBe(400);
+    expect(await bad({ title: 'x', allDay: true, start: '2026-06-12', end: '2026-06-10' })).toBe(400);
+    expect(await bad({ ...ok, categoryId: 'no-such-category' })).toBe(400);
+    expect(await bad({ ...ok, memberIds: ['ghost'] })).toBe(400);
+    expect(await bad({ ...ok, reminders: [-5] })).toBe(400);
+    expect(await bad({ ...ok, rrule: 'FREQ=SOMETIMES' })).toBe(400);
+    expect(await bad({ ...ok, rrule: 'FREQ=HOURLY' })).toBe(400);
+    expect(await bad({ ...ok, rrule: 'FREQ=DAILY;INTERVAL=0' })).toBe(400);
+    expect(await bad({ ...ok, rrule: 'BYDAY=TU' })).toBe(400);
+    expect(await bad({ ...ok, rrule: 'FREQ=WEEKLY;UNTIL=20200101' })).toBe(400); // ends before it starts
+    expect((await t.api('GET', '/api/events')).status).toBe(400);
+    expect((await t.api('GET', '/api/events?from=2026-06-10&to=2026-06-01')).status).toBe(400);
+    expect((await t.api('GET', '/api/events?from=2026-06-10&to=banana')).status).toBe(400);
+    expect((await t.api('GET', '/api/events?from=2020-01-01&to=2030-01-01')).status).toBe(400);
+    expect((await t.api('PATCH', '/api/events/nope', { title: 'x' })).status).toBe(404);
+  });
+
+  it('accepts an all-day equal start and end, and an "RRULE:" prefix', async () => {
+    const e = await create({ title: 'Sports day', allDay: true, start: '2026-06-19', end: '2026-06-19', rrule: 'rrule:freq=yearly' });
+    expect(e.rrule).toBe('FREQ=YEARLY');
+  });
+
+  it('converts times when an event flips between timed and all-day', async () => {
+    const e = await create({ title: 'Fair', start: '2026-07-04T10:00:00.000Z', end: '2026-07-04T23:00:00.000Z' }); // 11:00–midnight BST
+    const allDay = await t.api<CalendarEvent>('PATCH', `/api/events/${e.id}`, { allDay: true });
+    expect(allDay.body).toMatchObject({ allDay: true, start: '2026-07-04', end: '2026-07-04' });
+    const timed = await t.api<CalendarEvent>('PATCH', `/api/events/${e.id}`, { allDay: false });
+    expect(timed.body).toMatchObject({ allDay: false, start: '2026-07-04T08:00:00.000Z', end: '2026-07-04T09:00:00.000Z' });
+    expect((await t.api('PATCH', `/api/events/${e.id}`, { allDay: true, start: '2026-07-05' })).status).toBe(400);
+  });
+});
+
+/* ───────────────────────── Recurrence expansion ─────────────────────── */
+
+describe('recurrence expansion', () => {
+  it('keeps a weekly 09:00 event at 09:00 London time when the clocks go forward (late March)', async () => {
+    const e = await weekly();
+    const occ = await list('2026-03-16', '2026-04-12');
+    expect(starts(occ)).toEqual([
+      '2026-03-17T09:00:00.000Z', // GMT
+      '2026-03-24T09:00:00.000Z', // GMT
+      '2026-03-31T08:00:00.000Z', // BST began 29 March: still 09:00 on the wall
+      '2026-04-07T08:00:00.000Z',
+    ]);
+    expect(occ.map((o) => o.occurrenceEnd)).toEqual([
+      '2026-03-17T10:00:00.000Z',
+      '2026-03-24T10:00:00.000Z',
+      '2026-03-31T09:00:00.000Z',
+      '2026-04-07T09:00:00.000Z',
+    ]);
+    expect(occ.every((o) => o.isRecurring && o.id === e.id && o.start === '2026-03-03T09:00:00.000Z')).toBe(true);
+    expect(occ[2].occurrenceId).toBe(`${e.id}:2026-03-31T08:00:00.000Z`);
+  });
+
+  it('keeps a weekly 09:00 event at 09:00 London time when the clocks go back (late October)', async () => {
+    await create({ title: 'Choir', start: '2026-10-06T08:00:00.000Z', end: '2026-10-06T09:30:00.000Z', rrule: 'FREQ=WEEKLY' }); // 09:00 BST
+    const occ = await list('2026-10-12', '2026-11-08');
+    expect(starts(occ)).toEqual([
+      '2026-10-13T08:00:00.000Z',
+      '2026-10-20T08:00:00.000Z',
+      '2026-10-27T09:00:00.000Z', // GMT from 25 October
+      '2026-11-03T09:00:00.000Z',
+    ]);
+    expect(occ[2].occurrenceEnd).toBe('2026-10-27T10:30:00.000Z');
+  });
+
+  it('expands a daily event straight across both clock changes without a gap or a double', async () => {
+    await create({ title: 'Meds', start: '2026-01-01T07:30:00.000Z', end: '2026-01-01T07:35:00.000Z', rrule: 'FREQ=DAILY' });
+    const spring = await list('2026-03-28', '2026-03-30');
+    expect(starts(spring)).toEqual(['2026-03-28T07:30:00.000Z', '2026-03-29T06:30:00.000Z', '2026-03-30T06:30:00.000Z']);
+    const autumn = await list('2026-10-24', '2026-10-26');
+    expect(starts(autumn)).toEqual(['2026-10-24T06:30:00.000Z', '2026-10-25T07:30:00.000Z', '2026-10-26T07:30:00.000Z']);
+  });
+
+  it('honours COUNT, UNTIL (date and date-time) and INTERVAL', async () => {
+    await weekly({ title: 'Count', rrule: 'FREQ=WEEKLY;COUNT=3' });
+    await weekly({ title: 'Until date', rrule: 'FREQ=WEEKLY;UNTIL=20260317' }); // the 17th itself is included
+    await weekly({ title: 'Until time', rrule: 'FREQ=WEEKLY;UNTIL=20260317T085959Z' }); // wall-clock: stops before 09:00 on the 17th
+    await weekly({ title: 'Fortnightly', rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=3' });
+    const occ = await list('2026-03-01', '2026-05-01');
+    const of = (title: string) => starts(occ.filter((o) => o.title === title)).map((s) => s.slice(0, 10));
+    expect(of('Count')).toEqual(['2026-03-03', '2026-03-10', '2026-03-17']);
+    expect(of('Until date')).toEqual(['2026-03-03', '2026-03-10', '2026-03-17']);
+    expect(of('Until time')).toEqual(['2026-03-03', '2026-03-10']);
+    expect(of('Fortnightly')).toEqual(['2026-03-03', '2026-03-17', '2026-03-31']);
+  });
+
+  it('handles monthly "last Friday" and yearly rules on local weekdays', async () => {
+    await create({ title: 'Pub quiz', start: '2026-01-30T20:00:00.000Z', end: '2026-01-30T22:00:00.000Z', rrule: 'FREQ=MONTHLY;BYDAY=-1FR' });
+    const occ = await list('2026-01-01', '2026-06-30');
+    expect(starts(occ)).toEqual([
+      '2026-01-30T20:00:00.000Z',
+      '2026-02-27T20:00:00.000Z',
+      '2026-03-27T20:00:00.000Z',
+      '2026-04-24T19:00:00.000Z',
+      '2026-05-29T19:00:00.000Z',
+      '2026-06-26T19:00:00.000Z',
+    ]);
+  });
+
+  it('uses the local weekday for late-evening events (BYDAY is not evaluated in UTC)', async () => {
+    // 00:30 BST on Wednesday 1 July is 23:30 UTC on Tuesday.
+    await create({ title: 'Night shift', start: '2026-06-30T23:30:00.000Z', end: '2026-07-01T05:00:00.000Z', rrule: 'FREQ=WEEKLY;BYDAY=WE' });
+    expect(starts(await list('2026-07-01', '2026-07-14'))).toEqual(['2026-06-30T23:30:00.000Z', '2026-07-07T23:30:00.000Z']);
+  });
+
+  it('includes occurrences that started before the range but are still running, and respects range edges', async () => {
+    const e = await create({ title: 'Night feed', start: '2026-05-04T22:00:00.000Z', end: '2026-05-05T02:00:00.000Z', rrule: 'FREQ=DAILY;COUNT=3' });
+    // 5 May (local) starts at 23:00Z on the 4th: the first occurrence is already under way.
+    const occ = await list('2026-05-05', '2026-05-05');
+    expect(starts(occ)).toEqual(['2026-05-04T22:00:00.000Z', '2026-05-05T22:00:00.000Z']);
+    // Instant bounds: an event ending exactly at `from`, or starting exactly at `to`, is outside.
+    expect(await list('2026-05-05T02:00:00.000Z', '2026-05-05T22:00:00.000Z')).toEqual([]);
+    expect(starts(await list('2026-05-05T01:59:00.000Z', '2026-05-05T22:00:01.000Z'))).toEqual(['2026-05-04T22:00:00.000Z', '2026-05-05T22:00:00.000Z']);
+    // A point-in-time query finds what is happening at that instant.
+    expect(starts(await list('2026-05-05T00:00:00.000Z', '2026-05-05T00:00:00.000Z'))).toEqual(['2026-05-04T22:00:00.000Z']);
+    expect(e.rrule).toBe('FREQ=DAILY;COUNT=3');
+  });
+
+  it('caps runaway expansion and never hangs on a rule that cannot match', async () => {
+    const began = Date.now();
+    const never = await t.api('POST', '/api/events', {
+      title: 'Never',
+      start: '2026-03-03T09:00:00.000Z',
+      end: '2026-03-03T10:00:00.000Z',
+      rrule: 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30',
+    });
+    expect(never.status).toBe(400);
+    // The interval can never land on a Tuesday when the series starts on a Monday.
+    const phase = await t.api('POST', '/api/events', {
+      title: 'Never',
+      start: '2026-03-02T09:00:00.000Z',
+      end: '2026-03-02T10:00:00.000Z',
+      rrule: 'FREQ=DAILY;INTERVAL=7;BYDAY=TU',
+    });
+    expect(phase.status).toBe(400);
+    // Straight from the expander too, from a century back (as a hostile feed might send).
+    expect(expand('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', Date.UTC(1900, 0, 1, 9), Date.UTC(2026, 0, 1), Date.UTC(2031, 0, 1))).toEqual([]);
+    expect(Date.now() - began).toBeLessThan(3000);
+
+    expect(expand('FREQ=DAILY', Date.UTC(2020, 0, 1), Date.UTC(2020, 0, 1), Date.UTC(2040, 0, 1), 50)).toHaveLength(50);
+    // Fast-forwarding an old series does not disturb its rhythm.
+    expect(expand('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH', Date.UTC(2010, 0, 5, 9), Date.UTC(2026, 2, 1), Date.UTC(2026, 2, 31)).map((ms) => new Date(ms).toISOString().slice(0, 10))).toEqual([
+      '2026-03-10',
+      '2026-03-12',
+      '2026-03-24',
+      '2026-03-26',
+    ]);
+    // …and gives exactly what walking it from its first day gives.
+    expect(expand('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH', Date.UTC(2010, 0, 5, 9), Date.UTC(2026, 2, 1), Date.UTC(2026, 2, 31))).toEqual(
+      expand('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=100000', Date.UTC(2010, 0, 5, 9), Date.UTC(2026, 2, 1), Date.UTC(2026, 2, 31)),
+    );
+    expect(() => normaliseRule('FREQ=DAILY;BYHOUR=9,10')).toThrow();
+    expect(normaliseRule(' rrule:freq=weekly;byday=mo,we ')).toBe('FREQ=WEEKLY;BYDAY=MO,WE');
+  });
+});
+
+describe('all-day and multi-day events', () => {
+  it('matches all-day events on any day they cover, at either edge of the range', async () => {
+    const camp = await create({ title: 'Camping', allDay: true, start: '2026-07-10', end: '2026-07-12' });
+    const hit = async (from: string, to: string) => (await list(from, to)).some((o) => o.id === camp.id);
+    expect(await hit('2026-07-01', '2026-07-09')).toBe(false);
+    expect(await hit('2026-07-01', '2026-07-10')).toBe(true); // range ends on its first day
+    expect(await hit('2026-07-11', '2026-07-11')).toBe(true); // wholly inside the event
+    expect(await hit('2026-07-12', '2026-07-20')).toBe(true); // range starts on its last day
+    expect(await hit('2026-07-13', '2026-07-20')).toBe(false);
+    // Date-time bounds are read in household time: 23:30Z on the 9th is already the 10th in London (BST).
+    expect(await hit('2026-07-09T23:30:00.000Z', '2026-07-09T23:45:00.000Z')).toBe(true);
+    expect(await hit('2026-07-09T22:30:00.000Z', '2026-07-09T22:45:00.000Z')).toBe(false);
+
+    const [occ] = await list('2026-07-11', '2026-07-11');
+    expect(occ).toMatchObject({ allDay: true, occurrenceStart: '2026-07-10', occurrenceEnd: '2026-07-12', occurrenceId: `${camp.id}:2026-07-10`, isRecurring: false });
+  });
+
+  it('expands recurring multi-day all-day events, including ones that began before the range', async () => {
+    await create({ title: 'Grandparents visit', allDay: true, start: '2026-03-27', end: '2026-03-29', rrule: 'FREQ=MONTHLY;COUNT=3' });
+    const occ = await list('2026-03-29', '2026-05-27');
+    expect(occ.map((o) => [o.occurrenceStart, o.occurrenceEnd])).toEqual([
+      ['2026-03-27', '2026-03-29'],
+      ['2026-04-27', '2026-04-29'],
+      ['2026-05-27', '2026-05-29'],
+    ]);
+    expect(await list('2026-03-30', '2026-04-26')).toEqual([]);
+  });
+
+  it('matches timed events that span midnight on both days', async () => {
+    await create({ title: 'Ferry', start: '2026-08-01T21:00:00.000Z', end: '2026-08-02T05:00:00.000Z' });
+    expect(await list('2026-07-31', '2026-07-31')).toHaveLength(0);
+    expect(await list('2026-08-01', '2026-08-01')).toHaveLength(1);
+    expect(await list('2026-08-02', '2026-08-02')).toHaveLength(1);
+    expect(await list('2026-08-03', '2026-08-03')).toHaveLength(0);
+  });
+
+  it('sorts by occurrence start with all-day events first on the day', async () => {
+    await create({ title: 'Late', start: '2026-09-01T18:00:00.000Z', end: '2026-09-01T19:00:00.000Z' });
+    await create({ title: 'Early', start: '2026-09-01T07:00:00.000Z', end: '2026-09-01T08:00:00.000Z' });
+    await create({ title: 'INSET day', allDay: true, start: '2026-09-01', end: '2026-09-01' });
+    await create({ title: 'Tomorrow', allDay: true, start: '2026-09-02', end: '2026-09-02' });
+    expect((await list('2026-09-01', '2026-09-02')).map((o) => o.title)).toEqual(['INSET day', 'Early', 'Late', 'Tomorrow']);
+  });
+});
+
+describe('filters', () => {
+  it('filters by member (whole-family events match everyone) and by category', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const base = { start: '2026-06-10T14:00:00.000Z', end: '2026-06-10T15:00:00.000Z' };
+    await create({ ...base, title: 'Everyone' });
+    await create({ ...base, title: 'Sam only', memberIds: [sam.member.id], categoryId: 'cat-school' });
+    await create({ ...base, title: 'Jo only', memberIds: [jo.member.id], categoryId: 'cat-work' });
+    await create({ ...base, title: 'Both', memberIds: [sam.member.id, jo.member.id], categoryId: 'cat-school' });
+
+    const titles = async (extra: string) => (await list('2026-06-10', '2026-06-10', extra)).map((o) => o.title).sort();
+    expect(await titles('')).toEqual(['Both', 'Everyone', 'Jo only', 'Sam only']);
+    expect(await titles(`&memberId=${sam.member.id}`)).toEqual(['Both', 'Everyone', 'Sam only']);
+    expect(await titles(`&memberId=${jo.member.id}`)).toEqual(['Both', 'Everyone', 'Jo only']);
+    expect(await titles('&categoryId=cat-school')).toEqual(['Both', 'Sam only']);
+    expect(await titles(`&categoryId=cat-school&memberId=${jo.member.id}`)).toEqual(['Both']);
+  });
+
+  it('drops a removed family member from events', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const e = await create({ title: 'Jo run', start: '2026-06-10T06:00:00.000Z', end: '2026-06-10T07:00:00.000Z', memberIds: [jo.member.id] });
+    await t.api('DELETE', `/api/members/${jo.member.id}`);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${e.id}`)).body.memberIds).toEqual([]);
+    expect((await list('2026-06-10', '2026-06-10'))[0].memberIds).toEqual([]);
+  });
+});
+
+/* ─────────────────────────── Scoped edits ───────────────────────────── */
+
+describe('editing and deleting part of a series', () => {
+  it('scope=one detaches a single occurrence into its own event', async () => {
+    const series = await weekly({ location: 'Pool', reminders: [30] });
+    const res = await t.api<CalendarEvent>(
+      'PATCH',
+      `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`,
+      { title: 'Swimming gala', start: '2026-03-10T14:00:00.000Z', end: '2026-03-10T16:00:00.000Z' },
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.id).not.toBe(series.id);
+    expect(res.body).toMatchObject({
+      title: 'Swimming gala',
+      start: '2026-03-10T14:00:00.000Z',
+      end: '2026-03-10T16:00:00.000Z',
+      rrule: null,
+      exdates: [],
+      location: 'Pool',
+      reminders: [30],
+      source: 'local',
+    });
+
+    const master = (await t.api<CalendarEvent>('GET', `/api/events/${series.id}`)).body;
+    expect(master.exdates).toEqual(['2026-03-10T09:00:00.000Z']);
+    expect(master.title).toBe('Swimming');
+
+    const occ = await list('2026-03-03', '2026-03-17');
+    expect(occ.map((o) => [o.title, o.occurrenceStart, o.isRecurring])).toEqual([
+      ['Swimming', '2026-03-03T09:00:00.000Z', true],
+      ['Swimming gala', '2026-03-10T14:00:00.000Z', false],
+      ['Swimming', '2026-03-17T09:00:00.000Z', true],
+    ]);
+  });
+
+  it('scope=one keeps the occurrence time when only other fields change, and works after a clock change', async () => {
+    const series = await weekly();
+    const res = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-31T08:00:00.000Z')}`, {
+      title: 'Swimming (bring goggles)',
+    });
+    expect(res.body).toMatchObject({ title: 'Swimming (bring goggles)', start: '2026-03-31T08:00:00.000Z', end: '2026-03-31T09:00:00.000Z', rrule: null });
+    expect(starts(await list('2026-03-24', '2026-04-07'))).toEqual(['2026-03-24T09:00:00.000Z', '2026-03-31T08:00:00.000Z', '2026-04-07T08:00:00.000Z']);
+  });
+
+  it('scope=one delete excludes just that date', async () => {
+    const series = await weekly();
+    const res = await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`);
+    expect(res.body).toEqual({ ok: true });
+    expect(starts(await list('2026-03-01', '2026-03-20'))).toEqual(['2026-03-03T09:00:00.000Z', '2026-03-17T09:00:00.000Z']);
+    // Already gone: no longer one of the series' dates.
+    expect((await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`)).status).toBe(400);
+  });
+
+  it('removing the last remaining date removes the event', async () => {
+    const e = await weekly({ rrule: 'FREQ=WEEKLY;COUNT=2' });
+    await t.api('DELETE', `/api/events/${e.id}?scope=one&occurrenceStart=${enc('2026-03-03T09:00:00.000Z')}`);
+    expect((await t.api('GET', `/api/events/${e.id}`)).status).toBe(200);
+    await t.api('DELETE', `/api/events/${e.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`);
+    expect((await t.api('GET', `/api/events/${e.id}`)).status).toBe(404);
+  });
+
+  it('scope=following splits the series: the old one ends, a new one carries the change', async () => {
+    const series = await weekly({ rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=6' });
+    await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`);
+    await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-31T08:00:00.000Z')}`);
+
+    const res = await t.api<CalendarEvent>(
+      'PATCH',
+      `/api/events/${series.id}?scope=following&occurrenceStart=${enc('2026-03-24T09:00:00.000Z')}`,
+      { title: 'Swimming (new pool)', start: '2026-03-24T10:00:00.000Z', end: '2026-03-24T11:00:00.000Z' },
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.id).not.toBe(series.id);
+    expect(res.body).toMatchObject({
+      title: 'Swimming (new pool)',
+      start: '2026-03-24T10:00:00.000Z',
+      rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=3', // 6 minus the three dates already used
+      exdates: ['2026-03-31T09:00:00.000Z'], // the excluded date moved with the series (10:00 BST)
+    });
+
+    const old = (await t.api<CalendarEvent>('GET', `/api/events/${series.id}`)).body;
+    expect(old.rrule).toBe('FREQ=WEEKLY;BYDAY=TU;UNTIL=20260323');
+    expect(old.exdates).toEqual(['2026-03-10T09:00:00.000Z']);
+
+    const occ = await list('2026-03-01', '2026-05-31');
+    expect(occ.map((o) => [o.title, o.occurrenceStart])).toEqual([
+      ['Swimming', '2026-03-03T09:00:00.000Z'],
+      ['Swimming', '2026-03-17T09:00:00.000Z'],
+      ['Swimming (new pool)', '2026-03-24T10:00:00.000Z'],
+      ['Swimming (new pool)', '2026-04-07T09:00:00.000Z'],
+    ]);
+  });
+
+  it('scope=following can change the repeat itself, and from the first date edits the whole series', async () => {
+    const series = await weekly();
+    const split = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=following&occurrenceStart=${enc('2026-03-17T09:00:00.000Z')}`, {
+      rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=2',
+    });
+    expect(split.body).toMatchObject({ start: '2026-03-17T09:00:00.000Z', rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=2' });
+    expect(starts(await list('2026-03-01', '2026-06-01'))).toEqual([
+      '2026-03-03T09:00:00.000Z',
+      '2026-03-10T09:00:00.000Z',
+      '2026-03-17T09:00:00.000Z',
+      '2026-03-31T08:00:00.000Z',
+    ]);
+
+    const whole = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=following&occurrenceStart=${enc('2026-03-03T09:00:00.000Z')}`, {
+      title: 'Renamed',
+    });
+    expect(whole.body.id).toBe(series.id);
+    expect(whole.body.title).toBe('Renamed');
+  });
+
+  it('scope=following delete ends the series and removes later detached dates', async () => {
+    const series = await weekly();
+    const kept = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`, { title: 'Kept one-off' });
+    const dropped = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-04-07T08:00:00.000Z')}`, { title: 'Dropped one-off' });
+
+    const res = await t.api('DELETE', `/api/events/${series.id}?scope=following&occurrenceStart=${enc('2026-03-24T09:00:00.000Z')}`);
+    expect(res.body).toEqual({ ok: true });
+    expect((await list('2026-03-01', '2026-12-31')).map((o) => [o.title, o.occurrenceStart])).toEqual([
+      ['Swimming', '2026-03-03T09:00:00.000Z'],
+      ['Kept one-off', '2026-03-10T09:00:00.000Z'],
+      ['Swimming', '2026-03-17T09:00:00.000Z'],
+    ]);
+    expect((await t.api('GET', `/api/events/${dropped.body.id}`)).status).toBe(404);
+
+    // Deleting the whole series takes its remaining detached date with it.
+    await t.api('DELETE', `/api/events/${series.id}`);
+    expect((await t.api('GET', `/api/events/${kept.body.id}`)).status).toBe(404);
+    expect(await list('2026-03-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('scope=all moves the whole series and keeps excluded dates lined up', async () => {
+    const series = await weekly({ rrule: 'FREQ=WEEKLY;UNTIL=20260331T090000Z' });
+    await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-17T09:00:00.000Z')}`);
+    const moved = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=all`, {
+      start: '2026-03-03T17:00:00.000Z',
+      end: '2026-03-03T18:00:00.000Z',
+    });
+    expect(moved.body.exdates).toEqual(['2026-03-17T17:00:00.000Z']);
+    expect(moved.body.rrule).toBe('FREQ=WEEKLY;UNTIL=20260331T170000Z'); // the final date is not clipped by the old UNTIL time
+    expect(starts(await list('2026-03-01', '2026-04-30'))).toEqual([
+      '2026-03-03T17:00:00.000Z',
+      '2026-03-10T17:00:00.000Z',
+      '2026-03-24T17:00:00.000Z',
+      '2026-03-31T16:00:00.000Z',
+    ]);
+  });
+
+  it('works for all-day series and rejects dates that are not part of the series', async () => {
+    const series = await create({ title: 'Bins out', allDay: true, start: '2026-01-07', end: '2026-01-07', rrule: 'FREQ=WEEKLY' });
+    expect((await t.api('PATCH', `/api/events/${series.id}?scope=one`, { title: 'x' })).status).toBe(400); // no occurrenceStart
+    expect((await t.api('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=2026-01-08`, { title: 'x' })).status).toBe(400);
+    expect((await t.api('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-01-14T00:00:00.000Z')}`, { title: 'x' })).status).toBe(400);
+    expect((await t.api('PATCH', `/api/events/${series.id}?scope=sideways&occurrenceStart=2026-01-14`, { title: 'x' })).status).toBe(400);
+
+    const one = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=2026-01-14`, { start: '2026-01-15', end: '2026-01-15' });
+    expect(one.body).toMatchObject({ allDay: true, start: '2026-01-15', end: '2026-01-15', rrule: null });
+    await t.api('DELETE', `/api/events/${series.id}?scope=following&occurrenceStart=2026-01-28`);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${series.id}`)).body).toMatchObject({ rrule: 'FREQ=WEEKLY;UNTIL=20260127', exdates: ['2026-01-14'] });
+    expect(starts(await list('2026-01-01', '2026-03-01'))).toEqual(['2026-01-07', '2026-01-15', '2026-01-21']);
+
+    // Scope is ignored for a one-off event.
+    const single = await create({ title: 'One-off', allDay: true, start: '2026-02-02', end: '2026-02-02' });
+    expect((await t.api('DELETE', `/api/events/${single.id}?scope=following&occurrenceStart=2026-02-02`)).body).toEqual({ ok: true });
+    expect((await t.api('GET', `/api/events/${single.id}`)).status).toBe(404);
+  });
+});
+
+/* ─────────────────────────────── Birthdays ──────────────────────────── */
+
+describe('birthdays', () => {
+  it('shows a read-only yearly birthday for members who have one', async () => {
+    const sam = await t.api('POST', '/api/members', { name: 'Sam', role: 'child', birthday: '2018-03-14' });
+    await t.api('POST', '/api/members', { name: 'Chris', birthday: '1980-08-02' });
+    const occ = await list('2026-03-01', '2027-03-31');
+    const sams = occ.filter((o) => o.id === `birthday-${sam.body.id}`);
+    expect(sams.map((o) => [o.occurrenceStart, o.occurrenceEnd, o.description])).toEqual([
+      ['2026-03-14', '2026-03-14', 'Sam turns 8'],
+      ['2027-03-14', '2027-03-14', 'Sam turns 9'],
+    ]);
+    expect(sams[0]).toMatchObject({
+      title: "🎂 Sam's birthday",
+      source: 'birthday',
+      allDay: true,
+      isRecurring: true,
+      categoryId: 'cat-birthdays',
+      memberIds: [sam.body.id],
+      occurrenceId: `birthday-${sam.body.id}:2026-03-14`,
+      feedId: null,
+      createdBy: null,
+    });
+    expect(occ.filter((o) => o.source === 'birthday').map((o) => o.title)).toEqual(["🎂 Sam's birthday", "🎂 Chris' birthday", "🎂 Sam's birthday"]);
+
+    const got = await t.api<CalendarEvent>('GET', `/api/events/birthday-${sam.body.id}`);
+    expect(got.body).toMatchObject({ id: `birthday-${sam.body.id}`, source: 'birthday', start: '2018-03-14', rrule: 'FREQ=YEARLY' });
+
+    expect((await t.api('PATCH', `/api/events/birthday-${sam.body.id}`, { title: 'Party' })).status).toBe(403);
+    expect((await t.api('DELETE', `/api/events/birthday-${sam.body.id}`)).status).toBe(403);
+    expect((await t.api('GET', `/api/events/birthday-${t.admin.id}`)).status).toBe(404); // no birthday on record
+    expect((await t.api('GET', '/api/events/birthday-nobody')).status).toBe(404);
+  });
+
+  it('handles 29 February, the year of birth, placeholder years and a missing Birthdays category', async () => {
+    const leap = await t.api('POST', '/api/members', { name: 'Leap', birthday: '2024-02-29' });
+    const old = await t.api('POST', '/api/members', { name: 'Gran', birthday: '1604-06-01' });
+    const mine = async (id: string, from: string, to: string) =>
+      (await list(from, to)).filter((o) => o.id === `birthday-${id}`).map((o) => [o.occurrenceStart, o.description]);
+    expect(await mine(leap.body.id, '2023-01-01', '2026-12-31')).toEqual([
+      ['2024-02-29', 'The day Leap was born'],
+      ['2025-02-28', 'Leap turns 1'],
+      ['2026-02-28', 'Leap turns 2'],
+    ]);
+    expect(await mine(old.body.id, '2026-01-01', '2026-12-31')).toEqual([['2026-06-01', '']]);
+
+    // Filters apply to birthdays too.
+    expect((await list('2026-01-01', '2026-12-31', '&categoryId=cat-birthdays')).length).toBe(2);
+    expect((await list('2026-01-01', '2026-12-31', '&categoryId=cat-work')).length).toBe(0);
+    expect((await list('2026-01-01', '2026-12-31', `&memberId=${old.body.id}`)).map((o) => o.title)).toEqual(["🎂 Gran's birthday"]);
+
+    await t.api('DELETE', '/api/categories/cat-birthdays');
+    expect((await list('2026-06-01', '2026-06-01'))[0].categoryId).toBeNull();
+  });
+});
+
+/* ───────────────────────────────── Feeds ────────────────────────────── */
+
+const FEED_ICS = [
+  'BEGIN:VCALENDAR',
+  'VERSION:2.0',
+  'PRODID:-//School//Term dates//EN',
+  'BEGIN:VTIMEZONE',
+  'TZID:Europe/London',
+  'BEGIN:DAYLIGHT',
+  'TZOFFSETFROM:+0000',
+  'TZOFFSETTO:+0100',
+  'DTSTART:19700329T010000',
+  'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+  'END:DAYLIGHT',
+  'BEGIN:STANDARD',
+  'TZOFFSETFROM:+0100',
+  'TZOFFSETTO:+0000',
+  'DTSTART:19701025T020000',
+  'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+  'END:STANDARD',
+  'END:VTIMEZONE',
+  'BEGIN:VEVENT',
+  'UID:swim@school',
+  'DTSTAMP:20260101T000000Z',
+  'DTSTART;TZID=Europe/London:20260605T183000',
+  'DTEND;TZID=Europe/London:20260605T193000',
+  'RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20260703T173000Z',
+  'EXDATE;TZID=Europe/London:20260612T183000',
+  'SUMMARY:Swim club',
+  'LOCATION:Leisure centre\\, Bristol',
+  'DESCRIPTION:Bring kit\\nand a towel',
+  'BEGIN:VALARM',
+  'ACTION:DISPLAY',
+  'TRIGGER:-PT30M',
+  'DESCRIPTION:Reminder',
+  'END:VALARM',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:swim@school',
+  'RECURRENCE-ID;TZID=Europe/London:20260619T183000',
+  'DTSTART;TZID=Europe/London:20260619T190000',
+  'DTEND;TZID=Europe/London:20260619T200000',
+  'SUMMARY:Swim club (late start)',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:camp@school',
+  'DTSTART;VALUE=DATE:20260710',
+  'DTEND;VALUE=DATE:20260713',
+  'SUMMARY:Year 6 camp',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:nycall@school',
+  'DTSTART;TZID=America/New_York:20260302T090000',
+  'DTEND;TZID=America/New_York:20260302T093000',
+  'RRULE:FREQ=WEEKLY;COUNT=3',
+  'SUMMARY:Call with New York',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:founders@school',
+  'DTSTART;VALUE=DATE:20250520',
+  'RRULE:FREQ=YEARLY',
+  'EXDATE;VALUE=DATE:20270520',
+  'SUMMARY:Founders day',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:utc@school',
+  'DTSTART:20260704T120000Z',
+  'DTEND:20260704T133000Z',
+  'SUMMARY:Summer fair',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:cancelled@school',
+  'DTSTART:20260705T120000Z',
+  'DTEND:20260705T130000Z',
+  'STATUS:CANCELLED',
+  'SUMMARY:Cancelled thing',
+  'END:VEVENT',
+  'END:VCALENDAR',
+  '',
+].join('\r\n');
+
+const icsResponse = (body: string, init: ResponseInit = {}) =>
+  new Response(body, { status: 200, headers: { 'content-type': 'text/calendar; charset=utf-8' }, ...init });
+
+describe('subscribed feeds', () => {
+  it('imports a feed, honouring RRULE, EXDATE, overrides, all-day events and timezones', async () => {
+    const fetchMock = vi.fn(async (..._args: any[]) => icsResponse(FEED_ICS));
+    vi.stubGlobal('fetch', fetchMock);
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+
+    published.length = 0;
+    const made = await t.api<CalendarFeed>('POST', '/api/calendar/feeds', {
+      name: 'School',
+      url: 'webcal://calendar.example.com/term.ics',
+      categoryId: 'cat-school',
+      memberIds: [sam.member.id],
+    });
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({
+      name: 'School',
+      url: 'https://calendar.example.com/term.ics',
+      categoryId: 'cat-school',
+      memberIds: [sam.member.id],
+      lastError: null,
+      eventCount: 6,
+    });
+    expect(made.body.lastSyncedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(published).toEqual(expect.arrayContaining(['feeds', 'events']));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://calendar.example.com/term.ics');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual' });
+    expect((await t.api<CalendarFeed[]>('GET', '/api/calendar/feeds')).body).toEqual([made.body]);
+
+    const june = await list('2026-06-01', '2026-07-31');
+    expect(june.map((o) => [o.title, o.occurrenceStart, o.occurrenceEnd])).toEqual([
+      ['Swim club', '2026-06-05T17:30:00.000Z', '2026-06-05T18:30:00.000Z'],
+      // 12 June is an EXDATE; 19 June is overridden by a moved one-off.
+      ['Swim club (late start)', '2026-06-19T18:00:00.000Z', '2026-06-19T19:00:00.000Z'],
+      ['Swim club', '2026-06-26T17:30:00.000Z', '2026-06-26T18:30:00.000Z'],
+      ['Swim club', '2026-07-03T17:30:00.000Z', '2026-07-03T18:30:00.000Z'], // UNTIL (given in UTC) includes the last one
+      ['Summer fair', '2026-07-04T12:00:00.000Z', '2026-07-04T13:30:00.000Z'],
+      ['Year 6 camp', '2026-07-10', '2026-07-12'], // exclusive DTEND → inclusive end
+    ]);
+    const swim = june[0];
+    expect(swim).toMatchObject({
+      source: 'feed',
+      feedId: made.body.id,
+      categoryId: 'cat-school',
+      memberIds: [sam.member.id],
+      location: 'Leisure centre, Bristol',
+      description: 'Bring kit\nand a towel',
+      reminders: [],
+      createdBy: null,
+      isRecurring: true,
+    });
+
+    // The New York call repeats on New York's clock: the US changes its clocks on 8 March, the UK not until the 29th.
+    const calls = (await list('2026-03-01', '2026-03-31')).filter((o) => o.title === 'Call with New York');
+    expect(starts(calls)).toEqual(['2026-03-02T14:00:00.000Z', '2026-03-09T13:00:00.000Z', '2026-03-16T13:00:00.000Z']);
+
+    // Yearly all-day with an excluded year.
+    const founders = (await list('2025-01-01', '2028-12-31')).filter((o) => o.title === 'Founders day');
+    expect(starts(founders)).toEqual(['2025-05-20', '2026-05-20', '2028-05-20']);
+
+    // Feed events are read-only.
+    expect((await t.api('PATCH', `/api/events/${swim.id}`, { title: 'Hacked' })).status).toBe(403);
+    expect((await t.api('DELETE', `/api/events/${swim.id}`)).status).toBe(403);
+    expect((await t.api('DELETE', `/api/events/${swim.id}?scope=one&occurrenceStart=${enc(swim.occurrenceStart)}`)).status).toBe(403);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${swim.id}`)).body.title).toBe('Swim club');
+  });
+
+  it('re-syncs on demand with stable ids, picks up changes and drops removed events', async () => {
+    let body = FEED_ICS;
+    vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => icsResponse(body)));
+    const feed = (await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/term.ics' })).body;
+    const before = await list('2026-07-01', '2026-07-31');
+    const fair = before.find((o) => o.title === 'Summer fair')!;
+
+    // Unchanged feed: nothing to tell clients about events.
+    published.length = 0;
+    const same = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(same.status).toBe(200);
+    expect(same.body.eventCount).toBe(6);
+    expect(published).toEqual(['feeds']);
+
+    body = FEED_ICS.replace('SUMMARY:Summer fair', 'SUMMARY:Summer fair (moved indoors)').replace(/BEGIN:VEVENT\r\nUID:camp@school[\s\S]*?END:VEVENT\r\n/, '');
+    published.length = 0;
+    const synced = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(synced.body).toMatchObject({ eventCount: 5, lastError: null });
+    expect(published).toEqual(expect.arrayContaining(['feeds', 'events']));
+
+    const after = await list('2026-07-01', '2026-07-31');
+    expect(after.find((o) => o.id === fair.id)?.title).toBe('Summer fair (moved indoors)');
+    expect(after.some((o) => o.title === 'Year 6 camp')).toBe(false);
+    expect((await t.api('POST', '/api/calendar/feeds/nope/sync')).status).toBe(404);
+  });
+
+  it('records the error and keeps existing events when a sync fails', async () => {
+    const fetchMock = vi.fn(async (..._args: any[]) => icsResponse(FEED_ICS));
+    vi.stubGlobal('fetch', fetchMock);
+    const feed = (await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/term.ics' })).body;
+
+    fetchMock.mockImplementationOnce(async () => new Response('nope', { status: 500 }));
+    let res = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(res.status).toBe(200);
+    expect(res.body.lastError).toMatch(/500/);
+    expect(res.body.eventCount).toBe(6);
+    expect(res.body.lastSyncedAt).toBe(feed.lastSyncedAt);
+    expect((await list('2026-07-04', '2026-07-04')).map((o) => o.title)).toEqual(['Summer fair']);
+
+    fetchMock.mockImplementationOnce(async () => {
+      throw new TypeError('fetch failed');
+    });
+    res = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(res.body.lastError).toMatch(/Could not reach calendar\.example\.com/);
+
+    fetchMock.mockImplementationOnce(async () => icsResponse('<html>Sign in</html>'));
+    res = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(res.body.lastError).toMatch(/does not look like a calendar/);
+
+    fetchMock.mockImplementationOnce(async () => icsResponse('x', { headers: { 'content-length': String(50 * 1024 * 1024) } }));
+    res = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(res.body.lastError).toMatch(/too large/);
+
+    res = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${feed.id}/sync`);
+    expect(res.body.lastError).toBeNull();
+  });
+
+  it('caps the size of a streamed response that does not declare its length', async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(65);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        if (sent > 64) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => new Response(stream, { status: 200 })));
+    const feed = await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'Huge', url: 'https://calendar.example.com/huge.ics' });
+    expect(feed.body.lastError).toMatch(/too large/);
+    expect(sent).toBeLessThan(20);
+  });
+
+  it('refuses addresses on this device or the home network (SSRF guard)', async () => {
+    const fetchMock = vi.fn(async (..._args: any[]) => icsResponse(FEED_ICS));
+    vi.stubGlobal('fetch', fetchMock);
+    for (const url of [
+      'http://localhost/cal.ics',
+      'http://localhost:4000/api/settings',
+      'http://127.0.0.1/cal.ics',
+      'http://2130706433/cal.ics', // 127.0.0.1 in disguise
+      'http://[::1]/cal.ics',
+      'http://[::ffff:10.0.0.5]/cal.ics',
+      'http://10.1.2.3/cal.ics',
+      'http://172.20.0.1/cal.ics',
+      'http://192.168.1.10/cal.ics',
+      'http://169.254.169.254/latest/meta-data',
+      'http://nas/cal.ics',
+      'http://printer.local/cal.ics',
+      'ftp://calendar.example.com/cal.ics',
+      'file:///etc/passwd',
+      'not a url',
+    ]) {
+      const res = await t.api('POST', '/api/calendar/feeds', { name: 'Sneaky', url });
+      expect(res.status, url).toBe(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await t.api<CalendarFeed[]>('GET', '/api/calendar/feeds')).body).toEqual([]);
+
+    // A public-looking name that resolves to a private address is refused at fetch time.
+    dns.lookup.mockResolvedValue([{ address: '192.168.1.20', family: 4 }]);
+    const rebound = await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'Rebind', url: 'https://innocent.example.com/cal.ics' });
+    expect(rebound.status).toBe(200);
+    expect(rebound.body.lastError).toMatch(/home network/);
+    expect(rebound.body.eventCount).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // …and so is a redirect to one.
+    dns.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+    fetchMock.mockImplementationOnce(async () => new Response(null, { status: 302, headers: { location: 'http://192.168.1.1/admin' } }));
+    const redirected = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${rebound.body.id}/sync`);
+    expect(redirected.body.lastError).toMatch(/home network/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // A redirect to another public address is followed.
+    fetchMock.mockImplementationOnce(async () => new Response(null, { status: 301, headers: { location: 'https://cdn.example.org/cal.ics' } }));
+    const followed = await t.api<CalendarFeed>('POST', `/api/calendar/feeds/${rebound.body.id}/sync`);
+    expect(followed.body).toMatchObject({ lastError: null, eventCount: 6 });
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toBe('https://cdn.example.org/cal.ics');
+
+    expect(isPrivateAddress('8.8.8.8')).toBe(false);
+    expect(isPrivateAddress('100.64.0.1')).toBe(true);
+    expect(isPrivateAddress('fd00::1')).toBe(true);
+    expect(isPrivateAddress('fe80::1')).toBe(true);
+    expect(isPrivateAddress('2606:4700::1111')).toBe(false);
+  });
+
+  it('lets adults edit and remove feeds; children and displays cannot manage them', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => icsResponse(FEED_ICS)));
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    expect((await as(child.cookie)('POST', '/api/calendar/feeds', { name: 'x', url: 'https://calendar.example.com/a.ics' })).status).toBe(403);
+
+    const made = await as(adult.cookie)<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/a.ics' });
+    expect(made.status).toBe(200);
+    expect((await as(child.cookie)('GET', '/api/calendar/feeds')).status).toBe(200);
+    expect((await as(child.cookie)('PATCH', `/api/calendar/feeds/${made.body.id}`, { name: 'Mine' })).status).toBe(403);
+    expect((await as(child.cookie)('DELETE', `/api/calendar/feeds/${made.body.id}`)).status).toBe(403);
+    expect((await as(await displayCookie())('POST', `/api/calendar/feeds/${made.body.id}/sync`)).status).toBe(403);
+
+    published.length = 0;
+    const patched = await t.api<CalendarFeed>('PATCH', `/api/calendar/feeds/${made.body.id}`, {
+      name: 'School term dates',
+      categoryId: 'cat-school',
+      memberIds: [child.member.id],
+    });
+    expect(patched.body).toMatchObject({ name: 'School term dates', categoryId: 'cat-school', memberIds: [child.member.id], eventCount: 6 });
+    expect(published).toEqual(expect.arrayContaining(['feeds', 'events']));
+    expect((await list('2026-07-04', '2026-07-04'))[0]).toMatchObject({ categoryId: 'cat-school', memberIds: [child.member.id] });
+    expect((await t.api('PATCH', `/api/calendar/feeds/${made.body.id}`, { url: 'http://192.168.0.2/a.ics' })).status).toBe(400);
+    expect((await t.api('PATCH', `/api/calendar/feeds/${made.body.id}`, { categoryId: 'nope' })).status).toBe(400);
+
+    expect((await t.api('DELETE', `/api/calendar/feeds/${made.body.id}`)).body).toEqual({ ok: true });
+    expect(await list('2026-01-01', '2026-12-31')).toEqual([]);
+    expect((await t.api('DELETE', `/api/calendar/feeds/${made.body.id}`)).status).toBe(404);
+  });
+});
+
+/* ───────────────────────────── Import / export ──────────────────────── */
+
+function multipart(filename: string, content: string, field = 'file') {
+  const boundary = '----hearthtest';
+  const payload = [`--${boundary}`, `Content-Disposition: form-data; name="${field}"; filename="${filename}"`, 'Content-Type: text/calendar', '', content, `--${boundary}--`, ''].join('\r\n');
+  return { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
+}
+
+async function upload(content: string, cookie = t.cookie) {
+  const { payload, headers } = multipart('calendar.ics', content);
+  const res = await t.app.inject({ method: 'POST', url: '/api/calendar/import', payload, headers: { ...headers, cookie } });
+  return { status: res.statusCode, body: res.json() as any };
+}
+
+describe('.ics import', () => {
+  it('creates local, editable events and is idempotent on re-import', async () => {
+    published.length = 0;
+    const first = await upload(FEED_ICS);
+    expect(first).toEqual({ status: 200, body: { imported: 6 } });
+    expect(published).toContain('events');
+
+    const occ = await list('2026-06-01', '2026-06-30');
+    const swim = occ.find((o) => o.title === 'Swim club')!;
+    expect(swim).toMatchObject({ source: 'local', feedId: null, createdBy: t.admin.id, reminders: [30], rrule: 'FREQ=WEEKLY;BYDAY=FR;UNTIL=20260703T183000Z' });
+    expect(starts(occ.filter((o) => o.title.startsWith('Swim club')))).toEqual([
+      '2026-06-05T17:30:00.000Z',
+      '2026-06-19T18:00:00.000Z',
+      '2026-06-26T17:30:00.000Z',
+    ]);
+
+    // Imported events can be edited like any other.
+    const patched = await t.api<CalendarEvent>('PATCH', `/api/events/${swim.id}`, { categoryId: 'cat-sports' });
+    expect(patched.status).toBe(200);
+
+    const again = await upload(FEED_ICS.replace('SUMMARY:Summer fair', 'SUMMARY:Summer fete'));
+    expect(again.body).toEqual({ imported: 6 });
+    const all = await list('2026-01-01', '2026-12-31');
+    expect(all.filter((o) => o.title === 'Summer fete')).toHaveLength(1);
+    expect(all.filter((o) => o.title === 'Summer fair')).toHaveLength(0);
+    expect(all.filter((o) => o.title === 'Year 6 camp')).toHaveLength(1);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${swim.id}`)).body.categoryId).toBe('cat-sports');
+  });
+
+  it('rejects things that are not calendars, and displays', async () => {
+    expect((await upload('hello world')).status).toBe(400);
+    const notMultipart = await t.api('POST', '/api/calendar/import', { file: 'x' });
+    expect(notMultipart.status).toBe(400);
+    expect((await upload(FEED_ICS, await displayCookie())).status).toBe(403);
+  });
+
+  it('reads floating times as household time and date-only UNTILs inclusively', () => {
+    const events = parseIcs(
+      [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:float',
+        'DTSTART:20260706T090000',
+        'DTEND:20260706T100000',
+        'RRULE:FREQ=DAILY;UNTIL=20260708',
+        'SUMMARY;LANGUAGE=en:Holiday club',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:hourly',
+        'DTSTART:20260706T090000Z',
+        'RRULE:FREQ=HOURLY;COUNT=5',
+        'SUMMARY:Too often',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+      'Europe/London',
+    );
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      uid: 'float',
+      title: 'Holiday club',
+      allDay: false,
+      start: '2026-07-06T08:00:00.000Z', // 09:00 BST
+      end: '2026-07-06T09:00:00.000Z',
+      rrule: 'FREQ=DAILY;UNTIL=20260708',
+      tz: null,
+    });
+    // A sub-daily repeat is not something Hearth repeats: the event is kept as a one-off.
+    expect(events[1]).toMatchObject({ title: 'Too often', rrule: null, start: '2026-07-06T09:00:00.000Z' });
+  });
+});
+
+describe('ICS export', () => {
+  it('hands out a tokenised public URL and serves local events as iCalendar', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => icsResponse(FEED_ICS)));
+    await t.api('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/term.ics' });
+    const sam = await t.api('POST', '/api/members', { name: 'Sam', role: 'child', birthday: '2018-03-14' });
+
+    const series = await weekly({ location: 'Pool, Bristol', description: 'Bring kit\nand towel', categoryId: 'cat-sports', reminders: [30], rrule: 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20260630' });
+    await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-31T08:00:00.000Z')}`);
+    const camp = await create({ title: 'Camping; with friends', allDay: true, start: '2026-07-10', end: '2026-07-12' });
+    await create({ title: 'Anniversary', allDay: true, start: '2020-09-05', end: '2020-09-05', rrule: 'FREQ=YEARLY' });
+
+    const info = await t.api<{ icsUrl: string; webcalUrl: string }>('GET', '/api/calendar/export');
+    expect(info.status).toBe(200);
+    expect(info.body.icsUrl).toMatch(/^http:\/\/localhost(:\d+)?\/ical\/[A-Za-z0-9_-]{20,}\.ics$/);
+    expect(info.body.webcalUrl).toBe(info.body.icsUrl.replace(/^http/, 'webcal'));
+    expect((await t.api('GET', '/api/calendar/export')).body).toEqual(info.body); // stable until rotated
+
+    // No cookie: the token is the credential.
+    const res = await t.app.inject({ method: 'GET', url: new URL(info.body.icsUrl).pathname });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/calendar/);
+    const ics = res.body.replace(/\r\n[ \t]/g, ''); // unfold
+    const lines = ics.split('\r\n');
+
+    expect(lines[0]).toBe('BEGIN:VCALENDAR');
+    expect(lines).toContain('VERSION:2.0');
+    expect(lines).toContain('X-WR-CALNAME:Test Family');
+    expect(lines).toContain('X-WR-TIMEZONE:Europe/London');
+    expect(lines).toContain('TZID:Europe/London'); // a VTIMEZONE accompanies the TZID references
+    expect(lines.at(-2)).toBe('END:VCALENDAR');
+
+    const block = (uid: string) => {
+      const begin = lines.indexOf(`UID:${uid}`);
+      expect(begin, uid).toBeGreaterThan(-1);
+      return lines.slice(begin, lines.indexOf('END:VEVENT', begin));
+    };
+    const swim = block(`${series.id}@hearth`);
+    expect(swim).toContain('DTSTART;TZID=Europe/London:20260303T090000');
+    expect(swim).toContain('DTEND;TZID=Europe/London:20260303T100000');
+    expect(swim).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20260630T225959Z'); // end of 30 June, London, in UTC
+    expect(swim).toContain('EXDATE;TZID=Europe/London:20260331T090000');
+    expect(swim).toContain('SUMMARY:Swimming');
+    expect(swim).toContain('LOCATION:Pool\\, Bristol');
+    expect(swim).toContain('DESCRIPTION:Bring kit\\nand towel');
+    expect(swim).toContain('CATEGORIES:Sports & clubs');
+    expect(swim).toContain('TRIGGER:-PT30M');
+    expect(swim.some((l) => /^DTSTAMP:\d{8}T\d{6}Z$/.test(l))).toBe(true);
+
+    const camping = block(`${camp.id}@hearth`);
+    expect(camping).toContain('DTSTART;VALUE=DATE:20260710');
+    expect(camping).toContain('DTEND;VALUE=DATE:20260713'); // exclusive
+    expect(camping).toContain('SUMMARY:Camping\\; with friends');
+    expect(camping.some((l) => l.startsWith('RRULE'))).toBe(false);
+
+    const birthday = block(`birthday-${sam.body.id}@hearth`);
+    expect(birthday).toContain('DTSTART;VALUE=DATE:20180314');
+    expect(birthday).toContain('RRULE:FREQ=YEARLY');
+    expect(birthday).toContain('CATEGORIES:Birthdays');
+
+    // Subscribed-feed events are not re-exported.
+    expect(ics).not.toContain('Swim club');
+    expect(ics).not.toContain('Founders day');
+
+    // What we publish, we can read back to the same events.
+    const back = parseIcs(res.body, 'Europe/London');
+    expect(back.find((e) => e.uid === `${series.id}@hearth`)).toMatchObject({
+      start: '2026-03-03T09:00:00.000Z',
+      end: '2026-03-03T10:00:00.000Z',
+      rrule: 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20260630T235959Z',
+      exdates: ['2026-03-31T08:00:00.000Z'],
+      reminders: [30],
+    });
+    expect(back.find((e) => e.uid === `${camp.id}@hearth`)).toMatchObject({ allDay: true, start: '2026-07-10', end: '2026-07-12' });
+
+    // Importing our own export updates rather than duplicates.
+    const reimport = await upload(res.body);
+    expect(reimport.body).toEqual({ imported: 3 });
+    expect((await list('2026-07-10', '2026-07-10')).filter((o) => o.title.startsWith('Camping'))).toHaveLength(1);
+  });
+
+  it('rejects wrong tokens, and rotating (admin only) retires the old address', async () => {
+    const info = (await t.api<{ icsUrl: string }>('GET', '/api/calendar/export')).body;
+    const path = new URL(info.icsUrl).pathname;
+    expect((await t.app.inject({ method: 'GET', url: '/ical/wrong-token.ics' })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: path.replace(/\.ics$/, '') })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(200);
+
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    expect((await as(adult.cookie)('POST', '/api/calendar/export/rotate')).status).toBe(403);
+    expect((await as(adult.cookie)('GET', '/api/calendar/export')).body).toEqual(info);
+
+    const rotated = await t.api<{ icsUrl: string; webcalUrl: string }>('POST', '/api/calendar/export/rotate');
+    expect(rotated.status).toBe(200);
+    expect(rotated.body.icsUrl).not.toBe(info.icsUrl);
+    expect(rotated.body.webcalUrl).toMatch(/^webcal:\/\//);
+    expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: new URL(rotated.body.icsUrl).pathname })).statusCode).toBe(200);
+  });
+
+  it('describes timezones with the right daylight-saving rules', () => {
+    expect(vtimezone('Europe/London')).toContain('RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU');
+    expect(vtimezone('Europe/London')).toContain('RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU');
+    expect(vtimezone('America/New_York')).toContain('RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU');
+    expect(vtimezone('Asia/Kolkata')).toContain('TZOFFSETTO:+0530');
+    expect(vtimezone('Not/AZone')).toBeNull();
+  });
+});
+
+/* ───────────────────────── Roles, service, notify ───────────────────── */
+
+describe('roles', () => {
+  it('lets a wall display read the calendar but not change it', async () => {
+    const event = await weekly();
+    const display = as(await displayCookie());
+    expect((await display('GET', '/api/events?from=2026-03-01&to=2026-03-31')).status).toBe(200);
+    expect((await display('GET', `/api/events/${event.id}`)).status).toBe(200);
+    expect((await display('GET', '/api/categories')).status).toBe(200);
+    expect((await display('GET', '/api/calendar/feeds')).status).toBe(200);
+    expect((await display('POST', '/api/events', { title: 'x', start: '2026-06-10T14:00:00.000Z', end: '2026-06-10T15:00:00.000Z' })).status).toBe(403);
+    expect((await display('PATCH', `/api/events/${event.id}`, { title: 'x' })).status).toBe(403);
+    expect((await display('DELETE', `/api/events/${event.id}`)).status).toBe(403);
+    expect((await display('POST', '/api/categories', { name: 'x' })).status).toBe(403);
+    expect((await display('POST', '/api/calendar/export/rotate')).status).toBe(403);
+    // The subscription address works without signing in, so it would outlive unlinking the display.
+    expect((await display('GET', '/api/calendar/export')).status).toBe(403);
+  });
+
+  it('requires a session for the API', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/api/events?from=2026-03-01&to=2026-03-31' })).statusCode).toBe(401);
+    expect((await t.app.inject({ method: 'GET', url: '/api/calendar/export' })).statusCode).toBe(401);
+  });
+});
+
+describe('events service', () => {
+  it('exposes occurrences (local, feed and birthday) to other modules', async () => {
+    await weekly();
+    await t.api('POST', '/api/members', { name: 'Sam', birthday: '2018-03-14' });
+    const service = t.app.services.events!;
+    const occ = service.occurrences('2026-03-09', '2026-03-17');
+    expect(occ.map((o) => [o.title, o.occurrenceStart])).toEqual([
+      ['Swimming', '2026-03-10T09:00:00.000Z'],
+      ["🎂 Sam's birthday", '2026-03-14'],
+      ['Swimming', '2026-03-17T09:00:00.000Z'],
+    ]);
+    expect(service.occurrences('2026-03-10T09:30:00.000Z', '2026-03-10T09:30:00.000Z').map((o) => o.title)).toEqual(['Swimming']);
+    // Over-long windows are clamped rather than refused for internal callers.
+    expect(service.occurrences('2026-03-01', '2040-01-01').length).toBeGreaterThan(200);
+  });
+});
+
+describe('notifications', () => {
+  it('tells the other people on an event when it is created or moved, but not the person who did it', async () => {
+    vi.useFakeTimers({ now: new Date('2026-05-01T12:00:00.000Z'), toFake: ['Date'] });
+    const send = vi.fn(async (..._args: any[]) => undefined);
+    t.app.services.notify = { send };
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+
+    const event = await create({ title: 'Dentist', location: 'High Street', start: '2026-06-10T14:00:00.000Z', end: '2026-06-10T14:30:00.000Z', memberIds: [sam.member.id] });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toMatchObject({
+      kind: 'event',
+      title: 'New event: Dentist',
+      url: '/calendar?date=2026-06-10',
+      memberIds: [sam.member.id],
+      exceptMemberId: t.admin.id,
+    });
+    expect(send.mock.calls[0][0].body).toContain('Wed 10 Jun');
+    expect(send.mock.calls[0][0].body).toContain('15:00'); // household time, not UTC
+    expect(send.mock.calls[0][0].body).toContain('High Street');
+    expect(send.mock.calls[0][0].body).toContain('Alex');
+
+    // Renaming is not a move.
+    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Dentist (check-up)' });
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await t.api('PATCH', `/api/events/${event.id}`, { start: '2026-06-11T09:00:00.000Z', end: '2026-06-11T09:30:00.000Z' });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).toMatchObject({ kind: 'event', title: 'Event moved: Dentist (check-up)', url: '/calendar?date=2026-06-11', exceptMemberId: t.admin.id });
+
+    // Only for me: nobody else to tell.
+    await create({ title: 'Run', start: '2026-06-12T06:00:00.000Z', end: '2026-06-12T07:00:00.000Z', memberIds: [t.admin.id] });
+    expect(send).toHaveBeenCalledTimes(2);
+
+    // Whole-family events go to everyone (no memberIds) except the author; all-day wording has no time.
+    await as(sam.cookie)('POST', '/api/events', { title: 'Beach day', allDay: true, start: '2026-08-01', end: '2026-08-02' });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send.mock.calls[2][0]).toMatchObject({ title: 'New event: Beach day', exceptMemberId: sam.member.id, url: '/calendar?date=2026-08-01' });
+    expect(send.mock.calls[2][0].memberIds).toBeUndefined();
+    expect(send.mock.calls[2][0].body).toContain('Sat 1 Aug – Sun 2 Aug');
+
+    // Something already over is history being filled in.
+    await create({ title: 'Last year', start: '2025-06-12T06:00:00.000Z', end: '2025-06-12T07:00:00.000Z' });
+    expect(send).toHaveBeenCalledTimes(3);
+
+    // Moving one date of a series notifies about that date.
+    const series = await weekly({ start: '2026-06-02T08:00:00.000Z', end: '2026-06-02T09:00:00.000Z' });
+    expect(send).toHaveBeenCalledTimes(4);
+    await t.api('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-06-09T08:00:00.000Z')}`, {
+      start: '2026-06-09T15:00:00.000Z',
+      end: '2026-06-09T16:00:00.000Z',
+    });
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(send.mock.calls[4][0]).toMatchObject({ title: 'Event moved: Swimming', url: '/calendar?date=2026-06-09' });
+  });
+
+  it('carries on when notifications are unavailable or fail', async () => {
+    t.app.services.notify = undefined;
+    await create({ title: 'Quiet', start: '2027-06-10T14:00:00.000Z', end: '2027-06-10T14:30:00.000Z' });
+    t.app.services.notify = {
+      send: vi.fn(async (..._args: any[]) => {
+        throw new Error('push is down');
+      }),
+    };
+    const res = await t.api('POST', '/api/events', { title: 'Still fine', start: '2027-06-10T14:00:00.000Z', end: '2027-06-10T14:30:00.000Z' });
+    expect(res.status).toBe(200);
+  });
+});

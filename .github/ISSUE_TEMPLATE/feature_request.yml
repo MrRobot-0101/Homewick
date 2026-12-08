@@ -1,0 +1,19 @@
+name: Feature request
+description: An idea that would make Homewick better for your household.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would it help with
+      description: The everyday situation or problem.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else

@@ -1,0 +1,343 @@
+# Looking after Homewick: a guide for admins
+
+This guide is for the family's admins: the people who set Homewick up and look
+after it. Everything here is done in the app, mostly under **Settings**.
+Installing and updating the server is in [INSTALL.md](INSTALL.md); backups in
+detail are in [BACKUP.md](BACKUP.md).
+
+Who can do what, in short:
+
+| | Admin | Adult | Child | Wall display |
+| --- | --- | --- | --- | --- |
+| Add and remove family members, switch areas on and off | Yes | No | No | No |
+| Wall displays, devices, integrations, backups, export | Yes | No | No | No |
+| Activity log | Yes, including sign-ins | Yes, what they may see | No | No |
+| Recently deleted | Yes | Yes | Only things they're allowed to put back | No |
+| Smart home: who can use what | Yes | Yes | No | No |
+
+- [Devices and wall displays](#devices-and-wall-displays)
+- [Family members](#family-members)
+- [Switching areas on and off](#switching-areas-on-and-off)
+- [Integrations and what "not verified" means](#integrations-and-what-not-verified-means)
+- [Backups and restoring](#backups-and-restoring)
+- [Exporting the household's data](#exporting-the-households-data)
+- [Recently deleted and the activity log](#recently-deleted-and-the-activity-log)
+- [Home Assistant: who can use what](#home-assistant-who-can-use-what)
+- [Google Calendar: importing, and sending changes back](#google-calendar-importing-and-sending-changes-back)
+- [Location sharing](#location-sharing)
+
+## Devices and wall displays
+
+### Signed-in devices
+
+**Settings → Devices** lists every phone, browser and wall display signed in
+to Homewick, grouped by person, with wall displays last. Each shows what it is,
+whose it is, when it was signed in and when it was last used. Tap the sign-out
+button next to one to send it back to the sign-in screen; it needs a PIN to
+come back.
+
+Phones and browsers stay signed in while they're used at least every 60 days,
+and for a year at most. Everyone can see their own devices under
+**Settings → Me → Your devices** and sign out the others there.
+
+### Adding a wall display
+
+1. **Settings → Wall display → Displays → Add a display.** Give it a name
+   that says where it lives.
+2. Open the link it gives you on the screen (or scan the QR code). Keep the
+   link until the screen is set up.
+
+To stop using a display, remove it from the same list. Any screen paired with
+that link is signed out straight away.
+
+### Settings for each display
+
+Tap the settings button next to a display (its label is **Set up** and the
+display's name). Each display can differ from the others:
+
+- **Show the household's panels.** On, it shows the panels chosen under
+  **Panels** on the same page. Switch it off to choose and order this
+  screen's own panels.
+- **Anyone can tick things off.** Chores, list items and pet feeds can be
+  ticked off without picking who you are. Switch it off for a screen in a
+  hallway that visitors use.
+- Under **More options**:
+  - **Allow things that need a PIN.** See step-up, below.
+  - **Every area.** Switch it off and choose under **Areas this screen may
+    show**. Anything not chosen is hidden on that screen, and the screen
+    can't ask for it.
+
+The rest of the page applies to every display: **Look and timing** (theme,
+night dimming, slideshow speed, and **Dinner panel looks ahead from**, which
+is 20:00 to begin with), **Panels** and **Pinned lists**.
+
+A wall display never gets anything private: no money, no surprise presents,
+no adults-only areas, no vet notes, no exact locations. The home address is
+hidden from it unless you choose otherwise: in **Our home → Emergency**, tap
+**Change the address**, then **More options → On the wall display, show** (nothing,
+just the street name, just the postcode, or the full address).
+
+### Step-up: a PIN for one action
+
+Some things are too sensitive for anyone standing at a display: giving a pet
+a medicine, anything with money, and smart-home controls beyond ordinary
+lights. For those the display asks the person to pick themselves and enter
+their PIN. That PIN is good for that one action only, for two minutes. Only
+people who have a PIN can do it, and grown-up-only actions only offer
+grown-ups.
+
+If **Allow things that need a PIN** is off for a display, those actions can't
+be done there at all.
+
+## Family members
+
+### Adding someone
+
+**Settings → Family → Add person.**
+
+- **Grown-ups** choose their own PIN. Once you've added them you get a link to
+  open on their phone. It works once, and asks them to choose a PIN.
+- **Children's** PINs are optional. You can set one for them when you add
+  them. To make every child have one, switch on **Children need a PIN too**
+  under **Signing in** on the same page. Children without one will be asked to
+  choose one the next time they use Homewick.
+- **Invite a phone** makes a link or QR code that signs a phone or tablet
+  straight in. Each one works once and lasts three days.
+
+Anyone shown with **No PIN yet** can't sign in on a new device. Open them
+(the pencil) and choose **Send a sign-in link**.
+
+### A forgotten PIN
+
+Open the person (the pencil) and choose **Send a PIN reset link**. It works
+once, for 24 hours, lets them choose a new PIN and signs out their other
+devices. For a child, you can simply set a new PIN there instead.
+
+If you're the only admin and you've forgotten your own PIN, see
+[INSTALL.md](INSTALL.md#troubleshooting): there's a command for it on the
+server.
+
+After five wrong PINs for one person, signing in as them pauses for a minute,
+then longer each time (up to an hour). Failed attempts appear in the activity
+log, for admins only.
+
+### Removing someone
+
+Open the person (the pencil) and choose to remove them. They're signed out
+everywhere and taken off anything assigned to them. There must always be at
+least one admin.
+
+Their history is kept, not deleted:
+
+- **Activity log:** their lines stay, shown as by a former member.
+- **Money:** what was spent, saved and shared still adds up, and a balance
+  against them stays until it's settled. Their income becomes the
+  household's.
+- **Occasions:** presents planned for them are kept under **Occasions →
+  People who have left**, out of every list and total. A grown-up can delete
+  one for good; an admin can delete everything kept for someone in one go
+  (for example, for a privacy request). Presents they were buying stay, with
+  nobody down as the buyer.
+- **Pets:** doses they gave still show, as given by a former member. Walks
+  they were down for stay planned with nobody yet.
+- **Meals:** meals from today on that were only for them stay in the plan
+  with nobody assigned, and grown-ups see a note saying so.
+- **Trips:** they come off trips, bookings and ideas. A trip that was only
+  for them shows **No travellers yet**.
+- **Photos:** a private album of theirs passes to the admins, still private.
+- **Google Calendar:** their connection is ended. Events that came only from
+  their calendars stay in Homewick as ordinary events.
+- **Location:** their saved position and settings are deleted.
+
+## Switching areas on and off
+
+**Settings → Areas of Homewick** (admins). Switching an area off hides it from
+everyone: the menu, Today, the wall display, search and reminders. Its
+background jobs stop, so it makes no calls to outside services. **Everything
+in it is kept**, and switching it back on brings it back as it was. Today,
+Calendar, Ember and Settings are always on.
+
+Money, Vehicles and Renewals are for grown-ups only whether or not they're
+switched on: children don't see them in the menu, and a direct link shows a
+friendly "This isn't available to you" page.
+
+## Integrations and what "not verified" means
+
+**Settings → Integrations** (admins) has the keys and settings for outside
+services, and **How they're doing** at the top: every outside service Homewick
+uses and when it last worked. It refreshes every minute.
+
+| It says | Meaning |
+| --- | --- |
+| **Working** | The last time Homewick used it, it worked. |
+| **Needs a look** | It worked only partly, or something looks wrong. The message says what. |
+| **Not working** | The last attempt failed. The message says what to check. |
+| **Not heard from yet** | It's set up, but Homewick hasn't needed it yet. |
+| **Not set up** | You haven't set it up (or its area is switched off). Shown under "Show … services not set up". |
+
+**"Stand-in tested only, not yet checked against the real service"** means
+the connection was built from the service's published documentation and
+tested against a pretend version of it, but nobody has yet run it against the
+real service. It may well work; treat the first week as a trial and keep an
+eye on this page. This applies at the moment to every integration, including
+Home Assistant, Google Calendar, the DVLA look-up and the fuel and energy
+prices. It isn't a fault.
+
+**Remote access (Pangolin)** only shows what Homewick can see: whether requests
+are arriving through your `PUBLIC_URL` over `https`. Homewick can't test the
+tunnel itself.
+
+Homewick never shows keys or tokens on this page or anywhere else in the app:
+once saved, other members see a blank and admins see a mask.
+
+## Backups and restoring
+
+**Settings → Backups** (admins).
+
+- Homewick makes a backup every night after **02:30** household time and checks
+  it: the database must pass SQLite's own check, and every table and file
+  must match the list made at the time. A backup only counts once it passes.
+  One that fails is deleted, tried again, and the admins get a notification.
+- Once a week, and when you press **Test a restore**, Homewick starts a complete
+  second copy of itself on the newest backup, checks it and throws it away.
+  The page shows when that last passed.
+- **Back up now** makes one straight away. Do this before updating.
+- Under **Nightly backups** you can switch **Back up every night** off and
+  change **Start after**, **Nightly copies to keep** (7 to begin with) and
+  **Weekly copies to keep** (4).
+- **Where they go** is set on the server (`BACKUP_DIR`), not in the app. The
+  page warns you if the backups are on the same disk as Homewick. Moving them
+  to another disk is in [INSTALL.md](INSTALL.md#backups).
+- Backups made some other way (a NAS, a script) are shown as "not visible to
+  Homewick" rather than as fine, because Homewick can't check them.
+
+**Restoring** is done on the server, not in the app: stop Homewick, copy a
+verified backup back into the data folder and start it again. The exact
+commands are in
+[BACKUP.md → Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
+
+## Exporting the household's data
+
+**Settings → Export** (admins) downloads everything the household has entered
+as one `.tar.gz` file that opens on any computer:
+
+- `README.txt`: what each file is;
+- `household.json`: every record of every area, with ids kept so things that
+  belong together can be matched up;
+- `csv/`: one spreadsheet per kind of record (events, lists, chores, money,
+  renewals, vehicles, pets, our home, meals, occasions, trips, family
+  members);
+- if you choose: photos (**No photos**, **Screen size** or **Originals**) and
+  **Attached documents**.
+
+**It contains everything, including surprise presents and private notes**, so
+keep it as safe as Homewick itself. It never contains PINs, sign-ins, invite
+links, display keys, API keys, Google tokens or the private calendar link.
+Photos lose where they were taken unless you tick **Keep where photos were
+taken**. Each download is noted in the activity log (admins only).
+
+## Recently deleted and the activity log
+
+### Recently deleted
+
+**Settings → Recently deleted.** Most things people delete (events, lists,
+and records in every area) wait here so they can be put back with **Put
+back**. Each person only sees what they're allowed to see; children can only
+put back things they're allowed to (their own list, say). Grown-ups can
+**Delete for good**. Files attached to something stay until it's gone for
+good.
+
+If the same thing already exists again (it was re-created, say), Homewick says
+so and leaves it here rather than making a second copy. Putting back money
+records brings them back exactly as they were, so totals aren't counted
+twice.
+
+Things are kept for **30 days**. Admins can change that under **More
+options** on the same page (1 week to 90 days).
+
+### Activity
+
+**Settings → Activity** (grown-ups) is a plain-words history: "Kate marked the
+boiler service done · 2 hours ago", with what changed. Filter by area or
+person. Each person only sees lines about things they're allowed to see.
+Sign-ins, failed PINs, device sign-outs and exports are for admins only.
+
+It never records PINs, keys, prices of surprise presents, medical or vet
+notes, or anyone's location.
+
+Lines are kept for **a year**. Admins can change that under **More options**
+(1 month to 5 years).
+
+## Home Assistant: who can use what
+
+Setting up Home Assistant is in [INTEGRATIONS.md](INTEGRATIONS.md#home-assistant):
+an admin uses **Smart home → Set-up**. Grown-ups can then use everything that
+is included.
+
+Children and wall displays can only use what a grown-up chooses for them, in
+**Smart home → Who can use what**:
+
+1. **What they may do at all.**
+   - **Children may control:** nothing; lights, lamps and light-only scenes
+     (to begin with); or those and the heating.
+   - **Wall displays may:** only show things (to begin with), or control
+     lights, lamps and light-only scenes. Anyone standing at a display can use
+     it, visitors included, and scenes need a family member's PIN there.
+2. **Children:** tick what each child may use.
+3. **Wall displays:** tick what each display may use.
+4. **Safe heating ranges:** the lowest and highest temperature anyone may set
+   for each heating zone. Leave both empty
+   to allow whatever the heating itself allows.
+
+**Every child's and every display's list starts empty**, so nothing can be
+controlled until you tick it. Plain plugs, routines, locks and scenes that do
+more than lights are never on offer to children or displays.
+
+How long readings are kept is under **Smart home → Set-up → Keep readings
+for** (48 hours to begin with). Some temperature, humidity, power, energy and
+heating sensors can be kept for longer; doors, locks and people never can.
+
+## Google Calendar: importing, and sending changes back
+
+The one-off Google set-up (a client ID and secret) is in
+[INTEGRATIONS.md](INTEGRATIONS.md#google-calendar-two-way-sync), entered under
+**Settings → Integrations → Google Calendar**. After that, each grown-up
+connects their own account under **Settings → Calendars**. Children can't
+connect one.
+
+- **The first import** brings in events from 3 months back to 12 months ahead
+  when a calendar is ticked. Change that under **More options: how much to
+  import** (**Go back** and **Look ahead**). **Import again** is safe: events
+  Homewick already has are matched up, never doubled.
+- **Also send Homewick changes to Google** is each person's own switch, **off**
+  to begin with (and after upgrading). While it's off, Homewick only reads from
+  Google: events from Google are read-only in Homewick and nothing is ever
+  written to Google. Switched on, events made in Homewick that include that
+  person go to the calendar marked **New Homewick events go here**, and changes
+  to events from a **Both ways** calendar go back to Google.
+- **If the same event is changed in both places** before they catch up, the
+  most recent change wins, as a whole. Homewick lists these clashes on the same
+  page and says which version it kept.
+- If Google stops accepting Homewick (a changed password, access removed), the
+  page says **Google Calendar needs connecting again**, and Settings →
+  Integrations shows it too.
+
+## Location sharing
+
+Location sharing is each person's own choice, in **Settings → Location**.
+Nobody can switch it on for someone else, admins included.
+
+- **Who can see where I am:** **Everyone**, **Grown-ups**, **Chosen** (pick
+  people) or **Only me**. The page lists exactly who receives it. Grown-ups
+  see where the person is; children only ever see the place, such as "At
+  School".
+- **Pause for 1 hour / 8 hours.** While paused, nothing is sent or stored.
+- **Show "At home" or "Out" on the wall display.** Only those words, and only
+  when the person shares with everyone. Off unless they switch it on.
+- Location never appears in the activity log or in search, and nobody's
+  current position is included in an export.
+
+**How long positions are kept** is an admin setting at the bottom of the same
+page: **More options: how long positions are kept** (1 hour to 7 days, 24
+hours to begin with). Older positions are deleted automatically, for
+everyone. Pausing deletes the person's last position straight away.

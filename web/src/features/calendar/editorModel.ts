@@ -1,0 +1,262 @@
+/** The event editor's form model: defaults, conversion to and from the API shapes, validation and reminders. */
+import { addDays, addMinutes, differenceInCalendarDays, differenceInMinutes, isValid } from 'date-fns';
+import type { EventInput, EventOccurrence, ID } from '@hearth/shared';
+import { atTime, dayKey, isDayString, isTimeString, parseDay, timeKey, type TimeFormatter } from './dates';
+import type { Scope } from './data';
+import type { QuickAddResult } from './quickAdd';
+import { buildRRule, noRepeat, parseRepeat, rruleWeekday, type RepeatState } from './recurrence';
+
+export interface Draft {
+  title: string;
+  allDay: boolean;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  repeat: RepeatState;
+  categoryId: ID | null;
+  memberIds: ID[];
+  location: string;
+  reminders: number[];
+  description: string;
+}
+
+export interface NewEventInit {
+  date?: string;
+  time?: string;
+  allDay?: boolean;
+}
+
+export type DraftErrors = Partial<Record<'title' | 'start' | 'end' | 'until' | 'count', string>>;
+
+/* ───────── Reminders ─────────
+ * Timed events: minutes before the start.
+ * All-day events: minutes before 09:00 on the day (so 900 = 6pm the evening before, 10080 = 9am a week before). */
+
+export const DEFAULT_TIMED_REMINDERS = [30];
+export const DEFAULT_ALLDAY_REMINDERS = [900];
+const TIMED_CHOICES = [0, 10, 30, 60, 1440];
+const ALLDAY_CHOICES = [0, 900, 10080];
+
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+
+export function reminderLabel(minutes: number, allDay: boolean, fmt: TimeFormatter): string {
+  if (!allDay) {
+    if (minutes <= 0) return 'At the start';
+    if (minutes % 10080 === 0) return `${plural(minutes / 10080, 'week')} before`;
+    if (minutes % 1440 === 0) return `${plural(minutes / 1440, 'day')} before`;
+    if (minutes % 60 === 0) return `${plural(minutes / 60, 'hour')} before`;
+    return `${minutes} min before`;
+  }
+  // Minutes are counted back from 09:00 on the day itself.
+  const offset = 9 * 60 - minutes;
+  const daysBefore = -Math.floor(offset / 1440);
+  const minuteOfDay = ((offset % 1440) + 1440) % 1440;
+  const clock = new Date(2024, 0, 1, Math.floor(minuteOfDay / 60), minuteOfDay % 60);
+  const at = fmt(clock).replace(/:00(?=\s?[ap]m)/i, '').trim();
+  if (daysBefore <= 0) return `On the day, ${at}`;
+  if (daysBefore === 1) return minuteOfDay >= 17 * 60 ? `Evening before, ${at}` : `Day before, ${at}`;
+  if (daysBefore % 7 === 0) return `${daysBefore === 7 ? 'A week' : plural(daysBefore / 7, 'week')} before`;
+  return `${plural(daysBefore, 'day')} before, ${at}`;
+}
+
+/** The chips to offer: the standard choices plus anything unusual already on the event. */
+export function reminderChoices(allDay: boolean, current: number[]): number[] {
+  const base = allDay ? ALLDAY_CHOICES : TIMED_CHOICES;
+  return [...new Set([...base, ...current])].sort((a, b) => a - b);
+}
+
+/* ───────── Drafts ───────── */
+
+/** A sensible start for a new timed event: the next full hour today, 09:00 on any other day. */
+function defaultStartTime(date: string, now: Date): string {
+  if (date !== dayKey(now)) return '09:00';
+  const hour = Math.min(23, now.getHours() + 1);
+  return `${String(hour).padStart(2, '0')}:00`;
+}
+
+function plusMinutes(date: string, time: string, minutes: number): { date: string; time: string } {
+  const end = addMinutes(atTime(date, time), minutes);
+  return { date: dayKey(end), time: timeKey(end) };
+}
+
+export function newDraft(init: NewEventInit, now: Date): Draft {
+  const startDate = isDayString(init.date) ? init.date : dayKey(now);
+  const startTime = isTimeString(init.time) ? init.time : defaultStartTime(startDate, now);
+  const end = plusMinutes(startDate, startTime, 60);
+  const allDay = Boolean(init.allDay);
+  return {
+    title: '',
+    allDay,
+    startDate,
+    startTime,
+    endDate: allDay ? startDate : end.date,
+    endTime: end.time,
+    repeat: noRepeat(),
+    categoryId: null,
+    memberIds: [],
+    location: '',
+    reminders: allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS],
+    description: '',
+  };
+}
+
+/**
+ * The draft for editing an occurrence. Editing the whole series starts from the series' own
+ * start; editing one occurrence (or this and following) starts from that occurrence.
+ */
+export function draftFromOccurrence(occ: EventOccurrence, scope: Scope): Draft {
+  const whole = !occ.isRecurring || scope === 'all';
+  const startRaw = whole ? occ.start : occ.occurrenceStart;
+  const endRaw = whole ? occ.end : occ.occurrenceEnd;
+  let startDate: string;
+  let endDate: string;
+  let startTime = '09:00';
+  let endTime = '10:00';
+  if (occ.allDay) {
+    startDate = startRaw.slice(0, 10);
+    endDate = endRaw.slice(0, 10);
+    if (endDate < startDate) endDate = startDate;
+  } else {
+    const s = new Date(startRaw);
+    let e = new Date(endRaw);
+    if (!isValid(e) || e < s) e = s;
+    startDate = dayKey(s);
+    startTime = timeKey(s);
+    endDate = dayKey(e);
+    endTime = timeKey(e);
+  }
+  return {
+    title: occ.title,
+    allDay: occ.allDay,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
+    repeat: scope === 'one' && occ.isRecurring ? noRepeat() : parseRepeat(occ.rrule, startDate),
+    categoryId: occ.categoryId,
+    memberIds: [...occ.memberIds],
+    location: occ.location,
+    reminders: [...occ.reminders],
+    description: occ.description,
+  };
+}
+
+/* ───────── Edits that keep the form coherent ───────── */
+
+/** Move the start, carrying the end along so the length stays the same. */
+export function withStart(d: Draft, startDate: string, startTime: string): Draft {
+  if (!isDayString(startDate)) return { ...d, startDate, startTime };
+  let next: Draft;
+  if (d.allDay || !isTimeString(startTime) || !isTimeString(d.startTime) || !isTimeString(d.endTime)) {
+    const span = isDayString(d.startDate) && isDayString(d.endDate) ? Math.max(0, differenceInCalendarDays(parseDay(d.endDate), parseDay(d.startDate))) : 0;
+    next = { ...d, startDate, startTime, endDate: dayKey(addDays(parseDay(startDate), span)) };
+  } else {
+    const length = isDayString(d.startDate) && isDayString(d.endDate) ? differenceInMinutes(atTime(d.endDate, d.endTime), atTime(d.startDate, d.startTime)) : 60;
+    const end = plusMinutes(startDate, startTime, length >= 0 ? length : 60);
+    next = { ...d, startDate, startTime, endDate: end.date, endTime: end.time };
+  }
+  // A weekly rule that simply followed the old day follows the new one.
+  const r = d.repeat;
+  if ((r.freq === 'weekly' || r.freq === 'fortnightly') && isDayString(d.startDate) && r.weekdays.length === 1 && r.weekdays[0] === rruleWeekday(parseDay(d.startDate))) {
+    next.repeat = { ...r, weekdays: [rruleWeekday(parseDay(startDate))] };
+  }
+  return next;
+}
+
+export function withAllDay(d: Draft, allDay: boolean, now: Date): Draft {
+  if (allDay === d.allDay) return d;
+  const reminders = d.reminders.length ? (allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS]) : [];
+  if (allDay) return { ...d, allDay, reminders };
+  const startTime = isTimeString(d.startTime) ? d.startTime : defaultStartTime(d.startDate, now);
+  const end = plusMinutes(d.startDate, startTime, 60);
+  const sameDay = d.endDate === d.startDate;
+  return { ...d, allDay, reminders, startTime, endDate: sameDay ? end.date : d.endDate, endTime: sameDay ? end.time : isTimeString(d.endTime) ? d.endTime : end.time };
+}
+
+/** Apply what quick add understood; anything it did not mention falls back to `fallback` (the form before typing). */
+export function withQuickAdd(d: Draft, parsed: QuickAddResult, fallback: Draft): Draft {
+  let next: Draft = { ...d, title: parsed.title };
+  const date = parsed.date ?? fallback.startDate;
+  const span = Math.max(0, differenceInCalendarDays(parseDay(fallback.endDate), parseDay(fallback.startDate)));
+  if (parsed.allDay || (!parsed.time && fallback.allDay)) {
+    next = { ...next, allDay: true, startDate: date, endDate: dayKey(addDays(parseDay(date), fallback.allDay ? span : 0)) };
+  } else {
+    const startTime = parsed.time ?? fallback.startTime;
+    let end = plusMinutes(date, startTime, 60);
+    if (parsed.time && parsed.endTime) {
+      const sameDay = parsed.endTime > parsed.time;
+      end = { date: sameDay ? date : dayKey(addDays(parseDay(date), 1)), time: parsed.endTime };
+    } else if (!parsed.time && !fallback.allDay) {
+      const length = differenceInMinutes(atTime(fallback.endDate, fallback.endTime), atTime(fallback.startDate, fallback.startTime));
+      end = plusMinutes(date, startTime, length > 0 ? length : 60);
+    }
+    next = { ...next, allDay: false, startDate: date, startTime, endDate: end.date, endTime: end.time };
+  }
+  if (next.allDay !== d.allDay && d.reminders.length) next.reminders = next.allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS];
+  return next;
+}
+
+/* ───────── Validation & conversion ───────── */
+
+export function validateDraft(d: Draft): DraftErrors {
+  const errors: DraftErrors = {};
+  if (!d.title.trim()) errors.title = 'Give the event a name';
+  const startOk = isDayString(d.startDate) && (d.allDay || isTimeString(d.startTime));
+  const endOk = isDayString(d.endDate) && (d.allDay || isTimeString(d.endTime));
+  if (!startOk) errors.start = d.allDay ? 'Choose a start date' : 'Choose a start date and time';
+  if (!endOk) errors.end = d.allDay ? 'Choose an end date' : 'Choose an end date and time';
+  if (startOk && endOk) {
+    if (d.allDay ? d.endDate < d.startDate : atTime(d.endDate, d.endTime) < atTime(d.startDate, d.startTime)) errors.end = 'This ends before it starts';
+  }
+  if (d.repeat.freq !== 'none' && d.repeat.freq !== 'custom') {
+    if (d.repeat.ends === 'until') {
+      if (!isDayString(d.repeat.until)) errors.until = 'Choose the last date';
+      else if (startOk && d.repeat.until < d.startDate) errors.until = 'This is before the first event';
+    }
+    if (d.repeat.ends === 'count') {
+      const n = Number(d.repeat.count);
+      if (!Number.isInteger(n) || n < 1) errors.count = 'Enter how many times';
+      else if (n > 730) errors.count = 'That is a lot — 730 at most';
+    }
+  }
+  return errors;
+}
+
+/** The full API payload for a (valid) draft. Timed values are UTC instants; all-day values are plain dates with an inclusive end. */
+export function draftToInput(d: Draft): Required<Omit<EventInput, 'albumId'>> {
+  return {
+    title: d.title.trim(),
+    description: d.description.trim(),
+    location: d.location.trim(),
+    categoryId: d.categoryId,
+    memberIds: d.memberIds,
+    allDay: d.allDay,
+    start: d.allDay ? d.startDate : atTime(d.startDate, d.startTime).toISOString(),
+    end: d.allDay ? d.endDate : atTime(d.endDate, d.endTime).toISOString(),
+    rrule: buildRRule(d.repeat, d.startDate),
+    reminders: [...d.reminders].sort((a, b) => a - b),
+  };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The PATCH body for an edit: title, start and end always; other fields only when changed.
+ * The repeat rule is never sent when changing a single occurrence, and only when it was
+ * actually edited otherwise — so the server keeps handling counts and end dates of a split series.
+ */
+export function editPayload(initial: Draft, edited: Draft, scope: Scope, recurring: boolean): Partial<EventInput> {
+  const before = draftToInput(initial);
+  const after = draftToInput(edited);
+  const out: Partial<EventInput> = { title: after.title, start: after.start, end: after.end };
+  if (after.allDay !== before.allDay) out.allDay = after.allDay;
+  if (after.description !== before.description) out.description = after.description;
+  if (after.location !== before.location) out.location = after.location;
+  if (after.categoryId !== before.categoryId) out.categoryId = after.categoryId;
+  if (!same(after.memberIds, before.memberIds)) out.memberIds = after.memberIds;
+  if (!same(after.reminders, before.reminders)) out.reminders = after.reminders;
+  const singleOccurrence = recurring && scope === 'one';
+  if (!singleOccurrence && after.rrule !== before.rrule) out.rrule = after.rrule;
+  return out;
+}

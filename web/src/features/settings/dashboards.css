@@ -1,0 +1,62 @@
+/* ───────── Editors for Today cards and wall layouts (ReorderList, SizePicker) ───────── */
+
+.dash-list { list-style: none; margin: calc(-1 * var(--space-2)) 0; padding: 0; display: flex; flex-direction: column; }
+.dash-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); min-height: 64px; padding: var(--space-2) 0; border-radius: var(--radius-md); }
+.dash-row + .dash-row { border-top: 1px solid var(--border); }
+.dash-row.is-dragging { background: var(--surface-2); box-shadow: var(--shadow-2); border-top-color: transparent; position: relative; z-index: 1; }
+.dash-row.is-off .h-switch__text label { color: var(--text-2); }
+
+.dash-row__handle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  min-width: var(--tap); min-height: var(--tap); padding: 0 var(--space-1);
+  border: none; border-radius: var(--radius-sm); background: none; color: var(--text-3);
+  cursor: grab; touch-action: none; user-select: none;
+}
+.dash-row__handle:hover { background: var(--surface-2); color: var(--text-2); }
+.dash-row.is-dragging .dash-row__handle { cursor: grabbing; color: var(--accent); }
+.dash-row__pos { min-width: 1.4em; font-size: var(--text-xs); font-weight: 700; color: var(--text-2); }
+
+.dash-row__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.dash-row__body .h-switch__text { line-height: 1.3; }
+.dash-row__note { font-size: var(--text-sm); color: var(--text-2); }
+.dash-row__move { display: flex; flex: none; margin: 0 calc(-1 * var(--space-1)); }
+
+.dash-size { display: inline-flex; flex-wrap: wrap; align-self: flex-start; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); }
+.dash-size__opt {
+  min-height: var(--tap); min-width: var(--tap); padding: 0 var(--space-3);
+  border: none; border-radius: var(--radius-full); background: none;
+  color: var(--text-2); font: inherit; font-size: var(--text-sm); cursor: pointer;
+}
+.dash-size__opt:hover { color: var(--text); background: var(--surface-2); }
+.dash-size__opt.is-on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+.dash-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+
+/* Saved wall layouts */
+.dash-layouts { list-style: none; margin: calc(-1 * var(--space-2)) 0; padding: 0; display: flex; flex-direction: column; }
+.dash-layout { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-2) 0; min-width: 0; }
+.dash-layout + .dash-layout { border-top: 1px solid var(--border); }
+.dash-layout__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dash-layout__name { font-weight: 600; overflow-wrap: anywhere; }
+.dash-layout__meta { font-size: var(--text-sm); color: var(--text-2); }
+.dash-layout__actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
+
+/* A small picture of the layout: one block per panel, sized as chosen. */
+.dash-thumb { flex: none; display: grid; grid-template-columns: repeat(2, 1fr); grid-auto-rows: 7px; gap: 2px; width: 34px; padding: 3px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); align-content: start; height: 52px; overflow: hidden; }
+.dash-thumb span { border-radius: 2px; background: var(--text-3); opacity: 0.55; }
+.dash-thumb .is-large, .dash-thumb .is-strip { grid-column: span 2; }
+.dash-thumb .is-large { grid-row: span 2; }
+
+/* Time-of-day changes */
+.dash-schedule { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.dash-period { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+.dash-period label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); color: var(--text-2); }
+.dash-period .h-input { min-height: var(--tap); }
+.dash-period__layout { flex: 1 1 160px; min-width: 0; }
+
+@media (max-width: 520px) {
+  .dash-row { align-items: start; }
+  .dash-row__move { flex-direction: column; }
+  .dash-layout { flex-wrap: wrap; }
+  .dash-layout__actions { width: 100%; justify-content: flex-end; }
+}

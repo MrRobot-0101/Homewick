@@ -1,0 +1,6 @@
+/* Google Calendar: the import window and the list of clashes. Tokens only, so light and dark both work. */
+.gc-import__range { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.gc-import .h-select, .gc-import select { min-height: 44px; }
+.gc-conflicts__lead { margin: 0 0 var(--space-2); }
+.gc-conflicts { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.gc-conflicts li { overflow-wrap: anywhere; }

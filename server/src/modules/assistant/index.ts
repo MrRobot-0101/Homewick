@@ -1,0 +1,148 @@
+/**
+ * The assistant module — "Ember", the family's helper.
+ *
+ *   model.ts     the Claude API client seam, request shape, model constant
+ *   prompt.ts    Ember's system prompt (stable persona + per-turn household context)
+ *   tools.ts     the tools Ember can call, each a wrapper over Hearth's own routes, and
+ *                toolsFor(): the list offered to one person (switched-off areas and grown-ups' tools left out)
+ *   tools-household.ts  the tools for meals, pets, trips, occasions, home, money, vehicles, smart home
+ *   chat.ts      POST /api/assistant/chat: the streamed agentic turn
+ *   briefing.ts  facts → rules-based or AI-written briefings
+ *   jobs.ts      scheduled briefings and proactive nudges, as a function of the clock
+ *   store.ts     SQLite persistence
+ */
+import { z } from 'zod';
+import type { AssistantPrefs, AssistantStatus, Briefing, Conversation, ConversationWithMessages, ID } from '@hearth/shared';
+import type { FastifyRequest } from 'fastify';
+import type { HearthModule } from '../../core/types.js';
+import { forbidden, httpError, localDate, notFound, parse } from '../../core/util.js';
+import { generateBriefing } from './briefing.js';
+import { handleChat } from './chat.js';
+import { runTick } from './jobs.js';
+import { apiKeyOf } from './model.js';
+import { simulatedClientFactory } from './demo.js';
+import { ASSISTANT_NAME } from './prompt.js';
+import { assistantState, initState } from './state.js';
+import { assistantMigrations, createStore } from './store.js';
+
+export { assistantState } from './state.js';
+export { runTick } from './jobs.js';
+export { DEFAULT_MODEL } from './model.js';
+
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a 24-hour time like 07:15');
+
+const prefsSchema = z
+  .object({
+    morningBriefing: z.boolean(),
+    morningTime: HHMM,
+    eveningBriefing: z.boolean(),
+    eveningTime: HHMM,
+    weeklyPreview: z.boolean(),
+    proactiveNudges: z.boolean(),
+  })
+  .partial()
+  .strict();
+
+const generateSchema = z.object({
+  kind: z.enum(['morning', 'evening', 'weekly']),
+  scope: z.enum(['me', 'household']).optional(),
+});
+
+const scopeSchema = z.object({ scope: z.enum(['me', 'household']).optional() });
+
+/** The signed-in family member, or a 403 for wall displays (which have no member). */
+function memberOf(req: FastifyRequest): ID {
+  const auth = req.auth;
+  if (!auth || auth.role === 'display' || !auth.memberId) throw forbidden('Ember keeps this for family members — open Homewick on a phone');
+  return auth.memberId;
+}
+
+const stripLocalDate = (b: Briefing & { localDate?: string }): Briefing => ({
+  id: b.id,
+  kind: b.kind,
+  memberId: b.memberId,
+  text: b.text,
+  headline: b.headline,
+  generatedBy: b.generatedBy,
+  createdAt: b.createdAt,
+});
+
+const mod: HearthModule = {
+  name: 'assistant',
+  migrations: assistantMigrations,
+  register(app) {
+    const store = createStore(app.db);
+    const state = initState(app, store);
+    // Demo server: Ember's replies are simulated here, whatever key is saved (./demo.ts).
+    if (app.config.demo) state.llmFactory = simulatedClientFactory(app);
+
+    app.get('/api/assistant/status', async (): Promise<AssistantStatus> =>
+      app.config.demo ? { enabled: true, name: ASSISTANT_NAME, simulated: true } : { enabled: apiKeyOf(app) !== '', name: ASSISTANT_NAME },
+    );
+
+    app.post('/api/assistant/chat', (req, reply) => handleChat(app, state, req, reply));
+
+    app.get('/api/assistant/conversations', async (req): Promise<Conversation[]> => store.listConversations(memberOf(req)));
+
+    app.get<{ Params: { id: string } }>('/api/assistant/conversations/:id', async (req): Promise<ConversationWithMessages> => {
+      const conversation = store.getConversation(req.params.id, memberOf(req));
+      if (!conversation) throw notFound('No such conversation');
+      return { ...conversation, messages: store.messages(conversation.id) };
+    });
+
+    app.delete<{ Params: { id: string } }>('/api/assistant/conversations/:id', async (req) => {
+      if (!store.deleteConversation(req.params.id, memberOf(req))) throw notFound('No such conversation');
+      app.bus.publish('assistant');
+      return { ok: true };
+    });
+
+    app.get('/api/assistant/prefs', async (req): Promise<AssistantPrefs> => store.getPrefs(memberOf(req)));
+
+    app.put('/api/assistant/prefs', async (req): Promise<AssistantPrefs> => {
+      const memberId = memberOf(req);
+      const patch = parse(prefsSchema, req.body ?? {});
+      const next = store.setPrefs(memberId, { ...store.getPrefs(memberId), ...patch });
+      app.bus.publish('assistant');
+      return next;
+    });
+
+    app.get('/api/assistant/briefing', async (req): Promise<Briefing | null> => {
+      const { scope } = parse(scopeSchema, req.query ?? {});
+      const memberId = req.auth?.memberId ?? null;
+      if (scope !== 'household' && memberId) {
+        const mine = store.latestBriefing(memberId);
+        return mine ? stripLocalDate(mine) : null;
+      }
+      // The wall display shows this all day, so never hand it yesterday's news: when the latest
+      // household briefing is stale (or missing), write a fresh rules-based one on the spot.
+      const now = state.now();
+      const today = localDate(app.settings.get().timezone, now);
+      const latest = store.latestBriefing(null);
+      if (latest && latest.localDate === today) return stripLocalDate(latest);
+      return generateBriefing(app, state, { kind: 'morning', memberId: null, now, allowAi: false });
+    });
+
+    app.post('/api/assistant/briefing/generate', async (req): Promise<Briefing> => {
+      const memberId = memberOf(req);
+      const body = parse(generateSchema, req.body ?? {});
+      const limit = state.generateLimiter.take(memberId, state.now().getTime());
+      if (!limit.ok) throw httpError(429, 'rate_limited', 'Ember has written a lot of briefings just now — try again in a few minutes.');
+      return generateBriefing(app, state, {
+        kind: body.kind,
+        memberId: body.scope === 'household' ? null : memberId,
+        now: state.now(),
+      });
+    });
+
+    app.services.assistant = {
+      latestBriefing(memberId) {
+        const latest = store.latestBriefing(memberId);
+        return latest ? stripLocalDate(latest) : null;
+      },
+    };
+
+    app.scheduler.every('assistant-tick', 60_000, () => runTick(app, assistantState(app), state.now()), { runAtStart: true });
+  },
+};
+
+export default mod;

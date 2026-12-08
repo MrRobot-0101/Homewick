@@ -1,0 +1,44 @@
+# Keep the build context small and secrets/data out of the image.
+
+# Dependencies and build output are recreated inside the image
+node_modules
+**/node_modules
+web/dist
+web/dev-dist
+**/.vite
+
+# Household data and local environments never belong in an image
+data
+.dev-data
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+
+# Not needed at run time
+.git
+.gitignore
+.github
+.dockerignore
+Dockerfile
+compose.yaml
+docker-compose*.yml
+android-app
+docs
+deploy
+release
+*.md
+!THIRD_PARTY_NOTICES.md
+**/*.test.ts
+server/src/test
+
+# Editor and OS clutter
+.vscode
+.idea
+.DS_Store
+*.log
+*.apk
+*.aab
+*.keystore

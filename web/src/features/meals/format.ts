@@ -1,0 +1,192 @@
+import { addDays, format, isSameMonth, parseISO, startOfWeek } from 'date-fns';
+import type { Allergen, Diet, ExpiryState, FoodFlag, InventoryItem, IsoDate, MealSlot, RecipeIngredient, ShopSection, StorePlace } from '@hearth/shared';
+
+/* ───────── Dates ───────── */
+
+export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
+export const todayIso = (): IsoDate => iso(new Date());
+export const weekStartFor = (day: IsoDate, weekStartsOn: 0 | 1): IsoDate => iso(startOfWeek(parseISO(day), { weekStartsOn }));
+export const plusDays = (day: IsoDate, n: number): IsoDate => iso(addDays(parseISO(day), n));
+export const weekDays = (weekStart: IsoDate): IsoDate[] => Array.from({ length: 7 }, (_v, i) => plusDays(weekStart, i));
+
+/** "7 – 13 December" / "28 December – 3 January". */
+export function weekLabel(weekStart: IsoDate): string {
+  const from = parseISO(weekStart);
+  const to = addDays(from, 6);
+  return isSameMonth(from, to) ? `${format(from, 'd')} – ${format(to, 'd MMMM')}` : `${format(from, 'd MMM')} – ${format(to, 'd MMM')}`;
+}
+export const dayName = (day: IsoDate): string => format(parseISO(day), 'EEEE');
+export const shortDay = (day: IsoDate): string => format(parseISO(day), 'EEE d');
+export const niceDate = (day: IsoDate): string => format(parseISO(day), 'EEE d MMM');
+export const longDate = (day: IsoDate): string => format(parseISO(day), 'd MMMM yyyy');
+
+/* ───────── Money, time, amounts ───────── */
+
+export const pounds = (n: number): string => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const roughPounds = (n: number): string => (n >= 10 ? `£${Math.round(n)}` : `£${n.toFixed(2)}`);
+
+export function minutesText(minutes: number | null): string {
+  if (minutes === null) return '';
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
+}
+
+const FRACTIONS: [number, string][] = [
+  [0.25, '¼'],
+  [1 / 3, '⅓'],
+  [0.5, '½'],
+  [2 / 3, '⅔'],
+  [0.75, '¾'],
+];
+function numberText(n: number): string {
+  const whole = Math.floor(n + 1e-9);
+  const rest = n - whole;
+  if (Math.abs(rest) < 0.02) return String(whole);
+  if (n < 20) for (const [value, glyph] of FRACTIONS) if (Math.abs(rest - value) < 0.03) return `${whole || ''}${glyph}`;
+  return String(Math.round(n * 10) / 10);
+}
+
+const PLURALS: Record<string, string> = { tin: 'tins', clove: 'cloves', bunch: 'bunches', pinch: 'pinches', handful: 'handfuls', slice: 'slices', pack: 'packs', jar: 'jars', loaf: 'loaves', cup: 'cups', pint: 'pints' };
+
+/** An ingredient amount for people: "600 g", "1.2 kg", "2 tins", "1½ tbsp", "3". */
+export function amountText(quantity: number | null, unit: string): string {
+  if (quantity === null) return '';
+  let q = quantity;
+  let u = unit;
+  if (u === 'g' && q >= 1000) [q, u] = [q / 1000, 'kg'];
+  else if (u === 'ml' && q >= 1000) [q, u] = [q / 1000, 'l'];
+  else if (u === 'kg' && q < 1) [q, u] = [q * 1000, 'g'];
+  else if (u === 'l' && q < 1) [q, u] = [q * 1000, 'ml'];
+  const metric = u === 'g' || u === 'ml' || u === 'kg' || u === 'l';
+  const text = metric ? String(u === 'g' || u === 'ml' ? (q >= 20 ? Math.round(q / 5) * 5 : Math.round(q)) : Math.round(q * 100) / 100) : numberText(q);
+  if (!u) return text;
+  return `${text} ${q > 1.01 ? (PLURALS[u] ?? u) : u}`;
+}
+
+/** One ingredient line, scaled: "1 kg potatoes, peeled". */
+export function ingredientText(ing: RecipeIngredient, factor = 1): { amount: string; name: string; note: string } {
+  return { amount: amountText(ing.quantity === null ? null : ing.quantity * factor, ing.unit), name: ing.name, note: ing.note };
+}
+
+/** "Use by tomorrow" → "use by tomorrow", leaving day and month names alone. */
+export const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+
+/* ───────── Labels ───────── */
+
+export const SLOT_LABEL: Record<MealSlot, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
+export const SLOT_ICON: Record<MealSlot, string> = { breakfast: '🥣', lunch: '🥪', dinner: '🍽️' };
+
+export const DIETS: { value: Diet; label: string; hint?: string }[] = [
+  { value: 'vegetarian', label: 'Vegetarian' },
+  { value: 'vegan', label: 'Vegan' },
+  { value: 'pescatarian', label: 'Pescatarian' },
+  { value: 'halal', label: 'Halal', hint: 'Homewick can spot pork and alcohol, but cannot tell whether meat is halal.' },
+  { value: 'kosher', label: 'Kosher', hint: 'Homewick can spot pork and shellfish, but cannot check the rest.' },
+  { value: 'gluten-free', label: 'Gluten-free' },
+  { value: 'dairy-free', label: 'Dairy-free' },
+];
+export const DIET_LABEL = Object.fromEntries(DIETS.map((d) => [d.value, d.label])) as Record<Diet, string>;
+
+export const ALLERGENS: { value: Allergen; label: string }[] = [
+  { value: 'nuts', label: 'Nuts' },
+  { value: 'peanuts', label: 'Peanuts' },
+  { value: 'milk', label: 'Milk' },
+  { value: 'egg', label: 'Egg' },
+  { value: 'gluten', label: 'Gluten (wheat)' },
+  { value: 'fish', label: 'Fish' },
+  { value: 'crustaceans', label: 'Prawns & crab' },
+  { value: 'molluscs', label: 'Mussels & squid' },
+  { value: 'soya', label: 'Soya' },
+  { value: 'sesame', label: 'Sesame' },
+  { value: 'celery', label: 'Celery' },
+  { value: 'mustard', label: 'Mustard' },
+  { value: 'sulphites', label: 'Sulphites' },
+  { value: 'lupin', label: 'Lupin' },
+];
+export const FLAG_LABEL: Record<FoodFlag, string> = {
+  ...(Object.fromEntries(ALLERGENS.map((a) => [a.value, a.label])) as Record<Allergen, string>),
+  meat: 'Meat',
+  pork: 'Pork',
+  alcohol: 'Alcohol',
+  honey: 'Honey',
+};
+export const FLAG_ORDER: FoodFlag[] = [...ALLERGENS.map((a) => a.value), 'meat', 'pork', 'alcohol', 'honey'];
+
+export const SECTIONS: { value: ShopSection; label: string }[] = [
+  { value: 'produce', label: 'Fruit & veg' },
+  { value: 'meat', label: 'Meat & fish' },
+  { value: 'dairy', label: 'Dairy & eggs' },
+  { value: 'bakery', label: 'Bakery' },
+  { value: 'tins', label: 'Tins & jars' },
+  { value: 'cupboard', label: 'Cupboard' },
+  { value: 'frozen', label: 'Frozen' },
+  { value: 'drinks', label: 'Drinks' },
+  { value: 'household', label: 'Household' },
+  { value: 'other', label: 'Everything else' },
+];
+
+export const PLACES: { value: StorePlace; label: string; icon: string }[] = [
+  { value: 'freezer', label: 'Freezer', icon: '🧊' },
+  { value: 'fridge', label: 'Fridge', icon: '🥛' },
+  { value: 'cupboard', label: 'Cupboard', icon: '🥫' },
+];
+export const PLACE_LABEL = Object.fromEntries(PLACES.map((p) => [p.value, p.label])) as Record<StorePlace, string>;
+export const PLACE_ICON = Object.fromEntries(PLACES.map((p) => [p.value, p.icon])) as Record<StorePlace, string>;
+
+export const COMMON_TAGS = ['quick', 'batch-cook', 'freezer-friendly', 'kid favourite', 'vegetarian', 'vegan', 'one-pot', 'cheap', 'weekend', 'breakfast', 'lunch', 'pudding'];
+export const FREE_TEXT_IDEAS = ['Takeaway', 'Leftovers', 'Eating out', 'Freezer dinner', 'Fend for yourselves', 'Picnic tea'];
+export const UNITS = ['', 'g', 'kg', 'ml', 'l', 'tsp', 'tbsp', 'tin', 'jar', 'pack', 'clove', 'bunch', 'slice', 'pinch'];
+
+/* ───────── Inventory ───────── */
+
+export type Tone = 'danger' | 'warning' | 'ok' | 'muted';
+export const STATE_TONE: Record<ExpiryState, Tone> = { expired: 'danger', today: 'danger', soon: 'warning', 'past-best': 'warning', ok: 'ok', none: 'muted' };
+
+/** "Use today", "2 days left", "Out of date", "Best before 12 Jan", "Best by about March". */
+export function expiryText(item: InventoryItem): string {
+  if (item.expiresOn === null || item.daysLeft === null) return item.openedOn ? `Opened ${niceDate(item.openedOn)}` : 'No date';
+  const days = item.daysLeft;
+  const useBy = item.dateKind === 'use-by';
+  if (item.state === 'expired') return days === -1 ? 'Out of date yesterday' : `Out of date ${-days} days ago`;
+  if (item.state === 'past-best') return 'Past its best-before';
+  if (days === 0) return useBy ? 'Use today' : 'Best before today';
+  if (days === 1) return useBy ? 'Use by tomorrow' : 'Best before tomorrow';
+  if (days <= 14) return useBy ? `${days} days left` : `Best before ${niceDate(item.expiresOn)}`;
+  if (item.dateSuggested) return `Best by about ${format(parseISO(item.expiresOn), 'MMMM')}`;
+  return `${useBy ? 'Use by' : 'Best before'} ${format(parseISO(item.expiresOn), days > 300 ? 'd MMM yyyy' : 'd MMM')}`;
+}
+
+/* ───────── A picture for a meal (cheerful, and quick for children to read) ───────── */
+
+const EMOJI: [RegExp, string][] = [
+  [/pizza/, '🍕'],
+  [/spaghetti|pasta|lasagne|macaroni|bolognese|carbonara|noodle/, '🍝'],
+  [/curry|korma|masala|dal|dhal/, '🍛'],
+  [/soup|stew|casserole|chilli|hotpot/, '🍲'],
+  [/burger/, '🍔'],
+  [/fajita|taco|burrito|wrap|quesadilla/, '🌮'],
+  [/sausage|hot dog/, '🌭'],
+  [/fish|salmon|cod|tuna|haddock|prawn/, '🐟'],
+  [/chicken|turkey|roast/, '🍗'],
+  [/steak|beef|lamb|pork|meat/, '🥩'],
+  [/egg|omelette|frittata/, '🍳'],
+  [/rice|risotto|stir.?fry/, '🍚'],
+  [/salad/, '🥗'],
+  [/pie|quiche/, '🥧'],
+  [/potato|chips|mash/, '🥔'],
+  [/pancake|waffle/, '🥞'],
+  [/porridge|cereal|granola/, '🥣'],
+  [/toast|sandwich|bagel/, '🥪'],
+  [/cake|pudding|crumble|brownie/, '🍰'],
+  [/takeaway|take.?away|chippy/, '🥡'],
+  [/leftover/, '♻️'],
+  [/out |eating out|restaurant|gran|party|picnic/, '🎉'],
+  [/bean|lentil|veg|chickpea/, '🥕'],
+];
+export function mealEmoji(title: string): string {
+  const t = `${title.toLowerCase()} `;
+  for (const [pattern, emoji] of EMOJI) if (pattern.test(t)) return emoji;
+  return '🍽️';
+}

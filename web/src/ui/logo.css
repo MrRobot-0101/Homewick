@@ -1,0 +1,7 @@
+/* Homewick logo (ui/Logo.tsx). Primary on light, reversed (text colour) on dark; or the surrounding colour. */
+.logo { display: inline-block; flex: none; vertical-align: middle; color: var(--accent); overflow: visible; }
+:root[data-theme='dark'] .logo,
+.theme-dark .logo { color: var(--text); }
+.logo.logo--inherit { color: inherit; }
+.logo__dot { fill: var(--accent-2, #b5d47a); }
+.logo--inherit .logo__dot { fill: currentColor; }

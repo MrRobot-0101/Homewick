@@ -1,0 +1,34 @@
+/* Activity log and "More options" — built only from styles/tokens.css. Class prefix: act- */
+
+.act { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+
+.act-filters { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.act-filter { min-width: 0; }
+.act-filter select { width: 100%; min-height: var(--tap); }
+
+.act-list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); overflow: hidden; }
+.act-row + .act-row { border-top: 1px solid var(--border); }
+.act-row__inner { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); color: var(--text); min-height: 56px; }
+.act-row__inner--link:hover { text-decoration: none; background: var(--surface-2); }
+.act-row__inner--link:focus-visible { outline-offset: -2px; border-radius: var(--radius-md); }
+.act-row__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.act-row__summary { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.act-row__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: var(--text-sm); color: var(--text-2); }
+.act-who { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-2); }
+
+.act-changes { display: flex; flex-direction: column; gap: 1px; font-size: var(--text-sm); color: var(--text-2); }
+.act-changes li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.act-changes__field { font-weight: 600; color: var(--text-2); }
+.act-changes__from { text-decoration: line-through; color: var(--text-3); overflow-wrap: anywhere; }
+.act-changes__to { color: var(--text); overflow-wrap: anywhere; }
+.act-changes__gone { font-style: italic; color: var(--text-3); }
+.act-changes__arrow { flex: none; color: var(--text-3); }
+
+/* "More options": progressive disclosure for admins. */
+.act-more { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.act-more > summary { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-4); cursor: pointer; font-weight: 600; color: var(--text-2); list-style: none; border-radius: var(--radius-lg); }
+.act-more > summary::-webkit-details-marker { display: none; }
+.act-more > summary::before { content: '›'; display: inline-block; width: 1em; margin-right: var(--space-2); transition: transform 0.15s var(--ease); font-size: var(--text-lg); line-height: 1; }
+.act-more[open] > summary::before { transform: rotate(90deg); }
+.act-more > summary:hover { color: var(--text); background: var(--surface-2); }
+.act-more__body { padding: 0 var(--space-4) var(--space-4); }

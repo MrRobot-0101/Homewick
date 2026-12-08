@@ -1,0 +1,471 @@
+/**
+ * Page-side PWA helpers: service-worker registration and updates, push
+ * subscription, the install prompt, and files handed over by the share sheet.
+ * The worker itself is src/sw.ts.
+ */
+import { useCallback, useSyncExternalStore } from 'react';
+import { api } from '../lib/api';
+import {
+  MSG_CLEAR_PRIVATE,
+  MSG_NAVIGATE,
+  MSG_SKIP_WAITING,
+  SHARE_CACHE,
+  SHARE_MODIFIED_HEADER,
+  SHARE_NAME_HEADER,
+  SHARE_PREFIX,
+  urlBase64ToUint8Array,
+  type NavigateMessage,
+} from './shared';
+
+const hasServiceWorker = (): boolean => typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+
+/* ───────────────────────── Service worker: register + update ───────────────────────── */
+
+let registrationStarted = false;
+let currentRegistration: ServiceWorkerRegistration | null = null;
+/** A newer worker is installed and waiting, or has already taken over this (now stale) page. */
+let reloadPending = false;
+let activating = false;
+let lastUpdateCheck = 0;
+
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60_000;
+const UPDATE_CHECK_ON_RETURN_MS = 15 * 60_000;
+
+/** Someone is in the middle of something (a sheet is open or a field has focus): not the moment to reload. */
+function userIsBusy(): boolean {
+  if (document.querySelector('.h-modal')) return true;
+  const el = document.activeElement;
+  if (!el || el === document.body) return false;
+  return el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit'].includes(el.type)) || (el as HTMLElement).isContentEditable;
+}
+
+/**
+ * Move this page onto the newest version: wake the waiting worker (the page
+ * reloads when it takes control), or reload straight away if it already has.
+ */
+function applyUpdate(): void {
+  if (!reloadPending) return;
+  const waiting = currentRegistration?.waiting;
+  if (waiting) {
+    if (activating) return;
+    activating = true;
+    waiting.postMessage({ type: MSG_SKIP_WAITING });
+    // If the worker never takes over (it was discarded), allow another attempt later.
+    window.setTimeout(() => {
+      activating = false;
+    }, 10_000);
+  } else {
+    window.location.reload();
+  }
+}
+
+function markUpdateReady(): void {
+  reloadPending = true;
+  // Nobody is looking: update now. Otherwise wait for the next navigation or for the app to be put away.
+  if (document.visibilityState === 'hidden' && !userIsBusy()) applyUpdate();
+}
+
+/** Run `fn` after the app moves to a different page (in-app navigation or back/forward). */
+function onRouteChange(fn: () => void): void {
+  const originalPush = window.history.pushState.bind(window.history);
+  window.history.pushState = (...args: Parameters<History['pushState']>) => {
+    const before = window.location.pathname;
+    originalPush(...args);
+    if (window.location.pathname !== before) window.setTimeout(fn, 0);
+  };
+  window.addEventListener('popstate', () => window.setTimeout(fn, 0));
+}
+
+function watchForUpdates(reg: ServiceWorkerRegistration): void {
+  const sw = navigator.serviceWorker;
+  const track = (worker: ServiceWorker | null) => {
+    if (!worker) return;
+    const check = () => {
+      // "installed" with an existing controller means an update (not the very first install).
+      if (worker.state === 'installed' && sw.controller) markUpdateReady();
+    };
+    worker.addEventListener('statechange', check);
+    check();
+  };
+  track(reg.waiting);
+  track(reg.installing);
+  reg.addEventListener('updatefound', () => track(reg.installing));
+
+  // A new worker took control: of this page because it asked, or because another tab did.
+  let hadController = Boolean(sw.controller);
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController) {
+      hadController = true; // first install claiming the page: nothing to reload
+      return;
+    }
+    reloadPending = true;
+    if (activating || (document.visibilityState === 'hidden' && !userIsBusy())) window.location.reload();
+  });
+
+  onRouteChange(() => {
+    if (reloadPending && !userIsBusy()) applyUpdate();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (reloadPending && !userIsBusy()) applyUpdate();
+    } else if (Date.now() - lastUpdateCheck > UPDATE_CHECK_ON_RETURN_MS) {
+      checkForUpdate();
+    }
+  });
+  window.setInterval(checkForUpdate, UPDATE_CHECK_INTERVAL_MS);
+}
+
+function checkForUpdate(): void {
+  lastUpdateCheck = Date.now();
+  if (navigator.onLine === false) return;
+  currentRegistration?.update().catch(() => undefined);
+}
+
+/** A notification was tapped while the app was open: route in place, without a reload. */
+function navigateInApp(url: string): void {
+  let target: URL;
+  try {
+    target = new URL(url, window.location.origin);
+  } catch {
+    return;
+  }
+  if (target.origin !== window.location.origin) return;
+  const next = target.pathname + target.search + target.hash;
+  const current = window.location.pathname + window.location.search + window.location.hash;
+  if (next !== current) {
+    // React Router (BrowserRouter) follows the History API: push, then announce it the way back/forward would.
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    window.history.pushState({ usr: null, key: Math.random().toString(36).slice(2, 10), idx: typeof idx === 'number' ? idx + 1 : 0 }, '', next);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }
+}
+
+/** Register the service worker (production builds only). Safe to call more than once. */
+export function registerServiceWorker(): void {
+  if (!import.meta.env.PROD || !hasServiceWorker() || registrationStarted) return;
+  registrationStarted = true;
+
+  navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+    const data = event.data as Partial<NavigateMessage> | null;
+    if (data?.type === MSG_NAVIGATE && typeof data.url === 'string') navigateInApp(data.url);
+  });
+
+  const register = async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      currentRegistration = reg;
+      lastUpdateCheck = Date.now();
+      watchForUpdates(reg);
+    } catch (err) {
+      console.warn('Homewick: service worker registration failed', err);
+    }
+  };
+  // After load, so the first paint never competes with precaching.
+  if (document.readyState === 'complete') void register();
+  else window.addEventListener('load', () => void register(), { once: true });
+}
+
+/** Forget cached API answers and photos on this device (e.g. before handing a phone to someone else). */
+export async function clearOfflineData(): Promise<void> {
+  if (!hasServiceWorker()) return;
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  reg?.active?.postMessage({ type: MSG_CLEAR_PRIVATE });
+}
+
+/* ───────────────────────────── Web Share Target ───────────────────────────── */
+
+let takingShared: Promise<File[]> | null = null;
+
+async function readSharedFiles(): Promise<File[]> {
+  if (typeof caches === 'undefined') return [];
+  try {
+    if (!(await caches.has(SHARE_CACHE))) return [];
+    const cache = await caches.open(SHARE_CACHE);
+    const requests = (await cache.keys()).filter((r) => new URL(r.url).pathname.startsWith(SHARE_PREFIX)).sort((a, b) => a.url.localeCompare(b.url));
+    const files: File[] = [];
+    for (const request of requests) {
+      const response = await cache.match(request);
+      if (!response) continue;
+      const blob = await response.blob();
+      const type = response.headers.get('Content-Type') || blob.type || 'application/octet-stream';
+      let name = `shared-${files.length + 1}`;
+      try {
+        name = decodeURIComponent(response.headers.get(SHARE_NAME_HEADER) ?? '') || name;
+      } catch {
+        /* keep the fallback name */
+      }
+      const lastModified = Number(response.headers.get(SHARE_MODIFIED_HEADER)) || Date.now();
+      files.push(new File([blob], name, { type, lastModified }));
+    }
+    await caches.delete(SHARE_CACHE);
+    return files;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Files handed over by the Android share sheet (Web Share Target). Resolves []
+ * when there are none; clears them once taken. Calls that overlap share one
+ * result, so a double-invoked effect cannot lose the files.
+ */
+export function takeSharedFiles(): Promise<File[]> {
+  if (!takingShared) {
+    takingShared = readSharedFiles().finally(() => {
+      takingShared = null;
+    });
+  }
+  return takingShared;
+}
+
+/* ───────────────────────────── Install prompt ───────────────────────────── */
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+/** True when Hearth is running as an installed app (home-screen icon) rather than in a browser tab. */
+export function isStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: minimal-ui)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+/** iPhone / iPad (including iPadOS pretending to be a Mac). */
+export function isIos(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+interface InstallState {
+  /** The browser has offered an install prompt we can show on demand. */
+  canInstall: boolean;
+  /** Already running as an installed app. */
+  installed: boolean;
+}
+
+let deferredPrompt: BeforeInstallPromptEvent | null = null;
+let installState: InstallState = { canInstall: false, installed: isStandalone() };
+const installListeners = new Set<() => void>();
+const setInstallState = (next: InstallState) => {
+  installState = next;
+  installListeners.forEach((fn) => fn());
+};
+
+if (typeof window !== 'undefined') {
+  // Fires early (often before React mounts), so it is captured at module load.
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault(); // we show our own button instead of the browser's banner
+    deferredPrompt = event as BeforeInstallPromptEvent;
+    setInstallState({ canInstall: true, installed: false });
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    setInstallState({ canInstall: false, installed: true });
+  });
+}
+
+const subscribeInstall = (fn: () => void) => {
+  installListeners.add(fn);
+  return () => installListeners.delete(fn);
+};
+
+/** Show the browser's install dialog. Resolves with what the person chose, or "unavailable". */
+export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+  const event = deferredPrompt;
+  if (!event) return 'unavailable';
+  deferredPrompt = null; // a prompt event can only be used once
+  setInstallState({ canInstall: false, installed: installState.installed });
+  try {
+    await event.prompt();
+    const { outcome } = await event.userChoice;
+    return outcome;
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** `const { canInstall, installed, promptInstall } = useInstallPrompt()` — drives an "Install Hearth" button. */
+export function useInstallPrompt(): InstallState & { promptInstall: typeof promptInstall } {
+  const state = useSyncExternalStore(
+    subscribeInstall,
+    () => installState,
+    () => installState,
+  );
+  const prompt = useCallback(() => promptInstall(), []);
+  return { ...state, promptInstall: prompt };
+}
+
+/* ───────────────────────────── Push ───────────────────────────── */
+
+export type PushUnsupportedReason =
+  /** Not https (or localhost): browsers only allow push on secure pages. */
+  | 'insecure'
+  /** iPhone/iPad in Safari: push only works once Hearth is added to the Home Screen. */
+  | 'ios-needs-install'
+  /** A development build, where no service worker is registered. */
+  | 'no-service-worker'
+  | 'unsupported';
+
+export type PushSupport = { supported: true } | { supported: false; reason: PushUnsupportedReason };
+
+/** Can this browser receive push notifications at all? */
+export function pushSupport(): PushSupport {
+  if (typeof window === 'undefined') return { supported: false, reason: 'unsupported' };
+  if (!window.isSecureContext) return { supported: false, reason: 'insecure' };
+  if (!hasServiceWorker() || !('PushManager' in window) || !('Notification' in window)) {
+    return { supported: false, reason: isIos() && !isStandalone() ? 'ios-needs-install' : 'unsupported' };
+  }
+  if (!import.meta.env.PROD) return { supported: false, reason: 'no-service-worker' };
+  return { supported: true };
+}
+
+export const isPushSupported = (): boolean => pushSupport().supported;
+
+export interface PushStatus {
+  supported: boolean;
+  reason: PushUnsupportedReason | null;
+  /** "default" = not asked yet, "denied" = blocked in the browser. */
+  permission: NotificationPermission;
+  /** This device currently has a push subscription. */
+  subscribed: boolean;
+}
+
+/** Thrown by `subscribeToPush` with a message that is fine to show as-is. */
+export class PushError extends Error {
+  constructor(
+    public code: 'unsupported' | 'denied' | 'dismissed' | 'not-ready' | 'failed',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The active registration, waiting briefly for a worker that is still installing. */
+async function activeRegistration(timeoutMs = 8_000): Promise<ServiceWorkerRegistration | null> {
+  if (!hasServiceWorker()) return null;
+  const existing = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  if (existing?.active) return existing;
+  if (!existing && !registrationStarted) return null;
+  return Promise.race([
+    navigator.serviceWorker.ready.then((r) => r as ServiceWorkerRegistration | null),
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+}
+
+function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a) return true; // some browsers do not expose it; assume it is ours
+  const bytes = new Uint8Array(a);
+  return bytes.length === b.length && bytes.every((v, i) => v === b[i]);
+}
+
+async function serverKey(): Promise<Uint8Array<ArrayBuffer>> {
+  const { publicKey } = await api.get<{ publicKey: string }>('/api/push/key');
+  return urlBase64ToUint8Array(publicKey);
+}
+
+const saveSubscription = (sub: PushSubscription) => api.post<{ ok: true }>('/api/push/subscriptions', { subscription: sub.toJSON() });
+
+async function forgetSubscription(endpoint: string): Promise<void> {
+  // DELETE with a JSON body, per the API contract (lib/api's delete() takes no body).
+  await fetch('/api/push/subscriptions', {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint }),
+  }).catch(() => undefined);
+}
+
+/** Where this device stands: supported? allowed? subscribed? */
+export async function getPushStatus(): Promise<PushStatus> {
+  const support = pushSupport();
+  const permission: NotificationPermission = typeof Notification !== 'undefined' ? Notification.permission : 'default';
+  if (!support.supported) return { supported: false, reason: support.reason, permission, subscribed: false };
+  let subscribed = false;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    subscribed = permission === 'granted' && Boolean(await reg?.pushManager.getSubscription());
+  } catch {
+    subscribed = false;
+  }
+  return { supported: true, reason: null, permission, subscribed };
+}
+
+/**
+ * Turn push on for this device: ask permission (must be called from a tap),
+ * subscribe with the server's key and register the subscription for the
+ * signed-in member. Throws `PushError` with a human message.
+ */
+export async function subscribeToPush(): Promise<void> {
+  const support = pushSupport();
+  if (!support.supported) throw new PushError('unsupported', 'This browser cannot receive notifications from Homewick.');
+
+  let permission = Notification.permission;
+  if (permission === 'default') permission = await Notification.requestPermission();
+  if (permission === 'denied') throw new PushError('denied', 'Notifications are blocked for Homewick in this browser.');
+  if (permission !== 'granted') throw new PushError('dismissed', 'Notifications were not allowed, so nothing has changed.');
+
+  const reg = await activeRegistration();
+  if (!reg) throw new PushError('not-ready', 'Homewick is still getting ready on this device. Give it a moment and try again.');
+
+  try {
+    const key = await serverKey();
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub.options.applicationServerKey, key)) {
+      // Subscribed against an older server key (the server was reset): start again.
+      await sub.unsubscribe().catch(() => undefined);
+      sub = null;
+    }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await saveSubscription(sub);
+  } catch (err) {
+    if (err instanceof PushError) throw err;
+    const offline = err instanceof Error && 'status' in err && (err as { status: number }).status === 0;
+    throw new PushError('failed', offline ? "Can't reach Homewick — check your connection and try again." : 'Could not turn notifications on. Please try again.');
+  }
+}
+
+/** Turn push off for this device (other devices are unaffected). */
+export async function unsubscribeFromPush(): Promise<void> {
+  if (!hasServiceWorker()) return;
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  const sub = await reg?.pushManager.getSubscription().catch(() => null);
+  if (!sub) return;
+  await forgetSubscription(sub.endpoint);
+  await sub.unsubscribe().catch(() => undefined);
+}
+
+/**
+ * Keep the server's record of this device current: called when someone is
+ * signed in, so an existing subscription follows whoever uses the device now,
+ * and is renewed if the server's key changed. Never prompts, never throws.
+ */
+export async function syncPushSubscription(): Promise<void> {
+  try {
+    if (!pushSupport().supported || Notification.permission !== 'granted') return;
+    const reg = await activeRegistration();
+    let sub = await reg?.pushManager.getSubscription();
+    if (!reg || !sub) return;
+    const key = await serverKey();
+    if (!sameKey(sub.options.applicationServerKey, key)) {
+      const stale = sub.endpoint;
+      await sub.unsubscribe().catch(() => undefined);
+      await forgetSubscription(stale);
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+    await saveSubscription(sub);
+  } catch {
+    /* best effort; the settings page shows the real state */
+  }
+}
+
+/** Mirror the unread count on the home-screen icon where the platform supports it. */
+export function setAppBadge(count: number): void {
+  const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+  try {
+    if (count > 0) void nav.setAppBadge?.(count)?.catch(() => undefined);
+    else void nav.clearAppBadge?.()?.catch(() => undefined);
+  } catch {
+    /* Badging API not available */
+  }
+}

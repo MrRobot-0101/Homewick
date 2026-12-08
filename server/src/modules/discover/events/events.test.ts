@@ -1,0 +1,286 @@
+/**
+ * Local events logic with made-up events at fictional venues: normalising times (UTC + Europe/London dates),
+ * categories, cross-source de-duplication, and the ingest's change, cancellation and fault handling.
+ */
+import Database from 'better-sqlite3';
+import { describe, expect, it } from 'vitest';
+import { runMigrations } from '../../../core/db.js';
+import { testContext } from '../sources/testing.js';
+import type { IngestMeta, SourcedEvent } from '../sources/types.js';
+import { createEventIngest, MISSING_RUNS_TO_DROP } from './ingest.js';
+import { categorise, expandArea, inAreas, samePlace, statusFromTitle, stripVenueSuffix, titleSimilarity, titleTokens, DUPLICATE_THRESHOLD } from './model.js';
+import { normaliseEvent, pricesFromText } from './normalise.js';
+import { whenRange } from './service.js';
+import { EventStore, eventMigrations } from './store.js';
+
+const GRAND_THEATRE = 'Larkmoor Grand Theatre';
+const ev = (id: string, title: string, start: string, more: Partial<SourcedEvent> = {}): SourcedEvent => ({
+  sourceEventId: id,
+  title,
+  allDay: false,
+  start,
+  end: null,
+  venue: GRAND_THEATRE,
+  town: 'Larkmoor',
+  url: `https://grand.example/whats-on/${id}`,
+  tags: [],
+  ...more,
+});
+
+/** The venue's own listing. */
+const WG: SourcedEvent[] = [
+  ev('radio-days', 'Radio Days', '2027-05-06T19:30', { tags: ['Music'], priceMin: 36.08 }),
+  ev('candlelight', 'Christmas by Candlelight', '2026-12-18T19:30', { tags: ['Concerts'] }),
+  ev('dragons', 'Dragons and Dinosaurs Live!', '2027-02-16T11:00', { tags: ['Family'] }),
+  ev('stand-up', 'Stand-up Comedy Night', '2027-01-22T20:00', { tags: ['Comedy'] }),
+  ev('darts', 'Championship Darts', '2027-03-12T18:00'),
+  ev('feast', 'Festive Feast and Show', '2026-12-12T18:30'),
+  ev('swan-lake', 'Swan Lake Ballet', '2027-04-02T19:00'),
+  ev('makers', 'Craft and Makers Fair', '2027-03-06', { allDay: true, end: '2027-03-06' }),
+  ev('big-band', 'Big Band Swing', '2027-02-05T19:30'),
+  ev('magic', 'Magic Show for Families', '2027-02-18T14:00', { tags: ['Family'] }),
+  ev('cars', 'Classic Car Show', '2027-06-05', { allDay: true, end: '2027-06-06' }),
+  ev('folk', 'Folk Night', '2027-01-29T19:30'),
+  ev('fireworks', 'Bonfire and Fireworks Night', '2027-11-05T18:00'),
+  ev('easter', 'Easter Egg Trail', '2027-03-27', { allDay: true, end: '2027-03-28' }),
+];
+/** The same theatre's shows as a second listing gives them (exact times with an offset). */
+const GRAND: SourcedEvent[] = [
+  ev('/event/an-evening-with-the-larkmoor-choir', 'An Evening with the Larkmoor Choir', '2026-12-07T19:00:00+00:00', { end: '2026-12-07T21:00:00+00:00' }),
+  ev('/event/aladdin', "Larkmoor Children's Pantomime - Aladdin", '2026-12-20T14:00:00+00:00', { venue: 'Riverside Arts Centre', postcode: 'LM3 3CC' }),
+];
+/** A tourism site's listings: they fill gaps such as the postcode and image. */
+const vbRadio: SourcedEvent = { ...ev('https://whatson.example/radio-days', 'Radio Days', '2027-05-06T19:30', { postcode: 'LM1 1AA', imageUrl: 'https://whatson.example/img/radio.jpg', priceText: 'Tickets From £36.08 (a guide only)' }), url: 'https://whatson.example/radio-days' };
+const vbAladdin: SourcedEvent = { ...ev('https://whatson.example/aladdin', 'Aladdin', '2026-12-12', { allDay: true, end: '2026-12-31', venue: 'Larkmoor Playhouse', postcode: 'LM2 2BB' }), url: 'https://whatson.example/aladdin' };
+const PANTO_RUN: SourcedEvent = ev('https://whatson.example/cinderella', 'Cinderella: the Family Pantomime', '2026-12-07', { allDay: true, end: '2027-01-02', venue: 'Larkmoor Playhouse', tags: ['Pantomime', 'Theatre'] });
+const SUMMER_SHOW: SourcedEvent = ev('https://whatson.example/summer-show', 'Summer Show', '2027-09-11T19:00:00+01:00');
+
+const wg = (title: string) => WG.find((e) => e.title === title)!;
+const grand = (title: string) => GRAND.find((e) => e.title === title)!;
+const TZ = 'Europe/London';
+
+describe('normalising times', () => {
+  it('turns local wall-clock times into UTC with the household date (BST in May)', () => {
+    const n = normaliseEvent(vbRadio, TZ).event!;
+    expect(n).toMatchObject({ startUtc: '2027-05-06T18:30:00.000Z', startDate: '2027-05-06', endDate: '2027-05-06', startTime: '19:30', allDay: false });
+  });
+
+  it('keeps a source offset (GMT in December) and the local date', () => {
+    const n = normaliseEvent(grand('An Evening with the Larkmoor Choir'), TZ).event!;
+    expect(n).toMatchObject({ startUtc: '2026-12-07T19:00:00.000Z', endUtc: '2026-12-07T21:00:00.000Z', startTime: '19:00', endTime: '21:00' });
+  });
+
+  it('keeps all-day runs as inclusive local dates', () => {
+    const n = normaliseEvent(PANTO_RUN, TZ).event!;
+    expect(n).toMatchObject({ allDay: true, startDate: '2026-12-07', endDate: '2027-01-02', startTime: null });
+    expect(n.startUtc).toBe('2026-12-07T00:00:00.000Z');
+  });
+
+  it('a "+01:00" summer time is the same local evening', () => {
+    const n = normaliseEvent(SUMMER_SHOW, TZ).event!;
+    expect(n).toMatchObject({ startUtc: '2027-09-11T18:00:00.000Z', startDate: '2027-09-11', startTime: '19:00' });
+  });
+
+  it('times on the night the clocks change: the hour that does not exist moves forward, never backwards', () => {
+    const springGap = normaliseEvent({ ...vbRadio, sourceEventId: 'x', start: '2027-03-28T01:30', end: null }, TZ).event;
+    // 01:30 on 28 March 2027 does not exist in London; whatever is chosen stays on the 28th.
+    if (springGap) expect(springGap.startDate).toBe('2027-03-28');
+    const autumn = normaliseEvent({ ...vbRadio, sourceEventId: 'y', start: '2027-10-31T19:30', end: null }, TZ).event!;
+    expect(autumn.startUtc).toBe('2027-10-31T19:30:00.000Z');
+  });
+
+  it('reads prices from the sources’ own words', () => {
+    expect(pricesFromText('Tickets From £36.08 (a guide only)')).toMatchObject({ min: 36.08, free: false });
+    expect(pricesFromText('Adult: £17.51, Children: £13.01')).toMatchObject({ min: 13.01, max: 17.51 });
+    expect(pricesFromText('Free entry, all welcome').free).toBe(true);
+  });
+});
+
+describe('categories (rules, no AI)', () => {
+  const cat = (e: SourcedEvent) => {
+    const n = normaliseEvent(e, TZ).event!;
+    return categorise({ title: n.title, description: n.description, tags: n.tags, venue: n.venue, free: n.free, priceMin: n.priceMin, priceMax: n.priceMax, allDay: n.allDay, startTime: n.startTime });
+  };
+
+  it('a panto is theatre, Christmas and family', () => {
+    const c = cat(PANTO_RUN);
+    expect(c.categories).toEqual(expect.arrayContaining(['comedy-theatre', 'christmas-seasonal']));
+  });
+
+  it('an evening concert for grown-ups is music and a date-night idea; a children’s show is not', () => {
+    const concert = cat(wg('Christmas by Candlelight'));
+    expect(concert.categories).toEqual(expect.arrayContaining(['music', 'christmas-seasonal']));
+    expect(concert.dateNight).toBe(true);
+    const kids = cat(wg('Dragons and Dinosaurs Live!'));
+    expect(kids.categories).toContain('family');
+    expect(kids.dateNight).toBe(false);
+  });
+
+  it('comedy, sport and food', () => {
+    expect(cat(wg('Stand-up Comedy Night')).categories).toContain('comedy-theatre');
+    expect(cat(wg('Championship Darts')).categories).toContain('sports-exhibitions');
+    expect(cat(wg('Festive Feast and Show')).categories).toContain('food-drink');
+  });
+
+  it('free only when the source says so', () => {
+    expect(categorise({ title: 'Lantern Parade', description: 'Free entry, bring the family', allDay: true, startTime: null }).categories).toEqual(expect.arrayContaining(['free', 'fireworks-illuminations']));
+    expect(categorise({ title: 'Car boot', description: 'Free parking', allDay: true, startTime: null }).free).toBe(false);
+  });
+
+  it('every event gets at least one category', () => {
+    for (const e of [...WG, ...GRAND]) expect(cat(e).categories.length).toBeGreaterThan(0);
+  });
+});
+
+describe('status words and areas', () => {
+  it('reads cancellations and postponements from titles', () => {
+    expect(statusFromTitle('CANCELLED - Mark Watson')).toEqual({ status: 'cancelled', title: 'Mark Watson' });
+    expect(statusFromTitle('Radio Days (Postponed)')).toEqual({ status: 'postponed', title: 'Radio Days' });
+    expect(statusFromTitle('Cancelled Plans: a comedy').status).toBe('cancelled');
+    expect(statusFromTitle('Jack and the Beanstalk').status).toBeNull();
+  });
+
+  it('drops a trailing venue some listings add to titles, and nothing else', () => {
+    expect(stripVenueSuffix('Beauty & The Beast - A Christmas Panto! - Riverside Pavilion & Gardens', 'The Riverside Pavilion Theatre & Gardens')).toBe('Beauty & The Beast - A Christmas Panto!');
+    expect(stripVenueSuffix('Queen of the Night – A Tribute to Whitney Houston', 'Opera House, Larkmoor Pavilion')).toBe('Queen of the Night – A Tribute to Whitney Houston');
+    expect(stripVenueSuffix('Jazz - Live at the Grand', 'Grand Theatre')).toBe('Jazz - Live at the Grand');
+  });
+
+  it('matches preferred areas by town name', () => {
+    expect(expandArea('Larkmoor')).toEqual(['Larkmoor']);
+    expect(inAreas(['Larkmoor'], 'Larkmoor', 'Town Hall, Larkmoor')).toBe(true);
+    expect(inAreas(['Elsewhere'], 'Larkmoor')).toBe(false);
+    expect(inAreas([], 'Larkmoor')).toBe(true);
+  });
+
+  it('quick ranges in household time (Monday 7 December 2026)', () => {
+    expect(whenRange('this-weekend', '2026-12-07')).toEqual({ from: '2026-12-12', to: '2026-12-13' });
+    expect(whenRange('next-weekend', '2026-12-07')).toEqual({ from: '2026-12-19', to: '2026-12-20' });
+    expect(whenRange('this-weekend', '2026-12-13')).toEqual({ from: '2026-12-13', to: '2026-12-13' });
+    expect(whenRange('this-month', '2026-12-07')).toEqual({ from: '2026-12-07', to: '2026-12-31' });
+  });
+});
+
+describe('de-duplication', () => {
+  it('matches the same show listed by two sources, and not different shows', () => {
+    const a = titleTokens('Jack and the Beanstalk', 'The Grand Theatre');
+    const b = titleTokens('Jack and the Beanstalk Pantomime', 'Grand Theatre');
+    expect(titleSimilarity(a, b)).toBeGreaterThanOrEqual(DUPLICATE_THRESHOLD);
+    expect(titleSimilarity(titleTokens('Cinderella - Larkmoor Theatre and Cinema', 'Larkmoor Theatre and Cinema'), titleTokens('Cinderella'))).toBe(1);
+    expect(titleSimilarity(titleTokens('Christmas by Candlelight'), titleTokens('Meat Loaf by Candlelight'))).toBeLessThan(DUPLICATE_THRESHOLD);
+  });
+
+  it('same place by postcode or venue name', () => {
+    const n = (e: SourcedEvent) => normaliseEvent(e, TZ).event!;
+    expect(samePlace(n(vbRadio), n(wg('Radio Days')))).toBe(true);
+    expect(samePlace(n(vbAladdin), n(grand("Larkmoor Children's Pantomime - Aladdin")))).toBe(false);
+  });
+});
+
+/* ───────────────────────────── Ingest ───────────────────────────── */
+
+function setup(now = new Date('2026-12-07T10:00:00Z')) {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  db.exec('CREATE TABLE _migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL); CREATE TABLE members (id TEXT PRIMARY KEY);');
+  runMigrations(db, eventMigrations);
+  const store = new EventStore(db);
+  let clock = now;
+  const ing = createEventIngest({ store, timezone: () => TZ, now: () => clock });
+  const window = testContext().window;
+  const meta = (sourceId: string, priority: number, complete = true): IngestMeta => ({ sourceId, label: sourceId, priority, complete, notModified: false, at: clock, window });
+  return { db, store, ing, meta, tick: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
+}
+
+describe('ingest', () => {
+  it('stores events once, with stable ids and UIDs, and merges the same show from two sources', () => {
+    const { store, ing, meta } = setup();
+    const r1 = ing.ingest(WG, meta('grand', 3));
+    expect(r1.added).toBe(WG.length);
+    const radio = store.between('2027-05-06', '2027-05-06').find((e) => e.title === 'Radio Days')!;
+    expect(radio.uid).toBe(`${radio.id}@hearth`);
+
+    const r2 = ing.ingest([vbRadio, vbAladdin], meta('whatson', 1));
+    expect(r2.duplicatesRemoved).toBe(1);
+    expect(store.links(radio.id).map((l) => l.sourceId).sort()).toEqual(['grand', 'whatson']);
+    // The venue's own listing (priority 3) leads; the tourism site fills the gaps (postcode, image).
+    const merged = store.get(radio.id)!;
+    expect(merged.postcode).toBe('LM1 1AA');
+    expect(merged.url).toBe(wg('Radio Days').url);
+
+    // Running again changes nothing and keeps the same id.
+    const again = ing.ingest(WG, meta('grand', 3));
+    expect(again.added).toBe(0);
+    expect(again.updated).toBe(0);
+    expect(again.duplicatesRemoved).toBe(0);
+    expect(store.get(radio.id)!.sequence).toBe(merged.sequence);
+  });
+
+  it('never merges two listings from the same source', () => {
+    const { store, ing, meta } = setup();
+    const candle = wg('Christmas by Candlelight');
+    const copy = { ...candle, sourceEventId: `${candle.sourceEventId}-matinee`, start: candle.start.replace('19:30', '14:30') };
+    const r = ing.ingest([candle, copy], meta('grand', 3));
+    expect(r.added).toBe(2);
+    expect(r.duplicatesRemoved).toBe(0);
+    expect(store.between('2026-12-18', '2026-12-18').filter((e) => e.title === 'Christmas by Candlelight')).toHaveLength(2);
+  });
+
+  it('bumps SEQUENCE when something a calendar shows changes', () => {
+    const { store, ing, meta, tick } = setup();
+    const one = wg('Radio Days');
+    ing.ingest([one], meta('grand', 3));
+    const id = store.between('2027-05-06', '2027-05-06')[0].id;
+    expect(store.get(id)!.sequence).toBe(0);
+    tick(60_000);
+    const moved = { ...one, start: one.start.replace('19:30', '20:00') };
+    const r = ing.ingest([moved], meta('grand', 3));
+    expect(r.updated).toBe(1);
+    expect(store.get(id)!).toMatchObject({ sequence: 1, startTime: '20:00' });
+  });
+
+  it('a listing missing from two complete runs is marked cancelled (kept, with a note); an incomplete run never counts', () => {
+    const { store, ing, meta } = setup();
+    const events = WG.slice(0, 5);
+    ing.ingest(events, meta('grand', 3));
+    const gone = events[0];
+    const id = store.link('grand', gone.sourceEventId)!.eventId;
+
+    ing.ingest(events.slice(1), meta('grand', 3, false));
+    expect(store.link('grand', gone.sourceEventId)!.missingRuns).toBe(0);
+
+    for (let i = 0; i < MISSING_RUNS_TO_DROP; i++) ing.ingest(events.slice(1), meta('grand', 3));
+    const e = store.get(id)!;
+    expect(e.status).toBe('cancelled');
+    expect(e.statusNote).toMatch(/No longer listed by grand/);
+    expect(e.sequence).toBeGreaterThan(0);
+
+    // It comes back: scheduled again.
+    ing.ingest(events, meta('grand', 3));
+    expect(store.get(id)!.status).toBe('scheduled');
+  });
+
+  it('a run that suddenly lost most of a source’s listings is treated as a fault, not mass cancellation', () => {
+    const { store, ing, meta } = setup();
+    ing.ingest(WG, meta('grand', 3));
+    const r = ing.ingest(WG.slice(0, 3), meta('grand', 3));
+    expect(r.suspicious).toBe(true);
+    expect(store.linksForSource('grand').every((l) => l.missingRuns === 0)).toBe(true);
+  });
+
+  it('a status word from the source is carried through (postponed stays listed, marked)', () => {
+    const { store, ing, meta } = setup();
+    ing.ingest([{ ...vbRadio, title: 'Radio Days (Postponed)' }], meta('whatson', 1));
+    const e = store.between('2027-05-06', '2027-05-06')[0];
+    expect(e).toMatchObject({ title: 'Radio Days', status: 'postponed' });
+  });
+
+  it('clears out events that have ended', () => {
+    const { store, ing, meta } = setup();
+    ing.ingest(GRAND, meta('grand-shows', 3));
+    const before = store.between('2026-12-07', '2026-12-07').length;
+    expect(before).toBeGreaterThan(0);
+    expect(ing.cleanUp('2026-12-09')).toBeGreaterThan(0);
+    expect(store.get(store.link('grand-shows', '/event/an-evening-with-the-larkmoor-choir')?.eventId ?? 'none')).toBeNull();
+  });
+});

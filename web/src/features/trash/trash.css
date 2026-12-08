@@ -1,0 +1,13 @@
+/* Recently deleted — built only from styles/tokens.css. Class prefix: trash- */
+
+.trash { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.trash-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.trash-group__title { display: flex; align-items: center; gap: var(--space-2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); padding: 0 var(--space-1); }
+.trash-list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); overflow: hidden; }
+.trash-item { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-3); }
+.trash-item + .trash-item { border-top: 1px solid var(--border); }
+.trash-item__text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.trash-item__title { font-weight: 600; overflow-wrap: anywhere; }
+.trash-item__meta { font-size: var(--text-sm); color: var(--text-2); }
+.trash-item__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.trash-item__actions button { min-height: 40px; }

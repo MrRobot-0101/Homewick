@@ -1,0 +1,186 @@
+/**
+ * Signed-in devices and wall displays.
+ *
+ * - `describeDevice` turns a user agent into "Chrome on Android" for Settings → Devices.
+ * - `displayAccess(req)` tells a route which wall display is asking and what it may do
+ *   (null for members' phones and browsers). See "Sign-in, step-up and wall displays" in docs/ARCHITECTURE.md.
+ * - `settingsForViewer` is what `GET /api/settings` returns: a display gets its own panels and pinned
+ *   lists, the areas it may not use listed as switched off, and nothing private (location, keys).
+ */
+import type { FastifyRequest } from 'fastify';
+import { DEFAULT_PALETTE, isPaletteId, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@hearth/shared';
+import { layoutNow, layoutPlan, readLayouts } from './layouts.js';
+import { cleanModuleKeys, MODULE_KEYS } from './modules.js';
+import { cleanDisplayPanels, sanitiseSettings } from './settings.js';
+
+/* ───────────────────────────── Device names ───────────────────────────── */
+
+/** "Chrome on Android", "Safari on iPhone", "Hearth app on Android", "Firefox on Windows". */
+export function describeDevice(userAgent: string): { kind: DeviceSession['kind']; device: string } {
+  const ua = userAgent || '';
+  const os = /iPhone/.test(ua)
+    ? 'iPhone'
+    : /iPad/.test(ua)
+      ? 'iPad'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /CrOS/.test(ua)
+          ? 'Chromebook'
+          : /Windows/.test(ua)
+            ? 'Windows'
+            : /Mac OS X|Macintosh/.test(ua)
+              ? 'Mac'
+              : /Linux/.test(ua)
+                ? 'Linux'
+                : '';
+  // The Android app is a web view ("; wv)" in its user agent).
+  if (/Android/.test(ua) && /; wv\)/.test(ua)) return { kind: 'app', device: 'Homewick app on Android' };
+  const browser = /Edg(e|A|iOS)?\//.test(ua)
+    ? 'Edge'
+    : /SamsungBrowser\//.test(ua)
+      ? 'Samsung Internet'
+      : /OPR\/|Opera/.test(ua)
+        ? 'Opera'
+        : /Firefox\/|FxiOS\//.test(ua)
+          ? 'Firefox'
+          : /Chrome\/|CriOS\//.test(ua)
+            ? 'Chrome'
+            : /Safari\//.test(ua)
+              ? 'Safari'
+              : '';
+  const mobile = /Mobile|iPhone|Android/.test(ua) && !/iPad/.test(ua);
+  const device = browser && os ? `${browser} on ${os}` : browser || os || 'Unknown device';
+  return { kind: mobile ? 'phone' : 'browser', device };
+}
+
+/* ───────────────────────────── Display configuration ───────────────────────────── */
+
+export const DEFAULT_DISPLAY_CONFIG: DisplayDeviceConfig = { panels: null, layoutId: null, pinnedListIds: null, areas: null, allowTicks: true, allowStepUp: true, palette: null, theme: null };
+
+const DISPLAY_THEMES: readonly DisplaySettings['theme'][] = ['auto', 'light', 'dark'];
+const isDisplayTheme = (v: unknown): v is DisplaySettings['theme'] => (DISPLAY_THEMES as readonly unknown[]).includes(v);
+
+/** A stored (or sent) display configuration, cleaned: unknown panels and areas dropped, defaults filled in. */
+export function cleanDisplayConfig(value: unknown, base: DisplayDeviceConfig = DEFAULT_DISPLAY_CONFIG): DisplayDeviceConfig {
+  const v = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof DisplayDeviceConfig, unknown>>;
+  const pick = <K extends keyof DisplayDeviceConfig>(k: K): boolean => Object.prototype.hasOwnProperty.call(v, k);
+  return {
+    panels: pick('panels') ? (v.panels === null ? null : cleanDisplayPanels(v.panels)) : base.panels,
+    // A saved layout's id (checked when the plan is worked out: a removed layout means the household default).
+    layoutId: pick('layoutId') ? (typeof v.layoutId === 'string' && v.layoutId.length > 0 && v.layoutId.length <= 40 ? v.layoutId : null) : (base.layoutId ?? null),
+    pinnedListIds: pick('pinnedListIds')
+      ? v.pinnedListIds === null
+        ? null
+        : Array.isArray(v.pinnedListIds)
+          ? [...new Set(v.pinnedListIds.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 40))].slice(0, 20)
+          : base.pinnedListIds
+      : base.pinnedListIds,
+    areas: pick('areas') ? (v.areas === null ? null : cleanModuleKeys(v.areas)) : base.areas,
+    allowTicks: pick('allowTicks') && typeof v.allowTicks === 'boolean' ? v.allowTicks : base.allowTicks,
+    allowStepUp: pick('allowStepUp') && typeof v.allowStepUp === 'boolean' ? v.allowStepUp : base.allowStepUp,
+    // An unknown palette or theme (from a newer version, say) means "follow the household", not an error.
+    palette: pick('palette') ? (isPaletteId(v.palette) ? v.palette : null) : (base.palette ?? null),
+    theme: pick('theme') ? (isDisplayTheme(v.theme) ? v.theme : null) : (base.theme ?? null),
+  };
+}
+
+/** The display asking, with its configuration resolved against the household's. Set by core auth on every display request. */
+export interface DisplayAccess {
+  id: ID;
+  name: string;
+  config: DisplayDeviceConfig;
+}
+
+/** Which wall display is asking (null for a member's phone or browser, or when signed out). */
+export function displayAccess(req: FastifyRequest): DisplayAccess | null {
+  return req.auth?.role === 'display' ? (req.hearthDisplay ?? null) : null;
+}
+
+/** May this display use the area at all? (Always true for members.) */
+export function displayMayUse(req: FastifyRequest, area: ModuleKey): boolean {
+  const d = displayAccess(req);
+  if (req.auth?.role !== 'display') return true;
+  if (!d) return false;
+  return d.config.areas === null || d.config.areas.includes(area);
+}
+
+/**
+ * A display's look: its own choice, then the household's wall-display default, then the household palette.
+ * Members' personal and per-device choices never reach a display.
+ */
+export function displayLook(config: DisplayDeviceConfig, s: HouseholdSettings): { palette: PaletteId; theme: DisplaySettings['theme'] } {
+  return {
+    palette: config.palette ?? (isPaletteId(s.display.palette) ? s.display.palette : null) ?? s.appearance?.palette ?? DEFAULT_PALETTE,
+    theme: config.theme ?? s.display.theme,
+  };
+}
+
+/**
+ * The display's effective setup: its own choices, or the household's where it has none. Its panels come from
+ * its layout (a saved one, its own list, or the household default with its time-of-day changes), with every
+ * widget of an area it may not use left out (see `core/layouts.ts`).
+ */
+export function effectiveDisplay(d: DisplayAccess, s: HouseholdSettings, layouts: readonly DisplayLayout[] = [], at: Date = new Date()): DisplayInfo {
+  const off = new Set(s.disabledModules);
+  const areas = MODULE_KEYS.filter((k) => !off.has(k) && (d.config.areas === null || d.config.areas.includes(k)));
+  const layout = layoutPlan(d.config, s, layouts, areas);
+  const now = layoutNow(layout, s, at);
+  return {
+    id: d.id,
+    name: d.name,
+    panels: now.panels,
+    panelSizes: now.panelSizes,
+    layout,
+    pinnedListIds: d.config.pinnedListIds ?? s.display.pinnedListIds,
+    areas,
+    allowTicks: d.config.allowTicks,
+    allowStepUp: d.config.allowStepUp,
+    ...displayLook(d.config, s),
+  };
+}
+
+/**
+ * Settings as the asking device may see them. Members: as before (admins see masked keys, others blanks).
+ * Wall displays: their own panels and pinned lists; areas they may not use reported as switched off; and
+ * no location, postcode, interests or integration settings at all.
+ */
+export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): HouseholdSettings {
+  const role = req.auth?.role;
+  const safe = sanitiseSettings(s, role === 'admin');
+  const d = displayAccess(req);
+  const layouts = readLayouts(req.server.db);
+  if (role !== 'display') {
+    // Members (the preview, and the settings screens) get the household default's plan, without switched-off areas.
+    const areas = MODULE_KEYS.filter((k) => !s.disabledModules.includes(k));
+    return { ...safe, display: { ...safe.display, layout: layoutPlan(null, s, layouts, areas) } };
+  }
+  const eff = d ? effectiveDisplay(d, s, layouts) : null;
+  return {
+    ...safe,
+    locationName: '',
+    latitude: null,
+    longitude: null,
+    postcode: '',
+    interests: [],
+    security: { childPinsRequired: false },
+    display: {
+      ...safe.display,
+      panels: eff ? eff.panels : ['clock'],
+      panelSizes: eff ? (eff.panelSizes ?? {}) : {},
+      // The display's own plan for the day; the household's saved schedule itself is not its business.
+      schedule: [],
+      layout: eff?.layout ?? { base: { layoutId: 'household', name: 'Household default', panels: ['clock'], panelSizes: {} }, schedule: [] },
+      pinnedListIds: eff ? eff.pinnedListIds : [],
+      // The display's own look, resolved, so the display only has to read `display.palette` and `display.theme`.
+      ...(eff ? { palette: eff.palette, theme: eff.theme } : { palette: displayLook(DEFAULT_DISPLAY_CONFIG, s).palette }),
+    },
+    disabledModules: eff ? MODULE_KEYS.filter((k) => !eff.areas.includes(k)) : [...MODULE_KEYS],
+  };
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The wall display asking, set by core auth (use `displayAccess(req)`). */
+    hearthDisplay: DisplayAccess | null;
+  }
+}

@@ -1,0 +1,5 @@
+/* The calendar's "Local events" layer (see calendarLayer.ts). Loaded with the calendar. */
+.cal-localmark { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--info-soft); color: color-mix(in srgb, var(--info) 85%, var(--text)); font-size: 9px; font-weight: 700; line-height: 1; }
+.cal-pill--local { background: var(--info-soft); color: var(--text); text-decoration: none; min-height: 40px; }
+.cal-pill--local:hover { background: color-mix(in srgb, var(--info-soft) 70%, var(--surface-2)); text-decoration: none; }
+.cal-pill--local.is-cancelled { text-decoration: line-through; opacity: 0.75; }

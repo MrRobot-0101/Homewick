@@ -1,0 +1,119 @@
+import { nanoid } from 'nanoid';
+import type { FastifyRequest } from 'fastify';
+import type { ZodTypeAny, z } from 'zod';
+
+export const newId = (): string => nanoid(14);
+export const nowIso = (): string => new Date().toISOString();
+
+export class HttpError extends Error {
+  constructor(
+    public statusCode: number,
+    public code: string,
+    message: string,
+    /** Extra fields for the error body, next to `error` and `message` (e.g. `conflict` on a 409 edit_conflict). */
+    public details?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+/** Throw from any route: `throw httpError(404, 'not_found', 'No such list')`. */
+export const httpError = (status: number, code: string, message: string) => new HttpError(status, code, message);
+export const notFound = (what = 'Not found') => new HttpError(404, 'not_found', what);
+export const badRequest = (message: string) => new HttpError(400, 'validation', message);
+export const forbidden = (message = 'Not allowed') => new HttpError(403, 'forbidden', message);
+
+/** Parse with zod; failures become a 400 ApiError via the global error handler. */
+export function parse<S extends ZodTypeAny>(schema: S, data: unknown): z.infer<S> {
+  return schema.parse(data);
+}
+
+/** Absolute origin for links handed to users (invites, ICS feeds). */
+export function originOf(req: FastifyRequest): string {
+  const configured = req.server.config.publicUrl;
+  if (configured) return configured;
+  return `${req.protocol}://${req.host}`;
+}
+
+/* ───────────── Timezone helpers (household-local calendar maths) ───────────── */
+
+const dtfCache = new Map<string, Intl.DateTimeFormat>();
+function dtf(tz: string): Intl.DateTimeFormat {
+  let f = dtfCache.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    dtfCache.set(tz, f);
+  }
+  return f;
+}
+
+export interface LocalParts {
+  year: number;
+  month: number; // 1-12
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+/** Wall-clock parts of an instant in a timezone. */
+export function localParts(tz: string, at: Date = new Date()): LocalParts {
+  const out: Record<string, number> = {};
+  for (const p of dtf(tz).formatToParts(at)) if (p.type !== 'literal') out[p.type] = Number(p.value);
+  return { year: out.year, month: out.month, day: out.day, hour: out.hour, minute: out.minute, second: out.second };
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "YYYY-MM-DD" of an instant in a timezone. */
+export function localDate(tz: string, at: Date = new Date()): string {
+  const p = localParts(tz, at);
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+}
+
+/** "HH:mm" of an instant in a timezone. */
+export function localTime(tz: string, at: Date = new Date()): string {
+  const p = localParts(tz, at);
+  return `${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/** Offset (ms) to add to UTC to get wall-clock time in tz at the given instant. */
+export function tzOffsetMs(tz: string, at: Date): number {
+  const p = localParts(tz, at);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return asUtc - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** The UTC instant of a wall-clock date ("YYYY-MM-DD") and time ("HH:mm") in tz. DST-safe. */
+export function zonedToUtc(tz: string, date: string, time = '00:00'): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm] = time.split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm);
+  let ts = guess - tzOffsetMs(tz, new Date(guess));
+  const again = guess - tzOffsetMs(tz, new Date(ts));
+  if (again !== ts) ts = again;
+  return new Date(ts);
+}
+
+/** Add days to an IsoDate (pure calendar arithmetic). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  return t.toISOString().slice(0, 10);
+}
+
+/** 0 = Sunday … 6 = Saturday for an IsoDate. */
+export function weekday(date: string): number {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+export const isIsoDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);

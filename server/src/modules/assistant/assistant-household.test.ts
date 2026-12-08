@@ -1,0 +1,767 @@
+/**
+ * Ember's household-area tools (tools-household.ts), run against the REAL modules: every tool calls
+ * Hearth's own routes as the person asking, so these tests also prove that privacy and permissions
+ * come from the same code that serves the app.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@hearth/shared';
+import { addDays, localDate } from '../../core/util.js';
+import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { startFakeHomeAssistant } from '../smarthome/fake/server.js';
+import { smarthomeRuntime } from '../smarthome/index.js';
+// chat.ts adds the household tools to Ember's tool list when it loads, exactly as in the running server.
+import './chat.js';
+import type { LlmClientFactory, LlmMessage, LlmRequest } from './model.js';
+import { assistantState, type InjectFn } from './state.js';
+import { HOUSEHOLD_TOOLS } from './tools-household.js';
+import { runTool, toolsFor, type ToolContext } from './tools.js';
+
+const TZ = 'Europe/London';
+const today = localDate(TZ, new Date());
+const plus = (days: number) => addDays(today, days);
+
+/* ───────────────────────────────── Plumbing ───────────────────────────────── */
+
+interface Person {
+  id: string;
+  name: string;
+  role: Role;
+  cookie: string;
+}
+
+let t: TestApp;
+let alex: Person;
+let bea: Person;
+let sam: Person;
+
+const inject: InjectFn = async (opts) => {
+  const res = await t.app.inject(opts);
+  return { statusCode: res.statusCode, body: res.body };
+};
+
+/** The context Ember's chat route builds for this person. */
+const ctxFor = (who: Person): ToolContext => ({
+  app: t.app,
+  inject,
+  headers: { cookie: who.cookie },
+  memberId: who.id,
+  role: who.role,
+  tz: TZ,
+  timeFormat: '24h',
+  today,
+  cache: new Map(),
+});
+
+/** Every household tool that has worked at least once in this file. */
+const worked = new Set<string>();
+
+async function use(who: Person | ToolContext, name: string, input: Record<string, unknown> = {}) {
+  const ctx = 'app' in who ? who : ctxFor(who);
+  const out = await runTool(name, input, ctx);
+  return { ...out, data: JSON.parse(out.content.replace(/… \[result cut short.*$/, '')) as any };
+}
+
+async function ok(who: Person | ToolContext, name: string, input: Record<string, unknown> = {}) {
+  const res = await use(who, name, input);
+  expect(res.isError, `${name}: ${res.content}`).toBe(false);
+  worked.add(name);
+  return res;
+}
+
+async function as<T = any>(who: Person, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) {
+  const res = await t.app.inject({ method, url, headers: { cookie: who.cookie }, ...(body !== undefined ? { payload: body as object } : {}) });
+  expect(res.statusCode, `${method} ${url}: ${res.body}`).toBe(200);
+  return res.json() as T;
+}
+
+const names = (who: Pick<ToolContext, 'app' | 'role'>) => toolsFor(who).map((tool) => tool.name);
+
+beforeEach(async () => {
+  t = await createTestApp();
+  alex = { id: t.admin.id, name: 'Alex', role: 'admin', cookie: t.cookie };
+  const b = await t.addMember({ name: 'Bea', role: 'adult' });
+  const s = await t.addMember({ name: 'Sam', role: 'child' });
+  bea = { id: b.member.id, name: 'Bea', role: 'adult', cookie: b.cookie };
+  sam = { id: s.member.id, name: 'Sam', role: 'child', cookie: s.cookie };
+});
+
+afterEach(async () => {
+  await t.close();
+});
+
+
+/* ─────────────────────────── Who is offered what ─────────────────────────── */
+
+const GROWN_UPS_ONLY = [
+  'get_meal_planning_context',
+  'plan_meals',
+  'get_trip_budget',
+  'get_date_night_ideas',
+  'get_home_summary',
+  'mark_home_job_done',
+  'find_home_item',
+  'log_meter_reading',
+  'get_mortgage',
+  'get_moving_plan',
+  'get_money',
+  'log_spending',
+  'get_vehicles',
+  'update_vehicle',
+];
+
+describe('the tool list depends on who is asking and what is switched on', () => {
+  it('offers grown-ups everything, and children everything but the grown-ups’ tools', () => {
+    const all = names({ app: t.app, role: 'adult' });
+    for (const tool of HOUSEHOLD_TOOLS) expect(all).toContain(tool.name);
+    // The built-in tools are still there, in front.
+    expect(all.indexOf('get_events')).toBeLessThan(all.indexOf('get_coming_up'));
+
+    const child = names({ app: t.app, role: 'child' });
+    for (const name of GROWN_UPS_ONLY) expect(child).not.toContain(name);
+    for (const name of ['get_coming_up', 'get_meals', 'add_meal_request', 'get_pets', 'mark_pet_care', 'get_trip', 'add_to_trip', 'get_occasions', 'get_gift_ideas', 'get_bucket_list', 'get_emergency_info', 'get_smart_home', 'control_lights']) {
+      expect(child).toContain(name);
+    }
+    // Renewals were grown-ups-only before; they still are.
+    expect(child).not.toContain('get_renewals');
+  });
+
+  it('leaves out a switched-off area’s tools, and refuses them if asked anyway', async () => {
+    await as(alex, 'PATCH', '/api/settings', { disabledModules: ['money', 'pets'] });
+    const offered = names({ app: t.app, role: 'admin' });
+    for (const name of ['get_money', 'log_spending', 'get_pets', 'mark_pet_care']) expect(offered).not.toContain(name);
+    expect(offered).toContain('get_vehicles');
+    expect(offered).toContain('get_coming_up');
+
+    const refused = await use(alex, 'get_money');
+    expect(refused.isError).toBe(true);
+    expect(refused.data.error).toContain('Money is switched off');
+
+    await as(alex, 'PATCH', '/api/settings', { disabledModules: [] });
+    expect(names({ app: t.app, role: 'admin' })).toContain('get_money');
+  });
+
+  it('sends the model only this person’s tools, through the real chat route', async () => {
+    t.app.config.anthropicApiKey = '';
+    t.app.settings.patch({ integrations: { anthropicApiKey: 'sk-ant-test' } });
+    const requests: LlmRequest[] = [];
+    const factory: LlmClientFactory = () => ({
+      stream(request) {
+        requests.push(JSON.parse(JSON.stringify(request)) as LlmRequest);
+        return {
+          onText: () => undefined,
+          finalMessage: async () =>
+            ({
+              id: 'msg',
+              type: 'message',
+              role: 'assistant',
+              model: request.model,
+              content: [{ type: 'text', text: 'Hello!', citations: null }],
+              stop_reason: 'end_turn',
+              stop_sequence: null,
+              usage: { input_tokens: 1, output_tokens: 1 },
+            }) as unknown as LlmMessage,
+        };
+      },
+    });
+    assistantState(t.app).llmFactory = factory;
+    const offered = async (who: Person) => {
+      const res = await t.app.inject({ method: 'POST', url: '/api/assistant/chat', headers: { cookie: who.cookie }, payload: { message: 'Hi' } });
+      expect(res.statusCode).toBe(200);
+      return (requests.at(-1)!.tools ?? []).map((tool) => (tool as { name: string }).name);
+    };
+
+    const forAlex = await offered(alex);
+    expect(forAlex).toContain('get_money');
+    expect(forAlex).toContain('control_lights');
+    const forSam = await offered(sam);
+    for (const name of GROWN_UPS_ONLY) expect(forSam).not.toContain(name);
+    expect(forSam).toContain('get_emergency_info');
+
+    await as(alex, 'PATCH', '/api/settings', { disabledModules: ['smarthome'] });
+    const switchedOff = await offered(alex);
+    expect(switchedOff).not.toContain('control_lights');
+    expect(switchedOff).not.toContain('get_smart_home');
+    const context = (requests.at(-1)!.system as { text: string }[])[1].text;
+    expect(context).toContain('Switched off in this household');
+    expect(context).toContain('Smart home');
+  });
+
+  it('a child cannot use money, vehicle or home tools — even if the role were misreported, the routes say no', async () => {
+    await as(alex, 'POST', '/api/money/incomes', { label: 'Salary', amount: 2600, memberId: alex.id, payDay: 28 });
+    await as(alex, 'POST', '/api/vehicles', { nickname: 'Polestar', make: 'Polestar', model: '2', fuel: 'electric', batteryKwh: 75 });
+    await as(alex, 'POST', '/api/house/jobs', { title: 'Boiler service', nextDue: plus(10), intervalMonths: 12 });
+
+    for (const [name, input] of [
+      ['get_money', {}],
+      ['log_spending', { amount: 5, category: 'Food' }],
+      ['get_vehicles', {}],
+      ['update_vehicle', { miles: 100 }],
+      ['get_home_summary', {}],
+      ['mark_home_job_done', { job: 'Boiler service' }],
+      ['get_mortgage', {}],
+    ] as const) {
+      const asked = await use(sam, name, input);
+      expect(asked.isError, name).toBe(true);
+      expect(asked.data.error).toContain('grown-ups');
+    }
+
+    // Pretend the tool list was wrong: the child's own session still decides.
+    const sneaky = { ...ctxFor(sam), role: 'adult' as Role };
+    for (const name of ['get_money', 'get_home_summary', 'mark_home_job_done', 'get_mortgage', 'find_home_item']) {
+      const asked = await use(sneaky, name, name === 'mark_home_job_done' ? { job: 'Boiler' } : name === 'find_home_item' ? { search: 'boiler' } : {});
+      expect(asked.isError, name).toBe(true);
+      expect(asked.content).not.toContain('2,600');
+    }
+    // Vehicles refuse a child (the routes answer 403), so there is nothing to see or change.
+    const cars = await use(sneaky, 'get_vehicles');
+    expect(cars.isError).toBe(true);
+    expect(cars.data.error).toContain('grown-ups');
+    expect(cars.data.vehicles).toBeUndefined();
+    expect(cars.content).not.toContain('Polestar');
+    expect((await use(sneaky, 'update_vehicle', { miles: 100 })).isError).toBe(true);
+    // But the emergency page is for everyone.
+    const emergency = await ok(sam, 'get_emergency_info');
+    expect(emergency.data.inDanger).toBe('Ring 999.');
+  });
+});
+
+/* ─────────────────────────────────── Meals ─────────────────────────────────── */
+
+describe('meals', () => {
+  const ing = (quantity: number, unit: string, name: string) => ({ quantity, unit, name });
+
+  async function kitchen() {
+    await as(alex, 'PUT', `/api/meals/preferences/${sam.id}`, { allergies: ['peanuts'] });
+    const satay = await as<Recipe>(alex, 'POST', '/api/meals/recipes', { title: 'Satay noodles', ingredients: [ing(2, 'tbsp', 'peanut butter'), ing(200, 'g', 'rice noodles')] });
+    const soup = await as<Recipe>(alex, 'POST', '/api/meals/recipes', { title: 'Tomato soup', ingredients: [ing(4, '', 'tomatoes'), ing(1, '', 'onion')] });
+    const pasta = await as<Recipe>(alex, 'POST', '/api/meals/recipes', { title: 'Pasta bake', ingredients: [ing(500, 'g', 'pasta'), ing(200, 'g', 'cheddar')] });
+    return { satay, soup, pasta };
+  }
+
+  it('plans a week end to end: an allergy clash is left out and reported, never planned', async () => {
+    await kitchen();
+    const res = await ok(alex, 'plan_meals', {
+      meals: [
+        { date: plus(1), recipe: 'Tomato soup', cook: 'Bea' },
+        { date: plus(2), recipe: 'Satay noodles' },
+        { date: plus(3), recipe: 'pasta bake' },
+        { date: plus(4), title: 'Takeaway' },
+        { date: plus(5), title: 'Out at the pub', eaters: ['Alex', 'Bea'] },
+      ],
+    });
+    expect(res.data.planned.map((m: { meal: string }) => m.meal)).toEqual(['Tomato soup', 'Pasta bake', 'Out at the pub']);
+    expect(res.data.planned[0].cook).toBe('Bea');
+    const leftOut = res.data.leftOut as { date: string; meal: string; why: string; note?: string }[];
+    expect(leftOut.map((m) => m.meal)).toEqual(['Satay noodles', 'Takeaway']);
+    expect(leftOut[0]).toMatchObject({ date: plus(2) });
+    expect(leftOut[0].why).toContain('peanuts');
+    expect(leftOut[0].why).toContain('Sam');
+    // Free text cannot be checked against Sam's allergy, so it is not planned for him either — and Ember says why.
+    expect(leftOut[1].why).toMatch(/checked/);
+    expect(leftOut[1].note).toContain('Meals page');
+    expect(res.data.tell).toContain('left out');
+    expect(res.actions).toHaveLength(1);
+    expect(res.actions[0].label).toContain('Planned 3 meals');
+
+    // Nothing that clashes was written.
+    const plan = await as<PlannedMeal[]>(alex, 'GET', `/api/meals/plan?from=${plus(1)}&to=${plus(6)}`);
+    expect(plan.map((m) => m.title).sort()).toEqual(['Out at the pub', 'Pasta bake', 'Tomato soup']);
+    expect(plan.every((m) => m.warnings.every((w) => w.kind !== 'allergy'))).toBe(true);
+    expect(plan.some((m) => m.title.startsWith('Satay'))).toBe(false);
+
+    // Changing one meal replaces it.
+    const swap = await ok(alex, 'plan_meals', { meals: [{ date: plus(4), recipe: 'Pasta bake' }], replace: true });
+    expect(swap.actions[0].label).toContain('Planned Pasta bake');
+
+    // A typo fails before anything is written.
+    const typo = await use(alex, 'plan_meals', { meals: [{ date: plus(5), recipe: 'Lasagne' }] });
+    expect(typo.isError).toBe(true);
+    expect(typo.data.error).toContain('No saved recipe matches');
+  });
+
+  it('lets the built-in planner fill a week without ever planning a clash', async () => {
+    await kitchen();
+    const res = await ok(alex, 'plan_meals', { weekStart: plus(7) });
+    const plan = await as<PlannedMeal[]>(alex, 'GET', `/api/meals/plan?from=${plus(7)}&to=${plus(13)}`);
+    expect(plan.every((m) => m.warnings.every((w) => w.kind !== 'allergy'))).toBe(true);
+    expect(plan.some((m) => m.title === 'Satay noodles' && m.eaterIds.length === 0)).toBe(false);
+    if (res.data.planned.length) expect(res.actions).toHaveLength(1);
+  });
+
+  it('reads the week, tonight and what to use up; takes requests; shops for the plan', async () => {
+    const { soup } = await kitchen();
+    await as(alex, 'PUT', '/api/meals/plan', { date: today, recipeId: soup.id });
+    await as(alex, 'PUT', '/api/meals/plan', { date: plus(1), title: 'Fish fingers' });
+    await as(alex, 'POST', '/api/meals/inventory', { name: 'Milk', place: 'fridge', expiresOn: plus(1) });
+
+    const week = await ok(alex, 'get_meals', { weekStart: today });
+    expect(week.data.meals.map((m: { meal: string }) => m.meal)).toEqual(['Tomato soup', 'Fish fingers']);
+    const tonight = await ok(sam, 'get_meals', { view: 'today' });
+    expect(tonight.data.tonight.meal).toBe('Tomato soup');
+    expect(tonight.data.tomorrow).toBe('Fish fingers');
+    const useUp = await ok(alex, 'get_meals', { view: 'use_it_up' });
+    expect(JSON.stringify(useUp.data.needsUsing)).toContain('Milk');
+
+    const context = await ok(alex, 'get_meal_planning_context', { weekStart: plus(7) });
+    const samEats = context.data.eaters.find((e: { name: string }) => e.name === 'Sam');
+    expect(samEats.allergies).toEqual(['peanuts']);
+    expect(context.data.recipes.find((r: { recipe: string }) => r.recipe === 'Satay noodles').doesNotSuit).toEqual(['Sam']);
+
+    const asked = await ok(sam, 'add_meal_request', { meal: 'Pizza', note: 'Friday please' });
+    expect(asked.actions[0].label).toBe('Asked for Pizza');
+    expect((await as<{ title: string }[]>(alex, 'GET', '/api/meals/requests')).map((r) => r.title)).toContain('Pizza');
+
+    const preview = await ok(alex, 'add_meal_shopping', { from: today, to: plus(1), preview: true });
+    expect(preview.data.added).toContain('preview');
+    expect(JSON.stringify(preview.data.toBuy).toLowerCase()).toContain('tomato');
+    const shop = await ok(alex, 'add_meal_shopping', { from: today, to: plus(1) });
+    expect(shop.data.list).toBe('Shopping');
+    expect(shop.actions[0].kind).toBe('list');
+    const listId = shop.actions[0].url.split('/').pop()!;
+    const list = await as<ListWithItems>(alex, 'GET', `/api/lists/${listId}`);
+    const onList = list.items.map((i) => i.text.toLowerCase()).join(' | ');
+    expect(onList).toContain('tomato');
+    expect(onList).toContain('onion');
+    // A second run adds nothing twice.
+    const again = await ok(alex, 'add_meal_shopping', { from: today, to: plus(1) });
+    expect(again.data.added).toEqual([]);
+    expect(again.data.alreadyOnTheList.length).toBeGreaterThan(0);
+  });
+});
+
+/* ─────────────────────────────────── Pets ──────────────────────────────────── */
+
+describe('pets', () => {
+  it('reads today’s care and what is coming up, and ticks things off as the person asking', async () => {
+    const pet = await as<{ id: string }>(alex, 'POST', '/api/pets', { name: 'Biscuit', species: 'dog' });
+    await as(alex, 'POST', `/api/pets/${pet.id}/meals`, { name: 'Breakfast', time: '07:30', food: 'Kibble', amount: '1 scoop' });
+    await as(alex, 'POST', `/api/pets/${pet.id}/meals`, { name: 'Tea', time: '17:00' });
+    await as(alex, 'POST', `/api/pets/${pet.id}/medications`, { name: 'Metacam', dose: '1 tablet', times: ['08:00'] });
+    await as(alex, 'POST', `/api/pets/${pet.id}/appointments`, { date: plus(3), reason: 'Ear check' });
+    await as(alex, 'POST', `/api/pets/${pet.id}/records`, { name: 'Booster', dateGiven: plus(-300), nextDue: plus(40) });
+
+    const care = await ok(sam, 'get_pets');
+    expect(care.data.meals.map((m: { meal: string }) => m.meal)).toEqual(['Breakfast', 'Tea']);
+    expect(care.data.medicines[0].medicine).toBe('Metacam');
+    expect(care.data.vetAppointments[0]).toMatchObject({ pet: 'Biscuit', date: plus(3), reason: 'Ear check' });
+    expect(care.data.vaccinationsAndTreatmentsDue.map((d: { what: string }) => d.what)).toContain('Booster');
+
+    const fed = await ok(sam, 'mark_pet_care', { what: 'fed', which: 'breakfast' });
+    expect(fed.data).toMatchObject({ pet: 'Biscuit', meal: 'Breakfast', fedBy: 'Sam' });
+    expect(fed.actions[0].label).toBe("Marked Biscuit's breakfast as fed");
+    const twice = await ok(alex, 'mark_pet_care', { what: 'fed', which: 'Breakfast' });
+    expect(twice.data.note).toContain('already ticked off by Sam');
+    expect(twice.actions ?? []).toEqual([]);
+
+    const walked = await ok(alex, 'mark_pet_care', { what: 'walked', minutes: 30, member: 'Bea' });
+    expect(walked.actions[0].label).toContain('(by Bea)');
+
+    // Medicines are not for children by default — the pets module says no, and Ember passes it on.
+    const kidMeds = await use(sam, 'mark_pet_care', { what: 'medicine' });
+    expect(kidMeds.isError).toBe(true);
+    const meds = await ok(alex, 'mark_pet_care', { what: 'medicine' });
+    expect(meds.data.medicine).toBe('Metacam');
+    expect(meds.actions[0].label).toBe("Marked Biscuit's Metacam as given");
+  });
+});
+
+/* ─────────────────────────────────── Trips ─────────────────────────────────── */
+
+describe('trips', () => {
+  it('shows the next trip, adds packing and ideas, and keeps the money for grown-ups', async () => {
+    const trip = await as<{ id: string }>(alex, 'POST', '/api/trips', {
+      name: 'Algarve',
+      destination: 'Albufeira',
+      country: 'Portugal',
+      startDate: plus(30),
+      endDate: plus(37),
+      status: 'booked',
+      travellerIds: [alex.id, bea.id, sam.id],
+    });
+    await as(alex, 'PUT', `/api/trips/${trip.id}/budget`, { lines: [{ category: 'food', planned: 500 }] });
+    await as(alex, 'POST', `/api/trips/${trip.id}/spends`, { amount: 142.3, category: 'food', note: 'Snacks for the flight' });
+
+    const next = await ok(sam, 'get_trip');
+    expect(next.data).toMatchObject({ trip: 'Algarve', where: 'Albufeira, Portugal', countdown: '30 sleeps to go' });
+    expect(next.data.toSortOut).toContain('No packing list yet');
+
+    const packing = await ok(sam, 'add_to_trip', { kind: 'packing', name: 'Teddy', for: 'me' });
+    expect(packing.actions[0].label).toBe('Added Teddy to your packing list for Algarve');
+    const idea = await ok(sam, 'add_to_trip', { trip: 'Portugal', kind: 'idea', name: 'Boat trip to the caves' });
+    expect(idea.actions[0].label).toContain('Boat trip to the caves');
+    const plan = await ok(alex, 'get_trip', { trip: 'algarve' });
+    expect(plan.data.ideas.map((i: { idea: string }) => i.idea)).toEqual(['Boat trip to the caves']);
+    expect(plan.data.packing.stillToPack).toEqual(['Teddy (Sam)']);
+
+    const money = await ok(alex, 'get_trip_budget');
+    expect(money.data.totals).toMatchObject({ budget: '£500', spent: '£142.30' });
+    expect(money.data.recentSpending[0].note).toBe('Snacks for the flight');
+    expect((await use(sam, 'get_trip_budget')).isError).toBe(true);
+    const sneaky = await use({ ...ctxFor(sam), role: 'adult' }, 'get_trip_budget');
+    expect(sneaky.isError).toBe(true);
+    expect(sneaky.content).not.toContain('142.30');
+  });
+});
+
+/* ───────────────────────── Occasions and gift secrecy ──────────────────────── */
+
+describe('occasions and presents', () => {
+  const SECRET = 'Lego space station';
+
+  async function party() {
+    const occasion = await as<{ id: string }>(alex, 'POST', '/api/occasions', { kind: 'custom', title: "Bea's party", date: plus(5), repeat: 'once', memberIds: [bea.id] });
+    const saved = await ok(alex, 'add_gift_idea', { for: 'Bea', name: SECRET, occasion: "Bea's party", price: 89.99, shop: 'Smyths' });
+    expect(saved.data.hiddenFrom).toContain('Bea');
+    expect(saved.actions[0].label).toBe(`Saved a gift idea for Bea: ${SECRET}`);
+    // Bea's own wishlist, with something Alex has quietly claimed.
+    await as(bea, 'POST', '/api/occasions/wishlists/items', { title: 'Noise-cancelling headphones', price: 120 });
+    const wishlist = await as<{ items: { id: string; title: string }[] }>(bea, 'GET', `/api/occasions/wishlists/${bea.id}`);
+    const headphones = wishlist.items.find((i) => i.title === 'Noise-cancelling headphones')!;
+    await t.app.inject({ method: 'POST', url: `/api/occasions/wishlists/items/${headphones.id}/claim`, headers: { cookie: alex.cookie }, payload: { occasionId: occasion.id } });
+    return occasion;
+  }
+
+  it('the person a present is for learns nothing about it from any tool; another grown-up sees it', async () => {
+    await party();
+
+    // Alex (not the recipient) sees it everywhere it belongs.
+    const ideas = await ok(alex, 'get_gift_ideas', { for: 'Bea' });
+    const lego = ideas.data.giftIdeas.find((g: { gift: string }) => g.gift === SECRET);
+    expect(lego).toMatchObject({ price: '£89.99', shop: 'Smyths', occasion: expect.stringContaining("Bea's party") });
+    expect(ideas.data.theirWishlist[0].someoneIsGettingIt).toEqual(['Alex']);
+    expect((await ok(alex, 'get_gift_ideas', { search: 'Lego' })).data.count).toBeGreaterThan(0);
+    expect((await ok(alex, 'get_gift_ideas', { occasion: "Bea's party" })).content).toContain(SECRET);
+    const alexSoon = await ok(alex, 'get_coming_up');
+    expect(alexSoon.content).toMatch(/presents? still to buy for Bea/);
+    const alexOccasions = await ok(alex, 'get_occasions');
+    expect(alexOccasions.data.occasions[0].presents.ideas).toBe(2); // the Lego, and the headphones Alex claimed from Bea's wishlist
+
+    // Bea, asking every way she can, gets nothing about it.
+    const asBea = [
+      await ok(bea, 'get_gift_ideas', { for: 'me' }),
+      await ok(bea, 'get_gift_ideas', { for: 'Bea' }),
+      await ok(bea, 'get_gift_ideas', { occasion: "Bea's party" }),
+      await ok(bea, 'get_gift_ideas', {}),
+      await ok(bea, 'get_gift_ideas', { search: 'Lego' }),
+      await ok(bea, 'get_gift_ideas', { search: 'space station' }),
+      await ok(bea, 'get_gift_ideas', { search: 'Smyths' }),
+      await ok(bea, 'get_occasions'),
+      await ok(bea, 'get_coming_up'),
+      await ok(bea, 'get_coming_up', { from: today, to: plus(60) }),
+    ];
+    for (const res of asBea) {
+      // (A search result repeats the words searched for; everything else is what Hearth found.)
+      const shown = JSON.stringify({ ...res.data, search: undefined });
+      expect(shown).not.toContain('Lego');
+      expect(shown).not.toContain('space station');
+      expect(shown).not.toContain('Smyths');
+      expect(shown).not.toContain('89.99');
+      expect(shown).not.toContain('still to buy');
+      // …and she cannot tell her headphones have been claimed.
+      expect(shown).not.toContain('someoneIsGettingIt');
+    }
+    const own = asBea[0].data;
+    expect(own.note).toContain('kept secret');
+    expect(own.giftIdeas).toBeUndefined();
+    expect(own.yourWishlist.map((w: { wants: string }) => w.wants)).toEqual(['Noise-cancelling headphones']);
+    expect(asBea[4].data.count).toBe(0);
+    // Present counts leave out anything that may be for her.
+    for (const o of asBea[7].data.occasions as { presents?: { ideas: number } }[]) expect(o.presents?.ideas ?? 0).toBe(0);
+
+    // Bea cannot add a present for herself either.
+    expect((await use(bea, 'add_gift_idea', { for: 'me', name: 'Something' })).isError).toBe(true);
+  });
+
+  it('hides a present from the children when asked to; date nights are for grown-ups; everyone sees the bucket list', async () => {
+    await as(alex, 'POST', '/api/occasions', { kind: 'custom', title: 'Christmas Day', date: plus(18), repeat: 'once' });
+    await ok(alex, 'add_gift_idea', { for: 'Bea', name: 'Fancy pen', hideFromChildren: true, hideFrom: [] });
+    expect((await ok(sam, 'get_gift_ideas', { for: 'Bea' })).content).not.toContain('Fancy pen');
+    expect((await ok(alex, 'get_gift_ideas', { for: 'Bea' })).content).toContain('Fancy pen');
+
+    await as(alex, 'POST', '/api/occasions/date-ideas', { title: 'Curry and a film', setting: 'home', roughCost: 25 });
+    const dates = await ok(alex, 'get_date_night_ideas', { with: ['Bea'], days: 14 });
+    expect(dates.data.for.sort()).toEqual(['Alex', 'Bea']);
+    expect(dates.data.freeTimes.length).toBeGreaterThan(0);
+    expect((await use(sam, 'get_date_night_ideas')).isError).toBe(true);
+
+    await as(sam, 'POST', '/api/occasions/bucket', { title: 'See the northern lights' });
+    const bucket = await ok(sam, 'get_bucket_list');
+    expect(bucket.data.toDo[0]).toMatchObject({ what: 'See the northern lights', suggestedBy: 'Sam' });
+  });
+});
+
+/* ───────────────────────────────── Our home ────────────────────────────────── */
+
+describe('our home', () => {
+  it('reads what needs attention, marks a job done, finds an appliance, logs a meter and does a mortgage what-if', async () => {
+    await as(alex, 'POST', '/api/house/jobs', { title: 'Boiler service', nextDue: plus(10), intervalMonths: 12, typicalCost: 90 });
+    await as(alex, 'POST', '/api/house/items', { name: 'Washing machine', brand: 'Bosch', model: 'Serie 6', serialNumber: 'SN-99812', room: 'Kitchen', warrantyEnds: plus(100), price: 499 });
+    const meter = await as<{ id: string }>(alex, 'POST', '/api/house/meters', { kind: 'electricity' });
+    await as(alex, 'POST', `/api/house/meters/${meter.id}/readings`, { date: plus(-30), value: 1000 });
+    await as(alex, 'POST', '/api/house/mortgage/parts', {
+      lender: 'Nationwide',
+      startDate: '2026-06-01',
+      originalLoan: 200_000,
+      interestRate: 5,
+      rateType: 'fixed',
+      fixedEnds: '2028-06-01',
+      followOnRate: 7.49,
+      monthlyPayment: 1169.18,
+      paymentDay: 1,
+      termEnds: '2051-06-01',
+      overpaymentAllowancePct: 10,
+    });
+    await as(alex, 'PUT', '/api/house/emergency/address', { address: '12 Acorn Road, Bristol BS1 1AA' });
+
+    const summary = await ok(bea, 'get_home_summary');
+    expect(summary.data.maintenance.dueOrOverdue.map((j: { job: string }) => j.job)).toContain('Boiler service');
+    expect(summary.data.mortgage.lender).toBe('Nationwide');
+
+    const done = await ok(alex, 'mark_home_job_done', { job: 'boiler', cost: 85, who: 'British Gas' });
+    expect(done.data.cost).toBe('£85');
+    expect(done.data.nextDue > plus(300)).toBe(true);
+    expect(done.actions[0].label).toContain('Marked Boiler service as done');
+
+    const found = await ok(alex, 'find_home_item', { search: 'washing machine' });
+    expect(found.data.items[0]).toMatchObject({ item: 'Washing machine', brand: 'Bosch', serialNumber: 'SN-99812', price: '£499' });
+    expect(found.data.items[0].warranty.ends).toBe(plus(100));
+    expect((await ok(alex, 'find_home_item', { search: 'piano' })).data.found).toBe(0);
+
+    const reading = await ok(alex, 'log_meter_reading', { meter: 'electricity', value: 1300 });
+    expect(reading.data.reading).toBe('1300 kWh');
+    expect(reading.data.usedSinceLastReading).toContain('300');
+    expect(reading.actions[0].label).toContain('1300');
+    // Said twice: saved once. Lower than before: refused until the person says the meter was changed.
+    expect((await ok(alex, 'log_meter_reading', { meter: 'electricity', value: 1300 })).data.alreadySaved).toBe(true);
+    const lower = await use(alex, 'log_meter_reading', { meter: 'electricity', value: 12 });
+    expect(lower.isError).toBe(true);
+    expect(lower.data.error).toContain('lower than the reading before it');
+    expect((await ok(alex, 'log_meter_reading', { meter: 'electricity', value: 12, kind: 'meter-change', newSerial: 'NEW-1' })).data.meterChanged).toContain('new meter');
+
+    const mortgage = await ok(alex, 'get_mortgage', { newRate: 4.5, extraMonthly: 100 });
+    expect(mortgage.data.mortgages[0]).toMatchObject({ lender: 'Nationwide', rate: '5% fixed', lendersBalance: '£200,000', lendersBalanceAsOf: '2026-06-01' });
+    expect(mortgage.data.mortgages[0].hearthsEstimate).toMatch(/^£1\d\d,\d{3}/);
+    expect(mortgage.data.mortgages[0].estimateNote).toContain("not the lender's figure");
+    expect(mortgage.data.whatIf.caveat).toContain('Rough estimates');
+    expect(mortgage.data.whatIf.payingExtra.interestSaved).toMatch(/^£/);
+
+    const emergency = await ok(sam, 'get_emergency_info');
+    expect(emergency.data.address).toBe('12 Acorn Road, Bristol BS1 1AA');
+    expect(emergency.data.numbers.some((n: { number: string }) => n.number === '999')).toBe(true);
+  });
+});
+
+/* ─────────────────────────────────── Money ─────────────────────────────────── */
+
+describe('money', () => {
+  it('reads the month, what is due, the budget, the forecast and goals; logs spending and says exactly what it logged', async () => {
+    await as(alex, 'POST', '/api/money/incomes', { label: 'Salary', amount: 2600, memberId: alex.id, payDay: 28 });
+    await as(alex, 'POST', '/api/money/payments', { name: 'Council tax', amount: 180 });
+    await as(alex, 'POST', '/api/money/goals', { name: 'Holiday fund', target: 2000, startingAmount: 500 });
+    const categories = await as<{ id: string; name: string }[]>(alex, 'GET', '/api/money/categories');
+    expect(categories.length).toBeGreaterThan(0);
+    const category = categories[0];
+
+    const summary = await ok(alex, 'get_money');
+    expect(summary.data.moneyIn).toBe('£2,600');
+    expect((await ok(alex, 'get_money', { view: 'due_soon', days: 40 })).data.total).toMatch(/^£/);
+    expect((await ok(alex, 'get_money', { view: 'budget' })).data.month).toBe(today.slice(0, 7));
+    expect((await ok(alex, 'get_money', { view: 'forecast' })).data.months).toHaveLength(12);
+    const goals = await ok(alex, 'get_money', { view: 'goals' });
+    expect(goals.data.goals[0]).toMatchObject({ goal: 'Holiday fund', target: '£2,000', saved: '£500' });
+    expect((await use(alex, 'get_money', { view: 'budget', month: 'December' })).isError).toBe(true);
+
+    const spent = await ok(bea, 'log_spending', { amount: 23.4, category: category.name, note: 'Big shop' });
+    expect(spent.data).toMatchObject({ logged: '£23.40', category: category.name, date: today });
+    expect(spent.actions[0].label).toBe(`Logged £23.40 spent on ${category.name}`);
+    const spends = await as<{ amount: number; note: string; memberId: string | null }[]>(alex, 'GET', '/api/money/spends');
+    expect(spends.find((s) => s.note === 'Big shop')).toMatchObject({ amount: 23.4 });
+
+    const unknown = await use(alex, 'log_spending', { amount: 5, category: 'Yachts' });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.data.error).toContain('No budget category matches');
+  });
+});
+
+/* ───────────────────────────────── Vehicles ────────────────────────────────── */
+
+describe('vehicles', () => {
+  it('reads the cars, tries a charge what-if without saving, and records battery, mileage and an MOT', async () => {
+    const car = await as<{ id: string }>(alex, 'POST', '/api/vehicles', { nickname: 'Polestar', registration: 'AB12 CDE', make: 'Polestar', model: '2', year: 2023, fuel: 'electric', batteryKwh: 75 });
+    await as(alex, 'POST', `/api/vehicles/${car.id}/dates`, { kind: 'mot', dueDate: plus(20) });
+
+    const cars = await ok(bea, 'get_vehicles');
+    expect(cars.data.vehicles[0]).toMatchObject({ name: 'Polestar', fuel: 'electric' });
+    expect(cars.data.vehicles[0].nextDates[0]).toMatchObject({ what: 'MOT', date: plus(20) });
+
+    const whatIf = await ok(bea, 'get_vehicles', { chargeFrom: 30, chargeTo: 80, readyBy: '07:00' });
+    expect(whatIf.data.whatIf.saved).toContain('Nothing was changed');
+    expect(whatIf.data.whatIf.to).toBe('80%');
+
+    const updated = await ok(alex, 'update_vehicle', { vehicle: 'ab12', batteryPercent: 40, charging: 'plugged-in', miles: 12_345, done: 'mot', cost: 54.85 });
+    expect(updated.data.recorded.battery.percent).toBe(40);
+    expect(updated.data.recorded.mileage.miles).toBe(12_345);
+    expect(updated.data.recorded.done).toMatchObject({ what: 'MOT', cost: '£54.85' });
+    expect(updated.data.recorded.done.nextDue > plus(300)).toBe(true);
+    expect(updated.actions.map((a) => a.label)).toEqual([`Set Polestar's battery to 40%`, 'Logged 12,345 miles for Polestar', expect.stringContaining("Marked Polestar's MOT as done")]);
+
+    const noTax = await use(alex, 'update_vehicle', { done: 'tax' });
+    expect(noTax.isError).toBe(true);
+    expect(noTax.data.error).toContain('no road tax date');
+  });
+});
+
+/* ──────────────────────────────── Smart home ───────────────────────────────── */
+
+describe('smart home', () => {
+  const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.super-secret-long-lived-token.c2lnbmF0dXJl';
+
+  async function connect() {
+    const ha = await startFakeHomeAssistant({ token: TOKEN });
+    const rt = smarthomeRuntime(t.app);
+    rt.seams.pollMs = 120;
+    rt.seams.backoffMs = [80];
+    rt.seams.publishMs = 150;
+    rt.seams.registryGraceMs = 400;
+    const res = await t.app.inject({ method: 'PUT', url: '/api/smarthome/connection', headers: { cookie: alex.cookie }, payload: { url: ha.url, token: TOKEN } });
+    expect(res.statusCode, res.body).toBe(200);
+    await as(alex, 'POST', '/api/smarthome/setup/done');
+    // Scenes are left out until an admin includes them.
+    const setup = await as<{ rooms: { things: { id: string; name: string }[] }[]; unassigned: { id: string; name: string }[] }>(alex, 'GET', '/api/smarthome/setup');
+    const movie = [...setup.rooms.flatMap((r) => r.things), ...setup.unassigned].find((x) => x.name === 'Movie night')!;
+    await as(alex, 'PATCH', `/api/smarthome/things/${movie.id}`, { included: true });
+    return ha;
+  }
+
+  it('reads the house and switches lights, scenes and heating by the names the family sees', async () => {
+    const ha = await connect();
+    try {
+      const view = await ok(alex, 'get_smart_home');
+      expect(view.data.available).toBe(true);
+      expect(view.data.lights.map((l: { name: string }) => l.name)).toContain('Hallway light');
+      expect(view.data.scenes).toContain('Movie night');
+      expect(view.content).not.toMatch(/\b(light|switch|climate|scene|script|sensor)\.[a-z0-9_]+/);
+
+      ha.calls.length = 0;
+      const on = await ok(alex, 'control_lights', { light: 'Hallway light', brightness: 40 });
+      expect(on.data.changed).toEqual(['Hallway light: on at 40%']);
+      expect(on.actions[0].label).toBe('Set Hallway light to 40%');
+      expect(ha.calls.at(-1)).toMatchObject({ domain: 'light', service: 'turn_on', data: { entity_id: 'light.hallway', brightness_pct: 40 } });
+
+      const off = await ok(alex, 'control_lights', { room: 'Kitchen', allOff: true });
+      expect(off.data.where).toBe('in Kitchen');
+      expect(off.data.lightsTurnedOff).toBeGreaterThan(0);
+
+      // Never a guess, never a Home Assistant identifier.
+      const raw = await use(alex, 'control_lights', { light: 'light.hallway', on: true });
+      expect(raw.isError).toBe(true);
+      expect(raw.data.error).toContain('not a Home Assistant identifier');
+      const vague = await use(alex, 'control_lights', { light: 'light', on: true });
+      expect(vague.isError).toBe(true);
+      const none = await use(alex, 'control_lights', { on: true });
+      expect(none.isError).toBe(true);
+
+      const scene = await ok(alex, 'run_scene', { scene: 'Movie night' });
+      expect(scene.actions[0].label).toBe('Ran Movie night');
+      expect(ha.calls.at(-1)).toMatchObject({ domain: 'scene', service: 'turn_on', data: { entity_id: 'scene.movie_night' } });
+
+      const heat = await ok(bea, 'set_heating', { zone: 'Living room', target: 21 });
+      expect(heat.data.changed).toEqual(['Living room heating: target 21°C']);
+      expect(ha.calls.at(-1)).toMatchObject({ domain: 'climate', service: 'set_temperature', data: { entity_id: 'climate.living_room', temperature: 21 } });
+      const water = await ok(bea, 'set_heating', { hotWater: false });
+      expect(water.actions[0].label).toBe('Turned hot water off');
+      const tooHot = await use(bea, 'set_heating', { zone: 'Living room', target: 99 });
+      expect(tooHot.isError).toBe(true);
+    } finally {
+      await ha.stop();
+    }
+  });
+
+  it('follows the household’s setting for what children may control', async () => {
+    const ha = await connect();
+    try {
+      // A child's allow-list starts empty: until a grown-up chooses something for Sam, not even a lamp.
+      ha.calls.length = 0;
+      const before = await use(sam, 'control_lights', { light: 'Reading lamp', on: true });
+      expect(before.isError).toBe(true);
+      expect((await use(sam, 'run_scene', { scene: 'Movie night' })).isError).toBe(true);
+      expect(ha.calls).toEqual([]);
+      // Children only ever control what a grown-up chose for them: give Sam the lamp, the living-room heating and a scene.
+      const access = await as<{ choices: { id: string; name: string }[] }>(alex, 'GET', '/api/smarthome/access');
+      const pick = access.choices.filter((c) => ['Reading lamp', 'Living room', 'Movie night'].includes(c.name)).map((c) => c.id);
+      await as(alex, 'PUT', `/api/smarthome/access/members/${sam.id}`, { thingIds: pick });
+      // The household default for children is lights only: the lamp they were given, not the heating.
+      expect((await ok(sam, 'control_lights', { light: 'Reading lamp', on: true })).isError).toBe(false);
+      const heat = await use(sam, 'set_heating', { zone: 'Living room', target: 25 });
+      expect(heat.isError).toBe(true);
+      expect(heat.data.error).toContain('Not allowed');
+      const sneakyHeat = await use({ ...ctxFor(sam), role: 'adult' }, 'set_heating', { zone: 'Living room', target: 25 });
+      expect(sneakyHeat.isError).toBe(true);
+
+      await as(alex, 'PUT', '/api/smarthome/setup/permissions', { children: 'lights_heating', display: 'view' });
+      expect((await use(sam, 'set_heating', { zone: 'Living room', target: 20 })).isError).toBe(false);
+
+      await as(alex, 'PUT', '/api/smarthome/setup/permissions', { children: 'none', display: 'view' });
+      ha.calls.length = 0;
+      const lights = await use(sam, 'control_lights', { light: 'Reading lamp', on: false });
+      expect(lights.isError).toBe(true);
+      expect((await use(sam, 'control_lights', { allOff: true })).isError).toBe(true);
+      expect((await use(sam, 'run_scene', { scene: 'Movie night' })).isError).toBe(true);
+      expect(ha.calls).toEqual([]);
+      const seen = (await as<SmartHomeView>(sam, 'GET', '/api/smarthome')).can;
+      expect(seen.lights).toBe(false);
+    } finally {
+      await ha.stop();
+    }
+  });
+
+  it('says so plainly when the smart home is not set up', async () => {
+    const view = await ok(alex, 'get_smart_home');
+    expect(view.data).toMatchObject({ available: false });
+    const lights = await use(alex, 'control_lights', { light: 'Hallway light', on: true });
+    expect(lights.isError).toBe(true);
+    expect(lights.data.error).toContain('not set up');
+  });
+});
+
+describe('moving house', () => {
+  it('reads the moving plan and the quotes through the same routes, for grown-ups only', async () => {
+    expect((await ok(alex, 'get_moving_plan')).data).toMatchObject({ moving: false });
+    const move = await as<{ id: string }>(alex, 'POST', '/api/house/moving', { kind: 'buying', offerDate: plus(-20), movingDay: plus(40) });
+    const job = await as<{ id: string }>(alex, 'POST', '/api/house/projects', { name: 'Removals', jobKind: 'removals', moveId: move.id });
+    await as(alex, 'POST', `/api/house/projects/${job.id}/quotes`, { from: 'Two Vans', amount: 1200 });
+    await as(alex, 'POST', `/api/house/projects/${job.id}/quotes`, { from: 'Larkmoor Removals', amount: 1450 });
+    const plan = (await ok(bea, 'get_moving_plan')).data;
+    expect(plan).toMatchObject({ moving: true, kind: 'buying', movingDay: { date: plus(40) } });
+    expect(plan.late.map((s: { step: string }) => s.step)).toContain('Choose a solicitor or conveyancer');
+    expect(plan.quotes).toEqual([{ job: 'Removals', quotes: 2, comparedOn: 'total price', cheapest: { from: 'Two Vans', total: '£1,200' }, chosen: 'not chosen yet' }]);
+    expect(names(ctxFor(sam))).not.toContain('get_moving_plan');
+    expect((await use(sam, 'get_moving_plan')).isError).toBe(true);
+  });
+});
+
+/* ───────────────────────────── Whole household ─────────────────────────────── */
+
+describe('coming up', () => {
+  it('lists dated things from every area, in plain words, for the person asking', async () => {
+    const pet = await as<{ id: string }>(alex, 'POST', '/api/pets', { name: 'Biscuit', species: 'dog' });
+    await as(alex, 'POST', `/api/pets/${pet.id}/appointments`, { date: plus(2), reason: 'Jabs' });
+    await as(alex, 'POST', '/api/occasions', { kind: 'custom', title: 'School play', date: plus(4), repeat: 'once' });
+    const soon = await ok(sam, 'get_coming_up');
+    expect(soon.data.from).toBe(today);
+    expect(soon.data.to).toBe(plus(14));
+    const areas = soon.data.items.map((i: { area: string }) => i.area);
+    expect(areas).toContain('Pets');
+    expect(areas).toContain('Occasions and gifts');
+    expect(soon.data.items.find((i: { what: string }) => i.what === 'School play')).toMatchObject({ date: plus(4) });
+    expect(JSON.stringify(soon.data)).not.toMatch(/"(id|memberIds|url)"/);
+    expect((await use(sam, 'get_coming_up', { from: plus(3), to: plus(1) })).isError).toBe(true);
+  });
+});
+
+/* Runs last (tests in a file run in order): every household tool has worked at least once above. */
+describe('coverage', () => {
+  it('has made at least one working call to every household tool', () => {
+    expect(HOUSEHOLD_TOOLS.map((tool) => tool.name).filter((name) => !worked.has(name))).toEqual([]);
+  });
+});

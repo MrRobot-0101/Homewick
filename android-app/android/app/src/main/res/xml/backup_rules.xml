@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 and earlier: what Android's automatic backup may copy off the phone.
+
+  CapacitorStorage.xml is where the app keeps the server address and any access headers typed on
+  the connect screen (a reverse proxy's token or password). Those headers are secrets that must
+  stay on this phone, so the whole file is left out; after restoring a backup the app simply asks
+  for the address again. Keep in step with data_extraction_rules.xml.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="CapacitorStorage.xml" />
+</full-backup-content>

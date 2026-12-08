@@ -1,0 +1,247 @@
+/**
+ * Live ICS feeds and the local-events routes, with made-up events at a fictional venue:
+ *  - RFC 5545 output: TZID + VTIMEZONE across the March and October clock changes, VALUE=DATE all-day
+ *    events with exclusive DTEND, multi-day runs, stable UIDs, SEQUENCE, STATUS:CANCELLED;
+ *  - permissions: signed out, child, wall display, and revoked or rotated feed links.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { displayCookie, noInternet } from '../../../test/scenario-kit.js';
+import { addDays, localDate } from '../../../core/util.js';
+import { parseIcs } from '../../calendar/ics.js';
+import { createEventIngest } from '../events/ingest.js';
+import { localEventsOf } from '../events/setup.js';
+import { SYNTHETIC_EVENTS } from '../sources/synthetic-events.js';
+import type { SourcedEvent } from '../sources/types.js';
+import { buildFeed, type FeedItem } from './ics.js';
+
+const WG = SYNTHETIC_EVENTS;
+const RADIO = 'Radio Days: a Tribute Night';
+const fromVenue = WG.find((e) => e.title === RADIO)!;
+/** The same show as a tourism site lists it: it fills gaps such as the postcode. */
+const vbRadio: SourcedEvent = { ...fromVenue, sourceEventId: 'https://whatson.example/radio-days', url: 'https://whatson.example/radio-days', postcode: 'LM1 1AA' };
+
+const item = (over: Partial<FeedItem>): FeedItem => ({
+  uid: 'abc@hearth',
+  title: 'Event',
+  description: '',
+  allDay: false,
+  start: '2027-03-27T19:30:00.000Z',
+  end: null,
+  location: 'Town Hall, Larkmoor',
+  url: 'https://events.example/whats-on/radio-days',
+  categories: ['Live music'],
+  status: 'scheduled',
+  sequence: 0,
+  created: '2026-12-07T10:00:00.000Z',
+  updated: '2026-12-07T10:00:00.000Z',
+  ...over,
+});
+const unfold = (ics: string) => ics.replace(/\r\n[ \t]/g, '');
+const block = (ics: string, uid: string) => {
+  const all = unfold(ics).split('BEGIN:VEVENT').slice(1);
+  return all.find((b) => b.includes(`UID:${uid}`))!;
+};
+
+describe('ICS output', () => {
+  // Dates on both 2027 clock-change weekends (27/28 March, 30/31 October).
+  const ics = buildFeed({
+    name: 'Local Events',
+    description: 'Test',
+    timezone: 'Europe/London',
+    items: [
+      item({ uid: 'gmt@hearth', title: 'House of Fun', start: '2027-03-27T19:30:00.000Z' }),
+      item({ uid: 'bst@hearth', title: 'After the clocks go forward', start: '2027-03-28T18:30:00.000Z', end: '2027-03-28T21:00:00.000Z' }),
+      item({ uid: 'back@hearth', title: 'After the clocks go back', start: '2027-10-31T19:30:00.000Z' }),
+      item({ uid: 'oneday@hearth', title: 'Rock The Gardens', allDay: true, start: '2027-01-29', end: '2027-01-29' }),
+      item({ uid: 'run@hearth', title: 'Mrs Doubtfire', allDay: true, start: '2027-08-17', end: '2027-09-05', sequence: 3 }),
+      item({ uid: 'gone@hearth', title: RADIO, status: 'cancelled', sequence: 2 }),
+      item({ uid: 'later@hearth', title: 'The Reunion', status: 'postponed' }),
+    ],
+  });
+
+  it('is a calendar the big apps accept: CRLF lines no longer than 75 octets, PRODID, VERSION, name and timezone', () => {
+    expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
+    for (const line of ics.split('\r\n')) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+    expect(ics).toContain('VERSION:2.0');
+    expect(ics).toMatch(/PRODID:/);
+    expect(ics).toContain('X-WR-CALNAME:Local Events');
+    expect(ics).toContain('X-WR-TIMEZONE:Europe/London');
+    expect(unfold(ics)).toMatch(/BEGIN:VTIMEZONE\r\nTZID:Europe\/London[\s\S]*BEGIN:DAYLIGHT[\s\S]*BEGIN:STANDARD|BEGIN:VTIMEZONE\r\nTZID:Europe\/London[\s\S]*BEGIN:STANDARD[\s\S]*BEGIN:DAYLIGHT/);
+  });
+
+  it('writes local wall-clock times with TZID on both sides of the clock changes', () => {
+    expect(block(ics, 'gmt@hearth')).toContain('DTSTART;TZID=Europe/London:20270327T193000');
+    expect(block(ics, 'bst@hearth')).toContain('DTSTART;TZID=Europe/London:20270328T193000');
+    expect(block(ics, 'bst@hearth')).toContain('DTEND;TZID=Europe/London:20270328T220000');
+    expect(block(ics, 'back@hearth')).toContain('DTSTART;TZID=Europe/London:20271031T193000');
+    // No end given: an hour.
+    expect(block(ics, 'gmt@hearth')).toContain('DTEND;TZID=Europe/London:20270327T203000');
+  });
+
+  it('all-day and multi-day events use VALUE=DATE with an exclusive end', () => {
+    expect(block(ics, 'oneday@hearth')).toContain('DTSTART;VALUE=DATE:20270129');
+    expect(block(ics, 'oneday@hearth')).toContain('DTEND;VALUE=DATE:20270130');
+    expect(block(ics, 'run@hearth')).toContain('DTSTART;VALUE=DATE:20270817');
+    expect(block(ics, 'run@hearth')).toContain('DTEND;VALUE=DATE:20270906');
+    expect(block(ics, 'run@hearth')).toContain('SEQUENCE:3');
+  });
+
+  it('cancelled and postponed events stay in the feed, marked', () => {
+    const gone = block(ics, 'gone@hearth');
+    expect(gone).toContain('STATUS:CANCELLED');
+    expect(gone).toContain('SUMMARY:Cancelled: Radio Days: a Tribute Night');
+    expect(gone).toContain('SEQUENCE:2');
+    const later = block(ics, 'later@hearth');
+    expect(later).toContain('STATUS:TENTATIVE');
+    expect(later).toContain('SUMMARY:Postponed: The Reunion');
+  });
+
+  it('reads back with the same instants and dates (Hearth’s own ICS parser)', () => {
+    const back = parseIcs(ics, 'Europe/London');
+    const byUid = new Map(back.map((e) => [e.uid, e]));
+    expect(new Date(byUid.get('bst@hearth')!.start).toISOString()).toBe('2027-03-28T18:30:00.000Z');
+    expect(new Date(byUid.get('back@hearth')!.start).toISOString()).toBe('2027-10-31T19:30:00.000Z');
+    expect(byUid.get('run@hearth')).toMatchObject({ allDay: true, start: '2027-08-17' });
+  });
+});
+
+/* ───────────────────────── Routes and permissions ───────────────────────── */
+
+describe('local events routes', () => {
+  let t: TestApp;
+  beforeEach(async () => {
+    noInternet();
+    t = await createTestApp();
+    // Measure from home, as the family would.
+    expect((await t.api('PUT', '/api/discover/prefs', { home: { label: 'Larkmoor', latitude: 52.2, longitude: -1.2 } })).status).toBe(200);
+    const le = localEventsOf(t.app)!;
+    const ing = createEventIngest({ store: le.service.store, timezone: le.service.tz });
+    const today = localDate('Europe/London');
+    const window = { from: today, to: addDays(today, 366), fromUtc: new Date(`${today}T00:00:00Z`), toUtc: new Date(`${addDays(today, 367)}T00:00:00Z`) };
+    const meta = (sourceId: string, priority: number) => ({ sourceId, label: sourceId, priority, complete: true, notModified: false, at: new Date(), window });
+    ing.ingest(WG, meta('townhall', 3));
+    ing.ingest([vbRadio], meta('whatson', 1));
+  });
+  afterEach(async () => {
+    await t.close();
+  });
+
+  const get = (url: string, cookie?: string) => t.app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });
+
+  it('lists upcoming events, searchable and filterable, with the same show from two sources once', async () => {
+    const all = await t.api('GET', '/api/discover/local');
+    expect(all.status).toBe(200);
+    expect(all.body.total).toBe(WG.length);
+    const radio = all.body.events.filter((e: { title: string }) => e.title === RADIO);
+    expect(radio).toHaveLength(1);
+    expect(radio[0].sources.map((s: { sourceId: string }) => s.sourceId).sort()).toEqual(['townhall', 'whatson']);
+
+    const comedy = await t.api('GET', '/api/discover/local?category=comedy-theatre&q=club');
+    expect(comedy.body.events.map((e: { title: string }) => e.title)).toEqual(['Comedy Club Night']);
+
+    // Budget is for the party: two tickets from £36.08 is over £60, under £80.
+    const tight = await t.api('GET', '/api/discover/local?q=radio&budget=60&people=2');
+    const titles = (r: { body: { events: { title: string }[] } }) => r.body.events.map((e) => e.title);
+    expect(titles(tight)).not.toContain(RADIO);
+    const ok = await t.api('GET', '/api/discover/local?q=radio&budget=80&people=2');
+    expect(titles(ok)).toContain(RADIO);
+  });
+
+  it('signed out: nothing', async () => {
+    expect((await get('/api/discover/local')).statusCode).toBe(401);
+    expect((await get('/api/discover/feeds')).statusCode).toBe(401);
+    expect((await get('/api/discover/admin/sources')).statusCode).toBe(401);
+  });
+
+  it('a child sees family things, not date-night-only ones, and cannot change household settings or sources', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    const adult = await t.api('GET', '/api/discover/local?category=date-night');
+    expect(adult.body.events.length).toBeGreaterThan(0);
+    const kid = await get('/api/discover/local?category=date-night', finn.cookie);
+    expect(kid.statusCode).toBe(200);
+    for (const e of kid.json().events) expect(e.categories).toContain('family');
+    expect((await t.app.inject({ method: 'PUT', url: '/api/discover/prefs', headers: { cookie: finn.cookie }, payload: { radiusKm: 5 } })).statusCode).toBe(403);
+    expect((await get('/api/discover/admin/sources', finn.cookie)).statusCode).toBe(403);
+    const feeds = (await get('/api/discover/feeds', finn.cookie)).json();
+    expect(feeds.household).toEqual([]);
+    expect(feeds.categories).toEqual([]);
+  });
+
+  it('the wall display can look, but not save, hide, add or have feeds', async () => {
+    const display = await displayCookie(t);
+    expect((await get('/api/discover/local', display)).statusCode).toBe(200);
+    const id = (await t.api('GET', '/api/discover/local?q=radio')).body.events[0].id;
+    expect((await t.app.inject({ method: 'PUT', url: `/api/discover/local/${id}/saved`, headers: { cookie: display }, payload: { on: true } })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: `/api/discover/local/${id}/calendar`, headers: { cookie: display }, payload: {} })).statusCode).toBe(403);
+    expect((await get('/api/discover/feeds', display)).statusCode).toBe(403);
+    const prefs = (await get('/api/discover/prefs', display)).json();
+    expect(prefs.home.latitude).toBeNull();
+  });
+
+  it('nothing reaches the family calendar until someone adds it; adding twice is refused', async () => {
+    const id = (await t.api('GET', '/api/discover/local?q=radio')).body.events[0].id;
+    const before = await t.api('GET', '/api/events?from=2027-05-06&to=2027-05-06');
+    expect(before.body).toHaveLength(0);
+    const added = await t.api('POST', `/api/discover/local/${id}/calendar`, {});
+    expect(added.status).toBe(200);
+    expect(added.body.calendarEventId).toBeTruthy();
+    const after = await t.api('GET', '/api/events?from=2027-05-06&to=2027-05-06');
+    expect(after.body.map((e: { title: string }) => e.title)).toEqual([RADIO]);
+    expect((await t.api('POST', `/api/discover/local/${id}/calendar`, {})).status).toBe(409);
+  });
+
+  it('saved and hidden are each person’s own', async () => {
+    const sam = await t.addMember({ name: 'Sam' });
+    const radio = (list: { id: string; title: string }[]) => list.filter((e) => e.title === RADIO);
+    const id = radio((await t.api('GET', '/api/discover/local?q=radio')).body.events)[0].id;
+    const hid = await t.api('PUT', `/api/discover/local/${id}/hidden`, { on: true });
+    expect(hid.status, JSON.stringify(hid.body)).toBe(200);
+    expect(radio((await t.api('GET', '/api/discover/local?q=radio')).body.events)).toHaveLength(0);
+    expect(radio((await get('/api/discover/local?q=radio', sam.cookie)).json().events)).toHaveLength(1);
+    await t.app.inject({ method: 'PUT', url: `/api/discover/local/${id}/saved`, headers: { cookie: sam.cookie }, payload: { on: true } });
+    expect((await get('/api/discover/local?saved=true', sam.cookie)).json().events).toHaveLength(1);
+    expect((await t.api('GET', '/api/discover/local?saved=true')).body.events).toHaveLength(0);
+  });
+
+  it('household and category feeds need the household token; rotating it kills the old links', async () => {
+    const feeds = (await t.api('GET', '/api/discover/feeds')).body;
+    const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, '');
+    const main = path(feeds.household[0].url);
+    const res = await get(main);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/calendar');
+    expect(res.body).toContain('X-WR-CALNAME:Local Events');
+    expect(unfold(res.body)).toMatch(/SUMMARY:Radio Days: a Tribute Night/);
+
+    const music = path(feeds.categories.find((c: { key: string }) => c.key === 'music').url);
+    const musicIcs = unfold((await get(music)).body);
+    expect(musicIcs).toMatch(/SUMMARY:Radio Days: a Tribute Night/);
+    expect(musicIcs).not.toMatch(/SUMMARY:Comedy Club Night/);
+
+    expect((await get('/ical/discover/not-a-real-token/local-events.ics')).statusCode).toBe(404);
+    await t.api('POST', '/api/discover/feeds/household/rotate');
+    expect((await get(main)).statusCode).toBe(404);
+    const fresh = (await t.api('GET', '/api/discover/feeds')).body;
+    expect((await get(path(fresh.household[0].url))).statusCode).toBe(200);
+  });
+
+  it('a personal feed follows that person’s choices and stops at once when revoked', async () => {
+    const made = (await t.api('POST', '/api/discover/feeds/personal')).body;
+    const url = made.personal.url.replace(/^https?:\/\/[^/]+/, '');
+    await t.api('PUT', '/api/discover/prefs/me', { categories: ['sports-exhibitions'] });
+    const ics = unfold((await get(url)).body);
+    expect(ics).toMatch(/SUMMARY:Championship Darts Night/);
+    expect(ics).not.toMatch(/SUMMARY:Radio Days: a Tribute Night/);
+    // The personal token cannot open the household feed.
+    expect((await get(url.replace('/me.ics', '/local-events.ics'))).statusCode).toBe(404);
+    await t.api('DELETE', '/api/discover/feeds/personal');
+    expect((await get(url)).statusCode).toBe(404);
+  });
+
+  it('the calendar layer lists events for a range, never as household events', async () => {
+    const layer = await t.api('GET', '/api/discover/layer?from=2027-05-06&to=2027-05-06');
+    expect(layer.status).toBe(200);
+    expect(layer.body.map((e: { title: string }) => e.title)).toContain(RADIO);
+  });
+});

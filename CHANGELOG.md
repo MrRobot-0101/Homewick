@@ -1,0 +1,62 @@
+# Changelog
+
+Releases 0.1 to 0.4 were private. 0.5 is the first public release. Technical names keep the original name,
+Hearth (`hearth`, `hearth-data`, `HEARTH_…`, the Android app ID `app.hearth.family`), so existing
+installations, phones and backups carry on working.
+
+## 0.5
+
+Released 2026-12-08. The first public release. Homewick is in active development, and things are likely to
+break between releases: keep backups.
+
+- **Updating is pulling the new image:** `docker compose pull && docker compose up -d`. Before it updates the
+  database, Homewick makes and verifies a backup, listed in Settings → Backups as "Before updating to 0.5". If
+  that backup fails, it does not start and leaves the data untouched. It also refuses to start on data that a
+  newer version has updated.
+- **Changes made with no signal are kept and sent later.** Ticking and adding list items, editing an item,
+  ticking chores and marking a pet as fed work offline on phones and on the wall display. They are sent in
+  order when the connection is back, each with its own request id so it is never applied twice. If someone
+  else changed the same thing meanwhile, **Review** shows both versions. Money, PINs, signing in, settings,
+  uploads and deleting always need a connection.
+- **Your own Today, and wall layouts.** Each person chooses their Today cards, their order and their width.
+  Admins can save wall-display layouts (Morning, Evening, Guests), switch them by time of day and give one
+  display its own layout.
+- **Moving house and quote comparisons** in Our home: a dated plan from offer to moving day, a change-of-address
+  list built from your suppliers, and quotes side by side with totals over the contract.
+
+## 0.4
+
+Released 2026-12-08.
+
+- Docker images for each release, for amd64 and arm64, with and without the council bin-days helper.
+- Calendar week view: every event can be tapped, with larger touch targets and a "+N" button for busy times.
+- Finish setting up: every step happens inside the guide.
+- The household's name is always shown in full.
+- Wall display: no empty gap beside the photo frame in landscape, and panels that do not fit wait for the next
+  hour instead of being cut off.
+- Version numbers come from the `VERSION` file.
+- Security updates: zod 4, sharp 0.35, node-ical 0.27, @fastify/static 11 and react-router 7.18.
+
+## 0.3
+
+Released 2026-12-07.
+
+- Homewick name and branding.
+- Verified nightly backups, with a weekly test restore.
+- A PIN for every grown-up on new devices.
+- Wall-display and accessibility improvements.
+
+## 0.2
+
+Released 2026-12-07.
+
+- New areas: Occasions, Pets, Trips, Our home, Money, Vehicles, Meals and Smart home (Home Assistant).
+- Search across everything, Recently deleted (30 days), an Activity history, export, devices and storage
+  settings, and integrations health.
+- Each wall display can be set up on its own.
+- Bin days from the council.
+
+## 0.1
+
+Released 2026-12-06. The first release: the family calendar, lists, chores, photos, bin days, notifications
+and the wall display.

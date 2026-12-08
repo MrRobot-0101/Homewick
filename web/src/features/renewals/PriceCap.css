@@ -1,0 +1,22 @@
+/* The price cap panel on the energy page (PriceCap.tsx). */
+.rnw-cap { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; scroll-margin-top: var(--space-6); }
+.rnw-cap__card { display: flex; flex-direction: column; gap: var(--space-3); }
+.rnw-cap__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.rnw-cap__head > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rnw-cap__pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.rnw-cap__figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.rnw-cap__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.rnw-cap__sub { margin: var(--space-2) 0 0; font-size: var(--text-md, 1rem); }
+.rnw-cap__rates, .rnw-cap__history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.rnw-cap__rates > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.rnw-cap__rates > li > div { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.rnw-cap__rowactions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
+.rnw-cap__history > li { font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.rnw-more { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.rnw-more > summary { min-height: 44px; display: flex; align-items: center; padding: 0 var(--space-4); font-weight: 650; cursor: pointer; }
+.rnw-more__body { display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-4) var(--space-4); }
+.rnw-error { margin: 0; color: var(--danger); font-size: var(--text-sm); line-height: 1.45; }
+.rnw-cap code { font-size: 0.9em; overflow-wrap: anywhere; }
+@media (min-width: 640px) {
+  .rnw-cap__pair, .rnw-cap__figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,0 +1,182 @@
+/**
+ * Door and window alerts: something left open, everyone out with something open, and the
+ * bedtime check. Evaluated when a door, window, lock or person changes and on every tick.
+ *
+ * Hearth keeps its own episodes rather than trusting Home Assistant's `last_changed`, which
+ * moves when someone goes from one zone to another, when a sensor briefly drops out, and when
+ * Home Assistant restarts:
+ *  - "open since" per door, window, garage door and lock: starts when it is first seen open,
+ *    ends only when it is seen closed (or is left out of Hearth);
+ *  - "everyone left at": starts when every matched person is seen away, ends only when someone
+ *    is seen home.
+ * "No signal" (`unavailable`/`unknown`) never starts or ends an episode. Each alert's dedupe
+ * key names its episode, so one episode means one message.
+ *
+ * Alerts go to the grown-ups unless the family picked people, and always to named members —
+ * never to wall displays, and never to children unless someone chose them.
+ */
+import type { ID, SmartAlertSettings, SmartOpening } from '@hearth/shared';
+import { localDate, localTime } from '../../core/util.js';
+import { isAvailable, readOpening, readPerson } from './read.js';
+import type { Runtime } from './runtime.js';
+import type { Thing } from './store.js';
+
+/** How long everyone must have been out before saying so (phones flap at the edge of the garden). */
+export const AWAY_GRACE_MS = 3 * 60_000;
+/** The bedtime check goes out from the chosen time until this long after it. */
+const BEDTIME_WINDOW_MIN = 120;
+
+const OPENING_KINDS: Thing['kind'][] = ['door', 'window', 'garage', 'lock'];
+
+const sent = new WeakMap<Runtime, Set<string>>();
+
+export function listOf(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** When Hearth first saw each open thing open (ms), by thing id. */
+export function openSince(rt: Runtime): Record<ID, number> {
+  return rt.store.kv<Record<ID, number>>('openSince', () => ({}));
+}
+
+/** The people "everyone" means: included, matched to someone in the family, and not hiding. */
+export function trackedPeople(rt: Runtime): Thing[] {
+  const members = new Set(rt.members().map((m) => m.id));
+  const hidden = rt.store.presenceHidden();
+  return rt.store.things().filter((t) => t.kind === 'person' && rt.visible(t) && t.memberId !== null && members.has(t.memberId) && !hidden.has(t.memberId));
+}
+
+const startOf = (lastChanged: string, now: number): number => {
+  const t = Date.parse(lastChanged);
+  return Number.isFinite(t) ? Math.min(t, now) : now;
+};
+
+/** Bring the episodes up to date with what Home Assistant says now. Cheap; safe to call often. */
+export function trackEpisodes(rt: Runtime): void {
+  const now = rt.now().getTime();
+  const store = rt.store;
+
+  const before = openSince(rt);
+  const next: Record<ID, number> = {};
+  for (const t of store.things()) {
+    if (!OPENING_KINDS.includes(t.kind) || !rt.visible(t)) continue;
+    const s = rt.stateOf(t);
+    const known = before[t.id];
+    if (!isAvailable(s)) {
+      // No signal: the episode (if any) carries on untouched.
+      if (known !== undefined) next[t.id] = known;
+      continue;
+    }
+    if (readOpening(t, s).open) next[t.id] = known ?? startOf(s.last_changed, now);
+  }
+  if (JSON.stringify(next) !== JSON.stringify(before)) store.setKv('openSince', next);
+
+  const was = store.kv<number | null>('everyoneLeftAt', () => null);
+  let left = was;
+  const people = trackedPeople(rt);
+  if (!people.length) left = null;
+  else {
+    const states = people.map((p) => rt.stateOf(p));
+    if (states.some((s) => isAvailable(s) && readPerson(s).home === true)) left = null;
+    else if (left === null && states.every((s) => isAvailable(s) && readPerson(s).home === false)) {
+      left = Math.max(...states.map((s) => startOf(s!.last_changed, now)));
+    }
+    // Otherwise someone has no signal: neither a departure nor a return.
+  }
+  if (left !== was) store.setKv('everyoneLeftAt', left);
+}
+
+/** When the last person left, if every (matched, non-hidden) person is away; null otherwise. */
+export function everyoneAwaySince(rt: Runtime): number | null {
+  return rt.store.kv<number | null>('everyoneLeftAt', () => null);
+}
+
+/** Everything that is open or unlocked right now among the things the family included; `since` is when Hearth first saw it open. */
+export function openThings(rt: Runtime): SmartOpening[] {
+  const since = openSince(rt);
+  return rt.store
+    .things()
+    .filter((t) => OPENING_KINDS.includes(t.kind) && rt.visible(t))
+    .map((t) => readOpening(t, rt.stateOf(t)))
+    .filter((o) => o.available && o.open)
+    .map((o) => (since[o.id] !== undefined ? { ...o, since: new Date(since[o.id]).toISOString() } : o));
+}
+
+/** Who door alerts go to: the people chosen (any since removed are skipped), otherwise every grown-up. */
+export function alertRecipients(rt: Runtime, settings: SmartAlertSettings): ID[] {
+  const members = rt.members();
+  const known = new Set(members.map((m) => m.id));
+  const chosen = settings.memberIds.filter((id) => known.has(id));
+  if (chosen.length) return chosen;
+  return members.filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
+}
+
+function describeOpen(open: SmartOpening[]): string {
+  const ajar = open.filter((o) => o.kind !== 'lock').map((o) => o.name);
+  const unlocked = open.filter((o) => o.kind === 'lock').map((o) => o.name);
+  const parts: string[] = [];
+  if (ajar.length) parts.push(`${listOf(ajar)} ${ajar.length === 1 ? 'is' : 'are'} open`);
+  if (unlocked.length) parts.push(`${listOf(unlocked)} ${unlocked.length === 1 ? 'is' : 'are'} unlocked`);
+  const text = parts.join(', and ');
+  return text ? `${text}.` : '';
+}
+
+const minutesOfDay = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+export async function evaluateAlerts(rt: Runtime): Promise<void> {
+  if (!rt.configured() || !rt.setupDone() || !rt.client?.connected) return;
+  trackEpisodes(rt);
+  const notify = rt.app.services.notify;
+  if (!notify) return;
+  const settings: SmartAlertSettings = rt.store.alerts();
+  if (settings.leftOpenMinutes === null && !settings.everyoneLeft && !settings.bedtimeCheck) return;
+  const memberIds = alertRecipients(rt, settings);
+  if (!memberIds.length) return;
+
+  let done = sent.get(rt);
+  if (!done) sent.set(rt, (done = new Set()));
+  const send = async (key: string, title: string, body: string) => {
+    if (done.has(key)) return;
+    done.add(key);
+    if (done.size > 500) done.clear();
+    await notify.send({ kind: 'smarthome', title, body, url: '/smarthome', memberIds, dedupeKey: key });
+  };
+
+  const now = rt.now();
+  const open = openThings(rt);
+
+  if (settings.leftOpenMinutes !== null) {
+    for (const o of open) {
+      if (o.kind === 'lock' || !o.since) continue;
+      const minutes = Math.floor((now.getTime() - Date.parse(o.since)) / 60_000);
+      if (minutes < settings.leftOpenMinutes) continue;
+      await send(`smarthome:left-open:${o.id}:${o.since}`, `${o.name} left open`, `It has been open for ${minutes >= 120 ? `${Math.floor(minutes / 60)} hours` : `${minutes} minutes`}.`);
+    }
+  }
+
+  if (settings.everyoneLeft && open.length) {
+    const since = everyoneAwaySince(rt);
+    if (since !== null && now.getTime() - since >= AWAY_GRACE_MS) {
+      await send(`smarthome:everyone-left:${new Date(since).toISOString()}`, open.length === 1 ? 'Everyone is out and something is open' : `Everyone is out and ${open.length} things are open`, describeOpen(open));
+    }
+  }
+
+  if (settings.bedtimeCheck) {
+    const tz = rt.timezone();
+    const today = localDate(tz, now);
+    const mins = minutesOfDay(localTime(tz, now));
+    const start = minutesOfDay(settings.bedtimeTime);
+    if (mins >= start && mins < start + BEDTIME_WINDOW_MIN && rt.store.kv<string | null>('bedtime', () => null) !== today) {
+      rt.store.setKv('bedtime', today);
+      if (open.length) {
+        const lightsOn = rt.store.things().filter((t) => rt.lightLike(t) && rt.visible(t) && rt.stateOf(t)?.state === 'on').length;
+        const lights = lightsOn ? ` ${lightsOn === 1 ? 'One light is' : `${lightsOn} lights are`} still on.` : '';
+        await send(`smarthome:bedtime:${today}`, `Bedtime check: ${open.length === 1 ? 'one thing' : `${open.length} things`} still open`, `${describeOpen(open)}${lights}`);
+      }
+    }
+  }
+}

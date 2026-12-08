@@ -1,0 +1,459 @@
+# Backing up, restoring and moving Homewick
+
+Homewick keeps everything in your home, which means looking after a copy is up
+to you. If the computer that runs Homewick is lost or its disk fails and there
+is no backup, the family calendar, every photo and every saved document go
+with it.
+
+The good news: everything is in **one folder**, and a backup is just a copy of
+that folder taken at a moment when Homewick is not half-way through writing to
+it.
+
+- [Homewick's built-in backups](#homewicks-built-in-backups)
+- [Restoring a built-in backup](#restoring-a-built-in-backup)
+- [What is in the data folder](#what-is-in-the-data-folder)
+- [Where the data folder is](#where-the-data-folder-is)
+- [The simple way: stop, copy, start](#the-simple-way-stop-copy-start)
+- [Backing up without stopping Homewick](#backing-up-without-stopping-homewick)
+- [Doing it automatically](#doing-it-automatically)
+- [Looking after the copies](#looking-after-the-copies)
+- [Restoring](#restoring)
+- [Moving to a new machine](#moving-to-a-new-machine)
+- [What is not in the data folder](#what-is-not-in-the-data-folder)
+
+## Homewick's built-in backups
+
+Homewick backs itself up every night, checks each copy, and shows how it is
+going under **Settings → Backups** (admins only).
+
+- **When:** every night after 02:30 household time (change it under *More
+  options*). An admin can also press **Back up now**.
+- **Where:** the folder named by `BACKUP_DIR`. With Docker Compose that is
+  `/backups` inside the container, a separate volume called `hearth-backups`
+  (`hearth_hearth-backups` in `docker volume ls`). Without Docker it defaults
+  to a `backups` folder inside the data folder. **A different disk is much
+  better:** a backup on the same disk does not survive that disk failing, and
+  the Backups page says so when it is on the same disk. For example, in
+  `compose.yaml` replace `hearth-backups:/backups` with
+  `/mnt/usb/hearth-backups:/backups` (the folder must be writable by uid
+  1000: `sudo chown -R 1000:1000 /mnt/usb/hearth-backups`).
+- **What:** each backup is a folder, `hearth-backup-2026-12-07-023112`, holding
+  - `hearth.db`: the whole database, copied with SQLite's own backup command
+    while Homewick carries on (settings, sign-ins and keys are inside it);
+  - `photos/` and `attachments/`: every photo and attached document;
+  - `manifest.json`: the Homewick version, the list of database updates
+    (migrations) the copy has had, the number of rows in every table, and the
+    size and SHA-256 checksum of every file;
+  - `verified.json`: written only once the copy has been checked;
+  - `README.txt`: a short note on restoring it.
+
+  A photo that has not changed since the previous backup is hard-linked to the
+  previous backup's copy instead of being copied again, so a week of nightly
+  backups takes little more room than one. (Copying a backup folder elsewhere
+  with `cp -a` or `rsync -aH` keeps it that way.)
+- **Checked every time:** straight after writing a backup Homewick opens the
+  copy, runs SQLite's `PRAGMA integrity_check`, compares every table's row
+  count with the manifest and every file's checksum with the manifest. Only a
+  backup that passes is counted as a backup. One that fails is deleted (so it
+  can never be mistaken for a good one), tried once more, and the admins get a
+  notification. **The Backups page never shows a backup as good unless it
+  passed these checks.**
+- **Before an update:** when a newer version of Homewick starts on data an
+  older version last used, it first makes one of these backups, checks it the
+  same way, and lists it as **Before updating to 0.5**. Only then does it
+  update the database; if the backup fails, it does not start and changes
+  nothing. Restoring that backup with the previous release is how to go back
+  (see [Going back to the previous version](INSTALL.md#going-back-to-the-previous-version)).
+- **Restoration test:** once a week (and whenever an admin presses **Test a
+  restore**) Homewick copies the newest backup's database into a temporary
+  folder, starts a complete second Homewick on it (which runs any database
+  updates, as a real restore would), checks its integrity and contents, then
+  throws it away. The result is shown on the Backups page.
+- **How many are kept:** the newest backup of each of the last 7 days, plus
+  the newest of each of the last 4 weeks (change both under *More options*;
+  `BACKUP_KEEP_NIGHTLY` and `BACKUP_KEEP_WEEKLY` set the starting values), and
+  the two newest backups made before an update. The newest good backup is never
+  removed. Homewick only ever removes folders it
+  made itself (`hearth-backup-…`); anything else in the folder is left alone.
+- **Switching it off:** Settings → Backups → *Back up every night*, or
+  `BACKUP_ENABLED=0` for a new install. If you back up another way (the
+  methods below, or a NAS), Homewick can't see those copies; the Backups page
+  shows them as "not visible to Homewick" rather than pretending they are fine.
+- **Not included:** your `.env`, `compose.yaml` and `deploy/Caddyfile`.
+  Keep your own copy of those (see [the end of this page](#what-is-not-in-the-data-folder)).
+
+**Copy the backups somewhere else now and then** (see [Looking after the
+copies](#looking-after-the-copies)). For Docker:
+
+```sh
+mkdir -p offsite
+docker run --rm -v hearth_hearth-backups:/backups:ro -v "$PWD/offsite:/out" alpine \
+  sh -c 'cp -a /backups/. /out/'
+```
+
+## Restoring a built-in backup
+
+A built-in backup folder has the same layout as the data folder, so restoring
+is a copy. Pick the backup you want: the newest one with a `verified.json`
+inside (the Backups page lists them by date).
+
+### Docker
+
+From the folder that holds `compose.yaml`, with the backup's name in
+place of `hearth-backup-2026-12-07-023112`:
+
+```sh
+docker compose stop hearth
+docker compose run --rm --no-deps --user root hearth sh -c '
+  set -e
+  B=/backups/hearth-backup-2026-12-07-023112
+  test -f "$B/verified.json"
+  find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
+  cp "$B/hearth.db" /data/hearth.db
+  [ -d "$B/photos" ] && cp -a "$B/photos" /data/
+  [ -d "$B/attachments" ] && cp -a "$B/attachments" /data/
+  chown -R node:node /data'
+docker compose start hearth
+```
+
+The long command checks the backup was verified, empties the data volume
+(leaving a `backups` folder alone, if your backups are kept there), copies the
+database, photos and attachments back, and gives the files to the user Homewick
+runs as. `manifest.json`, `verified.json` and `README.txt` are not needed in
+the data folder. Homewick applies any newer database updates as it starts.
+
+### Node.js and systemd
+
+```sh
+B=/var/lib/hearth/data/backups/hearth-backup-2026-12-07-023112   # or your BACKUP_DIR
+test -f "$B/verified.json" && echo "verified backup"
+sudo systemctl stop hearth
+sudo mkdir -p /root/hearth-restore && sudo cp -a "$B" /root/hearth-restore/   # in case it is inside the data folder
+B=/root/hearth-restore/$(basename "$B")
+sudo find /var/lib/hearth/data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
+sudo cp "$B/hearth.db" /var/lib/hearth/data/
+[ -d "$B/photos" ] && sudo cp -a "$B/photos" /var/lib/hearth/data/
+[ -d "$B/attachments" ] && sudo cp -a "$B/attachments" /var/lib/hearth/data/
+sudo chown -R hearth:hearth /var/lib/hearth/data
+sudo systemctl start hearth
+```
+
+Then follow [Afterwards](#afterwards). To check a backup by hand on any
+computer with `sqlite3`: `sqlite3 hearth.db 'PRAGMA integrity_check'` should
+print `ok`, and `sha256sum` of each file should match `manifest.json`.
+
+## What is in the data folder
+
+| Item | What it is |
+| --- | --- |
+| `hearth.db` | The database: the household, family members, events, lists, chores, bins, renewals, pets, trips, meals, gifts and wishlists, the home inventory and mortgage, money, vehicles, the smart-home set-up, saved places, notifications, settings, Ember's conversations — everything except the photo and document files themselves |
+| `hearth.db-wal`, `hearth.db-shm` | Working files that sit beside the database once Homewick has run. They belong with `hearth.db` as it is at that moment (see below), so copy them along with it when Homewick is stopped — and never mix them with a `hearth.db` from another time |
+| `photos/` | One folder per album. Each photo is stored three times: the original as it was uploaded (`….original.jpg` and so on), a screen-sized copy (`….display.webp`) and a thumbnail (`….thumb.webp`) |
+| `backups/` | Homewick's own nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose does). Leave it out of the copies below: `tar … --exclude=./backups` |
+| `attachments/` | Files attached to things in Homewick: receipts, warranties, manuals, booking confirmations, vet letters, policy documents, recipe photos. Each file is stored as it was uploaded, with a small preview image for pictures |
+
+That is all of it. There is nothing stored anywhere else, and nothing in the
+cloud.
+
+The `attachments/` folder only appears once someone has attached a file to
+something. If it is there, it must be in every backup: the database remembers
+that a receipt exists, but the receipt itself is in that folder.
+
+The database also holds things that should stay private: any Ticketmaster,
+Anthropic or DVLA keys entered in Settings, the token Homewick uses to talk to
+Home Assistant, the secret part of your calendar link,
+everyone's sign-ins, and the keys Homewick uses to send notifications to your
+phones. **Treat a backup as carefully as you treat Homewick itself.**
+
+### Why you cannot just copy the folder while Homewick is running
+
+Homewick's database is SQLite running in what is called "write-ahead" mode. New
+changes are written first to the `hearth.db-wal` file and folded into
+`hearth.db` a little later. If you copy the files while Homewick is running you
+can catch them mid-change — a `hearth.db` from one moment and a `-wal` from
+another — and the copy may be missing recent changes or, occasionally, be
+unreadable.
+
+Photos and attachments are different: each file is written once and never
+changed, so they are always safe to copy.
+
+So there are two safe ways to back up:
+
+1. **stop Homewick, copy the folder, start Homewick** — simplest, and the one to
+   use if in doubt; or
+2. **ask SQLite for a consistent copy of the database** while Homewick carries
+   on, then copy the photos and attachments.
+
+## Where the data folder is
+
+| How you installed | Data folder |
+| --- | --- |
+| Docker Compose (the default) | A Docker volume called `hearth-data`, shown as `hearth_hearth-data` by `docker volume ls`. Inside the container it is `/data` |
+| Docker Compose with a folder instead of a volume (the `./data:/data` option in `compose.yaml`) | The `data` folder next to `compose.yaml` |
+| Node.js with the systemd unit from `deploy/hearth.service` | `/var/lib/hearth/data` |
+| Node.js started by hand with `npm start` | The `data` folder inside the Homewick folder, unless `DATA_DIR` says otherwise |
+
+If you are not sure, it is the folder that contains `hearth.db`.
+
+## The simple way: stop, copy, start
+
+Homewick is only off for as long as the copy takes — usually well under a
+minute unless you have a very large photo collection. Phones show their last
+view in the meantime and catch up when it is back.
+
+### Docker
+
+Run these from the folder that holds `compose.yaml`:
+
+```sh
+mkdir -p backups
+docker compose stop hearth
+docker compose run --rm --no-deps --user root \
+  -v "$PWD/backups:/backup" \
+  hearth tar czf "/backup/hearth-$(date +%F).tar.gz" -C /data .
+docker compose start hearth
+```
+
+The third command starts a throwaway container that can see Homewick's data and
+packs all of it into one file, `backups/hearth-2026-12-06.tar.gz` (with
+today's date). The file belongs to `root`, so use `sudo` if you need to move
+or delete it.
+
+If you chose the `./data:/data` option, it is simpler still:
+
+```sh
+docker compose stop hearth
+sudo tar czf "hearth-$(date +%F).tar.gz" -C data .
+docker compose start hearth
+```
+
+### Node.js and systemd
+
+```sh
+sudo systemctl stop hearth
+sudo tar czf "hearth-$(date +%F).tar.gz" -C /var/lib/hearth/data .
+sudo systemctl start hearth
+```
+
+If you run Homewick by hand, stop it (Ctrl+C), copy the `data` folder, and start
+it again.
+
+## Backing up without stopping Homewick
+
+If you would rather not stop Homewick — or want a backup every night without
+thinking about it — let SQLite make the database copy. SQLite's own "backup"
+command produces a complete, consistent `hearth.db` even while Homewick is
+writing to the original.
+
+### Node.js and systemd
+
+Install the SQLite command-line tool once:
+
+```sh
+sudo apt install sqlite3
+```
+
+Then, for each backup:
+
+```sh
+sudo mkdir -p /var/backups/hearth
+sudo sqlite3 /var/lib/hearth/data/hearth.db ".backup '/var/backups/hearth/hearth.db'"
+sudo cp -a /var/lib/hearth/data/photos /var/backups/hearth/
+[ -d /var/lib/hearth/data/attachments ] && sudo cp -a /var/lib/hearth/data/attachments /var/backups/hearth/
+```
+
+The first command is the safe database copy; the second copies the photos and
+the third copies the attachments (it does nothing if nobody has attached a
+file yet). `/var/backups/hearth` now holds a complete backup — a `hearth.db`,
+a `photos` folder and, if you have any, an `attachments` folder. There are no `-wal` or `-shm` files beside this copy, which
+is exactly right: SQLite has already folded everything into the one file.
+
+(`cp -a` copies every photo every time. If you have `rsync` installed,
+`sudo rsync -a --delete /var/lib/hearth/data/photos/ /var/backups/hearth/photos/`
+copies only what has changed; do the same for `attachments/`.)
+
+### Docker
+
+The container does not include the `sqlite3` tool, but Homewick's own database
+library can do the same job. Run these from the folder that holds
+`compose.yaml`:
+
+```sh
+mkdir -p backups/latest
+docker compose exec hearth node -e "require('better-sqlite3')('/data/hearth.db', { readonly: true }).backup('/tmp/hearth.db').then(() => console.log('Database copied'))"
+docker compose cp hearth:/tmp/hearth.db backups/latest/hearth.db
+docker compose cp hearth:/data/photos backups/latest/
+docker compose exec hearth test -d /data/attachments && docker compose cp hearth:/data/attachments backups/latest/
+docker compose exec hearth rm /tmp/hearth.db
+```
+
+The second command makes the safe copy inside the container, the third and
+fourth bring the database copy and the photos out to `backups/latest`, the
+fifth brings the attachments out if there are any, and the last one tidies
+up.
+
+## Doing it automatically
+
+A backup you have to remember is a backup that stops happening. Put the
+commands in a small script and let the computer run it every night.
+
+For the Docker route, save this as `backup.sh` in the Homewick folder (next to
+`compose.yaml`):
+
+```sh
+#!/bin/sh
+# Nightly Hearth backup: stop, archive the data, start again, keep 14 days.
+set -e
+cd "$(dirname "$0")"
+mkdir -p backups
+docker compose stop hearth
+docker compose run --rm --no-deps --user root \
+  -v "$PWD/backups:/backup" \
+  hearth tar czf "/backup/hearth-$(date +%F).tar.gz" -C /data . || status=$?
+docker compose start hearth
+find backups -name 'hearth-*.tar.gz' -mtime +14 -delete
+exit "${status:-0}"
+```
+
+Make it runnable with `chmod +x backup.sh`, try it once by hand with
+`sudo ./backup.sh`, then schedule it. Run `sudo crontab -e` and add a line
+such as:
+
+```
+15 3 * * * /home/pi/hearth/backup.sh
+```
+
+(Use the real path to your Homewick folder.) That runs at a quarter past three
+every morning. The script starts Homewick again even if the archive step fails.
+
+For the Node.js route the script is the commands from
+[above](#nodejs-and-systemd-1), scheduled the same way.
+
+## Looking after the copies
+
+- **Keep a copy somewhere else.** A backup on the same disk as Homewick does not
+  survive that disk failing. Copy it to a USB drive, a NAS, another computer,
+  or a cloud drive you trust. Many NAS boxes and tools such as `rsync` or
+  `rclone` can do this on a schedule.
+- **Remember what is inside.** The backup holds your family's calendar,
+  photos and paperwork, plus the secrets listed [above](#what-is-in-the-data-folder). If it
+  is going to someone else's computer — a cloud drive, say — encrypt it first.
+  For example, `gpg -c hearth-2026-12-06.tar.gz` asks for a passphrase and
+  writes an encrypted `hearth-2026-12-06.tar.gz.gpg`; upload that one.
+- **Once a week is plenty for most families.** Nightly is better if you add a
+  lot of photos.
+- **Test it once.** A backup is only proven when it has been restored. The
+  restore steps below work just as well on a spare computer, and take ten
+  minutes.
+
+## Restoring
+
+Restoring replaces everything in the data folder with the contents of the
+backup. **Homewick must be stopped while you do it** — it keeps settings in
+memory while it runs, and would carry on writing to files you are trying to
+replace.
+
+A restored data folder must contain `hearth.db` and `photos/` (and
+`attachments/` if the backup has one), and must
+**not** contain a `hearth.db-wal` or `hearth.db-shm` left over from the data
+you are replacing. Emptying the folder before restoring takes care of that.
+
+### Docker
+
+From the folder that holds `compose.yaml`, with the backup file in
+`backups/`:
+
+```sh
+docker compose stop hearth
+docker compose run --rm --no-deps --user root \
+  -v "$PWD/backups:/backup" \
+  hearth sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/hearth-2026-12-06.tar.gz -C /data && chown -R node:node /data'
+docker compose start hearth
+```
+
+Change the file name to the backup you want. The long command empties the
+data volume, unpacks the backup into it, and makes sure Homewick is allowed to
+read and write the files.
+
+If your backup is a `hearth.db` with `photos` and `attachments` folders rather than a
+`.tar.gz` (the "without stopping" method), put them in `backups/latest` and
+use this as the middle command instead:
+
+```sh
+docker compose run --rm --no-deps --user root \
+  -v "$PWD/backups:/backup" \
+  hearth sh -c 'find /data -mindepth 1 -delete && cp -a /backup/latest/. /data/ && chown -R node:node /data'
+```
+
+### Node.js and systemd
+
+```sh
+sudo systemctl stop hearth
+sudo find /var/lib/hearth/data -mindepth 1 -delete
+sudo tar xzf hearth-2026-12-06.tar.gz -C /var/lib/hearth/data
+sudo chown -R hearth:hearth /var/lib/hearth/data
+sudo systemctl start hearth
+```
+
+For a backup made of `hearth.db` and the `photos` and `attachments` folders, replace the `tar` line with
+`sudo cp -a /var/backups/hearth/. /var/lib/hearth/data/`.
+
+### Afterwards
+
+- Open Homewick and check the calendar and a photo album look right.
+- Everything is as it was when the backup was taken. Anything added since then
+  is gone.
+- Phones and wall displays that were signed in when the backup was taken are
+  still signed in. Anyone added or invited after the backup needs inviting
+  again.
+
+## Moving to a new machine
+
+Moving Homewick is a backup on the old machine and a restore on the new one.
+
+1. **Install Homewick on the new machine**, following [INSTALL.md](INSTALL.md),
+   but stop before setting up a household — do not go through the "Welcome to
+   Homewick" screen. With Docker, `docker compose up -d --build` followed by
+   `docker compose stop hearth` leaves you with an empty, stopped install.
+2. **Copy your settings file.** Bring `.env` across from the old machine (and
+   `deploy/Caddyfile` if you use Caddy).
+3. **Back up the old machine** using
+   [the simple way](#the-simple-way-stop-copy-start), and **leave Homewick
+   stopped there** so nobody adds anything to the old copy while you move.
+4. **Copy the backup file** to the new machine — on a USB stick, or with
+   `scp hearth-2026-12-06.tar.gz pi@new-machine:hearth/backups/`.
+5. **Restore it** on the new machine using the steps
+   [above](#restoring), and start Homewick.
+6. **Point everyone at the new machine.**
+   - If Homewick keeps **the same address** — the same domain name, or the same
+     Tailscale machine name — phones and displays carry on as if nothing has
+     happened. They stay signed in and notifications keep working.
+   - If **the address changes**, update `PUBLIC_URL` in `.env` and restart
+     Homewick. Phones treat a new address as a new app: open the new address on
+     each phone, install it again, and switch notifications back on under
+     **Settings → Notifications**. The quickest way to sign everyone in is a
+     fresh invite for each person (**Settings → Family**). Pair the wall
+     display again under **Settings → Wall display**, and replace the calendar
+     link in any calendar app that subscribes to Homewick
+     ([PHONES.md](PHONES.md#seeing-homewick-events-in-google-calendar)).
+7. **Check, then retire the old machine.** Once you are happy, delete the old
+   data — remember it contains your family's information — and set up the
+   backup routine on the new machine.
+
+The backup works across different kinds of computer: a backup taken on a
+Raspberry Pi restores on an ordinary PC and the other way round, and between
+the Docker and Node.js routes.
+
+## What is not in the data folder
+
+A few things live outside it and are worth keeping a copy of, though none of
+them hold family data:
+
+- **`.env`** — your `PUBLIC_URL` and any keys you put there rather than in
+  Settings.
+- **`deploy/Caddyfile`**, if you use Caddy. (Caddy's certificates live in its
+  own Docker volumes and do not need backing up — Caddy fetches new ones.)
+- **Any changes you made to `compose.yaml`.**
+
+The Homewick program itself does not need backing up: it can always be
+downloaded again.

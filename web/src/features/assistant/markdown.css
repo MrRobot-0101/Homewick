@@ -1,0 +1,11 @@
+/* Markdown-lite: paragraphs, bold, bullets. */
+.ember-md { display: flex; flex-direction: column; gap: 0.6em; min-width: 0; overflow-wrap: anywhere; }
+.ember-md strong { font-weight: 700; }
+.ember-md ul { display: flex; flex-direction: column; gap: 0.3em; }
+.ember-md li { position: relative; padding-left: 1.15em; }
+.ember-md li::before { content: ''; position: absolute; left: 0.18em; top: 0.56em; width: 0.4em; height: 0.4em; border-radius: 50%; background: var(--accent-2); }
+.ember-md__caret { display: inline-block; width: 0.5em; height: 0.5em; margin-left: 0.3em; border-radius: 50%; background: var(--accent-2); animation: ember-md-caret 0.9s ease-in-out infinite; }
+@keyframes ember-md-caret {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.1); }
+}

@@ -1,0 +1,1674 @@
+/**
+ * Hearth shared API contract.
+ *
+ * This file is the single source of truth for every JSON shape that crosses
+ * the wire between server and clients. Server modules must return exactly
+ * these shapes; web features must consume exactly these shapes.
+ *
+ * Conventions
+ * - IDs are opaque strings.
+ * - `IsoDateTime` is a UTC instant: "2026-12-06T18:30:00.000Z".
+ * - `IsoDate` is a calendar day in the household timezone: "2026-12-06".
+ * - Timed events use IsoDateTime for start/end; all-day events use IsoDate
+ *   for start/end, with `end` INCLUSIVE (a one-day event has start === end).
+ * - Errors: non-2xx responses carry `ApiError`.
+ */
+
+import type { AppearanceChoice, HouseholdAppearance, PaletteId } from './palettes.js';
+import type { DisplayLayoutPlan, DisplayScheduleEntry, PanelSizes, WidgetSize } from './widgets.js';
+
+export type ID = string;
+export type IsoDateTime = string;
+export type IsoDate = string;
+
+export interface ApiError {
+  error: string; // machine code, e.g. "not_found", "validation", "forbidden"
+  message: string; // human readable
+}
+
+/* ───────────────────────────── Auth & members ───────────────────────────── */
+
+export type Role = 'admin' | 'adult' | 'child';
+/** Session role: a member role, or a paired wall display. */
+export type SessionRole = Role | 'display';
+
+export interface Member {
+  id: ID;
+  name: string;
+  /** Hex colour used for this person everywhere, e.g. "#E0654A". */
+  color: string;
+  /** A single emoji used as the avatar. */
+  avatar: string;
+  role: Role;
+  birthday: IsoDate | null;
+  hasPin: boolean;
+  createdAt: IsoDateTime;
+}
+
+export interface MemberInput {
+  name: string;
+  color?: string;
+  avatar?: string;
+  role?: Role;
+  birthday?: IsoDate | null;
+  /** 4–8 digit PIN. Omit to leave unchanged; null removes it (children only: grown-ups always have one). */
+  pin?: string | null;
+  /** PATCH of your own PIN when you already have one: the PIN you have now. */
+  currentPin?: string;
+}
+
+/** GET /api/auth/status (public) */
+export interface AuthStatus {
+  /** False until the first-run setup has created the household. */
+  setupComplete: boolean;
+  householdName: string;
+  session: Session | null;
+  /** Members shown on the "who are you?" login screen. Empty before setup. */
+  members: (Pick<Member, 'id' | 'name' | 'color' | 'avatar' | 'hasPin'> & {
+    /**
+     * False when this person cannot be chosen here: a grown-up (or, when the household asks for it,
+     * a child) who has not set a PIN yet. They sign in with a link from an admin instead.
+     */
+    canSignIn?: boolean;
+  })[];
+  /** The household's default palette and light/dark choice, so sign-in screens already look right. */
+  appearance?: HouseholdAppearance;
+  /**
+   * True only on a demo server (HEARTH_DEMO=1): the synthetic showcase household, with every
+   * integration simulated. Absent on a real install.
+   */
+  demo?: boolean;
+  /** Demo server only: who is who in the sample household, their PINs, and when the data next resets. */
+  demoGuide?: DemoGuide;
+}
+
+/** The sign-in page's note on a demo server (HEARTH_DEMO=1). Never sent by a real install. */
+export interface DemoGuide {
+  people: { memberId: ID; name: string; role: Role; /** null = no PIN, a tap signs in */ pin: string | null; about: string }[];
+  /** Hours between resets; null when the data is never reset. */
+  resetEveryHours: number | null;
+  nextResetAt: IsoDateTime | null;
+  /** The time zone the reset times are counted in. */
+  timezone: string;
+}
+
+export interface Session {
+  role: SessionRole;
+  /** Null for display sessions. */
+  member: Member | null;
+  /**
+   * True for a grown-up signed in from before PINs were required: they must set one before anything
+   * else (the server refuses other changes with `403 pin_required`).
+   */
+  mustSetPin?: boolean;
+  /** For a wall display: which display link this is. */
+  display?: { id: ID; name: string } | null;
+}
+
+/** POST /api/auth/setup (public, only before setup) */
+export interface SetupInput {
+  householdName: string;
+  member: MemberInput; // becomes the admin
+  locationName?: string;
+  latitude?: number;
+  longitude?: number;
+  postcode?: string;
+  timezone?: string;
+}
+
+/** POST /api/auth/login (public) */
+export interface LoginInput {
+  memberId: ID;
+  pin?: string;
+}
+
+/** POST /api/auth/invites (admin) → Invite */
+export interface Invite {
+  code: string;
+  /** Absolute URL to open on the new phone: `${origin}/join?code=…`. */
+  url: string;
+  /** If set, the invite logs in as this existing member; else creates one. */
+  memberId: ID | null;
+  expiresAt: IsoDateTime;
+}
+
+/** POST /api/auth/join (public) */
+export interface JoinInput {
+  code: string;
+  /** Required when the invite is not bound to an existing member. */
+  member?: MemberInput;
+  /** Optional PIN to set for an existing member. */
+  pin?: string;
+}
+
+/** POST /api/auth/display-links (admin) → DisplayLink */
+export interface DisplayLink {
+  id: ID;
+  name: string;
+  /** Absolute URL to open once on the wall display; it pairs and redirects to /display. Blank when listed again. */
+  url: string;
+  createdAt: IsoDateTime;
+  /** This display's own choices; null fields follow the household defaults. */
+  config?: DisplayDeviceConfig;
+  /** When a display paired with this link last asked for anything; null if never opened. */
+  lastSeenAt?: IsoDateTime | null;
+  /** How many screens are signed in with this link. */
+  sessions?: number;
+}
+
+/** One wall display's own configuration (PATCH /api/auth/display-links/:id, admin). */
+export interface DisplayDeviceConfig {
+  /**
+   * Panels for this display, top to bottom. Null = the household's list (Settings → Wall display).
+   * Kept from before saved layouts: used only while `layoutId` is null.
+   */
+  panels: DisplayPanel[] | null;
+  /**
+   * A saved layout this display always shows (`DisplayLayout.id`). Null or missing = follow the household
+   * default, including its time-of-day changes (or `panels` above, when this display has its own list).
+   */
+  layoutId?: ID | null;
+  /** Lists pinned on this display. Null = the household's choice. */
+  pinnedListIds: ID[] | null;
+  /** Areas this display may use. Null = every area the household has switched on. */
+  areas: ModuleKey[] | null;
+  /** Anyone may tick off chores and list items here without picking who they are. */
+  allowTicks: boolean;
+  /** Sensitive actions (medicines, money, restricted smart-home controls) after someone enters their PIN. */
+  allowStepUp: boolean;
+  /** This display's palette. Null = the household's wall-display palette. Never a member's personal choice. */
+  palette: PaletteId | null;
+  /** Light, dark, or "auto" (dark at night). Null = the household's wall-display setting. */
+  theme: DisplaySettings['theme'] | null;
+}
+
+/** GET /api/auth/display (display sessions): which display this is and what it may do. */
+export interface DisplayInfo {
+  id: ID;
+  name: string;
+  /** The effective configuration (household defaults filled in). Panels: the layout showing right now. */
+  panels: DisplayPanel[];
+  /** Sizes of those panels (medium where not listed). */
+  panelSizes?: PanelSizes;
+  /** Everything this display can show over the day: its base layout and time-of-day changes. */
+  layout?: DisplayLayoutPlan;
+  pinnedListIds: ID[];
+  areas: ModuleKey[];
+  allowTicks: boolean;
+  allowStepUp: boolean;
+  /** The palette and theme this display uses (its own, else the household's wall-display defaults). */
+  palette: PaletteId;
+  theme: DisplaySettings['theme'];
+}
+
+/** POST /api/auth/step-up: a member identifies themselves for one sensitive action (see ARCHITECTURE.md). */
+export interface StepUpInput {
+  memberId: ID;
+  pin: string;
+}
+export interface StepUpGrant {
+  /** Send as the `X-Hearth-Step-Up` header on the one request it is for. Single use. */
+  token: string;
+  expiresAt: IsoDateTime;
+  member: Pick<Member, 'id' | 'name' | 'role'>;
+}
+
+/** A signed-in phone, browser or wall display (GET /api/auth/devices). */
+export interface DeviceSession {
+  id: ID;
+  kind: 'phone' | 'browser' | 'display' | 'app';
+  /** Who it belongs to; null for a wall display. */
+  memberId: ID | null;
+  /** For a wall display, its display link. */
+  displayLinkId: ID | null;
+  displayName: string | null;
+  /** "Chrome on Android", "Safari on iPhone", "Hearth app on Android". */
+  device: string;
+  signedInAt: IsoDateTime;
+  lastSeenAt: IsoDateTime;
+  /** When it will be signed out if not used (null for wall displays: they follow their link). */
+  expiresAt: IsoDateTime | null;
+  /** This is the device asking. */
+  current: boolean;
+}
+
+/** POST /api/members/:id/reset-pin (admin): a one-time link that lets someone choose a new PIN. */
+export interface PinResetLink {
+  url: string;
+  code: string;
+  expiresAt: IsoDateTime;
+}
+
+/* ──────────────────────────────── Settings ──────────────────────────────── */
+
+export interface SchoolHoliday {
+  name: string; // "Christmas holidays"
+  start: IsoDate;
+  end: IsoDate; // inclusive
+}
+
+export type DisplayPanel =
+  | 'clock'
+  | 'weather'
+  | 'today'
+  | 'upcoming'
+  | 'bins'
+  | 'chores'
+  | 'lists'
+  | 'photos'
+  | 'suggestions'
+  | 'nearby'
+  /** Tonight's meal (meals). */
+  | 'dinner'
+  /** The smart home at a glance: who is in, heating, anything left open (smarthome). */
+  | 'home'
+  /** Today's feeding and walks, to tick off (pets). */
+  | 'pets';
+
+export interface DisplaySettings {
+  /** "auto" = light in the daytime, dark during night hours (not the device's own setting). */
+  theme: 'auto' | 'light' | 'dark';
+  /**
+   * The wall displays' palette. Null = the household's palette (`appearance.palette`).
+   * For a wall display's own session this is its effective palette, never null.
+   */
+  palette?: PaletteId | null;
+  /** "HH:mm" local. Between nightStart and nightEnd the display dims. */
+  nightStart: string;
+  nightEnd: string;
+  slideshowSeconds: number;
+  /** Panels shown, in order top to bottom: the household default layout. */
+  panels: DisplayPanel[];
+  /** Sizes for the household default layout's panels (medium where not listed). Missing in older settings: all medium. */
+  panelSizes?: PanelSizes;
+  /** Switch the household default to a saved layout at certain times of day. Missing or empty: never. */
+  schedule?: DisplayScheduleEntry[];
+  /**
+   * Read-only, filled in by the server: what this viewer's display shows over the day (for a wall display, its
+   * own layout or the household's; for a member, the household default with its schedule). Ignored when sent.
+   */
+  layout?: DisplayLayoutPlan;
+  /** List IDs pinned to the display (e.g. the shopping list). */
+  pinnedListIds: ID[];
+  /** "HH:mm" local. From this time the dinner panel looks ahead to tomorrow's meal. Default "20:00". */
+  dinnerRollover?: string;
+}
+
+/** Sign-in rules an admin chooses (Settings → Family). Grown-ups always need a PIN. */
+export interface SecuritySettings {
+  /** Children must have a PIN too. */
+  childPinsRequired: boolean;
+}
+
+export interface IntegrationSettings {
+  /** Ticketmaster Discovery API key (free) for nearby events. */
+  ticketmasterApiKey: string;
+  /** Anthropic API key enabling AI-written suggestions. Optional. */
+  anthropicApiKey: string;
+  /** RSS/Atom feed URLs scanned for deals. */
+  dealFeeds: string[];
+  /** Google OAuth "Web application" client ID, enabling two-way Google Calendar sync. Optional. */
+  googleClientId: string;
+  /** The matching client secret. */
+  googleClientSecret: string;
+  /** DVLA Vehicle Enquiry Service API key (free) for looking up a vehicle's tax and MOT dates. Optional. */
+  dvlaApiKey: string;
+  /** Address of the family's Home Assistant, e.g. "http://homeassistant.local:8123". Optional. */
+  homeAssistantUrl: string;
+  /** A Home Assistant long-lived access token. */
+  homeAssistantToken: string;
+}
+
+export interface HouseholdSettings {
+  householdName: string;
+  locationName: string;
+  latitude: number | null;
+  longitude: number | null;
+  postcode: string;
+  /** IANA timezone, e.g. "Europe/London". */
+  timezone: string;
+  /** ISO 3166-1 alpha-2. */
+  country: string;
+  bankHolidayRegion: 'england-and-wales' | 'scotland' | 'northern-ireland';
+  weekStartsOn: 0 | 1;
+  units: 'metric' | 'imperial';
+  timeFormat: '12h' | '24h';
+  /** How far to look for nearby events and days out. */
+  searchRadiusKm: number;
+  /** Free-text interests steering suggestions: "musicals", "walking", "castles". */
+  interests: string[];
+  schoolHolidays: SchoolHoliday[];
+  display: DisplaySettings;
+  /**
+   * Only returned in full to admins. For everyone else the secret strings are
+   * blanked; use `integrationStatus` to know what is configured.
+   */
+  integrations: IntegrationSettings;
+  /** Areas of Hearth this household has switched off (Settings → Areas of Hearth). Admins change it; everyone can read it. */
+  disabledModules: ModuleKey[];
+  /** Sign-in rules. Always present in server responses. */
+  security?: SecuritySettings;
+  /**
+   * The household's default palette and light/dark choice (admins change it). Everyone who has not
+   * chosen their own look gets it; wall displays have their own (`display`). Always present in responses.
+   */
+  appearance?: HouseholdAppearance;
+  integrationStatus: { ticketmaster: boolean; ai: boolean; dealFeeds: number };
+}
+
+/**
+ * The areas of Hearth a household can switch off. Today, Calendar, Ember and Settings are always on.
+ * A switched-off area answers 404 on its routes, reports nothing to the agenda or costs,
+ * sends no notifications and disappears from navigation, Today and the wall display. Its data is kept.
+ */
+export type ModuleKey =
+  | 'lists'
+  | 'chores'
+  | 'meals'
+  | 'photos'
+  | 'discover'
+  | 'occasions'
+  | 'trips'
+  | 'pets'
+  | 'house'
+  | 'smarthome'
+  | 'vehicles'
+  | 'money'
+  | 'renewals';
+
+/**
+ * One member's personal layout choices.
+ * GET /api/me/prefs → MemberPrefs      PUT /api/me/prefs (Partial<MemberPrefs>) → MemberPrefs
+ * Wall displays have none (GET returns the defaults, PUT is refused).
+ */
+export interface MemberPrefs {
+  /** Areas pinned to the phone's tab bar (first two) and the top of the menu. At most 4. */
+  favourites: ModuleKey[];
+  /** Ids of Today cards this member has hidden. */
+  todayHidden: string[];
+  /** Ids of Today cards that are off by default and this member has switched on. */
+  todayShown: string[];
+  /** Today card ids in this member's order; cards not listed follow in their default order. */
+  todayOrder: string[];
+  /**
+   * Sizes this member chose for Today cards (card id → size). Cards not listed keep their default size
+   * (`WIDGETS[].today.defaultSize`). Missing from prefs saved before sizes existed: read as `{}`.
+   */
+  todaySizes: Record<string, WidgetSize>;
+  /** This member's own palette and light/dark choice; null fields follow the household default. */
+  appearance: AppearanceChoice;
+}
+
+/** PATCH /api/settings body: deep-partial of HouseholdSettings (minus integrationStatus). */
+export type SettingsPatch = {
+  [K in keyof Omit<HouseholdSettings, 'integrationStatus' | 'display' | 'integrations' | 'security' | 'appearance'>]?: HouseholdSettings[K];
+} & {
+  appearance?: Partial<HouseholdAppearance>;
+  display?: Partial<DisplaySettings>;
+  integrations?: Partial<IntegrationSettings>;
+  security?: Partial<SecuritySettings>;
+};
+
+/* ─────────────────────────── Calendar & events ──────────────────────────── */
+
+export interface Category {
+  id: ID;
+  name: string;
+  color: string; // hex
+  icon: string; // emoji
+  sortOrder: number;
+}
+export type CategoryInput = Partial<Omit<Category, 'id'>> & { name: string };
+
+export interface CalendarEvent {
+  id: ID;
+  title: string;
+  description: string;
+  location: string;
+  categoryId: ID | null;
+  /** Who this involves. Empty = whole family. */
+  memberIds: ID[];
+  allDay: boolean;
+  /** IsoDateTime when timed, IsoDate when allDay. */
+  start: string;
+  /** IsoDateTime when timed, IsoDate (inclusive) when allDay. */
+  end: string;
+  /** RFC 5545 RRULE value without the "RRULE:" prefix or DTSTART, e.g. "FREQ=WEEKLY;BYDAY=TU". Null = one-off. */
+  rrule: string | null;
+  /** Occurrence starts (same format as `start`) excluded from the series. */
+  exdates: string[];
+  /** Minutes before start to remind. For all-day events, minutes before 09:00 local on the day (so 900 = 6pm the evening before). */
+  reminders: number[];
+  /** Album of photos attached to this event, if any. */
+  albumId: ID | null;
+  /**
+   * "local" for events made in Hearth; "feed" for read-only events imported from a subscribed calendar;
+   * "birthday" for read-only virtual yearly events generated from member birthdays (id `birthday-<memberId>`).
+   */
+  source: 'local' | 'feed' | 'birthday';
+  feedId: ID | null;
+  createdBy: ID | null;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+/** One concrete occurrence of an event within a queried range. */
+export interface EventOccurrence extends CalendarEvent {
+  /** Stable key: `${id}:${occurrenceStart}`. */
+  occurrenceId: string;
+  occurrenceStart: string;
+  occurrenceEnd: string;
+  isRecurring: boolean;
+}
+
+export type EventInput = Partial<
+  Pick<
+    CalendarEvent,
+    'description' | 'location' | 'categoryId' | 'memberIds' | 'allDay' | 'rrule' | 'reminders' | 'albumId'
+  >
+> &
+  Pick<CalendarEvent, 'title' | 'start' | 'end'>;
+
+/** A subscribed external calendar (ICS URL), re-imported periodically. */
+export interface CalendarFeed {
+  id: ID;
+  name: string;
+  url: string;
+  categoryId: ID | null;
+  memberIds: ID[];
+  lastSyncedAt: IsoDateTime | null;
+  lastError: string | null;
+  eventCount: number;
+}
+export type CalendarFeedInput = Pick<CalendarFeed, 'name' | 'url'> & Partial<Pick<CalendarFeed, 'categoryId' | 'memberIds'>>;
+
+/** GET /api/calendar/export → links for subscribing from Google Calendar etc. */
+export interface CalendarExportInfo {
+  /** Absolute https/http URL of the household ICS feed (secret token in path). */
+  icsUrl: string;
+  /** Same feed with the webcal:// scheme. */
+  webcalUrl: string;
+}
+
+/* ─────────────────────────── Google Calendar sync ───────────────────────── */
+/*
+ * Each adult can connect their own Google account and keep chosen Google
+ * calendars in step with Hearth (routes under /api/gcal, realtime topic
+ * `feeds`). Tokens never leave the server.
+ *
+ * Events that arrive from a "two-way" calendar, while the member has switched on
+ * "Also send Hearth changes to Google", are ordinary `source: "local"` events
+ * (editable; edits go back to Google). Otherwise (switch off, or an
+ * "import-only" calendar) they are `source: "feed"` with `feedId: null`
+ * (read-only in Hearth). Hearth never writes to Google with the switch off.
+ */
+
+export type GoogleSyncDirection = 'two-way' | 'import-only';
+
+/** One Google calendar a member keeps in step with Hearth. */
+export interface GoogleCalendarLink {
+  id: ID;
+  /** Google's id for the calendar (often an email address). */
+  googleCalendarId: string;
+  name: string;
+  /** Category given to events that arrive from this calendar. */
+  categoryId: ID | null;
+  /** Who events from this calendar belong to in Hearth. Empty = whole family. */
+  memberIds: ID[];
+  direction: GoogleSyncDirection;
+  /** Events made in Hearth that involve this member are sent to this calendar. At most one per member; needs "two-way". */
+  pushTarget: boolean;
+  /** With `pushTarget`: also send events that are for the whole family (nobody named on them). */
+  pushFamilyEvents: boolean;
+  /** False when Google only lets this account read the calendar — it can only be "import-only". */
+  writable: boolean;
+  lastSyncedAt: IsoDateTime | null;
+  lastError: string | null;
+  /** Hearth events currently tied to this calendar. */
+  eventCount: number;
+}
+
+/** GET /api/gcal/status — for the calling member. */
+export interface GoogleSyncStatus {
+  /** True once an admin has saved a Google client ID and secret. */
+  configured: boolean;
+  /** True for adults and admins; children and wall displays cannot connect an account. */
+  canConnect: boolean;
+  connected: boolean;
+  /** The connected Google account. */
+  email: string | null;
+  /** Google has withdrawn Hearth's access (password change, access removed, 7-day test expiry): connect again. */
+  needsReconnect: boolean;
+  /** The "Authorised redirect URI" an admin must register with Google for this Hearth address. */
+  redirectUri: string;
+  links: GoogleCalendarLink[];
+  /** Changes made in Hearth that are still waiting to reach Google. */
+  pendingChanges: number;
+  /**
+   * "Also send Hearth changes to Google". Off unless the member turns it on: until then every linked
+   * calendar only comes INTO Hearth and its events are read-only there.
+   */
+  sendToGoogle?: boolean;
+  /** How far back and ahead the import reaches. */
+  importRange?: GoogleImportRange;
+  /** Recent clashes (the same event changed in both places), newest first, until dismissed. */
+  conflicts?: GoogleSyncConflict[];
+  /** When any of the member's calendars last synced successfully. */
+  lastSyncedAt?: IsoDateTime | null;
+}
+
+/** Whole months back and ahead that a Google import covers (defaults 3 and 12). */
+export interface GoogleImportRange {
+  pastMonths: number;
+  futureMonths: number;
+}
+
+/**
+ * The same event was changed (or deleted) in Hearth and in Google before they caught up.
+ * Rule: the most recent change wins, whole; `kept` says whose version that was.
+ */
+export interface GoogleSyncConflict {
+  id: ID;
+  /** The Hearth event, when it still exists. */
+  eventId: ID | null;
+  title: string;
+  kept: 'google' | 'hearth';
+  /** 'changed': edited on both sides. 'deleted': deleted on one side while edited on the other. */
+  kind: 'changed' | 'deleted';
+  at: IsoDateTime;
+}
+
+/** PUT /api/gcal/options (adult) → GoogleSyncStatus. Months: past 0–24, future 1–36. */
+export interface GoogleSyncOptionsInput {
+  sendToGoogle?: boolean;
+  importPastMonths?: number;
+  importFutureMonths?: number;
+}
+
+/** POST /api/gcal/import (adult, optional `Partial<GoogleImportRange>` body) → this. Safe to repeat: nothing is doubled. */
+export interface GoogleImportResult {
+  /** New events brought into Hearth. */
+  added: number;
+  /** Google events looked at. */
+  checked: number;
+  /** Calendars that could not be read, with the reason. */
+  failed: string[];
+  status: GoogleSyncStatus;
+}
+
+/** GET /api/gcal/calendars → the connected account's Google calendars. */
+export interface GoogleCalendarInfo {
+  id: string;
+  name: string;
+  /** The account's own main calendar. */
+  primary: boolean;
+  accessRole: 'owner' | 'writer' | 'reader' | 'freeBusyReader';
+  /** Hearth can add and change events here (owner or writer). */
+  writable: boolean;
+  /** Google's colour for the calendar (hex), when it gives one. */
+  color: string | null;
+}
+
+export type GoogleCalendarLinkInput = Pick<GoogleCalendarLink, 'googleCalendarId'> &
+  Partial<Pick<GoogleCalendarLink, 'categoryId' | 'memberIds' | 'direction' | 'pushTarget' | 'pushFamilyEvents'>>;
+
+/**
+ * PUT /api/gcal/links body: the complete set of calendars to keep in step.
+ * Calendars left out are unlinked (events that came from them leave Hearth;
+ * Google is not touched). `memberIds` defaults to the connecting member.
+ */
+export interface GoogleLinksInput {
+  links: GoogleCalendarLinkInput[];
+}
+
+/** POST /api/gcal/connect body. `returnTo: "app"` finishes on a page that hands back to the Android app. */
+export interface GoogleConnectInput {
+  returnTo?: 'web' | 'app';
+}
+
+/* ────────────────────────────────── Lists ───────────────────────────────── */
+
+export type ListType = 'todo' | 'shopping' | 'custom';
+
+export interface List {
+  id: ID;
+  name: string;
+  type: ListType;
+  icon: string; // emoji
+  color: string; // hex
+  sortOrder: number;
+  archived: boolean;
+  itemCount: number;
+  openCount: number;
+  createdAt: IsoDateTime;
+}
+export type ListInput = Partial<Pick<List, 'type' | 'icon' | 'color' | 'sortOrder' | 'archived'>> & { name: string };
+
+export interface ListItem {
+  id: ID;
+  listId: ID;
+  text: string;
+  /** Free text: "2", "500g". */
+  quantity: string;
+  /** Grouping heading: an aisle for shopping ("Dairy"), or any section name. Empty = ungrouped. */
+  section: string;
+  notes: string;
+  done: boolean;
+  doneBy: ID | null;
+  doneAt: IsoDateTime | null;
+  assigneeId: ID | null;
+  dueDate: IsoDate | null;
+  sortOrder: number;
+  createdBy: ID | null;
+  createdAt: IsoDateTime;
+}
+export type ListItemInput = Partial<
+  Pick<ListItem, 'quantity' | 'section' | 'notes' | 'done' | 'assigneeId' | 'dueDate' | 'sortOrder'>
+> & { text: string };
+
+export interface ListWithItems extends List {
+  items: ListItem[];
+}
+
+/* ────────────────────────────────── Chores ──────────────────────────────── */
+
+export interface Chore {
+  id: ID;
+  title: string;
+  icon: string; // emoji
+  /** Points awarded on completion (for the leaderboard / pocket money). */
+  points: number;
+  /** Who can be assigned. With rotation "rotate" the assignee cycles through this list per occurrence. */
+  assigneeIds: ID[];
+  rotation: 'fixed' | 'rotate' | 'anyone';
+  /** RRULE value (no prefix). Null = a one-off chore on startDate. */
+  rrule: string | null;
+  startDate: IsoDate;
+  active: boolean;
+  createdAt: IsoDateTime;
+}
+export type ChoreInput = Partial<Pick<Chore, 'icon' | 'points' | 'assigneeIds' | 'rotation' | 'rrule' | 'startDate' | 'active'>> & {
+  title: string;
+};
+
+/** A chore due on a specific day. */
+export interface ChoreOccurrence {
+  /** `${choreId}:${date}` */
+  id: string;
+  choreId: ID;
+  title: string;
+  icon: string;
+  points: number;
+  date: IsoDate;
+  /** Who is expected to do it (null when rotation is "anyone"). */
+  assigneeId: ID | null;
+  done: boolean;
+  doneBy: ID | null;
+  doneAt: IsoDateTime | null;
+}
+
+export interface LeaderboardEntry {
+  memberId: ID;
+  points: number;
+  completed: number;
+}
+
+/* ────────────────────────────────── Photos ──────────────────────────────── */
+
+export interface Album {
+  id: ID;
+  title: string;
+  description: string;
+  /** Rough date of the trip/occasion, used for ordering. */
+  date: IsoDate | null;
+  eventId: ID | null;
+  coverPhotoId: ID | null;
+  /** Thumb URL of the cover (or first photo); null when empty. */
+  coverUrl: string | null;
+  photoCount: number;
+  createdBy: ID | null;
+  createdAt: IsoDateTime;
+  /**
+   * A private album: only the grown-up who made it can see it (never children, other members or the wall
+   * display). When they leave the family it passes to the admins. Absent/false = the whole family's.
+   */
+  private?: boolean;
+  /**
+   * Private albums only, off by default: downloads of the originals keep their location (GPS) and other
+   * camera details. Everywhere else, and in every shared album, the location is always removed.
+   */
+  keepLocation?: boolean;
+}
+export type AlbumInput = Partial<Pick<Album, 'description' | 'date' | 'eventId' | 'coverPhotoId' | 'private' | 'keepLocation'>> & { title: string };
+
+export interface Photo {
+  id: ID;
+  albumId: ID;
+  caption: string;
+  width: number;
+  height: number;
+  takenAt: IsoDateTime | null;
+  /** Shown in the wall display slideshow. */
+  favorite: boolean;
+  uploadedBy: ID | null;
+  createdAt: IsoDateTime;
+  /** Same-origin URLs (cookie-authenticated). */
+  thumbUrl: string; // ~400px
+  displayUrl: string; // ~1920px
+  originalUrl: string;
+}
+
+export interface AlbumWithPhotos extends Album {
+  photos: Photo[];
+}
+
+/* ───────────────────────── Home: weather, bins, holidays ────────────────── */
+
+export type WeatherCondition =
+  | 'clear'
+  | 'partly-cloudy'
+  | 'cloudy'
+  | 'fog'
+  | 'drizzle'
+  | 'rain'
+  | 'heavy-rain'
+  | 'snow'
+  | 'sleet'
+  | 'thunder';
+
+export interface WeatherNow {
+  time: IsoDateTime;
+  temperature: number;
+  feelsLike: number;
+  condition: WeatherCondition;
+  /** Short human label: "Light rain". */
+  summary: string;
+  windSpeed: number;
+  humidity: number;
+  isDay: boolean;
+}
+
+export interface WeatherHour {
+  time: IsoDateTime;
+  temperature: number;
+  condition: WeatherCondition;
+  /** 0–100 */
+  precipitationChance: number;
+  isDay: boolean;
+}
+
+export interface WeatherDay {
+  date: IsoDate;
+  condition: WeatherCondition;
+  summary: string;
+  tempMax: number;
+  tempMin: number;
+  /** 0–100 */
+  precipitationChance: number;
+  precipitationMm: number;
+  windSpeedMax: number;
+  sunrise: IsoDateTime;
+  sunset: IsoDateTime;
+  uvIndexMax: number;
+  /** 0–100: how good the day is for being outdoors. */
+  outdoorScore: number;
+}
+
+export interface WeatherForecast {
+  /** False when no location is configured or the provider is unreachable and nothing is cached. */
+  available: boolean;
+  locationName: string;
+  units: 'metric' | 'imperial';
+  fetchedAt: IsoDateTime | null;
+  current: WeatherNow | null;
+  /** Next 24 hours. */
+  hourly: WeatherHour[];
+  /** Today + up to 9 days. */
+  daily: WeatherDay[];
+}
+
+export interface Bin {
+  id: ID;
+  name: string; // "Recycling"
+  color: string; // hex of the actual bin lid
+  icon: string; // emoji
+  /**
+   * RRULE value (no prefix), e.g. "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH". Empty only
+   * for a bin whose dates come (or came) from the council and that has no
+   * repeat schedule of its own.
+   */
+  rrule: string;
+  /** First collection date; anchors the interval. */
+  startDate: IsoDate;
+  notes: string;
+  active: boolean;
+  /**
+   * True while this bin's dates come from the household's council connection
+   * (see "Council bin days" below). Such a bin may have an empty `rrule`: the
+   * repeat rule is then only an optional fallback for when the council's dates run out.
+   * Omitted for ordinary hand-entered bins.
+   */
+  fromCouncil?: boolean;
+  /**
+   * The last collection date known from the council (or kept from it after the
+   * connection was removed). Up to this date the fetched dates are used as they
+   * are; after it the repeat rule takes over, if there is one. Omitted when the
+   * bin has no such dates.
+   */
+  datesUntil?: IsoDate;
+  /**
+   * Those known dates from today onwards, soonest first (what `datesUntil` is
+   * the last of). Lets a screen list this bin's coming collections without
+   * guessing from the repeat rule. Omitted when the bin has no such dates.
+   */
+  knownDates?: IsoDate[];
+}
+export type BinInput = Partial<Pick<Bin, 'color' | 'icon' | 'notes' | 'active'>> & Pick<Bin, 'name' | 'rrule' | 'startDate'>;
+
+/** One-off change: a collection moved (bank holiday) or cancelled. */
+export interface BinOverride {
+  id: ID;
+  binId: ID;
+  originalDate: IsoDate;
+  /** Null = cancelled. */
+  newDate: IsoDate | null;
+}
+
+export interface BinCollection {
+  date: IsoDate;
+  bins: Pick<Bin, 'id' | 'name' | 'color' | 'icon'>[];
+  /** True when the date was moved by an override. */
+  moved: boolean;
+  /**
+   * Present (and true) when at least one bin on this date is a guess: the bin
+   * gets its dates from the council, the council has not published this far
+   * ahead yet, and the date comes from the bin's own repeat rule instead.
+   */
+  estimated?: boolean;
+}
+
+export interface Holiday {
+  date: IsoDate;
+  /** For school holidays spanning several days, the last day (inclusive); else equals date. */
+  endDate: IsoDate;
+  name: string;
+  type: 'bank' | 'school';
+}
+
+/* ─────────────────────────────── Discover ───────────────────────────────── */
+
+export type NearbyEventCategory =
+  | 'musical'
+  | 'theatre'
+  | 'music'
+  | 'comedy'
+  | 'family'
+  | 'sport'
+  | 'festival'
+  | 'film'
+  | 'other';
+
+export interface NearbyEvent {
+  id: string;
+  source: string; // "ticketmaster"
+  title: string;
+  category: NearbyEventCategory;
+  venue: string;
+  city: string;
+  distanceKm: number | null;
+  start: IsoDateTime;
+  /** Local date of the event for grouping. */
+  date: IsoDate;
+  url: string;
+  imageUrl: string | null;
+  priceFrom: number | null;
+  priceTo: number | null;
+  currency: string;
+}
+
+export type DealKind = 'night-away' | 'day-out' | 'dining' | 'theatre' | 'other';
+
+export interface Deal {
+  id: string;
+  source: string; // feed title or provider name
+  title: string;
+  kind: DealKind;
+  description: string;
+  price: number | null;
+  wasPrice: number | null;
+  currency: string;
+  url: string;
+  imageUrl: string | null;
+  location: string;
+  publishedAt: IsoDateTime | null;
+  expiresAt: IsoDateTime | null;
+}
+
+export type SuggestionKind = 'day-out' | 'evening' | 'night-away' | 'at-home' | 'event' | 'deal';
+export type SuggestionAudience = 'family' | 'couple' | 'kids' | 'anyone';
+
+export interface Suggestion {
+  id: string;
+  kind: SuggestionKind;
+  audience: SuggestionAudience;
+  title: string;
+  description: string;
+  /** Why now: "Sunny and 19° on Saturday and nobody has plans". */
+  reason: string;
+  /** The day this is suggested for, if any. */
+  date: IsoDate | null;
+  /** Emoji representing the idea. */
+  icon: string;
+  imageUrl: string | null;
+  links: { label: string; url: string }[];
+  /** Present when the suggestion wraps a nearby event or deal. */
+  nearbyEventId: string | null;
+  dealId: string | null;
+  /** Higher is better; results are returned sorted by score descending. */
+  score: number;
+  /** "rules" for the built-in engine, "ai" when written by the AI integration. */
+  generatedBy: 'rules' | 'ai';
+}
+
+/** GET /api/discover/free-days */
+export interface FreeDay {
+  date: IsoDate;
+  /** Nothing timed between 09:00 and 18:00 and no all-day events. */
+  free: boolean;
+  isWeekend: boolean;
+  holiday: string | null;
+  eventCount: number;
+}
+
+/* ───────────────────────────── Notifications ────────────────────────────── */
+
+export interface NotificationPrefs {
+  eventReminders: boolean;
+  binReminders: boolean;
+  /** "HH:mm" local time the evening before a bin collection. */
+  binReminderTime: string;
+  choreReminders: boolean;
+  listChanges: boolean;
+  dailyDigest: boolean;
+  /** "HH:mm" local. */
+  dailyDigestTime: string;
+  /** "Time to leave" nudges computed from the member's last known location. */
+  leaveNowReminders: boolean;
+  /** Arrive/leave-a-place reminders. */
+  placeReminders: boolean;
+  /** Scheduled updates written by the assistant. */
+  assistantBriefings: boolean;
+  /** Renewal dates coming up (insurance, MOT, energy deal ending) and better-price alerts. */
+  renewalReminders: boolean;
+  /** Birthdays, anniversaries and present deadlines. */
+  occasionReminders: boolean;
+  /** Feeding, medication, vet visits and vaccinations. */
+  petReminders: boolean;
+  /** Trips coming up, payment deadlines and passports to check. */
+  tripReminders: boolean;
+  /** Servicing, warranties, the mortgage deal and other upkeep of the house. */
+  houseReminders: boolean;
+  /** Payments going out, budgets and price rises. */
+  moneyReminders: boolean;
+  /** MOT, tax, servicing, finance and charging. */
+  vehicleReminders: boolean;
+  /** Meal plan nudges and food about to go off. */
+  mealReminders: boolean;
+  /** Alerts from the smart home (washing finished, a door left open). */
+  smartHomeAlerts: boolean;
+}
+
+/** Stored in-app notification (also what gets pushed). */
+export interface AppNotification {
+  id: ID;
+  kind:
+    | 'event'
+    | 'bin'
+    | 'chore'
+    | 'list'
+    | 'digest'
+    | 'renewal'
+    | 'occasion'
+    | 'pet'
+    | 'trip'
+    | 'house'
+    | 'money'
+    | 'vehicle'
+    | 'meal'
+    | 'smarthome'
+    | 'system';
+  title: string;
+  body: string;
+  /** In-app path to open, e.g. "/calendar?date=2026-12-06". */
+  url: string;
+  createdAt: IsoDateTime;
+  read: boolean;
+}
+
+/** A reminder due in the future; native apps schedule these as local notifications. */
+export interface UpcomingReminder {
+  /** Stable across calls so native clients can dedupe. */
+  id: string;
+  kind: AppNotification['kind'];
+  title: string;
+  body: string;
+  url: string;
+  fireAt: IsoDateTime;
+}
+
+/* ──────────────────────────────── Realtime ──────────────────────────────── */
+
+/**
+ * Topics published on the SSE stream (GET /api/stream). The web client
+ * invalidates every TanStack Query whose key starts with the topic.
+ */
+export type Topic =
+  | 'members'
+  | 'settings'
+  | 'categories'
+  | 'events'
+  | 'feeds'
+  | 'lists'
+  | 'chores'
+  | 'albums'
+  | 'weather'
+  | 'bins'
+  | 'holidays'
+  | 'discover'
+  | 'notifications'
+  | 'assistant'
+  | 'places'
+  | 'locations'
+  | 'renewals'
+  | 'occasions'
+  | 'pets'
+  | 'trips'
+  | 'house'
+  | 'money'
+  | 'vehicles'
+  | 'meals'
+  | 'smarthome'
+  | 'attachments'
+  | 'agenda'
+  | 'activity'
+  | 'trash';
+
+export interface StreamMessage {
+  topic: Topic;
+}
+
+/* ─────────────────────────────── Assistant ──────────────────────────────── */
+/*
+ * The household assistant is called "Ember": a small, warm, quick-witted flame
+ * who lives in the hearth. Server and web each hard-code the name.
+ */
+
+export interface AssistantStatus {
+  /** True when an Anthropic API key is configured. When false, chat is unavailable but rule-based briefings still work. */
+  enabled: boolean;
+  name: string; // "Ember"
+  /** Demo server only: replies are canned on this server and no AI service is contacted. */
+  simulated?: boolean;
+}
+
+/** Something the assistant did on the user's behalf, shown as a tappable chip under its reply. */
+export interface AssistantAction {
+  kind: 'event' | 'list' | 'chore' | 'reminder' | 'link';
+  /** "Added Dentist to Tuesday 3pm" */
+  label: string;
+  /** In-app path (or absolute URL for kind "link"). */
+  url: string;
+}
+
+export interface ChatMessage {
+  id: ID;
+  conversationId: ID;
+  role: 'user' | 'assistant';
+  /** Markdown-lite text: paragraphs, **bold**, and "- " bullet lists only. */
+  text: string;
+  actions: AssistantAction[];
+  createdAt: IsoDateTime;
+}
+
+export interface Conversation {
+  id: ID;
+  title: string;
+  preview: string;
+  updatedAt: IsoDateTime;
+}
+
+export interface ConversationWithMessages extends Conversation {
+  messages: ChatMessage[];
+}
+
+/** POST /api/assistant/chat body */
+export interface ChatInput {
+  /** Omit to start a new conversation. */
+  conversationId?: ID;
+  message: string;
+}
+
+/**
+ * POST /api/assistant/chat responds with `text/event-stream`; each frame is
+ * `data: <AssistantStreamEvent JSON>\n\n`. Order: start, then any mix of
+ * delta/tool/action, then exactly one done or error.
+ */
+export type AssistantStreamEvent =
+  | { type: 'start'; conversationId: ID; userMessage: ChatMessage }
+  | { type: 'delta'; text: string }
+  /** The assistant is using a tool: "Checking the calendar…" */
+  | { type: 'tool'; label: string }
+  | { type: 'action'; action: AssistantAction }
+  | { type: 'done'; message: ChatMessage }
+  | { type: 'error'; message: string };
+
+export type BriefingKind = 'morning' | 'evening' | 'weekly';
+
+/** A scheduled update written for one member (or the whole household when memberId is null, for the wall display). */
+export interface Briefing {
+  id: ID;
+  kind: BriefingKind;
+  memberId: ID | null;
+  /** Same markdown-lite as ChatMessage.text. */
+  text: string;
+  /** One short sentence suitable for a push notification / display ticker. */
+  headline: string;
+  generatedBy: 'rules' | 'ai';
+  createdAt: IsoDateTime;
+}
+
+/** Per-member assistant preferences: GET/PUT /api/assistant/prefs */
+export interface AssistantPrefs {
+  morningBriefing: boolean;
+  /** "HH:mm" local */
+  morningTime: string;
+  eveningBriefing: boolean;
+  eveningTime: string;
+  /** Sunday-evening look at the week ahead. */
+  weeklyPreview: boolean;
+  /** Let Ember proactively nudge (e.g. "rain at 3 — take a coat to football"). */
+  proactiveNudges: boolean;
+}
+
+/* ──────────────────────────────── Location ──────────────────────────────── */
+
+export type PlaceKind = 'home' | 'school' | 'work' | 'shop' | 'other';
+
+/** A saved place with a geofence. */
+export interface Place {
+  id: ID;
+  name: string;
+  kind: PlaceKind;
+  icon: string; // emoji
+  address: string;
+  latitude: number;
+  longitude: number;
+  /** Geofence radius in metres. */
+  radiusM: number;
+}
+export type PlaceInput = Partial<Pick<Place, 'kind' | 'icon' | 'address' | 'radiusM'>> & Pick<Place, 'name' | 'latitude' | 'longitude'>;
+
+export type TravelMode = 'drive' | 'walk' | 'cycle' | 'transit';
+
+/** Per-member, strictly opt-in: GET/PUT /api/location/prefs */
+export interface LocationPrefs {
+  /** Master switch. When false the server discards any location it is sent for this member. */
+  sharing: boolean;
+  /** Let other family members see which saved place I am at (never raw coordinates for children viewing). */
+  visibleToFamily: boolean;
+  travelMode: TravelMode;
+  /**
+   * Who receives my location. 'nobody' = used only for my own reminders (same as `visibleToFamily: false`).
+   * Only the member themself can change this, or turn sharing on.
+   */
+  shareWith?: LocationShareWith;
+  /** With `shareWith: 'chosen'`: the people who receive it. */
+  shareWithMemberIds?: ID[];
+  /** Show a coarse "At home" / "Out" (nothing more) on the wall display. Off unless turned on. */
+  showOnDisplay?: boolean;
+  /** Sharing is paused until then: nothing is stored or shown. */
+  pausedUntil?: IsoDateTime | null;
+  /** Read-only: 'on', 'paused' or 'off'. */
+  state?: LocationSharingState;
+  /** Read-only: exactly who receives it right now, and how much they see. Empty unless `state` is 'on'. */
+  recipients?: LocationRecipient[];
+  /** Read-only: when Hearth last received a position from me. */
+  lastSharedAt?: IsoDateTime | null;
+  /** Read-only: the most hours a position is kept (set by an admin). */
+  keptForHours?: number;
+}
+
+export type LocationShareWith = 'everyone' | 'adults' | 'chosen' | 'nobody';
+export type LocationSharingState = 'on' | 'paused' | 'off';
+
+/** Someone who receives a member's location. */
+export interface LocationRecipient {
+  memberId: ID;
+  /** 'map': the position and the place (grown-ups); 'place': only the place label (children). */
+  sees: 'map' | 'place';
+}
+
+/** PUT /api/location/prefs body: only the caller's own prefs. */
+export type LocationPrefsInput = Partial<Pick<LocationPrefs, 'sharing' | 'visibleToFamily' | 'travelMode' | 'shareWith' | 'shareWithMemberIds' | 'showOnDisplay'>> & {
+  /** Pause sharing for this many minutes (up to 7 days); 0 or null resumes. */
+  pauseMinutes?: number | null;
+};
+
+/** GET /api/location/settings (signed-in members) · PUT (admins). */
+export interface LocationAdminSettings {
+  /** The longest a position is kept, in hours (1–168, default 24). */
+  retentionHours: number;
+}
+
+/** POST /api/location body, sent by the phone. */
+export interface LocationUpdate {
+  latitude: number;
+  longitude: number;
+  accuracyM?: number;
+  recordedAt?: IsoDateTime;
+}
+
+/** Last known whereabouts of a member who shares. */
+export interface MemberLocation {
+  memberId: ID;
+  /** The saved place they are within, if any. */
+  placeId: ID | null;
+  /** "At School", "Near home (1.2 km)", "Out and about". */
+  label: string;
+  /** Only present for the member themself and for admins/adults. */
+  latitude: number | null;
+  longitude: number | null;
+  recordedAt: IsoDateTime;
+}
+
+/** "When <member> arrives at/leaves <place>, remind them …" */
+export interface PlaceReminder {
+  id: ID;
+  /** Who it is for; null = whoever gets there first. */
+  memberId: ID | null;
+  placeId: ID;
+  trigger: 'arrive' | 'leave';
+  text: string;
+  /** Optional list to open (e.g. the shopping list when arriving at the supermarket). */
+  listId: ID | null;
+  /** False = fire once then deactivate. */
+  repeat: boolean;
+  active: boolean;
+  lastFiredAt: IsoDateTime | null;
+  createdBy: ID | null;
+}
+export type PlaceReminderInput = Partial<Pick<PlaceReminder, 'memberId' | 'listId' | 'repeat' | 'active'>> &
+  Pick<PlaceReminder, 'placeId' | 'trigger' | 'text'>;
+
+/** GET /api/geocode?q= */
+export interface GeocodeResult {
+  name: string; // "Larkmoor, England, United Kingdom"
+  latitude: number;
+  longitude: number;
+  /** Demo mode only: a made-up place, not a real one. Absent on a real install. */
+  simulated?: true;
+}
+
+/** GET /api/location/travel?eventId=&occurrenceStart= — estimate for the caller. */
+export interface TravelEstimate {
+  available: boolean;
+  distanceKm: number | null;
+  minutes: number | null;
+  mode: TravelMode;
+  /** When to set off to arrive 5 minutes early. */
+  leaveAt: IsoDateTime | null;
+}
+
+/* ─────────────────────────── Renewals & bills ───────────────────────────── */
+
+export type RenewalKind =
+  | 'car-insurance'
+  | 'home-insurance'
+  | 'energy'
+  | 'broadband'
+  | 'mobile'
+  | 'mot'
+  | 'car-tax'
+  | 'breakdown-cover'
+  | 'pet-insurance'
+  | 'life-insurance'
+  | 'travel-insurance'
+  | 'tv-licence'
+  | 'boiler-service'
+  | 'subscription'
+  | 'passport'
+  | 'other';
+
+/** Something the household must renew, re-quote or review on a date. */
+export interface Renewal {
+  id: ID;
+  kind: RenewalKind;
+  /** "Car insurance — Ford Focus" */
+  title: string;
+  provider: string;
+  /** The date it renews / expires / the fixed deal ends. */
+  renewalDate: IsoDate;
+  /** Months between renewals (12 = yearly, 1 = monthly); null = one-off. */
+  repeatMonths: number | null;
+  /** What it costs now, per `pricePeriod`. Null when unknown. */
+  price: number | null;
+  pricePeriod: 'year' | 'month';
+  currency: string; // "GBP"
+  autoRenews: boolean;
+  /** Days before renewalDate to remind, e.g. [28, 7, 1]. Defaults depend on kind. */
+  remindDaysBefore: number[];
+  /** Who looks after it (gets the reminders). Empty = all adults. */
+  memberIds: ID[];
+  notes: string;
+  archived: boolean;
+  createdAt: IsoDateTime;
+}
+export type RenewalInput = Partial<
+  Pick<Renewal, 'provider' | 'repeatMonths' | 'price' | 'pricePeriod' | 'currency' | 'autoRenews' | 'remindDaysBefore' | 'memberIds' | 'notes' | 'archived'>
+> &
+  Pick<Renewal, 'kind' | 'title' | 'renewalDate'>;
+
+export type RenewalStage =
+  /** Far off. */
+  | 'ok'
+  /** Inside the window where shopping around gets the best price. */
+  | 'shop-around'
+  /** Within a week. */
+  | 'due-soon'
+  /** Date has passed and it hasn't been marked renewed. */
+  | 'overdue';
+
+export interface RenewalHistoryEntry {
+  id: ID;
+  /** The renewal date that was completed. */
+  date: IsoDate;
+  provider: string;
+  price: number | null;
+  /** Saving against the previous price for the same period, when both are known (positive = cheaper). */
+  saving: number | null;
+  recordedAt: IsoDateTime;
+}
+
+/** What the API returns: the renewal plus computed guidance. */
+export interface RenewalView extends Renewal {
+  daysLeft: number;
+  stage: RenewalStage;
+  /** Plain advice for this kind at this stage: "Insurers usually quote cheapest 3–4 weeks before renewal — today is a good day to compare." */
+  tip: string;
+  /** Places to compare prices for this kind (comparison sites, official services). */
+  compareLinks: { label: string; url: string }[];
+  history: RenewalHistoryEntry[];
+}
+
+/** POST /api/renewals/:id/renewed body — "done it": records history and rolls the date forward by repeatMonths. */
+export interface RenewedInput {
+  provider?: string;
+  price?: number | null;
+  /** Override the next renewal date (otherwise renewalDate + repeatMonths; a one-off is archived). */
+  nextRenewalDate?: IsoDate;
+  /**
+   * The renewal date on screen when "renewed" was pressed. When given and the renewal has already moved past
+   * it (a double tap, two adults at once, a retry), nothing changes and the current state comes back.
+   */
+  renewing?: IsoDate;
+}
+
+/** The household's current energy deal, entered by hand from a bill. */
+export interface EnergyTariff {
+  supplier: string;
+  tariffName: string;
+  type: 'fixed' | 'variable';
+  /** End of a fixed deal; null for variable. */
+  fixedUntil: IsoDate | null;
+  /** Pence per kWh / pence per day, including VAT. Null when the home has no gas (or no figure yet). */
+  electricityUnitRate: number | null;
+  electricityStandingCharge: number | null;
+  gasUnitRate: number | null;
+  gasStandingCharge: number | null;
+  /** Yearly usage in kWh (from a bill). Null = use typical-household figures. */
+  annualElectricityKwh: number | null;
+  annualGasKwh: number | null;
+  /** Total exit fees for leaving early, in pounds. */
+  exitFee: number;
+  updatedAt: IsoDateTime | null;
+}
+export type EnergyTariffInput = Partial<Omit<EnergyTariff, 'updatedAt'>>;
+
+/** A tariff to compare against: the regulator's price cap, or a supplier's published tariff. */
+export interface EnergyReference {
+  id: string;
+  /** "Ofgem price cap (Jan–Mar 2027)" / "Octopus Flexible" */
+  name: string;
+  source: 'price-cap' | 'supplier' | 'manual';
+  electricityUnitRate: number;
+  electricityStandingCharge: number;
+  gasUnitRate: number | null;
+  gasStandingCharge: number | null;
+  /** Estimated yearly cost in pounds at the household's usage. */
+  annualCost: number;
+  /** currentAnnualCost − annualCost − exit fees (positive = cheaper than now). */
+  saving: number;
+  asOf: IsoDate | null;
+  url: string | null;
+  /** Price cap only: the last day of the cap period these figures are for. */
+  periodTo?: IsoDate | null;
+  /** Price cap only: the period has ended, so these are not today's figures. */
+  stale?: boolean;
+  /** Price cap only: which region and payment type the figures are for ("Great Britain average, Direct Debit"). */
+  basis?: string | null;
+}
+
+/** GET /api/energy/comparison */
+export interface EnergyComparison {
+  /** False until a tariff with at least electricity rates has been entered. */
+  available: boolean;
+  tariff: EnergyTariff | null;
+  /** Estimated yearly cost of the current tariff, pounds. */
+  currentAnnualCost: number | null;
+  references: EnergyReference[];
+  /** "stay" = nothing clearly better; "check" = worth comparing (deal ending soon or a reference is cheaper); "switch" = a reference beats it by a clear margin after exit fees. */
+  verdict: 'stay' | 'check' | 'switch';
+  /** One or two plain sentences explaining the verdict. */
+  message: string;
+  compareLinks: { label: string; url: string }[];
+  checkedAt: IsoDateTime | null;
+}
+
+/* ───────────────────────────── Council bin days ─────────────────────────── */
+/*
+ * Bin days fetched automatically from the household's local council. Two kinds
+ * of provider sit behind the same routes: `builtin` (written into Hearth, works
+ * with nothing extra installed) and `helper` (the optional community-maintained
+ * uk-bin-collection program, which covers ~350 councils). One connection per
+ * household. Dates fetched for a bin are authoritative for as long as they
+ * reach; see `Bin.fromCouncil`, `Bin.datesUntil` and `BinCollection.estimated`.
+ */
+
+/** Which boxes a council's lookup uses. When both `houseNumber` and `uprn` are set, either one is enough. */
+export interface CouncilFields {
+  postcode: boolean;
+  houseNumber: boolean;
+  uprn: boolean;
+  /** The household pastes the web address of their own bin-day page (see `urlTemplate`). */
+  url: boolean;
+}
+
+/** One council in the picker. GET /api/bins/council/councils */
+export interface CouncilInfo {
+  id: string;
+  /** "Exampletown" */
+  name: string;
+  /** Other words people may search by: the long official name, areas it also covers. */
+  aliases: string[];
+  /** `builtin` works out of the box; `helper` needs the optional helper installed on the server. */
+  provider: 'builtin' | 'helper';
+  /** The address can be picked from a list after typing the postcode (POST /api/bins/council/addresses). */
+  addressSearch: boolean;
+  fields: CouncilFields;
+  /** With `fields.url`: the shape of the address to paste, e.g. "https://…/property/XXXXXXXX". */
+  urlTemplate: string | null;
+  /** Needs the optional browser helper as well (`helper` councils only). */
+  needsBrowser: boolean;
+  /** The provider's own guidance for this council. Plain text with markdown-style [links](https://…). */
+  note: string;
+}
+
+/** POST /api/bins/council/addresses → the addresses at a postcode (built-in councils with `addressSearch`). */
+export interface CouncilAddressSearchInput {
+  councilId: string;
+  postcode: string;
+}
+export interface CouncilAddress {
+  /** What identifies the address to the council (its UPRN). Goes into `uprn` when checking or saving. */
+  id: string;
+  /** "12 Example Road, Exampletown" */
+  label: string;
+}
+
+/** One collection as the council lists it. `type` is the council's own name for the bin. */
+export interface CouncilCollection {
+  type: string;
+  date: IsoDate;
+}
+
+export type CouncilFailureReason =
+  /** This council needs the optional helper, which is not installed on the server. */
+  | 'not_installed'
+  /** The installed helper does not know this council (it is older than the list). */
+  | 'unknown_council'
+  /** This council needs the browser helper and none is configured. */
+  | 'needs_browser'
+  /** The browser helper is configured but could not be used. */
+  | 'browser'
+  | 'timeout'
+  /** The council's website did not answer. */
+  | 'site'
+  /** The council's website answered in a way that was not understood (it has probably changed). */
+  | 'changed'
+  /** The address was not found or the details were not accepted. */
+  | 'address'
+  /** The lookup worked but listed no upcoming collections. */
+  | 'no_dates';
+
+export interface CouncilFailure {
+  reason: CouncilFailureReason;
+  /** Plain words, ready to show. */
+  message: string;
+  at: IsoDateTime;
+}
+
+/** The address details for a lookup. Only the boxes the council uses (`CouncilInfo.fields`) need filling in. */
+export interface CouncilLookupInput {
+  councilId: string;
+  postcode?: string;
+  houseNumber?: string;
+  uprn?: string;
+  url?: string;
+  /** The label of the address picked from POST /api/bins/council/addresses, kept for display. */
+  addressLabel?: string;
+}
+
+/** How one of the council's bins could become a Hearth bin: a tidy name, colour and icon, and an existing bin that looks like the same thing. */
+export interface CouncilBinSuggestion {
+  type: string;
+  name: string;
+  color: string;
+  icon: string;
+  matchBinId: ID | null;
+}
+
+/** POST /api/bins/council/check (nothing is saved). */
+export type CouncilCheckResult =
+  | { ok: true; collections: CouncilCollection[]; suggestions: CouncilBinSuggestion[] }
+  | { ok: false; failure: CouncilFailure };
+
+/** What to do with one of the council's bins. */
+export type CouncilBinMappingInput =
+  | { type: string; action: 'existing'; binId: ID }
+  | { type: string; action: 'new'; name?: string; color?: string; icon?: string }
+  | { type: string; action: 'ignore' };
+
+/** PUT /api/bins/council */
+export interface CouncilConnectionInput extends CouncilLookupInput {
+  mappings?: CouncilBinMappingInput[];
+  /** Make a new Hearth bin (name, colour and icon guessed) for every council bin that has no entry in `mappings`. */
+  createMissing?: boolean;
+}
+
+export interface CouncilBinMapping {
+  type: string;
+  /** Null = the family chose to ignore this one. */
+  binId: ID | null;
+}
+
+export interface CouncilConnection {
+  councilId: string;
+  councilName: string;
+  provider: 'builtin' | 'helper';
+  /** The address details as entered. Blank for children and wall displays. */
+  postcode: string;
+  houseNumber: string;
+  uprn: string;
+  url: string;
+  addressLabel: string;
+  mappings: CouncilBinMapping[];
+  /** Council bins seen in the latest fetch that nobody has decided about yet. */
+  unmappedTypes: string[];
+  /** Upcoming collections from the latest successful fetch, soonest first. */
+  collections: CouncilCollection[];
+  /** Last successful fetch. */
+  lastFetchedAt: IsoDateTime | null;
+  lastAttemptAt: IsoDateTime | null;
+  /** Set while the most recent attempt failed; the last known dates stay in use. */
+  lastError: CouncilFailure | null;
+  consecutiveFailures: number;
+  nextRefreshAt: IsoDateTime | null;
+}
+
+/** GET /api/bins/council */
+export interface CouncilBinsStatus {
+  /** How many councils work with nothing extra installed. */
+  builtinCouncils: number;
+  /** The optional helper program. Only `provider: 'helper'` councils need it. */
+  helper: {
+    available: boolean;
+    version: string | null;
+    /** A browser helper is configured for the councils that need one. */
+    browser: boolean;
+    /** How many councils the helper covers. */
+    councils: number;
+  };
+  connection: CouncilConnection | null;
+}
+
+/** DELETE /api/bins/council[?keep=1|0] */
+export interface CouncilDisconnectResult {
+  ok: true;
+  /** Bins that stay, with the dates already fetched as one-off dates until they run out. */
+  kept: number;
+  /** Bins removed because they had no repeat schedule of their own (only with keep=0). */
+  removed: number;
+  /** Kept bins with no repeat schedule: they go quiet after their last known date unless one is added. */
+  needSchedule: Pick<Bin, 'id' | 'name'>[];
+}
+
+/* ───────────────────────────── Household modules ──────────────────────────── */
+// Each of these has its own file so that modules can evolve their contracts independently.
+export * from './household.js';
+export * from './admin.js';
+export * from './attachments.js';
+export * from './occasions.js';
+export * from './pets.js';
+export * from './trips.js';
+export * from './house.js';
+export * from './moving.js';
+export * from './money.js';
+export * from './vehicles.js';
+export * from './meals.js';
+export * from './smarthome.js';
+export * from './discover.js';
+export * from './brand.js';
+export * from './palettes.js';
+export * from './a11y.js';
+export * from './offline.js';
+export * from './widgets.js';

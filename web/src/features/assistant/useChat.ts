@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import type { AssistantAction, ChatMessage, ConversationWithMessages, ID } from '@hearth/shared';
+import { api } from '../../lib/api';
+import { assistantKeys } from './data';
+import { ChatStreamError, isAbortError, streamChat } from './stream';
+
+/** idle → waiting (sent, nothing back yet) → tool ("Checking the calendar…") ⇄ streaming (text arriving) → idle */
+export type ChatPhase = 'idle' | 'waiting' | 'tool' | 'streaming';
+
+/** The reply being assembled from the stream. */
+export interface ChatDraft {
+  text: string;
+  tool: string | null;
+  actions: AssistantAction[];
+}
+
+/** A turn that went wrong, shown as a gentle message from Ember with a retry. */
+export interface ChatFailure {
+  message: string;
+  /** The user's text to send again. */
+  retryText: string;
+}
+
+interface ChatState {
+  messages: ChatMessage[];
+  phase: ChatPhase;
+  draft: ChatDraft | null;
+  failure: ChatFailure | null;
+  /** Loading an existing conversation from the server. */
+  loading: boolean;
+  loadError: string | null;
+}
+
+const EMPTY: ChatState = { messages: [], phase: 'idle', draft: null, failure: null, loading: false, loadError: null };
+const isLocal = (m: ChatMessage) => m.id.startsWith('local-');
+
+/**
+ * Conversation state + streaming for the chat page.
+ *
+ * `routeId` is the conversation in the URL (null on /assistant). When a brand-new
+ * chat gets its id from the stream's `start` event we call `onAdopt(id)` so the page
+ * can update the URL; because we remember having adopted it, the URL change does not
+ * reload (or remount) anything.
+ */
+export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
+  const qc = useQueryClient();
+  const [state, setState] = useState<ChatState>(EMPTY);
+  /** Bumps whenever an action (or several) lands, so the page can let Ember celebrate. */
+  const [celebrations, setCelebrations] = useState(0);
+
+  const conversationId = useRef<ID | null>(null);
+  const adopted = useRef<ID | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  /** Identifies the live turn; callbacks from an abandoned turn are ignored. */
+  const turn = useRef(0);
+  const localSeq = useRef(0);
+  const onAdoptRef = useRef(onAdopt);
+  onAdoptRef.current = onAdopt;
+
+  const abandon = useCallback(() => {
+    turn.current += 1;
+    controller.current?.abort();
+    controller.current = null;
+  }, []);
+
+  /* Follow the URL: open the conversation it names, or start afresh. */
+  useEffect(() => {
+    if (routeId && routeId === adopted.current) return; // we created it in this session; state is already right
+    abandon();
+    adopted.current = null;
+    conversationId.current = routeId;
+    if (!routeId) {
+      setState(EMPTY);
+      return;
+    }
+    let cancelled = false;
+    setState({ ...EMPTY, loading: true });
+    qc.fetchQuery({ queryKey: assistantKeys.conversation(routeId), queryFn: () => api.get<ConversationWithMessages>(`/api/assistant/conversations/${encodeURIComponent(routeId)}`), staleTime: 0 })
+      .then((c) => !cancelled && setState({ ...EMPTY, messages: c.messages }))
+      .catch((err: unknown) => !cancelled && setState({ ...EMPTY, loadError: err instanceof Error ? err.message : "That conversation couldn't be opened" }));
+    return () => {
+      cancelled = true;
+    };
+  }, [routeId, qc, abandon]);
+
+  useEffect(() => abandon, [abandon]);
+
+  const run = useCallback(
+    async (text: string, isRetry: boolean) => {
+      const message = text.trim();
+      if (!message || controller.current) return;
+      const id = ++turn.current;
+      const live = () => turn.current === id;
+      const ac = new AbortController();
+      controller.current = ac;
+
+      const draft: ChatDraft = { text: '', tool: null, actions: [] };
+      let finished = false;
+
+      setState((s) => {
+        // A retry reuses the bubble that is already on screen instead of repeating the question.
+        // (Indexing rather than Array.at: older Android WebViews, before Chrome 92, have no .at.)
+        const last = s.messages[s.messages.length - 1];
+        const keepBubble = isRetry && last?.role === 'user' && last.text === message;
+        const mine: ChatMessage = { id: `local-${++localSeq.current}`, conversationId: conversationId.current ?? '', role: 'user', text: message, actions: [], createdAt: new Date().toISOString() };
+        return { ...s, messages: keepBubble ? s.messages : [...s.messages, mine], phase: 'waiting', draft: { ...draft }, failure: null };
+      });
+
+      /** Keep whatever Ember managed to say before a stop or a dropped connection. */
+      const keepPartial = (messages: ChatMessage[]): ChatMessage[] =>
+        draft.text.trim() || draft.actions.length
+          ? [...messages, { id: `local-${++localSeq.current}`, conversationId: conversationId.current ?? '', role: 'assistant', text: draft.text.trim(), actions: draft.actions, createdAt: new Date().toISOString() }]
+          : messages;
+
+      const fail = (reason: string) => {
+        finished = true;
+        setState((s) => ({ ...s, messages: keepPartial(s.messages), phase: 'idle', draft: null, failure: { message: reason, retryText: message } }));
+      };
+
+      try {
+        await streamChat({ conversationId: conversationId.current ?? undefined, message }, ac.signal, (ev) => {
+          if (!live() || finished) return;
+          switch (ev.type) {
+            case 'start': {
+              conversationId.current = ev.conversationId;
+              adopted.current = ev.conversationId;
+              setState((s) => {
+                // Swap our optimistic bubble for the server's copy of the message.
+                let at = s.messages.length - 1;
+                while (at >= 0 && !(s.messages[at]!.role === 'user' && (isLocal(s.messages[at]!) || s.messages[at]!.text === message))) at -= 1;
+                const messages = at === -1 ? [...s.messages, ev.userMessage] : s.messages.map((m, i) => (i === at ? ev.userMessage : m));
+                return { ...s, messages };
+              });
+              onAdoptRef.current(ev.conversationId);
+              void qc.invalidateQueries({ queryKey: assistantKeys.conversations });
+              break;
+            }
+            case 'delta':
+              draft.text += ev.text;
+              draft.tool = null;
+              setState((s) => ({ ...s, phase: 'streaming', draft: { ...draft } }));
+              break;
+            case 'tool':
+              draft.tool = ev.label;
+              setState((s) => ({ ...s, phase: 'tool', draft: { ...draft } }));
+              break;
+            case 'action':
+              draft.actions = [...draft.actions, ev.action];
+              setState((s) => ({ ...s, draft: { ...draft } }));
+              break;
+            case 'done': {
+              finished = true;
+              const actions = ev.message.actions?.length ? ev.message.actions : draft.actions;
+              const final: ChatMessage = { ...ev.message, actions };
+              setState((s) => ({ ...s, messages: [...s.messages, final], phase: 'idle', draft: null }));
+              if (actions.length) setCelebrations((n) => n + 1);
+              void qc.invalidateQueries({ queryKey: assistantKeys.conversations });
+              break;
+            }
+            case 'error':
+              fail(ev.message || 'Something went wrong on my side.');
+              break;
+          }
+        });
+        if (live() && !finished) fail('I lost my thread part-way through.');
+      } catch (err) {
+        if (!live()) return;
+        if (isAbortError(err)) {
+          // Stopped by the person: keep what was said, no fuss.
+          setState((s) => ({ ...s, messages: keepPartial(s.messages), phase: 'idle', draft: null }));
+        } else if (!finished) {
+          fail(err instanceof ChatStreamError ? err.message : 'Something went wrong on my side.');
+        }
+      } finally {
+        if (controller.current === ac) controller.current = null;
+      }
+    },
+    [qc],
+  );
+
+  const send = useCallback((text: string) => void run(text, false), [run]);
+  const retry = useCallback(() => {
+    if (state.failure) void run(state.failure.retryText, true);
+  }, [run, state.failure]);
+  const stop = useCallback(() => controller.current?.abort(), []);
+  /** Drop everything and start a fresh, unsaved chat (the URL is the caller's business). */
+  const reset = useCallback(() => {
+    abandon();
+    adopted.current = null;
+    conversationId.current = null;
+    setState(EMPTY);
+  }, [abandon]);
+
+  return { ...state, busy: state.phase !== 'idle', celebrations, send, retry, stop, reset };
+}

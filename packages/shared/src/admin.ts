@@ -1,0 +1,131 @@
+/**
+ * Admin tools: built-in backups and restoration tests, the household export, and the guided
+ * "finish setting up" steps. (Integration health lives in household.ts: `IntegrationHealth`.)
+ */
+import type { ID, IsoDateTime } from './index.js';
+
+/* ───────────── Backups ───────────── */
+
+/** `verified` is the only state that counts as a good backup: it was re-opened and checked after it was written. */
+export type BackupState = 'running' | 'verified' | 'failed';
+/** `pre-upgrade`: made by Homewick itself as it started a newer version, before it updated the database. */
+export type BackupKind = 'nightly' | 'manual' | 'pre-upgrade';
+
+export interface BackupRun {
+  id: ID;
+  kind: BackupKind;
+  state: BackupState;
+  startedAt: IsoDateTime;
+  finishedAt: IsoDateTime | null;
+  /** Folder name inside the backup folder (null when it failed before one was kept). */
+  name: string | null;
+  sizeBytes: number;
+  fileCount: number;
+  /** Plain words: what went wrong, or what was checked. */
+  message: string | null;
+  /** Still on disk (retention may have removed it since). */
+  onDisk: boolean;
+  /** Kept as one of the weekly copies by the retention rules. */
+  weekly: boolean;
+  /** What it is for, in plain words, when it is not an ordinary backup: "Before updating to 0.5". */
+  label?: string | null;
+}
+
+export interface RestoreTest {
+  id: ID;
+  /** The backup it restored. */
+  backupName: string;
+  state: 'running' | 'passed' | 'failed';
+  startedAt: IsoDateTime;
+  finishedAt: IsoDateTime | null;
+  message: string | null;
+}
+
+export interface BackupSettings {
+  /** Built-in nightly backup switched on. */
+  enabled: boolean;
+  /** Household-local time the nightly backup runs after, "HH:mm". */
+  time: string;
+  keepNightly: number;
+  keepWeekly: number;
+}
+
+export interface BackupOverview {
+  settings: BackupSettings;
+  /** Where backups are written (BACKUP_DIR). */
+  folder: string;
+  /** True when the backup folder is on the same disk as the data (a separate disk or volume is safer). */
+  sameDiskAsData: boolean | null;
+  /** Free space where backups are written, when it can be measured. */
+  freeBytes: number | null;
+  /** ok = a verified backup in the last ~36 hours and a passed restoration test in the last 8 days. */
+  health: 'ok' | 'warning' | 'error' | 'off';
+  healthMessage: string;
+  lastVerified: BackupRun | null;
+  lastAttempt: BackupRun | null;
+  lastRestoreTest: RestoreTest | null;
+  lastPassedRestoreTest: RestoreTest | null;
+  running: 'backup' | 'restore-test' | null;
+  /** Backups currently kept on disk, newest first. */
+  kept: BackupRun[];
+  totalBytes: number;
+  /** What each backup holds. */
+  included: { what: string; detail: string }[];
+}
+
+export type BackupSettingsInput = Partial<BackupSettings>;
+
+/* ───────────── Updates ───────────── */
+
+/**
+ * The one-time "Updated to 0.5" notice admins see on Today after the server starts a newer version.
+ * `GET /api/admin/update-notice` answers `{ notice }`, null when there is nothing to say (or this admin has
+ * closed it); `POST /api/admin/update-notice/dismiss` closes it for the admin who asks.
+ */
+export interface UpdateNotice {
+  /** The version now running, as people say it: "0.5". */
+  version: string;
+  /** The version the household ran before, when it is known ("0.4"). */
+  from: string | null;
+  updatedAt: IsoDateTime;
+  /** The backup Homewick made before it updated the database, if it made one (a folder in Settings → Backups). */
+  backupName: string | null;
+  /** Where to read what changed. */
+  notesUrl: string;
+}
+
+/* ───────────── Household export ───────────── */
+
+export interface ExportSummary {
+  /** One CSV each, plus everything in household.json. */
+  tables: { file: string; label: string; rows: number }[];
+  photos: { count: number; bytes: number };
+  documents: { count: number; bytes: number };
+}
+
+/* ───────────── Guided setup ───────────── */
+
+export type OnboardingStepId = 'household' | 'family' | 'permissions' | 'property' | 'vehicles' | 'pets' | 'dietary' | 'integrations' | 'areas';
+
+export interface OnboardingStep {
+  id: OnboardingStepId;
+  state: 'todo' | 'done' | 'skipped';
+  /** A hint that the household already has something here (e.g. a vehicle has been added). */
+  hasData: boolean;
+}
+
+export interface OnboardingState {
+  steps: OnboardingStep[];
+  /** The step to pick up from: the first one still to do, or null when every step is done or skipped. */
+  current: OnboardingStepId | null;
+  /** The "Finish setting up" card was dismissed or every step is done. */
+  finished: boolean;
+  dismissed: boolean;
+  updatedAt: IsoDateTime | null;
+}
+
+export interface OnboardingUpdate {
+  step?: OnboardingStepId;
+  state?: 'todo' | 'done' | 'skipped';
+  dismissed?: boolean;
+}

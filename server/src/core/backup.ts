@@ -1,0 +1,986 @@
+/**
+ * Built-in backups, their verification, retention and restoration tests.
+ *
+ * A backup is a folder `BACKUP_DIR/hearth-backup-YYYY-MM-DD-HHMMSS/` holding:
+ *   hearth.db        a consistent copy made with SQLite's online backup API (no -wal/-shm needed)
+ *   photos/          every photo file (originals and renditions)
+ *   attachments/     every attached document
+ *   manifest.json    app version, applied migrations, row count per table, size + SHA-256 of every file
+ *   verified.json    written only after the copy was re-opened and checked against the manifest
+ *   README.txt       how to restore it (docs/BACKUP.md has the full steps)
+ *
+ * Why a folder and not an archive: restoring is a plain copy (the same layout as the data folder), and a
+ * photo that has not changed since the previous backup is hard-linked to that backup's copy rather than
+ * copied again, so seven nightly copies of a large photo library cost little more than one.
+ *
+ * A backup only counts as successful once it is VERIFIED: the copy is opened, `PRAGMA integrity_check`
+ * must say ok, every table's row count must match the manifest and every file's checksum must match.
+ * A failed backup's folder is removed so it can never be mistaken for a good one.
+ *
+ * Restoration test: copy the latest verified backup's database into a temporary folder, start a whole
+ * Hearth on it (which runs every migration), check its integrity and contents, then throw it away.
+ * Weekly after the nightly backup, and on demand.
+ *
+ * Before an update: when a newer version starts on this household's data, core/upgrade.ts makes a
+ * `pre-upgrade` backup with `makeVerifiedBackup` before any migration runs. Retention keeps the newest
+ * PRE_UPGRADE_KEEP of those apart from the nightly and weekly copies, so going back stays possible.
+ *
+ * Configuration: BACKUP_DIR (default `${DATA_DIR}/backups`), BACKUP_ENABLED (default 1), BACKUP_TIME
+ * (default 02:30 household time), BACKUP_KEEP_NIGHTLY (7), BACKUP_KEEP_WEEKLY (4). The admin can change
+ * all but the folder in Settings → Backups; those choices are kept in `backup_settings`.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { BackupKind, BackupOverview, BackupRun, BackupSettings, RestoreTest } from '@hearth/shared';
+import type { Migration } from './types.js';
+import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
+
+export const backupMigrations: Migration[] = [
+  {
+    id: 'backup-001-init',
+    sql: `
+      CREATE TABLE backup_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE backup_runs (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        state TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        name TEXT,
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        file_count INTEGER NOT NULL DEFAULT 0,
+        message TEXT
+      );
+      CREATE TABLE backup_restore_tests (
+        id TEXT PRIMARY KEY,
+        backup_name TEXT NOT NULL,
+        state TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        message TEXT
+      );
+    `,
+  },
+];
+
+/** Folders of the data directory that hold the household's files. */
+export const FILE_DIRS = ['photos', 'attachments'] as const;
+export const BACKUP_PREFIX = 'hearth-backup-';
+const MANIFEST = 'manifest.json';
+const VERIFIED = 'verified.json';
+const DB_FILE = 'hearth.db';
+/** Backups made before an update that retention always keeps, newest first. */
+export const PRE_UPGRADE_KEEP = 2;
+/** Free space to leave on the backup disk, on top of what the backup needs. */
+const SPACE_MARGIN = 256 * 1024 * 1024;
+
+export interface ManifestFile {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
+export interface Manifest {
+  format: 'hearth-backup';
+  formatVersion: 1;
+  name: string;
+  kind: BackupKind;
+  /** What it is for, when it is not an ordinary backup: "Before updating to 0.5". */
+  label?: string;
+  createdAt: string;
+  appVersion: string;
+  migrations: string[];
+  database: ManifestFile;
+  tables: Record<string, number>;
+  files: ManifestFile[];
+  totals: { files: number; bytes: number; copiedBytes: number };
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** Where backups are written: BACKUP_DIR, or `backups` inside the data folder. */
+export function backupDirFor(dataDir: string, explicit?: string): string {
+  return path.resolve(explicit ?? (process.env.BACKUP_DIR?.trim() || path.join(dataDir, 'backups')));
+}
+
+/** A backup folder's date and time part, in household time: 2026-12-07-023112. */
+export function backupStamp(tz: string, now: Date = new Date()): string {
+  return `${localDate(tz, now)}-${localTime(tz, now).replace(':', '')}${String(now.getUTCSeconds()).padStart(2, '0')}`;
+}
+
+export function appVersion(): string {
+  for (const p of [path.resolve(here, '../../../package.json'), path.resolve(here, '../../package.json')]) {
+    try {
+      const v = (JSON.parse(fs.readFileSync(p, 'utf8')) as { version?: string }).version;
+      if (v) return v;
+    } catch {
+      /* try the next */
+    }
+  }
+  return 'unknown';
+}
+
+/* ───────────────────────────── Files and checksums ───────────────────────────── */
+
+export async function sha256File(file: string): Promise<string> {
+  const hash = crypto.createHash('sha256');
+  await new Promise<void>((resolve, reject) => {
+    const s = fs.createReadStream(file);
+    s.on('data', (chunk) => hash.update(chunk));
+    s.on('error', reject);
+    s.on('end', () => resolve());
+  });
+  return hash.digest('hex');
+}
+
+/** Every regular file under `root` (relative paths with forward slashes). Symlinks are not followed. */
+export async function listFiles(root: string, prefix = ''): Promise<{ rel: string; abs: string; bytes: number }[]> {
+  const out: { rel: string; abs: string; bytes: number }[] = [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    const abs = path.join(root, e.name);
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...(await listFiles(abs, rel)));
+    else if (e.isFile()) out.push({ rel, abs, bytes: (await fsp.stat(abs)).size });
+  }
+  return out;
+}
+
+function tableCounts(db: Database.Database): Record<string, number> {
+  const out: Record<string, number> = {};
+  const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all() as { name: string }[];
+  for (const { name } of tables) {
+    out[name] = (db.prepare(`SELECT COUNT(*) AS n FROM "${name.replace(/"/g, '""')}"`).get() as { n: number }).n;
+  }
+  return out;
+}
+
+function freeBytes(dir: string): number | null {
+  try {
+    const s = fs.statfsSync(dir);
+    return Number(s.bavail) * Number(s.bsize);
+  } catch {
+    return null;
+  }
+}
+
+function sameDisk(a: string, b: string): boolean | null {
+  try {
+    return fs.statSync(a).dev === fs.statSync(b).dev;
+  } catch {
+    return null;
+  }
+}
+
+const README = `Homewick backup
+=============
+
+This folder is a complete, verified copy of a Homewick household, made by Homewick itself.
+
+  hearth.db       the database (everything except the photo and document files)
+  photos/         the photos
+  attachments/    the attached documents (only if anyone has attached a file)
+  manifest.json   the Homewick version, the database migrations, and a checksum of every file
+  verified.json   when Homewick checked this copy against the manifest
+
+To restore: stop Homewick, empty its data folder, copy hearth.db, photos/ and attachments/ from here into
+it, make sure the files belong to the user Homewick runs as, and start Homewick again. manifest.json,
+verified.json and this file do not need copying. Full steps: docs/BACKUP.md, "Restoring".
+
+It holds your family's information and the keys entered in Settings. Keep it as safe as Homewick itself.
+`;
+
+/* ───────────────────────────── Making a backup ───────────────────────────── */
+
+export interface BackupOptions {
+  db: Database.Database;
+  dataDir: string;
+  backupDir: string;
+  kind: BackupKind;
+  /** Household-local date and time for the folder name. */
+  localStamp: string;
+  /** Copy every file, even ones unchanged since the previous backup. */
+  noLinks?: boolean;
+  /** Written into the manifest and shown in the backups list: "Before updating to 0.5". */
+  label?: string;
+}
+
+/** Newest verified backup's manifest, to hard-link unchanged files from. */
+async function previousManifest(backupDir: string): Promise<{ dir: string; files: Map<string, ManifestFile> } | null> {
+  const list = await scanBackups(backupDir);
+  const prev = list.find((b) => b.verifiedAt);
+  if (!prev) return null;
+  return { dir: path.join(backupDir, prev.name), files: new Map(prev.manifest.files.map((f) => [f.path, f])) };
+}
+
+/** Write a backup into a hidden working folder, then move it into place. Returns its manifest. Throws with a plain message. */
+export async function createBackup(opts: BackupOptions): Promise<Manifest> {
+  const { db, dataDir, backupDir, kind } = opts;
+  await fsp.mkdir(backupDir, { recursive: true });
+  let name = `${BACKUP_PREFIX}${opts.localStamp}`;
+  for (let i = 2; fs.existsSync(path.join(backupDir, name)); i++) name = `${BACKUP_PREFIX}${opts.localStamp}-${i}`;
+  const work = path.join(backupDir, `.partial-${name}`);
+  await fsp.rm(work, { recursive: true, force: true });
+  await fsp.mkdir(work, { recursive: true });
+
+  try {
+    // 1. What will be copied, and is there room?
+    const prev = opts.noLinks ? null : await previousManifest(backupDir);
+    const sources: { rel: string; abs: string; bytes: number }[] = [];
+    for (const dir of FILE_DIRS) sources.push(...(await listFiles(path.join(dataDir, dir), dir)));
+    let dbBytes = 0;
+    try {
+      dbBytes = fs.statSync(path.join(dataDir, DB_FILE)).size;
+      dbBytes += fs.existsSync(path.join(dataDir, `${DB_FILE}-wal`)) ? fs.statSync(path.join(dataDir, `${DB_FILE}-wal`)).size : 0;
+    } catch {
+      /* in-memory database (tests) */
+    }
+    const newBytes = sources.filter((f) => prev?.files.get(f.rel)?.bytes !== f.bytes).reduce((n, f) => n + f.bytes, 0);
+    const free = freeBytes(backupDir);
+    if (free !== null && dbBytes + newBytes + SPACE_MARGIN > free) {
+      throw new Error(
+        `Not enough free space in the backup folder: it needs about ${formatBytes(dbBytes + newBytes)} and only ${formatBytes(Math.max(0, free - SPACE_MARGIN))} can be used.`,
+      );
+    }
+
+    // 2. The database, through SQLite's backup API (safe while Hearth keeps writing).
+    const dbCopy = path.join(work, DB_FILE);
+    await db.backup(dbCopy);
+    // The copy inherits write-ahead mode, which would make every reader create -wal/-shm files beside it.
+    // A plain rollback-journal file is self-contained; Hearth switches it back to WAL when it opens it.
+    const plain = new Database(dbCopy);
+    try {
+      plain.pragma('journal_mode = DELETE');
+      // The copy was taken while this very backup was logged as "running". Left in, a household restored from
+      // it would start by reporting "Hearth stopped before this backup finished". The log entry belongs to the
+      // live household, not to the copy.
+      try {
+        plain.prepare(`DELETE FROM backup_runs WHERE state = 'running'`).run();
+      } catch {
+        /* no backup log in this database */
+      }
+    } finally {
+      plain.close();
+    }
+    const copy = new Database(dbCopy, { readonly: true });
+    let tables: Record<string, number>;
+    let migrations: string[];
+    try {
+      tables = tableCounts(copy);
+      migrations = (copy.prepare('SELECT id FROM _migrations ORDER BY applied_at, id').all() as { id: string }[]).map((r) => r.id);
+    } finally {
+      copy.close();
+    }
+    const database: ManifestFile = { path: DB_FILE, bytes: fs.statSync(dbCopy).size, sha256: await sha256File(dbCopy) };
+
+    // 3. Photos and attachments: hard-link from the previous backup when unchanged, otherwise copy.
+    const files: ManifestFile[] = [];
+    let copiedBytes = 0;
+    for (const f of sources) {
+      const dest = path.join(work, ...f.rel.split('/'));
+      await fsp.mkdir(path.dirname(dest), { recursive: true });
+      let sha: string;
+      try {
+        sha = await sha256File(f.abs);
+      } catch {
+        continue; // deleted while we were working: it was not part of the household any more
+      }
+      const before = prev?.files.get(f.rel);
+      let linked = false;
+      if (prev && before && before.sha256 === sha && before.bytes === f.bytes) {
+        try {
+          await fsp.link(path.join(prev.dir, ...f.rel.split('/')), dest);
+          linked = true;
+        } catch {
+          /* different disk or the old copy is gone: copy instead */
+        }
+      }
+      if (!linked) {
+        await fsp.copyFile(f.abs, dest);
+        copiedBytes += f.bytes;
+      }
+      files.push({ path: f.rel, bytes: f.bytes, sha256: sha });
+    }
+
+    const manifest: Manifest = {
+      format: 'hearth-backup',
+      formatVersion: 1,
+      name,
+      kind,
+      ...(opts.label ? { label: opts.label } : {}),
+      createdAt: nowIso(),
+      appVersion: appVersion(),
+      migrations,
+      database,
+      tables,
+      files,
+      totals: { files: files.length, bytes: database.bytes + files.reduce((n, f) => n + f.bytes, 0), copiedBytes: copiedBytes + database.bytes },
+    };
+    await fsp.writeFile(path.join(work, MANIFEST), `${JSON.stringify(manifest, null, 1)}\n`);
+    await fsp.writeFile(path.join(work, 'README.txt'), README);
+    await fsp.rename(work, path.join(backupDir, name));
+    return manifest;
+  } catch (err) {
+    await fsp.rm(work, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
+  }
+}
+
+/* ───────────────────────────── Verifying ───────────────────────────── */
+
+export interface VerifyResult {
+  ok: boolean;
+  problems: string[];
+  checked: { tables: number; rows: number; files: number; bytes: number };
+}
+
+/** Re-open a backup and check it against its manifest. Never throws. */
+export async function verifyBackup(dir: string): Promise<VerifyResult> {
+  const problems: string[] = [];
+  const checked = { tables: 0, rows: 0, files: 0, bytes: 0 };
+  let manifest: Manifest;
+  try {
+    manifest = JSON.parse(await fsp.readFile(path.join(dir, MANIFEST), 'utf8')) as Manifest;
+    if (manifest.format !== 'hearth-backup') throw new Error('not a Homewick backup');
+  } catch {
+    return { ok: false, problems: ['The manifest is missing or unreadable'], checked };
+  }
+
+  // Database: checksum, integrity, row counts.
+  const dbPath = path.join(dir, DB_FILE);
+  try {
+    const sha = await sha256File(dbPath);
+    if (sha !== manifest.database.sha256) problems.push("The database copy doesn't match its checksum");
+    const copy = new Database(dbPath, { readonly: true, fileMustExist: true });
+    try {
+      const integrity = copy.pragma('integrity_check', { simple: true });
+      if (integrity !== 'ok') problems.push(`The database copy failed its integrity check (${String(integrity).slice(0, 120)})`);
+      const counts = tableCounts(copy);
+      for (const [table, n] of Object.entries(manifest.tables)) {
+        checked.tables++;
+        checked.rows += n;
+        if (counts[table] === undefined) problems.push(`Table ${table} is missing from the copy`);
+        else if (counts[table] !== n) problems.push(`Table ${table} has ${counts[table]} rows, the manifest says ${n}`);
+      }
+    } finally {
+      copy.close();
+    }
+  } catch (err) {
+    problems.push(`The database copy can't be opened (${(err as Error).message.slice(0, 120)})`);
+  }
+
+  // Files: present, right size, right checksum.
+  for (const f of manifest.files) {
+    const abs = path.join(dir, ...f.path.split('/'));
+    if (!abs.startsWith(dir + path.sep)) {
+      problems.push(`Unexpected path in manifest: ${f.path}`);
+      continue;
+    }
+    try {
+      const st = await fsp.stat(abs);
+      if (st.size !== f.bytes) problems.push(`${f.path} is the wrong size`);
+      else if ((await sha256File(abs)) !== f.sha256) problems.push(`${f.path} doesn't match its checksum`);
+      checked.files++;
+      checked.bytes += f.bytes;
+    } catch {
+      problems.push(`${f.path} is missing`);
+    }
+  }
+  return { ok: problems.length === 0, problems, checked };
+}
+
+export interface VerifiedBackup {
+  manifest: Manifest;
+  checked: VerifyResult['checked'];
+  /** Plain words: what was checked. */
+  message: string;
+}
+
+/**
+ * Make a backup and verify it; once more copying every file afresh if the first copy did not check out (perhaps
+ * a file shared with the previous backup was damaged). Only a verified backup is kept, marked by verified.json.
+ * Throws with a plain message when no verified backup could be made; nothing half-made is left behind.
+ */
+export async function makeVerifiedBackup(opts: BackupOptions): Promise<VerifiedBackup> {
+  let manifest = await createBackup(opts);
+  let folder = path.join(opts.backupDir, manifest.name);
+  let check = await verifyBackup(folder);
+  if (!check.ok) {
+    await fsp.rm(folder, { recursive: true, force: true });
+    manifest = await createBackup({ ...opts, noLinks: true });
+    folder = path.join(opts.backupDir, manifest.name);
+    check = await verifyBackup(folder);
+  }
+  if (!check.ok) {
+    await fsp.rm(folder, { recursive: true, force: true });
+    throw new Error(`The copy didn't check out, so it was removed: ${check.problems.slice(0, 3).join('; ')}`);
+  }
+  await fsp.writeFile(path.join(folder, VERIFIED), `${JSON.stringify({ verifiedAt: nowIso(), sha256: manifest.database.sha256, checked: check.checked }, null, 1)}\n`);
+  return {
+    manifest,
+    checked: check.checked,
+    message: `Checked: the database passed its integrity check, ${check.checked.tables} tables and ${check.checked.files} files matched the manifest.`,
+  };
+}
+
+/* ───────────────────────────── What is on disk ───────────────────────────── */
+
+export interface OnDiskBackup {
+  name: string;
+  manifest: Manifest;
+  verifiedAt: string | null;
+}
+
+/** Backups in the folder, newest first. Only folders Hearth made (name prefix + manifest) are listed. */
+export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
+  let names: string[];
+  try {
+    names = (await fsp.readdir(backupDir, { withFileTypes: true })).filter((e) => e.isDirectory() && e.name.startsWith(BACKUP_PREFIX)).map((e) => e.name);
+  } catch {
+    return [];
+  }
+  const out: OnDiskBackup[] = [];
+  for (const name of names) {
+    try {
+      const manifest = JSON.parse(await fsp.readFile(path.join(backupDir, name, MANIFEST), 'utf8')) as Manifest;
+      if (manifest.format !== 'hearth-backup') continue;
+      let verifiedAt: string | null = null;
+      try {
+        const v = JSON.parse(await fsp.readFile(path.join(backupDir, name, VERIFIED), 'utf8')) as { verifiedAt?: string; sha256?: string };
+        if (v.verifiedAt && v.sha256 === manifest.database.sha256) verifiedAt = v.verifiedAt;
+      } catch {
+        /* not verified */
+      }
+      out.push({ name, manifest, verifiedAt });
+    } catch {
+      /* not one of ours, or half-written */
+    }
+  }
+  return out.sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt));
+}
+
+/* ───────────────────────────── Retention ───────────────────────────── */
+
+/** Monday of the ISO week an IsoDate falls in: one key per week. */
+function weekKey(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const dow = new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay(); // 0 = Sunday
+  return addDays(date, -((dow + 6) % 7));
+}
+
+/**
+ * Which verified backups to keep: the newest of each of the last `keepNightly` days that have one, and
+ * the newest of each of the last `keepWeekly` weeks. The newest verified backup is always kept, and so are
+ * the newest PRE_UPGRADE_KEEP backups made before an update (they do not take a day's or a week's place:
+ * they are what going back to the previous version restores). Unverified backups are never "kept" (they
+ * are removed when they fail).
+ */
+export function planRetention(
+  backups: { name: string; createdAt: string; verified: boolean; kind?: BackupKind }[],
+  keepNightly: number,
+  keepWeekly: number,
+  tz: string,
+): { keep: Set<string>; weekly: Set<string> } {
+  const verified = backups.filter((b) => b.verified).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const keep = new Set<string>();
+  const weekly = new Set<string>();
+  const days = new Set<string>();
+  const weeks = new Set<string>();
+  for (const b of verified.filter((v) => v.kind === 'pre-upgrade').slice(0, PRE_UPGRADE_KEEP)) keep.add(b.name);
+  for (const b of verified) {
+    if (b.kind === 'pre-upgrade') continue;
+    const day = localDate(tz, new Date(b.createdAt));
+    if (!days.has(day) && days.size < keepNightly) {
+      days.add(day);
+      keep.add(b.name);
+    }
+    const week = weekKey(day);
+    if (!weeks.has(week) && weeks.size < keepWeekly) {
+      weeks.add(week);
+      keep.add(b.name);
+      weekly.add(b.name);
+    }
+  }
+  if (verified[0]) keep.add(verified[0].name);
+  return { keep, weekly };
+}
+
+/* ───────────────────────────── Restoration test ───────────────────────────── */
+
+export interface RestoreResult {
+  ok: boolean;
+  message: string;
+}
+
+const RESTORE_PREFIX = 'hearth-restore-test-';
+
+/**
+ * A restoration test that was cut short (Hearth stopped or crashed part-way) leaves a copy of the
+ * household's database in the temporary folder. Remove any over an hour old: a test never takes that long.
+ */
+async function clearStaleRestoreFolders(root: string): Promise<void> {
+  const names = await fsp.readdir(root).catch(() => [] as string[]);
+  for (const name of names.filter((n) => n.startsWith(RESTORE_PREFIX))) {
+    const full = path.join(root, name);
+    const st = await fsp.stat(full).catch(() => null);
+    if (st?.isDirectory() && Date.now() - st.mtimeMs > 3_600_000) await fsp.rm(full, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Restore a backup into a temporary folder, start Hearth on it (running the migrations), and check it.
+ * `tempRoot` is where that folder is made: the system's temporary folder unless told otherwise.
+ */
+export async function restoreTest(backupPath: string, tempRoot: string = os.tmpdir()): Promise<RestoreResult> {
+  const verified = await verifyBackup(backupPath);
+  if (!verified.ok) return { ok: false, message: `The backup didn't check out: ${verified.problems.slice(0, 3).join('; ')}` };
+  const manifest = JSON.parse(await fsp.readFile(path.join(backupPath, MANIFEST), 'utf8')) as Manifest;
+
+  await clearStaleRestoreFolders(tempRoot);
+  const tmp = await fsp.mkdtemp(path.join(tempRoot, RESTORE_PREFIX));
+  try {
+    await fsp.copyFile(path.join(backupPath, DB_FILE), path.join(tmp, DB_FILE));
+    // Imported here, not at the top: app.ts imports this file.
+    const { buildApp } = await import('../app.js');
+    let restored: FastifyInstance;
+    try {
+      // demo: false — the copy is only checked, never served. (On a demo server the network guard is already
+      // in place for the whole process, and the demo folder rules would refuse this temporary folder.)
+      // upgradeCheck: false — the throwaway copy needs no backup of its own before its migrations run, and a
+      // backup made by an older version must still be tested.
+      restored = await buildApp({ dataDir: tmp, dbFile: path.join(tmp, DB_FILE), disableJobs: true, webDist: path.join(tmp, 'no-web'), publicUrl: '', demo: false, upgradeCheck: false });
+    } catch (err) {
+      return { ok: false, message: `Homewick couldn't start on the restored copy: ${(err as Error).message.slice(0, 200)}` };
+    }
+    try {
+      const problems: string[] = [];
+      const integrity = restored.db.pragma('integrity_check', { simple: true });
+      if (integrity !== 'ok') problems.push('the restored database failed its integrity check');
+      const counts = tableCounts(restored.db);
+      for (const [table, n] of Object.entries(manifest.tables)) {
+        if (counts[table] === undefined) problems.push(`table ${table} is missing`);
+        else if (counts[table]! < n) problems.push(`table ${table} lost rows (${counts[table]} of ${n})`);
+      }
+      const members = counts.members ?? 0;
+      if (members === 0) problems.push('there are no family members in it');
+      const applied = (restored.db.prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
+      const newer = applied.filter((id) => !manifest.migrations.includes(id)).length;
+      const health = await restored.inject({ method: 'GET', url: '/api/health' });
+      if (health.statusCode !== 200) problems.push("the restored Homewick didn't answer");
+      if (problems.length) return { ok: false, message: `Restored, but ${problems.slice(0, 4).join('; ')}` };
+      const rows = Object.values(manifest.tables).reduce((a, b) => a + b, 0);
+      return {
+        ok: true,
+        message: `Restored ${manifest.name} into a test folder: Homewick started on it${newer ? ` and applied ${newer} newer database update${newer === 1 ? '' : 's'}` : ''}, the database passed its integrity check, ${rows.toLocaleString('en-GB')} rows and ${manifest.files.length.toLocaleString('en-GB')} files matched.`,
+      };
+    } finally {
+      await restored.close().catch(() => undefined);
+    }
+  } finally {
+    await fsp.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/* ───────────────────────────── Wiring ───────────────────────────── */
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} bytes`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+const intFrom = (v: string | undefined, fallback: number, max: number, min = 1) => {
+  if (v === undefined || v.trim() === '') return fallback;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+};
+
+export function backupDefaults(env: NodeJS.ProcessEnv = process.env): BackupSettings {
+  const time = (env.BACKUP_TIME ?? '').trim();
+  return {
+    enabled: (env.BACKUP_ENABLED ?? '1').trim() !== '0',
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '02:30',
+    keepNightly: intFrom(env.BACKUP_KEEP_NIGHTLY, 7, 60),
+    // 0 is allowed here, as in Settings → Backups: no weekly copies, only the nightly ones.
+    keepWeekly: intFrom(env.BACKUP_KEEP_WEEKLY, 4, 52, 0),
+  };
+}
+
+const settingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected a time like 02:30'),
+    keepNightly: z.number().int().min(1).max(60),
+    keepWeekly: z.number().int().min(0).max(52),
+  })
+  .partial()
+  .strict();
+
+interface RunRow {
+  id: string;
+  kind: BackupKind;
+  state: BackupRun['state'];
+  started_at: string;
+  finished_at: string | null;
+  name: string | null;
+  size_bytes: number;
+  file_count: number;
+  message: string | null;
+}
+interface TestRow {
+  id: string;
+  backup_name: string;
+  state: RestoreTest['state'];
+  started_at: string;
+  finished_at: string | null;
+  message: string | null;
+}
+
+export interface BackupControl {
+  dir: string;
+  settings(): BackupSettings;
+  run(kind: BackupKind): Promise<BackupRun>;
+  restoreTest(): Promise<RestoreTest | null>;
+  prune(): Promise<string[]>;
+  overview(): Promise<BackupOverview>;
+  /** The scheduler's tick: back up when due, then a weekly restoration test. Exposed for tests. */
+  tick(now?: Date): Promise<void>;
+  /** Where restoration tests unpack: null = the system's temporary folder. Tests give each household its own. */
+  tempRoot: string | null;
+}
+
+const controls = new WeakMap<FastifyInstance, BackupControl>();
+export const backupControl = (app: FastifyInstance): BackupControl => {
+  const c = controls.get(app);
+  if (!c) throw new Error('backups are not registered on this app');
+  return c;
+};
+
+export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}): BackupControl {
+  const dir = backupDirFor(app.config.dataDir, opts.dir);
+  const defaults = backupDefaults();
+  const db = app.db;
+  const q = {
+    getSetting: db.prepare('SELECT value FROM backup_settings WHERE key = ?'),
+    setSetting: db.prepare('INSERT INTO backup_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
+    insertRun: db.prepare('INSERT INTO backup_runs (id, kind, state, started_at) VALUES (?, ?, ?, ?)'),
+    finishRun: db.prepare('UPDATE backup_runs SET state = ?, finished_at = ?, name = ?, size_bytes = ?, file_count = ?, message = ? WHERE id = ?'),
+    lastRun: db.prepare('SELECT * FROM backup_runs ORDER BY started_at DESC LIMIT 1'),
+    runsSince: db.prepare('SELECT * FROM backup_runs WHERE started_at >= ? ORDER BY started_at DESC'),
+    runById: db.prepare('SELECT * FROM backup_runs WHERE id = ?'),
+    runByName: db.prepare('SELECT * FROM backup_runs WHERE name = ? ORDER BY started_at DESC LIMIT 1'),
+    insertTest: db.prepare('INSERT INTO backup_restore_tests (id, backup_name, state, started_at) VALUES (?, ?, ?, ?)'),
+    finishTest: db.prepare('UPDATE backup_restore_tests SET state = ?, finished_at = ?, message = ? WHERE id = ?'),
+    lastTest: db.prepare('SELECT * FROM backup_restore_tests ORDER BY started_at DESC LIMIT 1'),
+    lastPassedTest: db.prepare(`SELECT * FROM backup_restore_tests WHERE state = 'passed' ORDER BY started_at DESC LIMIT 1`),
+  };
+  // A server stopped half-way through leaves "running" rows: they did not finish.
+  db.prepare(`UPDATE backup_runs SET state = 'failed', finished_at = ?, message = 'Homewick stopped before this backup finished' WHERE state = 'running'`).run(nowIso());
+  db.prepare(`UPDATE backup_restore_tests SET state = 'failed', finished_at = ?, message = 'Homewick stopped before this test finished' WHERE state = 'running'`).run(nowIso());
+
+  function settings(): BackupSettings {
+    const row = q.getSetting.get('settings') as { value: string } | undefined;
+    if (!row) return defaults;
+    try {
+      return { ...defaults, ...(settingsSchema.parse(JSON.parse(row.value)) as Partial<BackupSettings>) };
+    } catch {
+      return defaults;
+    }
+  }
+
+  const tz = () => app.settings.get().timezone || 'Europe/London';
+  let running: 'backup' | 'restore-test' | null = null;
+  let sizeCache: { at: number; bytes: number } | null = null;
+
+  const toRun = (r: RunRow, onDisk: boolean, weekly: boolean): BackupRun => ({
+    id: r.id,
+    kind: r.kind,
+    state: r.state,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    name: r.name,
+    sizeBytes: r.size_bytes,
+    fileCount: r.file_count,
+    message: r.message,
+    onDisk,
+    weekly,
+  });
+  const toTest = (r: TestRow): RestoreTest => ({ id: r.id, backupName: r.backup_name, state: r.state, startedAt: r.started_at, finishedAt: r.finished_at, message: r.message });
+
+  function alertAdmins(title: string, body: string, key: string): void {
+    try {
+      const admins = app
+        .listMembers()
+        .filter((m) => m.role === 'admin')
+        .map((m) => m.id);
+      if (!admins.length) return;
+      void Promise.resolve(app.services.notify?.send({ kind: 'system', title, body, url: '/settings/backups', memberIds: admins, dedupeKey: key })).catch(() => undefined);
+    } catch {
+      /* never let a notification break a backup */
+    }
+  }
+
+  async function prune(): Promise<string[]> {
+    const onDisk = await scanBackups(dir);
+    const s = settings();
+    const { keep } = planRetention(
+      onDisk.map((b) => ({ name: b.name, createdAt: b.manifest.createdAt, verified: !!b.verifiedAt, kind: b.manifest.kind })),
+      s.keepNightly,
+      s.keepWeekly,
+      tz(),
+    );
+    const removed: string[] = [];
+    for (const b of onDisk) {
+      if (keep.has(b.name)) continue;
+      // Never remove the only copy of anything: keep unverified folders only until a newer verified one exists.
+      if (!b.verifiedAt && !onDisk.some((o) => o.verifiedAt && o.manifest.createdAt > b.manifest.createdAt)) continue;
+      await fsp.rm(path.join(dir, b.name), { recursive: true, force: true });
+      removed.push(b.name);
+    }
+    // Leftovers of a backup interrupted by a restart.
+    try {
+      for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+        if (e.isDirectory() && e.name.startsWith(`.partial-${BACKUP_PREFIX}`) && running !== 'backup') {
+          await fsp.rm(path.join(dir, e.name), { recursive: true, force: true });
+        }
+      }
+    } catch {
+      /* no folder yet */
+    }
+    sizeCache = null;
+    return removed;
+  }
+
+  async function run(kind: BackupKind): Promise<BackupRun> {
+    if (running) throw httpError(409, 'busy', running === 'backup' ? 'A backup is already running' : 'A restoration test is running; try again when it finishes');
+    running = 'backup';
+    const id = newId();
+    const started = nowIso();
+    q.insertRun.run(id, kind, 'running', started);
+    let state: BackupRun['state'] = 'failed';
+    let name: string | null = null;
+    let size = 0;
+    let count = 0;
+    let message: string;
+    try {
+      const made = await makeVerifiedBackup({ db, dataDir: app.config.dataDir, backupDir: dir, kind, localStamp: backupStamp(tz()) });
+      state = 'verified';
+      name = made.manifest.name;
+      size = made.manifest.totals.bytes;
+      count = made.manifest.totals.files;
+      message = made.message;
+    } catch (err) {
+      message = (err as Error).message?.slice(0, 300) || 'The backup failed';
+      app.log.error({ err }, 'backup failed');
+    } finally {
+      running = null;
+    }
+    q.finishRun.run(state, nowIso(), name, size, count, message, id);
+    if (state === 'verified') {
+      await prune().catch((err) => app.log.warn({ err }, 'backup retention failed'));
+    } else {
+      alertAdmins(kind === 'nightly' ? "Last night's backup didn't work" : "A backup didn't work", `${message} Open Settings → Backups to see what's wrong.`, `backup-failed:${localDate(tz())}`);
+    }
+    return toRun(q.runById.get(id) as RunRow, state === 'verified', false);
+  }
+
+  async function runRestoreTest(): Promise<RestoreTest | null> {
+    if (running) throw httpError(409, 'busy', running === 'backup' ? 'A backup is running; try again when it finishes' : 'A restoration test is already running');
+    const latest = (await scanBackups(dir)).find((b) => b.verifiedAt);
+    if (!latest) return null;
+    running = 'restore-test';
+    const id = newId();
+    q.insertTest.run(id, latest.name, 'running', nowIso());
+    let result: RestoreResult;
+    try {
+      result = await restoreTest(path.join(dir, latest.name), control.tempRoot ?? os.tmpdir());
+    } catch (err) {
+      result = { ok: false, message: `The restoration test couldn't run: ${(err as Error).message.slice(0, 200)}` };
+    } finally {
+      running = null;
+    }
+    q.finishTest.run(result.ok ? 'passed' : 'failed', nowIso(), result.message, id);
+    if (!result.ok) alertAdmins("A backup couldn't be restored", `${result.message} Open Settings → Backups.`, `restore-test-failed:${localDate(tz())}`);
+    return toTest(q.lastTest.get() as TestRow);
+  }
+
+  async function diskBytes(): Promise<number> {
+    if (sizeCache && Date.now() - sizeCache.at < 5 * 60_000) return sizeCache.bytes;
+    const seen = new Set<string>();
+    let total = 0;
+    for (const b of await scanBackups(dir)) {
+      for (const f of await listFiles(path.join(dir, b.name))) {
+        try {
+          const st = await fsp.stat(f.abs);
+          const key = `${st.dev}:${st.ino}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          total += st.size;
+        } catch {
+          /* gone meanwhile */
+        }
+      }
+    }
+    sizeCache = { at: Date.now(), bytes: total };
+    return total;
+  }
+
+  async function overview(): Promise<BackupOverview> {
+    const s = settings();
+    const onDisk = await scanBackups(dir);
+    const { weekly } = planRetention(
+      onDisk.map((b) => ({ name: b.name, createdAt: b.manifest.createdAt, verified: !!b.verifiedAt, kind: b.manifest.kind })),
+      s.keepNightly,
+      s.keepWeekly,
+      tz(),
+    );
+    const kept: BackupRun[] = onDisk.map((b) => {
+      const row = q.runByName.get(b.name) as RunRow | undefined;
+      return {
+        id: row?.id ?? b.name,
+        kind: b.manifest.kind,
+        state: b.verifiedAt ? 'verified' : 'failed',
+        startedAt: row?.started_at ?? b.manifest.createdAt,
+        finishedAt: b.verifiedAt ?? row?.finished_at ?? null,
+        name: b.name,
+        sizeBytes: b.manifest.totals.bytes,
+        fileCount: b.manifest.totals.files,
+        message: b.verifiedAt ? (row?.message ?? 'Checked against its manifest') : 'Not verified, so not counted as a backup',
+        onDisk: true,
+        weekly: weekly.has(b.name),
+        label: b.manifest.label ?? null,
+      };
+    });
+    const lastVerified = kept.find((k) => k.state === 'verified') ?? null;
+    const lastRow = q.lastRun.get() as RunRow | undefined;
+    const lastAttempt = lastRow ? toRun(lastRow, onDisk.some((b) => b.name === lastRow.name), weekly.has(lastRow.name ?? '')) : null;
+    const lastTestRow = q.lastTest.get() as TestRow | undefined;
+    const lastPassedRow = q.lastPassedTest.get() as TestRow | undefined;
+
+    const now = Date.now();
+    const hours = (iso: string | null | undefined) => (iso ? (now - Date.parse(iso)) / 3_600_000 : Infinity);
+    let health: BackupOverview['health'];
+    let healthMessage: string;
+    if (!s.enabled && !lastVerified) {
+      health = 'off';
+      healthMessage = "Homewick's own backups are switched off. Any backups you make another way are not visible to Homewick, so it can't check them.";
+    } else if (lastAttempt?.state === 'failed' && (!lastVerified || lastAttempt.startedAt > lastVerified.startedAt)) {
+      health = 'error';
+      healthMessage = `The last backup didn't work: ${lastAttempt.message ?? 'no reason given'}`;
+    } else if (!lastVerified) {
+      health = 'error';
+      healthMessage = s.enabled ? `No verified backup yet. The first one runs after ${s.time} tonight, or start one now.` : 'No verified backup.';
+    } else if (s.enabled && hours(lastVerified.finishedAt) > 36) {
+      health = 'warning';
+      healthMessage = 'The newest verified backup is more than a day and a half old.';
+    } else if (!lastPassedRow || hours(lastPassedRow.finished_at) > 8 * 24) {
+      health = 'warning';
+      healthMessage = lastTestRow?.state === 'failed' ? `The last restoration test failed: ${lastTestRow.message}` : 'No restoration test has passed in the last week.';
+    } else if (lastTestRow?.state === 'failed') {
+      health = 'warning';
+      healthMessage = `The last restoration test failed: ${lastTestRow.message}`;
+    } else {
+      health = 'ok';
+      healthMessage = s.enabled ? 'Backed up and checked.' : "Backed up and checked, but nightly backups are switched off.";
+    }
+
+    const photos = await listFiles(path.join(app.config.dataDir, 'photos'));
+    const attachments = await listFiles(path.join(app.config.dataDir, 'attachments'));
+    const sum = (l: { bytes: number }[]) => l.reduce((n, f) => n + f.bytes, 0);
+    await fsp.mkdir(dir, { recursive: true }).catch(() => undefined);
+    return {
+      settings: s,
+      folder: dir,
+      sameDiskAsData: sameDisk(dir, app.config.dataDir),
+      freeBytes: freeBytes(dir),
+      health,
+      healthMessage,
+      lastVerified,
+      lastAttempt,
+      lastRestoreTest: lastTestRow ? toTest(lastTestRow) : null,
+      lastPassedRestoreTest: lastPassedRow ? toTest(lastPassedRow) : null,
+      running,
+      kept,
+      totalBytes: await diskBytes(),
+      included: [
+        { what: 'The database', detail: 'Everything you have entered, every setting and every sign-in, copied safely while Homewick runs' },
+        { what: 'Photos', detail: `${photos.length.toLocaleString('en-GB')} files, ${formatBytes(sum(photos))}` },
+        { what: 'Attached documents', detail: `${attachments.length.toLocaleString('en-GB')} files, ${formatBytes(sum(attachments))}` },
+        { what: 'Version and database updates', detail: `Homewick ${appVersion()} and the list of database updates applied` },
+        { what: 'A manifest', detail: 'Size and checksum of every file, so each copy can be checked' },
+      ],
+    };
+  }
+
+  async function tick(at: Date = new Date()): Promise<void> {
+    const s = settings();
+    if (!s.enabled || running) return;
+    const zone = tz();
+    const today = localDate(zone, at);
+    if (localTime(zone, at) < s.time) return;
+    const todays = (q.runsSince.all(new Date(at.getTime() - 26 * 3_600_000).toISOString()) as RunRow[]).filter(
+      (r) => r.kind === 'nightly' && localDate(zone, new Date(r.started_at)) === today,
+    );
+    const done = todays.some((r) => r.state === 'verified' || r.state === 'running');
+    const failures = todays.filter((r) => r.state === 'failed');
+    const retryDue = failures.length < 3 && (!failures[0] || at.getTime() - Date.parse(failures[0].started_at) > 2 * 3_600_000);
+    if (!done && retryDue) await run('nightly');
+    const lastTest = q.lastTest.get() as TestRow | undefined;
+    if (!running && (!lastTest || at.getTime() - Date.parse(lastTest.started_at) > 7 * 24 * 3_600_000)) {
+      await runRestoreTest();
+    }
+  }
+
+  const control: BackupControl = { dir, settings, run, restoreTest: runRestoreTest, prune, overview, tick, tempRoot: null };
+  controls.set(app, control);
+
+  app.scheduler.every('backup-nightly', 10 * 60_000, () => tick(), { runAtStart: false });
+
+  app.get('/api/admin/backups', { config: { admin: true } }, async (): Promise<BackupOverview> => overview());
+
+  app.put('/api/admin/backups/settings', { config: { admin: true } }, async (req): Promise<BackupOverview> => {
+    const patch = parse(settingsSchema, req.body ?? {});
+    const next = { ...settings(), ...patch };
+    q.setSetting.run('settings', JSON.stringify(next));
+    app.bus.publish('settings');
+    return overview();
+  });
+
+  /** Start a backup now. Answers straight away; the page watches `running`. */
+  app.post('/api/admin/backups/run', { config: { admin: true } }, async (): Promise<BackupOverview> => {
+    if (running) throw httpError(409, 'busy', 'Something is already running; try again when it finishes');
+    void run('manual')
+      .then(() => app.bus.publish('settings'))
+      .catch((err) => app.log.error({ err }, 'manual backup failed'));
+    return overview();
+  });
+
+  app.post('/api/admin/backups/restore-test', { config: { admin: true } }, async (): Promise<BackupOverview> => {
+    if (running) throw httpError(409, 'busy', 'Something is already running; try again when it finishes');
+    if (!(await scanBackups(dir)).some((b) => b.verifiedAt)) throw badRequest('There is no verified backup to test yet. Make a backup first.');
+    void runRestoreTest()
+      .then(() => app.bus.publish('settings'))
+      .catch((err) => app.log.error({ err }, 'restoration test failed'));
+    return overview();
+  });
+
+  return control;
+}

@@ -1,0 +1,212 @@
+/**
+ * The web side of the Hearth Android app (see docs/ANDROID.md).
+ *
+ * `initNative()` is called once on every start of the web app. In an ordinary
+ * browser — including the installed PWA — it does nothing at all. Inside the
+ * Android app (a Capacitor shell that loads this very web app from the
+ * family's own server) it adds what a WebView cannot do by itself:
+ *
+ *  - reminders scheduled on the phone itself, so they arrive without Google push;
+ *  - location reporting through the phone's location service;
+ *  - the Android back button, system bar colours, external links, sharing;
+ *  - a way to point the app at a different Hearth server;
+ *  - the access headers of a reverse proxy in front of Hearth, on the requests
+ *    the app cannot add them to natively (see ./accessHeaders).
+ *
+ * For other features:
+ *  - `hearthNative()` (or `window.hearthNative`) → `HearthNative | null`; e.g.
+ *    Settings → About can offer `hearthNative()?.changeServer()`.
+ *  - `window.__hearthNativeLocation === true` means this bridge reports the
+ *    location natively; a web reporter may stand down when it sees it.
+ *  - `window` receives a cancelable `hearth:native-back` event on every Android
+ *    back press; call `preventDefault()` to handle it yourself.
+ *
+ * Nothing here may ever break the web app: every entry point is guarded.
+ */
+import { queryClient } from '../lib/queryClient';
+import { accessHeaderNames, installAccessHeaders } from './accessHeaders';
+import { capacitor, guard, isNative, plugins, warn } from './capacitor';
+import { applyLocationSharing, initLocation, refreshLocationSharing, reportLocationNow } from './location';
+import {
+  cancelAllReminders,
+  lastReminderSyncAt,
+  listenForReminderTaps,
+  notificationPermission,
+  requestNotificationPermission,
+  syncReminders,
+} from './reminders';
+import { changeServer, followTheme, handleBackButton, interceptExternalLinks, listenForDeepLinks, openInApp, polyfillShare, watchReachability } from './shell';
+import './native.css';
+
+/** What the Android app exposes to the rest of the web app. */
+export interface HearthNative {
+  readonly isNative: true;
+  /** 'android' */
+  readonly platform: string;
+  /**
+   * Forget the saved server address and go back to the app's connect screen, where the address and
+   * any access headers can be changed (saved headers are kept and shown there). Ask the user to confirm first.
+   */
+  changeServer(): Promise<void>;
+  /**
+   * Names of the extra request headers the app sends to this server (for a reverse proxy in front
+   * of it) — empty for most families. Names only; the values stay inside the app.
+   */
+  readonly accessHeaderNames: readonly string[];
+  /** Re-read `/api/notifications/upcoming` and reschedule the phone's reminders now. */
+  syncReminders(): Promise<void>;
+  /** Android's notification permission for this app, without prompting. */
+  notificationPermission(): Promise<'granted' | 'denied' | 'prompt'>;
+  /** Show Android's notification permission prompt. Resolves true when allowed. */
+  requestNotificationPermission(): Promise<boolean>;
+}
+
+interface HearthWindow {
+  hearthNative?: HearthNative;
+  __hearthNativeLocation?: boolean;
+}
+
+/** The native bridge, or null in a normal browser. */
+export function hearthNative(): HearthNative | null {
+  if (typeof window === 'undefined') return null;
+  return (window as unknown as HearthWindow).hearthNative ?? null;
+}
+
+const SYNC_INTERVAL_MS = 15 * 60_000;
+/** Query topics whose changes can add, move or remove a reminder. */
+const REMINDER_TOPICS = new Set(['events', 'chores', 'bins', 'notifications', 'settings', 'members']);
+
+let started = false;
+
+function debounced(fn: () => void, ms: number): () => void {
+  let timer = 0;
+  return () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(fn, ms);
+  };
+}
+
+/** React to what the web app itself learns: sign-in/out, data changes, the sharing switch. */
+function followAppData(): void {
+  const resyncSoon = debounced(() => void syncReminders(), 4_000);
+  const recheckLocationSoon = debounced(() => void refreshLocationSharing(), 2_000);
+  let memberId: string | null | undefined;
+  let sharing: boolean | undefined;
+
+  queryClient.getQueryCache().subscribe((event) => {
+    try {
+      if (event.type !== 'updated') return;
+      const key = event.query.queryKey;
+      const topic = Array.isArray(key) ? key[0] : undefined;
+      const action = event.action.type;
+
+      if (topic === 'auth-status' && action === 'success') {
+        const data = event.query.state.data as { session?: { member?: { id?: string } | null } | null } | undefined;
+        const next = data?.session?.member?.id ?? null;
+        if (next === memberId) return;
+        memberId = next;
+        if (next) {
+          resyncSoon();
+          recheckLocationSoon();
+        } else {
+          // Signed out (or a wall display): nothing on this phone should keep reminding or reporting.
+          void cancelAllReminders();
+          void applyLocationSharing(false);
+        }
+        return;
+      }
+
+      if (topic === 'locations' && Array.isArray(key) && key[1] === 'prefs' && action === 'success') {
+        const prefs = event.query.state.data as { sharing?: boolean } | undefined;
+        if (typeof prefs?.sharing !== 'boolean') return;
+        // false → true while the app is open means the switch in Settings was just turned on.
+        const switchedOn = sharing === false && prefs.sharing;
+        sharing = prefs.sharing;
+        void applyLocationSharing(prefs.sharing, switchedOn);
+        return;
+      }
+
+      // An invalidation follows every mutation here and every realtime message from the server.
+      if (action === 'invalidate' && typeof topic === 'string' && REMINDER_TOPICS.has(topic)) resyncSoon();
+    } catch (err) {
+      warn('could not follow app data', err);
+    }
+  });
+}
+
+function onForeground(): void {
+  if (Date.now() - lastReminderSyncAt() > 60_000) void syncReminders();
+  void refreshLocationSharing().then(reportLocationNow);
+}
+
+function start(): void {
+  const p = plugins();
+  const w = window as unknown as HearthWindow;
+
+  w.hearthNative = {
+    isNative: true,
+    platform: capacitor()?.getPlatform?.() ?? 'android',
+    changeServer: () => changeServer(),
+    accessHeaderNames: accessHeaderNames(),
+    syncReminders,
+    notificationPermission,
+    requestNotificationPermission,
+  };
+
+  guard('splash', () => {
+    requestAnimationFrame(() => {
+      p.SplashScreen?.hide().catch(() => undefined);
+    });
+  });
+  guard('theme', followTheme);
+  guard('back button', handleBackButton);
+  guard('external links', interceptExternalLinks);
+  guard('share', polyfillShare);
+  guard('deep links', listenForDeepLinks);
+  guard('reachability', watchReachability);
+
+  guard('reminders', () => {
+    if (!p.LocalNotifications) return;
+    listenForReminderTaps(openInApp);
+    window.setTimeout(() => void syncReminders(), 2_500);
+    window.setInterval(() => {
+      if (document.visibilityState === 'visible') void syncReminders();
+    }, SYNC_INTERVAL_MS);
+  });
+
+  guard('location', () => {
+    if (!initLocation()) return;
+    w.__hearthNativeLocation = true;
+    // Give the page a moment first: if the web reporter is already posting, the native one stays quiet.
+    window.setTimeout(() => void refreshLocationSharing(), 6_000);
+  });
+
+  guard('app data', followAppData);
+
+  guard('foreground', () => {
+    if (p.App) {
+      void Promise.resolve(
+        p.App.addListener('appStateChange', (state) => {
+          if (state?.isActive) guard('foreground sync', onForeground);
+        }),
+      ).catch((err) => warn('could not listen for app state', err));
+    } else {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') guard('foreground sync', onForeground);
+      });
+    }
+  });
+}
+
+/** Called once from main.tsx. A no-op everywhere except inside the Hearth Android app. */
+export function initNative(): void {
+  try {
+    if (started || !isNative()) return;
+    started = true;
+    // First, and synchronously: the app's very first API call must already carry the headers.
+    guard('access headers', installAccessHeaders);
+    start();
+  } catch (err) {
+    warn('native bridge failed to start', err);
+  }
+}

@@ -1,0 +1,159 @@
+/* Location feature — built only from styles/tokens.css. */
+
+/* ───────── Settings: blocks ───────── */
+.loc-settings { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.loc-block { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.loc-block + .loc-block { padding-top: var(--space-6); border-top: 1px solid var(--border); }
+.loc-block__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.loc-block__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.loc-block__titles h3 { font-size: var(--text-lg); }
+.loc-block__titles p { font-size: var(--text-sm); max-width: 62ch; }
+.loc-block .h-empty { padding: var(--space-6) var(--space-4); }
+.loc-block .h-loading { padding: var(--space-6); }
+
+/* What is shared, and with whom */
+.loc-facts { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); line-height: 1.45; color: var(--text-2); }
+.loc-facts li { display: flex; align-items: flex-start; gap: var(--space-3); }
+.loc-facts svg { flex: none; margin-top: 1px; color: var(--accent); }
+.loc-facts strong { color: var(--text); font-weight: 650; }
+
+.loc-controls { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+
+/* Notes */
+.loc-note { --note-color: var(--info); --note-soft: var(--info-soft); display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--note-soft); font-size: var(--text-sm); line-height: 1.45; }
+.loc-note--warning { --note-color: var(--warning); --note-soft: var(--warning-soft); }
+.loc-note--success { --note-color: var(--success); --note-soft: var(--success-soft); }
+.loc-note__icon { flex: none; display: grid; place-items: center; margin-top: 1px; color: var(--note-color); }
+.loc-note__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text); }
+.loc-note__text strong { font-weight: 650; }
+.loc-note__action { margin-top: var(--space-2); }
+
+.loc-status { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.loc-status__where { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex: 1 1 180px; }
+.loc-status__where svg { flex: none; color: var(--success); }
+
+.loc-hint { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); line-height: 1.45; color: var(--text-2); }
+.loc-hint svg, .loc-hint .h-spinner { flex: none; margin-top: 2px; }
+
+.loc-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.loc-field__label { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
+.loc-field__label strong { color: var(--text); }
+.loc-field__hint { font-size: var(--text-xs); color: var(--text-3); }
+.loc-field__error { font-size: var(--text-xs); color: var(--danger); }
+.loc-field .h-segmented { display: flex; width: 100%; max-width: 440px; }
+.loc-field .h-segmented button { flex: 1 1 auto; padding: 0 var(--space-2); min-height: 40px; white-space: nowrap; }
+
+/* ───────── Lists of places and reminders ───────── */
+.loc-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.loc-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); min-width: 0; }
+.loc-row + .loc-row { border-top: 1px solid var(--border); }
+.loc-row__icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); font-size: 1.375rem; line-height: 1; }
+.loc-row__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.loc-row__title { font-weight: 600; overflow-wrap: anywhere; }
+.loc-row__sub { font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.loc-row__actions { display: flex; align-items: center; flex: none; }
+
+.loc-reminder { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); min-width: 0; }
+.loc-reminder + .loc-reminder { border-top: 1px solid var(--border); }
+.loc-reminder .h-switch { align-items: flex-start; }
+.loc-reminder .h-switch__text { flex: 1; gap: 2px; }
+.loc-reminder .h-switch__text label { overflow-wrap: anywhere; }
+.loc-reminder .h-switch__track { margin-top: 2px; }
+.loc-reminder.is-off .h-switch__text label, .loc-reminder.is-off .loc-row__title { color: var(--text-2); }
+.loc-reminder__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--tap); }
+.loc-reminder__foot .loc-row__actions { margin-right: calc(var(--space-2) * -1); }
+.loc-reminder__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.loc-reminder__chips .h-chip { min-height: 24px; padding: 0 var(--space-2); gap: var(--space-1); font-size: var(--text-xs); color: var(--text-2); background: var(--surface-2); border-color: transparent; }
+
+/* ───────── Editors (inside Modal) ───────── */
+.loc-form { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.loc-form__pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
+.loc-form__lead { font-size: var(--text-sm); color: var(--text-2); }
+.loc-search { display: flex; gap: var(--space-2); }
+.loc-search .h-input { flex: 1; min-width: 0; }
+.loc-search .h-btn { flex: none; }
+.loc-here { align-self: flex-start; }
+.loc-results { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); max-height: 240px; overflow-y: auto; }
+.loc-results li + li { border-top: 1px solid var(--border); }
+.loc-result { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--tap); padding: var(--space-2) var(--space-3); border: none; background: transparent; text-align: left; font-size: var(--text-sm); }
+.loc-result:hover { background: var(--surface-2); }
+.loc-result svg { flex: none; color: var(--text-3); }
+.loc-result span { min-width: 0; overflow-wrap: anywhere; }
+.loc-pinned { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--success-soft); font-size: var(--text-sm); line-height: 1.45; }
+.loc-pinned svg { flex: none; margin-top: 2px; color: var(--success); }
+.loc-pinned span { min-width: 0; overflow-wrap: anywhere; }
+.loc-range { width: 100%; height: var(--tap); margin: 0; accent-color: var(--accent); background: transparent; }
+.loc-preview { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.loc-preview strong { color: var(--text); font-weight: 650; }
+
+/* ───────── FamilyLocations ───────── */
+.loc-family { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.loc-family__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.loc-family__title { font-size: var(--text-xl); }
+.loc-family__link { position: relative; flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-sm); font-weight: 650; color: var(--text-2); white-space: nowrap; }
+.loc-family__link::after { content: ''; position: absolute; inset: calc(var(--space-3) * -1) calc(var(--space-2) * -1); }
+.loc-family__link:hover { color: var(--accent); text-decoration: none; }
+.loc-family__list { display: flex; flex-direction: column; gap: var(--space-3); }
+.loc-family__row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.loc-family__text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.loc-family__name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc-family__label { font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.loc-family__ago { flex: none; font-size: var(--text-xs); color: var(--text-3); white-space: nowrap; }
+.loc-family__row.is-old .h-avatar { opacity: 0.6; }
+.loc-family__row.is-old .loc-family__label { color: var(--text-3); }
+
+/* Wall display: larger type, read from across the room, nothing to tap. */
+.loc-family--display { gap: var(--space-4); }
+.loc-family--display .loc-family__heading { font-family: var(--font-body); font-size: var(--text-md); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); }
+.loc-family--display .loc-family__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-5) var(--space-8); }
+.loc-family--display .loc-family__row { gap: var(--space-4); }
+.loc-family--display .loc-family__text { flex: 0 1 auto; }
+.loc-family--display .loc-family__ago { align-self: flex-end; padding-bottom: 2px; }
+.loc-family--display .loc-family__name { font-size: var(--text-xl); font-family: var(--font-display); font-weight: 600; }
+.loc-family--display .loc-family__label { font-size: var(--text-lg); }
+.loc-family--display .loc-family__ago { font-size: var(--text-md); color: var(--text-2); }
+
+@media (max-width: 420px) {
+  .loc-form__pair { grid-template-columns: 1fr; }
+  .loc-field .h-segmented button { font-size: var(--text-xs); }
+}
+
+/* ───────── Sharing: banner, who receives it, pausing ───────── */
+.loc-banner { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); line-height: 1.45; border: 1px solid var(--border); }
+.loc-banner > span { flex: 1 1 200px; min-width: 0; }
+.loc-banner svg { flex: none; }
+.loc-banner strong { font-weight: 650; }
+.loc-banner--on { background: var(--success-soft); border-color: transparent; }
+.loc-banner--on > svg { color: var(--success); }
+.loc-banner--paused { background: var(--warning-soft); border-color: transparent; }
+.loc-banner--paused > svg { color: var(--warning); }
+.loc-banner--off { background: var(--surface-2); color: var(--text-2); }
+
+.loc-chosen { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.loc-chosen .h-chip { min-height: 40px; }
+.loc-recipients { display: flex; flex-direction: column; gap: var(--space-2); max-width: 440px; }
+.loc-recipients__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.loc-recipients__name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc-recipients__sees { margin-left: auto; flex: none; font-size: var(--text-xs); color: var(--text-2); }
+.loc-recipients__sees.is-map { color: var(--text); font-weight: 600; }
+
+.loc-pause { display: flex; flex-direction: column; gap: 6px; }
+.loc-pause__buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.loc-pause__buttons .h-btn { min-height: 40px; }
+
+.loc-more { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.loc-more summary { display: flex; align-items: center; min-height: 48px; padding: 0 var(--space-4); font-weight: 600; cursor: pointer; }
+.loc-more__body { padding: 0 var(--space-4) var(--space-4); }
+
+/* The "you are sharing" pill, on every screen while sharing is on or paused. Bottom-left: Ember lives bottom-right. */
+.loc-indicator { position: fixed; z-index: 26; left: calc(var(--space-3) + var(--safe-left)); bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--space-2)); display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-3) 0 var(--space-2); border-radius: 999px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--text-xs); font-weight: 650; color: var(--text); }
+.loc-indicator:hover { text-decoration: none; border-color: var(--accent); }
+.loc-indicator__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+.loc-indicator.is-paused .loc-indicator__dot { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
+@media (min-width: 900px) {
+  .loc-indicator { left: calc(var(--sidebar-width) + var(--space-5)); bottom: var(--space-5); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loc-indicator:not(.is-paused) .loc-indicator__dot { animation: loc-pulse 2.4s ease-in-out infinite; }
+}
+@keyframes loc-pulse { 50% { box-shadow: 0 0 0 6px var(--success-soft); } }

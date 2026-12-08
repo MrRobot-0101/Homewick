@@ -1,0 +1,354 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type {
+  CalendarEvent,
+  CalendarLayerEvent,
+  DiscoverAreaInfo,
+  DiscoverFeedLink,
+  DiscoverFeedsInfo,
+  DiscoverMemberPrefs,
+  DiscoverPrefs,
+  LocalEvent,
+  LocalEventCategory,
+  LocalEventPage,
+} from '@hearth/shared';
+import { addDays, badRequest, forbidden, httpError, isIsoDate, notFound, nowIso, originOf, parse } from '../../../core/util.js';
+import { buildFeed, type FeedItem } from '../feeds/ics.js';
+import { FeedTokens } from '../feeds/tokens.js';
+import { AREAS, ALL_CATEGORIES, CATEGORY_LABELS } from './model.js';
+import { DEMO_AREAS } from '../sources/demo.js';
+import type { EventService, Viewer } from './service.js';
+import type { EventRow } from './store.js';
+
+/**
+ * Local events: the list and filters, saved/hidden, "Add to calendar", household and personal settings,
+ * the calendar layer, and the ICS feeds under /ical/discover/<token>/… (see `feeds/ics.ts`).
+ */
+
+const blank = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+const bool = z.preprocess((v) => (v === '1' || v === 'true' ? true : v === '0' || v === 'false' ? false : blank(v)), z.boolean().optional());
+const numQ = (max: number) => z.preprocess(blank, z.coerce.number().min(0).max(max).optional());
+const dateQ = z.preprocess(blank, z.string().refine(isIsoDate, 'expected a date (YYYY-MM-DD)').optional());
+const category = z.enum(ALL_CATEGORIES as [LocalEventCategory, ...LocalEventCategory[]]);
+
+const listQuery = z.object({
+  when: z.preprocess(blank, z.enum(['all', 'this-weekend', 'next-weekend', 'this-month']).optional()),
+  from: dateQ,
+  to: dateQ,
+  category: z.preprocess(blank, category.optional()),
+  q: z.preprocess(blank, z.string().trim().max(100).optional()),
+  free: bool,
+  maxDistanceKm: numQ(500),
+  budget: numQ(100_000),
+  people: z.preprocess(blank, z.coerce.number().int().min(1).max(20).optional()),
+  area: z.preprocess(blank, z.string().trim().max(60).optional()),
+  saved: bool,
+  includeHidden: bool,
+  includeCancelled: bool,
+  limit: z.preprocess(blank, z.coerce.number().int().min(1).max(500).optional()),
+});
+const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/, 'Not an event id') });
+const markBody = z.object({ on: z.boolean() });
+const prefsBody = z
+  .object({
+    home: z.object({ label: z.string().trim().max(80), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional(),
+    radiusKm: z.number().min(1).max(300).optional(),
+    areas: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
+    categories: z.array(category).max(ALL_CATEGORIES.length).optional(),
+  })
+  .strict();
+const memberPrefsBody = z
+  .object({
+    categories: z.array(category).max(ALL_CATEGORIES.length).optional(),
+    areas: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
+    radiusKm: z.number().min(1).max(300).nullable().optional(),
+    maxPrice: z.number().min(0).max(10_000).nullable().optional(),
+    onlyFree: z.boolean().optional(),
+    includeSaved: z.boolean().optional(),
+  })
+  .strict();
+const calendarBody = z
+  .object({
+    categoryId: z.string().min(1).max(64).nullable().optional(),
+    memberIds: z.array(z.string().min(1).max(64)).max(50).optional(),
+    allDay: z.boolean().optional(),
+  })
+  .strict();
+const layerQuery = z.object({ from: z.string().refine(isIsoDate, 'from: expected a date'), to: z.string().refine(isIsoDate, 'to: expected a date') });
+
+export interface ExtraFeed {
+  /** File name without ".ics", e.g. "offers-expiry". Lowercase letters, digits and hyphens. */
+  key: string;
+  label: string;
+  adultOnly?: boolean;
+  build(ctx: { timezone: string; origin: string }): string;
+}
+
+const viewerOf = (req: FastifyRequest): Viewer => ({ role: req.auth?.role ?? 'display', memberId: req.auth?.memberId ?? null });
+
+function memberOnly(req: FastifyRequest): string {
+  const id = req.auth?.memberId;
+  if (!id || req.auth?.role === 'display') throw forbidden('Sign in as yourself to do that');
+  return id;
+}
+
+/** The text a calendar app shows for one event: every field the family asked for. */
+export function feedDescription(e: EventRow, sources: { label: string; url: string }[]): string {
+  const lines: string[] = [];
+  if (e.statusNote) lines.push(e.statusNote, '');
+  if (e.description) lines.push(e.description, '');
+  lines.push(`Category: ${e.categories.map((c) => CATEGORY_LABELS[c]).join(', ')}`);
+  const where = [e.venue, e.address && e.address !== e.venue ? e.address : ''].filter(Boolean).join(', ');
+  if (where) lines.push(`Venue: ${where}`);
+  if (e.free) lines.push('Price: Free');
+  else if (e.priceMin !== null) lines.push(`Price: from £${e.priceMin.toFixed(2)}${e.priceMax !== null && e.priceMax > e.priceMin ? ` to £${e.priceMax.toFixed(2)}` : ''}`);
+  else if (e.priceText) lines.push(`Price: ${e.priceText}`);
+  if (e.priceText && e.priceMin !== null) lines.push(`Prices: ${e.priceText}`);
+  if (!e.allDay && !e.endUtc) lines.push('Finish time not given by the source.');
+  lines.push(`Event page: ${e.url}`);
+  if (e.bookingUrl && e.bookingUrl !== e.url) lines.push(`Booking: ${e.bookingUrl}`);
+  lines.push(`Source: ${sources.map((s) => `${s.label} (${s.url})`).join('; ')}`);
+  lines.push('Found by Homewick Discover. Check details with the organiser before you go.');
+  return lines.join('\n');
+}
+
+export function toFeedItem(e: EventRow, sources: { label: string; url: string }[]): FeedItem {
+  return {
+    uid: e.uid,
+    title: e.title,
+    description: feedDescription(e, sources),
+    allDay: e.allDay,
+    start: e.allDay ? e.startDate : e.startUtc,
+    end: e.allDay ? e.endDate : e.endUtc,
+    location: e.address && e.venue && e.address.includes(e.venue) ? e.address : [e.venue, e.address].filter(Boolean).join(', '),
+    url: e.url,
+    categories: e.categories.map((c) => CATEGORY_LABELS[c]),
+    status: e.status,
+    sequence: e.sequence,
+    created: e.firstSeenAt,
+    updated: e.updatedAt,
+    geo: e.latitude !== null && e.longitude !== null ? { lat: e.latitude, lon: e.longitude } : null,
+  };
+}
+
+export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
+  const tokens = new FeedTokens(app.db);
+  const extraFeeds = new Map<string, ExtraFeed>();
+
+  /* ── Lists ── */
+
+  app.get('/api/discover/local', async (req): Promise<LocalEventPage> => svc.list(parse(listQuery, req.query), viewerOf(req)));
+
+  app.get('/api/discover/local/:id', async (req): Promise<LocalEvent> => {
+    const { id } = parse(idParams, req.params);
+    const e = svc.get(id, viewerOf(req));
+    if (!e) throw notFound('That event is no longer listed');
+    return e;
+  });
+
+  for (const mark of ['saved', 'hidden'] as const) {
+    app.put(`/api/discover/local/:id/${mark}`, async (req): Promise<LocalEvent> => {
+      const memberId = memberOnly(req);
+      const { id } = parse(idParams, req.params);
+      const { on } = parse(markBody, req.body ?? {});
+      if (!svc.store.get(id)) throw notFound('That event is no longer listed');
+      svc.store.setMark(id, memberId, mark, on, nowIso());
+      app.bus.publish('discover');
+      return svc.get(id, viewerOf(req))!;
+    });
+  }
+
+  /* ── Add to the household calendar (always an explicit action) ── */
+
+  app.post('/api/discover/local/:id/calendar', async (req): Promise<LocalEvent> => {
+    const memberId = memberOnly(req);
+    const { id } = parse(idParams, req.params);
+    const input = parse(calendarBody, req.body ?? {});
+    const e = svc.store.get(id);
+    if (!e) throw notFound('That event is no longer listed');
+    if (e.status === 'cancelled') throw badRequest('That event has been cancelled');
+    if (!app.services.calendar) throw httpError(503, 'calendar_unavailable', 'The calendar is not available right now');
+    const existing = svc.liveCalendarLinks().get(id);
+    if (existing) throw httpError(409, 'already_added', 'That event is already on the calendar');
+    const sources = svc.store.links(id).map((l) => ({ label: l.label, url: l.data.url }));
+    const allDay = input.allDay ?? e.allDay;
+    const timedEnd = e.endUtc ?? new Date(Date.parse(e.startUtc) + 3_600_000).toISOString();
+    const payload = {
+      title: e.title,
+      allDay,
+      start: allDay ? e.startDate : e.startUtc,
+      end: allDay ? e.endDate : timedEnd,
+      description: feedDescription(e, [...new Map(sources.map((s) => [s.label, s])).values()]).slice(0, 5000),
+      location: [e.venue, e.address].filter(Boolean).join(', ').slice(0, 300),
+      memberIds: input.memberIds ?? [memberId],
+      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+    };
+    const res = await app.inject({ method: 'POST', url: '/api/events', headers: { cookie: req.headers.cookie ?? '' }, payload });
+    let body: unknown = null;
+    try {
+      body = res.json();
+    } catch {
+      body = null;
+    }
+    if (res.statusCode !== 200) {
+      const b = (body ?? {}) as { error?: string; message?: string };
+      throw httpError(res.statusCode, b.error ?? 'calendar_refused', b.message ?? 'The calendar would not take it');
+    }
+    svc.store.addCalendarLink(id, (body as CalendarEvent).id, memberId, nowIso());
+    app.services.activity?.record({
+      module: 'discover',
+      action: 'created',
+      recordType: 'discover.event',
+      recordId: id,
+      summary: `Added “${e.title}” from Discover to the calendar`,
+      url: `/discover/event/${id}`,
+      actor: req,
+    });
+    app.bus.publish('discover');
+    return svc.get(id, viewerOf(req))!;
+  });
+
+  app.services.calendar?.onEventDeleted((calendarEventId) => {
+    svc.store.removeCalendarLink(calendarEventId);
+    app.bus.publish('discover');
+  });
+
+  /* ── Settings ── */
+
+  app.get('/api/discover/prefs', async (req): Promise<DiscoverPrefs> => {
+    const p = svc.prefs();
+    // Wall displays never get the home location.
+    return req.auth?.role === 'display' ? { ...p, home: { ...p.home, latitude: null, longitude: null } } : p;
+  });
+
+  app.put('/api/discover/prefs', { config: { adult: true } }, async (req): Promise<DiscoverPrefs> => {
+    const p = svc.savePrefs(parse(prefsBody, req.body ?? {}));
+    app.bus.publish('discover');
+    return p;
+  });
+
+  app.get('/api/discover/prefs/me', async (req): Promise<DiscoverMemberPrefs> => svc.memberPrefs(memberOnly(req)));
+
+  app.put('/api/discover/prefs/me', async (req): Promise<DiscoverMemberPrefs> => {
+    const memberId = memberOnly(req);
+    const p = svc.saveMemberPrefs(memberId, parse(memberPrefsBody, req.body ?? {}));
+    app.bus.publish('discover');
+    return p;
+  });
+
+  const localFeedName = 'Local Events';
+
+  app.get('/api/discover/areas', async (): Promise<{ areas: DiscoverAreaInfo[]; categories: { id: LocalEventCategory; label: string }[] }> => ({
+    areas: app.config.demo ? DEMO_AREAS : AREAS,
+    categories: ALL_CATEGORIES.map((id) => ({ id, label: CATEGORY_LABELS[id] })),
+  }));
+
+  app.get('/api/discover/layer', async (req): Promise<CalendarLayerEvent[]> => {
+    const q = parse(layerQuery, req.query);
+    if (q.to < q.from) throw badRequest('"to" must not be before "from"');
+    return svc.layer(q.from, q.to > addDays(q.from, 400) ? addDays(q.from, 400) : q.to, viewerOf(req));
+  });
+
+  /* ── Feeds ── */
+
+  const feedUrl = (req: FastifyRequest, token: string, file: string) => `${originOf(req)}/ical/discover/${token}/${file}.ics`;
+
+  function feedsInfo(req: FastifyRequest): DiscoverFeedsInfo {
+    const memberId = memberOnly(req);
+    const adult = req.auth?.role === 'admin' || req.auth?.role === 'adult';
+    const personal = tokens.member(memberId);
+    const household: DiscoverFeedLink[] = [];
+    const categories: DiscoverFeedLink[] = [];
+    const extra: DiscoverFeedLink[] = [];
+    if (adult) {
+      const t = tokens.household().token;
+      household.push({ key: 'local-events', label: localFeedName, url: feedUrl(req, t, 'local-events') });
+      for (const c of ALL_CATEGORIES) categories.push({ key: c, label: CATEGORY_LABELS[c], url: feedUrl(req, t, c) });
+      for (const f of extraFeeds.values()) extra.push({ key: f.key, label: f.label, url: feedUrl(req, t, f.key) });
+    }
+    return {
+      household,
+      categories,
+      personal: personal ? { key: 'me', label: 'My Discover events', url: feedUrl(req, personal.token, 'me') } : null,
+      personalCreatedAt: personal?.createdAt ?? null,
+      extra,
+    };
+  }
+
+  app.get('/api/discover/feeds', async (req): Promise<DiscoverFeedsInfo> => feedsInfo(req));
+
+  /** Create (or replace: the old address stops working) the caller's personalised feed. */
+  app.post('/api/discover/feeds/personal', async (req): Promise<DiscoverFeedsInfo> => {
+    const memberId = memberOnly(req);
+    tokens.rotate('member', memberId, true);
+    return feedsInfo(req);
+  });
+
+  app.delete('/api/discover/feeds/personal', async (req): Promise<DiscoverFeedsInfo> => {
+    const memberId = memberOnly(req);
+    tokens.rotate('member', memberId, false);
+    return feedsInfo(req);
+  });
+
+  app.post('/api/discover/feeds/household/rotate', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
+    tokens.rotate('household', null, true);
+    app.bus.publish('discover');
+    return feedsInfo(req);
+  });
+
+  const sendIcs = (reply: import('fastify').FastifyReply, body: string, file: string) =>
+    reply
+      .header('content-type', 'text/calendar; charset=utf-8')
+      .header('content-disposition', `inline; filename="${file}.ics"`)
+      .header('cache-control', 'private, max-age=900')
+      .send(body);
+
+  // Public by design (calendar apps cannot sign in); the long random token in the path is the secret.
+  app.get<{ Params: { token: string; file: string } }>('/ical/discover/:token/:file', { config: { public: true } }, async (req, reply) => {
+    const m = /^([a-z0-9-]{1,40})\.ics$/.exec(req.params.file);
+    const tok = tokens.verify(req.params.token);
+    if (!m || !tok) throw notFound('Not found');
+    const key = m[1];
+    const tz = svc.tz();
+    const from = addDays(svc.today(), -7);
+    const to = addDays(svc.today(), 400);
+    const links = (e: EventRow) => [...new Map(svc.store.links(e.id).map((l) => [l.sourceId, { label: l.label, url: l.data.url }])).values()];
+    const items = (rows: EventRow[]) => rows.slice(0, 3000).map((e) => toFeedItem(e, links(e)));
+    if (tok.kind === 'member') {
+      if (key !== 'me' || !tok.memberId) throw notFound('Not found');
+      let member;
+      try {
+        member = app.getMember(tok.memberId);
+      } catch {
+        throw notFound('Not found');
+      }
+      const rows = svc.forMember(tok.memberId, from, to).filter((e) => member.role !== 'child' || !e.dateNight || e.categories.includes('family'));
+      return sendIcs(reply, buildFeed({ name: `Discover: ${member.name}`, description: `Local events chosen for ${member.name} by Homewick Discover`, timezone: tz, items: items(rows) }), 'me');
+    }
+    if (key === 'local-events') {
+      return sendIcs(
+        reply,
+        buildFeed({ name: localFeedName, description: 'Upcoming local events found by Homewick Discover (official listings, not the family calendar)', timezone: tz, items: items(svc.forHousehold(from, to)) }),
+        key,
+      );
+    }
+    if ((ALL_CATEGORIES as string[]).includes(key)) {
+      const c = key as LocalEventCategory;
+      return sendIcs(reply, buildFeed({ name: `Local Events: ${CATEGORY_LABELS[c]}`, description: `${CATEGORY_LABELS[c]} found by Homewick Discover`, timezone: tz, items: items(svc.forHousehold(from, to, c)) }), key);
+    }
+    const extra = extraFeeds.get(key);
+    if (extra) return sendIcs(reply, extra.build({ timezone: tz, origin: originOf(req) }), key);
+    throw notFound('Not found');
+  });
+
+  return {
+    tokens,
+    /** For the offers area: add a household-token feed at /ical/discover/<token>/<key>.ics (listed in `extra`). */
+    registerFeed(feed: ExtraFeed) {
+      if (!/^[a-z0-9-]{1,40}$/.test(feed.key) || feed.key === 'local-events' || feed.key === 'me' || (ALL_CATEGORIES as string[]).includes(feed.key)) {
+        throw new Error(`Feed key "${feed.key}" is not allowed`);
+      }
+      extraFeeds.set(feed.key, feed);
+    },
+  };
+}

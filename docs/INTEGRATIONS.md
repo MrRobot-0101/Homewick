@@ -1,0 +1,943 @@
+# Integrations, and what leaves the house
+
+Homewick keeps your family's data on your own server. A handful of features
+need to fetch something from the outside world, and several of them are optional
+extras that you switch on yourself. This guide explains each one: what it
+does, how to set it up, and exactly what is sent.
+
+- [At a glance](#at-a-glance)
+- [Weather](#weather)
+- [Bank holidays](#bank-holidays)
+- [Events near you (Ticketmaster)](#events-near-you-ticketmaster)
+- [Deal feeds](#deal-feeds)
+- [Energy price check](#energy-price-check)
+- [Bin days from your council](#bin-days-from-your-council)
+- [Ember and the Anthropic API key](#ember-and-the-anthropic-api-key)
+- [Google Calendar (two-way sync)](#google-calendar-two-way-sync)
+- [Home Assistant](#home-assistant)
+- [Looking up a car (DVLA)](#looking-up-a-car-dvla)
+- [Half-hourly charging prices (Octopus Agile)](#half-hourly-charging-prices-octopus-agile)
+- [Importing a recipe from a web page](#importing-a-recipe-from-a-web-page)
+- [Passport and travel checks](#passport-and-travel-checks)
+- [Location and privacy](#location-and-privacy)
+- [Running with no outside connections at all](#running-with-no-outside-connections-at-all)
+
+## At a glance
+
+| Feature | Needs setting up? | Service | Cost |
+| --- | --- | --- | --- |
+| Weather | No | Open-Meteo | Free |
+| Looking up a place by name | No | Open-Meteo geocoding, postcodes.io | Free |
+| Bank holidays | No | gov.uk | Free |
+| Events near you | Yes — a key | Ticketmaster | Free |
+| Deal feeds | Yes — add feed addresses | The sites you choose | Free |
+| Energy price check | Only once you enter your tariff | Octopus Energy's public price list | Free |
+| Bin days from your council | Yes — choose your council and address in the app; also needs the extra council helper on the server | Your council's website | Free |
+| Chatting with Ember, AI-written briefings | Yes — a key | Anthropic | Pay for what you use |
+| Two-way sync with Google Calendar (and so Samsung Calendar) | Yes — two values from Google, once | Google Calendar | Free |
+| Smart home | Yes — your Home Assistant address and a token | Your own Home Assistant, inside your home | Free |
+| Filling in a car's details from its registration | Optional — a key from the DVLA | DVLA Vehicle Enquiry Service | Free |
+| Cheapest time to charge an electric car | Only if you choose a half-hourly tariff | Octopus Energy's public price list | Free |
+| Importing a recipe | No — only when someone pastes an address | The recipe website you paste | Free |
+
+Events, deal feeds, Ember and Google Calendar are set up under
+**Settings → Integrations**, which only family admins can open. Bin days from
+your council are set up where the bins are, under **Settings → Bin days**.
+Home Assistant is connected from **Smart home**, and the DVLA key is added in
+**Vehicles**; both are admin-only. Keys and tokens are stored in Homewick's
+database on your server and are never shown again once saved — admins see only
+dots and the last four characters, so they can tell which key is in use.
+
+## Weather
+
+**Nothing to set up.** Homewick gets its forecast from
+[Open-Meteo](https://open-meteo.com), a free weather service that needs no
+account and no key.
+
+- **What is sent:** the coordinates of your home location, and nothing else.
+- **How often:** about every half an hour. If the internet is down, Homewick
+  carries on showing the last forecast it has.
+- **Where it shows:** the Today page, the wall display, Ember's briefings, and
+  the Discover page (which uses it to decide whether to suggest outdoor or
+  indoor ideas).
+
+Home is set under **Settings → Household**. Type a town or a postcode and
+pick the right result. That lookup uses Open-Meteo's place search, or
+[postcodes.io](https://postcodes.io) if what you typed looks like a UK
+postcode; only the text you typed is sent. The same page chooses between
+°C and °F.
+
+The same place lookup is used when you add a saved place, and when Homewick
+works out a journey time to an event that has a location written on it — in
+that case the event's location text (for example "Leisure centre, Horfield")
+is what gets looked up. Results are remembered for a day so the same place is
+not looked up over and over.
+
+## Bank holidays
+
+**Nothing to set up.** Homewick downloads the official list of UK bank holidays
+from [gov.uk](https://www.gov.uk/bank-holidays) about once a week and keeps a
+copy, so they appear on the calendar and the wall display, and so Discover
+and Ember know when a long weekend is coming.
+
+- **What is sent:** nothing about you. It is the same public file for
+  everyone.
+- **Which list:** choose **England and Wales**, **Scotland** or **Northern
+  Ireland** under **Settings → Household**.
+
+Bank holidays are only shown for UK households. School holidays and inset days
+are different everywhere, so you type those in yourself under
+**Settings → School holidays**.
+
+## Events near you (Ticketmaster)
+
+**Optional, free.** With a Ticketmaster key, the Discover page shows concerts,
+theatre, sport and family events near home, and Homewick's ideas for free days
+can include them. Without one, Discover still works — it simply has no event
+listings.
+
+### Getting a key
+
+1. Go to [developer.ticketmaster.com](https://developer.ticketmaster.com) and
+   create a free account.
+2. Once signed in, **add an app**. The name does not matter — "Homewick" is
+   fine — and you can leave the optional boxes empty.
+3. Open the app you just made and copy its **Consumer Key** (a string of
+   letters and numbers). You do not need the "Consumer Secret".
+4. In Homewick, go to **Settings → Integrations**, paste the key into the
+   **Ticketmaster** box and save.
+
+Open **Discover** and the events section should fill in within a few seconds.
+How far Homewick looks is set by **Settings → Things to do** (your interests and
+how far you are happy to travel).
+
+### What is sent
+
+Your home coordinates, the search radius and the range of dates, along with
+your key. Nothing about who is in the family or what is on your calendar.
+Homewick asks at most every six hours and reuses the answer in between.
+
+### If nothing appears
+
+- Check the key was copied whole, with no spaces — it is the *Consumer Key*,
+  not the secret.
+- A brand-new key can take a few minutes to start working.
+- Ticketmaster lists events in the countries it sells tickets in; in a rural
+  spot, try a bigger distance under **Settings → Things to do**.
+
+## Deal feeds
+
+**Optional, free.** Discover can show current offers — a night away, a day
+out, a meal deal, theatre tickets — taken from websites *you* choose. Homewick
+has no list of deal sites built in and never looks at any site you have not
+added.
+
+### What a feed is
+
+Many websites publish a **feed**: a special address that lists their newest
+articles or offers in a plain format meant for other programs to read. The
+common kinds are called **RSS** and **Atom**; Homewick reads both. A feed is not
+a web page — if you open one in a browser you see either a very plain list or
+a page of code. That is fine; it is Homewick that reads it.
+
+### Finding a feed
+
+Think of the sites you already check for offers — a travel-deals blog, a
+money-saving site's "days out" section, a voucher site, a local theatre, a
+"what's on" guide for your area. Then:
+
+1. **Look for the feed icon or the word "RSS".** It is usually in the footer
+   of the page, or near the "follow us" links. The icon is an orange square
+   with a dot and two curved lines.
+2. **Search for it.** Type the site's name followed by "RSS feed" into a
+   search engine. Larger deal sites often have a help page listing separate
+   feeds for each category (travel, days out, restaurants), which is ideal —
+   pick the narrow ones rather than "all deals".
+3. **Try the usual addresses.** Add `/feed`, `/rss` or `/feed.xml` to the end
+   of the site's address, or to the end of a category page's address. A great
+   many blogs work this way; for example a category page at
+   `https://example.com/category/short-breaks/` very often has a feed at
+   `https://example.com/category/short-breaks/feed/`.
+4. **Check a result.** Paste the address into your browser. A feed shows a
+   bare list of headlines or a page beginning `<?xml` or `<rss`. If you see
+   the ordinary website, it is not a feed.
+
+Not every site has one. If you cannot find a feed, that site cannot be added.
+
+### Adding it to Homewick
+
+Go to **Settings → Integrations → Deal feeds**, paste the address into
+**Add a feed** (it must start with `https://`) and save. Remove a feed with
+the bin icon beside it.
+
+Homewick sorts each offer into *night away*, *day out*, *dining*, *theatre* or
+*other* by the words in its title and description, and shows them on the
+Discover page. Narrow, well-chosen feeds give much better results than one
+enormous "everything" feed.
+
+### What is sent, and how often
+
+Homewick asks each feed address for its latest list about every three hours. The
+site sees an ordinary request from your server, exactly as if you had opened
+the page — nothing about your family is included. Homewick will not fetch
+addresses that point back into your own home network.
+
+The pictures on deal and event cards are loaded by your phone's browser
+straight from the listing's own website, as they would be for any web page.
+
+## Energy price check
+
+**Optional, free, nothing to sign up for.** The **Renewals** page (grown-ups
+only) keeps track of the things that come round every year, and has a place
+to note your gas and electricity tariff from a bill. Once you have entered a
+tariff, Homewick works out roughly what it costs you a year and compares that
+with two yardsticks:
+
+- **the Ofgem price cap** — the figures are built into Homewick, not fetched,
+  so they are only as recent as your copy of Homewick. Homewick says so when they
+  are out of date, and you can type the current figures in yourself;
+- **Octopus Energy's published tariffs** — fetched from that supplier's
+  public price list, which needs no account or key. It is one supplier's
+  prices, useful as a yardstick rather than a survey of the whole market.
+
+If something looks clearly cheaper after any exit fee, or your fixed deal is
+about to end, Homewick tells the grown-ups and links to the comparison sites
+where you can get a real quote. Homewick never fetches quotes, and never
+switches anything for you.
+
+- **What is sent:** a request for the public price list. To pick the prices
+  for your part of the country, Homewick also sends the **first half of your
+  postcode** (for example `BS6`) if you have entered one under
+  **Settings → Household**; the full postcode is sent only when the first half
+  straddles two electricity regions. Your tariff, your usage and what you pay
+  are never sent — the sums are done on your own server.
+- **How often:** at most once a day, and not at all until a tariff has been
+  entered.
+- **Where it applies:** England, Scotland and Wales. Elsewhere the comparison
+  is switched off and nothing is fetched.
+
+The comparison-site links on the Renewals page are ordinary links: nothing
+goes to those sites unless you tap one.
+
+## Bin days from your council
+
+**Optional, free.** Instead of typing in when each bin goes out, Homewick can
+look the dates up on your council's website and keep them right: it asks again
+every night, so a collection moved for a bank holiday turns up by itself, and
+the evening-before reminder follows the real date.
+
+Everything is set up in the app, by any adult: **Settings → Bin days → Get bin
+days from your council → Set up**. Choose your council, give your address,
+look at what the council lists, and say which of your bins each one is (or let
+Homewick make new ones). Nothing is saved until the last step.
+
+### Is my council covered?
+
+Open the list in the app and type your council's name — that list is always
+the up-to-date answer. It holds about 350 councils across the UK. They work
+through an extra helper on the server, which is switched off until you ask for
+it (next section). The list marks them **Needs the extra helper** until you do.
+
+The helper is [uk-bin-collection](https://github.com/robbrad/UKBinCollectionData),
+a free program written and kept up to date by Robert Bradley and a community
+of volunteers, published under the MIT licence. Homewick does not include it; it
+is downloaded when you switch it on. The credit for knowing how each
+council's website works belongs to them.
+
+> **Tested against a stand-in, not against a real council.** This feature was
+> built and tested with a pretend helper and pretend council answers, because
+> the real council websites could not be reached while it was written. No
+> look-up has yet been run against a live council website, and the browser
+> option below has not been tried. Use **Check** in the set-up screen:
+> it shows you exactly what your council returns before anything is saved. If
+> it does not work for your council, your bins carry on exactly as you entered
+> them.
+
+### Switching on the helper
+
+**With Docker Compose** — set this in `.env`, then rebuild:
+
+```sh
+COUNCIL_BINS=1
+```
+
+```sh
+docker compose up -d --build
+```
+
+That build downloads the helper and the Python it needs. It adds roughly
+300 MB to the image and takes a few minutes (longer on a Raspberry Pi). Then
+go back to **Settings → Bin days**; if the list still says the helper is
+needed, press **Check again**.
+
+**Without Docker (Route B in [INSTALL.md](INSTALL.md))** — the helper needs
+Python 3.12 or newer (`python3 --version`; Debian 13, Ubuntu 24.04 and newer
+have it, Debian 12 and Raspberry Pi OS based on it do not):
+
+```sh
+sudo apt-get install -y python3 python3-venv
+sudo python3 -m venv /opt/council-bins
+sudo /opt/council-bins/bin/pip install uk-bin-collection
+sudo systemctl restart hearth
+```
+
+Homewick looks for the helper at `/opt/council-bins/bin/python`, and then for
+`python3`, by itself. If you put it somewhere else, say where in `.env`:
+`COUNCIL_BINS_PYTHON=/full/path/to/python`.
+
+### Councils that need a web browser
+
+Around 80 councils' websites only work in a real web browser. The set-up
+screen tells you when you choose one of them, before you fill anything in.
+To use one, give the helper a browser to drive:
+
+1. In `compose.yaml`, uncomment the `selenium` service (it is under
+   "Optional: a web browser for council bin days").
+2. In `.env`, set `COUNCIL_BINS=1` and
+   `COUNCIL_BINS_WEBDRIVER=http://selenium:4444`.
+3. `docker compose up -d --build`
+
+The browser is a separate container of about 1 GB that uses several hundred MB
+of memory while a look-up runs, so it is a lot to ask of a small Raspberry Pi.
+It publishes no ports, and should stay that way: anything that can reach it
+can use the browser. Without Docker, any Selenium server will do — put its
+address in `COUNCIL_BINS_WEBDRIVER`. One council (Midlothian) needs a browser
+with a visible window on the server itself, which Homewick does not support.
+
+### What is sent, and to whom
+
+Only the address details you type into the set-up screen, and only to look up
+your bin days. Which details depends on the council: a postcode, a house name
+or number, a UPRN (the number that identifies your address), or the address of
+your own bin-day page on the council's website.
+
+- **Councils using the helper:** the helper runs on your server and contacts
+  your council's website — or the company that runs the bin-day pages for
+  your council — sending the details above, the way your own browser would if
+  you looked them up by hand. For some councils it also checks the postcode
+  with [postcodes.io](https://postcodes.io).
+- **With the browser option:** the browser container loads the council's
+  website like any browser, so the council's site sees a normal visit from
+  your home's internet address.
+
+Nothing is sent to the helper's authors or to anyone connected with Homewick.
+The helper is given nothing else: Homewick starts it with an empty environment
+(none of your keys or settings), in a throwaway folder, with only those
+address details, and reads back a list of bin names and dates. The address is
+stored in Homewick's database on your server and shown only to adults — not to
+children's phones or wall displays.
+
+**How often:** once a night, in the small hours; again about six hours after a
+failed attempt; and whenever an adult presses **Check** or **Update now**.
+Never more than one look-up at a time.
+
+### How the dates are used
+
+- Dates from the council are used exactly as they are, for as far ahead as the
+  council publishes them. Bins that get them are marked **From the council**.
+- Your own **Changes this time** still apply on top.
+- If a bin also has a repeat of its own ("every 2 weeks on Thursday"), that is
+  only a back-up: it carries on, in step with the last date the council gave,
+  if the council's dates run out. Those dates are marked **Estimated**.
+- A bin Homewick made from the council's list has no repeat of its own unless
+  you add one, so it simply shows the dates the council has published.
+
+### When a council changes its website
+
+It happens, and when it does look-ups for that council start failing. Homewick
+then:
+
+- keeps showing the last dates it got, and reminders keep going out for them;
+- tries again every six hours or so;
+- shows a warning under **Settings → Bin days** saying, in plain words, what
+  went wrong;
+- sends the family's admins **one** notification after three days without a
+  successful update, and no more until it has worked again.
+
+The helper's volunteers usually catch up with a changed website within days.
+To get their fix, update the helper:
+
+```sh
+# Docker: rebuild without the saved copy, so the newest helper is downloaded
+docker compose build --pull --no-cache
+docker compose up -d
+
+# Without Docker
+sudo /opt/council-bins/bin/pip install --upgrade uk-bin-collection
+sudo systemctl restart hearth
+```
+
+If it is still failing after that, the place to look (and to report it) is the
+[helper's issue list](https://github.com/robbrad/UKBinCollectionData/issues).
+For a built-in council the fix comes with an update to Homewick itself. In the
+meantime you can record a moved collection by hand under **Changes this
+time**, or stop using council dates altogether.
+
+### Switching it off
+
+**Settings → Bin days → Stop using council dates.** Homewick forgets the
+address and stops asking the council. You choose whether to keep the dates it
+already has (they stay until they run out) or go straight back to each bin's
+own repeat. Your bins and their reminders stay.
+
+To remove the helper from the server as well, set `COUNCIL_BINS=0` in `.env`
+and run `docker compose up -d --build` (without Docker:
+`sudo rm -rf /opt/council-bins`). The built-in councils keep working.
+
+### Settings on the server
+
+All optional, in `.env`:
+
+| Setting | What it does |
+| --- | --- |
+| `COUNCIL_BINS` | Docker only. `1` includes the helper when the image is built; `0` (the default) leaves it out. Rebuild after changing it. |
+| `COUNCIL_BINS_WEBDRIVER` | Address of a Selenium browser for the councils that need one, e.g. `http://selenium:4444`. |
+| `COUNCIL_BINS_PYTHON` | Without Docker: the Python that has the helper installed, if it is not at `/opt/council-bins/bin/python` or `python3`. |
+| `COUNCIL_BINS_TIMEOUT_MS` | How long one look-up through the helper may take, in milliseconds. Default `120000` (two minutes). |
+
+## Ember and the Anthropic API key
+
+Ember is Homewick's household helper. Out of the box Ember writes short
+briefings — the day ahead, tomorrow at a glance, the week ahead — using
+built-in rules, with nothing sent anywhere. Each person chooses which
+briefings they want, and when, under **Settings → Ember**.
+
+Adding an **Anthropic API key** lets Ember do two more things, using
+Anthropic's Claude AI models:
+
+- **Chat.** Ask "what's on this weekend?", "add milk and eggs to the shopping
+  list", "when is the recycling next collected?" or "are we free on the 14th?"
+  and Ember looks it up, or does it, for you.
+- **Write briefings and suggestions in its own words**, rather than from the
+  built-in rules.
+
+Without a key, chat is switched off and everything else carries on as before.
+
+### Getting a key
+
+1. Go to [console.anthropic.com](https://console.anthropic.com) and create an
+   account. This is Anthropic's site for developers; it is separate from a
+   Claude.ai subscription, and a Claude.ai subscription does not include it.
+2. Add a payment method and buy a small amount of credit to start with.
+3. Create an **API key** and copy it. It starts with `sk-ant-` and is shown
+   only once.
+4. In Homewick, go to **Settings → Integrations**, paste it into the
+   **Anthropic** box and save.
+
+Treat the key like a password: anyone who has it can spend your credit.
+
+### What it costs
+
+Anthropic charges **for what you use**, not a flat monthly fee. Every message
+to Ember, and every AI-written briefing, costs a small amount that depends on
+how much text is sent and received. Anthropic publishes its current prices at
+[anthropic.com/pricing](https://www.anthropic.com/pricing), and the console
+shows what you have spent so far.
+
+To stay in control:
+
+- **Set a monthly spending limit** in the Anthropic console. If it is reached,
+  chat stops until the next month and briefings go back to the built-in
+  rules; nothing else in Homewick is affected.
+- **Briefings add up quietly.** With a key in place, each scheduled briefing
+  for each person is one request. Anyone who does not read theirs can switch
+  them off under **Settings → Ember**.
+- **Choose a cheaper model if you like.** Homewick uses Claude Sonnet
+  (`claude-sonnet-5-5`) unless told otherwise. Setting
+  `ANTHROPIC_MODEL=claude-haiku-5-5` in your `.env` file uses the smallest,
+  cheapest model; `claude-opus-5-5` is the most capable and the most
+  expensive. Restart Homewick after changing it. See
+  [.env.example](../.env.example).
+
+The key can also be given to the server as `ANTHROPIC_API_KEY` in `.env`
+instead of through Settings. A key saved in Settings takes priority.
+
+### What is sent to Anthropic
+
+Only what Ember needs to answer, and only when someone uses it.
+
+**When you chat**, each request contains:
+
+- Ember's standing instructions;
+- a short description of the household: its name, the name of your home town
+  or area, the date and time, the interests you have listed, and the family
+  members' first names, whether each is a grown-up or a child, and birthdays
+  if you have entered them;
+- your message and the recent conversation (the last 30 messages);
+- the results of anything Ember looked up to answer you. If you ask about the
+  weekend, the weekend's events are sent; if you ask about the shopping list,
+  that list is sent. Ember can look up events, lists, chores, bin days,
+  holidays, the weather, free days, nearby events and deals, and can add or
+  change events, add and tick list items, tick off chores and create place
+  reminders.
+
+Ember acts **as the person who is chatting**, with that person's permissions:
+it cannot do anything for a child that the child could not do themselves in
+the app.
+
+**When Ember writes a briefing**, Homewick sends the facts for that briefing:
+the day's (or week's) events with their times and places, the forecast, bins
+due, chores not yet done, list items that are due, and the name of the person
+it is for.
+
+**What is never sent:** photos; PINs; your API keys; anyone's coordinates;
+the contents of lists or events that nobody has asked about. Ember cannot
+browse the web, send messages to anyone outside Homewick, change settings or
+add and remove family members.
+
+Location deserves a precise note. If someone asks Ember "where is Tom?", and
+Tom has chosen to share his location with the family, Ember is given a
+**place label** — "At School", "Near home" — and how long ago, and that goes
+to Anthropic as part of the answer. Coordinates are never included. People who
+are not sharing are simply absent.
+
+Anthropic handles this data under its own
+[privacy policy and commercial terms](https://www.anthropic.com/legal). If
+anyone in the family would rather their plans did not pass through an AI
+service, the simplest thing is not to add a key: every other part of Homewick
+works without one.
+
+### Removing the key
+
+Clear the **Anthropic** box under **Settings → Integrations** and save. Chat
+switches off straight away and briefings return to the built-in rules. You can
+also revoke the key in the Anthropic console. Past conversations with Ember
+stay in Homewick's own database until the person deletes them from Ember's
+history.
+
+## Google Calendar (two-way sync)
+
+Homewick can keep itself and Google Calendar in step, in both directions: add,
+change or delete an event in either place and the other follows. Each adult
+connects their **own** Google account and chooses which of their calendars
+take part.
+
+This is different from the three simpler options on **Settings → Calendars**,
+which need no setting up and are still there:
+
+| Option | What it does |
+| --- | --- |
+| **Google Calendar** (this section) | Two-way sync with a Google account. Events can be edited in either place. |
+| Import a calendar file (.ics) | A one-off copy. Later changes to the original do not follow. |
+| Subscribe to a calendar link | Shows another calendar in Homewick, read-only. |
+| Show Homewick in another calendar app | Shows Homewick's events in another app, read-only. |
+
+> **Please read this first.** This feature was built against Google's
+> published documentation for the Calendar API and is tested against a
+> simulated Google (scripted responses). **It has not been run against a real
+> Google account.** Treat the first week as a trial: connect one account, tick
+> one calendar, and check that events arrive and change as you expect before
+> relying on it. Nothing Homewick does is beyond what you could undo by hand in
+> Google Calendar, and Google keeps deleted events in its Bin for 30 days.
+
+### What you need
+
+- A Google account to do the one-off set-up with (any adult's will do). It is
+  free; no payment details are asked for.
+- **Homewick must be opened through an address that starts with `https://` on a
+  real domain name**, for example `https://hearth.example.com`. This is a rule
+  of Google's, not Homewick's: after someone signs in, Google will only send
+  them back to an `https://` address on a public domain name (or to
+  `http://localhost`, which only helps on the server itself). A bare
+  home-network address such as `http://192.168.1.20:4000`, or a name ending in
+  `.local`, **will not work** — Google refuses to save it.
+  - Google never connects to your Homewick itself; it only tells the person's
+    own browser where to go next. So Homewick does **not** have to be reachable
+    from the internet — the address just has to be a proper `https://` domain
+    name that the phone or computer doing the connecting can open. The
+    `https://…ts.net` address Tailscale gives a machine is enough, for
+    example. See [INSTALL.md](INSTALL.md#https-needed-for-phones) for ways of
+    getting an `https://` address.
+  - Set `PUBLIC_URL` on the server to that address, so Homewick always gives
+    Google the same one however people happen to have opened it.
+
+### Setting it up (about ten minutes, once per household)
+
+Google moves and renames things in its console from time to time. The names
+below are the ones in use at the time of writing; where there are two, the
+older one is in brackets.
+
+1. **Create a project.** Go to
+   [console.cloud.google.com](https://console.cloud.google.com), sign in, open
+   the project list at the top of the page and choose **New project**. Call it
+   "Homewick" and press **Create**. Make sure it is the selected project for the
+   rest of these steps.
+2. **Switch on the Calendar API.** Open the menu → **APIs & Services** →
+   **Library**, search for **Google Calendar API**, open it and press
+   **Enable**.
+3. **Fill in the consent screen.** This is the page people see when they
+   connect. Open **APIs & Services** → **OAuth consent screen** (Google now
+   calls this area **Google Auth Platform**) and press **Get started**.
+   - App name: "Homewick". Support email: yours.
+   - Audience: **External**. ("Internal" is only offered to organisations
+     with Google Workspace.)
+   - Contact email: yours. Agree to the policy and press **Create**.
+4. **Publish it.** Still in that area, open **Audience**. The app starts in
+   **Testing**, and you have two choices:
+   - *Recommended:* press **Publish app** so the status reads **In
+     production**. You do **not** need to send the app to Google for
+     verification for family use. The only effect of skipping verification is
+     a one-off warning — "Google hasn't verified this app" — the first time
+     each person connects; they press **Advanced**, then **Go to Homewick
+     (unsafe)**. The warning is about apps from strangers; this one is yours.
+     Unverified apps may be used by up to 100 Google accounts, which is plenty
+     for a household.
+   - *Or* leave it in **Testing** and add each adult's Google address under
+     **Test users**. This works, but **Google ends every connection made by an
+     app in Testing after 7 days**, so everyone would have to connect again
+     each week. Homewick will tell you when that happens, but it soon becomes
+     tiresome — which is why publishing is the practical choice.
+5. **Create the client.** Open **Clients** (or **APIs & Services** →
+   **Credentials**) → **Create client** (**Create credentials** → **OAuth
+   client ID**).
+   - Application type: **Web application**. Name: "Homewick".
+   - Under **Authorised redirect URIs** press **Add URI** and paste the
+     address shown in Homewick under **Settings → Integrations → Google
+     Calendar** (there is a Copy button). It looks like
+     `https://hearth.example.com/api/gcal/callback` and must match
+     **exactly** — `https`, no trailing slash, the same name people use to open
+     Homewick.
+   - Leave "Authorised JavaScript origins" empty. Press **Create**.
+6. **Copy the two values.** Google shows a **Client ID** (ending in
+   `.apps.googleusercontent.com`) and a **Client secret**. Copy the secret
+   straight away — Google may not show it again later, though you can always
+   make a new one.
+7. **Paste them into Homewick.** As an admin, go to **Settings → Integrations →
+   Google Calendar**, paste the client ID and client secret, and save. They
+   are stored in Homewick's database on your server and shown only to admins.
+
+### Connecting a Google account (each adult)
+
+1. Go to **Settings → Calendars** and press **Connect Google Calendar**. In
+   the Android app this opens in the phone's browser, because Google does not
+   allow signing in inside another app's window; when it is done, press **Back
+   to Homewick**.
+2. Choose your Google account. If you see "Google hasn't verified this app",
+   press **Advanced** → **Go to Homewick (unsafe)** (see step 4 above).
+3. Google lists what Homewick is asking for. **Leave the calendar box ticked** —
+   "See, edit, share and permanently delete all the calendars you can access
+   using Google Calendar" — and press **Continue**. Google only offers
+   all-or-nothing access to calendars; what Homewick actually does with it is
+   listed [below](#what-is-sent-to-google-and-what-is-read).
+4. Back in Homewick, **tick the calendars** you want. For each one you can
+   choose, under its options button:
+   - **Which way changes go** — *Both ways*, or *Into Homewick only* (Homewick
+     shows the calendar and never changes it; its events cannot be edited in
+     Homewick). Calendars you can only view in Google — public holidays, a
+     school's calendar — are always "Into Homewick only".
+   - **Category** — the colour its events use in Homewick.
+   - **Whose events these are** — leave everyone unpicked for a whole-family
+     calendar.
+   - **New Homewick events go here** — the one calendar that receives events
+     made in Homewick (see below). The first calendar you tick is chosen for
+     you; move it whenever you like. **Whole-family events too** adds the
+     events that are for everyone.
+
+Children cannot connect an account. Events brought in by an adult appear on
+the family calendar for everyone, like any other event.
+
+### What gets synced
+
+- **Google → Homewick.** Every event on a ticked calendar from three months
+  back to twelve months ahead (change this under **More options: how much to
+  import**; **Import again** never doubles anything), including repeating
+  events. After that, every change made in Google comes across, whenever the
+  event is. Homewick asks Google for changes
+  every five minutes; **Sync now** asks straight away.
+- **Homewick → Google: only once you switch on "Also send Homewick changes to
+  Google"** (Settings → Calendars). It is off to begin with, and was switched
+  off for everyone already connected when this setting arrived. While it is
+  off, events from Google are read-only in Homewick and nothing is written to
+  Google. With it on: events **made in Homewick after connecting** that
+  include you go to your "New Homewick events go here" calendar, immediately.
+  If two parents are both connected and an event includes both (or is for the
+  whole family and both have switched that on), it is added to both Google
+  calendars and still appears only once in Homewick.
+- **Changes and deletions** travel both ways (Homewick → Google only with the
+  switch on), for events that came from Google and for events Homewick sent
+  there.
+- **Not sent to Google:** events that were already in Homewick before you
+  connected; events imported from a `.ics` file (unless you later edit one);
+  events from subscribed calendar links; birthdays; and events that do not
+  include a connected adult. An event that came from one person's Google
+  calendar is never copied into another person's.
+- **Kept separate:** reminders, categories, who an event is for and attached
+  photo albums belong to Homewick and are not sent. Google's own reminders,
+  guests, colours and video-call links stay in Google and are left alone when
+  Homewick changes an event. Events that arrive from Google have no Homewick
+  reminders until you add some.
+- **If you already subscribed to the same Google calendar by link** (under
+  "Subscribe to a calendar link"), remove that subscription, otherwise its
+  events will show twice.
+
+If Google cannot be reached, changes made in Homewick wait and are sent when it
+can — the card shows how many are waiting.
+
+### If the same event is changed in both places
+
+Usually one side changes and the other follows. If an event is changed in
+Homewick **and** in Google before they have caught up with each other, **the
+most recent change wins**, as a whole: Homewick compares the time Google says
+the event was last changed with the time it was last changed in Homewick, keeps
+the newer version and overwrites the older one. The two are not merged field
+by field. The same rule covers deletion: an event deleted in Homewick but
+changed more recently in Google comes back; an event deleted in Google is
+removed from Homewick even if Homewick had a change waiting.
+
+### Repeating events
+
+- Daily, weekly, monthly and yearly repeats — with an end date, a number of
+  times, chosen weekdays and skipped dates — carry across in both directions.
+- Changing or deleting **one date** of a series in Google shows up in Homewick
+  as that one date changed or removed. Changing "just this one" in Homewick
+  reaches Google as the series skipping that date plus a separate one-off
+  event on the same calendar.
+- A repeat Homewick cannot represent (for example "every six hours", or a
+  series with several rules or hand-picked extra dates) is shown as a single
+  event on its first date. Homewick never writes its simplified version back,
+  so the series is untouched in Google.
+
+### What is sent to Google, and what is read
+
+Homewick's server talks to Google directly; nothing goes through any other
+company.
+
+- **Sent:** for each Homewick event that syncs — its title, notes, location,
+  start and end, and how it repeats — to the Google calendar you chose, plus
+  a private marker so Homewick can recognise its own events. Homewick asks Google
+  not to email anyone about these changes.
+- **Read:** the list of calendars on the account; the events on the
+  calendars you ticked (title, notes, location, times, repeats); and the
+  account's email address, to show which account is connected.
+- **Stored on your server only:** the keys Google issues so Homewick can keep
+  syncing without asking you again. They are kept in Homewick's database, are
+  never sent to anyone's phone or browser, and are never written to logs.
+
+### Samsung Calendar
+
+Samsung Calendar does not have its own online calendar; it shows the calendars
+of the accounts on the phone, including your Google account. So once Homewick
+and Google Calendar are in step, Samsung Calendar follows along and there is
+nothing Samsung-specific to set up. If Homewick's events are missing there:
+check the Google account is added to the phone (**Settings → Accounts and
+backup → Manage accounts**), then in Samsung Calendar open the menu →
+**Manage calendars** and make sure the Google account and the calendar are
+switched on. Samsung Calendar refreshes from Google on the phone's own
+schedule; the sync button in its menu hurries it along.
+
+### Disconnecting
+
+**Settings → Calendars → Disconnect** stops the syncing, asks Google to cancel
+Homewick's access and deletes the stored keys. Nothing is deleted from Google
+Calendar. By default the events stay in Homewick as ordinary events; tick the
+box to remove the ones that came from Google instead. You can also remove
+Homewick's access from the Google side at
+[myaccount.google.com/connections](https://myaccount.google.com/connections).
+Connecting the same account again later picks the same events back up rather
+than duplicating them.
+
+Unticking a single calendar removes the events that came from it from Homewick
+(events you made in Homewick stay) and leaves Google as it is.
+
+### If something goes wrong
+
+- **"Error 400: redirect_uri_mismatch"** on Google's page — the address in
+  step 5 does not match the one Homewick is using. Copy it again from
+  **Settings → Integrations** and compare character by character; check
+  `PUBLIC_URL`.
+- **"Access blocked"** / **"Error 403: access_denied"** — the app is still in
+  Testing and this Google account is not on the test-user list. Publish the
+  app, or add the address (step 4).
+- **"Google Calendar needs connecting again"** every week — the app is still
+  in Testing; publish it (step 4). The same message appears if access was
+  removed in the Google account, or the client secret was changed.
+- **Homewick says Google turned down its details** — the client ID or secret
+  was mistyped, or the client was deleted in the Google console.
+- **A calendar shows an error line** — Homewick will try again by itself every
+  five minutes; **Sync now** tries straight away.
+
+## Home Assistant
+
+Homewick can be a friendly front door to your Home Assistant: rooms, lights,
+heating, who is home, energy use, and a few chosen scenes, without anyone
+needing to learn Home Assistant itself.
+
+### What you need
+
+- Home Assistant running somewhere Homewick's server can reach (usually the same
+  home network), for example `http://homeassistant.local:8123`.
+- A **long-lived access token**: in Home Assistant open your profile, then
+  **Security → Long-lived access tokens → Create token**. Give it a name like
+  "Homewick". It is shown once; copy it.
+
+Create the token on a Home Assistant user that can see only what Homewick should
+control, if you want a tighter limit than Homewick's own choices.
+
+### Setting it up
+
+1. In Homewick, an admin opens **Smart home → Connect to Home Assistant**, enters
+   the address and the token and presses **Test**. Homewick says what it found.
+2. Choose which rooms, lights, heating, sensors and scenes the family sees.
+   Nothing is shown until it is chosen.
+3. Optionally match family members to Home Assistant people (for "who is home")
+   and choose the energy sensors and alerts.
+
+### What children can do
+
+Children and wall displays can only control what a grown-up has ticked for
+them in **Smart home → Who can use what**, one list per child and one per
+display. **Every list starts empty**, so nothing can be controlled until a
+grown-up chooses. The same page sets what children may have at all (lights,
+lamps on smart plugs an admin has marked as lamps, and scenes that only change
+lights, to begin with; or those and the heating; or nothing), what wall
+displays may do (only show things, to begin with; or lights and light-only
+scenes), and a safe temperature range for each heating zone. Smart plugs,
+routines, locks and scenes that do more than lights are always for adults.
+
+### What is sent, and to whom
+
+Homewick's server talks only to the Home Assistant address you entered, using
+your token, over its normal API (a live connection for instant updates, with
+regular checks as a fallback). Nothing about your home goes anywhere else. If
+the address is changed, the token is not sent to the new address until an admin
+enters it again. The last 48 hours of energy readings are kept in Homewick for the
+graphs.
+
+### If it stops working
+
+Homewick shows "Not connected" and keeps the last known state, marked as such.
+Common causes: Home Assistant restarting (Homewick reconnects on its own), a
+changed address, or a deleted token (create a new one and enter it again).
+
+**Tested only against a stand-in Home Assistant so far** — the first connection
+to your own is the real test.
+
+## Looking up a car (DVLA)
+
+With a key from the DVLA, Homewick fills in a car's make, colour, fuel, year, tax
+due date and MOT expiry from its registration, and can refresh the tax and MOT
+dates later. Without a key, everything is typed in by hand and works the same.
+
+- **Getting a key:** apply for the *Vehicle Enquiry Service API* on the DVLA's
+  developer portal (free; approval can take a few days).
+- **Adding it:** **Vehicles → DVLA look-up → Set up** (admins).
+- **What is sent:** only the registration number, to the DVLA, with your key.
+- **Tested only against a stand-in so far.**
+
+## Half-hourly charging prices (Octopus Agile)
+
+If your electricity tariff is Octopus Agile, Homewick fetches the published
+half-hourly prices for your region (no account details, no key) and suggests the
+cheapest hours to charge the car. Prices are fetched at most a few times a day;
+if Octopus cannot be reached, Homewick uses the last prices it had and says so.
+Nothing about your household is sent. **Tested only against a stand-in so far.**
+
+## Importing a recipe from a web page
+
+Paste a recipe's web address in **Meals** and Homewick's server fetches that one
+page and reads the recipe from it (most recipe sites publish it in a standard
+format). Only public websites are fetched — never addresses on your own
+network — and nothing about your family is sent. Some sites block automatic
+fetching; then type the recipe in or paste it as text.
+**Not yet tried against real recipe websites.**
+
+## Passport and travel checks
+
+Trips can check passport expiry against the destination's entry rule. The rules
+are built into Homewick (nothing is fetched); they are a reminder, not advice.
+For places Homewick does not know, it says so and links to the gov.uk foreign
+travel advice page rather than guessing. **The built-in rules have not been
+checked against gov.uk for this release** — check the official advice before
+booking.
+
+## Location and privacy
+
+Location is the most personal thing Homewick can hold, so it follows stricter
+rules than everything else.
+
+### What it is for
+
+- **"Time to leave" nudges** — a notification when it is time to set off for
+  an event, based on roughly how far away you are.
+- **Place reminders** — "when I get to the supermarket, open the shopping
+  list"; "when I get to school, hand in the trip form".
+- **Seeing where the family is** — if, and only if, each person chooses to
+  show it.
+
+### The rules
+
+- **Off until you switch it on.** Nobody's location is collected until that
+  person turns on **Share my location** under **Settings → Location** on their
+  own device. Nobody else — not even an admin — can switch it on for them.
+- **Each person decides who sees it.** A second switch, **Show the family
+  where I am**, controls whether others can see you. With it off, Homewick still
+  uses your location for your own nudges and reminders, but nobody else sees
+  it.
+- **Only the latest position is kept.** Each new position replaces the last.
+  There is no history, no trail and no map of where anyone has been.
+- **Switching off deletes it.** Turn sharing off and your stored position is
+  removed immediately. The server also refuses any position sent by a device
+  whose owner is not sharing.
+- **It goes stale.** A position more than twelve hours old is no longer shown
+  to the family.
+- **Vague positions are thrown away.** If the phone can only say where it is
+  to within about a mile (1,500 metres), Homewick ignores that reading rather
+  than guess.
+- **Children see place names, not maps.** Grown-ups can see where on the map
+  a sharing family member is. Children see only a label such as "At School"
+  or "Near home". Everyone can always see their own.
+- **Wall displays see nothing.** A paired display has no access to locations
+  or saved places.
+
+### What actually leaves the phone
+
+A phone sends its position to **your Homewick server only**, and only **while
+Homewick is open** on that phone. The web app cannot track a phone in the
+background, so a position reflects the last time that person had Homewick open.
+(The optional native Android app in [ANDROID.md](ANDROID.md) is described
+there.)
+
+Journey times are worked out by Homewick itself from the straight-line distance
+and a typical speed for walking, cycling, public transport or driving. **No
+mapping or routing company is involved**, so nobody outside your home learns
+where anyone is or where they are going. The estimates are rougher than a
+sat-nav's as a result; treat them as a sensible nudge rather than a timetable.
+
+Two related lookups do go out, neither of which contains a person's position:
+
+- when you search for an address to save as a place, the text you type goes to
+  the place lookup described under [Weather](#weather);
+- when an event has a location written on it, that text is looked up once so
+  Homewick knows how far away it is.
+
+And, as described [above](#what-is-sent-to-anthropic), if your household uses
+Ember with an Anthropic key and someone asks Ember where a sharing family
+member is, the place label is part of that conversation.
+
+### Saved places
+
+Grown-ups manage **Saved places** under **Settings → Location**: home, school,
+work, the supermarket, grandparents. Each has a circle drawn around it, with
+a radius you choose between 50 metres and 2 kilometres; crossing that circle
+is what "arriving" and "leaving" mean. A repeating place reminder fires at
+most once every six hours, so popping in and out stays quiet.
+
+### On the phone
+
+The phone asks for permission the first time sharing is switched on. Choose
+**Allow** (on Android, "While using the app" is all Homewick needs). Location
+needs an `https://` address — see
+[INSTALL.md](INSTALL.md#https-needed-for-phones). If the phone's permission
+was refused, **Settings → Location** says so and explains how to allow it in
+the phone's own settings.
+
+## Running with no outside connections at all
+
+Homewick is perfectly usable on a network with no internet access. The calendar,
+lists, chores, photos, bins, renewals, the wall display and Ember's rule-based
+briefings all work. You will be without the weather forecast, new bank
+holidays, subscribed calendars, Google Calendar sync, event listings, deals, supplier prices in the
+energy check, updates to bin days from your council (the dates Homewick already has stay),
+Ember chat and push notifications to phones, since each of those
+depends on a service outside your home. Reminders still collect under the bell
+in the app.

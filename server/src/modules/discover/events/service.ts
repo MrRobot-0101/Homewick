@@ -1,0 +1,271 @@
+import type { FastifyInstance } from 'fastify';
+import type {
+  CalendarLayerEvent,
+  DiscoverMemberPrefs,
+  DiscoverPrefs,
+  DiscoverPrefsInput,
+  LocalEvent,
+  LocalEventCategory,
+  LocalEventPage,
+  LocalEventQuery,
+  SessionRole,
+} from '@hearth/shared';
+import { addDays, localDate, weekday } from '../../../core/util.js';
+import type { HomeContext } from '../sources/runner.js';
+import { ALL_CATEGORIES, CATEGORY_LABELS, distanceFrom, inAreas } from './model.js';
+import { EventStore, type EventRow } from './store.js';
+
+export interface Viewer {
+  role: SessionRole;
+  memberId: string | null;
+}
+
+export const DEFAULT_RADIUS_KM = 40;
+const MAX_LIST = 500;
+
+export const DEFAULT_MEMBER_PREFS: DiscoverMemberPrefs = {
+  categories: [...ALL_CATEGORIES],
+  areas: [],
+  radiusKm: null,
+  maxPrice: null,
+  onlyFree: false,
+  includeSaved: true,
+};
+
+/** Household-local weekend/month windows. Weekends are Saturday and Sunday. */
+export function whenRange(when: LocalEventQuery['when'], today: string): { from: string; to: string } | null {
+  const wd = weekday(today); // 0 = Sunday … 6 = Saturday
+  if (when === 'this-weekend') {
+    if (wd === 6) return { from: today, to: addDays(today, 1) };
+    if (wd === 0) return { from: today, to: today };
+    const sat = addDays(today, 6 - wd);
+    return { from: sat, to: addDays(sat, 1) };
+  }
+  if (when === 'next-weekend') {
+    const sat = wd === 6 ? addDays(today, 7) : wd === 0 ? addDays(today, 6) : addDays(today, 6 - wd + 7);
+    return { from: sat, to: addDays(sat, 1) };
+  }
+  if (when === 'this-month') {
+    const [y, m] = today.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { from: today, to: `${today.slice(0, 8)}${String(last).padStart(2, '0')}` };
+  }
+  return null;
+}
+
+export function createEventService(app: FastifyInstance) {
+  const store = new EventStore(app.db);
+  const tz = () => app.settings.get().timezone || 'Europe/London';
+  const today = () => localDate(tz());
+
+  /* ── Prefs ── */
+
+  function prefs(): DiscoverPrefs {
+    const s = app.settings.get();
+    const stored = store.prefs<Partial<DiscoverPrefs> & { customHome?: { label: string; latitude: number; longitude: number } | null }>('household') ?? {};
+    const custom = stored.customHome ?? null;
+    const householdHome = typeof s.latitude === 'number' && typeof s.longitude === 'number';
+    return {
+      home: custom
+        ? { ...custom, fromHousehold: false }
+        : { label: s.locationName || '', latitude: householdHome ? s.latitude : null, longitude: householdHome ? s.longitude : null, fromHousehold: true },
+      radiusKm: typeof stored.radiusKm === 'number' ? stored.radiusKm : s.searchRadiusKm || DEFAULT_RADIUS_KM,
+      areas: Array.isArray(stored.areas) ? stored.areas : [],
+      categories: Array.isArray(stored.categories) ? stored.categories.filter((c) => ALL_CATEGORIES.includes(c)) : [...ALL_CATEGORIES],
+    };
+  }
+
+  function savePrefs(input: DiscoverPrefsInput): DiscoverPrefs {
+    const stored = store.prefs<Record<string, unknown>>('household') ?? {};
+    const next: Record<string, unknown> = { ...stored };
+    if (input.home !== undefined) next.customHome = input.home;
+    if (input.radiusKm !== undefined) next.radiusKm = input.radiusKm;
+    if (input.areas !== undefined) next.areas = [...new Set(input.areas.map((a) => a.trim()).filter(Boolean))];
+    if (input.categories !== undefined) next.categories = ALL_CATEGORIES.filter((c) => input.categories!.includes(c));
+    store.savePrefs('household', next);
+    return prefs();
+  }
+
+  function memberPrefs(memberId: string): DiscoverMemberPrefs {
+    return { ...DEFAULT_MEMBER_PREFS, ...(store.prefs<Partial<DiscoverMemberPrefs>>(`member:${memberId}`) ?? {}) };
+  }
+
+  function saveMemberPrefs(memberId: string, input: Partial<DiscoverMemberPrefs>): DiscoverMemberPrefs {
+    const next = { ...memberPrefs(memberId), ...input };
+    next.categories = ALL_CATEGORIES.filter((c) => next.categories.includes(c));
+    store.savePrefs(`member:${memberId}`, next);
+    return next;
+  }
+
+  function homeContext(): HomeContext {
+    const p = prefs();
+    return {
+      home: p.home.latitude !== null && p.home.longitude !== null ? { latitude: p.home.latitude, longitude: p.home.longitude, label: p.home.label } : null,
+      radiusKm: p.radiusKm,
+      areas: p.areas,
+    };
+  }
+
+  /* ── Shaping ── */
+
+  function toLocal(e: EventRow, marks: Set<string> | undefined, calendarId: string | null, home: HomeContext['home']): LocalEvent {
+    const links = store.links(e.id).filter((l) => l.missingRuns < 2);
+    const all = links.length ? links : store.links(e.id);
+    const d = distanceFrom(home, e);
+    return {
+      id: e.id,
+      uid: e.uid,
+      title: e.title,
+      description: e.description,
+      allDay: e.allDay,
+      start: e.startUtc,
+      end: e.endUtc,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      startTime: e.startTime,
+      endTime: e.endTime,
+      venue: e.venue,
+      address: e.address,
+      town: e.town,
+      postcode: e.postcode,
+      latitude: e.latitude,
+      longitude: e.longitude,
+      distanceKm: d.km,
+      distanceApprox: d.approx,
+      categories: e.categories,
+      free: e.free,
+      dateNight: e.dateNight,
+      priceMin: e.priceMin,
+      priceMax: e.priceMax,
+      currency: e.currency,
+      priceText: e.priceText,
+      url: e.url,
+      bookingUrl: e.bookingUrl,
+      imageUrl: e.imageUrl,
+      status: e.status,
+      statusNote: e.statusNote,
+      sources: [...new Map(all.map((l) => [l.sourceId, { sourceId: l.sourceId, label: l.label, url: l.data.url }])).values()],
+      firstSeenAt: e.firstSeenAt,
+      updatedAt: e.updatedAt,
+      sequence: e.sequence,
+      saved: marks?.has('saved') ?? false,
+      hidden: marks?.has('hidden') ?? false,
+      calendarEventId: calendarId,
+    };
+  }
+
+  function liveCalendarLinks(): Map<string, string> {
+    const links = store.calendarLinks();
+    const exists = app.services.calendar?.eventExists;
+    if (!exists) return links;
+    for (const [eventId, calId] of links) {
+      if (!exists(calId)) {
+        store.removeCalendarLink(calId);
+        links.delete(eventId);
+      }
+    }
+    return links;
+  }
+
+  /** Household filters (area/radius/categories) applied to a stored event. */
+  function inScope(e: EventRow, p: DiscoverPrefs, home: HomeContext['home'], radiusKm: number, areas: string[], categories: LocalEventCategory[]): boolean {
+    if (!e.categories.some((c) => categories.includes(c))) return false;
+    if (areas.length && !inAreas(areas, e.town, e.address, e.venue)) return false;
+    if (home) {
+      const d = distanceFrom(home, e);
+      if (d.km !== null && d.km > radiusKm) return false;
+    }
+    void p;
+    return true;
+  }
+
+  function list(q: LocalEventQuery, viewer: Viewer): LocalEventPage {
+    const t = today();
+    const range = q.when && q.when !== 'all' ? whenRange(q.when, t) : null;
+    let from = range?.from ?? q.from ?? t;
+    if (from < t) from = t;
+    const to = range?.to ?? q.to ?? addDays(t, 366);
+    const p = prefs();
+    const home = homeContext().home;
+    const marks = store.marks(viewer.memberId);
+    const cal = liveCalendarLinks();
+    const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const out: LocalEvent[] = [];
+    for (const e of store.between(from, to)) {
+      const m = marks.get(e.id);
+      if (q.saved && !m?.has('saved')) continue;
+      if (!q.includeHidden && m?.has('hidden') && !q.saved) continue;
+      if (!q.includeCancelled && e.status === 'cancelled' && !m?.has('saved')) continue;
+      if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) continue;
+      if (!q.saved && !inScope(e, p, home, q.maxDistanceKm ?? p.radiusKm, q.area ? [q.area] : p.areas, p.categories)) continue;
+      if (q.category && !e.categories.includes(q.category)) continue;
+      if (q.free && !e.free) continue;
+      if (words.length) {
+        const hay = `${e.title} ${e.venue} ${e.town} ${e.description} ${e.categories.map((c) => CATEGORY_LABELS[c]).join(' ')}`.toLowerCase();
+        if (!words.every((w) => hay.includes(w))) continue;
+      }
+      if (q.budget !== undefined) {
+        const people = Math.max(1, q.people ?? 2);
+        if (!e.free && (e.priceMin === null || e.priceMin * people > q.budget)) continue;
+      }
+      out.push(toLocal(e, m, cal.get(e.id) ?? null, home));
+    }
+    if (q.maxDistanceKm !== undefined) {
+      // An explicit distance filter needs a known distance.
+      for (let i = out.length - 1; i >= 0; i--) if (out[i].distanceKm === null) out.splice(i, 1);
+    }
+    out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+    const limit = Math.min(MAX_LIST, q.limit ?? MAX_LIST);
+    return { events: out.slice(0, limit), total: out.length, from, to };
+  }
+
+  function get(id: string, viewer: Viewer): LocalEvent | null {
+    const e = store.get(id);
+    if (!e) return null;
+    if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) return null;
+    return toLocal(e, store.marks(viewer.memberId).get(id), liveCalendarLinks().get(id) ?? null, homeContext().home);
+  }
+
+  /** Events for a member's personalised feed (their choices, their hidden ones left out, saved ones kept). */
+  function forMember(memberId: string, from: string, to: string): EventRow[] {
+    const mp = memberPrefs(memberId);
+    const p = prefs();
+    const home = homeContext().home;
+    const marks = store.marks(memberId);
+    return store.between(from, to).filter((e) => {
+      const m = marks.get(e.id);
+      if (m?.has('hidden')) return false;
+      if (mp.includeSaved && m?.has('saved')) return true;
+      if (!inScope(e, p, home, mp.radiusKm ?? p.radiusKm, mp.areas.length ? mp.areas : p.areas, mp.categories)) return false;
+      if (mp.onlyFree && !e.free) return false;
+      if (mp.maxPrice !== null && !e.free && (e.priceMin === null || e.priceMin > mp.maxPrice)) return false;
+      return true;
+    });
+  }
+
+  /** Household feed / category feed contents. */
+  function forHousehold(from: string, to: string, category?: LocalEventCategory): EventRow[] {
+    const p = prefs();
+    const home = homeContext().home;
+    return store.between(from, to).filter((e) => inScope(e, p, home, p.radiusKm, p.areas, category ? [category] : p.categories) && (!category || e.categories.includes(category)));
+  }
+
+  function layer(from: string, to: string, viewer: Viewer): CalendarLayerEvent[] {
+    return list({ from, to, includeCancelled: true }, viewer).events.map((e) => ({
+      id: e.id,
+      title: e.title,
+      start: e.start,
+      end: e.end,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      allDay: e.allDay,
+      status: e.status,
+      town: e.town,
+      url: e.url,
+    }));
+  }
+
+  return { store, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
+}
+
+export type EventService = ReturnType<typeof createEventService>;

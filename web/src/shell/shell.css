@@ -1,0 +1,93 @@
+.shell { min-height: calc(var(--dvh) * 100); display: flex; flex-direction: column; }
+.shell__sidebar { display: none; }
+.shell__topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(56px + var(--safe-top)); padding: var(--safe-top) calc(var(--space-4) + var(--safe-right)) 0 calc(var(--space-4) + var(--safe-left)); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
+.shell__topbrand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); }
+/* A long household name shortens rather than wrapping onto a second line under the actions. */
+.shell__topbrand { min-width: 0; }
+.shell__topbrand strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.12; }
+/* Never cut the household's name off: longer names step down a size and wrap (householdNameSize in AppShell.tsx). */
+.shell__topbrand strong.is-name-md { font-size: var(--text-md); }
+.shell__topbrand strong.is-name-sm { font-size: var(--text-sm); }
+.shell__topbrand strong.is-name-xs { font-size: var(--text-xs); line-height: 1.1; }
+.shell__topbrand strong.is-name-xxs { font-size: 0.6875rem; line-height: 1.08; }
+.shell__topbrand:hover { text-decoration: none; }
+.shell__topactions { display: flex; align-items: center; gap: var(--space-2); }
+.shell__main { flex: 1; min-width: 0; padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); padding-left: var(--safe-left); padding-right: var(--safe-right); }
+
+.shell__bottomnav { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; height: calc(var(--nav-height) + var(--safe-bottom)); padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--border); }
+.shell__tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: none; background: none; color: var(--text-3); font-size: 0.6875rem; font-weight: 600; position: relative; }
+.shell__tab:hover { text-decoration: none; }
+.shell__tab.is-active { color: var(--accent); }
+.shell__tab.is-active::before { content: ''; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
+
+.shell__ember-top { width: var(--tap); height: var(--tap); border-radius: 50%; border: none; background: transparent; display: grid; place-items: center; padding: 0; }
+/* The avatar stays 34px, but the link around it is a full-size tap target. */
+.shell__me-top { width: var(--tap); height: var(--tap); border-radius: 50%; display: grid; place-items: center; }
+/* The floating Ember only exists on wide screens; on phones Ember lives in the top bar so it never covers content. */
+.shell__ember { display: none; }
+
+.shell__more { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-3); }
+.shell__morelink { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); font-weight: 600; }
+.shell__morelink:hover { text-decoration: none; background: var(--surface-3); }
+.shell__moreicon { color: var(--accent); display: grid; }
+.shell__moregroups { display: flex; flex-direction: column; gap: var(--space-4); }
+.shell__morehead { margin: 0 0 var(--space-2); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+.shell__morecustom { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--tap); border-radius: var(--radius-md); color: var(--text-2); font-weight: 600; }
+.shell__morecustom:hover { text-decoration: none; background: var(--surface-2); }
+
+@media (min-width: 900px) {
+  .shell { flex-direction: row; }
+  .shell__topbar, .shell__bottomnav { display: none; }
+  .shell__sidebar { display: flex; flex-direction: column; gap: var(--space-5); position: sticky; top: 0; height: calc(var(--dvh) * 100); width: calc(var(--sidebar-width) + var(--safe-left)); flex: none; padding: calc(var(--space-5) + var(--safe-top)) var(--space-3) calc(var(--space-5) + var(--safe-bottom)) calc(var(--space-3) + var(--safe-left)); border-right: 1px solid var(--border); background: var(--surface); }
+  .shell__brand { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: 0 var(--space-2); min-width: 0; }
+  .shell__brand > span:not(.demo-badge) { max-width: 100%; font-size: var(--text-xs); color: var(--text-2); overflow-wrap: anywhere; }
+  /* Scroll shadows: on a short window a soft edge shows there is more above or below, so a group heading
+     at the bottom never looks like an empty group. (Covers on the surface colour scroll with the content.) */
+  .shell__sidenav {
+    display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    background:
+      linear-gradient(var(--surface) 30%, transparent) top / 100% 28px no-repeat local,
+      linear-gradient(transparent, var(--surface) 70%) bottom / 100% 28px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text) 16%, transparent), transparent) top / 100% 10px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 16%, transparent), transparent) bottom / 100% 10px no-repeat scroll;
+  }
+  .shell__sidegroup { display: flex; flex-direction: column; gap: 2px; }
+  .shell__sidegroup + .shell__sidegroup { margin-top: var(--space-3); }
+  .shell__sidehead { padding: 0 var(--space-3) var(--space-1); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
+  .shell__sidestar { margin-left: auto; color: var(--text-3); }
+  .shell__sidelink { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--text-2); font-weight: 600; }
+  .shell__sidelink:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+  .shell__sidelink.is-active { background: var(--accent-soft); color: var(--accent); }
+  .shell__me { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border-top: 1px solid var(--border); padding-top: var(--space-4); }
+  .shell__me-link { display: flex; align-items: center; gap: var(--space-2); color: var(--text); font-weight: 600; min-width: 0; margin-right: auto; }
+  .shell__main { padding-bottom: calc(96px + var(--safe-bottom)); padding-left: 0; }
+  .shell__ember { position: fixed; z-index: 25; right: calc(var(--space-6) + var(--safe-right)); bottom: calc(var(--space-6) + var(--safe-bottom)); width: 72px; height: 72px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-2); display: grid; place-items: center; transition: transform 0.2s var(--ease); }
+  .shell__ember:hover { transform: scale(1.06); }
+}
+
+/* Offline outbox: changes waiting to send, and ones that weren't saved (OutboxStatus.tsx). Calm, not alarming. */
+.outbox { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) var(--space-4) 0; }
+.outbox__line { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--info-soft); border: 1px solid color-mix(in srgb, var(--info) 35%, transparent); color: var(--text); font-size: var(--text-sm); font-weight: 500; }
+.outbox__line > svg { flex: none; color: var(--info); }
+.outbox__line > span { flex: 1; min-width: 0; }
+.outbox__line--problem { background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+.outbox__line--problem > svg { color: var(--warning); }
+.outbox__line--done { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 35%, transparent); }
+.outbox__line--done > svg { color: var(--success); }
+.outbox__action { flex: none; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--space-2); border: none; border-radius: var(--radius-full); background: transparent; color: var(--text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.outbox__action:disabled { text-decoration: none; color: var(--text-2); }
+@media (min-width: 900px) {
+  .outbox--bar { max-width: var(--content-max); margin: var(--space-4) auto 0; padding: 0 var(--space-8); }
+}
+
+.outbox-review__intro { margin: 0 0 var(--space-3); color: var(--text-2); }
+.outbox-review { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.outbox-problem { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.outbox-problem__title { margin: 0 0 var(--space-1); font-size: var(--text-md); }
+.outbox-problem__why { margin: 0; color: var(--text-2); font-size: var(--text-sm); }
+.outbox-problem__fields { margin: var(--space-3) 0 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.outbox-problem__field { display: grid; gap: 2px; }
+.outbox-problem__field dt { font-size: var(--text-xs); font-weight: 700; color: var(--text-2); }
+.outbox-problem__field dd { margin: 0; overflow-wrap: anywhere; }
+.outbox-problem__tag { display: inline-block; min-width: 3.5em; font-size: var(--text-xs); font-weight: 700; color: var(--text-2); }
+.outbox-problem__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }

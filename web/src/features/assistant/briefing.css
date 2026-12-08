@@ -1,0 +1,40 @@
+/* Ember's briefing: a card on Today, a large panel on the wall display. */
+.ember-briefing { display: flex; flex-direction: column; gap: var(--space-3); background: linear-gradient(160deg, var(--accent-soft), var(--surface) 55%); }
+.ember-briefing__head { display: flex; align-items: center; gap: var(--space-3); }
+.ember-briefing__titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ember-briefing__titles :is(h2, h3) { font-size: var(--text-lg); letter-spacing: var(--tracking-tight); }
+.ember-briefing__titles span { font-size: var(--text-sm); color: var(--text-2); }
+.ember-briefing__text { line-height: 1.5; transition: opacity 0.2s; }
+.ember-briefing__text.is-stale { opacity: 0.55; }
+.ember-briefing__foot { display: flex; justify-content: flex-start; }
+.ember-briefing__foot .h-btn { min-height: var(--tap); }
+.ember-briefing__spin { animation: ember-briefing-spin 0.9s linear infinite; }
+@keyframes ember-briefing-spin { to { transform: rotate(360deg); } }
+
+/* Wall display: everything in viewport units so it reads from across the room on a 1080×1920 panel. */
+.ember-briefing-display { display: flex; align-items: flex-start; gap: 3.2vmin; padding: 3.4vmin 3.6vmin; border-radius: 3vmin; border: 1px solid var(--border); background: linear-gradient(160deg, var(--accent-soft), var(--surface) 60%); color: var(--text); }
+.ember-briefing-display__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1.6vmin; }
+.ember-briefing-display__headline { font-family: var(--font-display); font-weight: 600; font-size: 4.8vmin; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+.ember-briefing-display__text { font-size: 2.9vmin; line-height: 1.45; color: var(--text-2); gap: 0.7em; }
+.ember-briefing-display__text strong { color: var(--text); }
+.ember-briefing-display__meta { font-size: 2vmin; font-weight: 600; letter-spacing: 0.04em; color: var(--text-3); }
+
+/* Phones: the headline as a short summary, the whole briefing on "Read more" (see BriefingPanel). */
+.ember-briefing__summary { font-size: var(--text-md); font-weight: 600; line-height: 1.45; color: var(--text); }
+.ember-briefing__foot { flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ember-briefing__more { min-height: var(--tap); }
+.ember-briefing__chev { transition: transform 0.15s var(--ease); }
+.ember-briefing.is-open .ember-briefing__chev { transform: rotate(180deg); }
+@media (max-width: 719px) {
+  .ember-briefing.has-summary:not(.is-open) .ember-briefing__body { display: none; }
+  .ember-briefing.has-summary .ember-briefing__foot { justify-content: space-between; }
+}
+@media (min-width: 720px) {
+  .ember-briefing__summary, .ember-briefing__more { display: none; }
+}
+/* Ends at a whole item or line (see useWholeLines): never a line cut in half. */
+.ember-briefing-display__fit { overflow: hidden; }
+.ember-briefing-display__fit [data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* "Read more" scrolls itself into view when the briefing opens: keep it clear of the phone's bottom bar (and demo band). */
+.ember-briefing__more { scroll-margin-bottom: calc(var(--nav-height) + var(--safe-bottom) + 12px); }

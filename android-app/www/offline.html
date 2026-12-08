@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Can't reach Homewick</title>
+    <!--
+      Shown by the app (Capacitor "errorPath") when the saved Homewick server cannot be loaded.
+
+      IMPORTANT: this page must stay completely self-contained (no external CSS, JS or images).
+      While the app is pointed at a server, Capacitor serves ONLY this exact file from the app
+      bundle, and the page has no plugin bridge. The two buttons are ordinary links that
+      HearthShellPlugin.java intercepts:
+        /__hearth/retry          restart and try the saved server again
+        /__hearth/change-server  forget the saved server and show the connect screen
+
+      When the app sends access headers (a reverse proxy in front of Homewick, see AccessHeaderProxy.java)
+      HearthWebViewClient calls window.hearthOffline({ headers: true, turnedAway: true|false }) once this
+      page has loaded, so it can say that the proxy refused the app rather than "isn't answering".
+    -->
+    <style>
+      :root {
+        --bg: #f5f1e8;
+        --surface: #ffffff;
+        --border: #d5ddd3;
+        --border-strong: #76857b;
+        --text: #21372d;
+        --text-2: #526459;
+        --text-3: #596a5f;
+        --text-on-accent: #ffffff;
+        --accent: #123d30;
+        --shadow: 0 1px 2px rgba(18, 61, 48, 0.06), 0 8px 24px rgba(18, 61, 48, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1813;
+          --surface: #15211b;
+          --border: #2a3831;
+          --border-strong: #6b7770;
+          --text: #e9f0ea;
+          --text-2: #aebfb4;
+          --text-3: #86958c;
+          --text-on-accent: #0a1e14;
+          --accent: #8fd0a9;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        font-size: 16px;
+        line-height: 1.5;
+        -webkit-text-size-adjust: 100%;
+        -webkit-tap-highlight-color: transparent;
+      }
+      main {
+        max-width: 460px;
+        min-height: 100dvh;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 20px;
+        padding: calc(env(safe-area-inset-top, 0px) + 28px) 20px calc(env(safe-area-inset-bottom, 0px) + 28px);
+      }
+      .icon {
+        display: block;
+        width: 88px;
+        height: 88px;
+        margin: 0 auto;
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+        padding: 22px 20px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        font-size: 1.5rem;
+        font-weight: 600;
+      }
+      p {
+        margin: 0 0 16px;
+        color: var(--text-2);
+      }
+      .address {
+        font-weight: 600;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+      ul {
+        margin: 0 0 18px;
+        padding-left: 20px;
+        color: var(--text-2);
+      }
+      li + li {
+        margin-top: 4px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .btn {
+        flex: 1 1 140px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        padding: 0 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        text-decoration: none;
+        border-radius: 14px;
+        border: 1.5px solid var(--border-strong);
+        color: var(--text);
+      }
+      .btn--primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--text-on-accent);
+      }
+      .foot {
+        margin: 0;
+        text-align: center;
+        font-size: 0.8125rem;
+        color: var(--text-3);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Homewick"><title>Homewick</title><rect width="512" height="512" rx="112" fill="#123D30"/><g transform="translate(111 111) scale(2.79)"><path d="M19 71 V42 Q19 37 23 34 L48 14 Q52 11 56 14 L81 34 Q85 37 85 42 V71" fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 80 Q52 62 92 80" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/><g fill="#B5D47A"><rect x="39" y="39" width="11" height="11" rx="2"/><rect x="54" y="39" width="11" height="11" rx="2"/><rect x="39" y="54" width="11" height="11" rx="2"/><rect x="54" y="54" width="11" height="11" rx="2"/></g></g></svg>
+
+      <section class="card" role="alert">
+        <h1 id="title">Can't reach Homewick</h1>
+        <p id="lead">Your Homewick server isn't answering.</p>
+        <ul id="hints">
+          <li>Is this phone on the home Wi-Fi, or is the VPN (for example Tailscale) switched on?</li>
+          <li>Is the Homewick server running?</li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn--primary" id="retry" href="/__hearth/retry">Retry</a>
+          <a class="btn" id="change" href="/__hearth/change-server">Change server</a>
+        </div>
+      </section>
+
+      <p class="foot">Reminders already scheduled on this phone will still arrive.</p>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+        var server = null;
+        try {
+          server = window.localStorage.getItem('hearth.lastServerUrl');
+        } catch (e) {
+          server = null;
+        }
+        /** "<address> <rest>", or "Your Hearth server <rest>" when the address is not known. */
+        function setLead(rest) {
+          var lead = document.getElementById('lead');
+          lead.textContent = '';
+          if (server) {
+            var name = document.createElement('span');
+            name.className = 'address';
+            name.textContent = server.replace(/^https?:\/\//, '');
+            lead.appendChild(name);
+            lead.appendChild(document.createTextNode(' ' + rest));
+          } else {
+            lead.textContent = 'Your Homewick server ' + rest;
+          }
+        }
+        if (server) setLead("isn't answering.");
+
+        var usesHeaders = false;
+        var turnedAway = false;
+
+        /** Called by the app itself (HearthWebViewClient.java) when access headers are in use. */
+        window.hearthOffline = function (info) {
+          if (!info) return;
+          if (info.headers) {
+            usesHeaders = true;
+            document.getElementById('change').textContent = 'Change server or header';
+          }
+          if (info.turnedAway && !turnedAway) {
+            turnedAway = true;
+            document.title = 'Homewick is protected';
+            document.getElementById('title').textContent = "Homewick wouldn't let this app in";
+            setLead('is protected, and turned this app away.');
+            var hints = document.getElementById('hints');
+            hints.textContent = '';
+            [
+              'The access header saved in this app may be wrong, or it has expired or been replaced.',
+              "Choose “Change server or header” and check its name and value against your proxy's settings.",
+            ].forEach(function (text) {
+              var item = document.createElement('li');
+              item.textContent = text;
+              hints.appendChild(item);
+            });
+          }
+        };
+
+        document.getElementById('change').addEventListener('click', function (event) {
+          var question = usesHeaders
+            ? 'Go back to the address screen? You can change the address or the access header there.'
+            : 'Disconnect this app from this Homewick and enter a different address?';
+          if (!window.confirm(question)) event.preventDefault();
+        });
+
+        var retrying = false;
+        function retry() {
+          if (retrying) return;
+          retrying = true;
+          window.location.href = '/__hearth/retry';
+        }
+
+        // Come back by itself once the server answers. Only possible for https servers:
+        // this page is https, so the WebView will not let it probe a plain-http address.
+        // At most one automatic retry a minute, so a half-up server cannot make the app flicker.
+        function autoRetryAllowed() {
+          try {
+            var lastAuto = Number(window.localStorage.getItem('hearth.autoRetryAt') || 0);
+            if (Date.now() - lastAuto < 60000) return false;
+            window.localStorage.setItem('hearth.autoRetryAt', String(Date.now()));
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+        function probe() {
+          // Not when the proxy refused the app: every automatic retry would be one more refused attempt,
+          // and some proxies lock an address out for a while after too many.
+          if (retrying || turnedAway || !server || server.indexOf('https://') !== 0 || document.visibilityState !== 'visible') return;
+          fetch(server + '/api/health', { mode: 'no-cors', cache: 'no-store' }).then(function () {
+            if (autoRetryAllowed()) retry();
+          }, function () {});
+        }
+        setInterval(probe, 6000);
+        window.addEventListener('online', function () {
+          setTimeout(probe, 1500);
+        });
+      })();
+    </script>
+  </body>
+</html>

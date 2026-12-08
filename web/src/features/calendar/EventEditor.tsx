@@ -1,0 +1,314 @@
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import clsx from 'clsx';
+import { format } from 'date-fns';
+import { Repeat, Sparkles } from 'lucide-react';
+import type { ID } from '@hearth/shared';
+import { useCategories, useMembers } from '../../lib/hooks';
+import { Button, Field, MemberPicker, Modal, Select, Switch, TextArea, TextInput } from '../../ui';
+import type { Scope } from './data';
+import { atTime, isDayString, isTimeString, parseDay, type TimeFormatter, type WeekStart } from './dates';
+import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, type Draft, type DraftErrors } from './editorModel';
+import { useModalFocus } from './hooks';
+import { parseQuickAdd } from './quickAdd';
+import { buildRRule, describeRRule, rruleWeekday, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatEnds, type RepeatFreq, type RepeatState } from './recurrence';
+
+interface EventEditorProps {
+  open: boolean;
+  mode: 'new' | 'edit';
+  /** Which part of a repeating series is being edited (ignored for one-off events). */
+  scope: Scope;
+  /** True when the event being edited belongs to a repeating series. */
+  recurring: boolean;
+  initial: Draft;
+  weekStartsOn: WeekStart;
+  fmt: TimeFormatter;
+  onClose: () => void;
+  onSubmit: (draft: Draft) => void;
+}
+
+/** A labelled group of controls (chips, pickers) — like Field, but without wrapping several buttons in one <label>. */
+function Group({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: ReactNode; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="h-field" role="group" aria-labelledby={id}>
+      <span className="h-field__label" id={id}>
+        {label}
+      </span>
+      {children}
+      {error ? (
+        <span className="h-field__error" role="alert">
+          {error}
+        </span>
+      ) : hint ? (
+        <span className="h-field__hint">{hint}</span>
+      ) : null}
+    </div>
+  );
+}
+
+const REPEAT_OPTIONS: { value: RepeatFreq; label: string }[] = [
+  { value: 'none', label: 'Does not repeat' },
+  { value: 'daily', label: 'Every day' },
+  { value: 'weekly', label: 'Every week' },
+  { value: 'fortnightly', label: 'Every 2 weeks' },
+  { value: 'monthly', label: 'Every month' },
+  { value: 'yearly', label: 'Every year' },
+];
+
+export function EventEditor({ open, mode, scope, recurring, initial, weekStartsOn, fmt, onClose, onSubmit }: EventEditorProps) {
+  useModalFocus(open);
+  const formId = useId();
+  const categories = useCategories();
+  const members = useMembers();
+  const [draft, setDraft] = useState<Draft>(initial);
+  const [quick, setQuick] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Errors appear once Save has been tried, then update as the form is corrected.
+  const errors: DraftErrors = useMemo(() => (submitted ? validateDraft(draft) : {}), [submitted, draft]);
+
+  // A fresh form every time the sheet opens.
+  useEffect(() => {
+    if (!open) return;
+    setDraft(initial);
+    setQuick('');
+    setSubmitted(false);
+    // The Modal focuses itself when it opens; move on to the title once it has.
+    const id = window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[data-field="title"]')?.focus(), 60);
+    return () => window.clearTimeout(id);
+  }, [open, initial]);
+
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const update = (fn: (d: Draft) => Draft) => setDraft(fn);
+  const setRepeat = (patch: Partial<RepeatState>) => update((d) => ({ ...d, repeat: { ...d.repeat, ...patch } }));
+
+  const singleOccurrence = mode === 'edit' && recurring && scope === 'one';
+  const weekdayOrder = useMemo(() => (weekStartsOn === 0 ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6]), [weekStartsOn]);
+  const repeating = draft.repeat.freq !== 'none';
+  const weekly = draft.repeat.freq === 'weekly' || draft.repeat.freq === 'fortnightly';
+  const startValid = isDayString(draft.startDate) && (draft.allDay || isTimeString(draft.startTime));
+  const summary = repeating && startValid ? describeRRule(buildRRule(draft.repeat, draft.startDate), draft.allDay ? parseDay(draft.startDate) : atTime(draft.startDate, draft.startTime)) : '';
+
+  const onQuick = (text: string) => {
+    setQuick(text);
+    update((d) => withQuickAdd(d, parseQuickAdd(text, new Date(), weekStartsOn), initial));
+  };
+  const quickParsed = quick.trim() ? parseQuickAdd(quick, new Date(), weekStartsOn) : null;
+  const quickHint = quickParsed && (quickParsed.date || quickParsed.time || quickParsed.allDay)
+    ? [
+        quickParsed.date ? format(parseDay(quickParsed.date), 'EEE d MMM') : null,
+        quickParsed.allDay ? 'all day' : quickParsed.time ? `${fmt(atTime(draft.startDate, quickParsed.time))}${quickParsed.endTime ? ` – ${fmt(atTime(draft.startDate, quickParsed.endTime))}` : ''}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
+
+  const changeFreq = (freq: RepeatFreq) => {
+    update((d) => {
+      const r: RepeatState = { ...d.repeat, freq };
+      if ((freq === 'weekly' || freq === 'fortnightly') && !r.weekdays.length && isDayString(d.startDate)) r.weekdays = [rruleWeekday(parseDay(d.startDate))];
+      return { ...d, repeat: r };
+    });
+  };
+  const toggleWeekday = (n: number) => {
+    update((d) => {
+      const has = d.repeat.weekdays.includes(n);
+      if (has && d.repeat.weekdays.length === 1) return d; // always at least one day
+      const weekdays = has ? d.repeat.weekdays.filter((x) => x !== n) : [...d.repeat.weekdays, n].sort((a, b) => a - b);
+      return { ...d, repeat: { ...d.repeat, weekdays } };
+    });
+  };
+  const changeEnds = (ends: RepeatEnds) => {
+    update((d) => {
+      const r: RepeatState = { ...d.repeat, ends };
+      if (ends === 'until' && !isDayString(r.until) && isDayString(d.startDate)) {
+        // A term's worth by default.
+        const start = parseDay(d.startDate);
+        r.until = format(new Date(start.getFullYear(), start.getMonth() + 3, start.getDate()), 'yyyy-MM-dd');
+      }
+      if (ends === 'count' && !r.count) r.count = '10';
+      return { ...d, repeat: r };
+    });
+  };
+  const toggleReminder = (value: number) => set({ reminders: draft.reminders.includes(value) ? draft.reminders.filter((r) => r !== value) : [...draft.reminders, value] });
+  const toggleMembers = (ids: ID[]) => set({ memberIds: ids });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const found = validateDraft(draft);
+    setSubmitted(true);
+    const firstError = (Object.keys(found) as (keyof DraftErrors)[])[0];
+    if (firstError) {
+      formRef.current?.querySelector<HTMLElement>(`[data-field="${firstError}"]`)?.focus();
+      return;
+    }
+    onSubmit(draft);
+  };
+
+  if (!open) return null;
+
+  const title = mode === 'new' ? 'New event' : singleOccurrence ? 'Edit this event' : recurring && scope === 'following' ? 'Edit this and following' : recurring ? 'Edit all events' : 'Edit event';
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form={formId}>
+            {mode === 'new' ? 'Add event' : 'Save'}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} ref={formRef} className="cal-form" onSubmit={submit} noValidate>
+        {mode === 'new' && (
+          <div className="cal-quick">
+            <label className="cal-quick__box">
+              <Sparkles size={18} aria-hidden="true" />
+              <span className="sr-only">Quick add: type the event in one line</span>
+              <input type="text" value={quick} onChange={(e) => onQuick(e.target.value)} placeholder="Quick add — “Dentist Tue 3pm”" autoComplete="off" enterKeyHint="done" />
+            </label>
+            {quickHint && (
+              <p className="cal-quick__hint" aria-live="polite">
+                Got it: <strong>{quickHint}</strong>
+              </p>
+            )}
+          </div>
+        )}
+
+        <Field label="Title" error={errors.title}>
+          <TextInput data-field="title" value={draft.title} onChange={(e) => set({ title: e.target.value })} placeholder="What's happening?" maxLength={200} autoComplete="off" aria-invalid={Boolean(errors.title)} />
+        </Field>
+
+        <Switch checked={draft.allDay} onChange={(v) => update((d) => withAllDay(d, v, new Date()))} label="All day" />
+
+        <div className={clsx('cal-form__when', draft.allDay && 'is-allday')}>
+          <Group label="Starts" error={errors.start}>
+            <div className={clsx('cal-form__datetime', draft.allDay && 'is-allday')}>
+              <TextInput type="date" data-field="start" aria-label="Start date" value={draft.startDate} onChange={(e) => update((d) => withStart(d, e.target.value, d.startTime))} required />
+              {!draft.allDay && <TextInput type="time" aria-label="Start time" value={draft.startTime} onChange={(e) => update((d) => withStart(d, d.startDate, e.target.value))} required />}
+            </div>
+          </Group>
+          <Group label="Ends" error={errors.end}>
+            <div className={clsx('cal-form__datetime', draft.allDay && 'is-allday')}>
+              <TextInput type="date" data-field="end" aria-label="End date" value={draft.endDate} min={isDayString(draft.startDate) ? draft.startDate : undefined} onChange={(e) => set({ endDate: e.target.value })} aria-invalid={Boolean(errors.end)} required />
+              {!draft.allDay && <TextInput type="time" aria-label="End time" value={draft.endTime} onChange={(e) => set({ endTime: e.target.value })} aria-invalid={Boolean(errors.end)} required />}
+            </div>
+          </Group>
+        </div>
+
+        {singleOccurrence ? (
+          <p className="cal-form__note">
+            <Repeat size={16} aria-hidden="true" />
+            <span>You are changing just this one. The rest of the series stays as it is.</span>
+          </p>
+        ) : (
+          <div className="cal-form__repeat">
+            <Field label="Repeat">
+              <Select value={draft.repeat.freq} onChange={(e) => changeFreq(e.target.value as RepeatFreq)}>
+                {REPEAT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+                {draft.repeat.custom && <option value="custom">Custom (keep as it is)</option>}
+              </Select>
+            </Field>
+
+            {weekly && (
+              <Group label="On">
+                <div className="cal-weekdays">
+                  {weekdayOrder.map((n) => {
+                    const on = draft.repeat.weekdays.includes(n);
+                    return (
+                      <button key={n} type="button" className={clsx('cal-weekdays__day', on && 'is-on')} aria-pressed={on} aria-label={WEEKDAY_NAMES[n]} onClick={() => toggleWeekday(n)}>
+                        {WEEKDAY_SHORT[n]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Group>
+            )}
+
+            {repeating && draft.repeat.freq !== 'custom' && (
+              <div className="cal-form__ends">
+                <Field label="Stops">
+                  <Select value={draft.repeat.ends} onChange={(e) => changeEnds(e.target.value as RepeatEnds)}>
+                    <option value="never">Never</option>
+                    <option value="until">On a date</option>
+                    <option value="count">After a number of times</option>
+                  </Select>
+                </Field>
+                {draft.repeat.ends === 'until' && (
+                  <Field label="Last date" error={errors.until}>
+                    <TextInput type="date" data-field="until" value={draft.repeat.until} min={isDayString(draft.startDate) ? draft.startDate : undefined} onChange={(e) => setRepeat({ until: e.target.value })} aria-invalid={Boolean(errors.until)} />
+                  </Field>
+                )}
+                {draft.repeat.ends === 'count' && (
+                  <Field label="How many times" error={errors.count}>
+                    <TextInput type="number" data-field="count" inputMode="numeric" min={1} max={730} value={draft.repeat.count} onChange={(e) => setRepeat({ count: e.target.value })} aria-invalid={Boolean(errors.count)} />
+                  </Field>
+                )}
+              </div>
+            )}
+
+            {summary && (
+              <p className="cal-form__note" aria-live="polite">
+                <Repeat size={16} aria-hidden="true" />
+                <span>{summary}</span>
+              </p>
+            )}
+          </div>
+        )}
+
+        {categories.length > 0 && (
+          <Group label="Category">
+            <div className="cal-chips">
+              {categories.map((c) => {
+                const on = draft.categoryId === c.id;
+                return (
+                  <button key={c.id} type="button" className={clsx('cal-pick', on && 'is-on')} style={{ '--chip-color': c.color } as CSSProperties} aria-pressed={on} onClick={() => set({ categoryId: on ? null : c.id })}>
+                    <span aria-hidden="true">{c.icon}</span>
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          </Group>
+        )}
+
+        {members.length > 0 && (
+          <Group label="Who" hint={draft.memberIds.length ? 'Just the people picked.' : 'Everyone — tap a face to make it for particular people.'}>
+            <MemberPicker multiple value={draft.memberIds} onChange={toggleMembers} />
+          </Group>
+        )}
+
+        <Field label="Where">
+          <TextInput value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add a place or address" maxLength={300} autoComplete="off" />
+        </Field>
+
+        <Group label="Remind us" hint={draft.reminders.length ? undefined : 'No reminder will be sent.'}>
+          <div className="cal-chips">
+            {reminderChoices(draft.allDay, draft.reminders).map((value) => {
+              const on = draft.reminders.includes(value);
+              return (
+                <button key={value} type="button" className={clsx('cal-pick', on && 'is-on')} aria-pressed={on} onClick={() => toggleReminder(value)}>
+                  {reminderLabel(value, draft.allDay, fmt)}
+                </button>
+              );
+            })}
+          </div>
+        </Group>
+
+        <Field label="Notes">
+          <TextArea value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Anything worth remembering — what to bring, who is driving…" maxLength={4000} />
+        </Field>
+      </form>
+    </Modal>
+  );
+}

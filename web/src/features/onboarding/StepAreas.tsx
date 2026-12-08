@@ -1,0 +1,190 @@
+/**
+ * The setup guide's own content for the area steps, so nothing in the guide takes you away from it:
+ * add a vehicle, a pet, the house's appliances, bills and jobs, food preferences, and connect services,
+ * all in place. Each reuses the area's own forms.
+ */
+import { useState, type ReactNode } from 'react';
+import { CalendarDays, Flame, Plus, PlugZap, Trash2, Wrench } from 'lucide-react';
+import type { ModuleKey } from '@hearth/shared';
+import clsx from 'clsx';
+import { Button, Card, LoadingBlock } from '../../ui';
+import { useModuleEnabled } from '../../shell/areas';
+import { useVehicles } from '../vehicles/api';
+import { VehicleEditor } from '../vehicles/VehicleEditor';
+import { usePets } from '../pets/api';
+import { PetEditor } from '../pets/PetEditor';
+import { useContacts, useHouseSettings, useInventory, useJobs, useUtilities } from '../house/api';
+import { ItemSheet } from '../house/InventoryPage';
+import { UtilitySheet } from '../house/UtilitiesPage';
+import { JobSheet } from '../house/MaintenancePage';
+import { FoodPeople } from '../meals/PeoplePage';
+import { useSmartSetup } from '../smarthome/api';
+import { ConnectStep } from '../smarthome/Setup';
+import { GoogleCalendar } from '../settings/home/GoogleCalendar';
+import { BinsSection } from '../settings/home/BinsSection';
+import { IntegrationsSection } from '../settings/IntegrationsSection';
+import '../vehicles/vehicles.css';
+import '../pets/pets.css';
+import '../house/house.css';
+import '../meals/meals.css';
+import '../smarthome/smarthome.css';
+
+/** An area the household has switched off gets a note instead of its form. */
+function AreaOff({ module, name, children }: { module: ModuleKey; name: string; children: ReactNode }) {
+  const enabled = useModuleEnabled();
+  if (!enabled(module)) {
+    return (
+      <Card className="onb-area">
+        <p className="muted">{name} is switched off for your household. Switch it on in the last step, “Which parts to use”, if you want it.</p>
+      </Card>
+    );
+  }
+  return <>{children}</>;
+}
+
+/** What has been added so far, as short chips, or a line saying nothing has. */
+function Added({ items, none }: { items: string[]; none: string }) {
+  if (items.length === 0) return <p className="muted onb-area__none">{none}</p>;
+  return (
+    <ul className="onb-added" aria-label="Added so far">
+      {items.map((name, i) => (
+        <li key={`${name}-${i}`}>{name}</li>
+      ))}
+    </ul>
+  );
+}
+
+export function VehiclesStep() {
+  const q = useVehicles();
+  const [adding, setAdding] = useState(false);
+  const list = (q.data ?? []).filter((v) => !v.archived);
+  return (
+    <AreaOff module="vehicles" name="Vehicles">
+      <Card className="onb-area">
+        {q.isLoading ? <LoadingBlock /> : <Added items={list.map((v) => (v.registration ? `${v.nickname} · ${v.registration}` : v.nickname))} none="No vehicles yet." />}
+        <Button icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+          {list.length ? 'Add another vehicle' : 'Add a vehicle'}
+        </Button>
+      </Card>
+      <VehicleEditor open={adding} onClose={() => setAdding(false)} stay />
+    </AreaOff>
+  );
+}
+
+export function PetsStep() {
+  const q = usePets();
+  const [adding, setAdding] = useState(false);
+  const list = q.data ?? [];
+  return (
+    <AreaOff module="pets" name="Pets">
+      <Card className="onb-area">
+        {q.isLoading ? <LoadingBlock /> : <Added items={list.map((p) => `${p.emoji} ${p.name}`)} none="No pets yet." />}
+        <Button icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+          {list.length ? 'Add another pet' : 'Add a pet'}
+        </Button>
+      </Card>
+      {adding && <PetEditor onClose={() => setAdding(false)} stay />}
+    </AreaOff>
+  );
+}
+
+export function PropertyStep() {
+  return (
+    <AreaOff module="house" name="Our home">
+      <PropertyParts />
+    </AreaOff>
+  );
+}
+
+function PropertyParts() {
+  const items = useInventory({ room: '', category: '', q: '' });
+  const settings = useHouseSettings();
+  const utilities = useUtilities();
+  const jobs = useJobs();
+  const contacts = useContacts().data ?? [];
+  const [open, setOpen] = useState<'item' | 'bill' | 'job' | null>(null);
+  const rooms = items.data?.rooms ?? settings.data?.rooms ?? [];
+  const close = () => setOpen(null);
+
+  return (
+    <>
+      <Card className="onb-area">
+        <h3 className="onb-area__title">The boiler and appliances</h3>
+        <Added items={(items.data?.items ?? []).map((i) => i.name)} none="Nothing added yet." />
+        <Button icon={<Plus size={18} />} onClick={() => setOpen('item')}>
+          Add an appliance
+        </Button>
+      </Card>
+      <Card className="onb-area">
+        <h3 className="onb-area__title">Bills and suppliers</h3>
+        <Added items={(utilities.data ?? []).map((u) => u.supplier || u.kind)} none="Nothing added yet." />
+        <Button icon={<Plus size={18} />} onClick={() => setOpen('bill')}>
+          Add a bill
+        </Button>
+      </Card>
+      <Card className="onb-area">
+        <h3 className="onb-area__title">Regular jobs</h3>
+        <Added items={(jobs.data ?? []).map((j) => `${j.icon} ${j.title}`)} none="Nothing added yet." />
+        <Button icon={<Wrench size={18} />} onClick={() => setOpen('job')}>
+          Add a job
+        </Button>
+      </Card>
+      <ItemSheet open={open === 'item'} rooms={rooms} onClose={close} />
+      <UtilitySheet target={open === 'bill' ? {} : null} onClose={close} />
+      <JobSheet target={open === 'job' ? {} : null} contacts={contacts} onClose={close} />
+    </>
+  );
+}
+
+export function DietaryStep() {
+  return (
+    <AreaOff module="meals" name="Meals">
+      <div className="meals onb-embed">
+        <FoodPeople />
+      </div>
+    </AreaOff>
+  );
+}
+
+type Service = 'google' | 'bins' | 'ember' | 'homeassistant';
+const SERVICES: { id: Service; label: string; icon: ReactNode; module?: ModuleKey }[] = [
+  { id: 'google', label: 'Google Calendar', icon: <CalendarDays size={18} /> },
+  { id: 'bins', label: 'Bin days', icon: <Trash2 size={18} /> },
+  { id: 'ember', label: 'Ember and more', icon: <Flame size={18} /> },
+  { id: 'homeassistant', label: 'Home Assistant', icon: <PlugZap size={18} />, module: 'smarthome' },
+];
+
+export function IntegrationsStep() {
+  const enabled = useModuleEnabled();
+  const [service, setService] = useState<Service>('google');
+  const shown = SERVICES.filter((s) => !s.module || enabled(s.module));
+  return (
+    <div className="onb-embed">
+      <div className="onb-tabs" role="tablist" aria-label="Services">
+        {shown.map((s) => (
+          <button key={s.id} type="button" role="tab" aria-selected={service === s.id} className={clsx('onb-tab', service === s.id && 'is-current')} onClick={() => setService(s.id)}>
+            {s.icon}
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" className="onb-tabpanel">
+        {service === 'google' && <GoogleCalendar inGuide />}
+        {service === 'bins' && <BinsSection />}
+        {service === 'ember' && <IntegrationsSection />}
+        {service === 'homeassistant' && <HomeAssistantConnect />}
+      </div>
+    </div>
+  );
+}
+
+function HomeAssistantConnect() {
+  const q = useSmartSetup(true);
+  if (!q.data) return <LoadingBlock />;
+  return (
+    <div className="sh sh-setup">
+      <ConnectStep status={q.data.status} onConnected={() => void q.refetch()} />
+      {q.data.status.configured && <p className="muted onb-small">Connected. Which lights, heating and rooms the family sees can be chosen later under Smart home → Set-up.</p>}
+    </div>
+  );
+}

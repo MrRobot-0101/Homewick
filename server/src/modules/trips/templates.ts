@@ -1,0 +1,215 @@
+/** Built-in packing lists to start from. `each` items go on every traveller's own list; `shared` ones go on the family list once. */
+import type { TripPackingCategory, TripPackingTemplate, TripPackingTemplateItem } from '@hearth/shared';
+
+type Row = [name: string, category: TripPackingCategory, quantity?: number];
+
+const each = (rows: Row[]): TripPackingTemplateItem[] => rows.map(([name, category, quantity]) => ({ name, category, scope: 'each' as const, quantity: quantity ?? 1 }));
+const shared = (rows: Row[]): TripPackingTemplateItem[] => rows.map(([name, category, quantity]) => ({ name, category, scope: 'shared' as const, quantity: quantity ?? 1 }));
+
+/** What almost every trip needs. */
+const BASICS_EACH: Row[] = [
+  ['Underwear', 'clothes'],
+  ['Socks', 'clothes'],
+  ['Pyjamas', 'clothes'],
+  ['Toothbrush', 'toiletries'],
+];
+const BASICS_SHARED: Row[] = [
+  ['Toothpaste', 'toiletries'],
+  ['Phone chargers', 'tech'],
+  ['Any regular medicines', 'health'],
+  ['Painkillers and plasters', 'health'],
+];
+const ABROAD_SHARED: Row[] = [
+  ['Passports', 'documents'],
+  ['Booking confirmations', 'documents'],
+  ['Travel insurance details', 'documents'],
+  ['GHIC cards', 'documents'],
+  ['Bank cards and some local money', 'documents'],
+  ['Travel plug adaptors', 'tech'],
+];
+
+export const PACKING_TEMPLATES: TripPackingTemplate[] = [
+  {
+    id: 'beach',
+    name: 'Beach holiday',
+    emoji: '🏖️',
+    description: 'Sun, sand and a pool.',
+    items: [
+      ...each([
+        ...BASICS_EACH,
+        ['Swimming costume', 'clothes', 2],
+        ['Shorts', 'clothes', 3],
+        ['T-shirts', 'clothes', 5],
+        ['Something warmer for the evening', 'clothes'],
+        ['Sandals or flip-flops', 'clothes'],
+        ['Sun hat', 'clothes'],
+        ['Sunglasses', 'clothes'],
+        ['Beach towel', 'gear'],
+        ['Book or e-reader', 'other'],
+      ]),
+      ...shared([
+        ...ABROAD_SHARED,
+        ...BASICS_SHARED,
+        ['Sun cream', 'toiletries'],
+        ['After-sun', 'toiletries'],
+        ['Insect repellent', 'toiletries'],
+        ['Beach bag', 'gear'],
+        ['Goggles and pool toys', 'kids'],
+        ['Snacks for the journey', 'food'],
+      ]),
+    ],
+  },
+  {
+    id: 'city',
+    name: 'City break',
+    emoji: '🏙️',
+    description: 'A few days of walking and sightseeing.',
+    items: [
+      ...each([
+        ...BASICS_EACH,
+        ['Comfortable walking shoes', 'clothes'],
+        ['Tops', 'clothes', 3],
+        ['Trousers or skirt', 'clothes', 2],
+        ['Jumper or cardigan', 'clothes'],
+        ['Waterproof jacket', 'clothes'],
+        ['Something smart for dinner', 'clothes'],
+        ['Day bag', 'gear'],
+      ]),
+      ...shared([
+        ...ABROAD_SHARED,
+        ...BASICS_SHARED,
+        ['Tickets for anything pre-booked', 'documents'],
+        ['Power bank', 'tech'],
+        ['Small umbrella', 'gear'],
+        ['Refillable water bottles', 'gear'],
+      ]),
+    ],
+  },
+  {
+    id: 'ski',
+    name: 'Skiing',
+    emoji: '⛷️',
+    description: 'Snow, slopes and warm layers.',
+    items: [
+      ...each([
+        ...BASICS_EACH,
+        ['Ski jacket', 'clothes'],
+        ['Salopettes', 'clothes'],
+        ['Thermal base layers', 'clothes', 2],
+        ['Fleece or mid layer', 'clothes', 2],
+        ['Ski socks', 'clothes', 3],
+        ['Ski gloves', 'clothes'],
+        ['Warm hat', 'clothes'],
+        ['Neck warmer', 'clothes'],
+        ['Goggles', 'gear'],
+        ['Helmet (or hire one)', 'gear'],
+        ['Snow boots', 'clothes'],
+        ['Swimming costume for the pool or sauna', 'clothes'],
+      ]),
+      ...shared([
+        ...ABROAD_SHARED,
+        ...BASICS_SHARED,
+        ['Lift pass and hire confirmations', 'documents'],
+        ['Winter sports cover on the insurance', 'documents'],
+        ['High-factor sun cream', 'toiletries'],
+        ['Lip balm', 'toiletries'],
+        ['Hand warmers', 'gear'],
+        ['Snacks for the slopes', 'food'],
+      ]),
+    ],
+  },
+  {
+    id: 'camping',
+    name: 'Camping',
+    emoji: '🏕️',
+    description: 'Tent, torches and marshmallows.',
+    items: [
+      ...each([
+        ...BASICS_EACH,
+        ['Sleeping bag', 'gear'],
+        ['Sleeping mat or airbed', 'gear'],
+        ['Pillow', 'gear'],
+        ['Warm layers', 'clothes', 2],
+        ['Waterproof jacket', 'clothes'],
+        ['Wellies or walking boots', 'clothes'],
+        ['Torch or head torch', 'gear'],
+        ['Towel', 'toiletries'],
+      ]),
+      ...shared([
+        ...BASICS_SHARED,
+        ['Tent, poles and pegs', 'gear'],
+        ['Mallet', 'gear'],
+        ['Camping stove and gas', 'gear'],
+        ['Pans, plates, mugs and cutlery', 'gear'],
+        ['Washing-up bowl and liquid', 'gear'],
+        ['Cool box', 'food'],
+        ['Tea, coffee and milk', 'food'],
+        ['Food for the first night', 'food'],
+        ['Camping chairs and table', 'gear'],
+        ['Lantern and spare batteries', 'gear'],
+        ['Bin bags', 'gear'],
+        ['Loo roll', 'toiletries'],
+        ['Insect repellent', 'toiletries'],
+        ['Sun cream', 'toiletries'],
+        ['First aid kit', 'health'],
+        ['Campsite booking', 'documents'],
+        ['Games and a football', 'kids'],
+      ]),
+    ],
+  },
+  {
+    id: 'baby',
+    name: 'With a baby',
+    emoji: '🍼',
+    description: 'The extra bits a little one needs. Add it on top of another list.',
+    items: shared([
+      ['Nappies', 'kids'],
+      ['Wipes', 'kids'],
+      ['Nappy bags and changing mat', 'kids'],
+      ['Nappy cream', 'kids'],
+      ['Bottles and steriliser', 'kids'],
+      ['Formula or milk', 'food'],
+      ['Baby food and snacks', 'food'],
+      ['Bibs and muslins', 'kids'],
+      ['Spare outfits', 'clothes', 6],
+      ['Sleepsuits', 'clothes', 4],
+      ['Sleeping bag', 'kids'],
+      ['Comforter and favourite toys', 'kids'],
+      ['Dummies', 'kids'],
+      ['Pushchair and rain cover', 'gear'],
+      ['Baby carrier', 'gear'],
+      ['Travel cot (or check one is provided)', 'gear'],
+      ['Car seat', 'gear'],
+      ['Baby monitor', 'tech'],
+      ['Baby sun cream and sun hat', 'toiletries'],
+      ['Infant paracetamol and thermometer', 'health'],
+      ['Red book and baby’s passport', 'documents'],
+    ]),
+  },
+  {
+    id: 'uk-weekend',
+    name: 'UK weekend',
+    emoji: '🚗',
+    description: 'A couple of nights away, no passports needed.',
+    items: [
+      ...each([
+        ...BASICS_EACH,
+        ['Tops', 'clothes', 2],
+        ['Trousers', 'clothes'],
+        ['Jumper', 'clothes'],
+        ['Waterproof jacket', 'clothes'],
+        ['Comfortable shoes', 'clothes'],
+      ]),
+      ...shared([
+        ...BASICS_SHARED,
+        ['Booking confirmation', 'documents'],
+        ['Railcards or parking details', 'documents'],
+        ['Snacks and drinks for the journey', 'food'],
+        ['Games or something to watch', 'kids'],
+        ['Umbrella', 'gear'],
+      ]),
+    ],
+  },
+];
+
+export const templateById = (id: string): TripPackingTemplate | undefined => PACKING_TEMPLATES.find((t) => t.id === id);

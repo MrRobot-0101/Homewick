@@ -1,0 +1,212 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/homewick-logo-dark.svg">
+    <img src="docs/images/homewick-logo.svg" alt="Homewick" width="320">
+  </picture>
+</p>
+
+<h3 align="center">Homewick by RalphTech</h3>
+<p align="center"><em>Your home. Your life. Your way.</em></p>
+<p align="center"><a href="https://homewick.app">homewick.app</a></p>
+
+Homewick is a private, self-hosted household app. It keeps the family calendar, lists, chores, meals, bills,
+pets, trips and the house itself in one place, on a small computer in your own home. Everyone sees it on their
+phone, and on a screen on the kitchen wall.
+
+There is no account to create, no subscription and no telemetry. Your data stays on your own server.
+
+> [!WARNING]
+> **Early release.** Homewick is in active development. It runs a real household every day, but things are
+> likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
+> pin a release (`HOMEWICK_TAG=0.5`) if you would rather update when you choose.
+
+<p align="center">
+  <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
+  <img src="docs/images/today-phone.webp" alt="The Today page on a phone" width="24%">
+</p>
+
+The screenshots show a made-up demo household.
+
+## Features
+
+### Everyday organisation
+
+- **Calendar:** month, week and agenda views, repeating events, categories, reminders and birthdays. Subscribe
+  to school or club calendars, import `.ics` files and publish a private calendar link for your phone's
+  calendar app.
+- **Lists:** a shared shopping list sorted into aisles, to-dos with owners and due dates, and any other lists
+  you like. Changes appear on every device straight away.
+- **Chores:** rotating or first-come jobs, with points and a leaderboard. Children tick off their own.
+- **Bin days:** which bins go out and when, with a reminder the evening before. Optionally fetched from your
+  council every night.
+- **Search** across everything, **Recently deleted** for 30 days, and an **Activity** history.
+- **Offline saving:** ticking and adding list items, chores and pet feeds work with no signal and are sent
+  when the connection is back.
+
+### Family life
+
+- **Occasions:** birthdays, anniversaries and Christmas, with present ideas kept secret from the person they
+  are for, wishlists and budgets.
+- **Meals:** a weekly meal plan, recipes (import one from a web page), what is in the cupboards, and each
+  person's allergies and dislikes checked against every meal. The allergy check is an aid, not a guarantee.
+- **Trips:** bookings, a day-by-day plan, packing lists, a budget, ideas to vote on and passport checks.
+- **Pets:** feeding and walk rotas, medicines, vet visits, vaccinations and costs.
+- **Photos:** family albums, favourites on the wall display and "on this day".
+- **Discover:** ideas for things to do from the weather, your free days and your interests, plus local events
+  and deal feeds you choose.
+
+### Home and money
+
+- **Our home:** what is in the house, with receipts and guarantees, upkeep jobs, the mortgage, bills and meter
+  readings, tradespeople, quotes, moving house, and an emergency page anyone can open.
+- **Vehicles:** tax, MOT, insurance and service dates, mileage and, for an electric car, the cheapest time to
+  charge.
+- **Money:** a monthly budget and a twelve-month forecast built from every area, regular payments, shared
+  expenses and savings goals. Homewick does not connect to your bank.
+- **Renewals:** insurance, broadband, passports and the rest, with reminders in time to shop around.
+
+### Smart home and wall displays
+
+- **Wall display:** a calm, always-on board for a tablet or monitor: clock, weather, today's plans, bins,
+  chores, lists and a photo slideshow. Each display can have its own layout, switched by time of day.
+- **Smart home:** a friendly front for your own Home Assistant: rooms, lights, heating, who is home and a
+  few chosen scenes.
+
+<p align="center">
+  <img src="docs/images/wall-display.webp" alt="The wall display" width="60%">
+</p>
+
+### Ember
+
+Ember is the household helper. It writes a short briefing for the day. With your own Anthropic API key it can
+also chat: "what's on this weekend?", "add milk to the shopping list".
+
+### Privacy and customisation
+
+- Each person chooses their own Today cards and shortcuts.
+- Admins can switch off any area the family does not need. Its data is kept.
+- Children, adults, admins and wall displays each see only what they should. Displays never show money,
+  presents or anything marked for grown-ups.
+- PINs for grown-ups, nightly verified backups and a full export.
+
+<p align="center">
+  <img src="docs/images/calendar-desktop.webp" alt="The calendar" width="48%">
+  <img src="docs/images/our-home-desktop.webp" alt="Our home" width="48%">
+</p>
+
+## Supported devices
+
+- **Server:** any 64-bit Linux machine that runs Docker: a Raspberry Pi 4 or 5, a NAS, a mini PC or an old
+  laptop. Images are published for amd64 and arm64.
+- **Phones and tablets:** Android (Chrome) and iPhone or iPad (Safari) install Homewick from the browser as an
+  app, with push notifications. This needs an `https://` address.
+- **Computers:** any current browser.
+- **Wall display:** a tablet or a monitor with a small computer, in portrait or landscape.
+
+## Install with Docker
+
+You need Docker with Compose 2.24 or newer.
+
+```sh
+mkdir homewick && cd homewick
+curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/homewick/main/compose.yaml
+docker compose up -d
+```
+
+Open `http://<the-server's-address>:4000` in a browser on the same network and set up your household. The
+first person becomes the admin.
+
+Your data is kept in the Docker volumes `hearth-data` and `hearth-backups`. Settings go in an optional `.env`
+file next to `compose.yaml`; [.env.example](.env.example) lists them.
+
+Phones need an `https://` address to install the app and receive notifications. Tailscale, Caddy and other
+ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
+boxes, running without Docker, and running from source with Node.js 22.
+
+## Android app
+
+The Android app (app ID `app.hearth.family`) is not published yet. It will be released here with a SHA-256
+checksum once it has a production signing key and has been tested on real devices. Until then, install
+Homewick from Chrome as described above. See [docs/ANDROID.md](docs/ANDROID.md).
+
+## Updating
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.5` in
+`.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
+start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
+changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+
+## Backup and restore
+
+Homewick backs itself up every night, checks every copy and tests a restore once a week (Settings → Backups).
+Keep a copy somewhere other than the server too. Restoring, and moving to a new machine, are in
+[docs/BACKUP.md](docs/BACKUP.md).
+
+## Integrations
+
+All integrations are optional and off until you set them up. They have been tested against simulated
+services; they have not yet been verified against every real service.
+
+| Integration | Needs | Notes |
+| --- | --- | --- |
+| Weather (Open-Meteo) | Nothing | Your home coordinates are sent |
+| Bank holidays (gov.uk) | Nothing | Public list, nothing about you is sent |
+| Subscribed calendars | Calendar addresses | Any `.ics` calendar |
+| Google Calendar two-way sync | **Google client ID and secret**, `https://` | Each adult connects their own account |
+| Events near you | **Ticketmaster API key** | Free key |
+| Deal feeds | Feed addresses you add | RSS or Atom |
+| Bin days from your council | The optional council helper | About 350 UK councils, via [uk-bin-collection](https://github.com/robbrad/UKBinCollectionData) |
+| Ember chat | **Anthropic API key** | Pay for what you use |
+| Home Assistant | **Your Home Assistant address and token** | Stays inside your home |
+| Car details | **DVLA API key** | UK registrations |
+| Energy prices | Your tariff | Octopus Energy's public prices |
+
+Details, and exactly what each one sends, are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+## Privacy
+
+Homewick is self-hosted. Your calendar, lists, photos and locations are stored on your own server and nowhere
+else. There is no telemetry, no analytics and no licence check: the project never hears from your install.
+Only the integrations you switch on talk to outside services, and the full list of what leaves the house is in
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+Use an `https://` address, give adults a PIN, keep invite and display links to yourselves, and prefer a
+private network such as Tailscale to opening Homewick to the whole internet.
+
+## Guides
+
+| Guide | What it covers |
+| --- | --- |
+| [INSTALL](docs/INSTALL.md) | Installing, HTTPS, updating |
+| [PHONES](docs/PHONES.md) | Adding the family, phones and notifications |
+| [WALL-DISPLAY](docs/WALL-DISPLAY.md) | Setting up a wall display |
+| [INTEGRATIONS](docs/INTEGRATIONS.md) | Every optional integration |
+| [BACKUP](docs/BACKUP.md) | Backing up, restoring and moving |
+| [ADMIN](docs/ADMIN.md) | Running the household as an admin |
+| [ANDROID](docs/ANDROID.md) | The Android app |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | How the code is organised |
+
+## Links
+
+- Website: [homewick.app](https://homewick.app)
+- Releases: [GitHub releases](https://github.com/MrRobot-0101/homewick/releases)
+- Bugs and ideas: [issues](https://github.com/MrRobot-0101/homewick/issues)
+- Security: [SECURITY.md](SECURITY.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Licence
+
+Homewick is free to self-host and source-available under the [Elastic License 2.0](LICENSE). It is not open
+source.
+
+- You may use, copy, modify and run it, for your household or your organisation.
+- You may not offer Homewick to others as a hosted or managed service.
+- You may not remove or work around licence notices.
+
+The Homewick and RalphTech names and logos are not covered by the licence; see [TRADEMARKS.md](TRADEMARKS.md).
+The open-source packages Homewick is built on keep their own licences, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). For commercial licensing, open an issue.

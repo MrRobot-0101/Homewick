@@ -1,0 +1,205 @@
+/** Photos data layer: query keys, fetch hooks and mutations (every key starts with the `albums` topic). */
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { Album, AlbumInput, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@hearth/shared';
+import { api } from '../../lib/api';
+import { toastError } from '../../ui';
+
+export const keys = {
+  all: ['albums'] as const,
+  list: ['albums', 'list'] as const,
+  detail: (id: ID) => ['albums', 'detail', id] as const,
+  memories: ['albums', 'memories'] as const,
+};
+
+export function useAlbums() {
+  return useQuery({ queryKey: keys.list, queryFn: () => api.get<Album[]>('/api/albums') });
+}
+
+export function useAlbum(id: ID | undefined) {
+  return useQuery({
+    queryKey: keys.detail(id ?? ''),
+    queryFn: () => api.get<AlbumWithPhotos>(`/api/albums/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useMemories() {
+  return useQuery({
+    queryKey: keys.memories,
+    queryFn: () => api.get<Photo[]>('/api/photos/memories'),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+/* ───────── Cache helpers ───────── */
+
+/** Apply `fn` to one photo wherever it is cached (its album and the memories strip). */
+function patchPhotoInCache(qc: QueryClient, photo: Pick<Photo, 'id' | 'albumId'>, fn: (p: Photo) => Photo): void {
+  qc.setQueryData<AlbumWithPhotos>(keys.detail(photo.albumId), (a) => (a ? { ...a, photos: a.photos.map((p) => (p.id === photo.id ? fn(p) : p)) } : a));
+  qc.setQueryData<Photo[]>(keys.memories, (list) => list?.map((p) => (p.id === photo.id ? fn(p) : p)));
+}
+
+function removePhotosFromCache(qc: QueryClient, albumId: ID, ids: ID[]): void {
+  const gone = new Set(ids);
+  qc.setQueryData<AlbumWithPhotos>(keys.detail(albumId), (a) => {
+    if (!a) return a;
+    const photos = a.photos.filter((p) => !gone.has(p.id));
+    return { ...a, photos, photoCount: photos.length };
+  });
+  qc.setQueryData<Photo[]>(keys.memories, (list) => list?.filter((p) => !gone.has(p.id)));
+}
+
+/** Add freshly uploaded photos to the cached album so they show up straight away. */
+export function addPhotosToCache(qc: QueryClient, albumId: ID, added: Photo[]): void {
+  qc.setQueryData<AlbumWithPhotos>(keys.detail(albumId), (a) => {
+    if (!a) return a;
+    const have = new Set(a.photos.map((p) => p.id));
+    const photos = [...a.photos, ...added.filter((p) => !have.has(p.id))];
+    return { ...a, photos, photoCount: photos.length, coverUrl: a.coverUrl ?? photos[0]?.thumbUrl ?? null };
+  });
+}
+
+/* ───────── Photo mutations ───────── */
+
+type PhotoPatch = Partial<Pick<Photo, 'caption' | 'favorite'>>;
+
+/** Optimistic caption / favourite change for a single photo. */
+export function useUpdatePhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ photo, patch }: { photo: Photo; patch: PhotoPatch }) => api.patch<Photo>(`/api/photos/${photo.id}`, patch),
+    onMutate: async ({ photo, patch }) => {
+      await qc.cancelQueries({ queryKey: keys.all });
+      const previous: PhotoPatch = {};
+      if (patch.caption !== undefined) previous.caption = photo.caption;
+      if (patch.favorite !== undefined) previous.favorite = photo.favorite;
+      patchPhotoInCache(qc, photo, (p) => ({ ...p, ...patch }));
+      return { previous };
+    },
+    onError: (err, { photo }, ctx) => {
+      if (ctx) patchPhotoInCache(qc, photo, (p) => ({ ...p, ...ctx.previous }));
+      toastError(err);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+export interface BulkResult {
+  ok: number;
+  failed: number;
+  firstError: unknown;
+}
+
+async function settleAll(tasks: Promise<unknown>[]): Promise<BulkResult> {
+  const results = await Promise.allSettled(tasks);
+  const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  return { ok: results.length - rejected.length, failed: rejected.length, firstError: rejected[0]?.reason };
+}
+
+/** Favourite / unfavourite several photos at once (optimistic). */
+export function useBulkFavourite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ photos, favorite }: { photos: Photo[]; favorite: boolean }) => settleAll(photos.map((p) => api.patch<Photo>(`/api/photos/${p.id}`, { favorite }))),
+    onMutate: async ({ photos, favorite }) => {
+      await qc.cancelQueries({ queryKey: keys.all });
+      for (const p of photos) patchPhotoInCache(qc, p, (x) => ({ ...x, favorite }));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Delete one or more photos from an album (removed from view immediately). */
+export function useDeletePhotos() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ids }: { albumId: ID; ids: ID[] }) => settleAll(ids.map((id) => api.delete(`/api/photos/${id}`))),
+    onMutate: async ({ albumId, ids }) => {
+      await qc.cancelQueries({ queryKey: keys.all });
+      removePhotosFromCache(qc, albumId, ids);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** Move photos into another album. */
+export function useMovePhotos() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ids, toAlbumId }: { fromAlbumId: ID; ids: ID[]; toAlbumId: ID }) => settleAll(ids.map((id) => api.patch<Photo>(`/api/photos/${id}`, { albumId: toAlbumId }))),
+    onMutate: async ({ fromAlbumId, ids }) => {
+      await qc.cancelQueries({ queryKey: keys.all });
+      removePhotosFromCache(qc, fromAlbumId, ids);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/* ───────── Album mutations ───────── */
+
+/** Point a calendar event at an album (or clear it). Never throws — the album itself is what matters. */
+async function linkEvent(eventId: ID, albumId: ID | null): Promise<void> {
+  try {
+    await api.patch<CalendarEvent>(`/api/events/${eventId}`, { albumId });
+  } catch {
+    /* The event may be read-only or gone; the album still remembers its event. */
+  }
+}
+
+export function useCreateAlbum() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: AlbumInput) => {
+      const album = await api.post<Album>('/api/albums', input);
+      if (album.eventId) await linkEvent(album.eventId, album.id);
+      return album;
+    },
+    onSuccess: (album) => {
+      qc.setQueryData<Album[]>(keys.list, (list) => (list && !list.some((a) => a.id === album.id) ? [album, ...list] : list));
+      qc.invalidateQueries({ queryKey: keys.all });
+      if (album.eventId) qc.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+}
+
+export function useUpdateAlbum() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ album, patch }: { album: Album; patch: Partial<AlbumInput> }) => {
+      const updated = await api.patch<Album>(`/api/albums/${album.id}`, patch);
+      if (patch.eventId !== undefined && patch.eventId !== album.eventId) {
+        if (album.eventId) await linkEvent(album.eventId, null);
+        if (patch.eventId) await linkEvent(patch.eventId, album.id);
+      }
+      return updated;
+    },
+    onSuccess: (_updated, { album, patch }) => {
+      qc.invalidateQueries({ queryKey: keys.all });
+      if (patch.eventId !== undefined && patch.eventId !== album.eventId) qc.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+}
+
+export function useDeleteAlbum() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (album: Album) => {
+      await api.delete(`/api/albums/${album.id}`);
+      if (album.eventId) await linkEvent(album.eventId, null);
+    },
+    onSuccess: (_r, album) => {
+      qc.setQueryData<Album[]>(keys.list, (list) => list?.filter((a) => a.id !== album.id));
+      qc.removeQueries({ queryKey: keys.detail(album.id) });
+      qc.invalidateQueries({ queryKey: keys.list });
+      qc.invalidateQueries({ queryKey: keys.memories });
+      if (album.eventId) qc.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+}
+
+/** A human summary for a bulk action that partly failed. */
+export function bulkFailureMessage(r: BulkResult, noun = 'photo'): string {
+  const reason = r.firstError instanceof Error ? ` (${r.firstError.message})` : '';
+  return `${r.failed} ${noun}${r.failed === 1 ? '' : 's'} couldn't be changed${reason}`;
+}

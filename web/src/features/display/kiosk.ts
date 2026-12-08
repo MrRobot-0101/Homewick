@@ -1,0 +1,330 @@
+/**
+ * Kiosk behaviour for an always-on wall panel: theme, wake lock, idle cursor,
+ * burn-in protection, self-reload, offline detection, fullscreen.
+ */
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ApiRequestError } from '../../lib/api';
+import type { PaletteId } from '@hearth/shared';
+import { pinAppearance } from '../../lib/theme';
+import type { DisplayMode } from './layout';
+
+/* ───────── Shared context ───────── */
+
+export type { DisplayMode } from './layout';
+
+export interface DisplayContext {
+  /** One layout unit in CSS px — mirrors the `--u` custom property (for components that need pixel sizes). */
+  u: number;
+  mode: DisplayMode;
+  night: boolean;
+  /** Element overlays (the "who did it?" chooser) are portalled into, so they inherit the display's type scale. */
+  host: HTMLElement | null;
+}
+
+export const DisplayCtx = createContext<DisplayContext>({ u: 10, mode: 'portrait', night: false, host: null });
+export const useDisplay = (): DisplayContext => useContext(DisplayCtx);
+
+/* ───────── Viewport → mode + unit ───────── */
+
+export interface Viewport {
+  mode: DisplayMode;
+  u: number;
+}
+
+/** Height of the "Preview — exit" bar, mirrored by `--chrome` in CSS. */
+export const PREVIEW_BAR_PX = 44;
+
+function measure(chrome: number): Viewport {
+  const w = window.innerWidth;
+  const h = window.innerHeight - chrome;
+  if (Math.min(w, h) < 520) return { mode: 'compact', u: Math.min(9, Math.max(5.5, w / 60)) };
+  if (w / h < 1.05) return { mode: 'portrait', u: Math.min(w / 108, h / 180) };
+  return { mode: 'landscape', u: Math.min(w / 192, h / 104) };
+}
+
+/** Keeps the layout mode and unit in step with the window. The formulas match the `--u` rules in display.css. */
+export function useViewport(chrome: number): Viewport {
+  const [vp, setVp] = useState(() => measure(chrome));
+  useEffect(() => {
+    const on = () =>
+      setVp((prev) => {
+        const next = measure(chrome);
+        return prev.mode === next.mode && Math.abs(prev.u - next.u) < 0.01 ? prev : next;
+      });
+    on();
+    window.addEventListener('resize', on);
+    window.addEventListener('orientationchange', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('orientationchange', on);
+    };
+  }, [chrome]);
+  return vp;
+}
+
+/* ───────── Theme ───────── */
+
+/**
+ * Puts the display's own palette and light/dark on <html> while mounted (whatever this device or a
+ * member would choose), and hands the device's own look back on unmount. `persist` caches it for the
+ * next reload: true on a real wall display, false for an admin's preview.
+ */
+export function useDisplayTheme(look: { palette: PaletteId; theme: 'light' | 'dark' } | null, persist: boolean): void {
+  const palette = look?.palette;
+  const theme = look?.theme;
+  useEffect(() => {
+    if (!palette || !theme) return; // settings not loaded yet: leave whatever is showing
+    pinAppearance({ palette, scheme: theme, persist });
+  }, [palette, theme, persist]);
+
+  useEffect(() => () => pinAppearance(null), []);
+}
+
+/* ───────── Screen wake lock ───────── */
+
+export function useWakeLock(): void {
+  useEffect(() => {
+    if (!('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let pending = false;
+    let dead = false;
+
+    const acquire = async () => {
+      if (dead || pending || lock || document.visibilityState !== 'visible') return;
+      pending = true;
+      try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (dead) {
+          void sentinel.release().catch(() => undefined);
+          return;
+        }
+        lock = sentinel;
+        sentinel.addEventListener('release', () => {
+          if (lock === sentinel) lock = null;
+        });
+      } catch {
+        /* denied (battery saver, no gesture yet) — retried on the next touch or visibility change */
+      } finally {
+        pending = false;
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void acquire();
+    };
+    const onTouch = () => void acquire();
+
+    void acquire();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pointerdown', onTouch);
+    return () => {
+      dead = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pointerdown', onTouch);
+      void lock?.release().catch(() => undefined);
+      lock = null;
+    };
+  }, []);
+}
+
+/* ───────── Idle: hide the cursor and the corner controls ───────── */
+
+/**
+ * Marks the root element `data-idle="1"` after `ms` without input. Done on the
+ * DOM directly so pointer movement never re-renders the display.
+ */
+export function useIdle(ref: RefObject<HTMLElement>, ms = 5000): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let timer: number | undefined;
+    let lastMove = 0;
+    const wake = () => {
+      if (el.dataset.idle !== '0') el.dataset.idle = '0';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        el.dataset.idle = '1';
+      }, ms);
+    };
+    const onMove = () => {
+      // pointermove fires at frame rate; restarting the timer a few times a second is plenty.
+      const t = performance.now();
+      if (t - lastMove < 250) return;
+      lastMove = t;
+      wake();
+    };
+    wake();
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', wake, { passive: true });
+    window.addEventListener('keydown', wake);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+      delete el.dataset.idle;
+    };
+  }, [ref, ms]);
+}
+
+/* ───────── Burn-in protection ───────── */
+
+const SHIFTS: [number, number][] = [
+  [0, 0],
+  [2, 1],
+  [3, -1],
+  [1, -2],
+  [-1, -1],
+  [-3, 1],
+  [-2, 2],
+  [0, 1],
+];
+
+/** Nudges the whole composition by a few pixels every few minutes so static edges never sit on the same pixels. */
+export function usePixelShift(ref: RefObject<HTMLElement>, everyMs = 4 * 60_000): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let i = 0;
+    const id = window.setInterval(() => {
+      i = (i + 1) % SHIFTS.length;
+      const [x, y] = SHIFTS[i]!;
+      el.style.setProperty('--shift-x', `${x}px`);
+      el.style.setProperty('--shift-y', `${y}px`);
+    }, everyMs);
+    return () => {
+      window.clearInterval(id);
+      el.style.removeProperty('--shift-x');
+      el.style.removeProperty('--shift-y');
+    };
+  }, [ref, everyMs]);
+}
+
+/* ───────── Self-reload ───────── */
+
+/**
+ * Keeps an unattended display current: reloads when a new app version takes
+ * over (service-worker `controllerchange`) and once a night at about 04:00 —
+ * but only when the server answers, so a reload can never strand the screen
+ * on a browser error page.
+ */
+export function useAutoReload(): void {
+  useEffect(() => {
+    const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
+    // The very first service worker claiming the page is not an update.
+    const hadController = Boolean(sw?.controller);
+    let reloading = false;
+    const reload = () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    };
+    const onControllerChange = () => {
+      if (hadController) reload();
+    };
+    sw?.addEventListener('controllerchange', onControllerChange);
+
+    let timer: number | undefined;
+    const attempt = async () => {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (res.ok) {
+          reload();
+          return;
+        }
+      } catch {
+        /* server unreachable — keep showing what we have and try again shortly */
+      }
+      timer = window.setTimeout(() => void attempt(), 15 * 60_000);
+    };
+    const now = new Date();
+    const next = new Date(now);
+    next.setHours(4, 0, 0, 0);
+    if (next.getTime() <= now.getTime() + 60_000) next.setDate(next.getDate() + 1);
+    // A little jitter so several displays in one house don't all reload in the same second.
+    const jitter = Math.floor(Math.random() * 10 * 60_000);
+    timer = window.setTimeout(() => void attempt(), next.getTime() - now.getTime() + jitter);
+
+    return () => {
+      window.clearTimeout(timer);
+      sw?.removeEventListener('controllerchange', onControllerChange);
+    };
+  }, []);
+}
+
+/* ───────── Offline detection ───────── */
+
+function isConnectivityError(err: unknown): boolean {
+  return err instanceof ApiRequestError ? err.status === 0 || err.status >= 502 : err instanceof TypeError;
+}
+
+/** True while the browser is offline or any query on screen is failing to reach the server. */
+export function useOffline(): boolean {
+  const qc = useQueryClient();
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const unsub = qc.getQueryCache().subscribe(notify);
+      window.addEventListener('online', notify);
+      window.addEventListener('offline', notify);
+      return () => {
+        unsub();
+        window.removeEventListener('online', notify);
+        window.removeEventListener('offline', notify);
+      };
+    },
+    [qc],
+  );
+  const get = useCallback(() => {
+    if (navigator.onLine === false) return true;
+    return qc
+      .getQueryCache()
+      .getAll()
+      .some((q) => q.getObserversCount() > 0 && (isConnectivityError(q.state.error) || isConnectivityError(q.state.fetchFailureReason)));
+  }, [qc]);
+  return useSyncExternalStore(subscribe, get);
+}
+
+/* ───────── Fullscreen ───────── */
+
+export function useFullscreen(): { supported: boolean; active: boolean; toggle: () => void } {
+  const supported = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+  const [active, setActive] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const on = () => setActive(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggle = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+  }, []);
+  return { supported, active, toggle };
+}
+
+/* ───────── Quiet notices (the display's own, wall-sized toast) ───────── */
+
+let noticeText: string | null = null;
+let noticeTimer: number | undefined;
+const noticeListeners = new Set<() => void>();
+
+/** Show a short, calm message at the foot of the display for a few seconds. */
+export function showNotice(text: string, ms = 4500): void {
+  noticeText = text;
+  noticeListeners.forEach((l) => l());
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => {
+    noticeText = null;
+    noticeListeners.forEach((l) => l());
+  }, ms);
+}
+
+export function useNotice(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      noticeListeners.add(l);
+      return () => noticeListeners.delete(l);
+    },
+    () => noticeText,
+  );
+}

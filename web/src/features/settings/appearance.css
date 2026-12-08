@@ -1,0 +1,42 @@
+/* Settings → Appearance, and the palette choice for wall displays. */
+.apr-now { font-size: var(--text-sm); color: var(--text-2); }
+.apr-now strong { color: var(--text); font-weight: 600; }
+.apr-note { font-size: var(--text-sm); }
+
+.pal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); gap: var(--space-3); }
+@media (min-width: 900px) { .pal-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
+.pal-grid--compact, .pal-grid.pal-grid--compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); }
+
+.pal-card {
+  display: flex; flex-direction: column; gap: var(--space-2); min-height: var(--tap); padding: var(--space-2); text-align: left;
+  border: 2px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text);
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s var(--ease);
+}
+.pal-card:hover { border-color: var(--border-strong); }
+.pal-card:active { transform: scale(0.99); }
+.pal-card.is-checked { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.pal-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.pal-card__previews { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pal-card__text { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--space-1) var(--space-1); }
+.pal-card__name { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 600; }
+.pal-card__tick { color: var(--focus); }
+.pal-card__desc { font-size: var(--text-xs); color: var(--text-2); line-height: 1.35; }
+
+/* The mini preview: drawn entirely from the palette's own custom properties (set inline). */
+.pal-mini {
+  display: flex; flex-direction: column; gap: 5px; height: 76px; padding: 6px; overflow: hidden;
+  border-radius: var(--radius-md); background: var(--bg); border: 1px solid var(--border); color: var(--text);
+}
+.pal-mini__bar { display: flex; align-items: center; gap: 4px; }
+.pal-mini__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.pal-mini__rule { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); }
+.pal-mini__card { flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+.pal-mini__title { font-size: 0.75rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; color: var(--text); }
+.pal-mini__line { height: 3px; width: 80%; border-radius: 2px; background: var(--text); opacity: 0.85; }
+.pal-mini__line--muted { width: 55%; background: var(--text-2); opacity: 1; }
+.pal-mini__row { display: flex; gap: 4px; margin-top: auto; }
+.pal-mini__btn { width: 26px; height: 9px; border-radius: 5px; background: var(--accent); }
+.pal-mini__chip { width: 16px; height: 9px; border-radius: 5px; background: var(--accent-2); }
+
+/* A display's own look, inside its set-up dialog. */
+.set-display-look { display: flex; flex-direction: column; gap: var(--space-3); }
