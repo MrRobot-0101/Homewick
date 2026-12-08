@@ -193,6 +193,20 @@ appropriate responses. Parents and guardians are responsible for supervising chi
 Ember's AI features only run when an AI provider key is added, and they switch off as soon as the key is
 removed. Homewick's core functionality does not require an AI provider.
 
+## Other notices
+
+- **Not affiliated.** Homewick is not affiliated with or endorsed by Anthropic, Google, Home Assistant,
+  Ticketmaster, Skiddle, Wowcher, Octopus Energy, Open-Meteo, the DVLA, any council, or any other service it
+  can connect to. Their names are trademarks of their owners.
+- **Not for emergencies.** The emergency page in Our home and Homewick's reminders do not replace calling the
+  emergency services. Reminders and notifications can arrive late or not at all.
+- **Allergy checks are an aid.** Meals checks recipes against the allergies and diets you enter, but it can
+  miss things. Always read the label.
+- **Location sharing is opt-in.** Each person chooses whether to share their location. Adults should agree
+  to it before sharing is switched on for them.
+- **No warranty.** As the [licence](LICENSE) says, Homewick comes as is, without any warranty, as far as the
+  law allows.
+
 ## Guides
 
 | Guide | What it covers |
