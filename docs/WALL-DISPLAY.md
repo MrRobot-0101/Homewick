@@ -116,12 +116,12 @@ xrandr --output HDMI-1 --rotate left            # X11 (older releases)
 
 ### 4. Start the display automatically
 
-Create a small script, `/home/pi/hearth-kiosk.sh` (change `pi` to your user
+Create a small script, `/home/pi/homewick-kiosk.sh` (change `pi` to your user
 name, and the address to the one your display uses):
 
 ```sh
 #!/bin/sh
-# Hearth wall display: wait until Hearth answers, then open it full screen.
+# Homewick wall display: wait until Homewick answers, then open it full screen.
 URL="http://localhost:4000"
 
 until curl -fsS "$URL/api/health" >/dev/null 2>&1; do
@@ -135,7 +135,7 @@ exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
 ```
 
 ```sh
-chmod +x /home/pi/hearth-kiosk.sh
+chmod +x /home/pi/homewick-kiosk.sh
 ```
 
 On older Raspberry Pi OS releases the browser's command is `chromium-browser`
@@ -148,7 +148,7 @@ Raspberry Pi OS release — use whichever of these folders already exists:
   `~/.config/labwc/autostart` (create the file if it is missing):
 
   ```sh
-  /home/pi/hearth-kiosk.sh &
+  /home/pi/homewick-kiosk.sh &
   ```
 
 - **Earlier Bookworm releases ("wayfire")** — add to the end of
@@ -156,7 +156,7 @@ Raspberry Pi OS release — use whichever of these folders already exists:
 
   ```ini
   [autostart]
-  hearth = /home/pi/hearth-kiosk.sh
+  homewick = /home/pi/homewick-kiosk.sh
   ```
 
 - **Older, X11 releases** — add this line to
@@ -164,7 +164,7 @@ Raspberry Pi OS release — use whichever of these folders already exists:
   `/etc/xdg/lxsession/LXDE-pi/autostart` first if it is missing):
 
   ```
-  @/home/pi/hearth-kiosk.sh
+  @/home/pi/homewick-kiosk.sh
   ```
 
 Make sure the Pi signs in to the desktop by itself: `sudo raspi-config` →

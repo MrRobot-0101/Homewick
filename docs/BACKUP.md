@@ -35,8 +35,8 @@ going under **Settings → Backups** (admins only).
   better:** a backup on the same disk does not survive that disk failing, and
   the Backups page says so when it is on the same disk. For example, in
   `compose.yaml` replace `hearth-backups:/backups` with
-  `/mnt/usb/hearth-backups:/backups` (the folder must be writable by uid
-  1000: `sudo chown -R 1000:1000 /mnt/usb/hearth-backups`).
+  `/mnt/usb/homewick-backups:/backups` (the folder must be writable by uid
+  1000: `sudo chown -R 1000:1000 /mnt/usb/homewick-backups`).
 - **What:** each backup is a folder, `hearth-backup-2026-12-07-023112`, holding
   - `hearth.db`: the whole database, copied with SQLite's own backup command
     while Homewick carries on (settings, sign-ins and keys are inside it);
@@ -128,8 +128,8 @@ the data folder. Homewick applies any newer database updates as it starts.
 B=/var/lib/hearth/data/backups/hearth-backup-2026-12-07-023112   # or your BACKUP_DIR
 test -f "$B/verified.json" && echo "verified backup"
 sudo systemctl stop hearth
-sudo mkdir -p /root/hearth-restore && sudo cp -a "$B" /root/hearth-restore/   # in case it is inside the data folder
-B=/root/hearth-restore/$(basename "$B")
+sudo mkdir -p /root/homewick-restore && sudo cp -a "$B" /root/homewick-restore/   # in case it is inside the data folder
+B=/root/homewick-restore/$(basename "$B")
 sudo find /var/lib/hearth/data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
 sudo cp "$B/hearth.db" /var/lib/hearth/data/
 [ -d "$B/photos" ] && sudo cp -a "$B/photos" /var/lib/hearth/data/
@@ -210,12 +210,12 @@ mkdir -p backups
 docker compose stop hearth
 docker compose run --rm --no-deps --user root \
   -v "$PWD/backups:/backup" \
-  hearth tar czf "/backup/hearth-$(date +%F).tar.gz" -C /data .
+  hearth tar czf "/backup/homewick-$(date +%F).tar.gz" -C /data .
 docker compose start hearth
 ```
 
 The third command starts a throwaway container that can see Homewick's data and
-packs all of it into one file, `backups/hearth-2026-12-06.tar.gz` (with
+packs all of it into one file, `backups/homewick-2026-12-06.tar.gz` (with
 today's date). The file belongs to `root`, so use `sudo` if you need to move
 or delete it.
 
@@ -223,7 +223,7 @@ If you chose the `./data:/data` option, it is simpler still:
 
 ```sh
 docker compose stop hearth
-sudo tar czf "hearth-$(date +%F).tar.gz" -C data .
+sudo tar czf "homewick-$(date +%F).tar.gz" -C data .
 docker compose start hearth
 ```
 
@@ -231,7 +231,7 @@ docker compose start hearth
 
 ```sh
 sudo systemctl stop hearth
-sudo tar czf "hearth-$(date +%F).tar.gz" -C /var/lib/hearth/data .
+sudo tar czf "homewick-$(date +%F).tar.gz" -C /var/lib/hearth/data .
 sudo systemctl start hearth
 ```
 
@@ -256,20 +256,20 @@ sudo apt install sqlite3
 Then, for each backup:
 
 ```sh
-sudo mkdir -p /var/backups/hearth
-sudo sqlite3 /var/lib/hearth/data/hearth.db ".backup '/var/backups/hearth/hearth.db'"
-sudo cp -a /var/lib/hearth/data/photos /var/backups/hearth/
-[ -d /var/lib/hearth/data/attachments ] && sudo cp -a /var/lib/hearth/data/attachments /var/backups/hearth/
+sudo mkdir -p /var/backups/homewick
+sudo sqlite3 /var/lib/hearth/data/hearth.db ".backup '/var/backups/homewick/hearth.db'"
+sudo cp -a /var/lib/hearth/data/photos /var/backups/homewick/
+[ -d /var/lib/hearth/data/attachments ] && sudo cp -a /var/lib/hearth/data/attachments /var/backups/homewick/
 ```
 
 The first command is the safe database copy; the second copies the photos and
 the third copies the attachments (it does nothing if nobody has attached a
-file yet). `/var/backups/hearth` now holds a complete backup — a `hearth.db`,
+file yet). `/var/backups/homewick` now holds a complete backup — a `hearth.db`,
 a `photos` folder and, if you have any, an `attachments` folder. There are no `-wal` or `-shm` files beside this copy, which
 is exactly right: SQLite has already folded everything into the one file.
 
 (`cp -a` copies every photo every time. If you have `rsync` installed,
-`sudo rsync -a --delete /var/lib/hearth/data/photos/ /var/backups/hearth/photos/`
+`sudo rsync -a --delete /var/lib/hearth/data/photos/ /var/backups/homewick/photos/`
 copies only what has changed; do the same for `attachments/`.)
 
 ### Docker
@@ -302,16 +302,16 @@ For the Docker route, save this as `backup.sh` in the Homewick folder (next to
 
 ```sh
 #!/bin/sh
-# Nightly Hearth backup: stop, archive the data, start again, keep 14 days.
+# Nightly Homewick backup: stop, archive the data, start again, keep 14 days.
 set -e
 cd "$(dirname "$0")"
 mkdir -p backups
 docker compose stop hearth
 docker compose run --rm --no-deps --user root \
   -v "$PWD/backups:/backup" \
-  hearth tar czf "/backup/hearth-$(date +%F).tar.gz" -C /data . || status=$?
+  hearth tar czf "/backup/homewick-$(date +%F).tar.gz" -C /data . || status=$?
 docker compose start hearth
-find backups -name 'hearth-*.tar.gz' -mtime +14 -delete
+find backups -name 'homewick-*.tar.gz' -mtime +14 -delete
 exit "${status:-0}"
 ```
 
@@ -338,8 +338,8 @@ For the Node.js route the script is the commands from
 - **Remember what is inside.** The backup holds your family's calendar,
   photos and paperwork, plus the secrets listed [above](#what-is-in-the-data-folder). If it
   is going to someone else's computer — a cloud drive, say — encrypt it first.
-  For example, `gpg -c hearth-2026-12-06.tar.gz` asks for a passphrase and
-  writes an encrypted `hearth-2026-12-06.tar.gz.gpg`; upload that one.
+  For example, `gpg -c homewick-2026-12-06.tar.gz` asks for a passphrase and
+  writes an encrypted `homewick-2026-12-06.tar.gz.gpg`; upload that one.
 - **Once a week is plenty for most families.** Nightly is better if you add a
   lot of photos.
 - **Test it once.** A backup is only proven when it has been restored. The
@@ -367,7 +367,7 @@ From the folder that holds `compose.yaml`, with the backup file in
 docker compose stop hearth
 docker compose run --rm --no-deps --user root \
   -v "$PWD/backups:/backup" \
-  hearth sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/hearth-2026-12-06.tar.gz -C /data && chown -R node:node /data'
+  hearth sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/homewick-2026-12-06.tar.gz -C /data && chown -R node:node /data'
 docker compose start hearth
 ```
 
@@ -390,13 +390,13 @@ docker compose run --rm --no-deps --user root \
 ```sh
 sudo systemctl stop hearth
 sudo find /var/lib/hearth/data -mindepth 1 -delete
-sudo tar xzf hearth-2026-12-06.tar.gz -C /var/lib/hearth/data
+sudo tar xzf homewick-2026-12-06.tar.gz -C /var/lib/hearth/data
 sudo chown -R hearth:hearth /var/lib/hearth/data
 sudo systemctl start hearth
 ```
 
 For a backup made of `hearth.db` and the `photos` and `attachments` folders, replace the `tar` line with
-`sudo cp -a /var/backups/hearth/. /var/lib/hearth/data/`.
+`sudo cp -a /var/backups/homewick/. /var/lib/hearth/data/`.
 
 ### Afterwards
 
@@ -421,7 +421,7 @@ Moving Homewick is a backup on the old machine and a restore on the new one.
    [the simple way](#the-simple-way-stop-copy-start), and **leave Homewick
    stopped there** so nobody adds anything to the old copy while you move.
 4. **Copy the backup file** to the new machine — on a USB stick, or with
-   `scp hearth-2026-12-06.tar.gz pi@new-machine:hearth/backups/`.
+   `scp homewick-2026-12-06.tar.gz pi@new-machine:hearth/backups/`.
 5. **Restore it** on the new machine using the steps
    [above](#restoring), and start Homewick.
 6. **Point everyone at the new machine.**

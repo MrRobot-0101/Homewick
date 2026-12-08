@@ -108,7 +108,7 @@ NAS already backs up.
 ### Without Compose
 
 ```sh
-docker run -d --name hearth --init --restart unless-stopped \
+docker run -d --name homewick --init --restart unless-stopped \
   -p 4000:4000 -v hearth-data:/data -v hearth-backups:/backups -e BACKUP_DIR=/backups \
   ghcr.io/mrrobot-0101/homewick-server:latest
 ```
@@ -267,7 +267,7 @@ If you own a domain name and are happy for Homewick to be reachable from the
 internet, [Caddy](https://caddyserver.com) will fetch and renew a free
 certificate for you automatically.
 
-1. Create a DNS record (for example `hearth.example.com`) pointing at your
+1. Create a DNS record (for example `homewick.example.com`) pointing at your
    home's public IP address. If that address changes from time to time, use
    your router's or DNS provider's dynamic DNS feature.
 2. On your router, forward ports **80** and **443** to the Homewick computer.
@@ -277,7 +277,7 @@ certificate for you automatically.
    cp deploy/Caddyfile.example deploy/Caddyfile
    ```
 
-4. Set `PUBLIC_URL=https://hearth.example.com` in `.env`.
+4. Set `PUBLIC_URL=https://homewick.example.com` in `.env`.
 5. **Docker:** in `compose.yaml`, uncomment the `caddy` service and the
    two `caddy-…` volumes at the bottom, then run `docker compose up -d`.
    **Node.js route:** install Caddy from its website, copy the file to
@@ -303,12 +303,12 @@ router.
    run `docker compose up -d`. (Pangolin is moving from Newt to its
    `pangolin-cli` connector; use whichever your dashboard offers — the target
    below is the same.)
-2. **Create a public HTTP resource** for Homewick, e.g. `hearth.example.com`,
+2. **Create a public HTTP resource** for Homewick, e.g. `homewick.example.com`,
    with the target `hearth` port `4000` over plain `http` when the connector
    runs in the same Compose project (otherwise the machine's LAN address and
    the published port). If the connector cannot reach `hearth` by name, use
    the host's address and port instead.
-3. **Set `PUBLIC_URL=https://hearth.example.com`** in `.env` and restart
+3. **Set `PUBLIC_URL=https://homewick.example.com`** in `.env` and restart
    Homewick, so invite links, display links and the calendar feed use it.
 4. **Choose how people get through Pangolin's gate.** In the resource's
    authentication settings:

@@ -469,7 +469,7 @@ which need no setting up and are still there:
 - A Google account to do the one-off set-up with (any adult's will do). It is
   free; no payment details are asked for.
 - **Homewick must be opened through an address that starts with `https://` on a
-  real domain name**, for example `https://hearth.example.com`. This is a rule
+  real domain name**, for example `https://homewick.example.com`. This is a rule
   of Google's, not Homewick's: after someone signs in, Google will only send
   them back to an `https://` address on a public domain name (or to
   `http://localhost`, which only helps on the server itself). A bare
@@ -528,7 +528,7 @@ older one is in brackets.
    - Under **Authorised redirect URIs** press **Add URI** and paste the
      address shown in Homewick under **Settings → Integrations → Google
      Calendar** (there is a Copy button). It looks like
-     `https://hearth.example.com/api/gcal/callback` and must match
+     `https://homewick.example.com/api/gcal/callback` and must match
      **exactly** — `https`, no trailing slash, the same name people use to open
      Homewick.
    - Leave "Authorised JavaScript origins" empty. Press **Create**.

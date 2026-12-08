@@ -1,7 +1,8 @@
 # Changelog
 
-Releases 0.1 to 0.4 were private. 0.5 is the first public release. Technical names keep the original name,
-Hearth (`hearth`, `hearth-data`, `HEARTH_…`), so existing installations and backups carry on working.
+Releases 0.1 to 0.4 were private. 0.5 is the first public release. Some technical names are still `hearth`
+(the `hearth` service, the `hearth-data` volume, `HEARTH_…` settings), so existing installations and backups
+carry on working.
 
 ## 0.6
 
