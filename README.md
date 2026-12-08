@@ -202,8 +202,8 @@ removed. Homewick's core functionality does not require an AI provider.
   emergency services. Reminders and notifications can arrive late or not at all.
 - **Allergy checks are an aid.** Meals checks recipes against the allergies and diets you enter, but it can
   miss things. Always read the label.
-- **Location sharing is opt-in.** Each person chooses whether to share their location. Adults should agree
-  to it before sharing is switched on for them.
+- **Location sharing is opt-in.** Location is off for everyone until each person switches it on themselves.
+  Parents and guardians decide whether children share theirs.
 - **No warranty.** As the [licence](LICENSE) says, Homewick comes as is, without any warranty, as far as the
   law allows.
 
