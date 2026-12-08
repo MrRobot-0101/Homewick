@@ -116,7 +116,9 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          awk -v h="## ${VERSION}" '$0 == h {on = 1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          # This version's section of CHANGELOG.md, with relative links made absolute (they would not resolve on the release page).
+          awk -v h="## ${VERSION}" '$0 == h {on = 1; next} /^## / && on {exit} on' CHANGELOG.md \
+            | sed -E "s#\]\((\.?/?)([^):#][^):]*)\)#](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/v${VERSION}/\2)#g" > notes.md
           if [ ! -s notes.md ]; then echo "::error::No '## ${VERSION}' section in CHANGELOG.md"; exit 1; fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homewick-server"
           {
