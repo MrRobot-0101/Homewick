@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
+import { MapPin } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { sendLocation, useLocationPrefs, useNow } from './data';
 import './location.css';
@@ -15,10 +16,45 @@ const FLOOR_INTERVAL_MS = 20_000;
 /** The server throws away anything vaguer than this, so do not bother sending it. */
 const MAX_ACCURACY_M = 1_500;
 
+/** Whether the signed-in member is sharing their location now: on, paused, or off. */
+function useSharingState() {
+  const { me } = useAuth();
+  const prefs = useLocationPrefs(Boolean(me));
+  const now = useNow(60_000);
+  const pausedUntil = prefs.data?.pausedUntil ? Date.parse(prefs.data.pausedUntil) : 0;
+  const state: 'off' | 'paused' | 'on' = !me || !prefs.data?.sharing ? 'off' : pausedUntil > now ? 'paused' : 'on';
+  return state;
+}
+
 /**
- * Shows a small "Sharing location" pill on every screen while the signed-in
- * member's sharing is on (or "Location paused" while paused), so they always
- * know — it links to their sharing settings. While sharing is on
+ * The "you are sharing" sign, in the top bar (phones) and beside the bell in the sidebar (wider screens), so it
+ * never sits over the page. A location pin with a green dot while sharing (amber while paused); it links to the
+ * sharing settings and says what it means to screen readers and on hover.
+ */
+export function LocationIndicator({ variant = 'icon' }: { variant?: 'icon' | 'label' }) {
+  const state = useSharingState();
+  if (state === 'off') return null;
+  const label = state === 'paused' ? 'Location sharing is paused — open sharing settings' : 'You are sharing your location — open sharing settings';
+  const words = state === 'paused' ? 'Location paused' : 'Sharing location';
+  if (variant === 'label') {
+    return (
+      <Link to="/settings/location" className={clsx('loc-chip', state === 'paused' && 'is-paused')} aria-label={label}>
+        <span className="loc-indicator__dot" aria-hidden />
+        {words}
+      </Link>
+    );
+  }
+  return (
+    <Link to="/settings/location" className={clsx('h-iconbtn loc-indicator', state === 'paused' && 'is-paused')} aria-label={label} title={words}>
+      <MapPin size={20} aria-hidden />
+      <span className="loc-indicator__dot" aria-hidden />
+    </Link>
+  );
+}
+
+/**
+ * Reports this device's position while the signed-in member's sharing is on
+ * (the sign that they are sharing is LocationIndicator). While sharing is on
  * AND this device has already been allowed to use its location, watches the
  * position and reports it to the server — throttled to roughly every two
  * minutes or every 150 m, plus once whenever the app comes back into view.
@@ -30,11 +66,8 @@ const MAX_ACCURACY_M = 1_500;
  */
 export function LocationReporter() {
   const { me } = useAuth();
-  const prefs = useLocationPrefs(Boolean(me));
   const permission = useDevicePermission();
-  const now = useNow(60_000);
-  const pausedUntil = prefs.data?.pausedUntil ? Date.parse(prefs.data.pausedUntil) : 0;
-  const state = !prefs.data?.sharing ? 'off' : pausedUntil > now ? 'paused' : 'on';
+  const state = useSharingState();
   const active = Boolean(me) && state === 'on' && permission === 'granted';
 
   useEffect(() => {
@@ -94,11 +127,5 @@ export function LocationReporter() {
     };
   }, [active]);
 
-  if (!me || state === 'off') return null;
-  return (
-    <Link to="/settings/location" className={clsx('loc-indicator', state === 'paused' && 'is-paused')} aria-label={state === 'paused' ? 'Location sharing is paused — open sharing settings' : 'You are sharing your location — open sharing settings'}>
-      <span className="loc-indicator__dot" aria-hidden />
-      {state === 'paused' ? 'Location paused' : 'Sharing location'}
-    </Link>
-  );
+  return null;
 }

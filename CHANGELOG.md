@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.2
+
+Released 2026-12-08. A fix-up for 0.6 and 0.6.1; the data is unchanged.
+
+- **Ember's Confirm cards show again.** When Ember offered to change something (move an event, log
+  spending, switch on the heating), the card with **Confirm** never appeared, so nothing could be confirmed.
+  The cards now show, and anything still waiting (for 15 minutes after Ember asked) shows when you open Ember.
+- **"Sharing location" no longer covers the page.** It's now a pin with a green dot in the top bar on
+  phones, and a small label under the household name on wider screens. Tap it for the sharing settings.
+
 ## 0.6.1
 
 Released 2026-12-08. A small update to 0.6; the data is unchanged. Updating makes and verifies a backup first.

@@ -7,7 +7,7 @@ import { Avatar, Logo, Modal } from '../ui';
 import { NotificationBell } from '../features/notifications/NotificationBell';
 import { OutboxStatus } from './OutboxStatus';
 import { SearchButton } from '../features/search/SearchButton';
-import { LocationReporter } from '../features/location/LocationReporter';
+import { LocationIndicator, LocationReporter } from '../features/location/LocationReporter';
 import { Ember } from '../features/assistant/Ember';
 import { useAssistantStatus } from '../features/assistant/data';
 import { DemoBadge, useRootClass } from '../features/demo';
@@ -46,6 +46,7 @@ export function AppShell() {
           <Logo variant="full" size={30} />
           <span>{status.householdName}</span>
           <DemoBadge inline />
+          <LocationIndicator variant="label" />
         </div>
         <nav className="shell__sidenav" aria-label="Main">
           {groups.map((g) => (
@@ -83,6 +84,7 @@ export function AppShell() {
             </button>
           )}
           {/* One copy answers the keyboard shortcut; the sidebar's does. */}
+          <LocationIndicator />
           {!isDisplay && <SearchButton shortcuts={false} />}
           <NotificationBell />
           <NavLink to="/settings/profile" aria-label="My profile" className="shell__me-top">

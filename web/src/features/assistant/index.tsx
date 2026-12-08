@@ -175,7 +175,7 @@ export default function AssistantFeature() {
 
   const mood: EmberMood = napping ? 'sleepy' : phase === 'waiting' || phase === 'tool' ? 'thinking' : phase === 'streaming' ? 'talking' : happy ? 'happy' : 'idle';
   const subtitle = napping ? 'Having a nap' : phase === 'waiting' ? 'Thinking…' : phase === 'tool' ? (draft?.tool ?? 'Thinking…') : phase === 'streaming' ? 'Replying…' : happy ? 'All done' : 'Your family’s helper';
-  const blank = messages.length === 0 && !draft && !failure;
+  const blank = messages.length === 0 && !draft && !failure && chat.cards.length === 0;
   const name = firstName(me?.name);
 
   return (

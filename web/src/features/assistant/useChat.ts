@@ -78,14 +78,27 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
     abandon();
     adopted.current = null;
     conversationId.current = routeId;
+    let cancelled = false;
+    // Anything Ember proposed that is still waiting for a tap (after a reload, or on another device) comes back as a card.
+    const restoreCards = () =>
+      api
+        .get<EmberPendingAction[]>('/api/assistant/pending')
+        .then((pending) => !cancelled && setState((s) => ({ ...s, cards: [...s.cards, ...pending.filter((p) => !s.cards.some((c) => c.pending.id === p.id)).map((p) => ({ pending: p, state: 'waiting' as const }))] })))
+        .catch(() => undefined);
     if (!routeId) {
       setState(EMPTY);
-      return;
+      void restoreCards();
+      return () => {
+        cancelled = true;
+      };
     }
-    let cancelled = false;
     setState({ ...EMPTY, loading: true });
     qc.fetchQuery({ queryKey: assistantKeys.conversation(routeId), queryFn: () => api.get<ConversationWithMessages>(`/api/assistant/conversations/${encodeURIComponent(routeId)}`), staleTime: 0 })
-      .then((c) => !cancelled && setState({ ...EMPTY, messages: c.messages }))
+      .then((c) => {
+        if (cancelled) return;
+        setState({ ...EMPTY, messages: c.messages });
+        void restoreCards();
+      })
       .catch((err: unknown) => !cancelled && setState({ ...EMPTY, loadError: err instanceof Error ? err.message : "That conversation couldn't be opened" }));
     return () => {
       cancelled = true;

@@ -3,7 +3,9 @@ import type { ApiError, AssistantStreamEvent, ChatInput } from '@hearth/shared';
 /** A failure worth showing to the person as Ember's own words. */
 export class ChatStreamError extends Error {}
 
-const EVENT_TYPES = new Set(['start', 'delta', 'tool', 'action', 'done', 'error']);
+/** Every event the server sends. Typed as a record so a new event type cannot be left out (0.6 dropped 'confirm'). */
+const KNOWN: Record<AssistantStreamEvent['type'], true> = { start: true, delta: true, tool: true, action: true, confirm: true, done: true, error: true };
+const EVENT_TYPES = new Set<string>(Object.keys(KNOWN));
 
 /**
  * Incremental parser for a `text/event-stream` body carrying `data: <json>` frames.
