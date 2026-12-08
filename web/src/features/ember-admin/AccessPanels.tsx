@@ -65,7 +65,7 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
             ? 'Ember is off for the household.'
             : child
               ? member.enabled
-                ? `Approved${member.approvedAt ? ` on ${new Date(member.approvedAt).toLocaleDateString()}` : ''}. Their conversations stay private to them.`
+                ? `Approved${member.approvedAt ? ` on ${new Date(member.approvedAt).toLocaleDateString()}` : ''}. You can read their chats below, in Children’s chats.`
                 : 'Off until you approve.'
               : member.explicit
                 ? undefined
@@ -135,7 +135,8 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
         <Notice tone="info" icon={<Lock size={16} />} title="Always on">
           Sexual content involving children, grooming, weapons and dangerous instructions, threats, attempts to get round Ember's rules, and requests for keys or passwords are always refused.
           Anyone mentioning self-harm gets a kind reply with where to find help. Children are kept from sexual content, drugs, alcohol, gambling and graphic violence, and a child asking for help is
-          pointed to a trusted adult and Childline. What children say to Ember is never shown to admins.
+          pointed to a trusted adult and Childline. Admins can read children's chats word for word, and every grown-up is alerted when Ember stops something a child sent. Grown-ups'
+          chats stay private.
         </Notice>
         <FormGroup label="Also restrict for children">
           <div className="emb-chips">

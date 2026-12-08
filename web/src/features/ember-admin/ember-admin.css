@@ -62,3 +62,18 @@
 .emb-table th, .emb-table td { padding: 6px 8px; border-top: 1px solid var(--border); text-align: right; }
 .emb-table th[scope='row'], .emb-table thead th:first-child { text-align: left; font-weight: 500; overflow-wrap: anywhere; }
 .emb-table thead th { color: var(--text-2); font-weight: 600; border-top: 0; }
+
+/* Children's chats (safeguarding) */
+.emb-childchats + .emb-childchats { border-top: 1px solid var(--border); }
+.emb-childchats__name { margin: 0; padding: var(--space-3) var(--space-4) var(--space-1); font-size: var(--text-md, 1rem); }
+.emb-childchats__none { margin: 0; padding: 0 var(--space-4) var(--space-3); }
+.emb-chatrow { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 44px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; border-radius: 8px; }
+.emb-chatrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.emb-chatrow__top { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.emb-chatrow__top strong { overflow-wrap: anywhere; }
+.emb-chatrow__preview { color: var(--text-2); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.emb-transcript { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.emb-transcript__msg { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 10px); overflow-wrap: anywhere; }
+.emb-transcript__msg--user { background: var(--surface-2, var(--surface)); }
+.emb-transcript__msg.is-flagged { border-color: var(--warning, var(--accent)); }
+.emb-transcript__who { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-1); }

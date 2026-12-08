@@ -29,6 +29,7 @@ import { emberMigrations } from './ember-store.js';
 import { registerEmberAdmin } from './ember-admin.js';
 import { registerEmberMember } from './ember-member.js';
 import { upgradeEmber } from './upgrade.js';
+import { registerSafeguarding } from './safeguarding.js';
 
 export { assistantState } from './state.js';
 export { runTick } from './jobs.js';
@@ -83,6 +84,7 @@ const mod: HearthModule = {
     upgradeEmber(app, state.ember);
     state.budget.releaseStale();
     registerEmberAdmin(app, state);
+    registerSafeguarding(app, state);
     registerEmberMember(app, state);
 
     app.get('/api/assistant/status', async (req): Promise<AssistantStatus> => {
@@ -132,7 +134,10 @@ const mod: HearthModule = {
     });
 
     app.delete<{ Params: { id: string } }>('/api/assistant/conversations/:id', async (req) => {
-      if (!store.deleteConversation(req.params.id, memberOf(req))) throw notFound('No such conversation');
+      const memberId = memberOf(req);
+      // A child's chat leaves their history but stays readable by admins until the retention period (safeguarding).
+      const child = app.getMember(memberId)?.role === 'child';
+      if (!store.deleteConversation(req.params.id, memberId, child)) throw notFound('No such conversation');
       app.bus.publish('assistant');
       return { ok: true };
     });

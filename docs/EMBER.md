@@ -125,8 +125,22 @@ provider answers. They can't be switched off.
   - a child asking for help is pointed to a trusted grown-up and Childline (0800 1111).
 - **Text written to dodge the checks** is still caught: capitals, accents, look-alike letters, spacing
   ("s e x") and number swaps ("s3x").
-- **Children's conversations are private to them.** Admins never see what anyone said. The activity
-  history records only that something was refused, not the words or who said them.
+- **Admins can read children's chats.** In **Settings → Ember AI → Children's chats**, admins see
+  everything a child said to Ember and what it replied, word for word, including messages Ember refused.
+  - Messages Ember held back are marked with the reason (stopped, answered with support information,
+    stopped by moderation, answered with care, or Ember's own reply stopped).
+  - Children are told in the chat that their grown-ups can read their chats with Ember.
+  - When a child deletes a chat it leaves their history, but admins can still read it until the
+    household's retention period removes it. A child can't wipe a refused message.
+  - Each time an admin opens a child's chat, the activity history records who read whose chat.
+- **Grown-ups' chats stay private.** Nobody else can read them, admins included, and deleting one
+  removes it for good. The activity history records only that something was refused, not the words or
+  who said them.
+- **Safeguarding alerts:** when Ember stops something a child sent, or answers it with support
+  information, every adult and admin gets a notification. It names the child but never includes the
+  words, because notifications show on lock screens. Admins can tap it to read the chat; adults are
+  told to ask an admin. A child trying again straight away doesn't send another alert for 10 minutes.
+  The alerts can't be switched off.
 - **Restricted categories:** add categories for children, or for everyone (for example gambling).
 - **Provider moderation (optional):** also check messages with a moderation service, such as OpenAI's.
   *Children only chat with AI when moderation works* makes it a requirement: if the service can't be
@@ -178,15 +192,14 @@ Ember works through tools, always as the person asking and with their own permis
 - **Conversation retention:** 30 days, 90 days (the default for new households), 6 months, a year, or
   until deleted. Old conversations are deleted daily, even while Ember is off. Usage figures are kept
   for 400 days and the activity history for a year.
-- **Export** (Settings → Export) leaves out conversations, briefings and memories, which are private to
-  each person.
+- **Export** (Settings → Export) leaves out conversations, briefings and memories.
 
 ## Usage, activity and diagnostics
 
 - **Usage and costs:** spending today and this month, what's left, requests, tokens, and breakdowns by
   day, person and model. It shows counts and money only, never anyone's words.
-- **Activity history:** settings changes, refused requests, limits reached and provider problems.
-  No message content.
+- **Activity history:** settings changes, refused requests, children's chats read by admins, limits
+  reached and provider problems. No message content.
 - **Connection diagnostics:** tests every provider and points out problems, such as no model chosen,
   a model without a price while a limit is set, or a cloud model while cloud providers are off.
 

@@ -15,10 +15,12 @@ interface HistorySheetProps {
   onNew: () => void;
   /** Called after the conversation currently on screen has been deleted. */
   onDeletedActive: () => void;
+  /** Children's chats leave their history but stay readable by their grown-ups (safeguarding). */
+  child?: boolean;
 }
 
 /** The caller's past conversations: tap to reopen, bin to delete, or start a new one. */
-export function HistorySheet({ open, onClose, activeId, onOpen, onNew, onDeletedActive }: HistorySheetProps) {
+export function HistorySheet({ open, onClose, activeId, onOpen, onNew, onDeletedActive, child = false }: HistorySheetProps) {
   const qc = useQueryClient();
   const now = useNow();
   const list = useQuery({ queryKey: assistantKeys.conversations, queryFn: () => api.get<Conversation[]>('/api/assistant/conversations'), enabled: open });
@@ -37,14 +39,20 @@ export function HistorySheet({ open, onClose, activeId, onOpen, onNew, onDeleted
     },
     onSuccess: (_res, id) => {
       qc.removeQueries({ queryKey: assistantKeys.conversation(id) });
-      toast('Conversation deleted');
+      toast(child ? 'Removed from your chats' : 'Conversation deleted');
       if (id === activeId) onDeletedActive();
     },
     onSettled: () => qc.invalidateQueries({ queryKey: assistantKeys.conversations }),
   });
 
   const askDelete = async (c: Conversation) => {
-    const ok = await confirmDialog({ title: 'Delete this conversation?', body: `“${c.title || 'Untitled chat'}” will be removed for good.`, confirmLabel: 'Delete', danger: true });
+    const name = c.title || 'Untitled chat';
+    const ok = await confirmDialog({
+      title: 'Delete this conversation?',
+      body: child ? `“${name}” will be removed from your chats. Your grown-ups can still read it for a while.` : `“${name}” will be removed for good.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
     if (ok) remove.mutate(c.id);
   };
 

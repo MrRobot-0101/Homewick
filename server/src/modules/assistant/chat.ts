@@ -5,7 +5,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, ID } from '@hearth/shared';
+import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, EmberMessageFlag, ID } from '@hearth/shared';
 import { httpError, notFound, parse } from '../../core/util.js';
 import { requireEmber } from './access.js';
 import { proposeAction, toolContextFor } from './confirm.js';
@@ -29,6 +29,7 @@ import './tools-discover.js';
 import './tools-offers.js';
 import './tools-memory.js';
 import { memoryContext, memoryOn, styleContext } from './memory.js';
+import { ALERTING, alertGrownUps } from './safeguarding.js';
 
 /** Longest message a person can send. */
 export const MAX_MESSAGE_CHARS = 4_000;
@@ -342,6 +343,11 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     store.touchConversation(conversation.id, previewFrom(body.message));
     app.bus.publish('assistant');
     emit({ type: 'start', conversationId: conversation.id, userMessage });
+    /** Keep why a message was held back with the message; a child's also alerts every grown-up. */
+    const flag = (messageId: ID, why: EmberMessageFlag) => {
+      store.flagMessage(messageId, why);
+      if (access.child && me && ALERTING.has(why)) void alertGrownUps(app, me, conversation.id, why, state.now());
+    };
 
     const settings = app.settings.get();
     const now = state.now();
@@ -352,6 +358,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     if (verdict.outcome === 'support' || verdict.outcome === 'block') {
       // No content and no name: only that a check happened.
       ember.log('blocked', null, verdict.outcome === 'support' ? 'Ember replied with support information instead of AI' : 'A message was not sent to AI (safeguarding)');
+      flag(userMessage.id, verdict.outcome === 'block' ? 'blocked' : 'support');
       replyWith(replyFor(verdict, access.child));
       return;
     }
@@ -375,6 +382,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     const moderation = await moderate(state, config, body.message, access.child, allowCloud);
     if (moderation) {
       ember.log('blocked', null, 'A message was not sent to AI (moderation)');
+      flag(userMessage.id, 'moderation');
       replyWith(moderation);
       return;
     }
@@ -384,6 +392,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       replyWith(refused.message);
       return;
     }
+    if (verdict.outcome === 'care') flag(userMessage.id, 'care');
     const historyLimit = Math.min(HISTORY_MESSAGES, Math.max(2, config.limits.maxConversationMessages));
 
     await runTurn({
@@ -419,7 +428,9 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       progress.text = progress.actions.length ? 'Done.' : TANGLED_TEXT;
       emit({ type: 'delta', text: progress.text });
     }
-    emit({ type: 'done', message: storeReply('Done.') });
+    const replyMessage = storeReply('Done.');
+    if (output.tripped) flag(replyMessage.id, 'output');
+    emit({ type: 'done', message: replyMessage });
   } catch (err) {
     if (isAborted(err, abort.signal)) {
       // The person closed the chat mid-reply. Keep a record of anything Ember had already done or said.

@@ -14,6 +14,8 @@ import type {
   EmberSafetySettings,
   EmberUsageSummary,
   ID,
+  SafeguardingChild,
+  SafeguardingTranscript,
 } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { toast, toastError } from '../../ui';
@@ -23,12 +25,23 @@ export const emberAdminKeys = {
   state: ['assistant', 'admin', 'state'] as const,
   activity: ['assistant', 'admin', 'activity'] as const,
   usage: (days: number) => ['assistant', 'admin', 'usage', days] as const,
+  children: ['assistant', 'admin', 'children'] as const,
+  transcript: (id: ID) => ['assistant', 'admin', 'children', id] as const,
 };
 
 export const useEmberAdmin = () => useQuery({ queryKey: emberAdminKeys.state, queryFn: () => api.get<EmberAdminState>('/api/admin/ember') });
 export const useEmberActivity = () => useQuery({ queryKey: emberAdminKeys.activity, queryFn: () => api.get<EmberActivity[]>('/api/admin/ember/activity') });
 export const useEmberUsage = (days: number) =>
   useQuery({ queryKey: emberAdminKeys.usage(days), queryFn: () => api.get<EmberUsageSummary>(`/api/admin/ember/usage?days=${days}`) });
+
+/** Children's Ember chats, for admins (safeguarding). Refreshes live as a child chats. */
+export const useChildrenChats = () => useQuery({ queryKey: emberAdminKeys.children, queryFn: () => api.get<SafeguardingChild[]>('/api/admin/ember/children') });
+export const useTranscript = (id: ID | null) =>
+  useQuery({
+    queryKey: emberAdminKeys.transcript(id ?? ''),
+    queryFn: () => api.get<SafeguardingTranscript>(`/api/admin/ember/children/conversations/${encodeURIComponent(id ?? '')}`),
+    enabled: Boolean(id),
+  });
 
 function useInvalidate() {
   const qc = useQueryClient();

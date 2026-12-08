@@ -15,12 +15,13 @@ const KIND_LABEL: Record<EmberActivity['kind'], string> = {
   budget: 'Spending',
   failure: 'Problem',
   action: 'Action',
+  safeguarding: 'Safeguarding',
 };
 
 export function ActivityPanel() {
   const q = useEmberActivity();
   return (
-    <SettingsSection title="Activity history" description="Changes to these settings, refused requests, spending limits reached and provider problems. It never records what anyone said to Ember.">
+    <SettingsSection title="Activity history" description="Changes to these settings, refused requests, children's chats read, spending limits reached and provider problems. It never records what anyone said to Ember.">
       <Panel flush>
         {q.isLoading ? (
           <LoadingBlock />
@@ -30,7 +31,7 @@ export function ActivityPanel() {
           <ul className="emb-rows">
             {q.data.slice(0, 100).map((a) => (
               <li key={a.id} className="emb-row emb-row--dense">
-                <Pill tone={a.kind === 'blocked' || a.kind === 'failure' ? 'warning' : 'neutral'}>{KIND_LABEL[a.kind]}</Pill>
+                <Pill tone={a.kind === 'blocked' || a.kind === 'failure' || a.kind === 'safeguarding' ? 'warning' : 'neutral'}>{KIND_LABEL[a.kind]}</Pill>
                 <span className="emb-row__text">{a.summary}</span>
                 <time className="set-hint" dateTime={a.at}>
                   {new Date(a.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}

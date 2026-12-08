@@ -7,8 +7,11 @@ import type {
   BriefingKind,
   ChatMessage,
   Conversation,
+  EmberMessageFlag,
   ID,
   IsoDate,
+  SafeguardingConversation,
+  SafeguardingMessage,
 } from '@hearth/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
@@ -67,6 +70,15 @@ export const assistantMigrations: Migration[] = [
       CREATE INDEX assistant_job_keys_lookup ON assistant_job_keys (kind, member_id, local_date);
     `,
   },
+  {
+    // Safeguarding: a child's deleted chat is hidden from them but kept for admins until the
+    // retention period, and messages Ember held back carry the reason with them.
+    id: 'assistant-003-safeguarding',
+    sql: `
+      ALTER TABLE assistant_conversations ADD COLUMN hidden_at TEXT;
+      ALTER TABLE assistant_messages ADD COLUMN flag TEXT;
+    `,
+  },
 ];
 
 export const DEFAULT_PREFS: AssistantPrefs = {
@@ -92,6 +104,11 @@ interface MessageRow {
   text: string;
   actions: string;
   created_at: string;
+  flag?: string | null;
+}
+interface SafeguardingRow extends ConversationRow {
+  hidden_at: string | null;
+  flagged: number;
 }
 interface BriefingRow {
   id: string;
@@ -124,6 +141,13 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   createdAt: r.created_at,
 });
 
+const toSafeguarding = (r: SafeguardingRow): SafeguardingConversation & { memberId: ID } => ({
+  ...toConversation(r),
+  memberId: r.member_id,
+  hiddenByChild: r.hidden_at !== null,
+  flagged: r.flagged,
+});
+
 const toBriefing = (r: BriefingRow): Briefing => ({
   id: r.id,
   kind: r.kind,
@@ -142,7 +166,16 @@ export interface AssistantStore {
   getConversation(id: ID, memberId: ID): Conversation | null;
   createConversation(memberId: ID, title: string, preview: string): Conversation;
   touchConversation(id: ID, preview: string): void;
-  deleteConversation(id: ID, memberId: ID): boolean;
+  /** Delete one of `memberId`'s conversations; with `keep`, hide it from them instead (children: safeguarding). */
+  deleteConversation(id: ID, memberId: ID, keep?: boolean): boolean;
+  /** Mark why Ember held a message back. */
+  flagMessage(messageId: ID, flag: EmberMessageFlag): void;
+  /** Every conversation of these members, hidden ones included, newest first (admins: safeguarding). */
+  safeguardingList(memberIds: ID[]): (SafeguardingConversation & { memberId: ID })[];
+  /** One conversation, hidden or not, whoever it belongs to (admins: safeguarding). */
+  safeguardingGet(id: ID): (SafeguardingConversation & { memberId: ID }) | null;
+  /** Every message of a conversation with its flag. */
+  flaggedMessages(conversationId: ID): SafeguardingMessage[];
   messages(conversationId: ID): ChatMessage[];
   /** The most recent `limit` messages, oldest first. */
   recentMessages(conversationId: ID, limit: number): ChatMessage[];
@@ -164,14 +197,26 @@ export interface AssistantStore {
 export function createStore(db: Database.Database): AssistantStore {
   const q = {
     listConversations: db.prepare(
-      'SELECT id, member_id, title, preview, updated_at FROM assistant_conversations WHERE member_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT 200',
+      'SELECT id, member_id, title, preview, updated_at FROM assistant_conversations WHERE member_id = ? AND hidden_at IS NULL ORDER BY updated_at DESC, rowid DESC LIMIT 200',
     ),
-    getConversation: db.prepare('SELECT id, member_id, title, preview, updated_at FROM assistant_conversations WHERE id = ? AND member_id = ?'),
+    getConversation: db.prepare(
+      'SELECT id, member_id, title, preview, updated_at FROM assistant_conversations WHERE id = ? AND member_id = ? AND hidden_at IS NULL',
+    ),
     insertConversation: db.prepare(
       'INSERT INTO assistant_conversations (id, member_id, title, preview, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
     ),
     touchConversation: db.prepare('UPDATE assistant_conversations SET preview = ?, updated_at = ? WHERE id = ?'),
     deleteConversation: db.prepare('DELETE FROM assistant_conversations WHERE id = ? AND member_id = ?'),
+    hideConversation: db.prepare('UPDATE assistant_conversations SET hidden_at = ? WHERE id = ? AND member_id = ? AND hidden_at IS NULL'),
+    flagMessage: db.prepare('UPDATE assistant_messages SET flag = ? WHERE id = ?'),
+    safeguardingGet: db.prepare(
+      `SELECT c.id, c.member_id, c.title, c.preview, c.updated_at, c.hidden_at,
+        (SELECT COUNT(*) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.flag IS NOT NULL) AS flagged
+       FROM assistant_conversations c WHERE c.id = ?`,
+    ),
+    flaggedMessages: db.prepare(
+      'SELECT id, conversation_id, role, text, actions, created_at, flag FROM assistant_messages WHERE conversation_id = ? ORDER BY seq',
+    ),
     messages: db.prepare(
       'SELECT id, conversation_id, role, text, actions, created_at FROM assistant_messages WHERE conversation_id = ? ORDER BY seq',
     ),
@@ -217,7 +262,29 @@ export function createStore(db: Database.Database): AssistantStore {
     touchConversation(id, preview) {
       q.touchConversation.run(preview, nowIso(), id);
     },
-    deleteConversation: (id, memberId) => q.deleteConversation.run(id, memberId).changes > 0,
+    deleteConversation: (id, memberId, keep = false) =>
+      (keep ? q.hideConversation.run(nowIso(), id, memberId) : q.deleteConversation.run(id, memberId)).changes > 0,
+    flagMessage(messageId, flag) {
+      q.flagMessage.run(flag, messageId);
+    },
+    safeguardingList(memberIds) {
+      if (!memberIds.length) return [];
+      const rows = db
+        .prepare(
+          `SELECT c.id, c.member_id, c.title, c.preview, c.updated_at, c.hidden_at,
+            (SELECT COUNT(*) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.flag IS NOT NULL) AS flagged
+           FROM assistant_conversations c WHERE c.member_id IN (${memberIds.map(() => '?').join(', ')})
+           ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 500`,
+        )
+        .all(...memberIds) as SafeguardingRow[];
+      return rows.map(toSafeguarding);
+    },
+    safeguardingGet(id) {
+      const row = q.safeguardingGet.get(id) as SafeguardingRow | undefined;
+      return row ? toSafeguarding(row) : null;
+    },
+    flaggedMessages: (conversationId) =>
+      (q.flaggedMessages.all(conversationId) as MessageRow[]).map((r) => ({ ...toMessage(r), flag: (r.flag ?? null) as EmberMessageFlag | null })),
     messages: (conversationId) => (q.messages.all(conversationId) as MessageRow[]).map(toMessage),
     recentMessages: (conversationId, limit) => (q.recentMessages.all(conversationId, limit) as MessageRow[]).reverse().map(toMessage),
     addMessage(conversationId, role, text, actions = []) {

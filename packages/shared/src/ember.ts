@@ -3,7 +3,7 @@
  * Ember's administration: AI providers, routing, budgets, household access,
  * safeguarding, tool permissions, memory and usage. Admin-only unless noted.
  */
-import type { ID, IsoDate, IsoDateTime } from './index.js';
+import type { ChatMessage, Conversation, ID, IsoDate, IsoDateTime } from './index.js';
 
 export type EmberProviderKind = 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'groq' | 'openrouter' | 'ollama' | 'lmstudio' | 'custom';
 
@@ -345,10 +345,43 @@ export interface EmberUsageSummary {
 export interface EmberActivity {
   id: ID;
   at: IsoDateTime;
-  kind: 'settings' | 'provider' | 'access' | 'rule' | 'blocked' | 'budget' | 'failure' | 'action';
+  kind: 'settings' | 'provider' | 'access' | 'rule' | 'blocked' | 'budget' | 'failure' | 'action' | 'safeguarding';
   memberId: ID | null;
   /** Never message content: what happened, in a few words. */
   summary: string;
+}
+
+/**
+ * Why Ember held a message back. Kept with the message itself, so a child deleting the chat
+ * cannot wipe it: blocked = the safeguarding check stopped it; support = Ember answered with
+ * support information instead; moderation = the provider's moderation stopped it; care = a
+ * worrying topic answered gently; output = Ember's own reply was stopped before it was shown.
+ */
+export type EmberMessageFlag = 'blocked' | 'support' | 'moderation' | 'care' | 'output';
+
+/** One of a child's Ember conversations, as an admin sees it (Settings → Ember AI → Children's chats). */
+export interface SafeguardingConversation extends Conversation {
+  /** The child deleted it from their own history; it is kept for admins until the retention period. */
+  hiddenByChild: boolean;
+  /** Messages Ember held back or flagged in this conversation. */
+  flagged: number;
+}
+
+export interface SafeguardingChild {
+  memberId: ID;
+  name: string;
+  conversations: SafeguardingConversation[];
+}
+
+export interface SafeguardingMessage extends ChatMessage {
+  flag: EmberMessageFlag | null;
+}
+
+/** A child's conversation word for word, including messages Ember refused. */
+export interface SafeguardingTranscript extends SafeguardingConversation {
+  memberId: ID;
+  name: string;
+  messages: SafeguardingMessage[];
 }
 
 export interface EmberDiagnostics {

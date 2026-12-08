@@ -7,6 +7,7 @@ import { ProvidersPanel } from './ProvidersPanel';
 import { AccessPanel, BlockedContentPanel, SafeguardingPanel, ToolsPanel } from './AccessPanels';
 import { ActivityPanel, DiagnosticsPanel } from './StatusPanels';
 import { UsagePanel } from './UsagePanel';
+import { ChildrenChatsPanel } from './ChildrenChatsPanel';
 import './ember-admin.css';
 
 const JUMPS: [string, string][] = [
@@ -15,6 +16,7 @@ const JUMPS: [string, string][] = [
   ['emb-routing', 'Models'],
   ['emb-access', 'Access'],
   ['emb-safety', 'Safeguarding'],
+  ['emb-children', 'Children’s chats'],
   ['emb-blocked', 'Blocked words'],
   ['emb-tools', 'Tools'],
   ['emb-privacy', 'Privacy'],
@@ -60,6 +62,9 @@ export function EmberAdminSection() {
       </div>
       <div id="emb-safety" className="emb-anchor">
         <SafeguardingPanel state={s} />
+      </div>
+      <div id="emb-children" className="emb-anchor">
+        <ChildrenChatsPanel />
       </div>
       <div id="emb-blocked" className="emb-anchor">
         <BlockedContentPanel state={s} />

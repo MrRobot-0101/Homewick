@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.3
+
+Released 2026-12-08. Safeguarding for children's chats with Ember. Updating makes and verifies a backup first.
+
+- **Admins can read children's chats.** **Settings → Ember AI → Children's chats** shows everything a
+  child said to Ember and what it replied, word for word, including messages Ember refused, each marked
+  with the reason. Grown-ups' chats stay private, admins included.
+- **Children are told.** Under the chat box a child sees that their grown-ups can read their chats with
+  Ember, and Ember says so if asked.
+- **Deleting doesn't wipe it.** A chat a child deletes leaves their history, but admins can still read it
+  until the household's retention period removes it. Grown-ups' deletes are still for good.
+- **Safeguarding alerts.** When Ember stops something a child sent, or answers it with support
+  information, every adult and admin gets a notification naming the child, never the words. Admins can
+  tap it to read the chat. A child trying again doesn't set off another alert for 10 minutes.
+- **Activity history** records each time an admin reads a child's chat.
+
 ## 0.6.2
 
 Released 2026-12-08. A fix-up for 0.6 and 0.6.1; the data is unchanged.
