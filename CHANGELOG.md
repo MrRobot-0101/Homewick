@@ -1,9 +1,5 @@
 # Changelog
 
-Releases 0.1 to 0.4 were private. 0.5 is the first public release. Some technical names are still `hearth`
-(the `hearth` service, the `hearth-data` volume, `HEARTH_…` settings), so existing installations and backups
-carry on working.
-
 ## 0.6
 
 Released 2026-12-08. Homewick is in active development, and things are likely to break between releases: keep
