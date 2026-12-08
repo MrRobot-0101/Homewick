@@ -38,6 +38,17 @@
 .meals-warnings--compact { gap: var(--space-1); margin-top: var(--space-1); }
 .meals-warnings--compact .meals-warning { padding: 3px var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); }
 .meals-warnings--compact .meals-warning--dislike { padding: 0; }
+.meals-warning--compact { padding: 3px var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); }
+.meals-warning--compact svg { margin-top: 1px; }
+
+/* "Check ingredients before serving" on a week card: a shield to tap, showing the text in a small bubble. */
+.meals-tip { position: relative; display: inline-flex; }
+.meals-tip__btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--danger); border-radius: 999px; background: var(--danger-soft); color: var(--danger); cursor: pointer; }
+.meals-tip__btn:hover { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); }
+.meals-tip__pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: max-content; max-width: min(220px, 70vw); padding: var(--space-2) var(--space-3); border: 1px solid var(--danger); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2, var(--shadow-1)); color: var(--danger); font-size: var(--text-sm); font-weight: 700; line-height: 1.35; text-align: left; white-space: normal; }
+.meals-slotwrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.meals-slotwrap__tip { position: absolute; top: var(--space-2); right: var(--space-2); }
+.meals-slot--tip { padding-right: calc(var(--space-3) + 36px); }
 .meals-warnings--compact .meals-warning svg { width: 13px; height: 13px; margin-top: 1px; }
 
 .meals-stepper { flex: none; display: inline-flex; align-items: center; border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); }
@@ -378,6 +389,8 @@ button.meals-shopline__price:hover { background: var(--surface-2); color: var(--
   .meals-slot--empty { flex-direction: row; align-items: center; min-height: 72px; }
   .meals-slot__cook { align-self: flex-end; }
   .meals-slot__meta { flex-direction: column; }
+  .meals-slot--tip { padding-right: var(--space-2); }
+  .meals-slotwrap__tip { top: var(--space-2); right: var(--space-2); }
   .meals-detail { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
   .meals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

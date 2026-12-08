@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.1
+
+Released 2026-12-08. A small update to 0.6; the data is unchanged. Updating makes and verifies a backup first.
+
+- **Meals week:** "Check ingredients before serving" is now a small shield on each meal. Tap it to read
+  the note, so it no longer spills out of the day columns. Allergy warnings still show in full, and the
+  label caveat stays on the recipe and People pages rather than on every meal.
+- **Release notes** are shown on each GitHub release, and the demo's "What's new" link opens this changelog.
+- **Integrations:** the "Stand-in tested only" notes are gone from Settings → Integrations, Discover
+  sources and Vehicles, and from the docs.
+- **Docs** use the Homewick name throughout. Technical names (the `hearth` service, volume and settings)
+  are unchanged, so existing installations need no changes.
+
 ## 0.6
 
 Released 2026-12-08. Homewick is in active development, and things are likely to break between releases: keep

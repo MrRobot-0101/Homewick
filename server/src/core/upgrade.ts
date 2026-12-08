@@ -33,7 +33,15 @@ import { httpError, newId, nowIso } from './util.js';
 export const VERSION_KEY = 'app-version';
 
 /** What happened in each release, by version ("0.5"). */
-export const RELEASE_NOTES_URL = 'https://github.com/MrRobot-0101/homewick/blob/v{version}/CHANGELOG.md#{anchor}';
+export const RELEASE_NOTES_URL = 'https://github.com/MrRobot-0101/Homewick/blob/v{version}/CHANGELOG.md#{anchor}';
+
+/** The changelog the demo links to (the same one). */
+export const PUBLIC_RELEASE_NOTES_URL = 'https://github.com/MrRobot-0101/Homewick/blob/v{version}/CHANGELOG.md#{anchor}';
+
+/** The notes for one version ("0.6"): "## 0.6" is #06 on GitHub. */
+export function releaseNotesUrl(version: string, env: NodeJS.ProcessEnv = process.env): string {
+  return (env.HEARTH_DEMO === '1' ? PUBLIC_RELEASE_NOTES_URL : RELEASE_NOTES_URL).replace('{version}', version).replace('{anchor}', version.replace(/\./g, ''));
+}
 
 /** How long the "Updated to …" notice stays on Today for an admin who has not closed it. */
 const NOTICE_DAYS = 30;
@@ -265,8 +273,7 @@ export function updateNotice(record: VersionRecord | null, memberId: string | nu
     from: record.previous === 'unknown' ? null : shortVersion(record.previous),
     updatedAt: record.updatedAt,
     backupName: record.backup,
-    // "## 0.5" in RELEASE_NOTES.md is #05 on GitHub.
-    notesUrl: RELEASE_NOTES_URL.replace('{version}', version).replace('{anchor}', version.replace(/\./g, '')),
+    notesUrl: releaseNotesUrl(version),
   };
 }
 

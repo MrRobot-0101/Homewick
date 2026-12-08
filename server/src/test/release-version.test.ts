@@ -12,15 +12,17 @@ import { describe, expect, it } from 'vitest';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (f: string) => fs.readFileSync(path.join(repo, f), 'utf8');
 const VERSION = read('VERSION').trim();
+/** The package version: 0.6 → 0.6.0, and a patch release 0.6.1 stays 0.6.1. */
+const PACKAGE_VERSION = VERSION.split('.').length === 3 ? VERSION : `${VERSION}.0`;
 
 describe('release version', () => {
-  it('VERSION is 0.N', () => {
-    expect(VERSION).toMatch(/^0\.\d+$/);
+  it('VERSION is 0.N or a patch release 0.N.P', () => {
+    expect(VERSION).toMatch(/^0\.\d+(\.\d+)?$/);
   });
 
   it('every package is at the same version (shown in Settings → About and in backups)', () => {
     for (const f of ['package.json', 'server/package.json', 'web/package.json', 'packages/shared/package.json', 'android-app/package.json']) {
-      expect(JSON.parse(read(f)).version, f).toBe(`${VERSION}.0`);
+      expect(JSON.parse(read(f)).version, f).toBe(PACKAGE_VERSION);
     }
   });
 
@@ -40,6 +42,6 @@ describe('release version', () => {
 
   it('the server reports the same version (what it records and compares before updating the database)', async () => {
     const { appVersion } = await import('../core/backup.js');
-    expect(appVersion()).toBe(`${VERSION}.0`);
+    expect(appVersion()).toBe(PACKAGE_VERSION);
   });
 });

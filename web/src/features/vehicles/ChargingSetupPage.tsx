@@ -409,7 +409,6 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
       <p className="veh-footnote">
         Optional. Many fuel retailers publish their prices for every filling station. Homewick can fetch them once a day and use the average near home instead of a price typed in by hand.
       </p>
-      {!feed.verified && <p className="veh-note">Not yet checked against the live price feeds. Check the figures look right before relying on them.</p>}
       <Switch checked={feed.enabled} onChange={(on) => store(on)} label="Fetch forecourt prices" description="Your own petrol and diesel prices stay as the fall-back." disabled={save.isPending} />
       <MoreOptions label="More options: the price feeds">
         <Field label="Feed addresses, one per line" hint="Each retailer’s published JSON file (https:// only). The list changes from time to time, so it is kept here rather than built in.">

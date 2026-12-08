@@ -5,7 +5,6 @@
 .adm-msg { margin: 0; color: var(--text); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .adm-help { margin: var(--space-2) 0 0; color: var(--text-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .adm-bad { color: var(--danger); }
-.adm-unverified { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--text-3); font-size: var(--text-xs); }
 .adm-health { align-items: flex-start; padding: var(--space-3) 0; }
 .adm-icon--success { background: var(--success-soft); color: var(--success); }
 .adm-icon--warning { background: var(--warning-soft); color: var(--warning); }

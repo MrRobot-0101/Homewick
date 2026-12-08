@@ -1858,7 +1858,8 @@ describe('pets: search and the activity log', () => {
     const child = await read(mia.cookie);
     expect(child.map((e) => e.summary)).toContain('Alex gave Biscuit Metacam');
     expect(child.map((e) => e.summary)).not.toContain("Alex added Metacam to Biscuit's medicines");
-    const all = JSON.stringify(adult);
+    // What the log says, not its ids or timestamps (a time ending .300Z is not the vet bill).
+    const all = JSON.stringify(adult.map((e) => [e.summary, e.changes]));
     expect(all).not.toMatch(/Limping|arthritis|X-ray|Lameness|300/);
   });
 });

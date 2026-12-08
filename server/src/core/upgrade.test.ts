@@ -24,6 +24,7 @@ import {
   prepareStartup,
   readVersionRecord,
   recordStartup,
+  releaseNotesUrl,
   shortVersion,
   UpgradeRefused,
   updateNotice,
@@ -336,5 +337,12 @@ describe('retention', () => {
     // A backup made before an update does not take the place of that day's nightly backup.
     expect(keep.has('n15')).toBe(true);
     expect([...keep].filter((n) => n.startsWith('n'))).toHaveLength(7);
+  });
+});
+
+describe('release notes link', () => {
+  it('goes to the changelog, in the demo too', () => {
+    expect(releaseNotesUrl('0.6', {})).toBe('https://github.com/MrRobot-0101/Homewick/blob/v0.6/CHANGELOG.md#06');
+    expect(releaseNotesUrl('0.6', { HEARTH_DEMO: '1' })).toBe('https://github.com/MrRobot-0101/Homewick/blob/v0.6/CHANGELOG.md#06');
   });
 });

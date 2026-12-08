@@ -9,7 +9,7 @@ import { Avatar, Button, Card, EmptyState, IconButton, LoadingBlock, Modal, Page
 import { useClearWeek, useCopyWeek, useDeclineRequest, useDeleteRequest, useDismissNotice, usePlanRequest, useRecipes, useWeek } from './api';
 import { dayName, mealEmoji, minutesText, plusDays, roughPounds, shortDay, SLOT_LABEL, todayIso, weekDays, weekLabel, weekStartFor } from './format';
 import { MealSheet, type MealTarget } from './MealSheet';
-import { MealsTabs, SafetyNote, Warnings } from './parts';
+import { MealsTabs, SafetyNote, SafetyTip, Warnings } from './parts';
 import { PlanWizard } from './PlanWizard';
 import { RequestSheet } from './RequestSheet';
 
@@ -243,8 +243,12 @@ export function PlanPage() {
                     const cook = meal.cookId ? members.get(meal.cookId) : null;
                     const clickable = isAdult || !!meal.recipeId;
                     const Tag = clickable && !isDisplay ? 'button' : 'div';
-                    return (
-                      <Tag key={slot} type={Tag === 'button' ? 'button' : undefined} className={clsx('meals-slot', meal.warnings.some((w) => w.kind === 'allergy' || w.kind === 'unchecked') && 'meals-slot--allergy')} onClick={Tag === 'button' ? () => open(date, slot, meal) : undefined}>
+                    const loud = meal.warnings.some((w) => w.kind === 'allergy' || w.kind === 'unchecked');
+                    // The quiet reminder sits beside the card as a tap-to-show shield (a button can't hold another
+                    // button). The wall display can't be tapped, so it keeps the written line.
+                    const tip = !loud && !isDisplay && meal.safetyNote ? meal.safetyNote : null;
+                    const card = (
+                      <Tag key={slot} type={Tag === 'button' ? 'button' : undefined} className={clsx('meals-slot', loud && 'meals-slot--allergy', tip && 'meals-slot--tip')} onClick={Tag === 'button' ? () => open(date, slot, meal) : undefined}>
                         <span className="meals-slot__emoji" aria-hidden>
                           {mealEmoji(meal.title)}
                         </span>
@@ -265,7 +269,7 @@ export function PlanPage() {
                           </span>
                           <Warnings warnings={meal.warnings} checkLabel={meal.checkLabel} compact />
                           {/* The loud warnings already say it; otherwise (and always on the wall display) the plain reminder. */}
-                          {!meal.warnings.some((w) => w.kind === 'allergy' || w.kind === 'unchecked') && <SafetyNote text={meal.safetyNote} compact />}
+                          {!loud && isDisplay && <SafetyNote text={meal.safetyNote} compact />}
                         </span>
                         {cook && (
                           <span className="meals-slot__cook" title={`${cook.name} is cooking`}>
@@ -274,6 +278,14 @@ export function PlanPage() {
                           </span>
                         )}
                       </Tag>
+                    );
+                    return tip ? (
+                      <div key={slot} className="meals-slotwrap">
+                        {card}
+                        <SafetyTip text={tip} className="meals-slotwrap__tip" />
+                      </div>
+                    ) : (
+                      card
                     );
                   })}
                 </div>

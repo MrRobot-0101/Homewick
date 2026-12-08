@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { formatDistanceToNowStrict } from 'date-fns';
-import { ArrowLeft, ExternalLink, KeyRound, RefreshCw, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { ArrowLeft, ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
 import type { DiscoverSourceStatus } from '@hearth/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, EmptyState, Field, LoadingBlock, SectionTitle, Switch, TextArea, TextInput } from '../../../ui';
@@ -108,10 +108,6 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
       </div>
       <div className="lev-src__badges">
         <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : STATUS_TEXT[s.status]}</span>
-        <span className={clsx('lev-pill', s.verified ? 'lev-pill--ok' : 'lev-pill--muted')}>
-          {s.verified ? <ShieldCheck size={14} aria-hidden="true" /> : <ShieldQuestion size={14} aria-hidden="true" />}
-          {s.verified ? 'Verified live' : 'Not verified'}
-        </span>
       </div>
       {s.message && <p className="lev-src__msg">{s.message}</p>}
       {s.lastError && s.status !== 'ok' && <p className="lev-src__err">Last error: {s.lastError}</p>}

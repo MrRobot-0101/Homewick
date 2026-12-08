@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { AlertTriangle, BadgeCheck, CalendarDays, ChefHat, Clock, Heart, HelpCircle, Minus, Plus, Refrigerator, ShieldAlert, ShoppingBasket, Star, Tag, Users, X } from 'lucide-react';
@@ -80,7 +80,7 @@ export function CheckLabel({ items, compact }: { items: string[]; compact?: bool
 
 /**
  * Allergy and diet clashes, loudest first. Allergies are impossible to miss; "not checked" is just as
- * loud; dislikes are a quiet aside. Beside any serious warning: what to check on the label, and the caveat.
+ * loud; dislikes are a quiet aside. Beside any serious warning: what to check on the label, and (full size only) the caveat.
  */
 export function Warnings({ warnings, compact, checkLabel = [] }: { warnings: DietWarning[]; compact?: boolean; checkLabel?: string[] }) {
   if (!warnings.length) return null;
@@ -96,7 +96,7 @@ export function Warnings({ warnings, compact, checkLabel = [] }: { warnings: Die
         </p>
       ))}
       {health && <CheckLabel items={checkLabel} compact={compact} />}
-      {health && <p className="meals-caveat">{LABEL_CAVEAT}</p>}
+      {health && !compact && <p className="meals-caveat">{LABEL_CAVEAT}</p>}
       {mild.length > 0 && <p className="meals-warning meals-warning--dislike">{mild.map((w) => w.message).join(' · ')}</p>}
     </div>
   );
@@ -128,10 +128,58 @@ export function AllergyInfoLine({ info, checkedOn, checkedBy, compact }: { info:
 export function SafetyNote({ text, compact }: { text: string | null | undefined; compact?: boolean }) {
   if (!text) return null;
   return (
-    <p className={clsx('meals-warning', 'meals-warning--unchecked', compact && 'meals-warnings--compact')}>
-      <ShieldAlert size={16} aria-hidden />
+    <p className={clsx('meals-warning', 'meals-warning--unchecked', compact && 'meals-warning--compact')}>
+      <ShieldAlert size={compact ? 14 : 16} aria-hidden />
       <span>{text}</span>
     </p>
+  );
+}
+
+/**
+ * The same reminder as a small shield button, for the narrow week cards: tap it to show the text, tap again,
+ * tap elsewhere or press Escape to hide it. Screen readers hear the text on the button itself.
+ */
+export function SafetyTip({ text, className }: { text: string | null | undefined; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const [shift, setShift] = useState(0);
+  const ref = useRef<HTMLSpanElement>(null);
+  const pop = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  // Keep the bubble on screen: nudge it sideways if it would run off either edge.
+  useLayoutEffect(() => {
+    if (!open || !pop.current) return setShift(0);
+    const r = pop.current.getBoundingClientRect();
+    const margin = 8;
+    if (r.left < margin) setShift(margin - r.left);
+    else if (r.right > window.innerWidth - margin) setShift(window.innerWidth - margin - r.right);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+  if (!text) return null;
+  return (
+    <span ref={ref} className={clsx('meals-tip', className)}>
+      <button type="button" className="meals-tip__btn" aria-label={text} aria-expanded={open} aria-controls={open ? id : undefined} title={text} onClick={() => setOpen((o) => !o)}>
+        <ShieldAlert size={16} aria-hidden />
+      </button>
+      {open && (
+        <span id={id} ref={pop} className="meals-tip__pop" style={shift ? { transform: `translateX(${shift}px)` } : undefined}>
+          {text}
+        </span>
+      )}
+    </span>
   );
 }
 

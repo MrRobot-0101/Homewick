@@ -2,7 +2,7 @@
   "name": "hearth",
   "private": true,
   "license": "Elastic-2.0",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Hearth — a self-hosted family calendar, lists, chores, photos and wall display",
   "workspaces": [
     "packages/shared",

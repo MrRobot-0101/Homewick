@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleMinus, FlaskConical } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleMinus } from 'lucide-react';
 import type { IntegrationHealth, IntegrationStatus } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { Button, LoadingBlock } from '../../ui';
@@ -119,11 +119,6 @@ function HealthRow({ h }: { h: IntegrationHealth }) {
           {h.lastErrorAt && h.status !== 'error' && <span className="set-meta">Last problem {whenText(h.lastErrorAt)}{lastProblem ? `: ${lastProblem}` : ''}</span>}
           {h.lastErrorAt && h.status === 'error' && <span className="set-meta">Failed at {clock(h.lastErrorAt)}</span>}
         </div>
-        {!h.verified && h.status !== 'off' && (
-          <p className="adm-unverified">
-            <FlaskConical size={14} aria-hidden /> Stand-in tested only, not yet checked against the real service
-          </p>
-        )}
       </div>
     </li>
   );

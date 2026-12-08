@@ -244,15 +244,6 @@ of volunteers, published under the MIT licence. Homewick does not include it; it
 is downloaded when you switch it on. The credit for knowing how each
 council's website works belongs to them.
 
-> **Tested against a stand-in, not against a real council.** This feature was
-> built and tested with a pretend helper and pretend council answers, because
-> the real council websites could not be reached while it was written. No
-> look-up has yet been run against a live council website, and the browser
-> option below has not been tried. Use **Check** in the set-up screen:
-> it shows you exactly what your council returns before anything is saved. If
-> it does not work for your council, your bins carry on exactly as you entered
-> them.
-
 ### Switching on the helper
 
 **With Docker Compose** — set this in `.env`, then rebuild:
@@ -743,9 +734,6 @@ Homewick shows "Not connected" and keeps the last known state, marked as such.
 Common causes: Home Assistant restarting (Homewick reconnects on its own), a
 changed address, or a deleted token (create a new one and enter it again).
 
-**Tested only against a stand-in Home Assistant so far** — the first connection
-to your own is the real test.
-
 ## Looking up a car (DVLA)
 
 With a key from the DVLA, Homewick fills in a car's make, colour, fuel, year, tax
@@ -756,7 +744,6 @@ dates later. Without a key, everything is typed in by hand and works the same.
   developer portal (free; approval can take a few days).
 - **Adding it:** **Vehicles → DVLA look-up → Set up** (admins).
 - **What is sent:** only the registration number, to the DVLA, with your key.
-- **Tested only against a stand-in so far.**
 
 ## Half-hourly charging prices (Octopus Agile)
 
@@ -764,7 +751,7 @@ If your electricity tariff is Octopus Agile, Homewick fetches the published
 half-hourly prices for your region (no account details, no key) and suggests the
 cheapest hours to charge the car. Prices are fetched at most a few times a day;
 if Octopus cannot be reached, Homewick uses the last prices it had and says so.
-Nothing about your household is sent. **Tested only against a stand-in so far.**
+Nothing about your household is sent.
 
 ## Importing a recipe from a web page
 

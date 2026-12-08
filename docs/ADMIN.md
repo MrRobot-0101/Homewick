@@ -18,7 +18,7 @@ Who can do what, in short:
 - [Devices and wall displays](#devices-and-wall-displays)
 - [Family members](#family-members)
 - [Switching areas on and off](#switching-areas-on-and-off)
-- [Integrations and what "not verified" means](#integrations-and-what-not-verified-means)
+- [Integrations and how they're doing](#integrations-and-how-theyre-doing)
 - [Backups and restoring](#backups-and-restoring)
 - [Exporting the household's data](#exporting-the-households-data)
 - [Recently deleted and the activity log](#recently-deleted-and-the-activity-log)
@@ -161,7 +161,7 @@ Money, Vehicles and Renewals are for grown-ups only whether or not they're
 switched on: children don't see them in the menu, and a direct link shows a
 friendly "This isn't available to you" page.
 
-## Integrations and what "not verified" means
+## Integrations and how they're doing
 
 **Settings → Integrations** (admins) has the keys and settings for outside
 services, and **How they're doing** at the top: every outside service Homewick
@@ -174,14 +174,6 @@ uses and when it last worked. It refreshes every minute.
 | **Not working** | The last attempt failed. The message says what to check. |
 | **Not heard from yet** | It's set up, but Homewick hasn't needed it yet. |
 | **Not set up** | You haven't set it up (or its area is switched off). Shown under "Show … services not set up". |
-
-**"Stand-in tested only, not yet checked against the real service"** means
-the connection was built from the service's published documentation and
-tested against a pretend version of it, but nobody has yet run it against the
-real service. It may well work; treat the first week as a trial and keep an
-eye on this page. This applies at the moment to every integration, including
-Home Assistant, Google Calendar, the DVLA look-up and the fuel and energy
-prices. It isn't a fault.
 
 **Remote access (Pangolin)** only shows what Homewick can see: whether requests
 are arriving through your `PUBLIC_URL` over `https`. Homewick can't test the
