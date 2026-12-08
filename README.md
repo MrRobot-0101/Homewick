@@ -125,9 +125,9 @@ boxes, running without Docker, and running from source with Node.js 22.
 
 ## Android app
 
-The Android app (app ID `app.hearth.family`) is not published yet. It will be released here with a SHA-256
-checksum once it has a production signing key and has been tested on real devices. Until then, install
-Homewick from Chrome as described above. See [docs/ANDROID.md](docs/ANDROID.md).
+The Android app is in development. For now, install Homewick from the browser: open your Homewick address in
+Chrome, then menu → **Add to Home screen** → **Install**. On iPhone or iPad, use Safari → **Share** → **Add
+to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 
 ## Updating
 
