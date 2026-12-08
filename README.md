@@ -79,7 +79,7 @@ The screenshots show a made-up demo household.
 ### Ember
 
 Ember is the household helper. It writes a short briefing for the day. With your own Anthropic API key it can
-also chat: "what's on this weekend?", "add milk to the shopping list".
+also chat: "what's on this weekend?", "add milk to the shopping list". See the [AI disclaimer](#ai-disclaimer).
 
 ### Privacy and customisation
 
@@ -176,6 +176,22 @@ Only the integrations you switch on talk to outside services, and the full list 
 
 Use an `https://` address, give adults a PIN, keep invite and display links to yourselves, and prefer a
 private network such as Tailscale to opening Homewick to the whole internet.
+
+## AI disclaimer
+
+Homewick is developed and maintained by RalphTech with the assistance of AI development tools.
+
+Ember, Homewick's optional AI assistant, may provide inaccurate, incomplete or outdated information. Its
+responses should not be relied upon for medical, legal, financial or emergency decisions.
+
+When an external AI provider is configured, relevant information may be processed by that provider and is
+subject to its privacy policy and terms of service.
+
+Whilst Homewick aims to provide appropriate safeguards, no AI system can guarantee completely accurate or
+appropriate responses. Parents and guardians are responsible for supervising children's use of AI features.
+
+Ember's AI features only run when an AI provider key is added, and they switch off as soon as the key is
+removed. Homewick's core functionality does not require an AI provider.
 
 ## Guides
 
