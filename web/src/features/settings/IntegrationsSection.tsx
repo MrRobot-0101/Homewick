@@ -43,7 +43,7 @@ export function IntegrationsSection() {
         field="anthropicApiKey"
         configured={s.integrationStatus.ai}
         current={s.integrations.anthropicApiKey}
-        unlocks="Lets you chat with Ember, and lets Ember write your briefings and suggestions in its own words rather than from built-in rules."
+        unlocks="The original way to connect Ember to Anthropic. Other providers, local models, routing and spending limits are in Settings → Ember AI."
         how={
           <>
             Create a key at{' '}

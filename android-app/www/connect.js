@@ -1,12 +1,12 @@
 /*
- * Hearth for Android — the bundled "connect" screen.
+ * Homewick for Android — the bundled "connect" screen.
  *
  * Plain JavaScript, no build step. It runs from the app's own files
  * (https://localhost inside the WebView) and its one job is to find out which
- * Hearth server this phone belongs to:
+ * Homewick server this phone belongs to:
  *
- *   1. ask for the address (or an invite link), 2. check it really is a Hearth
- *   server (GET <address>/api/health → { ok: true, name: "hearth" }), 3. save
+ *   1. ask for the address (or an invite link), 2. check it really is a Homewick
+ *   server (GET <address>/api/health answers ok and its API name), 3. save
  *   it with the Preferences plugin, 4. restart the app's activity, which then
  *   loads that server directly (see MainActivity.java).
  *
@@ -16,7 +16,7 @@
  *
  * Servers behind a reverse proxy that wants an extra HTTP header on every
  * request (Pangolin, Cloudflare Access…): the "Advanced" part of the form
- * collects those headers. They are saved under "hearth.headers" as
+ * collects those headers. They are saved under "homewick.headers" as
  * [{"name":"…","value":"…"}], sent with the health check below, and from then
  * on added natively to every request the app makes to that server
  * (AccessHeaderProxy.java). They are secrets: never log them, never put them
@@ -25,10 +25,10 @@
 (function () {
   'use strict';
 
-  var KEY_SERVER = 'hearth.serverUrl';
-  var KEY_LAST = 'hearth.lastServerUrl';
-  var KEY_PENDING = 'hearth.pendingConnect';
-  var KEY_HEADERS = 'hearth.headers';
+  var KEY_SERVER = 'homewick.serverUrl';
+  var KEY_LAST = 'homewick.lastServerUrl';
+  var KEY_PENDING = 'homewick.pendingConnect';
+  var KEY_HEADERS = 'homewick.headers';
   var HEALTH_TIMEOUT_MS = 8000;
 
   var cap = window.Capacitor;
@@ -129,15 +129,15 @@
 
   /**
    * Turn user input into { origins: [candidates to try, in order], path }.
-   * Accepts "hearth.example.ts.net", "192.168.1.20:4000", full URLs, invite
-   * links (…/join?code=…) and hearth://connect?url=… links. Throws a
+   * Accepts "homewick.example.ts.net", "192.168.1.20:4000", full URLs, invite
+   * links (…/join?code=…) and homewick://connect?url=… links. Throws a
    * human-readable Error when it cannot be an address.
    */
   function parseAddress(raw) {
     var text = String(raw || '').trim();
     if (!text) throw new Error('Enter the address of your Homewick server.');
 
-    var deep = /^hearth:\/\//i.test(text);
+    var deep = /^homewick:\/\//i.test(text);
     if (deep) {
       var inner = null;
       try {
@@ -173,7 +173,7 @@
       origins = ['https://' + hostPort, 'http://' + hostPort];
     }
 
-    // Keep the path only for invite links; everything else opens Hearth's home screen.
+    // Keep the path only for invite links; everything else opens Homewick's home screen.
     var path = '';
     if (/^\/join\/?$/.test(url.pathname) && url.searchParams.get('code')) {
       path = '/join?code=' + encodeURIComponent(url.searchParams.get('code'));
@@ -190,7 +190,7 @@
     return { origins: origins, path: path, explicitScheme: hasScheme, credentials: credentials };
   }
 
-  /* ───────── Extra request headers (for a reverse proxy in front of Hearth) ───────── */
+  /* ───────── Extra request headers (for a reverse proxy in front of Homewick) ───────── */
 
   var MAX_HEADERS = 8;
   var MAX_NAME_LENGTH = 64;
@@ -472,7 +472,7 @@
     });
   }
 
-  /* ───────── Checking that a Hearth server answers ───────── */
+  /* ───────── Checking that a Homewick server answers ───────── */
 
   function withTimeout(promise, ms) {
     return new Promise(function (resolve, reject) {
@@ -492,7 +492,7 @@
     });
   }
 
-  function isHearth(body) {
+  function isHomewick(body) {
     var data = body;
     if (typeof data === 'string') {
       try {
@@ -501,6 +501,7 @@
         return false;
       }
     }
+    // "hearth" is the server's fixed API name (kept so existing servers and scripts still match).
     return !!data && data.ok === true && data.name === 'hearth';
   }
 
@@ -518,8 +519,8 @@
 
   /** Turns an HTTP answer into a verdict. `location` is the Location header of a redirect, if any. */
   function judge(origin, status, body, contentType, location) {
-    if (status === 200 && isHearth(body)) return { result: 'ok' };
-    // The proxy in front of Hearth wants a header (or a different one) before it lets anything through.
+    if (status === 200 && isHomewick(body)) return { result: 'ok' };
+    // The proxy in front of Homewick wants a header (or a different one) before it lets anything through.
     if (status === 401 || status === 403 || status === 407) return { result: 'protected' };
     if (status >= 300 && status < 400) {
       var target = null;
@@ -535,12 +536,12 @@
       return { result: 'signin' };
     }
     if (status === 200 && (looksLikeHtml(body) || /text\/html/i.test(contentType || ''))) return { result: 'signin' };
-    return { result: 'not-hearth' };
+    return { result: 'not-homewick' };
   }
 
   /**
    * One request to <origin>/api/health, carrying `headers` (a list of { name, value }).
-   * Resolves { result: 'ok' | 'not-hearth' | 'unreachable' | 'protected' | 'signin' | 'moved', to? }.
+   * Resolves { result: 'ok' | 'not-homewick' | 'unreachable' | 'protected' | 'signin' | 'moved', to? }.
    *
    * Inside the app the request is made natively (CapacitorHttp), so it is not subject to CORS and
    * can reach a plain-http server from this https page. When there are headers it is also told not
@@ -570,7 +571,7 @@
       var options = { url: url, headers: sent, connectTimeout: HEALTH_TIMEOUT_MS, readTimeout: HEALTH_TIMEOUT_MS };
       if (headers.length) options.disableRedirects = true;
       return plugins.CapacitorHttp.get(options).then(function (res) {
-        if (!res) return { result: 'not-hearth' };
+        if (!res) return { result: 'not-homewick' };
         return judge(origin, res.status, res.data, headerOf(res.headers, 'content-type'), headerOf(res.headers, 'location'));
       });
     }
@@ -592,7 +593,7 @@
 
   /**
    * Try each candidate origin in turn, one request each. Resolves { origin } or
-   * { failure: 'not-hearth' | 'unreachable' | 'protected' | 'signin' | 'moved', at, to? }.
+   * { failure: 'not-homewick' | 'unreachable' | 'protected' | 'signin' | 'moved', at, to? }.
    * A "protected" or sign-in answer ends the search: asking again elsewhere would only add to the
    * proxy's count of refused attempts (some lock an address out for a while after too many).
    */
@@ -600,21 +601,21 @@
     var sawSomething = false;
     var index = 0;
     function next() {
-      if (index >= origins.length) return Promise.resolve({ failure: sawSomething ? 'not-hearth' : 'unreachable', at: origins[0] });
+      if (index >= origins.length) return Promise.resolve({ failure: sawSomething ? 'not-homewick' : 'unreachable', at: origins[0] });
       var origin = origins[index++];
       return checkHealth(origin, headers).then(function (verdict) {
         if (verdict.result === 'ok') return { origin: origin };
         if (verdict.result === 'protected' || verdict.result === 'signin' || verdict.result === 'moved') {
           return { failure: verdict.result, at: origin, to: verdict.to };
         }
-        if (verdict.result === 'not-hearth') sawSomething = true;
+        if (verdict.result === 'not-homewick') sawSomething = true;
         return next();
       });
     }
     return next();
   }
 
-  /** The sentence shown when no Hearth server was found. */
+  /** The sentence shown when no Homewick server was found. */
   function failureMessage(found, sentHeaders) {
     var shown = String(found.at || '').replace(/^https?:\/\//, '');
     switch (found.failure) {
@@ -628,7 +629,7 @@
           : 'Something answered at ' + shown + ', but with a sign-in page instead of Homewick. If this address is protected by a proxy, add the access header it gave you under Advanced. Otherwise check the address.';
       case 'moved':
         return 'That address sends the app on to ' + found.to + '. Enter that address instead.';
-      case 'not-hearth':
+      case 'not-homewick':
         return 'Something answered at ' + shown + ", but it isn't a Homewick server. Check the address (and the port, if it has one).";
       default:
         return "Couldn't reach " + shown + '. Check the address, and that this phone is on the same Wi-Fi or VPN as your Homewick server.';
@@ -638,12 +639,12 @@
   /* ───────── Opening the server ───────── */
 
   function openServer(origin, path) {
-    if (plugins.HearthShell) {
-      return plugins.HearthShell.restart(path ? { startPath: path } : {}).catch(function () {
+    if (plugins.HomewickShell) {
+      return plugins.HomewickShell.restart(path ? { startPath: path } : {}).catch(function () {
         window.location.replace(origin + (path || '/'));
       });
     }
-    // Not inside the Hearth app (or a very old build of it): a plain redirect.
+    // Not inside the Homewick app (or a very old build of it): a plain redirect.
     window.location.replace(origin + (path || '/'));
     return Promise.resolve();
   }
@@ -836,9 +837,9 @@
     changeServer();
   });
 
-  /** hearth://connect?url=… from a QR code or a message: fill it in and try it straight away. */
+  /** homewick://connect?url=… from a QR code or a message: fill it in and try it straight away. */
   function handleDeepLink(url) {
-    if (typeof url !== 'string' || !/^hearth:\/\//i.test(url) || busy) return;
+    if (typeof url !== 'string' || !/^homewick:\/\//i.test(url) || busy) return;
     var inner = null;
     try {
       inner = new URL(url).searchParams.get('url');
@@ -876,7 +877,7 @@
     }
   }
 
-  // Start: a saved server → open it; an address handed over by "switch Hearth" → try it; otherwise ask.
+  // Start: a saved server → open it; an address handed over by "switch Homewick" → try it; otherwise ask.
   Promise.all([prefGet(KEY_SERVER), prefGet(KEY_PENDING), prefGet(KEY_LAST), headersReady])
     .then(function (values) {
       var saved = values[0];
@@ -894,5 +895,5 @@
     });
 
   // For tests and for poking at it from the console.
-  window.hearthConnect = { parseAddress: parseAddress, isHearth: isHearth, connect: connect, validateHeaders: validateHeaders, judge: judge };
+  window.homewickConnect = { parseAddress: parseAddress, isHomewick: isHomewick, connect: connect, validateHeaders: validateHeaders, judge: judge };
 })();

@@ -161,6 +161,15 @@ const EXCLUDED_TABLES = new Set([
   'notification_state',
   'smarthome_samples',
   'request_log', // the offline outbox's request ids: bookkeeping, forgotten after two weeks
+  // Ember: each person's conversations and memories are private to them (a child's included), so an
+  // admin's export never carries them. Briefings, the response cache and pending confirmations are
+  // regenerated or short-lived.
+  'assistant_conversations',
+  'assistant_messages',
+  'assistant_briefings',
+  'ember_memory',
+  'ember_cache',
+  'ember_pending',
 ]);
 
 /** Columns that hold credentials, wherever they appear. */
@@ -333,7 +342,8 @@ What's NOT in here
 Passwords, PINs, sign-ins, invite codes, wall-display keys, notification keys, Google sign-in tokens,
 API keys, Home Assistant's token, the private address of Homewick's calendar link and the full addresses
 of calendar feeds (they can contain private keys). Deleted things waiting in Recently deleted, live
-locations, and caches are not included either. A backup (Settings → Backups) is the way to keep a
+locations, and caches are not included either, nor are Ember conversations and memories, which
+are private to each person. A backup (Settings → Backups) is the way to keep a
 complete copy that Homewick can be restored from; this export is for keeping and reading your data.
 ${skipped.length ? `\nFiles left out because they couldn't be read or cleaned:\n${skipped.map((s) => `  ${s}`).join('\n')}\n` : ''}`;
 

@@ -144,13 +144,34 @@ describe('installed web app', () => {
 describe('Android app', () => {
   const res = 'android-app/android/app/src/main/res';
 
-  it('keeps the app id, so it updates over the Hearth app and keeps its saved server', () => {
-    expect(read('android-app/capacitor.config.ts')).toMatch(/appId: 'app\.hearth\.family',/);
-    expect(read('android-app/android/app/build.gradle')).toMatch(/applicationId "app\.hearth\.family"/);
+  it('has no Hearth names left in the app, only the server API name it checks for', () => {
+    const skip = new Set(['node_modules', 'build', '.gradle', 'package-lock.json']);
+    const found: string[] = [];
+    const walk = (rel: string) => {
+      for (const e of fs.readdirSync(path.join(repo, rel), { withFileTypes: true })) {
+        if (skip.has(e.name)) continue;
+        const r = `${rel}/${e.name}`;
+        if (/hearth/i.test(e.name)) found.push(r);
+        if (e.isDirectory()) walk(r);
+        else if (/\.(java|xml|ts|mjs|js|json|html|css|gradle)$/.test(e.name)) {
+          read(r).split('\n').forEach((line, i) => {
+            if (/hearth/i.test(line.replace(/data\.name === 'hearth'|"hearth" is the server's fixed API name/g, ''))) found.push(`${r}:${i + 1}`);
+          });
+        }
+      }
+    };
+    walk('android-app');
+    expect(found).toEqual([]);
+  });
+
+  it('uses the Homewick app id everywhere', () => {
+    expect(read('android-app/capacitor.config.ts')).toMatch(/appId: 'app\.homewick',/);
+    expect(read('android-app/android/app/build.gradle')).toMatch(/applicationId "app\.homewick"/);
+    expect(read('android-app/android/app/build.gradle')).toMatch(/namespace = "app\.homewick"/);
     const strings = read(`${res}/values/strings.xml`);
     expect(strings).toContain('<string name="app_name">Homewick</string>');
-    expect(strings).toContain('<string name="package_name">app.hearth.family</string>');
-    expect(strings).toContain('<string name="custom_url_scheme">app.hearth.family</string>');
+    expect(strings).toContain('<string name="package_name">app.homewick</string>');
+    expect(strings).toContain('<string name="custom_url_scheme">app.homewick</string>');
   });
 
   it('has every launcher, notification and splash image its resources refer to', () => {
@@ -158,11 +179,11 @@ describe('Android app', () => {
     const exists = (rel: string) => fs.existsSync(path.join(repo, res, rel));
     for (const d of densities) {
       for (const f of ['ic_launcher', 'ic_launcher_round', 'ic_launcher_foreground', 'ic_launcher_monochrome']) expect(exists(`mipmap-${d}/${f}.png`), `${d} ${f}`).toBe(true);
-      expect(exists(`drawable-${d}/ic_stat_hearth.png`), `${d} ic_stat_hearth`).toBe(true);
+      expect(exists(`drawable-${d}/ic_stat_homewick.png`), `${d} ic_stat_homewick`).toBe(true);
       expect(exists(`drawable-port-${d}/splash.png`) && exists(`drawable-land-${d}/splash.png`), `${d} splash`).toBe(true);
     }
     // The web app asks Android for this small icon by name.
-    expect(read('web/src/native/reminders.ts')).toContain("const SMALL_ICON = 'ic_stat_hearth';");
+    expect(read('web/src/native/reminders.ts')).toContain("const SMALL_ICON = 'ic_stat_homewick';");
 
     const colours = fs.readdirSync(path.join(repo, res)).filter((d) => d.startsWith('values')).map((d) => fs.readdirSync(path.join(repo, res, d)).map((f) => read(`${res}/${d}/${f}`)).join('\n')).join('\n');
     for (const file of ['ic_launcher.xml', 'ic_launcher_round.xml']) {

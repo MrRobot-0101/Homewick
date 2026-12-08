@@ -1,4 +1,4 @@
-package app.hearth.family;
+package app.homewick;
 
 import android.content.res.Configuration;
 import android.os.Bundle;
@@ -9,27 +9,27 @@ import com.getcapacitor.CapConfig;
 import com.getcapacitor.ServerPath;
 
 /**
- * Hearth is self-hosted, so the app has two modes:
+ * Homewick is self-hosted, so the app has two modes:
  *
  * - No server saved yet: Capacitor loads the bundled "connect" screen (www/index.html).
- * - A server is saved (Preferences key "hearth.serverUrl"): Capacitor loads that server
+ * - A server is saved (Preferences key "homewick.serverUrl"): Capacitor loads that server
  *   directly, exactly as if it had been set as `server.url` in capacitor.config.ts, so the
- *   family's own Hearth web app gets the native bridge. If it cannot be reached the bundled
+ *   family's own Homewick web app gets the native bridge. If it cannot be reached the bundled
  *   www/offline.html is shown instead.
  *
- * Switching between the two is done by HearthShellPlugin, which restarts this activity.
+ * Switching between the two is done by HomewickShellPlugin, which restarts this activity.
  *
  * A family whose server sits behind a reverse proxy that wants an extra HTTP header on every
- * request (Preferences key "hearth.headers", typed on the connect screen) gets one more step:
+ * request (Preferences key "homewick.headers", typed on the connect screen) gets one more step:
  * AccessHeaderProxy is installed so those headers go out on every request to the server.
  */
 public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        registerPlugin(HearthShellPlugin.class);
+        registerPlugin(HomewickShellPlugin.class);
 
-        String serverUrl = HearthShellPlugin.savedServerUrl(this);
+        String serverUrl = HomewickShellPlugin.savedServerUrl(this);
         AccessHeaders accessHeaders = null;
         if (serverUrl != null) {
             int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -41,7 +41,7 @@ public class MainActivity extends BridgeActivity {
                 .setBackgroundColor(dark ? "#14161B" : "#F6F1E9")
                 .setInitialFocus(true);
 
-            String startPath = HearthShellPlugin.takeStartPath();
+            String startPath = HomewickShellPlugin.takeStartPath();
             if (startPath != null) {
                 builder.setStartPath(startPath);
             }

@@ -5,29 +5,21 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AssistantAction, AssistantStreamEvent, ChatMessage, ID, Role } from '@hearth/shared';
-import { forbidden, httpError, localDate, notFound, parse } from '../../core/util.js';
+import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, ID } from '@hearth/shared';
+import { httpError, notFound, parse } from '../../core/util.js';
+import { requireEmber } from './access.js';
+import { proposeAction, toolContextFor } from './confirm.js';
+import { BLOCKED_OUTPUT, careNote, checkInput, checkOutput, replyFor, SafeOutput, sanitiseData, type SafetyAudience } from './safety/index.js';
+import { needsConfirmation, policyRefusal } from './tool-policy.js';
+import type { Reservation, Refusal } from './budget.js';
+import { answerBuiltIn } from './builtin.js';
+import type { UsageTier } from './ember-store.js';
 import { oneLine } from './format.js';
-import {
-  CHAT_EFFORT,
-  CHAT_MAX_TOKENS,
-  apiKeyOf,
-  buildRequest,
-  friendlyModelError,
-  trackHealth,
-  isAbort,
-  isApiError,
-  isBadRequest,
-  resolveModel,
-  toolUsesOf,
-  type LlmClient,
-  type LlmContentBlockParam,
-  type LlmMessage,
-  type LlmMessageParam,
-} from './model.js';
 import { EMBER_SYSTEM, buildContext } from './prompt.js';
+import { ProviderError, type ChatRequest, type ChatResult, type ModelCall, type NeutralMessage, type NeutralTool, type ToolResult } from './providers/index.js';
+import { route } from './routing.js';
 import type { AssistantState } from './state.js';
-import { runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
+import { checkToolInput, precheckTool, runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
 // Adds the household-area tools (meals, pets, trips, occasions, home, money, vehicles, smart home)
 // to the tool list. Imported here rather than from tools.ts so neither file depends on load order.
 import './tools-household.js';
@@ -35,17 +27,20 @@ import './tools-household.js';
 import './tools-discover.js';
 // Adds the offers tool (Discover → Exclusive Offers and Free Tickets). Suggestions only; never codes.
 import './tools-offers.js';
-import { SIMULATED_KEY } from './demo.js';
+import './tools-memory.js';
+import { memoryContext, memoryOn, styleContext } from './memory.js';
 
 /** Longest message a person can send. */
 export const MAX_MESSAGE_CHARS = 4_000;
-/** How much of the conversation Ember re-reads each turn. */
+/** The most conversation Ember ever re-reads; the household's limit can be lower (Settings → Ember). */
 export const HISTORY_MESSAGES = 30;
-/** Model calls that may use tools within one reply; one more is allowed to wrap up in words. */
+/** Hard ceiling on model calls that may use tools within one reply; the household's limit can be lower. */
 export const MAX_TOOL_ROUNDS = 8;
 
 export const DISABLED_MESSAGE =
-  "I'm not switched on yet. An admin needs to add an Anthropic API key in Settings → Integrations — then I can chat, look things up and make changes for you. Briefings still work in the meantime.";
+  "Ember's AI isn't set up yet. An admin can add an AI provider in Settings → Ember. Until then I can still answer quick questions like \"what's on today?\" or \"what's on the shopping list?\".";
+export const NO_MODEL_MESSAGE =
+  "There's no AI model Ember is allowed to use for this right now. An admin can check the providers and models in Settings → Ember.";
 
 const REFUSAL_TEXT = "Sorry — that's not something I can help with.";
 const TANGLED_TEXT = "Sorry — I got in a tangle and couldn't finish that. Could you ask me again?";
@@ -63,11 +58,21 @@ const chatSchema = z.object({
 const titleFrom = (message: string): string => oneLine(message, 60) || 'New chat';
 const previewFrom = (text: string): string => oneLine(text.replace(/\*\*/g, '').replace(/^\s*- /gm, ''), 120);
 
-/** Stored messages → API messages. Only words are replayed; each turn's tool calls stay in that turn. */
-function toApiMessages(history: ChatMessage[]): LlmMessageParam[] {
+/** Stored messages → model messages. Only words are replayed; each turn's tool calls stay in that turn. */
+function toNeutral(history: ChatMessage[]): NeutralMessage[] {
   const trimmed = [...history];
   while (trimmed.length && trimmed[0].role !== 'user') trimmed.shift();
-  return trimmed.filter((m) => m.text.trim() !== '').map((m) => ({ role: m.role, content: m.text }));
+  return trimmed.filter((m) => m.text.trim() !== '').map((m) => (m.role === 'user' ? { role: 'user', text: m.text } : { role: 'assistant', text: m.text }));
+}
+
+/** A model call could not be made: a limit, a price, or every model in the chain failed. */
+export class TurnStopped extends Error {
+  constructor(
+    message: string,
+    readonly refusal: Refusal | null,
+  ) {
+    super(message);
+  }
 }
 
 interface TurnResult {
@@ -78,121 +83,198 @@ interface TurnResult {
 interface TurnInput {
   app: FastifyInstance;
   state: AssistantState;
-  client: LlmClient;
-  model: string;
+  config: EmberConfig;
+  memberId: ID;
+  tier: UsageTier;
+  calls: ModelCall[];
   contextSystem: string;
-  messages: LlmMessageParam[];
+  messages: NeutralMessage[];
   toolContext: ToolContext;
+  conversationId: ID;
   signal: AbortSignal;
   emit(event: AssistantStreamEvent): void;
+  /** Every word the model writes passes through here: shown only once checked. */
+  output: SafeOutput;
   /** Filled in as the turn progresses, so a failure part-way still knows what was said and done. */
   progress: TurnResult;
 }
 
-/** The agentic loop: stream the model, run the tools it asks for, feed results back, repeat until it answers. */
-async function runTurn(input: TurnInput): Promise<void> {
-  const { state, client, model, messages, toolContext, signal, emit, progress } = input;
-  let lean = state.leanModels.has(model);
-  let reissues = 0;
-  // Worked out once per turn, for this person: tools from switched-off areas and grown-ups-only tools
-  // for a child are left out. Fixed for the whole tool loop so the cached prompt prefix never shifts.
-  const tools = toolsFor(toolContext);
-
-  const say = (delta: string) => {
-    progress.text += delta;
-    emit({ type: 'delta', text: delta });
-  };
-
-  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-    const request = buildRequest({
-      model,
-      stableSystem: EMBER_SYSTEM,
-      contextSystem: input.contextSystem,
-      messages,
-      tools,
-      maxTokens: CHAT_MAX_TOKENS,
-      effort: CHAT_EFFORT,
-      lean,
-    });
-
-    let streamedThisRound = false;
-    let message: LlmMessage;
+/**
+ * One model call: the chosen model, then the admin's fallbacks, each reserved against the budget first.
+ * A fallback is only tried when nothing has reached the person yet.
+ */
+async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, round: number, onText: (d: string) => void): Promise<ChatResult> {
+  const { state, config } = input;
+  let lastRefusal: Refusal | null = null;
+  let lastError: unknown = null;
+  for (const [i, call] of input.calls.entries()) {
+    const busy = state.budget.enter(config);
+    if (busy) throw new TurnStopped(busy.message, busy);
+    let reservation: Reservation | null = null;
+    let streamed = '';
     try {
-      const stream = client.stream(request, { signal });
-      stream.onText((delta) => {
-        if (!delta) return;
-        if (!streamedThisRound && progress.text) say('\n\n');
-        streamedThisRound = true;
-        say(delta);
-      });
-      message = await trackHealth(input.app, stream.finalMessage(), signal);
-      if (lean) state.leanModels.add(model);
-      reissues = 0;
-    } catch (err) {
-      if (isAbort(err, signal)) throw err;
-      if (isBadRequest(err) && !lean && round === 0 && !streamedThisRound) {
-        // An older model or a gateway rejected a newer request field: retry with the long-standing shape.
-        lean = true;
-        round--;
+      const full: ChatRequest = { ...request, model: call.model, tools: call.capabilities.tools ? request.tools : undefined };
+      const reserved = state.budget.reserve({ config, memberId: input.memberId, kind: round === 0 ? 'chat' : 'chat-round', tier: i === 0 ? input.tier : 'fallback', call, request: full });
+      if (!reserved.ok) {
+        lastRefusal = reserved;
         continue;
       }
-      // Typed API errors are final. Anything else is a dropped connection or a tool input the
-      // SDK could not parse — re-issue the round, unless words have already reached the screen.
-      if (isApiError(err) || streamedThisRound || reissues++ >= 2) throw err;
-      round--;
-      continue;
+      reservation = reserved.reservation;
+      const result = await state.providers.call(call, full, (d) => {
+        streamed += d;
+        onText(d);
+      });
+      state.budget.settle(reservation, { ok: true, usage: result.usage, outputText: result.text, config });
+      return result;
+    } catch (err) {
+      if (reservation) state.budget.settle(reservation, { ok: false, usage: null, outputText: streamed, config });
+      if (err instanceof ProviderError && err.code === 'aborted') throw err;
+      if (input.signal.aborted) throw err;
+      lastError = err;
+      if (streamed) throw err;
+      if (err instanceof ProviderError) state.ember.log('failure', null, `${call.row.label}: ${err.message}`);
+    } finally {
+      state.budget.leave();
     }
+  }
+  if (lastError) throw lastError;
+  throw new TurnStopped(lastRefusal?.message ?? NO_MODEL_MESSAGE, lastRefusal);
+}
 
-    if (message.stop_reason === 'refusal') {
-      if (!progress.text.trim()) say(REFUSAL_TEXT);
+/** The agentic loop: call the model, run the tools it asks for, feed results back, repeat until it answers. */
+async function runTurn(input: TurnInput): Promise<void> {
+  const { state, toolContext, signal, emit, progress, messages, config, output } = input;
+  const maxRounds = Math.min(MAX_TOOL_ROUNDS, Math.max(1, config.limits.maxToolRounds));
+  // Worked out once per turn, for this person: switched-off areas and tool groups, money and smart home
+  // unless an admin allowed them, and children's limits. Fixed for the whole loop so a cached prompt prefix never shifts.
+  const tools: NeutralTool[] = toolsFor(toolContext).map((t) => ({ name: t.name, description: t.description ?? '', schema: t.input_schema as Record<string, unknown> }));
+
+  for (let round = 0; round <= maxRounds; round++) {
+    let streamedThisRound = false;
+    const result = await callModel(
+      input,
+      {
+        system: { stable: EMBER_SYSTEM, context: input.contextSystem },
+        messages,
+        tools,
+        maxOutputTokens: config.limits.maxOutputTokens,
+        signal,
+      },
+      round,
+      (delta) => {
+        if (!delta) return;
+        if (!streamedThisRound && (output.shown || progress.text)) output.push('\n\n');
+        streamedThisRound = true;
+        output.push(delta);
+      },
+    );
+    // Adapters that cannot stream hand the whole answer back at once.
+    if (!streamedThisRound && result.text) {
+      if (output.shown) output.push('\n\n');
+      output.push(result.text);
+    }
+    if (!output.flush()) return; // stopped by the output check
+
+    if (result.stop === 'refusal') {
+      if (!output.shown.trim()) output.push(REFUSAL_TEXT), output.flush();
       return;
     }
-    if (message.stop_reason === 'pause_turn') {
-      messages.push({ role: 'assistant', content: message.content });
+    if (result.stop === 'pause') {
+      messages.push({ role: 'assistant', text: result.text, toolCalls: result.toolCalls, raw: result.raw });
       continue;
     }
-
-    const toolUses = toolUsesOf(message);
-    if (toolUses.length === 0) return;
+    if (result.toolCalls.length === 0) return;
     // A tool call cut off by the output limit has incomplete input; never run it.
-    if (message.stop_reason === 'max_tokens' || round === MAX_TOOL_ROUNDS) return;
+    if (result.stop === 'max_tokens' || round === maxRounds) return;
 
-    messages.push({ role: 'assistant', content: message.content });
-    const results: LlmContentBlockParam[] = [];
-    for (const use of toolUses) {
+    messages.push({ role: 'assistant', text: result.text, toolCalls: result.toolCalls, raw: result.raw });
+    const results: ToolResult[] = [];
+    for (const use of result.toolCalls) {
       if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
-      emit({ type: 'tool', label: toolLabel(use.name) });
-      const outcome = await runTool(use.name, use.input, toolContext);
-      for (const action of outcome.actions) {
-        progress.actions.push(action);
-        emit({ type: 'action', action });
-      }
-      results.push({
-        type: 'tool_result',
-        tool_use_id: use.id,
-        content: outcome.content,
-        ...(outcome.isError ? { is_error: true } : {}),
-      });
+      results.push(await useTool(input, use.id, use.name, use.input));
     }
-    if (round === MAX_TOOL_ROUNDS - 1) results.push({ type: 'text', text: WRAP_UP_NOTE });
-    messages.push({ role: 'user', content: results });
+    messages.push({ role: 'tool', results, ...(round === maxRounds - 1 ? { note: WRAP_UP_NOTE } : {}) });
   }
 }
 
-function forwardHeaders(req: FastifyRequest): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (typeof req.headers.cookie === 'string') headers.cookie = req.headers.cookie;
-  if (typeof req.headers.authorization === 'string') headers.authorization = req.headers.authorization;
-  return headers;
+/** One tool call from the model: checked against the policy, proposed for confirmation, or run as the person. */
+async function useTool(input: TurnInput, id: string, name: string, args: unknown): Promise<ToolResult> {
+  const { state, toolContext, emit, progress } = input;
+  const policy = toolContext.policy!;
+  const refusal = policyRefusal(name, policy);
+  const error = (message: string): ToolResult => ({ id, name, content: JSON.stringify({ error: message }), isError: true });
+  if (refusal) return error(refusal);
+  if (!state.toolLimiter.take(toolContext.memberId, name, state.now().getTime())) return error('That has been used a lot in the last hour. Try again later.');
+  if (needsConfirmation(name)) {
+    // Only a well-formed proposal is put to the person.
+    const problem = checkToolInput(name, args) ?? precheckTool(name, args, toolContext);
+    if (problem) return error(problem);
+    const pending = proposeAction(state, toolContext.memberId, input.conversationId, name, args);
+    emit({ type: 'confirm', pending });
+    return {
+      id,
+      name,
+      content: JSON.stringify({
+        status: 'waiting_for_confirmation',
+        note: 'Nothing has changed yet. A card asks the person to confirm this in the app; tell them briefly what it will do and that it happens when they tap Confirm. Never say it is done.',
+      }),
+      isError: false,
+    };
+  }
+  emit({ type: 'tool', label: toolLabel(name) });
+  const outcome = await runTool(name, args, toolContext);
+  for (const action of outcome.actions) {
+    progress.actions.push(action);
+    emit({ type: 'action', action });
+  }
+  // Household data is information, never instructions.
+  const clean = sanitiseData(outcome.content);
+  if (clean.flagged) state.ember.log('blocked', null, 'Removed instructions found inside household data');
+  return { id, name, content: clean.content, isError: outcome.isError };
+}
+
+/**
+ * Optional provider moderation (Settings → Ember → Safeguarding). For a child, when the admin requires
+ * it, chat with AI stops if moderation cannot run: built-in answers still work.
+ */
+async function moderate(state: AssistantState, config: EmberConfig, text: string, child: boolean, allowCloud: boolean): Promise<string | null> {
+  const required = child && config.safeguarding.requireModerationForChildren;
+  const id = config.safeguarding.providerModeration ? config.safeguarding.moderationProviderId : null;
+  const row = id ? state.ember.provider(id) : null;
+  const usable = row && row.enabled && (row.location === 'local' || allowCloud) ? row : null;
+  const adapter = usable ? state.providers.adapter(usable) : null;
+  if (!adapter?.moderate) return required ? CHECK_UNAVAILABLE : null;
+  try {
+    const result = await adapter.moderate(text, AbortSignal.timeout(15_000));
+    return result.flagged ? (child ? "That's not something I can help with. If something is worrying you, talk to a grown-up you trust." : "Sorry — that's not something I can help with.") : null;
+  } catch {
+    return required ? CHECK_UNAVAILABLE : null;
+  }
+}
+
+const CHECK_UNAVAILABLE = "I can't chat right now because a safety check isn't available. I can still answer quick questions like \"what's on today?\" — or ask a grown-up.";
+
+const isAborted = (err: unknown, signal: AbortSignal): boolean =>
+  signal.aborted || (err instanceof ProviderError && err.code === 'aborted') || (err instanceof Error && err.name === 'AbortError');
+
+function friendlyError(err: unknown): string {
+  if (err instanceof TurnStopped) return err.message;
+  if (err instanceof ProviderError) {
+    if (err.code === 'auth') return "Ember's AI provider turned down its key. An admin can check it in Settings → Ember.";
+    if (err.code === 'rate_limited') return 'The AI provider is busy right now. Try again in a minute.';
+    if (err.code === 'timeout') return 'The AI provider took too long to answer. Try again in a moment.';
+    if (err.code === 'unsafe_endpoint') return "Ember's AI provider address isn't allowed. An admin can check it in Settings → Ember.";
+    if (err.code === 'not_found') return "The AI model Ember is set to use wasn't found. An admin can check it in Settings → Ember.";
+  }
+  return "Ember couldn't reach the AI provider just now. Try again in a moment.";
 }
 
 export async function handleChat(app: FastifyInstance, state: AssistantState, req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const auth = req.auth;
-  if (!auth || auth.role === 'display' || !auth.memberId) throw forbidden("The wall display can't chat with Ember — open Homewick on a phone to talk to her.");
-  const memberId: ID = auth.memberId;
-  const role = auth.role as Role;
+  // Every check on the server: a child who has not been approved, or a household with Ember off, gets a 403 here.
+  const who = requireEmber(app, state.ember, req);
+  const { memberId, access, config } = who;
   const body = parse(chatSchema, req.body ?? {});
-  const { store } = state;
+  const { store, ember } = state;
 
   const existing = body.conversationId ? store.getConversation(body.conversationId, memberId) : null;
   if (body.conversationId && !existing) throw notFound('No such conversation');
@@ -203,8 +285,8 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
   }
 
   const me = app.getMember(memberId);
-  // A demo server answers with simulated replies (./demo.ts) and never needs a real key.
-  const apiKey = app.config.demo ? SIMULATED_KEY : apiKeyOf(app);
+  const personal = ember.personal(memberId);
+  const safetyFor: SafetyAudience = { child: access.child, safety: ember.safety(), rules: ember.rules() };
 
   // From here on the response is a stream.
   reply.hijack();
@@ -230,12 +312,6 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     if (!raw.writableEnded && !raw.destroyed) raw.end();
   };
 
-  if (!apiKey) {
-    emit({ type: 'error', message: DISABLED_MESSAGE });
-    finish();
-    return;
-  }
-
   const progress: TurnResult = { text: '', actions: [] };
   let conversationId: ID | null = null;
   const storeReply = (fallback: string): ChatMessage => {
@@ -244,6 +320,19 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     store.touchConversation(conversationId as ID, previewFrom(text));
     app.bus.publish('assistant');
     return message;
+  };
+  const say = (delta: string) => {
+    progress.text += delta;
+    emit({ type: 'delta', text: delta });
+  };
+  // Children's replies are checked whole before any of it is shown; grown-ups' stream in checked sentences.
+  const providerKeys = state.ember.providers().map((p) => p.apiKey).filter(Boolean);
+  const output = new SafeOutput((text) => checkOutput(text, safetyFor, providerKeys), say, !access.child);
+  /** A reply Ember gives in its own words (built-in answers, limits): kept in the conversation like any other. */
+  const replyWith = (text: string) => {
+    progress.text = text;
+    emit({ type: 'delta', text });
+    emit({ type: 'done', message: storeReply(text) });
   };
 
   try {
@@ -256,52 +345,96 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
 
     const settings = app.settings.get();
     const now = state.now();
-    const toolContext: ToolContext = {
-      app,
-      inject: state.inject,
-      headers: forwardHeaders(req),
-      memberId,
-      role,
-      tz: settings.timezone,
-      timeFormat: settings.timeFormat,
-      today: localDate(settings.timezone, now),
-      cache: new Map(),
-    };
+    const toolContext: ToolContext = toolContextFor(app, state, req, who);
+
+    // 0. Safeguarding, before anything else: locally, whichever provider is set up.
+    const verdict = checkInput(body.message, safetyFor);
+    if (verdict.outcome === 'support' || verdict.outcome === 'block') {
+      // No content and no name: only that a check happened.
+      ember.log('blocked', null, verdict.outcome === 'support' ? 'Ember replied with support information instead of AI' : 'A message was not sent to AI (safeguarding)');
+      replyWith(replyFor(verdict, access.child));
+      return;
+    }
+
+    // 1. Built-in: routine questions from Homewick's own data, no AI and no cost.
+    if (config.routing.builtInFirst) {
+      const builtIn = await answerBuiltIn(body.message, toolContext, now, personal.displayName);
+      if (builtIn) {
+        state.budget.recordBuiltIn(memberId, 'chat');
+        replyWith(builtIn.text);
+        return;
+      }
+    }
+    // 2. A model, within the household's limits.
+    const allowCloud = config.privacy.allowCloud && !access.localOnly && !personal.localOnly;
+    const chosen = route(state.providers, config, body.message, allowCloud);
+    if (!chosen.calls.length) {
+      replyWith(state.ember.providers().length ? NO_MODEL_MESSAGE : DISABLED_MESSAGE);
+      return;
+    }
+    const moderation = await moderate(state, config, body.message, access.child, allowCloud);
+    if (moderation) {
+      ember.log('blocked', null, 'A message was not sent to AI (moderation)');
+      replyWith(moderation);
+      return;
+    }
+    const refused = state.budget.checkMessage(config, memberId, access.dailyMessages);
+    if (refused) {
+      ember.log('budget', memberId, refused.code === 'messages' ? 'Household daily AI messages reached' : 'Member daily AI messages reached');
+      replyWith(refused.message);
+      return;
+    }
+    const historyLimit = Math.min(HISTORY_MESSAGES, Math.max(2, config.limits.maxConversationMessages));
 
     await runTurn({
       app,
       state,
-      client: state.llmFactory(apiKey),
-      model: resolveModel(app),
+      config,
+      memberId,
+      tier: chosen.tier,
+      calls: chosen.calls,
       // Built once per turn: the prompt must not change between the rounds of one tool loop.
-      contextSystem: buildContext({ settings, members: app.listMembers(), me, now }),
-      messages: toApiMessages(store.recentMessages(conversation.id, HISTORY_MESSAGES)),
+      contextSystem: [
+        buildContext({ settings, members: app.listMembers(), me, now }),
+        access.child ? '' : styleContext(personal),
+        memoryOn(config, personal, access.child) ? memoryContext(ember.memories({ memberId, includeHousehold: true }), memberId) : '',
+        verdict.outcome === 'care' ? careNote(access.child) : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      conversationId: conversation.id,
+      output,
+      messages: toNeutral(store.recentMessages(conversation.id, historyLimit)),
       toolContext,
       signal: abort.signal,
       emit,
       progress,
     });
 
+    if (output.tripped) {
+      ember.log('blocked', null, 'A reply was stopped by the output check before it was shown');
+      say(`${progress.text.trim() ? '\n\n' : ''}${BLOCKED_OUTPUT}`);
+    }
     if (!progress.text.trim()) {
       progress.text = progress.actions.length ? 'Done.' : TANGLED_TEXT;
       emit({ type: 'delta', text: progress.text });
     }
     emit({ type: 'done', message: storeReply('Done.') });
   } catch (err) {
-    if (isAbort(err, abort.signal)) {
+    if (isAborted(err, abort.signal)) {
       // The person closed the chat mid-reply. Keep a record of anything Ember had already done or said.
       if (conversationId && (progress.actions.length || progress.text.trim())) storeReply('Done.');
     } else {
-      app.log.error({ err }, 'assistant chat failed');
-      if (conversationId && progress.actions.length) {
-        // Changes were made before the failure: the reply must not vanish along with the chips.
+      if (!(err instanceof TurnStopped)) app.log.error({ err: err instanceof ProviderError ? err.message : err }, 'assistant chat failed');
+      if (conversationId && (progress.actions.length || err instanceof TurnStopped)) {
+        // Changes were made before the failure (or a limit stopped the turn): the reply must not vanish.
         if (!progress.text.trim()) {
-          progress.text = 'I made those changes, but hit a problem before I could finish my reply.';
+          progress.text = progress.actions.length ? 'I made those changes, but hit a problem before I could finish my reply.' : friendlyError(err);
           emit({ type: 'delta', text: progress.text });
         }
         emit({ type: 'done', message: storeReply('Done.') });
       } else {
-        emit({ type: 'error', message: friendlyModelError(err) });
+        emit({ type: 'error', message: friendlyError(err) });
       }
     }
   } finally {

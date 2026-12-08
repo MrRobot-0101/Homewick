@@ -11,7 +11,7 @@
  * The outputs are committed, so this only needs re-running when the artwork changes.
  * Requires the Android project to exist (npx cap add android).
  *
- * Resource names are kept from the Hearth app (ic_stat_hearth, hearth_background): code and styles refer to them.
+ * Resource names (ic_stat_homewick, homewick_background) are referred to by code and styles.
  */
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -100,7 +100,7 @@ for (const [name, k] of Object.entries(DENSITIES)) {
   note(path.join(dir, 'ic_launcher_monochrome.png'));
 
   // Notification small icon (24dp, white on transparent — Android tints it).
-  const stat = path.join(resDir, `drawable-${name}`, 'ic_stat_hearth.png');
+  const stat = path.join(resDir, `drawable-${name}`, 'ic_stat_homewick.png');
   await render(markSvg({ fraction: 1, ink: WHITE }), 24 * k, stat);
   note(stat);
 }

@@ -1,6 +1,6 @@
 /**
  * Access headers: extra HTTP request headers that a reverse proxy in front of
- * this Hearth insists on (Pangolin, Cloudflare Access…). The family types them
+ * this Homewick insists on (Pangolin, Cloudflare Access…). The family types them
  * into the Android app's connect screen; see docs/ANDROID.md.
  *
  * The app adds them natively to every request that has no body (pages,
@@ -11,7 +11,7 @@
  * never touched: the headers are secrets.
  *
  * How they get here: before any page script runs, the app defines
- * `window.__hearthAccessHeaders` (only in documents of the server's origin).
+ * `window.__homewickAccessHeaders` (only in documents of the server's origin).
  * `installAccessHeaders()` reads it once, removes it, and keeps the values in
  * this module — never in storage, never in a log, never in a URL.
  */
@@ -23,7 +23,7 @@ interface AccessHeader {
 }
 
 interface ShellWindow {
-  __hearthAccessHeaders?: unknown;
+  __homewickAccessHeaders?: unknown;
 }
 
 let headers: readonly AccessHeader[] = [];
@@ -33,7 +33,7 @@ function readFromShell(): AccessHeader[] {
   const list: AccessHeader[] = [];
   try {
     const w = window as unknown as ShellWindow;
-    const raw = w.__hearthAccessHeaders;
+    const raw = w.__homewickAccessHeaders;
     if (Array.isArray(raw)) {
       for (const item of raw as unknown[]) {
         const h = item as Partial<AccessHeader> | null;
@@ -41,7 +41,7 @@ function readFromShell(): AccessHeader[] {
       }
     }
     try {
-      delete w.__hearthAccessHeaders;
+      delete w.__homewickAccessHeaders;
     } catch {
       /* not configurable: leave it */
     }

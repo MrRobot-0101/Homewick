@@ -202,7 +202,7 @@ win over the environment.
 **gcal** (`modules/gcal`, topics `feeds` for connection/link state, `events` when a pull changes events) — two-way Google Calendar sync, one Google account per adult. Uses `googleClientId` / `googleClientSecret` from `IntegrationSettings` (admin-only, blanked for everyone else). Tokens live only in SQLite (`gcal_accounts`) and are never returned or logged.
 - `GET /api/gcal/status` → `GoogleSyncStatus` (the caller's own connection; `redirectUri` is the address to register with Google)
 - `POST /api/gcal/connect` (adult, `GoogleConnectInput`) → `{ url }` — Google's consent page; carries a single-use `state` bound to the caller's session, valid 10 minutes. `409 not_configured` without client details.
-- `GET /api/gcal/callback?state=&code=` (public; validated by `state` alone) → `302 /settings/calendars?google=connected` or `?google=error&reason=expired|denied|permission|no_refresh|not_configured|unreachable|exchange|google` (an HTML hand-back page with a `hearth://open?path=…` link when the connect was started with `returnTo: 'app'`)
+- `GET /api/gcal/callback?state=&code=` (public; validated by `state` alone) → `302 /settings/calendars?google=connected` or `?google=error&reason=expired|denied|permission|no_refresh|not_configured|unreachable|exchange|google` (an HTML hand-back page with a `homewick://open?path=…` link when the connect was started with `returnTo: 'app'`)
 - `DELETE /api/gcal/connection[?keepEvents=1|0]` (adult; default 1 = keep events as ordinary local events) → `{ ok: true, removedEvents }`
 - `GET /api/gcal/calendars` (adult) → `GoogleCalendarInfo[]` · `PUT /api/gcal/links` (adult, `GoogleLinksInput` — the complete set of linked calendars; ones left out are unlinked) → `GoogleSyncStatus` · `POST /api/gcal/sync` (adult) → `GoogleSyncStatus`
 - Job `gcal-sync` pulls every linked calendar every 5 minutes; local changes are pushed from a queue straight after the edit's response. Two-way events are ordinary `source: 'local'` events plus a row in `gcal_event_links`; events from an import-only link are `source: 'feed'` with `feedId: null` (read-only). Conflict rule: last writer wins (Google `updated` vs Homewick `updatedAt`). See the header of `modules/gcal/sync.ts`.
@@ -659,3 +659,26 @@ hearth. Personality: warm, quick, lightly playful, never sarcastic; plain
 British English; brief by default; proactive about clashes, weather and
 forgotten things; kind to children; honest about what it can't do. Visually: a
 friendly animated flame with eyes, in the app's ember-orange/gold.
+
+### How Ember works (0.6)
+
+All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md](EMBER.md).
+
+- **Providers** (`providers/`):
+  - one neutral request and reply shape;
+  - adapters for OpenAI-compatible APIs (OpenAI, DeepSeek, Groq, OpenRouter, Ollama, LM Studio, custom), Anthropic and Gemini;
+  - `ProviderService` handles per-provider rate limits, timeouts, retries (0–2, never after text has streamed), health, and the fallback chain (a local primary never falls back to cloud);
+  - `endpoint.ts` checks every address, so local providers stay on the household's network and cloud providers stay off it (SSRF).
+- **Cost** (`budget.ts`, `routing.ts`, `builtin.ts`):
+  - built-in answers first;
+  - then the everyday or advanced model;
+  - each paid call reserves its worst-case cost in one transaction before it runs, then settles to the reported or estimated cost (`ember_usage`; no content).
+- **Access and tools** (`access.ts`, `tool-policy.ts`, `confirm.ts`):
+  - `requireEmber` guards every entry point;
+  - `TOOL_POLICY` lists every tool's group, sensitivity, children flag, hourly limit and whether it needs confirming;
+  - confirmed actions run only from `POST /api/assistant/pending/:id/confirm`, claimed atomically.
+- **Safeguarding** (`safety/`): normalisation (confusables, leetspeak, spacing), core rules, admin rules, and checks on input, tool data and output.
+  - Child replies are released only after the whole reply passes.
+- **Memory and personal settings** (`memory.ts`, `tools-memory.ts`, `ember-member.ts`); retention in `jobs.ts` (`pruneEmber`).
+- **Admin API** (`ember-admin.ts`, `usage.ts`) and the web pages in `web/src/features/ember-admin/`.
+- **Upgrade** (`upgrade.ts`): an existing 0.5 Anthropic key becomes a provider without being copied, and children start off.

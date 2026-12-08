@@ -1,5 +1,5 @@
 /**
- * Minimal local typings for the Capacitor runtime that the Hearth Android app
+ * Minimal local typings for the Capacitor runtime that the Homewick Android app
  * injects into the page. The web workspace deliberately does NOT depend on any
  * `@capacitor/*` package: inside the app the plugins are reached through
  * `window.Capacitor.Plugins.*`; in an ordinary browser `window.Capacitor` is
@@ -27,7 +27,7 @@ export interface AppPlugin {
 
 export interface LocalNotificationExtra {
   /** Marks a notification as one of ours, so we never touch anything else. */
-  hearth?: boolean;
+  homewick?: boolean;
   /** The server's reminder id. */
   rid?: string;
   /** In-app path to open when tapped. */
@@ -122,8 +122,8 @@ export interface SharePlugin {
   share(options: { title?: string; text?: string; url?: string; dialogTitle?: string }): Promise<unknown>;
 }
 
-/** The Hearth app's own tiny plugin (android-app/…/HearthShellPlugin.java). */
-export interface HearthShellPlugin {
+/** The Homewick app's own tiny plugin (android-app/…/HomewickShellPlugin.java). */
+export interface HomewickShellPlugin {
   /** Restart the app's activity so it re-reads the saved server address. */
   restart(options?: { startPath?: string }): Promise<void>;
 }
@@ -138,7 +138,7 @@ export interface NativePlugins {
   SplashScreen: SplashScreenPlugin;
   Browser: BrowserPlugin;
   Share: SharePlugin;
-  HearthShell: HearthShellPlugin;
+  HomewickShell: HomewickShellPlugin;
 }
 
 export interface CapacitorGlobal {
@@ -156,7 +156,7 @@ export function capacitor(): CapacitorGlobal | undefined {
   return (window as unknown as NativeWindow).Capacitor;
 }
 
-/** True only inside the Hearth Android app. */
+/** True only inside the Homewick Android app. */
 export function isNative(): boolean {
   try {
     return capacitor()?.isNativePlatform?.() === true;
@@ -174,15 +174,15 @@ export function plugins(): Partial<NativePlugins> {
 
 /** Preferences keys shared with the app's connect screen (android-app/www/connect.js) and MainActivity. */
 export const PREF = {
-  serverUrl: 'hearth.serverUrl',
-  pendingConnect: 'hearth.pendingConnect',
-  notificationsAsked: 'hearth.notificationsAsked',
-  locationAsked: 'hearth.locationAsked',
+  serverUrl: 'homewick.serverUrl',
+  pendingConnect: 'homewick.pendingConnect',
+  notificationsAsked: 'homewick.notificationsAsked',
+  locationAsked: 'homewick.locationAsked',
 } as const;
 
 export function warn(what: string, err?: unknown): void {
   try {
-    console.warn(`[hearth-native] ${what}`, err ?? '');
+    console.warn(`[homewick-native] ${what}`, err ?? '');
   } catch {
     /* no console */
   }

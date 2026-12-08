@@ -1,4 +1,4 @@
-package app.hearth.family;
+package app.homewick;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -17,12 +17,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * The extra HTTP request headers a family has asked the app to send to their Hearth server —
+ * The extra HTTP request headers a family has asked the app to send to their Homewick server —
  * for example the access token of a reverse proxy (Pangolin, Cloudflare Access…) that sits in
  * front of it and turns away any request that does not carry them.
  *
  * They are typed on the connect screen (www/connect.js) and stored by the Preferences plugin
- * under "hearth.headers" as JSON: [{"name":"…","value":"…"}]. An instance of this class pairs
+ * under "homewick.headers" as JSON: [{"name":"…","value":"…"}]. An instance of this class pairs
  * them with the one origin they may be sent to: the saved server's. Nothing here ever logs a
  * value or puts one in a URL.
  */
@@ -30,7 +30,7 @@ final class AccessHeaders {
 
     /** The SharedPreferences file used by the @capacitor/preferences plugin. */
     static final String PREFS_GROUP = "CapacitorStorage";
-    static final String KEY_HEADERS = "hearth.headers";
+    static final String KEY_HEADERS = "homewick.headers";
 
     private static final int MAX_HEADERS = 8;
     private static final int MAX_NAME_LENGTH = 64;
@@ -237,7 +237,7 @@ final class AccessHeaders {
         return url != null && matches(url.getProtocol(), url.getHost(), url.getPort());
     }
 
-    /** For example "https://hearth.example.com" or "http://192.168.1.20:4000". */
+    /** For example "https://homewick.example.com" or "http://192.168.1.20:4000". */
     String origin() {
         return origin;
     }
@@ -284,7 +284,7 @@ final class AccessHeaders {
     }
 
     /**
-     * JavaScript that hands the headers to the Hearth web app (web/src/native/accessHeaders.ts),
+     * JavaScript that hands the headers to the Homewick web app (web/src/native/accessHeaders.ts),
      * which adds them to its own fetch()/XMLHttpRequest calls — the requests with a body, which
      * the native side cannot re-send. It is only ever given to documents of the server's origin,
      * and checks that again itself. The web app deletes the property as soon as it has read it.
@@ -307,7 +307,7 @@ final class AccessHeaders {
         return (
             "(function(){try{if(window.location.origin!==" +
             originJson +
-            ")return;Object.defineProperty(window,'__hearthAccessHeaders',{value:" +
+            ")return;Object.defineProperty(window,'__homewickAccessHeaders',{value:" +
             json +
             ",configurable:true,enumerable:false,writable:false});}catch(e){}})();"
         );

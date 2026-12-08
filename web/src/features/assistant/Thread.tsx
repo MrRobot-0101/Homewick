@@ -1,12 +1,12 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { format, isSameDay, isToday, isYesterday } from 'date-fns';
-import { BellRing, CalendarDays, ChevronRight, ExternalLink, ListChecks, RotateCcw, Sparkles, SprayCan, type LucideIcon } from 'lucide-react';
+import { BellRing, CalendarDays, Check, ChevronRight, CircleAlert, ExternalLink, ListChecks, RotateCcw, ShieldCheck, Sparkles, SprayCan, X, type LucideIcon } from 'lucide-react';
 import type { AssistantAction, ChatMessage } from '@hearth/shared';
 import { Button } from '../../ui';
 import { Ember } from './Ember';
 import { MarkdownLite } from './MarkdownLite';
-import type { ChatDraft, ChatFailure, ChatPhase } from './useChat';
+import type { ChatDraft, ChatFailure, ChatPhase, ConfirmCard } from './useChat';
 
 const ACTION_ICONS: Record<AssistantAction['kind'], LucideIcon> = {
   event: CalendarDays,
@@ -73,7 +73,43 @@ function TypingDots() {
   );
 }
 
+/** A proposed action. Nothing happens until the person taps Confirm; Ember can never confirm for them. */
+function ConfirmCardView({ card, onConfirm, onCancel }: { card: ConfirmCard; onConfirm: () => void; onCancel: () => void }) {
+  const open = card.state === 'waiting' || card.state === 'working';
+  return (
+    <li className="ember-msg ember-msg--ember">
+      <span className="ember-msg__avatar" aria-hidden />
+      <div className={`ember-confirm ember-confirm--${card.state}`} role="group" aria-label="Confirm this action">
+        <p className="ember-confirm__head">
+          {card.state === 'done' ? <Check size={16} /> : card.state === 'failed' ? <CircleAlert size={16} /> : <ShieldCheck size={16} />}
+          <span>{open ? 'Needs your OK' : card.state === 'done' ? 'Done' : card.state === 'cancelled' ? 'Cancelled' : "Didn't work"}</span>
+        </p>
+        <p className="ember-confirm__summary">{card.pending.summary}</p>
+        {open ? (
+          <div className="ember-confirm__buttons">
+            <Button size="sm" variant="primary" icon={<Check size={15} />} loading={card.state === 'working'} onClick={onConfirm}>
+              Confirm
+            </Button>
+            <Button size="sm" variant="ghost" icon={<X size={15} />} disabled={card.state === 'working'} onClick={onCancel}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          card.message && (
+            <p className="ember-confirm__result" role="status">
+              {card.message}
+            </p>
+          )
+        )}
+      </div>
+    </li>
+  );
+}
+
 interface ThreadProps {
+  cards?: ConfirmCard[];
+  onConfirm?: (id: string) => void;
+  onCancel?: (id: string) => void;
   messages: ChatMessage[];
   draft: ChatDraft | null;
   phase: ChatPhase;
@@ -82,7 +118,7 @@ interface ThreadProps {
 }
 
 /** The conversation: your bubbles on the right, Ember's on the left, the live reply at the bottom. */
-export function Thread({ messages, draft, phase, failure, onRetry }: ThreadProps) {
+export function Thread({ messages, draft, phase, failure, onRetry, cards = [], onConfirm, onCancel }: ThreadProps) {
   return (
     <div role="log" aria-label="Conversation with Ember" aria-busy={phase !== 'idle'}>
       <ol className="ember-thread">
@@ -144,6 +180,10 @@ export function Thread({ messages, draft, phase, failure, onRetry }: ThreadProps
             </div>
           </li>
         )}
+
+        {cards.map((c) => (
+          <ConfirmCardView key={c.pending.id} card={c} onConfirm={() => onConfirm?.(c.pending.id)} onCancel={() => onCancel?.(c.pending.id)} />
+        ))}
 
         {failure && (
           <li className="ember-msg ember-msg--ember ember-msg--failed" role="alert">

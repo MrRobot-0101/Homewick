@@ -551,7 +551,7 @@ describe('connecting a Google account', () => {
     const res = await callback(`state=${state}&code=fake-code`);
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/html');
-    expect(res.body).toContain(`hearth://open?path=${encodeURIComponent('/settings/calendars?google=connected')}`);
+    expect(res.body).toContain(`homewick://open?path=${encodeURIComponent('/settings/calendars?google=connected')}`);
     expect(res.body).not.toMatch(/fake-(refresh|access)-/);
     expect(store().accountOf(t.admin.id)).not.toBeNull();
   });
@@ -562,7 +562,7 @@ describe('connecting a Google account', () => {
     expect((await callback(`state=${web.state}&code=fake-code`)).headers.location).toBe('/settings/setup?google=connected');
     const app = await startConnect(t.api, { returnTo: 'app', page: 'setup' });
     const res = await callback(`state=${app.state}&error=access_denied`);
-    expect(res.body).toContain(`hearth://open?path=${encodeURIComponent('/settings/setup?google=error&reason=denied')}`);
+    expect(res.body).toContain(`homewick://open?path=${encodeURIComponent('/settings/setup?google=error&reason=denied')}`);
   });
 });
 

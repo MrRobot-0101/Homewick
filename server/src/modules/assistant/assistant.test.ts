@@ -23,6 +23,7 @@ import { parseWhen } from './format.js';
 import { runTick } from './jobs.js';
 import { DEFAULT_MODEL, type LlmClientFactory, type LlmMessage, type LlmRequest } from './model.js';
 import { assistantState, CHAT_RATE, type InjectFn } from './state.js';
+import { TOOL_POLICY } from './tool-policy.js';
 import { EMBER_TOOLS, runTool, validateAgainst, type ToolContext } from './tools.js';
 
 /* ───────────────────────────── A scripted model ───────────────────────────── */
@@ -270,11 +271,18 @@ describe('assistant module', () => {
     it('is disabled without an API key and enabled with one', async () => {
       const off = await t.api<AssistantStatus>('GET', '/api/assistant/status');
       expect(off.status).toBe(200);
-      expect(off.body).toEqual({ enabled: false, name: 'Ember' });
+      // Available (built-in answers), but no AI to chat with yet.
+      expect(off.body).toEqual({ available: true, chat: false, enabled: false, name: 'Ember', child: false, cloudProvider: null });
 
       setApiKey(t, 'sk-ant-test');
       const on = await t.api<AssistantStatus>('GET', '/api/assistant/status');
-      expect(on.body).toEqual({ enabled: true, name: 'Ember' });
+      expect(on.body).toEqual({ available: true, chat: true, enabled: true, name: 'Ember', child: false, cloudProvider: 'Anthropic' });
+
+      // A child is off until an admin approves them, and is told why.
+      const child = await t.addMember({ name: 'Sam', role: 'child' });
+      const childStatus = await as<AssistantStatus>(t, child.cookie, 'GET', '/api/assistant/status');
+      expect(childStatus.body).toMatchObject({ available: false, chat: false, enabled: false, child: true });
+      expect(childStatus.body.reason).toContain('grown-up');
     });
   });
 
@@ -282,10 +290,10 @@ describe('assistant module', () => {
     it('explains how to switch Ember on when no key is configured', async () => {
       const res = await chat(t, { message: 'Hello?' });
       expect(res.status).toBe(200);
-      expect(res.events).toEqual([{ type: 'error', message: DISABLED_MESSAGE }]);
-      expect(DISABLED_MESSAGE).toContain('Settings → Integrations');
-      const list = await t.api<Conversation[]>('GET', '/api/assistant/conversations');
-      expect(list.body).toEqual([]);
+      // Ember says so in the conversation, and still offers the built-in answers.
+      expect(res.events.map((e) => e.type)).toEqual(['start', 'delta', 'done']);
+      expect((res.events.at(-1) as Extract<AssistantStreamEvent, { type: 'done' }>).message.text).toBe(DISABLED_MESSAGE);
+      expect(DISABLED_MESSAGE).toContain('Settings → Ember');
     });
 
     it('streams start → tool/action → deltas → done, really making the changes through the app routes', async () => {
@@ -307,7 +315,8 @@ describe('assistant module', () => {
       const res = await chat(t, { message: 'Add the dentist on Tuesday at 3pm and put milk on the shopping list' });
       expect(res.status).toBe(200);
       const types = res.events.map((e) => e.type);
-      expect(types).toEqual(['start', 'tool', 'action', 'tool', 'action', 'delta', 'delta', 'done']);
+      // Words are released in checked sentences, so the two model deltas arrive together.
+      expect(types).toEqual(['start', 'tool', 'action', 'tool', 'action', 'delta', 'done']);
 
       const start = res.events[0] as Extract<AssistantStreamEvent, { type: 'start' }>;
       expect(start.userMessage.role).toBe('user');
@@ -355,8 +364,11 @@ describe('assistant module', () => {
       expect(system[1].text).toContain('Sunday 6 December 2026, 14:30');
       expect(system[1].text).toContain('Tue 8 Dec = 2026-12-08');
       expect(system[1].text).toContain('Alex');
-      expect(first.tools?.map((tool) => (tool as { name: string }).name)).toEqual(EMBER_TOOLS.map((tool) => tool.name));
-      expect(first.fallbacks).toBe('default');
+      // Money and smart home are off for Ember until an admin switches them on.
+      const offeredByDefault = EMBER_TOOLS.filter((tool) => !['money', 'smarthome'].includes(TOOL_POLICY[tool.name].group)).map((tool) => tool.name);
+      expect(first.tools?.map((tool) => (tool as { name: string }).name)).toEqual(offeredByDefault);
+      // Only the admin's own fallbacks: the API is never asked to switch models by itself.
+      expect(first.fallbacks).toBeUndefined();
       expect(first.cache_control).toEqual({ type: 'ephemeral' });
       expect(first.messages).toEqual([{ role: 'user', content: 'Add the dentist on Tuesday at 3pm and put milk on the shopping list' }]);
 
@@ -417,15 +429,18 @@ describe('assistant module', () => {
       expect((await t.api('GET', `/api/assistant/conversations/${conversationId}`)).status).toBe(404);
     });
 
-    it('tells the model when it is talking to a child and relays permission refusals as tool errors', async () => {
+    it('tells the model when it is talking to a child, and keeps grown-ups’ tools from them', async () => {
       setApiKey(t, 'sk-ant-test');
       const child = await t.addMember({ name: 'Sam', role: 'child' });
       const state = assistantState(t.app);
-      // Whatever the places route does for real, a child is told no here — Ember must pass that on, not crash.
+      // Off until an admin approves them.
+      expect((await chat(t, { message: 'Hello' }, child.cookie)).status).toBe(403);
+      state.ember.setAccess({ memberId: child.member.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: new Date().toISOString() });
+
+      const calls: string[] = [];
       state.inject = async (opts) => {
-        const cookie = (opts.headers as Record<string, string>).cookie;
-        expect(cookie).toBe(child.cookie);
-        return { statusCode: 403, body: JSON.stringify({ error: 'forbidden', message: 'Only a grown-up can do that' }) };
+        calls.push(String(opts.url));
+        return { statusCode: 200, body: '{}' };
       };
       const model = fakeModel([
         { tools: [{ name: 'create_place_reminder', input: { place: 'School', trigger: 'arrive', text: 'Hand in the form' } }] },
@@ -434,18 +449,21 @@ describe('assistant module', () => {
       state.llmFactory = model.factory;
 
       const res = await chat(t, { message: 'Remind me at school to hand in my form' }, child.cookie);
-      expect(res.events.map((e) => e.type)).toEqual(['start', 'tool', 'delta', 'done']);
+      // Not streamed to a child: the whole reply is checked first.
+      expect(res.events.map((e) => e.type)).toEqual(['start', 'delta', 'done']);
       const done = res.events.at(-1) as Extract<AssistantStreamEvent, { type: 'done' }>;
       expect(done.message.actions).toEqual([]);
+      expect(calls).toEqual([]);
 
       const context = (model.requests[0].system as { text: string }[])[1].text;
       expect(context).toContain('You are talking to Sam, who is a child');
+      expect((model.requests[0].tools ?? []).map((tool) => (tool as { name: string }).name)).not.toContain('create_place_reminder');
       const result = (model.requests[1].messages[2].content as { is_error?: boolean; content: string }[])[0];
       expect(result.is_error).toBe(true);
-      expect(result.content).toContain('Only a grown-up can do that');
+      expect(result.content).toContain('grown-ups');
     });
 
-    it('rejects invalid tool input without running the tool, and refuses unconfirmed deletes', async () => {
+    it('rejects invalid tool input without running the tool, and never deletes without the person confirming', async () => {
       setApiKey(t, 'sk-ant-test');
       const state = assistantState(t.app);
       const calls: string[] = [];
@@ -471,16 +489,20 @@ describe('assistant module', () => {
       expect(calls).toEqual([]);
       const results = model.requests[1].messages[2].content as { is_error?: boolean; content: string }[];
       expect(results).toHaveLength(4);
-      expect(results.every((r) => r.is_error === true)).toBe(true);
+      expect(results.map((r) => r.is_error === true)).toEqual([true, false, true, true]);
       expect(results[0].content).toContain('input.start is required');
-      expect(results[1].content).toContain('confirm');
+      // A delete is never run from the chat, whatever the model says about confirming: the person confirms on a card.
+      expect(results[1].content).toContain('waiting_for_confirmation');
+      expect(res.events.some((e) => e.type === 'confirm')).toBe(true);
       expect(JSON.parse(results[2].content).error).toContain('"to" must be');
-      expect(results[3].content).toContain('no tool called');
+      expect(results[3].content).toContain('not available');
     });
 
     it('caps the tool loop and still answers', async () => {
       setApiKey(t, 'sk-ant-test');
       const state = assistantState(t.app);
+      const config = state.ember.config();
+      state.ember.saveConfig({ ...config, limits: { ...config.limits, maxToolRounds: MAX_TOOL_ROUNDS } });
       const looping = Array.from({ length: MAX_TOOL_ROUNDS + 3 }, () => ({ tools: [{ name: 'get_family', input: {} }] }));
       const model = fakeModel(looping);
       state.llmFactory = model.factory;
@@ -537,8 +559,8 @@ describe('assistant module', () => {
       const res = await chat(t, { message: 'hi' });
       expect(res.events.map((e) => e.type)).toEqual(['start', 'delta', 'done']);
       const [full, lean] = model.requests;
-      expect(full.fallbacks).toBe('default');
-      expect(full.betas).toEqual(['server-side-fallback-2026-07-01']);
+      expect(full.fallbacks).toBeUndefined();
+      expect(full.betas).toBeUndefined();
       expect(full.output_config).toEqual({ effort: 'low' });
       expect((full.tools?.[0] as { eager_input_streaming?: boolean }).eager_input_streaming).toBe(true);
       expect(lean.fallbacks).toBeUndefined();
@@ -562,7 +584,7 @@ describe('assistant module', () => {
       state.llmFactory = model.factory;
       const res = await chat(t, { message: 'hi' });
       expect(res.events.map((e) => e.type)).toEqual(['start', 'error']);
-      expect((res.events[1] as { message: string }).message).toContain('Settings → Integrations');
+      expect((res.events[1] as { message: string }).message).toContain('Settings → Ember');
       // Typed API errors are not retried.
       expect(model.requests).toHaveLength(1);
     });
@@ -730,6 +752,7 @@ describe('assistant module', () => {
       renewalsState(t.app).now = () => NOW;
       const robin = await t.addMember({ name: 'Robin', role: 'adult' });
       const kid = await t.addMember({ name: 'Sam', role: 'child' });
+      assistantState(t.app).ember.setAccess({ memberId: kid.member.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: t.admin.id, approvedAt: NOW.toISOString() });
       const generate = async (cookie: string, body: Record<string, unknown> = { kind: 'morning' }) =>
         (await as<Briefing>(t, cookie, 'POST', '/api/assistant/briefing/generate', body)).body.text;
 
@@ -783,6 +806,12 @@ describe('assistant module', () => {
       expect(facts).toContain('Football practice');
       expect(facts).toContain('"binsTonight":["Recycling"]');
 
+      // Same facts, same person: the AI-written briefing is reused, not paid for twice.
+      const again = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
+      expect(again.body.text).toBe(ai.body.text);
+      expect(model.requests).toHaveLength(1);
+
+      state.ember.cacheClear();
       const fallback = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
       expect(fallback.body.generatedBy).toBe('rules');
       expect(fallback.body.text).toContain('overlap at 15:30');

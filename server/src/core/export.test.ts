@@ -127,6 +127,19 @@ describe('household export', () => {
     expect(doc.household.integrations).toEqual({ dealFeeds: [] });
   });
 
+  it('leaves out Ember conversations and memories, which are private to each person', async () => {
+    const kid = await t.addMember({ name: 'Mia', role: 'child' });
+    const db = t.app.db;
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO assistant_conversations (id, member_id, title, preview, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run('c1', kid.member.id, 'PRIVATECHAT', 'PRIVATECHAT', now, now);
+    db.prepare("INSERT INTO assistant_messages (id, conversation_id, role, text, created_at) VALUES ('m1', 'c1', 'user', 'PRIVATECHAT message', ?)").run(now);
+    db.prepare("INSERT INTO ember_memory (id, scope, member_id, text, created_by, created_at, updated_at) VALUES ('n1', 'personal', ?, 'PRIVATENOTE', ?, ?, ?)").run(t.admin.id, t.admin.id, now, now);
+    const files = untar(zlib.gunzipSync((await download()).rawPayload));
+    const all = [...files.values()].map((b) => b.toString('utf8')).join('\n');
+    expect(all).not.toContain('PRIVATECHAT');
+    expect(all).not.toContain('PRIVATENOTE');
+  });
+
   it('includes photos and documents only when asked, with location taken out by default', async () => {
     // Stand in for an uploaded photo and document by writing their rows and files directly.
     const db = t.app.db;

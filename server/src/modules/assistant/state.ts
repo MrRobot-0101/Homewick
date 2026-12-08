@@ -2,6 +2,10 @@
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import { defaultClientFactory, type LlmClientFactory } from './model.js';
 import type { AssistantStore } from './store.js';
+import { createEmberStore, type EmberStore } from './ember-store.js';
+import { ProviderService } from './providers/index.js';
+import { Budget } from './budget.js';
+import { ToolRateLimiter } from './tool-policy.js';
 
 /** How Ember's tools call Hearth's own routes. Defaults to `app.inject`. */
 export type InjectFn = (opts: InjectOptions) => Promise<{ statusCode: number; body: string }>;
@@ -42,6 +46,13 @@ export interface AssistantState {
   generateLimiter: RateLimiter;
   /** Guards against overlapping background ticks. */
   tickRunning: boolean;
+  /** The household day Ember's records were last pruned (retention), so it runs once a day. */
+  prunedOn?: string;
+  /** Ember 2.0 settings, providers, usage and rules. */
+  ember: EmberStore;
+  providers: ProviderService;
+  budget: Budget;
+  toolLimiter: ToolRateLimiter;
 }
 
 /** Chat: 30 messages per member per 10 minutes. */
@@ -64,7 +75,19 @@ export function initState(app: FastifyInstance, store: AssistantStore): Assistan
     chatLimiter: new RateLimiter(CHAT_RATE.max, CHAT_RATE.windowMs),
     generateLimiter: new RateLimiter(GENERATE_RATE.max, GENERATE_RATE.windowMs),
     tickRunning: false,
+    ember: createEmberStore(app.db),
+    providers: null as unknown as ProviderService,
+    budget: null as unknown as Budget,
+    toolLimiter: new ToolRateLimiter(),
   };
+  state.providers = new ProviderService({
+    app,
+    store: state.ember,
+    // Read at call time: tests and the demo swap the client factory after start-up.
+    llmFactory: () => state.llmFactory,
+    leanModels: state.leanModels,
+  });
+  state.budget = new Budget(app, state.ember, () => state.now());
   states.set(app, state);
   return state;
 }

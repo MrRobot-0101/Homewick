@@ -1,4 +1,4 @@
-package app.hearth.family;
+package app.homewick;
 
 import android.net.Uri;
 import android.webkit.CookieManager;
@@ -36,7 +36,7 @@ import org.json.JSONObject;
 
 /**
  * Sends the family's access headers (see AccessHeaders) on the requests the WebView makes to
- * their Hearth server, so the app works behind a reverse proxy that insists on them.
+ * their Homewick server, so the app works behind a reverse proxy that insists on them.
  *
  * A WebView cannot be told "add this header to everything", so the work is split in two:
  *
@@ -45,7 +45,7 @@ import org.json.JSONObject;
  *   every one of them; this class makes the same request natively with the extra headers and the
  *   WebView's cookies, and hands the answer back as a stream.
  * - Requests WITH a body (POST/PUT/PATCH/DELETE) cannot be re-made here, because the WebView
- *   does not show their body. The Hearth web app adds the headers to those itself
+ *   does not show their body. The Homewick web app adds the headers to those itself
  *   (web/src/native/accessHeaders.ts); it is given them through a document-start script that only
  *   documents of the server's own origin receive. Requests that already carry the headers are
  *   left to the WebView, so nothing is ever fetched twice.
@@ -65,7 +65,7 @@ final class AccessHeaderProxy {
         void onPageFailure(String reason);
     }
 
-    private static final String TAG = "HearthAccess";
+    private static final String TAG = "HomewickAccess";
     private static final int MAX_REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT_MS = 30_000;
     private static final int READ_TIMEOUT_MS = 60_000;
@@ -145,7 +145,7 @@ final class AccessHeaderProxy {
         final AccessHeaderProxy proxy = new AccessHeaderProxy(bridge, access, userAgent, scriptAdded);
 
         // 2. Requests made by pages.
-        bridge.setWebViewClient(new HearthWebViewClient(bridge, proxy));
+        bridge.setWebViewClient(new HomewickWebViewClient(bridge, proxy));
 
         // 3. Requests made by the service worker (its own script, precaching, runtime caching)
         //    never reach a WebViewClient. This replaces the client Capacitor set a moment ago and
@@ -227,7 +227,7 @@ final class AccessHeaderProxy {
     /**
      * True when the request says it was started by a page of some other site (say, an embedded
      * frame). Such a request is left alone — it goes out as the WebView would send it, without the
-     * access headers — so that nothing but Hearth's own pages (and the app's bundled error page,
+     * access headers — so that nothing but Homewick's own pages (and the app's bundled error page,
      * which checks whether the server is back) can make the app spend its credentials.
      */
     private boolean isFromElsewhere(Map<String, String> requestHeaders) {
@@ -292,7 +292,7 @@ final class AccessHeaderProxy {
             if (document) {
                 boolean nextTrusted = access.matchesOrigin(next);
                 if (mainFrame && !nextTrusted && !path.startsWith("/api/")) {
-                    // Hearth never sends its own pages to another site. This is the proxy in front
+                    // Homewick never sends its own pages to another site. This is the proxy in front
                     // of it bouncing the app to its sign-in page: the headers are missing or wrong.
                     if (pageFailures != null) {
                         pageFailures.onPageFailure(FAILURE_PROTECTED);
@@ -656,7 +656,7 @@ final class AccessHeaderProxy {
      * A tiny page that sends the WebView on to where the server redirected a page request.
      * The WebView then treats it like any other navigation: a page on the server comes back
      * through intercept(); anything else goes through Capacitor's usual rules, which hand other
-     * sites to the phone's browser. In that case this page steps back into Hearth by itself.
+     * sites to the phone's browser. In that case this page steps back into Homewick by itself.
      */
     private static WebResourceResponse redirectPage(URL target, boolean sameOrigin) {
         String address = target.toString();

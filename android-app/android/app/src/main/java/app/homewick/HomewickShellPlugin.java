@@ -1,4 +1,4 @@
-package app.hearth.family;
+package app.homewick;
 
 import android.app.Activity;
 import android.content.Context;
@@ -14,34 +14,34 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.net.URL;
 
 /**
- * The only hand-written native piece of the Hearth shell.
+ * The only hand-written native piece of the Homewick shell.
  *
- * JavaScript:  Capacitor.Plugins.HearthShell.restart({ startPath?: string })
+ * JavaScript:  Capacitor.Plugins.HomewickShell.restart({ startPath?: string })
  *   Restarts the activity so MainActivity re-reads the saved server address. Call it after
- *   saving or removing the "hearth.serverUrl" key with the Preferences plugin.
+ *   saving or removing the "homewick.serverUrl" key with the Preferences plugin.
  *
  * Links (used by www/offline.html, which has no JavaScript bridge):
- *   https://localhost/__hearth/retry          restart and try the saved server again
- *   https://localhost/__hearth/change-server  forget the saved server and show the connect screen
+ *   https://localhost/__homewick/retry          restart and try the saved server again
+ *   https://localhost/__homewick/change-server  forget the saved server and show the connect screen
  *
- * Forgetting the server keeps any saved access headers ("hearth.headers", see AccessHeaders): the
+ * Forgetting the server keeps any saved access headers ("homewick.headers", see AccessHeaders): the
  * connect screen shows them again so they can be kept, corrected or removed.
  */
-@CapacitorPlugin(name = "HearthShell")
-public class HearthShellPlugin extends Plugin {
+@CapacitorPlugin(name = "HomewickShell")
+public class HomewickShellPlugin extends Plugin {
 
     /** The SharedPreferences file used by the @capacitor/preferences plugin. */
     private static final String PREFS_GROUP = AccessHeaders.PREFS_GROUP;
-    private static final String KEY_SERVER_URL = "hearth.serverUrl";
+    private static final String KEY_SERVER_URL = "homewick.serverUrl";
 
     private static final String HOOK_HOST = "localhost";
-    private static final String HOOK_RETRY = "/__hearth/retry";
-    private static final String HOOK_CHANGE_SERVER = "/__hearth/change-server";
+    private static final String HOOK_RETRY = "/__homewick/retry";
+    private static final String HOOK_CHANGE_SERVER = "/__homewick/change-server";
 
     /** A path to open once, straight after the next restart (for example "/join?code=abc"). */
     private static String pendingStartPath = null;
 
-    /** The saved server address (for example "https://hearth.example.ts.net"), or null. */
+    /** The saved server address (for example "https://homewick.example.ts.net"), or null. */
     static String savedServerUrl(Context context) {
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS_GROUP, Context.MODE_PRIVATE);

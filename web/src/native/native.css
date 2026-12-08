@@ -1,4 +1,4 @@
-/* Hearth Android app only: the "Can't reach Hearth" banner shown by native/shell.ts. Tokens only. */
+/* Homewick Android app only: the "Can't reach Homewick" banner shown by native/shell.ts. Tokens only. */
 .hn-banner {
   position: fixed;
   z-index: 1000;

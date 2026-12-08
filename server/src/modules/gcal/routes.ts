@@ -49,10 +49,10 @@ const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '
 /**
  * The page the phone's browser lands on when "Connect" was started inside the
  * Android app: the app's own sign-in lives in the app, not in this browser, so
- * it hands straight back with a `hearth://open` link the app understands.
+ * it hands straight back with a `homewick://open` link the app understands.
  */
 function handBackPage(path: string, ok: boolean): string {
-  const link = `hearth://open?path=${encodeURIComponent(path)}`;
+  const link = `homewick://open?path=${encodeURIComponent(path)}`;
   const heading = ok ? 'Google Calendar is connected' : "That didn't work";
   const line = ok ? 'You can go back to Homewick now to choose which calendars to keep in step.' : 'Nothing was connected. Go back to Homewick to try again.';
   return `<!doctype html>

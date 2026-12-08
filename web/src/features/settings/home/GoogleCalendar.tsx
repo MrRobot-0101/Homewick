@@ -5,7 +5,7 @@ import { ArrowLeftRight, Lock, Settings2, X } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useMembers } from '../../../lib/hooks';
-import { hearthNative } from '../../../native';
+import { homewickNative } from '../../../native';
 import { openExternal } from '../../../native/shell';
 import { Button, IconButton, LoadingBlock, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
@@ -79,10 +79,10 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
   }, [waiting, qc]);
 
   const connect = useMutation({
-    mutationFn: () => api.post<{ url: string }>('/api/gcal/connect', { returnTo: hearthNative() ? 'app' : 'web', ...(inGuide ? { page: 'setup' } : {}) }),
+    mutationFn: () => api.post<{ url: string }>('/api/gcal/connect', { returnTo: homewickNative() ? 'app' : 'web', ...(inGuide ? { page: 'setup' } : {}) }),
     onSuccess: ({ url }) => {
       setProblem(null);
-      if (hearthNative()) {
+      if (homewickNative()) {
         // Google refuses to sign people in inside an app's own web view: use the phone's browser.
         setWaiting(true);
         openExternal(url);

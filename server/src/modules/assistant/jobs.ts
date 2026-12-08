@@ -8,6 +8,7 @@
  * - Proactive nudges: rain on an outdoor-looking plan in the next few hours, and
  *   two of tomorrow's plans overlapping. At most a couple per member per day.
  */
+import { emberAllowedFor } from './access.js';
 import type { FastifyInstance } from 'fastify';
 import type { Briefing, BriefingKind, EventOccurrence, ID, IsoDate, WeatherForecast } from '@hearth/shared';
 import { addDays, localDate, localTime, weekday } from '../../core/util.js';
@@ -28,6 +29,26 @@ export const CLASH_NUDGE_FROM = '17:00';
 const RAIN_LOOKAHEAD_MS = 3 * 60 * 60_000;
 const RAIN_MIN_NOTICE_MS = 15 * 60_000;
 const KEEP_DAYS = 30;
+/** Usage rows (no content) feed the dashboard's history; activity is the admin's log. */
+export const USAGE_KEEP_DAYS = 400;
+export const ACTIVITY_KEEP_DAYS = 365;
+
+/**
+ * Retention, once a day whatever Ember's switch says: conversations older than the household's
+ * retention period (Settings → Ember AI; none means keep), old usage and activity, expired cache
+ * entries and pending confirmations.
+ */
+export function pruneEmber(state: AssistantState, today: IsoDate, now: Date): void {
+  const days = state.ember.config().privacy.retentionDays;
+  const dayMs = 86_400_000;
+  state.ember.prune({
+    conversationsBefore: days === null ? null : new Date(now.getTime() - days * dayMs).toISOString(),
+    usageBefore: addDays(today, -USAGE_KEEP_DAYS),
+    activityBefore: new Date(now.getTime() - ACTIVITY_KEEP_DAYS * dayMs).toISOString(),
+    nowIso: now.toISOString(),
+  });
+  state.prunedOn = today;
+}
 
 const due = (target: string, nowTime: string): boolean => {
   const late = minutesOf(nowTime) - minutesOf(target);
@@ -78,7 +99,8 @@ const WET_NUDGE: Record<WetKind, string> = { rain: 'Rain is likely', snow: 'Snow
 async function nudges(app: FastifyInstance, state: AssistantState, now: Date, today: IsoDate, nowTime: string): Promise<number> {
   if (nowTime < NUDGE_HOURS.from || nowTime >= NUDGE_HOURS.to) return 0;
   const { store } = state;
-  const recipients = app.listMembers().filter((m) => store.getPrefs(m.id).proactiveNudges);
+  // Only people Ember is on for: a child who has not been approved gets no nudges at all.
+  const recipients = app.listMembers().filter((m) => emberAllowedFor(app, state.ember, m.id) && store.getPrefs(m.id).proactiveNudges);
   if (recipients.length === 0) return 0;
 
   const settings = app.settings.get();
@@ -152,6 +174,7 @@ export async function runTick(app: FastifyInstance, state: AssistantState, now: 
     const today = localDate(tz, now);
     const nowTime = localTime(tz, now);
     const isSunday = weekday(today) === 0;
+    if (state.prunedOn !== today) pruneEmber(state, today, now);
     const keep = (b: Briefing | null) => {
       if (b) result.briefings.push(b);
     };
@@ -163,12 +186,16 @@ export async function runTick(app: FastifyInstance, state: AssistantState, now: 
       }
     };
 
+    // The household switch turns off every briefing and nudge, including the wall display's.
+    if (!state.ember.config().enabled) return result;
+
     if (due(HOUSEHOLD_MORNING_TIME, nowTime)) {
       await attempt('morning', null);
       state.store.prune(addDays(today, -KEEP_DAYS));
     }
 
     for (const member of app.listMembers()) {
+      if (!emberAllowedFor(app, state.ember, member.id)) continue;
       const prefs = state.store.getPrefs(member.id);
       if (prefs.morningBriefing && due(prefs.morningTime, nowTime)) await attempt('morning', member.id);
       // On Sundays the week-ahead preview takes the evening slot.

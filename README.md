@@ -78,8 +78,13 @@ The screenshots show a made-up demo household.
 
 ### Ember
 
-Ember is the household helper. It writes a short briefing for the day. With your own Anthropic API key it can
-also chat: "what's on this weekend?", "add milk to the shopping list". See the [AI disclaimer](#ai-disclaimer).
+Ember is the household helper. It writes a short briefing for the day, and answers everyday questions from
+Homewick itself at no cost. Add an AI provider in **Settings → Ember AI** and it can also chat: "what's on
+this weekend?", "add milk to the shopping list". It works with OpenAI, Anthropic, Google Gemini, DeepSeek,
+Groq, OpenRouter, any OpenAI-compatible service, or a model on your own network (Ollama, LM Studio). Admins set
+spending limits, choose who can use it (children only once approved, with extra safeguards) and see usage and
+costs. It asks before it changes anything. See [docs/EMBER.md](docs/EMBER.md) and the
+[AI disclaimer](#ai-disclaimer).
 
 ### Privacy and customisation
 
@@ -160,7 +165,7 @@ services; they have not yet been verified against every real service.
 | Events near you | **Ticketmaster API key** | Free key |
 | Deal feeds | Feed addresses you add | RSS or Atom |
 | Bin days from your council | The optional council helper | About 350 UK councils, via [uk-bin-collection](https://github.com/robbrad/UKBinCollectionData) |
-| Ember chat | **Anthropic API key** | Pay for what you use |
+| Ember chat | **An AI provider**: a cloud API key, or a model on your own network | Cloud providers charge for what you use; local models are free |
 | Home Assistant | **Your Home Assistant address and token** | Stays inside your home |
 | Car details | **DVLA API key** | UK registrations |
 | Energy prices | Your tariff | Octopus Energy's public prices |
@@ -190,12 +195,12 @@ subject to its privacy policy and terms of service.
 Whilst Homewick aims to provide appropriate safeguards, no AI system can guarantee completely accurate or
 appropriate responses. Parents and guardians are responsible for supervising children's use of AI features.
 
-Ember's AI features only run when an AI provider key is added, and they switch off as soon as the key is
-removed. Homewick's core functionality does not require an AI provider.
+Ember's AI features only run when an AI provider is added, and they switch off as soon as it is removed or
+switched off. Homewick's core functionality does not require an AI provider.
 
 ## Other notices
 
-- **Not affiliated.** Homewick is not affiliated with or endorsed by Anthropic, Google, Home Assistant,
+- **Not affiliated.** Homewick is not affiliated with or endorsed by any AI provider, Google, Home Assistant,
   Ticketmaster, Skiddle, Wowcher, Octopus Energy, Open-Meteo, the DVLA, any council, or any other service it
   can connect to. Their names are trademarks of their owners.
 - **Not for emergencies.** The emergency page in Our home and Homewick's reminders do not replace calling the
@@ -217,6 +222,7 @@ removed. Homewick's core functionality does not require an AI provider.
 | [INTEGRATIONS](docs/INTEGRATIONS.md) | Every optional integration |
 | [BACKUP](docs/BACKUP.md) | Backing up, restoring and moving |
 | [ADMIN](docs/ADMIN.md) | Running the household as an admin |
+| [EMBER](docs/EMBER.md) | Ember AI: providers, costs, access and safeguarding |
 | [ANDROID](docs/ANDROID.md) | The Android app |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | How the code is organised |
 

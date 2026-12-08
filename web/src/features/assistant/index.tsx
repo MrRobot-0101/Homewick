@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
-import { ArrowDown, CalendarCheck, CalendarDays, CloudRain, History, KeyRound, MapPin, ShoppingBasket, SquarePen, Trash2, type LucideIcon } from 'lucide-react';
+import { ArrowDown, CalendarCheck, CalendarDays, CloudRain, History, MapPin, Settings, ShoppingBasket, SquarePen, Trash2, Utensils, type LucideIcon } from 'lucide-react';
 import type { ID } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, IconButton, LoadingBlock } from '../../ui';
@@ -13,7 +13,9 @@ import { useChat } from './useChat';
 import './assistant.css';
 import { SimulatedTag } from '../demo';
 
-const STARTERS: { icon: LucideIcon; text: string }[] = [
+type Starter = { icon: LucideIcon; text: string };
+
+const STARTERS: Starter[] = [
   { icon: CalendarDays, text: "What's on this week?" },
   { icon: ShoppingBasket, text: 'Add milk and eggs to the shopping list' },
   { icon: CalendarCheck, text: 'Are we free on Saturday?' },
@@ -21,6 +23,29 @@ const STARTERS: { icon: LucideIcon; text: string }[] = [
   { icon: Trash2, text: 'When do the bins go out?' },
   { icon: MapPin, text: 'Remind me about PE kit when I get to school' },
 ];
+
+/** For children: nothing about money, places or other people's whereabouts. */
+const CHILD_STARTERS: Starter[] = [
+  { icon: CalendarDays, text: "What's on today?" },
+  { icon: Utensils, text: "What's for dinner this week?" },
+  { icon: Trash2, text: 'When do the bins go out?' },
+  { icon: CloudRain, text: 'Any ideas for a rainy day?' },
+];
+
+/** Without an AI provider: the questions Homewick answers on its own. */
+const BUILT_IN_STARTERS: Starter[] = [
+  { icon: CalendarDays, text: "What's on today?" },
+  { icon: CalendarCheck, text: "What's on this week?" },
+  { icon: ShoppingBasket, text: "What's on the shopping list?" },
+  { icon: Trash2, text: 'When is bin day?' },
+  { icon: CloudRain, text: "What's the weather like?" },
+];
+
+/** The AI notice under the composer: what Ember is, and where messages go. */
+function AiNotice({ chat, cloud, child }: { chat: boolean; cloud: string | null; child: boolean }) {
+  const where = !chat ? 'Answered by Homewick on your own server.' : cloud ? `Messages are sent to ${cloud} to answer.` : 'Answered on your own network; nothing is sent to an AI company.';
+  return <p className="ember-chat__notice">{child ? `Ember is a computer helper and can get things wrong. Ask a grown-up if you're not sure. ${where}` : `Ember is AI and can make mistakes, so check anything important. ${where}`}</p>;
+}
 
 /**
  * Sizes the chat to the space the shell leaves it. `--ember-top` is whatever sits
@@ -55,7 +80,13 @@ export default function AssistantFeature() {
   const navigate = useNavigate();
   const { me, isAdmin } = useAuth();
   const status = useAssistantStatus();
-  const napping = status.data?.enabled === false;
+  /** Ember isn't for this person right now (switched off, or a child not yet approved). */
+  const napping = status.data?.available === false;
+  /** No AI provider: Ember still answers simple questions from Homewick. */
+  const builtInOnly = status.data?.available === true && !status.data.chat;
+  const child = status.data?.child ?? false;
+  const emberName = status.data?.name || 'Ember';
+  const starters = builtInOnly ? BUILT_IN_STARTERS : child ? CHILD_STARTERS : STARTERS;
 
   const adopt = useCallback((id: ID) => navigate(`/assistant/c/${encodeURIComponent(id)}`, { replace: true }), [navigate]);
   const chat = useChat(routeId, adopt);
@@ -154,7 +185,7 @@ export default function AssistantFeature() {
           <Ember size={46} mood={mood} />
           <div className="ember-chat__titles">
             <h1>
-              Ember
+              {emberName}
               <SimulatedTag label="Simulated replies" title="Simulated replies: this demo household does not use a real AI service." />
             </h1>
             <p aria-live="polite">{subtitle}</p>
@@ -166,9 +197,11 @@ export default function AssistantFeature() {
               <SquarePen size={20} />
             </IconButton>
           )}
-          <IconButton label="Conversations" onClick={() => setHistoryOpen(true)}>
-            <History size={21} />
-          </IconButton>
+          {!napping && (
+            <IconButton label="Conversations" onClick={() => setHistoryOpen(true)}>
+              <History size={21} />
+            </IconButton>
+          )}
         </div>
       </header>
 
@@ -188,30 +221,38 @@ export default function AssistantFeature() {
               }
             />
           ) : !blank ? (
-            <Thread messages={messages} draft={draft} phase={phase} failure={failure} onRetry={chat.retry} />
+            <Thread messages={messages} draft={draft} phase={phase} failure={failure} onRetry={chat.retry} cards={chat.cards} onConfirm={chat.confirm} onCancel={chat.cancel} />
           ) : status.isPending ? (
             <LoadingBlock label="Waking Ember…" />
           ) : napping ? (
             <section className="ember-welcome ember-welcome--napping">
               <Ember size={112} mood="sleepy" />
               <h2>Ember’s having a nap</h2>
-              <p className="muted">Chatting with Ember needs an Anthropic API key, and this Homewick doesn’t have one yet.</p>
-              {isAdmin ? (
-                <Button variant="primary" icon={<KeyRound size={18} />} onClick={() => navigate('/settings/integrations')}>
-                  Add an API key
+              <p className="muted">{status.data?.reason ?? 'Ember isn’t available right now.'}</p>
+              {isAdmin && (
+                <Button variant="primary" icon={<Settings size={18} />} onClick={() => navigate('/settings/ember-admin')}>
+                  Ember settings
                 </Button>
-              ) : (
-                <p className="ember-welcome__ask">Ask a family admin to add one in Settings, under Integrations.</p>
               )}
-              <p className="ember-welcome__note">Morning and evening briefings still work in the meantime.</p>
             </section>
           ) : (
             <section className="ember-welcome">
               <Ember size={112} mood="happy" />
               <h2>{name ? `${greeting()}, ${name}` : greeting()}</h2>
-              <p className="muted">I’m Ember. I can check the calendar, add to your lists and come up with ideas. What do you need?</p>
+              <p className="muted">
+                {builtInOnly
+                  ? `I’m ${emberName}. I can tell you what’s on, what’s on your lists, bin days and the weather. For anything more, an admin needs to set up an AI provider.`
+                  : child
+                    ? `I’m ${emberName}. I can tell you what’s happening, what’s for dinner and lots more. What would you like to know?`
+                    : `I’m ${emberName}. I can check the calendar, add to your lists and come up with ideas. What do you need?`}
+              </p>
+              {builtInOnly && isAdmin && (
+                <Button icon={<Settings size={18} />} onClick={() => navigate('/settings/ember-admin')}>
+                  Set up an AI provider
+                </Button>
+              )}
               <ul className="ember-starters" aria-label="Things to ask">
-                {STARTERS.map((s) => (
+                {starters.map((s) => (
                   <li key={s.text}>
                     <button type="button" className="ember-starter" onClick={() => send(s.text)}>
                       <s.icon size={18} />
@@ -245,15 +286,13 @@ export default function AssistantFeature() {
           !blank && (
             <div className="ember-chat__napbar" role="note">
               <span>Ember’s napping, so you can read this chat but not add to it.</span>
-              {isAdmin && (
-                <Button size="sm" onClick={() => navigate('/settings/integrations')}>
-                  Add an API key
-                </Button>
-              )}
             </div>
           )
         ) : (
-          <Composer ref={composer} busy={busy} onSend={send} onStop={chat.stop} />
+          <>
+            <Composer ref={composer} busy={busy} onSend={send} onStop={chat.stop} />
+            {status.data && <AiNotice chat={status.data.chat} cloud={status.data.cloudProvider} child={child} />}
+          </>
         )}
       </div>
 

@@ -21,6 +21,7 @@ import { CategoriesSection } from './CategoriesSection';
 import { DisplaySection } from './DisplaySection';
 import { DevicesSection } from './DevicesSection';
 import { IntegrationsSection } from './IntegrationsSection';
+import { EmberAdminSection } from '../ember-admin/EmberAdminSection';
 import { AboutSection, InstallHelp } from './AboutSection';
 import { AreasSection } from './AreasSection';
 import { LayoutSection } from './LayoutSection';
@@ -71,6 +72,7 @@ export default function SettingsFeature() {
             <Route path="memberships" element={<SectionPage slug="memberships"><MembershipsSection /></SectionPage>} />
             <Route path="display" element={<SectionPage slug="display"><DisplaySection /></SectionPage>} />
             <Route path="devices" element={<SectionPage slug="devices"><DevicesSection /></SectionPage>} />
+            <Route path="ember-admin" element={<SectionPage slug="ember-admin"><EmberAdminSection /></SectionPage>} />
             <Route path="integrations" element={<SectionPage slug="integrations"><IntegrationsSection /></SectionPage>} />
             <Route path="activity" element={<SectionPage slug="activity"><ActivityLog /></SectionPage>} />
             <Route path="recently-deleted" element={<SectionPage slug="recently-deleted"><RecentlyDeleted /></SectionPage>} />

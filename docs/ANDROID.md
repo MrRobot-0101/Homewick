@@ -16,7 +16,7 @@ own Homewick server — nothing is stored with anyone else.
 | Updates | Automatic | Install a newer APK |
 
 **Recommendation: use A if your Homewick has an HTTPS address** (for example
-through Tailscale: `https://hearth.your-tailnet.ts.net`). It is the full
+through Tailscale: `https://homewick.your-tailnet.ts.net`). It is the full
 experience and it updates itself. Use B when you can't have HTTPS, when web
 push doesn't reach the phone (no Google Play services, aggressive battery
 savers), or simply because you prefer a "real" app. You can use both on
@@ -133,7 +133,7 @@ With a cable instead: `adb install -r app-debug.apk`.
 The first time it opens, the app asks where your Homewick lives.
 
 - Type the address exactly as you would in a browser, for example
-  `https://hearth.your-tailnet.ts.net` or `http://192.168.1.20:4000`. If you
+  `https://homewick.your-tailnet.ts.net` or `http://192.168.1.20:4000`. If you
   leave off `http://`/`https://` the app works it out.
 - Or paste an **invite link** (`…/join?code=…`, from *Settings → Family →
   Invite a phone* on a device that is already signed in). The app connects to
@@ -153,7 +153,7 @@ data is on the server, so nothing is lost. You can also get there at any time
 from **Settings → About → Change server or access header** inside Homewick.
 
 For the technically minded: a link of the form
-`hearth://connect?url=<address or invite link, URL-encoded>` opens the app and
+`homewick://connect?url=<address or invite link, URL-encoded>` opens the app and
 connects it, which is handy as a QR code.
 
 ### Behind a reverse proxy that needs a header (Pangolin, Cloudflare Access service tokens, etc.)
@@ -176,7 +176,7 @@ uploads, reminders and location alike.
   for you.
 
 If your proxy tells you to use an address of the form
-`https://name:password@hearth.example.com`, you can type exactly that: the app
+`https://name:password@homewick.example.com`, you can type exactly that: the app
 moves the name and password into this section (as **Username and password**)
 and keeps them out of the saved address.
 
@@ -270,15 +270,15 @@ not debuggable, signed with your own key — required for any app store):
 
 ```sh
 # once: make a keystore and keep it private — never commit it
-keytool -genkeypair -v -keystore hearth-release.jks -alias hearth \
+keytool -genkeypair -v -keystore homewick-release.jks -alias homewick \
   -keyalg RSA -keysize 2048 -validity 10000
 
 cd android-app
 npm ci
 npx cap sync android
 npx cap build android --androidreleasetype APK --signing-type apksigner \
-  --keystorepath "$PWD/hearth-release.jks" --keystorepass '…' \
-  --keystorealias hearth --keystorealiaspass '…'
+  --keystorepath "$PWD/homewick-release.jks" --keystorepass '…' \
+  --keystorealias homewick --keystorealiaspass '…'
 # the command prints where it wrote the signed APK (under android/app/build/outputs/apk/release/)
 ```
 
@@ -374,14 +374,14 @@ address screen.
 ```
 android-app/
   package.json            Capacitor 9 + plugins; NOT part of the root npm workspace
-  capacitor.config.ts     appId app.hearth.family, webDir www
+  capacitor.config.ts     appId app.homewick, webDir www
   www/                    bundled connect screen (index.html, connect.js/css) + offline.html
-  android/app/src/main/java/app/hearth/family/
+  android/app/src/main/java/app/homewick/
     MainActivity.java         builds the runtime configuration; installs the access-header proxy
-    HearthShellPlugin.java    restart on connect / change server; the /__hearth/* links
+    HomewickShellPlugin.java    restart on connect / change server; the /__homewick/* links
     AccessHeaders.java        the saved headers, tied to the one origin they may go to
     AccessHeaderProxy.java    re-issues header-less GET/HEAD requests to that origin with them
-    HearthWebViewClient.java  Capacitor's WebViewClient plus the proxy
+    HomewickWebViewClient.java  Capacitor's WebViewClient plus the proxy
   scripts/gen-assets.mjs  icons, notification icon and splash from web/public/icon.svg (npm run assets)
   android/                the generated Gradle project (committed)
 web/src/native/           the web-side bridge, started by initNative() in main.tsx
@@ -390,22 +390,22 @@ web/src/native/           the web-side bridge, started by initNative() in main.t
 **How the shell works.** Capacitor only injects its plugin bridge into the
 page origin it was started with. So rather than navigating from a local page
 to the server, `MainActivity` reads the saved address (Preferences key
-`hearth.serverUrl`) at start-up and, when there is one, builds the Capacitor
+`homewick.serverUrl`) at start-up and, when there is one, builds the Capacitor
 configuration in code with that address as `server.url` — the documented way
 to load a remote app with the bridge. With no saved address it loads the
-bundled connect screen instead. `HearthShellPlugin` (the only other
+bundled connect screen instead. `HomewickShellPlugin` (the only other
 hand-written Java) restarts the activity when the address is saved or
 cleared, and intercepts two links used by `offline.html`
-(`/__hearth/retry`, `/__hearth/change-server`), which Capacitor shows through
+(`/__homewick/retry`, `/__homewick/change-server`), which Capacitor shows through
 `errorPath` when the server can't be loaded. `offline.html` must stay
 self-contained: in this mode Capacitor serves nothing else from the bundle.
 
-**Access headers** (Preferences key `hearth.headers`, JSON
+**Access headers** (Preferences key `homewick.headers`, JSON
 `[{"name":"…","value":"…"}]`, written by the connect screen). A WebView has no
 setting for "add this header to everything", so two halves cooperate:
 
 - *Native, for requests without a body.* When headers are saved,
-  `MainActivity` installs `HearthWebViewClient` (a subclass of Capacitor's
+  `MainActivity` installs `HomewickWebViewClient` (a subclass of Capacitor's
   `BridgeWebViewClient`) and a `ServiceWorkerClient`. Both hand every request
   to `AccessHeaderProxy`, which answers GET/HEAD requests **to the saved
   server's origin** itself: it repeats the request with `HttpURLConnection`,
@@ -416,13 +416,13 @@ setting for "add this header to everything", so two halves cooperate:
   WebView as a one-line page that navigates. The headers and cookies are
   dropped on any hop that leaves the server's origin. Everything else is left
   to Capacitor: other origins, requests with a body, requests that already
-  carry the headers, Capacitor's own routes, `offline.html`, `/__hearth/*`.
+  carry the headers, Capacitor's own routes, `offline.html`, `/__homewick/*`.
   Capacitor's plugin bridge still arrives the way it always did (a
   document-start script on current WebViews; on old ones the proxy passes the
   HTML through Capacitor's own injector).
 - *In the page, for requests with a body.* A WebView never shows request
   bodies to the app, so POST/PUT/PATCH/DELETE cannot be repeated natively.
-  Before any page script runs the app defines `window.__hearthAccessHeaders`
+  Before any page script runs the app defines `window.__homewickAccessHeaders`
   (origin-restricted `WebViewCompat.addDocumentStartJavaScript`; on WebViews
   without it, a `<script>` put into the HTML the proxy fetched).
   `web/src/native/accessHeaders.ts` reads it once at start-up, deletes it, and
@@ -448,19 +448,19 @@ than one without (the service worker's cache still works).
 package (plugins are reached through `window.Capacitor.Plugins`), and guards
 every entry point so it can never break the web app. Hooks for other features:
 
-- `import { hearthNative } from '<…>/native'` → `HearthNative | null` (also
-  `window.hearthNative`):
+- `import { homewickNative } from '<…>/native'` → `HomewickNative | null` (also
+  `window.homewickNative`):
   `changeServer()` (forget the address and return to the connect screen —
   confirm with the user first; suitable for *Settings → About*),
   `syncReminders()`, `notificationPermission()`,
   `requestNotificationPermission()`, `isNative`, `platform`,
   `accessHeaderNames` (the names of the access headers in use, never the
   values; empty when there are none).
-- `window.__hearthNativeLocation === true` — the native reporter is present.
+- `window.__homewickNativeLocation === true` — the native reporter is present.
   The web `LocationReporter` may stand down when it sees this; it does not
   have to, because the native reporter goes quiet while it sees the web
   reporter posting and the server treats repeated fixes as idempotent.
-- A cancelable `hearth:native-back` event on `window` for each Android back
+- A cancelable `homewick:native-back` event on `window` for each Android back
   press; `preventDefault()` to handle it yourself.
 - Reminders come from `GET /api/notifications/upcoming?hours=72`; each
   `UpcomingReminder.id` is hashed to a stable 31-bit Android notification id,

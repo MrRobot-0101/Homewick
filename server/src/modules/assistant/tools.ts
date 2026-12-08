@@ -7,6 +7,7 @@
  * time and names (not UTC and IDs) to the model, keep results small, and report
  * each successful write as an `AssistantAction` chip.
  */
+import { needsConfirmation, policyRefusal, type PolicyAudience } from './tool-policy.js';
 import type { FastifyInstance } from 'fastify';
 import type {
   AssistantAction,
@@ -56,6 +57,10 @@ export interface ToolContext {
   today: IsoDate;
   /** Per-turn memo for lookups several tools share (members, categories, lists, places). */
   cache: Map<string, unknown>;
+  /** Ember 2.0 tool policy for this person (tool-policy.ts). When set, it narrows what is offered and run. */
+  policy?: PolicyAudience;
+  /** Set only when the person has just confirmed this action in the app (never by the model). */
+  confirmed?: boolean;
 }
 
 export interface ToolOutcome {
@@ -94,6 +99,9 @@ export interface ToolDef {
   /** For grown-ups: not offered to children. The routes behind the tool still decide — this only keeps the tool list short and clear. */
   adultOnly?: boolean;
   schema: JsonSchema & { type: 'object'; properties: Record<string, JsonSchema> };
+  /** For tools that need confirming: a quick check before the card is shown, so a doomed action is never offered. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` first
+  precheck?(input: any, ctx: ToolContext): string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` before `run`
   run(input: any, ctx: ToolContext): Promise<{ data: unknown; actions?: AssistantAction[] }>;
 }
@@ -1577,7 +1585,7 @@ export const AREA_LABELS: Record<ModuleKey, string> = {
   renewals: 'Renewals and bills',
 };
 
-type Audience = Pick<ToolContext, 'app' | 'role'>;
+type Audience = Pick<ToolContext, 'app' | 'role' | 'policy'>;
 
 const areaOff = (tool: ToolDef, who: Audience): boolean =>
   tool.area !== undefined && typeof who.app.moduleEnabled === 'function' && !who.app.moduleEnabled(tool.area);
@@ -1588,6 +1596,7 @@ function notOffered(tool: ToolDef, who: Audience): string | null {
     return `${AREA_LABELS[tool.area as ModuleKey]} is switched off in this household, so there is nothing to look up or change there. An admin can switch it back on in Settings.`;
   }
   if (tool.adultOnly && who.role === 'child') return 'Not allowed for this person: that is looked after by the grown-ups.';
+  if (who.policy) return policyRefusal(tool.name, who.policy);
   return null;
 }
 
@@ -1608,6 +1617,25 @@ export function toolLabel(name: string): string {
 
 const MAX_RESULT_CHARS = 14_000;
 
+/** Why a model-supplied input is not acceptable for a tool, or null. */
+export function checkToolInput(name: string, input: unknown): string | null {
+  const tool = TOOLS_BY_NAME.get(name);
+  if (!tool) return `There is no tool called "${name}".`;
+  const problem = validateAgainst(tool.schema, input ?? {});
+  return problem ? `Invalid input for ${name}: ${problem}.` : null;
+}
+
+/** Why a proposed action would fail before it reaches the person, or null. Expects input already checked against the schema. */
+export function precheckTool(name: string, input: unknown, ctx: ToolContext): string | null {
+  const tool = TOOLS_BY_NAME.get(name);
+  if (!tool?.precheck) return null;
+  try {
+    return tool.precheck(input ?? {}, ctx);
+  } catch (err) {
+    return err instanceof ToolError ? err.message : 'That cannot be done.';
+  }
+}
+
 /** Run one tool call. Always resolves: problems come back as an error result the model can relay. */
 export async function runTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   const fail = (message: string): ToolOutcome => ({ content: JSON.stringify({ error: message }), isError: true, actions: [] });
@@ -1615,6 +1643,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
   if (!tool) return fail(`There is no tool called "${name}".`);
   const refusal = notOffered(tool, ctx);
   if (refusal) return fail(refusal);
+  if (ctx.policy && needsConfirmation(name) && !ctx.confirmed) return fail('This needs the person to confirm it in the app first.');
   const problem = validateAgainst(tool.schema, input ?? {});
   if (problem) {
     // The model's input did not match the schema (possibly truncated mid-stream): hand it back so it can retry.

@@ -1,4 +1,4 @@
-package app.hearth.family;
+package app.homewick;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -10,13 +10,13 @@ import com.getcapacitor.BridgeWebViewClient;
 
 /**
  * Capacitor's own WebViewClient, plus the family's access headers on page requests to their
- * Hearth server (see AccessHeaderProxy). Only installed when such headers have been saved.
+ * Homewick server (see AccessHeaderProxy). Only installed when such headers have been saved.
  *
  * Everything this class does not answer itself goes to Capacitor unchanged: the bundled
- * offline.html, the /__hearth/* links, Capacitor's internal routes, other sites, requests with
+ * offline.html, the /__homewick/* links, Capacitor's internal routes, other sites, requests with
  * a body, and requests the web app already put the headers on.
  */
-final class HearthWebViewClient extends BridgeWebViewClient {
+final class HomewickWebViewClient extends BridgeWebViewClient {
 
     private final Bridge bridge;
     private final AccessHeaderProxy proxy;
@@ -24,7 +24,7 @@ final class HearthWebViewClient extends BridgeWebViewClient {
     /** Why the last page of the app failed to load, for offline.html. */
     private volatile String pageFailure = null;
 
-    HearthWebViewClient(Bridge bridge, AccessHeaderProxy proxy) {
+    HomewickWebViewClient(Bridge bridge, AccessHeaderProxy proxy) {
         super(bridge);
         this.bridge = bridge;
         this.proxy = proxy;
@@ -67,7 +67,7 @@ final class HearthWebViewClient extends BridgeWebViewClient {
             // in use and whether the server (or the proxy in front of it) turned the app away.
             if (url != null && url.equals(bridge.getErrorUrl())) {
                 boolean turnedAway = AccessHeaderProxy.FAILURE_PROTECTED.equals(pageFailure);
-                view.evaluateJavascript("window.hearthOffline&&window.hearthOffline({headers:true,turnedAway:" + turnedAway + "});", null);
+                view.evaluateJavascript("window.homewickOffline&&window.homewickOffline({headers:true,turnedAway:" + turnedAway + "});", null);
             }
         } catch (Exception ex) {
             // Cosmetic only.

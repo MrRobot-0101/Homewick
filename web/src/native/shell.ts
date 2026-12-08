@@ -37,7 +37,7 @@ export function openInApp(target: string): void {
   }
 }
 
-/** Open another site in the phone's browser (a Custom Tab), keeping Hearth where it is. */
+/** Open another site in the phone's browser (a Custom Tab), keeping Homewick where it is. */
 export function openExternal(href: string): void {
   const browser = plugins().Browser;
   if (browser) {
@@ -57,7 +57,7 @@ function isHandOff(url: URL): boolean {
   return url.origin === window.location.origin && url.pathname.startsWith('/ical/');
 }
 
-/** Links to other sites open in the system browser instead of replacing Hearth inside the app. */
+/** Links to other sites open in the system browser instead of replacing Homewick inside the app. */
 export function interceptExternalLinks(): void {
   document.addEventListener(
     'click',
@@ -107,7 +107,7 @@ export function interceptExternalLinks(): void {
  * app in the background (never an accidental exit).
  *
  * Any feature can take over a back press by listening for the cancelable
- * `hearth:native-back` event on `window` and calling `preventDefault()`.
+ * `homewick:native-back` event on `window` and calling `preventDefault()`.
  */
 export function handleBackButton(): void {
   const app = plugins().App;
@@ -115,7 +115,7 @@ export function handleBackButton(): void {
   void Promise.resolve(
     app.addListener('backButton', (e) => {
       try {
-        const custom = new Event('hearth:native-back', { cancelable: true });
+        const custom = new Event('homewick:native-back', { cancelable: true });
         if (!window.dispatchEvent(custom)) return;
 
         // The UI kit's Modal closes on Escape.
@@ -197,7 +197,7 @@ export function polyfillShare(): void {
 /* ───────── Changing server ───────── */
 
 /**
- * Forget the saved Hearth address and return to the app's connect screen.
+ * Forget the saved Homewick address and return to the app's connect screen.
  * Reminders scheduled for this household are cancelled first. Pass `connectTo`
  * to have the connect screen try that address (or invite link) straight away.
  * Saved access headers are kept: the connect screen shows them (values hidden)
@@ -209,8 +209,8 @@ export async function changeServer(connectTo?: string): Promise<void> {
     await cancelAllReminders();
     if (connectTo) await prefSet(PREF.pendingConnect, connectTo);
     await prefRemove(PREF.serverUrl);
-    if (p.HearthShell) {
-      await p.HearthShell.restart({});
+    if (p.HomewickShell) {
+      await p.HomewickShell.restart({});
       return;
     }
     // Should not happen (the plugin ships with the app). Closing lets the next launch show the connect screen.
@@ -225,8 +225,8 @@ export async function changeServer(connectTo?: string): Promise<void> {
 let lastDeepLink = { url: '', at: 0 };
 
 /**
- * `hearth://connect?url=<Hearth address or invite link>` and
- * `hearth://open?path=/calendar` — from a QR code, a message, or another app.
+ * `homewick://connect?url=<Homewick address or invite link>` and
+ * `homewick://open?path=/calendar` — from a QR code, a message, or another app.
  */
 function handleDeepLink(raw: string): void {
   const now = Date.now();
@@ -239,7 +239,7 @@ function handleDeepLink(raw: string): void {
   } catch {
     return;
   }
-  if (link.protocol !== 'hearth:') return;
+  if (link.protocol !== 'homewick:') return;
 
   const path = link.searchParams.get('path');
   if (path && path.startsWith('/') && !path.startsWith('//')) {
@@ -259,7 +259,7 @@ function handleDeepLink(raw: string): void {
     openInApp(target.pathname + target.search + target.hash);
     return;
   }
-  // A link for a different Hearth than the one this app is connected to.
+  // A link for a different Homewick than the one this app is connected to.
   if (window.confirm(`This link is for a different Homewick (${target.host}). Switch this app over to it?`)) {
     void changeServer(target.href);
   }
@@ -280,7 +280,7 @@ export function listenForDeepLinks(): void {
   ).catch((err) => warn('could not listen for deep links', err));
 }
 
-/* ───────── "Can't reach Hearth" ───────── */
+/* ───────── "Can't reach Homewick" ───────── */
 
 const HEALTH_TIMEOUT_MS = 8_000;
 const FAILURES_BEFORE_BANNER = 3;
@@ -300,11 +300,11 @@ async function serverAnswers(): Promise<boolean> {
 }
 
 function showBanner(): HTMLElement {
-  const existing = document.getElementById('hearth-native-unreachable');
+  const existing = document.getElementById('homewick-native-unreachable');
   if (existing) return existing;
 
   const banner = document.createElement('div');
-  banner.id = 'hearth-native-unreachable';
+  banner.id = 'homewick-native-unreachable';
   banner.className = 'hn-banner';
   banner.setAttribute('role', 'alert');
 
@@ -360,7 +360,7 @@ export function watchReachability(): void {
       if (document.visibilityState !== 'visible') return;
       if (await serverAnswers()) {
         failures = 0;
-        document.getElementById('hearth-native-unreachable')?.remove();
+        document.getElementById('homewick-native-unreachable')?.remove();
         schedule(5 * 60_000);
         return;
       }

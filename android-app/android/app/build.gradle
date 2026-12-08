@@ -9,14 +9,14 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "app.hearth.family"
+    namespace = "app.homewick"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "app.hearth.family"
+        applicationId "app.homewick"
         minSdkVersion rootProject.ext.minSdkVersion
         // Set by the GitHub Actions workflow (0.1, 0.2, …); a local build is "0.0-dev".
-        versionCode((project.findProperty('hearthVersionCode') ?: '1') as Integer)
-        versionName(project.findProperty('hearthVersionName') ?: '0.0-dev')
+        versionCode((project.findProperty('homewickVersionCode') ?: '1') as Integer)
+        versionName(project.findProperty('homewickVersionName') ?: '0.0-dev')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

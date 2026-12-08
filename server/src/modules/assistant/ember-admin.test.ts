@@ -1,0 +1,152 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssistantStatus, EmberActivity, EmberAdminState, EmberConfig, EmberDiagnostics, EmberProvider, EmberRule, EmberRuleTestResult } from '@hearth/shared';
+import type { EmberUsageSummary } from '@hearth/shared';
+import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { assistantState } from './state.js';
+import { localDate } from '../../core/util.js';
+
+let t: TestApp;
+beforeEach(async () => {
+  t = await createTestApp();
+});
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await t.close();
+});
+
+const state = async () => (await t.api<EmberAdminState>('GET', '/api/admin/ember')).body;
+const saveConfig = (change: (c: EmberConfig) => EmberConfig) => state().then((s) => t.api<EmberConfig>('PUT', '/api/admin/ember/config', change(s.config)));
+const status = async (cookie: string) => (await t.app.inject({ method: 'GET', url: '/api/assistant/status', headers: { cookie } })).json() as AssistantStatus;
+
+describe('Settings → Ember AI', () => {
+  it('is for admins only', async () => {
+    const adult = await t.addMember({ name: 'Sam' });
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    for (const cookie of [adult.cookie, child.cookie]) {
+      expect((await t.app.inject({ method: 'GET', url: '/api/admin/ember', headers: { cookie } })).statusCode).toBe(403);
+      expect((await t.app.inject({ method: 'PUT', url: '/api/admin/ember/config', headers: { cookie }, payload: {} })).statusCode).toBe(403);
+      expect((await t.app.inject({ method: 'PUT', url: `/api/admin/ember/members/${child.member.id}`, headers: { cookie }, payload: { enabled: true } })).statusCode).toBe(403);
+      expect((await t.app.inject({ method: 'POST', url: '/api/admin/ember/rules/test', headers: { cookie }, payload: { text: 'hi', child: true } })).statusCode).toBe(403);
+    }
+  });
+
+  it('starts with children off, grown-ups on, and money and smart home tools off', async () => {
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    const s = await state();
+    expect(s.config.enabled).toBe(true);
+    expect(s.members.find((m) => m.memberId === child.member.id)).toMatchObject({ role: 'child', enabled: false, approvedBy: null });
+    expect(s.members.find((m) => m.memberId === t.admin.id)).toMatchObject({ enabled: true });
+    expect(s.tools.filter((x) => x.group === 'money' || x.group === 'smarthome').every((x) => !x.enabled)).toBe(true);
+    expect(s.tools.find((x) => x.id === 'get_lists')).toMatchObject({ enabled: true, access: 'read' });
+    expect(s.catalog.map((c) => c.kind)).toEqual(expect.arrayContaining(['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'openrouter', 'ollama', 'lmstudio', 'custom']));
+  });
+
+  it('saves settings, refuses unknown models and fields, and records the change without content', async () => {
+    const saved = await saveConfig((c) => ({ ...c, currency: 'EUR', limits: { ...c.limits, dailySpend: 0.5 }, tools: { ...c.tools, disabled: ['get_lists', 'no_such_tool'] } }));
+    expect(saved.status).toBe(200);
+    expect(saved.body.currency).toBe('EUR');
+    expect(saved.body.tools.disabled).toEqual(['get_lists']);
+    expect((await saveConfig((c) => ({ ...c, routing: { ...c.routing, economy: { providerId: 'nope', model: 'x' } } }))).status).toBe(400);
+    expect((await saveConfig((c) => ({ ...c, surprise: true }) as EmberConfig)).status).toBe(400);
+    expect((await saveConfig((c) => ({ ...c, limits: { ...c.limits, maxToolRounds: 50 } }))).status).toBe(400);
+
+    const p = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', { kind: 'ollama', baseUrl: 'http://192.168.1.9:11434/v1', models: [{ id: 'small' }] });
+    expect((await saveConfig((c) => ({ ...c, routing: { ...c.routing, economy: { providerId: p.body.id, model: 'big' } } }))).status).toBe(400);
+    expect((await saveConfig((c) => ({ ...c, routing: { ...c.routing, economy: { providerId: p.body.id, model: 'small' } } }))).status).toBe(200);
+
+    const log = (await t.api<EmberActivity[]>('GET', '/api/admin/ember/activity')).body;
+    expect(log.some((a) => a.kind === 'settings' && a.summary.includes('currency'))).toBe(true);
+  });
+
+  it('switching Ember off for the household hides it from everyone', async () => {
+    expect((await status(t.cookie)).available).toBe(true);
+    await saveConfig((c) => ({ ...c, enabled: false }));
+    expect((await status(t.cookie)).available).toBe(false);
+    expect((await t.api('POST', '/api/assistant/chat', { message: 'hello' })).status).toBe(403);
+    const log = (await t.api<EmberActivity[]>('GET', '/api/admin/ember/activity')).body;
+    expect(log.some((a) => a.summary === 'Switched Ember off for the household')).toBe(true);
+  });
+
+  it('records who approved a child, and forgets it when access is withdrawn', async () => {
+    const child = await t.addMember({ name: 'Mia', role: 'child' });
+    expect((await status(child.cookie)).available).toBe(false);
+    const on = await t.api('PUT', `/api/admin/ember/members/${child.member.id}`, { enabled: true, dailyMessages: 10, groups: ['lists', 'calendar', 'made-up'], localOnly: true });
+    expect(on.status).toBe(200);
+    expect(on.body).toMatchObject({ enabled: true, approvedBy: t.admin.id, dailyMessages: 10, groups: ['lists', 'calendar'], localOnly: true });
+    expect(on.body.approvedAt).toBeTruthy();
+    expect(await status(child.cookie)).toMatchObject({ available: true, child: true });
+
+    const off = await t.api('PUT', `/api/admin/ember/members/${child.member.id}`, { enabled: false });
+    expect(off.body).toMatchObject({ enabled: false, approvedBy: null, approvedAt: null });
+    expect((await status(child.cookie)).available).toBe(false);
+    expect((await t.api('PUT', '/api/admin/ember/members/nobody', { enabled: true })).status).toBe(404);
+  });
+
+  it('adds, tests and removes blocked words, and the tester stores nothing', async () => {
+    const add = await t.api<EmberRule>('POST', '/api/admin/ember/rules', { text: 'Fortnite', scope: 'children' });
+    expect(add.status).toBe(200);
+    expect(add.body.kind).toBe('word');
+    expect((await t.api('POST', '/api/admin/ember/rules', { text: 'fortnite', scope: 'children' })).status).toBe(400);
+    expect((await t.api('POST', '/api/admin/ember/rules', { text: '', scope: 'children' })).status).toBe(400);
+    expect((await t.api('POST', '/api/admin/ember/rules', { text: 'x'.repeat(81), scope: 'children' })).status).toBe(400);
+    expect((await t.api('POST', '/api/admin/ember/rules', { text: 'energy drinks', scope: 'household' })).body.kind).toBe('phrase');
+
+    const asChild = await t.api<EmberRuleTestResult>('POST', '/api/admin/ember/rules/test', { text: 'can I play f0rtn1te tonight', child: true });
+    expect(asChild.body).toMatchObject({ outcome: 'block', matchedRules: ['Fortnite'] });
+    expect((await t.api<EmberRuleTestResult>('POST', '/api/admin/ember/rules/test', { text: 'can I play f0rtn1te tonight', child: false })).body.outcome).toBe('allow');
+
+    const log = (await t.api<EmberActivity[]>('GET', '/api/admin/ember/activity')).body;
+    expect(JSON.stringify(log).toLowerCase()).not.toMatch(/fortnite|f0rtn1te|energy drinks/);
+
+    expect((await t.api('DELETE', `/api/admin/ember/rules/${add.body.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/admin/ember/rules/${add.body.id}`)).status).toBe(404);
+    expect((await t.api<EmberRuleTestResult>('POST', '/api/admin/ember/rules/test', { text: 'can I play fortnite', child: true })).body.outcome).toBe('allow');
+  });
+
+  it('restricts extra categories, and only known ones', async () => {
+    expect((await t.api('PUT', '/api/admin/ember/safety', { childRestricted: ['gambling', 'gambling'], householdRestricted: ['gambling'] })).body).toEqual({ childRestricted: ['gambling'], householdRestricted: ['gambling'] });
+    expect((await t.api<EmberRuleTestResult>('POST', '/api/admin/ember/rules/test', { text: 'best online casino bonus', child: false })).body.outcome).toBe('block');
+    expect((await t.api('PUT', '/api/admin/ember/safety', { childRestricted: ['anything'], householdRestricted: [] })).status).toBe(400);
+  });
+
+  it('diagnostics test each provider and point out problems', async () => {
+    const none = (await t.api<EmberDiagnostics>('POST', '/api/admin/ember/diagnostics')).body;
+    expect(none.problems.some((p) => p.includes('No model is chosen'))).toBe(true);
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [{ id: 'small' }, { id: 'big' }] }), { headers: { 'content-type': 'application/json' } })));
+    const p = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', { kind: 'ollama', baseUrl: 'http://192.168.1.9:11434/v1', models: [{ id: 'small' }] });
+    await saveConfig((c) => ({ ...c, routing: { ...c.routing, economy: { providerId: p.body.id, model: 'small' } } }));
+    const d = (await t.api<EmberDiagnostics>('POST', '/api/admin/ember/diagnostics')).body;
+    expect(d.providers[0]).toMatchObject({ ok: true, models: ['big', 'small'] });
+    expect(d.routing.economy).toContain('small');
+    expect(d.problems).toEqual([]);
+
+    const models = await t.api<{ ok: boolean; models: string[] }>('GET', `/api/admin/ember/providers/${p.body.id}/models`);
+    expect(models.body).toMatchObject({ ok: true, models: ['big', 'small'] });
+  });
+
+  it('sums usage without content, keeping estimated and reported costs apart', async () => {
+    const state = assistantState(t.app);
+    const today = localDate('Europe/London', new Date());
+    const base = { localDate: today, month: today.slice(0, 7), memberId: t.admin.id, kind: 'chat' as const, tier: 'economy' as const, providerId: null, providerLabel: 'Cloud', model: 'small', local: false, reservedCost: 0, estimatedCost: 0, reportedCost: null, inputTokens: 0, outputTokens: 0, usageReported: false, reason: null };
+    state.ember.insertUsage({ ...base, status: 'ok', estimatedCost: 0.02, inputTokens: 1000, outputTokens: 200, usageReported: true });
+    state.ember.insertUsage({ ...base, status: 'ok', estimatedCost: 0.03, reportedCost: 0.025, inputTokens: 1500, outputTokens: 100, usageReported: true });
+    state.ember.insertUsage({ ...base, status: 'builtin' });
+    state.ember.insertUsage({ ...base, status: 'blocked', reason: 'no price' });
+    state.ember.insertUsage({ ...base, memberId: null, kind: 'briefing', status: 'ok', local: true, providerLabel: 'Local', model: 'm', inputTokens: 300, outputTokens: 50, usageReported: true });
+    await saveConfig((c) => ({ ...c, limits: { ...c.limits, dailySpend: 0.05, monthlySpend: null } }));
+
+    const u = (await t.api<EmberUsageSummary>('GET', '/api/admin/ember/usage?days=7')).body;
+    expect(u.totals).toMatchObject({ requests: 5, builtIn: 1, blocked: 1, failed: 0, inputTokens: 2800, outputTokens: 350, estimatedCost: 0.05, reportedCost: 0.025, localRequests: 1 });
+    // What counts towards the limit is the reported cost when there is one.
+    expect(u.spentToday).toBe(0.045);
+    expect(u.remainingToday).toBe(0.005);
+    expect(u.remainingThisMonth).toBeNull();
+    expect(u.byDay).toHaveLength(7);
+    expect(u.byMember.map((r) => r.label).sort()).toEqual(['Alex', 'Household (briefings)']);
+    expect(u.byModel.find((r) => r.key === 'Cloud: small')).toMatchObject({ requests: 2 });
+    expect(u.warnings.some((w) => w.includes('daily limit'))).toBe(true);
+    expect(u.warnings.some((w) => w.includes('no price'))).toBe(true);
+    expect((await t.api('GET', '/api/admin/ember/usage?days=abc')).status).toBe(200);
+  });
+});

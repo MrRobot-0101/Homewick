@@ -1,9 +1,9 @@
 {
-  "name": "hearth-android",
+  "name": "homewick-android",
   "private": true,
   "license": "Elastic-2.0",
-  "version": "0.5.0",
-  "description": "Hearth for Android — a thin Capacitor shell around your family's own Hearth server",
+  "version": "0.6.0",
+  "description": "Homewick for Android — a thin Capacitor shell around your family's own Homewick server",
   "type": "module",
   "scripts": {
     "assets": "node scripts/gen-assets.mjs",

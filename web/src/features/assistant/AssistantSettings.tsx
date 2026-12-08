@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Send } from 'lucide-react';
+import { Send, Settings } from 'lucide-react';
 import clsx from 'clsx';
 import type { AssistantPrefs, Briefing } from '@hearth/shared';
 import { api } from '../../lib/api';
@@ -10,6 +10,7 @@ import { Button, Card, EmptyState, LoadingBlock, SectionTitle, Switch, TextInput
 import { Ember } from './Ember';
 import { MarkdownLite } from './MarkdownLite';
 import { assistantKeys, briefingKindNow, firstName, useAssistantStatus } from './data';
+import { PersonalSettings } from './PersonalSettings';
 import './settings.css';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -47,7 +48,12 @@ export function AssistantSettings() {
   const navigate = useNavigate();
   const { me, isAdmin } = useAuth();
   const status = useAssistantStatus();
-  const prefsQuery = useQuery({ queryKey: assistantKeys.prefs, queryFn: () => api.get<AssistantPrefs>('/api/assistant/prefs') });
+  const available = status.data?.available === true;
+  const prefsQuery = useQuery({
+    queryKey: assistantKeys.prefs,
+    queryFn: () => api.get<AssistantPrefs>('/api/assistant/prefs'),
+    enabled: available,
+  });
   const [sample, setSample] = useState<Briefing | null>(null);
 
   const save = useMutation({
@@ -66,7 +72,11 @@ export function AssistantSettings() {
   });
 
   const sendNow = useMutation({
-    mutationFn: () => api.post<Briefing>('/api/assistant/briefing/generate', { kind: briefingKindNow(), scope: 'me' }),
+    mutationFn: () =>
+      api.post<Briefing>('/api/assistant/briefing/generate', {
+        kind: briefingKindNow(),
+        scope: 'me',
+      }),
     onSuccess: (b) => {
       setSample(b);
       qc.setQueryData(assistantKeys.briefing('me'), b);
@@ -81,7 +91,8 @@ export function AssistantSettings() {
     if (current) save.mutate({ ...current, ...patch });
   };
 
-  const napping = status.data?.enabled === false;
+  const napping = status.data?.available === false;
+  const builtInOnly = available && status.data?.chat === false;
   const name = firstName(me?.name);
 
   return (
@@ -89,86 +100,102 @@ export function AssistantSettings() {
       <Card className="ember-settings__hello">
         <Ember size={84} mood={napping ? 'sleepy' : sendNow.isPending ? 'thinking' : sample ? 'happy' : 'idle'} />
         <div className="ember-settings__speech">
-          <p className="ember-settings__hi">{name ? `Hello, ${name}.` : 'Hello.'} I’m Ember.</p>
+          <p className="ember-settings__hi">
+            {name ? `Hello, ${name}.` : 'Hello.'} I’m {status.data?.name || 'Ember'}.
+          </p>
           <p className="muted">I keep an eye on the calendar, the weather and the bins, and send you a short briefing when it’s useful.</p>
           {status.data && (
             <p className={clsx('ember-settings__status', napping ? 'is-off' : 'is-on')}>
               <span className="ember-settings__dot" />
-              {napping ? 'Chat is off' : 'Chat is on'}
+              {napping ? 'Ember is off for you' : builtInOnly ? 'Simple answers only' : 'Chat is on'}
             </p>
           )}
         </div>
       </Card>
 
-      {napping && (
+      {(napping || builtInOnly) && (
         <Card className="ember-settings__nap">
           <div>
-            <strong>Chat needs an Anthropic API key</strong>
+            <strong>{napping ? 'Ember isn’t switched on for you' : 'Chat needs an AI provider'}</strong>
             <p className="muted">
-              {isAdmin ? 'Add one under Integrations and Ember will wake up for the whole family.' : 'Ask a family admin to add one in Settings, under Integrations.'} Briefings still work in the meantime.
+              {napping
+                ? status.data?.reason
+                : isAdmin
+                  ? 'Ember answers simple questions from Homewick for now. Set up an AI provider for everything else.'
+                  : 'Ember answers simple questions from Homewick for now. A family admin can set up more in Settings → Ember AI.'}
             </p>
           </div>
           {isAdmin && (
-            <Button variant="primary" icon={<KeyRound size={18} />} onClick={() => navigate('/settings/integrations')}>
-              Add an API key
+            <Button variant="primary" icon={<Settings size={18} />} onClick={() => navigate('/settings/ember-admin')}>
+              Ember settings
             </Button>
           )}
         </Card>
       )}
 
-      <SectionTitle>Briefings</SectionTitle>
-      {prefsQuery.isPending ? (
-        <Card>
-          <LoadingBlock label="Fetching your preferences…" />
-        </Card>
-      ) : !prefs ? (
-        <Card>
-          <EmptyState
-            title="Couldn't load your Ember preferences"
-            body={prefsQuery.error instanceof Error ? prefsQuery.error.message : undefined}
-            action={
-              <Button onClick={() => prefsQuery.refetch()} loading={prefsQuery.isRefetching}>
-                Try again
-              </Button>
-            }
-          />
-        </Card>
-      ) : (
+      {napping ? null : (
         <>
-          <Card className="ember-settings__group">
-            <div className="ember-settings__item">
-              <Switch checked={prefs.morningBriefing} onChange={(v) => set({ morningBriefing: v })} label="Morning briefing" description="The day ahead: what’s on, the weather, anything to remember" />
-              {prefs.morningBriefing && <TimeRow label="Send it at" value={prefs.morningTime} onCommit={(v) => set({ morningTime: v })} />}
-            </div>
-            <div className="ember-settings__item">
-              <Switch checked={prefs.eveningBriefing} onChange={(v) => set({ eveningBriefing: v })} label="Evening briefing" description="Tomorrow at a glance, so nothing catches you out" />
-              {prefs.eveningBriefing && <TimeRow label="Send it at" value={prefs.eveningTime} onCommit={(v) => set({ eveningTime: v })} />}
-            </div>
-            <div className="ember-settings__item">
-              <Switch checked={prefs.weeklyPreview} onChange={(v) => set({ weeklyPreview: v })} label="Weekly preview" description="A look at the week ahead, every Sunday evening" />
-            </div>
-            <div className="ember-settings__item">
-              <Switch checked={prefs.proactiveNudges} onChange={(v) => set({ proactiveNudges: v })} label="Helpful nudges" description="Let Ember speak up when it matters, like rain before football or two things clashing" />
-            </div>
-          </Card>
+          <SectionTitle>Briefings</SectionTitle>
+          {prefsQuery.isPending ? (
+            <Card>
+              <LoadingBlock label="Fetching your preferences…" />
+            </Card>
+          ) : !prefs ? (
+            <Card>
+              <EmptyState
+                title="Couldn't load your Ember preferences"
+                body={prefsQuery.error instanceof Error ? prefsQuery.error.message : undefined}
+                action={
+                  <Button onClick={() => prefsQuery.refetch()} loading={prefsQuery.isRefetching}>
+                    Try again
+                  </Button>
+                }
+              />
+            </Card>
+          ) : (
+            <>
+              <Card className="ember-settings__group">
+                <div className="ember-settings__item">
+                  <Switch checked={prefs.morningBriefing} onChange={(v) => set({ morningBriefing: v })} label="Morning briefing" description="The day ahead: what’s on, the weather, anything to remember" />
+                  {prefs.morningBriefing && <TimeRow label="Send it at" value={prefs.morningTime} onCommit={(v) => set({ morningTime: v })} />}
+                </div>
+                <div className="ember-settings__item">
+                  <Switch checked={prefs.eveningBriefing} onChange={(v) => set({ eveningBriefing: v })} label="Evening briefing" description="Tomorrow at a glance, so nothing catches you out" />
+                  {prefs.eveningBriefing && <TimeRow label="Send it at" value={prefs.eveningTime} onCommit={(v) => set({ eveningTime: v })} />}
+                </div>
+                <div className="ember-settings__item">
+                  <Switch checked={prefs.weeklyPreview} onChange={(v) => set({ weeklyPreview: v })} label="Weekly preview" description="A look at the week ahead, every Sunday evening" />
+                </div>
+                <div className="ember-settings__item">
+                  <Switch
+                    checked={prefs.proactiveNudges}
+                    onChange={(v) => set({ proactiveNudges: v })}
+                    label="Helpful nudges"
+                    description="Let Ember speak up when it matters, like rain before football or two things clashing"
+                  />
+                </div>
+              </Card>
 
-          <Card className="ember-settings__now">
-            <div className="ember-settings__now-row">
-              <div>
-                <strong>Try it out</strong>
-                <p className="muted">Ember will put together a briefing for you right now.</p>
-              </div>
-              <Button icon={<Send size={16} />} onClick={() => sendNow.mutate()} loading={sendNow.isPending}>
-                Send me a briefing now
-              </Button>
-            </div>
-            {sample && (
-              <div className="ember-settings__sample" aria-live="polite">
-                {sample.headline && <p className="ember-settings__headline">{sample.headline}</p>}
-                <MarkdownLite text={sample.text} />
-              </div>
-            )}
-          </Card>
+              <Card className="ember-settings__now">
+                <div className="ember-settings__now-row">
+                  <div>
+                    <strong>Try it out</strong>
+                    <p className="muted">Ember will put together a briefing for you right now.</p>
+                  </div>
+                  <Button icon={<Send size={16} />} onClick={() => sendNow.mutate()} loading={sendNow.isPending}>
+                    Send me a briefing now
+                  </Button>
+                </div>
+                {sample && (
+                  <div className="ember-settings__sample" aria-live="polite">
+                    {sample.headline && <p className="ember-settings__headline">{sample.headline}</p>}
+                    <MarkdownLite text={sample.text} />
+                  </div>
+                )}
+              </Card>
+            </>
+          )}
+          {status.data && <PersonalSettings status={status.data} />}
         </>
       )}
     </div>

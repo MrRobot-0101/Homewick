@@ -1,0 +1,91 @@
+/**
+ * Confirmations. A significant or hard-to-undo action Ember proposes (deleting an event, changing the
+ * heating, logging spending…) is saved as pending and shown as a card. It runs only when the person
+ * taps Confirm in the app: a fresh request from their own signed-in session, checked again against
+ * their current permissions. Single use, and it expires. The model has no way to confirm anything.
+ */
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { AssistantAction, EmberPendingAction, ID, Role } from '@hearth/shared';
+import { httpError, localDate, notFound } from '../../core/util.js';
+import { policyFor, requireEmber, type EmberAccess } from './access.js';
+import { memoryOn } from './memory.js';
+import { oneLine } from './format.js';
+import type { AssistantState } from './state.js';
+import { runTool, toolLabel, type ToolContext } from './tools.js';
+import type { EmberConfig } from '@hearth/shared';
+
+export const PENDING_MINUTES = 15;
+
+function forwardHeaders(req: FastifyRequest): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (typeof req.headers.cookie === 'string') headers.cookie = req.headers.cookie;
+  if (typeof req.headers.authorization === 'string') headers.authorization = req.headers.authorization;
+  return headers;
+}
+
+export function toolContextFor(app: FastifyInstance, state: AssistantState, req: FastifyRequest, who: { memberId: ID; role: Role; access: EmberAccess; config: EmberConfig }): ToolContext {
+  const settings = app.settings.get();
+  return {
+    app,
+    inject: state.inject,
+    headers: forwardHeaders(req),
+    memberId: who.memberId,
+    role: who.role,
+    tz: settings.timezone,
+    timeFormat: settings.timeFormat,
+    today: localDate(settings.timezone, state.now()),
+    cache: new Map(),
+    policy: { ...policyFor(who.access, who.config), memory: memoryOn(who.config, state.ember.personal(who.memberId), who.access.child) },
+  };
+}
+
+/** A short description of the proposed action, for the card. Built from the tool and its input, never by the model. */
+export function describeAction(tool: string, input: unknown): string {
+  const verb = toolLabel(tool).replace(/…$/, '');
+  const values = Object.entries((input ?? {}) as Record<string, unknown>)
+    .filter(([k, v]) => k !== 'confirmed' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
+    .map(([k, v]) => `${k}: ${String(v)}`)
+    .slice(0, 6);
+  return oneLine(`${verb}${values.length ? ` (${values.join(', ')})` : ''}`, 240);
+}
+
+export function proposeAction(state: AssistantState, memberId: ID, conversationId: ID | null, tool: string, input: unknown): EmberPendingAction {
+  const expiresAt = new Date(state.now().getTime() + PENDING_MINUTES * 60_000).toISOString();
+  const row = state.ember.addPending({ memberId, conversationId, tool, input, summary: describeAction(tool, input), expiresAt });
+  return { id: row.id, summary: row.summary, tool: row.tool, expiresAt: row.expiresAt };
+}
+
+export async function confirmPending(app: FastifyInstance, state: AssistantState, req: FastifyRequest, id: string): Promise<{ ok: boolean; message: string; actions: AssistantAction[] }> {
+  const who = requireEmber(app, state.ember, req);
+  const row = state.ember.pending(id, who.memberId);
+  if (!row) throw notFound('Nothing waiting to confirm');
+  if (row.expiresAt <= state.now().toISOString()) {
+    state.ember.finishPending(id, who.memberId, 'expired');
+    throw httpError(410, 'expired', 'That has expired. Ask Ember again if you still want it.');
+  }
+  // Claimed before running, so a double tap or a replayed request can never run it twice.
+  if (!state.ember.finishPending(id, who.memberId, 'done')) throw httpError(409, 'already_done', 'That has already been confirmed or cancelled.');
+
+  const ctx = { ...toolContextFor(app, state, req, who), confirmed: true };
+  const input = row.tool === 'delete_event' ? { ...(row.input as object), confirmed: true } : row.input;
+  const outcome = await runTool(row.tool, input, ctx);
+  let message: string;
+  if (outcome.isError) {
+    let error = 'That did not work.';
+    try {
+      error = (JSON.parse(outcome.content) as { error?: string }).error ?? error;
+    } catch {
+      /* keep the plain message */
+    }
+    message = `That didn't work: ${error}`;
+  } else {
+    message = `Done: ${row.summary}.`;
+  }
+  if (row.conversationId && state.store.getConversation(row.conversationId, who.memberId)) {
+    state.store.addMessage(row.conversationId, 'assistant', message, outcome.actions);
+    state.store.touchConversation(row.conversationId, oneLine(message, 120));
+  }
+  state.ember.log('action', null, `${outcome.isError ? 'Confirmed action failed' : 'Confirmed action'}: ${row.tool}`);
+  app.bus.publish('assistant');
+  return { ok: !outcome.isError, message, actions: outcome.actions };
+}

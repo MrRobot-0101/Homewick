@@ -1,0 +1,109 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  EmberActivity,
+  EmberAdminState,
+  EmberConfig,
+  EmberDiagnostics,
+  EmberMemberAccess,
+  EmberMemberAccessInput,
+  EmberProvider,
+  EmberProviderInput,
+  EmberRule,
+  EmberRuleScope,
+  EmberRuleTestResult,
+  EmberSafetySettings,
+  EmberUsageSummary,
+  ID,
+} from '@hearth/shared';
+import { api } from '../../lib/api';
+import { toast, toastError } from '../../ui';
+
+/** Under the `assistant` topic, so the server's realtime "assistant" messages refresh them. */
+export const emberAdminKeys = {
+  state: ['assistant', 'admin', 'state'] as const,
+  activity: ['assistant', 'admin', 'activity'] as const,
+  usage: (days: number) => ['assistant', 'admin', 'usage', days] as const,
+};
+
+export const useEmberAdmin = () => useQuery({ queryKey: emberAdminKeys.state, queryFn: () => api.get<EmberAdminState>('/api/admin/ember') });
+export const useEmberActivity = () => useQuery({ queryKey: emberAdminKeys.activity, queryFn: () => api.get<EmberActivity[]>('/api/admin/ember/activity') });
+export const useEmberUsage = (days: number) =>
+  useQuery({ queryKey: emberAdminKeys.usage(days), queryFn: () => api.get<EmberUsageSummary>(`/api/admin/ember/usage?days=${days}`) });
+
+function useInvalidate() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: ['assistant'] });
+}
+
+/** Save the whole config, built from the latest saved one so two panels never undo each other. */
+export function useSaveConfig() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: async (change: (c: EmberConfig) => EmberConfig) => {
+      const current = qc.getQueryData<EmberAdminState>(emberAdminKeys.state)?.config ?? (await api.get<EmberAdminState>('/api/admin/ember')).config;
+      return api.put<EmberConfig>('/api/admin/ember/config', change(structuredClone(current)));
+    },
+    onSuccess: (config) => {
+      qc.setQueryData<EmberAdminState>(emberAdminKeys.state, (s) => (s ? { ...s, config } : s));
+      void invalidate();
+    },
+    onError: toastError,
+  });
+}
+
+export function useProviderMutations() {
+  const invalidate = useInvalidate();
+  const done = (message: string) => () => {
+    toast(message, 'success');
+    void invalidate();
+  };
+  return {
+    create: useMutation({ mutationFn: (input: EmberProviderInput) => api.post<EmberProvider>('/api/admin/ember/providers', input), onSuccess: done('Provider added'), onError: toastError }),
+    update: useMutation({
+      mutationFn: ({ id, input }: { id: ID; input: Partial<EmberProviderInput> }) => api.put<EmberProvider>(`/api/admin/ember/providers/${id}`, input),
+      onSuccess: done('Provider saved'),
+      onError: toastError,
+    }),
+    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/providers/${id}`), onSuccess: done('Provider removed'), onError: toastError }),
+    test: useMutation({
+      mutationFn: (id: ID) => api.post<{ ok: boolean; message: string; models: string[]; latencyMs: number | null }>(`/api/admin/ember/providers/${id}/test`),
+      onSuccess: (r) => {
+        toast(r.message, r.ok ? 'success' : 'error');
+        void invalidate();
+      },
+      onError: toastError,
+    }),
+  };
+}
+
+export function useSetMemberAccess() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: ID; input: EmberMemberAccessInput }) => api.put<EmberMemberAccess>(`/api/admin/ember/members/${id}`, input),
+    onSuccess: () => void invalidate(),
+    onError: toastError,
+  });
+}
+
+export function useRules() {
+  const invalidate = useInvalidate();
+  return {
+    add: useMutation({ mutationFn: (input: { text: string; scope: EmberRuleScope }) => api.post<EmberRule>('/api/admin/ember/rules', input), onSuccess: () => void invalidate(), onError: toastError }),
+    remove: useMutation({ mutationFn: (id: ID) => api.delete(`/api/admin/ember/rules/${id}`), onSuccess: () => void invalidate(), onError: toastError }),
+    safety: useMutation({ mutationFn: (s: EmberSafetySettings) => api.put<EmberSafetySettings>('/api/admin/ember/safety', s), onSuccess: () => void invalidate(), onError: toastError }),
+    test: useMutation({ mutationFn: (input: { text: string; child: boolean }) => api.post<EmberRuleTestResult>('/api/admin/ember/rules/test', input), onError: toastError }),
+  };
+}
+
+export const useDiagnostics = () => useMutation({ mutationFn: () => api.post<EmberDiagnostics>('/api/admin/ember/diagnostics'), onError: toastError });
+
+export const fetchModels = (id: ID) => api.get<{ ok: boolean; message: string; models: string[] }>(`/api/admin/ember/providers/${id}/models`);
+
+export const CURRENCY_SYMBOL: Record<string, string> = { GBP: '£', EUR: '€', USD: '$' };
+export const money = (n: number, currency: string) => {
+  const sym = CURRENCY_SYMBOL[currency] ?? '';
+  if (n === 0) return `${sym}0`;
+  if (n < 0.01) return `under ${sym}0.01`;
+  return `${sym}${n.toFixed(2)}`;
+};

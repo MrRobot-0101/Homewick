@@ -12,18 +12,23 @@
  *   store.ts     SQLite persistence
  */
 import { z } from 'zod';
-import type { AssistantPrefs, AssistantStatus, Briefing, Conversation, ConversationWithMessages, ID } from '@hearth/shared';
+import type { AssistantPrefs, AssistantStatus, Briefing, Conversation, ConversationWithMessages, EmberPendingAction, ID, Role } from '@hearth/shared';
+import { accessFor, emberAllowedFor, requireEmber } from './access.js';
+import { confirmPending } from './confirm.js';
 import type { FastifyRequest } from 'fastify';
 import type { HearthModule } from '../../core/types.js';
 import { forbidden, httpError, localDate, notFound, parse } from '../../core/util.js';
 import { generateBriefing } from './briefing.js';
 import { handleChat } from './chat.js';
 import { runTick } from './jobs.js';
-import { apiKeyOf } from './model.js';
 import { simulatedClientFactory } from './demo.js';
 import { ASSISTANT_NAME } from './prompt.js';
 import { assistantState, initState } from './state.js';
 import { assistantMigrations, createStore } from './store.js';
+import { emberMigrations } from './ember-store.js';
+import { registerEmberAdmin } from './ember-admin.js';
+import { registerEmberMember } from './ember-member.js';
+import { upgradeEmber } from './upgrade.js';
 
 export { assistantState } from './state.js';
 export { runTick } from './jobs.js';
@@ -69,23 +74,59 @@ const stripLocalDate = (b: Briefing & { localDate?: string }): Briefing => ({
 
 const mod: HearthModule = {
   name: 'assistant',
-  migrations: assistantMigrations,
+  migrations: [...assistantMigrations, ...emberMigrations],
   register(app) {
     const store = createStore(app.db);
     const state = initState(app, store);
     // Demo server: Ember's replies are simulated here, whatever key is saved (./demo.ts).
     if (app.config.demo) state.llmFactory = simulatedClientFactory(app);
+    upgradeEmber(app, state.ember);
+    state.budget.releaseStale();
+    registerEmberAdmin(app, state);
+    registerEmberMember(app, state);
 
-    app.get('/api/assistant/status', async (): Promise<AssistantStatus> =>
-      app.config.demo ? { enabled: true, name: ASSISTANT_NAME, simulated: true } : { enabled: apiKeyOf(app) !== '', name: ASSISTANT_NAME },
-    );
+    app.get('/api/assistant/status', async (req): Promise<AssistantStatus> => {
+      upgradeEmber(app, state.ember);
+      const config = state.ember.config();
+      const auth = req.auth;
+      const memberId = auth?.memberId ?? null;
+      const role = memberId ? ((app.getMember(memberId)?.role ?? auth?.role) as Role) : null;
+      const access = memberId && role ? accessFor(state.ember, config, memberId, role) : null;
+      const available = Boolean(access?.allowed);
+      const allowCloud = config.privacy.allowCloud && !access?.localOnly && !(memberId && state.ember.personal(memberId).localOnly);
+      const calls = available ? state.providers.chain(config.routing.economy ?? config.routing.advanced, [], allowCloud) : [];
+      const name = (memberId && state.ember.personal(memberId).displayName) || ASSISTANT_NAME;
+      const chat = calls.length > 0;
+      return {
+        available,
+        chat,
+        enabled: available && chat,
+        name,
+        child: role === 'child',
+        cloudProvider: calls[0] && calls[0].row.location === 'cloud' ? calls[0].row.label : null,
+        ...(access?.reason ? { reason: access.reason } : !memberId ? { reason: 'Ember is for family members.' } : {}),
+        ...(app.config.demo ? { simulated: true } : {}),
+      };
+    });
+
+    /** Grown-up-confirmed actions: the model can propose them, only the person can say yes. */
+    app.get('/api/assistant/pending', async (req): Promise<EmberPendingAction[]> => {
+      const { memberId } = requireEmber(app, state.ember, req);
+      return state.ember.openPending(memberId, state.now().toISOString());
+    });
+    app.post<{ Params: { id: string } }>('/api/assistant/pending/:id/confirm', async (req) => confirmPending(app, state, req, req.params.id));
+    app.post<{ Params: { id: string } }>('/api/assistant/pending/:id/cancel', async (req) => {
+      const { memberId } = requireEmber(app, state.ember, req);
+      if (!state.ember.finishPending(req.params.id, memberId, 'cancelled')) throw notFound('Nothing waiting to confirm');
+      return { ok: true };
+    });
 
     app.post('/api/assistant/chat', (req, reply) => handleChat(app, state, req, reply));
 
-    app.get('/api/assistant/conversations', async (req): Promise<Conversation[]> => store.listConversations(memberOf(req)));
+    app.get('/api/assistant/conversations', async (req): Promise<Conversation[]> => store.listConversations(requireEmber(app, state.ember, req).memberId));
 
     app.get<{ Params: { id: string } }>('/api/assistant/conversations/:id', async (req): Promise<ConversationWithMessages> => {
-      const conversation = store.getConversation(req.params.id, memberOf(req));
+      const conversation = store.getConversation(req.params.id, requireEmber(app, state.ember, req).memberId);
       if (!conversation) throw notFound('No such conversation');
       return { ...conversation, messages: store.messages(conversation.id) };
     });
@@ -96,10 +137,10 @@ const mod: HearthModule = {
       return { ok: true };
     });
 
-    app.get('/api/assistant/prefs', async (req): Promise<AssistantPrefs> => store.getPrefs(memberOf(req)));
+    app.get('/api/assistant/prefs', async (req): Promise<AssistantPrefs> => store.getPrefs(requireEmber(app, state.ember, req).memberId));
 
     app.put('/api/assistant/prefs', async (req): Promise<AssistantPrefs> => {
-      const memberId = memberOf(req);
+      const { memberId } = requireEmber(app, state.ember, req);
       const patch = parse(prefsSchema, req.body ?? {});
       const next = store.setPrefs(memberId, { ...store.getPrefs(memberId), ...patch });
       app.bus.publish('assistant');
@@ -109,7 +150,9 @@ const mod: HearthModule = {
     app.get('/api/assistant/briefing', async (req): Promise<Briefing | null> => {
       const { scope } = parse(scopeSchema, req.query ?? {});
       const memberId = req.auth?.memberId ?? null;
+      if (!state.ember.config().enabled) return null;
       if (scope !== 'household' && memberId) {
+        if (!emberAllowedFor(app, state.ember, memberId)) return null;
         const mine = store.latestBriefing(memberId);
         return mine ? stripLocalDate(mine) : null;
       }
@@ -123,7 +166,7 @@ const mod: HearthModule = {
     });
 
     app.post('/api/assistant/briefing/generate', async (req): Promise<Briefing> => {
-      const memberId = memberOf(req);
+      const { memberId } = requireEmber(app, state.ember, req);
       const body = parse(generateSchema, req.body ?? {});
       const limit = state.generateLimiter.take(memberId, state.now().getTime());
       if (!limit.ok) throw httpError(429, 'rate_limited', 'Ember has written a lot of briefings just now — try again in a few minutes.');
@@ -136,6 +179,8 @@ const mod: HearthModule = {
 
     app.services.assistant = {
       latestBriefing(memberId) {
+        if (!state.ember.config().enabled) return null;
+        if (memberId && !emberAllowedFor(app, state.ember, memberId)) return null;
         const latest = store.latestBriefing(memberId);
         return latest ? stripLocalDate(latest) : null;
       },

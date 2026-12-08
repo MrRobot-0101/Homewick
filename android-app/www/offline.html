@@ -11,12 +11,12 @@
       IMPORTANT: this page must stay completely self-contained (no external CSS, JS or images).
       While the app is pointed at a server, Capacitor serves ONLY this exact file from the app
       bundle, and the page has no plugin bridge. The two buttons are ordinary links that
-      HearthShellPlugin.java intercepts:
-        /__hearth/retry          restart and try the saved server again
-        /__hearth/change-server  forget the saved server and show the connect screen
+      HomewickShellPlugin.java intercepts:
+        /__homewick/retry          restart and try the saved server again
+        /__homewick/change-server  forget the saved server and show the connect screen
 
       When the app sends access headers (a reverse proxy in front of Homewick, see AccessHeaderProxy.java)
-      HearthWebViewClient calls window.hearthOffline({ headers: true, turnedAway: true|false }) once this
+      HomewickWebViewClient calls window.homewickOffline({ headers: true, turnedAway: true|false }) once this
       page has loaded, so it can say that the proxy refused the app rather than "isn't answering".
     -->
     <style>
@@ -153,8 +153,8 @@
           <li>Is the Homewick server running?</li>
         </ul>
         <div class="actions">
-          <a class="btn btn--primary" id="retry" href="/__hearth/retry">Retry</a>
-          <a class="btn" id="change" href="/__hearth/change-server">Change server</a>
+          <a class="btn btn--primary" id="retry" href="/__homewick/retry">Retry</a>
+          <a class="btn" id="change" href="/__homewick/change-server">Change server</a>
         </div>
       </section>
 
@@ -166,11 +166,11 @@
         'use strict';
         var server = null;
         try {
-          server = window.localStorage.getItem('hearth.lastServerUrl');
+          server = window.localStorage.getItem('homewick.lastServerUrl');
         } catch (e) {
           server = null;
         }
-        /** "<address> <rest>", or "Your Hearth server <rest>" when the address is not known. */
+        /** "<address> <rest>", or "Your Homewick server <rest>" when the address is not known. */
         function setLead(rest) {
           var lead = document.getElementById('lead');
           lead.textContent = '';
@@ -189,8 +189,8 @@
         var usesHeaders = false;
         var turnedAway = false;
 
-        /** Called by the app itself (HearthWebViewClient.java) when access headers are in use. */
-        window.hearthOffline = function (info) {
+        /** Called by the app itself (HomewickWebViewClient.java) when access headers are in use. */
+        window.homewickOffline = function (info) {
           if (!info) return;
           if (info.headers) {
             usesHeaders = true;
@@ -225,7 +225,7 @@
         function retry() {
           if (retrying) return;
           retrying = true;
-          window.location.href = '/__hearth/retry';
+          window.location.href = '/__homewick/retry';
         }
 
         // Come back by itself once the server answers. Only possible for https servers:
@@ -233,9 +233,9 @@
         // At most one automatic retry a minute, so a half-up server cannot make the app flicker.
         function autoRetryAllowed() {
           try {
-            var lastAuto = Number(window.localStorage.getItem('hearth.autoRetryAt') || 0);
+            var lastAuto = Number(window.localStorage.getItem('homewick.autoRetryAt') || 0);
             if (Date.now() - lastAuto < 60000) return false;
-            window.localStorage.setItem('hearth.autoRetryAt', String(Date.now()));
+            window.localStorage.setItem('homewick.autoRetryAt', String(Date.now()));
             return true;
           } catch (e) {
             return false;

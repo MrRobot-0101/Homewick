@@ -1,5 +1,5 @@
 /**
- * The web side of the Hearth Android app (see docs/ANDROID.md).
+ * The web side of the Homewick Android app (see docs/ANDROID.md).
  *
  * `initNative()` is called once on every start of the web app. In an ordinary
  * browser — including the installed PWA — it does nothing at all. Inside the
@@ -9,16 +9,16 @@
  *  - reminders scheduled on the phone itself, so they arrive without Google push;
  *  - location reporting through the phone's location service;
  *  - the Android back button, system bar colours, external links, sharing;
- *  - a way to point the app at a different Hearth server;
- *  - the access headers of a reverse proxy in front of Hearth, on the requests
+ *  - a way to point the app at a different Homewick server;
+ *  - the access headers of a reverse proxy in front of Homewick, on the requests
  *    the app cannot add them to natively (see ./accessHeaders).
  *
  * For other features:
- *  - `hearthNative()` (or `window.hearthNative`) → `HearthNative | null`; e.g.
- *    Settings → About can offer `hearthNative()?.changeServer()`.
- *  - `window.__hearthNativeLocation === true` means this bridge reports the
+ *  - `homewickNative()` (or `window.homewickNative`) → `HomewickNative | null`; e.g.
+ *    Settings → About can offer `homewickNative()?.changeServer()`.
+ *  - `window.__homewickNativeLocation === true` means this bridge reports the
  *    location natively; a web reporter may stand down when it sees it.
- *  - `window` receives a cancelable `hearth:native-back` event on every Android
+ *  - `window` receives a cancelable `homewick:native-back` event on every Android
  *    back press; call `preventDefault()` to handle it yourself.
  *
  * Nothing here may ever break the web app: every entry point is guarded.
@@ -39,7 +39,7 @@ import { changeServer, followTheme, handleBackButton, interceptExternalLinks, li
 import './native.css';
 
 /** What the Android app exposes to the rest of the web app. */
-export interface HearthNative {
+export interface HomewickNative {
   readonly isNative: true;
   /** 'android' */
   readonly platform: string;
@@ -61,15 +61,15 @@ export interface HearthNative {
   requestNotificationPermission(): Promise<boolean>;
 }
 
-interface HearthWindow {
-  hearthNative?: HearthNative;
-  __hearthNativeLocation?: boolean;
+interface HomewickWindow {
+  homewickNative?: HomewickNative;
+  __homewickNativeLocation?: boolean;
 }
 
 /** The native bridge, or null in a normal browser. */
-export function hearthNative(): HearthNative | null {
+export function homewickNative(): HomewickNative | null {
   if (typeof window === 'undefined') return null;
-  return (window as unknown as HearthWindow).hearthNative ?? null;
+  return (window as unknown as HomewickWindow).homewickNative ?? null;
 }
 
 const SYNC_INTERVAL_MS = 15 * 60_000;
@@ -141,9 +141,9 @@ function onForeground(): void {
 
 function start(): void {
   const p = plugins();
-  const w = window as unknown as HearthWindow;
+  const w = window as unknown as HomewickWindow;
 
-  w.hearthNative = {
+  w.homewickNative = {
     isNative: true,
     platform: capacitor()?.getPlatform?.() ?? 'android',
     changeServer: () => changeServer(),
@@ -176,7 +176,7 @@ function start(): void {
 
   guard('location', () => {
     if (!initLocation()) return;
-    w.__hearthNativeLocation = true;
+    w.__homewickNativeLocation = true;
     // Give the page a moment first: if the web reporter is already posting, the native one stays quiet.
     window.setTimeout(() => void refreshLocationSharing(), 6_000);
   });
@@ -198,7 +198,7 @@ function start(): void {
   });
 }
 
-/** Called once from main.tsx. A no-op everywhere except inside the Hearth Android app. */
+/** Called once from main.tsx. A no-op everywhere except inside the Homewick Android app. */
 export function initNative(): void {
   try {
     if (started || !isNative()) return;

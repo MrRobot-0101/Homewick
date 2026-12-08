@@ -16,7 +16,7 @@
  *
  * One deliberate difference: 502/503/504 are retried like a dropped
  * connection. Behind a proxy that is what "the server is restarting" looks
- * like; a bare `EventSource` talking to Hearth directly would see a refused
+ * like; a bare `EventSource` talking to Homewick directly would see a refused
  * connection there and retry too.
  */
 

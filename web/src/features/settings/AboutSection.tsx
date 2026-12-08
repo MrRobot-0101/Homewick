@@ -5,7 +5,7 @@ import { PRODUCT } from '@hearth/shared';
 import pkg from '../../../package.json';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { hearthNative } from '../../native';
+import { homewickNative } from '../../native';
 import { confirmDialog, Logo } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { CopyLink, Notice, Panel, Pill } from './components';
@@ -15,7 +15,7 @@ const APP_VERSION: string = pkg.version;
 
 /** Only inside the Hearth Android app: which server it is connected to, and the way back to its address screen. */
 function ThisApp() {
-  const native = hearthNative();
+  const native = homewickNative();
   if (!native) return null;
   const headerNames = native.accessHeaderNames ?? [];
 

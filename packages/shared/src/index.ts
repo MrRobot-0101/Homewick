@@ -1,3 +1,4 @@
+import type { EmberPendingAction, EmberStatus } from './ember.js';
 /**
  * Hearth shared API contract.
  *
@@ -1103,12 +1104,9 @@ export interface StreamMessage {
  * who lives in the hearth. Server and web each hard-code the name.
  */
 
-export interface AssistantStatus {
-  /** True when an Anthropic API key is configured. When false, chat is unavailable but rule-based briefings still work. */
+/** GET /api/assistant/status. `enabled` is kept for older apps: Ember is available and has an AI model to chat with. */
+export interface AssistantStatus extends EmberStatus {
   enabled: boolean;
-  name: string; // "Ember"
-  /** Demo server only: replies are canned on this server and no AI service is contacted. */
-  simulated?: boolean;
 }
 
 /** Something the assistant did on the user's behalf, shown as a tappable chip under its reply. */
@@ -1159,6 +1157,8 @@ export type AssistantStreamEvent =
   /** The assistant is using a tool: "Checking the calendar…" */
   | { type: 'tool'; label: string }
   | { type: 'action'; action: AssistantAction }
+  /** Ember wants to do something significant: it happens only if the person taps Confirm (POST /api/assistant/pending/:id/confirm). */
+  | { type: 'confirm'; pending: EmberPendingAction }
   | { type: 'done'; message: ChatMessage }
   | { type: 'error'; message: string };
 
@@ -1672,3 +1672,4 @@ export * from './palettes.js';
 export * from './a11y.js';
 export * from './offline.js';
 export * from './widgets.js';
+export * from './ember.js';

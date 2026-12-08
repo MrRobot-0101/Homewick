@@ -13,8 +13,8 @@ export const assistantKeys = {
   briefing: (scope: 'me' | 'household') => ['assistant', 'briefing', scope] as const,
 };
 
-export function useAssistantStatus() {
-  return useQuery({ queryKey: assistantKeys.status, queryFn: () => api.get<AssistantStatus>('/api/assistant/status'), staleTime: 60_000 });
+export function useAssistantStatus(enabled = true) {
+  return useQuery({ queryKey: assistantKeys.status, queryFn: () => api.get<AssistantStatus>('/api/assistant/status'), staleTime: 60_000, enabled });
 }
 
 /** Which briefing makes sense to ask for right now: morning before noon, evening after. */

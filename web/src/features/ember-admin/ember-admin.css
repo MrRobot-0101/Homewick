@@ -1,0 +1,64 @@
+/* Settings → Ember AI. Uses the design tokens only, so all six palettes apply. */
+.emb-jumps { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
+.emb-jump { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: var(--text-sm); text-decoration: none; background: var(--surface); }
+.emb-jump:hover, .emb-jump:focus-visible { color: var(--text); border-color: var(--accent); }
+.emb-anchor { scroll-margin-top: var(--space-6); }
+
+.emb-adv { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.emb-adv > summary { cursor: pointer; font-weight: 600; color: var(--text-2); font-size: var(--text-sm); min-height: 44px; display: flex; align-items: center; }
+.emb-adv[open] > summary { color: var(--text); }
+.emb-adv__body { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-3); }
+
+.emb-num__row { display: flex; align-items: center; gap: var(--space-2); }
+.emb-num__row > .h-input { flex: 1 1 0; min-width: 0; }
+.emb-num__prefix { color: var(--text-2); font-weight: 600; }
+
+.emb-rows { list-style: none; margin: 0; padding: 0; }
+.emb-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); min-width: 0; }
+.emb-row:first-child { border-top: 0; }
+.emb-row--stack { flex-direction: column; align-items: stretch; }
+.emb-row--dense { padding-block: var(--space-2); }
+.emb-row__icon { color: var(--text-2); display: flex; }
+.emb-row__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.emb-row__actions { display: flex; gap: var(--space-1); }
+
+.emb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.emb-list__row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 10px); min-width: 0; }
+.emb-list__main { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+.emb-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.emb-model { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 10px); }
+.emb-model__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.emb-model__id { overflow-wrap: anywhere; font-family: var(--font-mono, monospace); font-size: var(--text-sm); }
+
+.emb-tester { display: flex; flex-direction: column; gap: var(--space-3); }
+.emb-tester__result { margin: 0; }
+.emb-toolgroup { display: flex; flex-direction: column; gap: var(--space-2); }
+.emb-tool__tags { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+.emb-bullets { margin: 0; padding-left: 1.2em; }
+.emb-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.emb-dl dt { color: var(--text-2); }
+.emb-dl dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Usage dashboard */
+.emb-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.emb-tile { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 10px); min-width: 0; }
+.emb-tile__label { font-size: var(--text-sm); color: var(--text-2); }
+.emb-tile__value { font-size: 1.5rem; font-variant-numeric: tabular-nums; color: var(--text); }
+.emb-tile__sub { font-size: var(--text-sm); color: var(--text-2); }
+.emb-chart { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.emb-chart__title { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
+.emb-chart__plot { position: relative; height: 140px; border-bottom: 1px solid var(--border); padding-top: 18px; }
+.emb-chart__max { position: absolute; top: 0; left: 0; font-size: 0.75rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.emb-chart__bars { display: flex; align-items: flex-end; gap: 2px; height: 100%; }
+.emb-chart__slot { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; min-width: 0; outline: none; }
+.emb-chart__bar { width: 100%; min-height: 0; background: var(--accent); border-radius: 4px 4px 0 0; opacity: 0.85; }
+.emb-chart__bar[data-active] { opacity: 1; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
+.emb-chart__tip { position: absolute; top: 0; transform: translate(-50%, -110%); background: var(--surface-raised, var(--surface)); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: var(--text-sm); white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-sm, 0 2px 6px rgb(0 0 0 / 0.15)); z-index: 1; }
+.emb-chart__axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-2); }
+.emb-table-wrap { overflow-x: auto; }
+.emb-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.emb-table caption { text-align: left; font-weight: 600; color: var(--text-2); padding-bottom: var(--space-1); }
+.emb-table th, .emb-table td { padding: 6px 8px; border-top: 1px solid var(--border); text-align: right; }
+.emb-table th[scope='row'], .emb-table thead th:first-child { text-align: left; font-weight: 500; overflow-wrap: anywhere; }
+.emb-table thead th { color: var(--text-2); font-weight: 600; border-top: 0; }

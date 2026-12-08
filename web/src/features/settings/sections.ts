@@ -77,6 +77,7 @@ export const SECTION_GROUPS: SectionGroup[] = [
     sections: [
       { slug: 'display', title: 'Wall display', description: 'Pair a screen, choose what it shows', icon: Tv, access: 'admin' },
       { slug: 'devices', title: 'Devices', description: 'Phones, browsers and displays that are signed in', icon: MonitorSmartphone, access: 'admin' },
+      { slug: 'ember-admin', title: 'Ember AI', description: 'AI providers, costs, safeguarding and who can use Ember', icon: Flame, access: 'admin' },
       { slug: 'integrations', title: 'Integrations', description: 'Event listings, AI and deal feeds', icon: PlugZap, access: 'admin' },
     ],
   },

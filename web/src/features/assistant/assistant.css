@@ -131,3 +131,15 @@
   0%, 100% { opacity: 0.65; }
   50% { opacity: 1; }
 }
+
+/* Ember 2.0: confirmation cards and the AI notice */
+.ember-confirm { flex: 1 1 auto; min-width: 0; max-width: 34rem; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-md, 12px); background: var(--surface); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.ember-confirm--done { border-left-color: var(--success, var(--accent)); }
+.ember-confirm--failed { border-left-color: var(--danger, var(--accent)); }
+.ember-confirm--cancelled { border-left-color: var(--border); opacity: 0.85; }
+.ember-confirm__head { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-sm); font-weight: 700; color: var(--text-2); }
+.ember-confirm__summary { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.ember-confirm__buttons { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.ember-confirm__result { margin: 0; font-size: var(--text-sm); color: var(--text-2); }
+.ember-msg > span.ember-msg__avatar { width: 30px; flex: 0 0 30px; }
+.ember-chat__notice { max-width: var(--ember-col); margin: calc(-1 * var(--space-2)) auto 0; padding: 0 var(--space-4) var(--space-3); font-size: 0.75rem; line-height: 1.35; color: var(--text-2); text-align: center; }

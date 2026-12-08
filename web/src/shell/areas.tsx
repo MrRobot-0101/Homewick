@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Car, Compass, Gift, Home, Images, Lightbulb, ListChecks, PawPrint, PiggyBank, Plane, ReceiptText, Settings, Sparkles, SprayCan, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import type { MemberPrefs, ModuleKey } from '@hearth/shared';
 import { api } from '../lib/api';
+import { useAssistantStatus } from '../features/assistant/data';
 import { useAuth } from '../lib/auth';
 import { useSettings } from '../lib/hooks';
 import { LoadingBlock } from '../ui';
@@ -128,18 +129,20 @@ export interface VisibleAreas {
 }
 
 export function useAreas(): VisibleAreas {
-  const { isAdult } = useAuth();
+  const { isAdult, me, isDisplay } = useAuth();
   const enabled = useModuleEnabled();
   const prefs = useMemberPrefs();
+  // Ember leaves the menu while it is off for this person (household switch, or a child not yet approved).
+  const emberOff = useAssistantStatus(Boolean(me) && !isDisplay).data?.available === false;
   return useMemo(() => {
-    const all = AREAS.filter((a) => (!a.module || enabled(a.module)) && (!a.adultOnly || isAdult));
+    const all = AREAS.filter((a) => (!a.module || enabled(a.module)) && (!a.adultOnly || isAdult) && !(emberOff && a.to === '/assistant'));
     const byModule = new Map(all.filter((a) => a.module).map((a) => [a.module as ModuleKey, a]));
     const favourites = prefs.favourites.map((k) => byModule.get(k)).filter((a): a is Area => Boolean(a));
     const fixed = all.filter((a) => a.to === '/' || a.to === '/calendar');
     const tabs = [...fixed, ...favourites.slice(0, 2)];
     const group = (list: Area[]) => AREA_GROUPS.map((g) => ({ ...g, areas: list.filter((a) => a.group === g.id) })).filter((g) => g.areas.length);
     return { all, groups: group(all), tabs, moreGroups: group(all.filter((a) => !tabs.includes(a))), favourites };
-  }, [enabled, isAdult, prefs.favourites]);
+  }, [enabled, isAdult, prefs.favourites, emberOff]);
 }
 
 /**

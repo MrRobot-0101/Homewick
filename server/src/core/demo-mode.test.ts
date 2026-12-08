@@ -168,12 +168,16 @@ describe('demo mode', () => {
 
   it('Ember is switched on with simulated replies, using the household’s own data', async () => {
     expect((await call('GET', '/api/assistant/status')).body).toMatchObject({ enabled: true, simulated: true });
-    for (const message of ["What's on this week?", 'Will it rain tomorrow?', 'Tell me a joke']) {
+    for (const message of ['Will it rain tomorrow?', 'Tell me a joke']) {
       const res = await call('POST', '/api/assistant/chat', { message });
       expect(res.status).toBe(200);
       expect(res.raw).toContain('"type":"done"');
       expect(res.raw).toContain('Simulated reply');
     }
+    // Routine questions are answered from the household's data without any model, simulated or not.
+    const builtIn = await call('POST', '/api/assistant/chat', { message: "What's on this week?" });
+    expect(builtIn.raw).toContain('"type":"done"');
+    expect(builtIn.raw).not.toContain('Simulated reply');
     expect(SIMULATED_NOTE).toContain('Simulated');
   }, 30_000);
 

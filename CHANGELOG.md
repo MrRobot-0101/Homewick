@@ -1,8 +1,39 @@
 # Changelog
 
 Releases 0.1 to 0.4 were private. 0.5 is the first public release. Technical names keep the original name,
-Hearth (`hearth`, `hearth-data`, `HEARTH_…`, the Android app ID `app.hearth.family`), so existing
-installations, phones and backups carry on working.
+Hearth (`hearth`, `hearth-data`, `HEARTH_…`), so existing installations and backups carry on working.
+
+## 0.6
+
+Released 2026-12-08. Homewick is in active development, and things are likely to break between releases: keep
+backups. Updating makes and verifies a backup first, as in 0.5.
+
+- **Ember works with any AI provider.** Choose OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, OpenRouter,
+  any OpenAI-compatible service, or a model on your own network (Ollama, LM Studio), in the new
+  **Settings → Ember AI**. Ember never moves from a local model to a cloud one by itself; fallbacks are only
+  the ones an admin sets. Addresses are checked so a provider can't be pointed at other machines on your
+  network by mistake.
+- **Costs under control.** Routine questions are answered by Homewick itself at no cost. An everyday and an
+  advanced model, daily and monthly spending limits for the household and each person, and a usage page
+  with requests, tokens and estimated costs by person and model.
+- **Children and safeguarding.** Children can't use Ember until an admin approves each one. Ember's own checks
+  run on every message, whichever provider answers, and can't be switched off; admins can restrict more topics,
+  add blocked words and phrases, and try a message against them. What children say is never shown to admins.
+- **Ember asks before acting.** Changes are shown as a card to confirm or cancel. Admins choose which tools
+  Ember may use.
+- **Memory and privacy.** Ember can remember notes for a person or the household, and refuses sensitive details
+  such as card numbers, codes and health information. Each person can see and delete their notes. Chats and
+  notes are kept out of exports, and old usage records are cleared automatically.
+- **Your Ember.** Each person can give Ember a name for themselves and choose how it replies.
+- **Android app:** now uses Homewick names throughout, with the app ID `app.homewick`. It is still in
+  development and not published.
+
+Upgrading: `docker compose pull && docker compose up -d`, as before.
+
+- An Anthropic key from 0.5 keeps working: it becomes an Anthropic provider using the same model. Add that
+  model's prices in **Settings → Ember AI** before setting a spending limit.
+- Ember is off for every child until an admin approves them under Household access.
+- See [docs/EMBER.md](docs/EMBER.md) for setting up providers, limits and safeguarding.
 
 ## 0.5
 

@@ -12,7 +12,7 @@ does, how to set it up, and exactly what is sent.
 - [Deal feeds](#deal-feeds)
 - [Energy price check](#energy-price-check)
 - [Bin days from your council](#bin-days-from-your-council)
-- [Ember and the Anthropic API key](#ember-and-the-anthropic-api-key)
+- [Ember and AI providers](#ember-and-ai-providers)
 - [Google Calendar (two-way sync)](#google-calendar-two-way-sync)
 - [Home Assistant](#home-assistant)
 - [Looking up a car (DVLA)](#looking-up-a-car-dvla)
@@ -33,15 +33,15 @@ does, how to set it up, and exactly what is sent.
 | Deal feeds | Yes — add feed addresses | The sites you choose | Free |
 | Energy price check | Only once you enter your tariff | Octopus Energy's public price list | Free |
 | Bin days from your council | Yes — choose your council and address in the app; also needs the extra council helper on the server | Your council's website | Free |
-| Chatting with Ember, AI-written briefings | Yes — a key | Anthropic | Pay for what you use |
+| Chatting with Ember, AI-written briefings | Yes — a provider (Settings → Ember AI) | The AI provider you choose, or a model on your own network | Cloud providers charge for what you use; local models are free |
 | Two-way sync with Google Calendar (and so Samsung Calendar) | Yes — two values from Google, once | Google Calendar | Free |
 | Smart home | Yes — your Home Assistant address and a token | Your own Home Assistant, inside your home | Free |
 | Filling in a car's details from its registration | Optional — a key from the DVLA | DVLA Vehicle Enquiry Service | Free |
 | Cheapest time to charge an electric car | Only if you choose a half-hourly tariff | Octopus Energy's public price list | Free |
 | Importing a recipe | No — only when someone pastes an address | The recipe website you paste | Free |
 
-Events, deal feeds, Ember and Google Calendar are set up under
-**Settings → Integrations**, which only family admins can open. Bin days from
+Events, deal feeds and Google Calendar are set up under
+**Settings → Integrations** (Ember's AI providers under **Settings → Ember AI**), which only family admins can open. Bin days from
 your council are set up where the bins are, under **Settings → Bin days**.
 Home Assistant is connected from **Smart home**, and the DVLA key is added in
 **Vehicles**; both are admin-only. Keys and tokens are stored in Homewick's
@@ -395,115 +395,49 @@ All optional, in `.env`:
 | `COUNCIL_BINS_PYTHON` | Without Docker: the Python that has the helper installed, if it is not at `/opt/council-bins/bin/python` or `python3`. |
 | `COUNCIL_BINS_TIMEOUT_MS` | How long one look-up through the helper may take, in milliseconds. Default `120000` (two minutes). |
 
-## Ember and the Anthropic API key
+## Ember and AI providers
 
-Ember is Homewick's household helper. Out of the box Ember writes short
-briefings — the day ahead, tomorrow at a glance, the week ahead — using
-built-in rules, with nothing sent anywhere. Each person chooses which
-briefings they want, and when, under **Settings → Ember**.
+Ember is Homewick's household helper. Out of the box, with nothing sent anywhere, it writes short
+briefings from built-in rules and answers simple questions: what's on, what's on your lists, bin days
+and the weather. Each person chooses their briefings under **Settings → Ember**.
 
-Adding an **Anthropic API key** lets Ember do two more things, using
-Anthropic's Claude AI models:
+An admin can connect an **AI provider** under **Settings → Ember AI** so that Ember can chat and,
+optionally, write briefings in its own words. Providers include OpenAI, Anthropic, Google Gemini,
+DeepSeek, Groq, OpenRouter, and models on your own network (Ollama, LM Studio, or any
+OpenAI-compatible server). The same page sets spending limits, who can use Ember (children only
+once approved), safeguarding and tool permissions. Setup, costs and what each setting does are in
+**[EMBER.md](EMBER.md)**.
 
-- **Chat.** Ask "what's on this weekend?", "add milk and eggs to the shopping
-  list", "when is the recycling next collected?" or "are we free on the 14th?"
-  and Ember looks it up, or does it, for you.
-- **Write briefings and suggestions in its own words**, rather than from the
-  built-in rules.
+An Anthropic key saved here, or set as `ANTHROPIC_API_KEY` in `.env`, still works: on upgrading to 0.6
+it becomes an Anthropic provider in Settings → Ember AI, using the model in `ANTHROPIC_MODEL` (or the
+0.5 default). Add that model's prices there before setting a spending limit.
 
-Without a key, chat is switched off and everything else carries on as before.
+### What is sent to an AI provider
 
-### Getting a key
-
-1. Go to [console.anthropic.com](https://console.anthropic.com) and create an
-   account. This is Anthropic's site for developers; it is separate from a
-   Claude.ai subscription, and a Claude.ai subscription does not include it.
-2. Add a payment method and buy a small amount of credit to start with.
-3. Create an **API key** and copy it. It starts with `sk-ant-` and is shown
-   only once.
-4. In Homewick, go to **Settings → Integrations**, paste it into the
-   **Anthropic** box and save.
-
-Treat the key like a password: anyone who has it can spend your credit.
-
-### What it costs
-
-Anthropic charges **for what you use**, not a flat monthly fee. Every message
-to Ember, and every AI-written briefing, costs a small amount that depends on
-how much text is sent and received. Anthropic publishes its current prices at
-[anthropic.com/pricing](https://www.anthropic.com/pricing), and the console
-shows what you have spent so far.
-
-To stay in control:
-
-- **Set a monthly spending limit** in the Anthropic console. If it is reached,
-  chat stops until the next month and briefings go back to the built-in
-  rules; nothing else in Homewick is affected.
-- **Briefings add up quietly.** With a key in place, each scheduled briefing
-  for each person is one request. Anyone who does not read theirs can switch
-  them off under **Settings → Ember**.
-- **Choose a cheaper model if you like.** Homewick uses Claude Sonnet
-  (`claude-sonnet-5-5`) unless told otherwise. Setting
-  `ANTHROPIC_MODEL=claude-haiku-5-5` in your `.env` file uses the smallest,
-  cheapest model; `claude-opus-5-5` is the most capable and the most
-  expensive. Restart Homewick after changing it. See
-  [.env.example](../.env.example).
-
-The key can also be given to the server as `ANTHROPIC_API_KEY` in `.env`
-instead of through Settings. A key saved in Settings takes priority.
-
-### What is sent to Anthropic
-
-Only what Ember needs to answer, and only when someone uses it.
-
-**When you chat**, each request contains:
+Only to the provider you choose, only when someone uses Ember, and only what it needs to answer:
 
 - Ember's standing instructions;
-- a short description of the household: its name, the name of your home town
-  or area, the date and time, the interests you have listed, and the family
-  members' first names, whether each is a grown-up or a child, and birthdays
-  if you have entered them;
-- your message and the recent conversation (the last 30 messages);
-- the results of anything Ember looked up to answer you. If you ask about the
-  weekend, the weekend's events are sent; if you ask about the shopping list,
-  that list is sent. Ember can look up events, lists, chores, bin days,
-  holidays, the weather, free days, nearby events and deals, and can add or
-  change events, add and tick list items, tick off chores and create place
-  reminders.
+- a short description of the household: its name, your home town or area, the date and time, the
+  interests you have listed, and the family members' first names, whether each is a grown-up or a
+  child, and birthdays if entered;
+- the message and the recent conversation;
+- the results of anything Ember looked up for this question. If you ask about the weekend, the
+  weekend's events are sent; if you ask about the shopping list, that list is sent;
+- the person's own notes, if they asked Ember to remember something.
 
-Ember acts **as the person who is chatting**, with that person's permissions:
-it cannot do anything for a child that the child could not do themselves in
-the app.
+The chat page says which company messages go to. A model on your own network sends nothing outside
+your home, and a person can choose **Only use AI on our own network** for themselves.
 
-**When Ember writes a briefing**, Homewick sends the facts for that briefing:
-the day's (or week's) events with their times and places, the forecast, bins
-due, chores not yet done, list items that are due, and the name of the person
-it is for.
+Ember acts **as the person who is chatting**, with that person's permissions. Significant changes wait
+for that person to tap Confirm.
 
-**What is never sent:** photos; PINs; your API keys; anyone's coordinates;
-the contents of lists or events that nobody has asked about. Ember cannot
-browse the web, send messages to anyone outside Homewick, change settings or
-add and remove family members.
+**What is never sent:** photos; PINs; API keys; anyone's coordinates; the contents of lists or events
+that nobody asked about. If someone asks "where is Tom?" and Tom shares his location with the family,
+Ember is given a **place label** ("At School", "Near home") and how long ago, never coordinates.
 
-Location deserves a precise note. If someone asks Ember "where is Tom?", and
-Tom has chosen to share his location with the family, Ember is given a
-**place label** — "At School", "Near home" — and how long ago, and that goes
-to Anthropic as part of the answer. Coordinates are never included. People who
-are not sharing are simply absent.
-
-Anthropic handles this data under its own
-[privacy policy and commercial terms](https://www.anthropic.com/legal). If
-anyone in the family would rather their plans did not pass through an AI
-service, the simplest thing is not to add a key: every other part of Homewick
-works without one.
-
-### Removing the key
-
-Clear the **Anthropic** box under **Settings → Integrations** and save. Chat
-switches off straight away and briefings return to the built-in rules. You can
-also revoke the key in the Anthropic console. Past conversations with Ember
-stay in Homewick's own database until the person deletes them from Ember's
-history.
+Each cloud provider handles this data under its own privacy policy and terms. If anyone in the family
+would rather their plans didn't pass through an AI service, use a model on your network, or don't
+add a provider: every other part of Homewick works without one.
 
 ## Google Calendar (two-way sync)
 

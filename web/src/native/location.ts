@@ -3,13 +3,13 @@
  *
  * Only runs when the signed-in member has switched location sharing on
  * (`GET /api/location/prefs` → `sharing`). It uses the Capacitor Geolocation
- * plugin rather than `navigator.geolocation`, so it also works when Hearth is
+ * plugin rather than `navigator.geolocation`, so it also works when Homewick is
  * reached over plain http on the home network (where browsers refuse to give a
  * web page the location at all).
  *
  * The web app has its own reporter (features/location/LocationReporter) that
  * may be running in the same page. To avoid telling the server twice:
- *  - `window.__hearthNativeLocation` is set to true while this reporter is
+ *  - `window.__homewickNativeLocation` is set to true while this reporter is
  *    available, so the web reporter can choose to stand down, and
  *  - this reporter watches for the web reporter's own POSTs to /api/location
  *    and stays quiet while those are flowing.

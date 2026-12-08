@@ -4,7 +4,8 @@
  * Display text only. Technical identifiers keep the old "hearth" spelling for good, so installs,
  * sessions, calendar subscriptions and paired devices carry on unchanged: the `hearth_session`
  * cookie, ICS UIDs (`…@hearth`) and PRODID, `@hearth/*` packages, `HEARTH_*` variables,
- * `hearth.db`, the `hearth-backup` format, storage keys and the Android app id `app.hearth.family`.
+ * `hearth.db`, the `hearth-backup` format and the web app's storage keys. The Android app
+ * (0.6 on) uses Homewick names throughout, with the app id `app.homewick`.
  */
 export const PRODUCT = {
   name: 'Homewick',

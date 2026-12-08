@@ -97,6 +97,8 @@ export interface RequestInput {
    * in front of the API does with fields it does not know.
    */
   lean: boolean;
+  /** Let the API switch to another model when this one is overloaded. Off for Ember 2.0: only the admin's fallbacks are used. */
+  serverFallback?: boolean;
 }
 
 export function buildRequest(input: RequestInput): LlmRequest {
@@ -116,8 +118,10 @@ export function buildRequest(input: RequestInput): LlmRequest {
     // Cache the growing conversation tail too, so each round of a tool loop re-reads the previous one.
     request.cache_control = { type: 'ephemeral' };
     request.output_config = { effort: input.effort };
-    request.betas = [FALLBACK_BETA];
-    request.fallbacks = 'default';
+    if (input.serverFallback !== false) {
+      request.betas = [FALLBACK_BETA];
+      request.fallbacks = 'default';
+    }
   }
   return request;
 }

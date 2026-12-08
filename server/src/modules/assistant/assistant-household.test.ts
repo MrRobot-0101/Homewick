@@ -164,6 +164,11 @@ describe('the tool list depends on who is asking and what is switched on', () =>
       },
     });
     assistantState(t.app).llmFactory = factory;
+    // Ember 2.0: children need an admin's approval; money and smart home need switching on for Ember.
+    const ember = assistantState(t.app).ember;
+    ember.setAccess({ memberId: sam.id, enabled: true, dailyMessages: null, groups: null, localOnly: false, approvedBy: alex.id, approvedAt: new Date().toISOString() });
+    const config = ember.config();
+    ember.saveConfig({ ...config, tools: { ...config.tools, money: true, smarthome: true } });
     const offered = async (who: Person) => {
       const res = await t.app.inject({ method: 'POST', url: '/api/assistant/chat', headers: { cookie: who.cookie }, payload: { message: 'Hi' } });
       expect(res.statusCode).toBe(200);

@@ -1,0 +1,246 @@
+/**
+ * Where Ember is allowed to send requests, and the one function that sends them.
+ *
+ * - The big cloud providers have fixed addresses: an admin cannot point an API key somewhere else.
+ * - Local providers (Ollama, LM Studio, a custom server marked local) must be on the household's own
+ *   network: loopback, private ranges or Tailscale's 100.64.0.0/10. Link-local addresses (cloud
+ *   metadata), multicast and Homewick's own port are refused.
+ * - A custom provider marked cloud must be a public https host.
+ * - Requests only go to fixed paths under the configured base URL, never follow redirects, have a
+ *   timeout and a size cap, and errors never repeat the key.
+ */
+import { lookup } from 'node:dns/promises';
+import net from 'node:net';
+import type { EmberProviderKind, EmberProviderLocation } from '@hearth/shared';
+import { isPrivateAddress } from '../../discover/safeFetch.js';
+import { PROVIDER_CATALOG } from './catalog.js';
+import { ProviderError, providerErrorFromStatus } from './types.js';
+
+export class EndpointError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EndpointError';
+  }
+}
+
+function ipv4(ip: string): number[] | null {
+  const parts = ip.split('.').map(Number);
+  return parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? parts : null;
+}
+
+/** On the household's own network, and not a special address that must never be reached. */
+export function isHouseholdAddress(ip: string): boolean {
+  const v4 = ipv4(ip.startsWith('::ffff:') ? ip.slice(7) : ip);
+  if (v4) {
+    const [a, b] = v4;
+    if (a === 127) return true;
+    if (a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // Tailscale / CGNAT
+    return false; // 0.0.0.0, 169.254 (metadata), multicast, public…
+  }
+  if (net.isIP(ip) === 6) {
+    const lower = ip.toLowerCase();
+    if (lower === '::1') return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true; // unique local fc00::/7
+    return false; // link-local fe80::, multicast, public…
+  }
+  return false;
+}
+
+export interface EndpointCheck {
+  kind: EmberProviderKind;
+  location: EmberProviderLocation;
+  baseUrl: string;
+  /** Homewick's own port, refused on loopback. */
+  ownPort?: number;
+  /** Test seam for name resolution. */
+  resolve?: (host: string) => Promise<string[]>;
+}
+
+const defaultResolve = async (host: string): Promise<string[]> => (await lookup(host, { all: true })).map((a) => a.address);
+
+/** The location a provider really has: fixed for the catalogue's cloud providers. */
+export function locationFor(kind: EmberProviderKind, requested: EmberProviderLocation | undefined): EmberProviderLocation {
+  const info = PROVIDER_CATALOG[kind];
+  if (!info.baseUrlEditable) return 'cloud';
+  if (kind === 'custom') return requested ?? 'local';
+  return 'local';
+}
+
+/** The base URL a provider really uses: fixed for the catalogue's cloud providers. Static checks only. */
+export function normaliseBaseUrl(kind: EmberProviderKind, location: EmberProviderLocation, raw: string | undefined): string {
+  const info = PROVIDER_CATALOG[kind];
+  if (!info.baseUrlEditable) return info.defaultBaseUrl;
+  const text = (raw ?? '').trim() || info.defaultBaseUrl;
+  if (!text) throw new EndpointError('Enter the address of the server, for example http://192.168.1.20:11434/v1');
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new EndpointError('That is not a valid address.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new EndpointError('Only http and https addresses can be used.');
+  if (url.username || url.password) throw new EndpointError('Put the key in the key box, not in the address.');
+  if (url.search || url.hash) throw new EndpointError('The address cannot contain ? or #.');
+  if (location === 'cloud' && url.protocol !== 'https:') throw new EndpointError('A cloud service must use https, so the key is never sent in the clear.');
+  return url.toString().replace(/\/+$/, '');
+}
+
+/** Full check, including where the host name points. Run when saving and before every request. */
+export async function checkEndpoint(input: EndpointCheck): Promise<URL> {
+  const base = normaliseBaseUrl(input.kind, input.location, input.baseUrl);
+  const url = new URL(base);
+  const info = PROVIDER_CATALOG[input.kind];
+  if (!info.baseUrlEditable) return url; // fixed, well-known host
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const resolve = input.resolve ?? defaultResolve;
+  let addresses: string[];
+  if (net.isIP(host)) addresses = [host];
+  else if (host === 'localhost') addresses = ['127.0.0.1'];
+  else {
+    try {
+      addresses = await resolve(host);
+    } catch {
+      throw new EndpointError(`Could not find ${host} on the network.`);
+    }
+    if (!addresses.length) throw new EndpointError(`Could not find ${host} on the network.`);
+  }
+  if (input.location === 'local') {
+    if (!addresses.every(isHouseholdAddress)) {
+      throw new EndpointError('A local provider must be on your own network (for example 192.168.x.x, 10.x.x.x or this computer).');
+    }
+    const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+    if (input.ownPort && port === input.ownPort && addresses.some((a) => a.startsWith('127.') || a === '::1')) {
+      throw new EndpointError('That is Homewick itself, not an AI server.');
+    }
+  } else if (addresses.some((a) => isPrivateAddress(a))) {
+    throw new EndpointError('A cloud provider must be a public address. Mark it as local if it runs on your own network.');
+  }
+  return url;
+}
+
+export interface ProviderRequest {
+  check: EndpointCheck;
+  /** Fixed path under the base URL, e.g. "/chat/completions". */
+  path: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: unknown;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  /** Secrets to scrub from any error text. */
+  secrets: string[];
+}
+
+/** Largest non-streamed response body read. */
+export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+export function scrub(text: string, secrets: string[]): string {
+  let out = text;
+  for (const s of secrets) if (s && s.length >= 4) out = out.split(s).join('[key]');
+  return out.replace(/(sk|key|token)[-_][A-Za-z0-9_-]{12,}/gi, '[key]');
+}
+
+/** Send one request to a provider. Throws ProviderError (never with the key in it). */
+export async function providerFetch(req: ProviderRequest): Promise<Response> {
+  let base: URL;
+  try {
+    base = await checkEndpoint(req.check);
+  } catch (err) {
+    throw new ProviderError('unsafe_endpoint', err instanceof Error ? err.message : 'That address cannot be used.');
+  }
+  const url = `${base.toString().replace(/\/+$/, '')}${req.path}`;
+  const timeout = AbortSignal.timeout(req.timeoutMs);
+  const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: req.method,
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...req.headers },
+      body: req.body === undefined ? undefined : JSON.stringify(req.body),
+      redirect: 'error',
+      signal,
+    });
+  } catch (err) {
+    if (req.signal?.aborted) throw new ProviderError('aborted', 'Stopped.');
+    if (timeout.aborted) throw new ProviderError('timeout', 'The provider took too long to answer.');
+    const msg = err instanceof Error ? scrub(err.message, req.secrets) : '';
+    throw new ProviderError('unreachable', `Could not reach the provider${msg ? ` (${msg})` : ''}.`);
+  }
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const text = (await res.text()).slice(0, 2000);
+      const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+      const raw = typeof parsed.error === 'string' ? parsed.error : (parsed.error?.message ?? parsed.message ?? '');
+      detail = scrub(String(raw), req.secrets).slice(0, 200);
+    } catch {
+      /* not JSON */
+    }
+    throw providerErrorFromStatus(res.status, detail);
+  }
+  return res;
+}
+
+/** Read a JSON body with a size cap. */
+export async function readJson<T>(res: Response, secrets: string[]): Promise<T> {
+  const text = await readCapped(res, MAX_RESPONSE_BYTES);
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ProviderError('server', scrub('The provider sent an answer Homewick could not read.', secrets));
+  }
+}
+
+async function readCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new ProviderError('server', 'The provider sent too much data.');
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Server-sent events from a streamed response: yields each `data:` payload. Capped in total size. */
+export async function* sseEvents(res: Response, maxBytes = 8 * 1024 * 1024): AsyncGenerator<string> {
+  if (!res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) throw new ProviderError('server', 'The provider sent too much data.');
+      buffer += decoder.decode(value, { stream: true });
+      let index: number;
+      while ((index = buffer.search(/\r?\n\r?\n/)) >= 0) {
+        const block = buffer.slice(0, index);
+        buffer = buffer.slice(index).replace(/^\r?\n\r?\n/, '');
+        const data = block
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).replace(/^ /, ''))
+          .join('\n');
+        if (data) yield data;
+      }
+    }
+    const tail = buffer.trim();
+    if (tail.startsWith('data:')) yield tail.slice(5).trim();
+  } finally {
+    reader.releaseLock();
+  }
+}

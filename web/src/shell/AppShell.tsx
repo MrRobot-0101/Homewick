@@ -9,6 +9,7 @@ import { OutboxStatus } from './OutboxStatus';
 import { SearchButton } from '../features/search/SearchButton';
 import { LocationReporter } from '../features/location/LocationReporter';
 import { Ember } from '../features/assistant/Ember';
+import { useAssistantStatus } from '../features/assistant/data';
 import { DemoBadge, useRootClass } from '../features/demo';
 import { useAreas } from './areas';
 import './shell.css';
@@ -30,6 +31,9 @@ export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const onAssistant = pathname.startsWith('/assistant');
+  // Ember's button only for people who can use it (household on, and a child only once approved).
+  const emberStatus = useAssistantStatus(Boolean(me) && !isDisplay);
+  const showEmber = !onAssistant && Boolean(me) && !isDisplay && emberStatus.data?.available === true;
   const { groups, tabs, moreGroups, favourites } = useAreas();
   const moreActive = moreGroups.some((g) => g.areas.some((n) => pathname.startsWith(n.to)));
   // Lets the demo badge and the safe-area rules know the shell's navigation is on screen (see demo.css).
@@ -73,7 +77,7 @@ export function AppShell() {
           <strong className={householdNameSize(status.householdName)}>{status.householdName}</strong>
         </NavLink>
         <div className="shell__topactions">
-          {!onAssistant && (
+          {showEmber && (
             <button className="shell__ember-top" aria-label="Ask Ember" onClick={() => navigate('/assistant')}>
               <Ember size={34} mood="idle" />
             </button>
@@ -92,7 +96,7 @@ export function AppShell() {
         <Outlet />
       </main>
 
-      {!onAssistant && (
+      {showEmber && (
         <button className="shell__ember" aria-label="Ask Ember" onClick={() => navigate('/assistant')}>
           <Ember size={52} mood="idle" />
         </button>

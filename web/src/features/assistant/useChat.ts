@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AssistantAction, ChatMessage, ConversationWithMessages, ID } from '@hearth/shared';
+import type { AssistantAction, ChatMessage, ConversationWithMessages, EmberPendingAction, ID } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { assistantKeys } from './data';
 import { ChatStreamError, isAbortError, streamChat } from './stream';
@@ -22,6 +22,13 @@ export interface ChatFailure {
   retryText: string;
 }
 
+/** Something Ember proposed that only happens if the person taps Confirm. */
+export interface ConfirmCard {
+  pending: EmberPendingAction;
+  state: 'waiting' | 'working' | 'done' | 'cancelled' | 'failed';
+  message?: string;
+}
+
 interface ChatState {
   messages: ChatMessage[];
   phase: ChatPhase;
@@ -30,9 +37,10 @@ interface ChatState {
   /** Loading an existing conversation from the server. */
   loading: boolean;
   loadError: string | null;
+  cards: ConfirmCard[];
 }
 
-const EMPTY: ChatState = { messages: [], phase: 'idle', draft: null, failure: null, loading: false, loadError: null };
+const EMPTY: ChatState = { messages: [], phase: 'idle', draft: null, failure: null, loading: false, loadError: null, cards: [] };
 const isLocal = (m: ChatMessage) => m.id.startsWith('local-');
 
 /**
@@ -145,6 +153,9 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
               draft.tool = ev.label;
               setState((s) => ({ ...s, phase: 'tool', draft: { ...draft } }));
               break;
+            case 'confirm':
+              setState((s) => ({ ...s, cards: [...s.cards.filter((c) => c.pending.id !== ev.pending.id), { pending: ev.pending, state: 'waiting' }] }));
+              break;
             case 'action':
               draft.actions = [...draft.actions, ev.action];
               setState((s) => ({ ...s, draft: { ...draft } }));
@@ -180,6 +191,28 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
   );
 
   const send = useCallback((text: string) => void run(text, false), [run]);
+
+  const setCard = (id: ID, patch: Partial<ConfirmCard>) => setState((s) => ({ ...s, cards: s.cards.map((c) => (c.pending.id === id ? { ...c, ...patch } : c)) }));
+  /** The person's own tap: the only way a proposed action runs. */
+  const confirm = useCallback(
+    async (id: ID) => {
+      setCard(id, { state: 'working' });
+      try {
+        const r = await api.post<{ ok: boolean; message: string; actions: AssistantAction[] }>(`/api/assistant/pending/${encodeURIComponent(id)}/confirm`);
+        setCard(id, { state: r.ok ? 'done' : 'failed', message: r.message });
+        if (r.ok) setCelebrations((n) => n + 1);
+        // Whatever changed (an event, a list, a memory) should show everywhere.
+        void qc.invalidateQueries();
+      } catch (err) {
+        setCard(id, { state: 'failed', message: err instanceof Error ? err.message : 'That did not work.' });
+      }
+    },
+    [qc],
+  );
+  const cancel = useCallback(async (id: ID) => {
+    setCard(id, { state: 'cancelled', message: 'Cancelled. Nothing was changed.' });
+    await api.post(`/api/assistant/pending/${encodeURIComponent(id)}/cancel`).catch(() => undefined);
+  }, []);
   const retry = useCallback(() => {
     if (state.failure) void run(state.failure.retryText, true);
   }, [run, state.failure]);
@@ -192,5 +225,5 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
     setState(EMPTY);
   }, [abandon]);
 
-  return { ...state, busy: state.phase !== 'idle', celebrations, send, retry, stop, reset };
+  return { ...state, busy: state.phase !== 'idle', celebrations, send, retry, stop, reset, confirm, cancel };
 }
