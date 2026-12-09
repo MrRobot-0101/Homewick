@@ -11,6 +11,7 @@ import { priceMigrations, registerPrices } from './prices.js';
 import { recipeMigrations, registerRecipes } from './recipes.js';
 import { registerShopping } from './shopping.js';
 import { initState, stateMigrations } from './state.js';
+import { entitled } from '../../core/licensing/index.js';
 
 const nudges = new WeakMap<FastifyInstance, () => Promise<NudgeResult>>();
 
@@ -55,7 +56,7 @@ const mod: HearthModule = {
     nudges.set(app, run);
 
     // Use-by and best-before dates: core sends the reminders.
-    app.registry.agenda('meals', (from, to) => inventory.agenda(from, to));
+    app.registry.agenda('meals', (from, to) => (entitled(app, 'meals.pantry') ? inventory.agenda(from, to) : []));
     // One weekly food figure: the family's budget, or an estimate from recent meal plans.
     app.registry.costs('meals', () => shopping.costs());
 

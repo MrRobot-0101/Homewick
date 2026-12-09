@@ -30,6 +30,7 @@ import { registerEmberAdmin } from './ember-admin.js';
 import { registerEmberMember } from './ember-member.js';
 import { upgradeEmber } from './upgrade.js';
 import { registerSafeguarding } from './safeguarding.js';
+import { entitled } from '../../core/licensing/index.js';
 
 export { assistantState } from './state.js';
 export { runTick } from './jobs.js';
@@ -98,7 +99,7 @@ const mod: HearthModule = {
       const allowCloud = config.privacy.allowCloud && !access?.localOnly && !(memberId && state.ember.personal(memberId).localOnly);
       const calls = available ? state.providers.chain(config.routing.economy ?? config.routing.advanced, [], allowCloud) : [];
       const name = (memberId && state.ember.personal(memberId).displayName) || ASSISTANT_NAME;
-      const chat = calls.length > 0;
+      const chat = calls.length > 0 && entitled(app, 'ember.aiChat');
       return {
         available,
         chat,

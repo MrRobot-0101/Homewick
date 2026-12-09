@@ -122,9 +122,7 @@ describe('request ids', () => {
   });
 
   it('works for a wall display, scoped to its own session', async () => {
-    const link = await t.api('POST', '/api/auth/display-links', { name: 'Hall' });
-    const login = await t.app.inject({ method: 'GET', url: (link.body as { url: string }).url.replace(/^https?:\/\/[^/]+/, '') });
-    const cookie = `hearth_session=${login.cookies[0].value}`;
+    const cookie = (await t.pairDisplay('Hall')).cookie;
     const item = (await send('POST', `/api/lists/${todo.id}/items`, { text: 'Hoover' })).body as ListItem;
     const url = `/api/lists/${todo.id}/items/${item.id}`;
     expect((await send('PATCH', url, { done: true }, { id: ID_A, cookie })).status).toBe(200);

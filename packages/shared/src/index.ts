@@ -52,7 +52,7 @@ export interface MemberInput {
   avatar?: string;
   role?: Role;
   birthday?: IsoDate | null;
-  /** 4–8 digit PIN. Omit to leave unchanged; null removes it (children only: grown-ups always have one). */
+  /** PIN: 6–12 digits for grown-ups, 4–12 for children. Omit to leave unchanged; null removes it (children only). */
   pin?: string | null;
   /** PATCH of your own PIN when you already have one: the PIN you have now. */
   currentPin?: string;
@@ -62,7 +62,13 @@ export interface MemberInput {
 export interface AuthStatus {
   /** False until the first-run setup has created the household. */
   setupComplete: boolean;
+  /** Blank on a device the household has not approved: nothing about the household is sent to it. */
   householdName: string;
+  /**
+   * This browser's standing with the household. Until it is `approved`, `members` is empty, `session` is
+   * null and no household information is sent (see "Trusted devices" in docs/SECURITY.md).
+   */
+  device: DeviceTrust;
   session: Session | null;
   /** Members shown on the "who are you?" login screen. Empty before setup. */
   members: (Pick<Member, 'id' | 'name' | 'color' | 'avatar' | 'hasPin'> & {
@@ -102,6 +108,13 @@ export interface Session {
    * else (the server refuses other changes with `403 pin_required`).
    */
   mustSetPin?: boolean;
+  /**
+   * A grown-up whose PIN may not meet the current rules (at least 6 digits, not easy to guess):
+   * `confirm` = enter it once so Homewick can check it (it was saved before the rules changed);
+   * `change` = it is too short or too easy and must be replaced. Until then the server refuses changes
+   * and grown-up areas with `403 pin_update_required`.
+   */
+  pinUpdate?: 'confirm' | 'change';
   /** For a wall display: which display link this is. */
   display?: { id: ID; name: string } | null;
 }
@@ -142,11 +155,107 @@ export interface JoinInput {
   pin?: string;
 }
 
+/** POST /api/auth/join → the session (on a trusted device) or the device's request, waiting for a parent. */
+export interface JoinResult {
+  session: Session | null;
+  device: DeviceTrust;
+}
+
+/* ───────────────────────────── PINs and trusted devices ───────────────────────────── */
+
+/** PIN lengths the server accepts. Grown-ups' PINs must also not be easy to guess. */
+export const PIN_RULES = { grownUpMin: 6, childMin: 4, max: 12 } as const;
+
+/** POST /api/auth/pin-upgrade: confirm (and, if needed, replace) a PIN saved under the old rules. */
+export interface PinUpgradeInput {
+  currentPin: string;
+  /** Needed when the current PIN does not meet the rules (the server answers `409 new_pin_needed`). */
+  newPin?: string;
+}
+
+export type DeviceStatus = 'pending' | 'approved' | 'rejected' | 'revoked' | 'expired';
+/** How a device asked to join (or, for older devices, how it came to be trusted). */
+export type DeviceRequestVia = 'code' | 'sign-in' | 'invite' | 'display-link' | 'setup' | 'recovery' | 'migrated' | 'demo';
+
+/** This browser's standing with the household (in `AuthStatus`). */
+export interface DeviceTrust {
+  /** `none`: it has not asked. `pending`: waiting for a parent. `approved`: trusted. */
+  status: 'none' | DeviceStatus;
+  kind?: 'member' | 'display';
+  via?: DeviceRequestVia;
+  /** While pending: when the request lapses. */
+  expiresAt?: IsoDateTime | null;
+}
+
+/**
+ * POST /api/auth/device/request (no session): ask the household to trust this browser.
+ * `code` shows a short pairing code that a parent types in on their own device;
+ * `sign-in` proves who is asking with their name and PIN, and the household's admins are asked to approve.
+ */
+export type DeviceRequestInput =
+  | { via: 'code'; kind?: 'member' | 'display' }
+  | { via: 'sign-in'; name: string; pin: string };
+export interface DeviceRequestResult {
+  device: DeviceTrust;
+  /** `code` requests only: show this to a parent. Shown once; it lapses with the request. */
+  pairCode?: string;
+}
+
+/** A device in Settings → Trusted devices (admins). Never carries tokens or full addresses. */
+export interface TrustedDevice {
+  id: ID;
+  kind: 'member' | 'display';
+  /** The name a parent gave it, else what it is ("Chrome on Android"). */
+  name: string;
+  /** "Chrome on Android", "Safari on iPhone". */
+  device: string;
+  type: 'phone' | 'tablet' | 'computer' | 'app' | 'display';
+  status: DeviceStatus;
+  via: DeviceRequestVia;
+  /** Who asked (a pairing code has nobody until a parent says who it is for). */
+  requestedBy: Pick<Member, 'id' | 'name'> | null;
+  requestedAt: IsoDateTime;
+  /** Pending requests: when they lapse. */
+  expiresAt: IsoDateTime | null;
+  /** Approximate location: only whether the request came from the home network or the internet. */
+  network: 'home' | 'internet' | null;
+  approvedAt: IsoDateTime | null;
+  /** The parent who approved, rejected or revoked it. */
+  decidedBy: Pick<Member, 'id' | 'name'> | null;
+  decidedAt: IsoDateTime | null;
+  lastActiveAt: IsoDateTime | null;
+  /** For a wall display: its display settings. */
+  displayLinkId: ID | null;
+  /** Who is signed in on it now. */
+  signedIn: Pick<Member, 'id' | 'name'>[];
+  /** The device asking. */
+  current: boolean;
+}
+
+/** GET /api/security/devices (admins). */
+export interface TrustedDevicesView {
+  /** Approved devices, newest activity first, then revoked and rejected ones from the last 30 days. */
+  devices: TrustedDevice[];
+  /** Requests waiting for a parent. */
+  requests: TrustedDevice[];
+}
+
+/** POST /api/security/devices/pair (admins): approve the device showing this code. */
+export interface PairDeviceInput {
+  code: string;
+  /** The parent's own PIN, entered now. */
+  parentPin: string;
+  kind: 'member' | 'display';
+  name?: string;
+  /** For a wall display: which display settings it uses; omit to make new ones called `name`. */
+  displayLinkId?: ID | null;
+}
+
 /** POST /api/auth/display-links (admin) → DisplayLink */
 export interface DisplayLink {
   id: ID;
   name: string;
-  /** Absolute URL to open once on the wall display; it pairs and redirects to /display. Blank when listed again. */
+  /** No longer used: wall displays pair with a code (Settings → Trusted devices). Always blank. */
   url: string;
   createdAt: IsoDateTime;
   /** This display's own choices; null fields follow the household defaults. */
@@ -485,10 +594,10 @@ export type CalendarFeedInput = Pick<CalendarFeed, 'name' | 'url'> & Partial<Pic
 
 /** GET /api/calendar/export → links for subscribing from Google Calendar etc. */
 export interface CalendarExportInfo {
-  /** Absolute https/http URL of the household ICS feed (secret token in path). */
-  icsUrl: string;
-  /** Same feed with the webcal:// scheme. */
-  webcalUrl: string;
+  /** Absolute https/http URL of the household ICS feed (secret token in path); null while an admin has turned it off. */
+  icsUrl: string | null;
+  /** Same feed with the webcal:// scheme; null while turned off. */
+  webcalUrl: string | null;
 }
 
 /* ─────────────────────────── Google Calendar sync ───────────────────────── */
@@ -1037,7 +1146,8 @@ export interface AppNotification {
     | 'vehicle'
     | 'meal'
     | 'smarthome'
-    | 'system';
+    | 'system'
+    | 'security';
   title: string;
   body: string;
   /** In-app path to open, e.g. "/calendar?date=2026-12-06". */
@@ -1092,7 +1202,8 @@ export type Topic =
   | 'attachments'
   | 'agenda'
   | 'activity'
-  | 'trash';
+  | 'trash'
+  | 'licence';
 
 export interface StreamMessage {
   topic: Topic;
@@ -1673,3 +1784,4 @@ export * from './a11y.js';
 export * from './offline.js';
 export * from './widgets.js';
 export * from './ember.js';
+export * from './licence.js';

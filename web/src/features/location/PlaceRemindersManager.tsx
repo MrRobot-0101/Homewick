@@ -15,6 +15,7 @@ import {
   useUpdatePlaceReminder,
 } from './data';
 import { LoadProblem } from './parts';
+import { PlusNotice } from '../../lib/licence';
 
 /** Value used in the "who" picker for "whoever gets there first". */
 const ANYONE = '__anyone__';
@@ -53,6 +54,7 @@ export function PlaceRemindersManager() {
 
   return (
     <section className="loc-block" aria-label="Place reminders">
+      <PlusNotice feature="location.reminders" compact />
       <header className="loc-block__head">
         <div className="loc-block__titles">
           <h3>Place reminders</h3>

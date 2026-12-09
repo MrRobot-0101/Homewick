@@ -13,6 +13,7 @@ import type { GiftIdea, PetWalkDue, PlannedMeal, SmartHomeView, TripDetail } fro
 import { smarthomeRuntime } from '../modules/smarthome/index.js';
 import { startFakeHomeAssistant, type FakeHomeAssistant } from '../modules/smarthome/fake/server.js';
 import { allRoutes, as, family, fillPath, ok, plus, today, type Family } from './scenario-kit.js';
+import { TEST_PIN } from './helpers.js';
 
 const TOKEN = 'long-lived-test-token';
 const JO_SECRETS = ['Roller skates', 'Glitter card', '144.44'];
@@ -82,7 +83,7 @@ describe('scenario 6: a family member leaves', () => {
     // Before he goes, Jo cannot see either present (one is for her, one she is kept out of); Finn cannot see Sam's.
     for (const r of await sweep(jo.cookie, ids)) expect(JO_SECRETS.filter((s) => r.body.includes(s)), r.url).toEqual([]);
 
-    expect((await as(t, alex.cookie, 'DELETE', `/api/members/${finnId}`)).status).toBe(200);
+    expect((await as(t, alex.cookie, 'DELETE', `/api/members/${finnId}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect((await as(t, finn.cookie, 'GET', '/api/auth/status')).body.member ?? null).toBeNull();
 
     const problems: string[] = [];
@@ -139,7 +140,7 @@ describe('scenario 6: a family member leaves', () => {
     const before = await ok<SmartHomeView>(t, alex.cookie, 'GET', '/api/smarthome');
     expect(before.presence.some((p) => p.memberId === finn.member.id)).toBe(true);
 
-    await ok(t, alex.cookie, 'DELETE', `/api/members/${finn.member.id}`);
+    await ok(t, alex.cookie, 'DELETE', `/api/members/${finn.member.id}`, { parentPin: TEST_PIN });
     for (const cookie of [alex.cookie, sam.cookie, jo.cookie, display]) {
       for (const url of ['/api/smarthome', '/api/smarthome/summary', '/api/smarthome/status']) {
         const res = await as(t, cookie, 'GET', url);

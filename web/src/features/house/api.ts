@@ -83,8 +83,9 @@ export interface EstimateAsk {
   extraMonthly: number;
   lumpSum: number;
 }
-export const useEstimate = (partId: ID, ask: EstimateAsk) =>
+export const useEstimate = (partId: ID, ask: EstimateAsk, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['house', 'mortgage', 'estimate', partId, ask],
     queryFn: () => api.get<HouseMortgageEstimate>(`${B}/mortgage/parts/${e(partId)}/estimate${qs({ rate: ask.rate, extraMonthly: ask.extraMonthly || null, lumpSum: ask.lumpSum || null })}`),
     placeholderData: keepPreviousData,

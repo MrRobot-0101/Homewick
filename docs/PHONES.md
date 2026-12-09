@@ -73,12 +73,12 @@ year). They will show up everywhere — on events, chores and the wall display
 
 ### PINs
 
-Anyone who can open your Homewick address sees the "Who's this?" screen and can
-tap a name to sign in. A **PIN** (4 to 8 digits) stops other people — the
-children, or a visitor on your Wi-Fi — signing in as you. Each adult should
-set one under **Settings → Me → PIN**. An admin can set or remove anyone's PIN
-by editing them in the People list, which is also how a forgotten PIN is
-fixed.
+A new phone only reaches the "Who's this?" screen once a parent has approved
+it (see [SECURITY.md](SECURITY.md#trusted-devices)). On an approved device, a
+**PIN** (6 to 12 digits for grown-ups) stops other people — the children, or a
+visitor — signing in as you. Change yours under **Settings → Me → PIN**. A
+forgotten PIN is fixed with a PIN reset link from an admin (Settings →
+Family).
 
 ## Installing on Android
 
@@ -220,9 +220,12 @@ Homewick publishes the family calendar as a standard calendar feed (an "ICS"
 link) that Google Calendar, Apple Calendar, Outlook and most other calendar
 apps can subscribe to. Your Homewick events then sit alongside your work diary.
 
-Find it under **Settings → Calendars → See Homewick on your phone**. You will
-see **your family calendar link**, a QR code, and instructions for each kind
-of calendar app.
+A family admin finds it under **Settings → Private calendar links** (also
+shown in **Settings → Calendars** for admins). They will see **your family
+calendar link**, a QR code, and instructions for each kind of calendar app.
+The link works without signing in, so it is treated as a key: only admins can
+see, copy, replace or switch it off. Anyone else asks an admin to add it to
+their calendar app for them.
 
 ### Google Calendar
 
@@ -321,7 +324,7 @@ first, then go to **Settings → Notifications** inside Homewick and turn them o
 This needs iOS or iPadOS 16.4 or newer.
 
 **Calendar.** The built-in Calendar app can subscribe to Homewick's feed
-directly: in **Settings → Calendars**, scan the QR code with the camera (or
+directly: a family admin opens **Settings → Private calendar links**, scans the QR code with the camera (or
 tap **Open in calendar app** if you are reading it on the device itself),
 then tap **Subscribe** and **Add**. Apple devices refresh subscribed calendars
 on their own schedule, usually every few hours.

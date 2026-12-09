@@ -19,6 +19,7 @@ import { classify, countsDaily, domainOf, iconFor, nameOf, proposeAppliances, pr
 import { meterStep, numberOf, toKwh, toPounds, toWatts, type MeterState } from './energy.js';
 import { HaClient, HaError, normaliseHaUrl, type HaState, type SocketFactory } from './ha.js';
 import { createStore, type Appliance, type Store, type Thing } from './store.js';
+import { entitled } from '../../core/licensing/index.js';
 
 /** Which Home Assistant domain each controllable kind belongs to. Kinds not listed can never be controlled. */
 const KIND_DOMAIN: Partial<Record<Thing['kind'], string>> = {
@@ -370,7 +371,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
     published: 0,
 
     timezone: () => app.settings.get().timezone || 'Europe/London',
-    enabled: () => (typeof app.moduleEnabled === 'function' ? app.moduleEnabled('smarthome') : true),
+    enabled: () => (typeof app.moduleEnabled === 'function' ? app.moduleEnabled('smarthome') : true) && entitled(app, 'integrations.homeAssistant'),
     configured: () => Boolean(store.address() && store.token()),
     setupDone: () => store.kv<boolean>('setupDone', () => false),
 

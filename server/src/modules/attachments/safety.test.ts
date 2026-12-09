@@ -9,7 +9,7 @@ import exifr from 'exifr';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityPage, Attachment, DeletedItem, SearchResults, StorageUsage } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { realRecord } from '../../test/records.js';
 import { hasLocation, withoutLocation } from './location.js';
 import { AttachmentStorage, ORPHAN_MIN_AGE_MS, sweepOrphans } from './storage.js';
@@ -67,10 +67,7 @@ const as = (t: TestApp, cookie: string | null, method: 'GET' | 'POST' | 'PATCH' 
   t.app.inject({ method, url, headers: cookie ? { cookie } : {}, ...(payload ? { payload } : {}) });
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const res = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  return `hearth_session=${c!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 /** The records these tests hang files on. Areas only take files for records that exist, so they are made for real. */
@@ -197,7 +194,7 @@ describe('files: attachments leave without their location', () => {
     expect((await as(t, sam.cookie, 'PATCH', `/api/attachments/${pdf.id}`, { keepLocation: true })).statusCode).toBe(400);
 
     // When Sam leaves, the choice passes to the admins.
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect((await t.api('PATCH', `/api/attachments/${a.id}`, { keepLocation: false })).status).toBe(200);
     expect(await gpsOf((await as(t, t.cookie, 'GET', a.url)).rawPayload)).toBeUndefined();
   });
@@ -381,7 +378,7 @@ describe('files: Recently deleted', () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
     const [a] = (await upload(t, sam.cookie, 'pets.record', 'r1', [{ name: 'x.pdf', data: PDF }])).body as Attachment[];
     await t.api('DELETE', `/api/attachments/${a.id}`);
-    await t.api('DELETE', `/api/members/${sam.member.id}`);
+    await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
     const item = await trashItem(t.cookie, a.id);
     expect((await t.api('POST', `/api/trash/${item!.id}/restore`)).status).toBe(200);
     expect((await t.api<Attachment>('GET', `/api/attachments/${a.id}`)).body.uploadedBy).toBeNull();
@@ -462,7 +459,7 @@ describe('files: household storage', () => {
       ]),
     );
     // Someone who has left still counts, as "someone who has left".
-    await t.api('DELETE', `/api/members/${sam.member.id}`);
+    await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
     expect((await t.api<StorageUsage>('GET', '/api/storage')).body.byMember).toEqual(expect.arrayContaining([{ key: null, label: null, bytes: 2 * PDF.length, files: 2 }]));
   });
 

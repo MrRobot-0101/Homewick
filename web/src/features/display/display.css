@@ -1218,3 +1218,11 @@
   .wd .wd-bins.is-urgent .wd-bins__icon { animation: none !important; }
   .wd .wd-stage { transition: none; }
 }
+
+/* A paused display (Free includes one wall display). */
+.wd-paused { min-height: 100dvh; display: grid; place-items: center; padding: 6vmin; background: var(--bg); color: var(--text); }
+.wd-paused__card { max-width: 40rem; text-align: center; display: grid; justify-items: center; gap: 2vmin; }
+.wd-paused__card svg { color: var(--text-3); }
+.wd-paused__card h1 { font-family: var(--font-display, inherit); font-size: clamp(1.6rem, 4vmin, 3rem); margin: 0; }
+.wd-paused__card p { font-size: clamp(1rem, 2.4vmin, 1.5rem); line-height: 1.5; margin: 0; }
+.wd-paused__muted { color: var(--text-2); }

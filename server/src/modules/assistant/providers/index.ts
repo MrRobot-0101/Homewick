@@ -16,6 +16,10 @@ import { GeminiAdapter } from './gemini.js';
 import { OpenAiCompatAdapter } from './openai-compat.js';
 import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter, type ProviderCapabilities } from './types.js';
 import type { EndpointCheck } from './endpoint.js';
+import { entitled } from '../../../core/licensing/index.js';
+
+/** Said when an AI model would be needed on an installation without Plus. */
+export const PLUS_AI_MESSAGE = 'Chatting with an AI model is part of Homewick Plus. I can still answer everyday questions from your household’s own information.';
 
 export * from './types.js';
 export { PROVIDER_CATALOG, PROVIDER_KINDS } from './catalog.js';
@@ -148,6 +152,7 @@ export class ProviderService {
 
   /** One model call with the provider's rate limit and retries. Retries only when nothing reached the person yet. */
   async call(c: ModelCall, request: ChatRequest, onText?: (delta: string) => void): Promise<ChatResult> {
+    if (!entitled(this.deps.app, 'ember.aiChat')) throw new ProviderError('unsupported', PLUS_AI_MESSAGE);
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const retries = Math.min(2, Math.max(0, c.row.retries));
     for (let attempt = 0; ; attempt++) {

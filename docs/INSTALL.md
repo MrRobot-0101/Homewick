@@ -243,6 +243,13 @@ internet and you do not need a domain name. It is free for personal use.
    It prints the address, which looks like
    `https://raspberrypi.your-tailnet.ts.net`. (`tailscale serve status` shows
    it again; `sudo tailscale serve reset` turns it off.)
+
+   **Docker route only:** Tailscale on the host reaches the Homewick container
+   through Docker's network, not as "this machine", so tell Homewick to
+   believe it: uncomment the `networks:` block at the bottom of
+   `compose.yaml`, set `HEARTH_TRUST_PROXY=172.30.57.1` in `.env`, and
+   run `docker compose down && docker compose up -d`. (The Node.js route needs
+   nothing: Tailscale is on the same machine.)
 4. Put that address in `.env` as `PUBLIC_URL` and restart Homewick — see
    [below](#setting-public_url).
 5. Install the Tailscale app on each family phone and sign in to the same
@@ -278,8 +285,10 @@ certificate for you automatically.
    ```
 
 4. Set `PUBLIC_URL=https://homewick.example.com` in `.env`.
-5. **Docker:** in `compose.yaml`, uncomment the `caddy` service and the
-   two `caddy-…` volumes at the bottom, then run `docker compose up -d`.
+5. **Docker:** in `compose.yaml`, uncomment the `caddy` service, the
+   two `caddy-…` volumes and the `networks:` block at the bottom, set
+   `HEARTH_TRUST_PROXY=172.30.57.10` in `.env` (Caddy's fixed address), then
+   run `docker compose down && docker compose up -d`.
    **Node.js route:** install Caddy from its website, copy the file to
    `/etc/caddy/Caddyfile`, change `hearth:4000` to `127.0.0.1:4000` in it, and
    run `sudo systemctl reload caddy`.
@@ -300,9 +309,16 @@ router.
    connector next to Homewick. `compose.yaml` has a commented-out `newt`
    service for this: put the three values the dashboard gives you into `.env`
    (`PANGOLIN_ENDPOINT`, `NEWT_ID`, `NEWT_SECRET`), uncomment the service and
-   run `docker compose up -d`. (Pangolin is moving from Newt to its
-   `pangolin-cli` connector; use whichever your dashboard offers — the target
-   below is the same.)
+   the `networks:` block at the bottom, set `HEARTH_TRUST_PROXY=172.30.57.11`
+   in `.env` (the connector's fixed address), and run
+   `docker compose down && docker compose up -d`. (Pangolin is moving from
+   Newt to its `pangolin-cli` connector; use whichever your dashboard offers —
+   the target below is the same.) A connector running elsewhere — on the host
+   outside Docker, or on another machine — is trusted by its own address
+   instead: `127.0.0.1` needs nothing for the Node.js route; otherwise list
+   the address **Settings → Integrations → Remote access** reports, e.g.
+   `HEARTH_TRUST_PROXY=192.168.1.30`. Never list a whole range just to make
+   the warning go away.
 2. **Create a public HTTP resource** for Homewick, e.g. `homewick.example.com`,
    with the target `hearth` port `4000` over plain `http` when the connector
    runs in the same Compose project (otherwise the machine's LAN address and
@@ -354,8 +370,15 @@ Any reverse proxy or tunnel that gives you an `https://` address will work
 (nginx, Traefik, a Cloudflare Tunnel, your NAS's built-in reverse proxy), as
 long as it:
 
-- passes on the `X-Forwarded-Proto` and `X-Forwarded-Host` headers, so Homewick
-  knows it is being reached over HTTPS;
+- passes on the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`
+  headers, so Homewick knows who is connecting and that it is over HTTPS;
+- is one Homewick trusts. By default that is only a proxy on the same machine,
+  outside Docker. Any other proxy — in Docker, or elsewhere on your network (a
+  NAS, say) — must be listed by its own address in `HEARTH_TRUST_PROXY` in
+  `.env`, for example `HEARTH_TRUST_PROXY=192.168.1.20`.
+  **Settings → Integrations → Remote access** names the address when one is
+  needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
+  common set-ups;
 - does not buffer responses from `/api/stream` and `/api/assistant/chat`
   (these are long-lived live streams);
 - allows large uploads — photos can be up to 40 MB each.
@@ -620,6 +643,14 @@ reload the page and try again.
 **Invite links or the calendar link show the wrong address.** Set
 [`PUBLIC_URL`](#setting-public_url).
 
+**A phone, tablet or computer says "This device needs approval".** Every new
+device must be approved by a family admin before it can be used, so that knowing
+your Homewick address is not enough to get in. On the new device choose **Show
+a code for a parent**; an admin types the code in **Settings → Trusted
+devices** and confirms with their PIN. (Or choose **Ask with my name and PIN**:
+the admins get a notification to approve it.) See
+[SECURITY.md](SECURITY.md#trusted-devices).
+
 **Someone has forgotten their PIN.** A family admin opens **Settings →
 Family**, taps the pencil next to them and chooses **Send a PIN reset link**.
 The link works once, for 24 hours; it lets them choose a new PIN and signs out
@@ -637,8 +668,12 @@ cd /opt/hearth/server
 sudo -u hearth -H env DATA_DIR=/var/lib/hearth/data node --import tsx src/cli.ts reset-pin "Kate"
 ```
 
-It prints a one-time link (24 hours). Open it on the admin's phone or computer
-and choose a new PIN. Without `PUBLIC_URL` set, the link starts
+It prints a one-time link (24 hours; 30 minutes for an admin). Open it on the
+admin's phone or computer and choose a new PIN. For an admin it is a **recovery
+link**: the device it is opened on becomes a trusted device straight away, so
+use it when no admin can use any trusted device any more, or after restoring a
+backup at a new address. Keep it private: whoever opens it gets in as
+that admin. Without `PUBLIC_URL` set, the link starts
 `http://<your Homewick address>`: put in the address you normally use. Run it
 with `members` instead of `reset-pin "…"` to list everyone's names. Homewick can
 keep running meanwhile.
@@ -652,6 +687,12 @@ reset-pin "Kate"` instead.
 them pauses for a minute, then longer each time it happens again (up to an
 hour); many wrong PINs from one device pause that device. Wait, or use a reset
 link. Admins can see failed attempts in **Settings → Activity**.
+
+**After updating, a parent is asked to "Please update your PIN".** Parent
+PINs must now be at least 6 digits and not easy to guess. They type their
+current PIN; if it is too short or too easy they choose a new one. Nobody is
+signed out and nothing else changes. Browsers that were signed in before the
+update become trusted devices automatically.
 
 **After updating, a grown-up is asked to "Set your PIN".** Homewick now needs a
 PIN for every adult. They stay signed in, but must choose one before they can

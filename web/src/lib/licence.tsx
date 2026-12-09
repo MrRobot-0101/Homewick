@@ -1,0 +1,80 @@
+/**
+ * The household's edition as the server reports it (GET /api/licence). It is only for showing the right
+ * screens: every Plus capability is checked again by the server on each request, so changing anything here
+ * unlocks nothing. The server's `licence` topic refreshes it on every device when a licence changes.
+ */
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Lock, Sparkles } from 'lucide-react';
+import { FEATURE_INFO, type FeatureAccess, type FeatureId, type LicenceSummary } from '@hearth/shared';
+import { api, ApiRequestError } from './api';
+import { useAuth } from './auth';
+import './licence.css';
+
+export const LICENCE_KEY = ['licence'] as const;
+
+export function useLicence() {
+  return useQuery({ queryKey: LICENCE_KEY, queryFn: () => api.get<LicenceSummary>('/api/licence'), staleTime: 60_000 });
+}
+
+/** How a Plus capability is available now. Unknown (still loading, or offline with nothing cached): treated as full, the server decides. */
+export function useFeature(feature: FeatureId): { access: FeatureAccess; canManage: boolean; loading: boolean } {
+  const q = useLicence();
+  return { access: q.data?.features[feature] ?? 'full', canManage: q.data?.canManage ?? false, loading: q.isLoading };
+}
+
+/** Did the server refuse this because it needs Plus? */
+export function isPlusRequired(err: unknown): err is ApiRequestError {
+  return err instanceof ApiRequestError && err.status === 403 && err.code === 'plus_required';
+}
+
+/** A small "Plus" mark beside a locked control or menu entry. */
+export function PlusBadge({ locked = true }: { locked?: boolean }) {
+  return (
+    <span className="lic-badge" title="Part of Homewick Plus">
+      {locked ? <Lock size={12} aria-hidden /> : <Sparkles size={12} aria-hidden />}
+      Plus
+    </span>
+  );
+}
+
+/**
+ * Explains, in place of (or above) a Plus capability, why it is not available. Admins get a link to
+ * Settings → Licence; other grown-ups a plain explanation; children only the explanation (never a purchase prompt).
+ */
+export function PlusNotice({ feature, children, compact }: { feature: FeatureId; children?: ReactNode; compact?: boolean }) {
+  const { access, canManage } = useFeature(feature);
+  const { role } = useAuth();
+  if (access === 'full') return null;
+  const info = FEATURE_INFO[feature];
+  const readOnly = access === 'readOnly';
+  return (
+    <div className={compact ? 'lic-notice lic-notice--compact' : 'lic-notice'} role="note">
+      <Lock size={16} aria-hidden className="lic-notice__icon" />
+      <div className="lic-notice__text">
+        <strong>
+          {info.name} <PlusBadge />
+        </strong>
+        <span>
+          {children ??
+            (readOnly ? 'Everything already saved here stays visible and can be exported. Adding and changing it is part of Homewick Plus.' : info.summary)}
+        </span>
+        {canManage ? (
+          <Link to="/settings/licence" className="lic-notice__link">
+            See Plus and the free trial
+          </Link>
+        ) : role === 'child' ? null : (
+          <span className="lic-notice__ask">A family admin can turn this on.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Shows `children` with full access, `locked` otherwise (defaults to a PlusNotice). */
+export function PlusGate({ feature, children, locked }: { feature: FeatureId; children: ReactNode; locked?: ReactNode }) {
+  const { access } = useFeature(feature);
+  if (access === 'full') return <>{children}</>;
+  return <>{locked ?? <PlusNotice feature={feature} />}</>;
+}

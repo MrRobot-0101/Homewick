@@ -4,6 +4,7 @@
  * tonight's charging plan). Routes, jobs and the registry providers all go through here.
  */
 import type { FastifyInstance } from 'fastify';
+import { entitled } from '../../core/licensing/index.js';
 import type {
   VehicleBatteryStatus,
   VehicleCandidate,
@@ -1234,7 +1235,8 @@ export function createStore(app: FastifyInstance) {
         .filter((d) => d.effectiveDate !== null)
         .slice(0, 3),
       battery,
-      tonight: isPlugIn(v.fuel) ? planFor(v, battery, s.tariff) : null,
+      // Tonight's charging plan is EV charging (Plus): on Free the vehicle record shows without it.
+      tonight: isPlugIn(v.fuel) && entitled(app, 'vehicles.evCharging') ? planFor(v, battery, s.tariff) : null,
       finance: finance ? headlineOf(finance) : null,
       mileage: latest ? { latestMiles: latest.miles, latestDate: latest.date, projectedAnnual: mileageStats(readings, s.on).projectedAnnual } : null,
     };
@@ -1266,7 +1268,8 @@ export function createStore(app: FastifyInstance) {
       ...vehicle,
       nextDates: keyDates.filter((d) => d.effectiveDate !== null).slice(0, 3),
       battery,
-      tonight: isPlugIn(v.fuel) ? planFor(v, battery, s.tariff) : null,
+      // Tonight's charging plan is EV charging (Plus): on Free the vehicle record shows without it.
+      tonight: isPlugIn(v.fuel) && entitled(app, 'vehicles.evCharging') ? planFor(v, battery, s.tariff) : null,
       keyDates,
       services: services.map(toService),
       odometer: odometer.map(toReading),

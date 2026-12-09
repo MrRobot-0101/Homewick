@@ -15,7 +15,7 @@ import type {
   PetWalkWeek,
   PetsToday,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { petsRuntime } from './index.js';
 import {
   addMonths,
@@ -58,10 +58,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: Method, url: stri
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 type Sent = { kind: string; title: string; body: string; url: string; memberIds?: string[]; dedupeKey?: string };
@@ -1331,7 +1328,7 @@ describe('pets: when someone leaves the family', () => {
     // Sam had also taken tomorrow's morning walk.
     await t.api('POST', `/api/pets/${pet.id}/walks/swap`, { date: plusDays(1), slotId: 'morning', memberId: sam.member.id });
 
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
 
     const today = (await t.api<PetsToday>('GET', '/api/pets/today')).body;
     expect(today.walks.map((w) => [w.slotId, w.walkerId])).toEqual([
@@ -1484,7 +1481,7 @@ describe('pets: tidying up after someone leaves', () => {
     const published: string[] = [];
     const publish = t.app.bus.publish.bind(t.app.bus);
     t.app.bus.publish = ((topic: Parameters<typeof publish>[0]) => (published.push(topic), publish(topic))) as typeof publish;
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect(published).toEqual(expect.arrayContaining(['pets', 'agenda']));
 
     const left = (sql: string) => (t.app.db.prepare(sql).get(sam.member.id) as { n: number }).n;

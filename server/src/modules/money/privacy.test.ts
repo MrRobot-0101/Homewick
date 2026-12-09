@@ -23,7 +23,7 @@ import type {
   SharedExpense,
   SharedExpensesView,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { splitEqually } from './maths.js';
 import { moneyState } from './store.js';
@@ -42,10 +42,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: 'GET' | 'POST' | 
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 describe('money: privacy, refunds, duplicates, deleting and people leaving', () => {
@@ -483,7 +480,7 @@ describe('money: privacy, refunds, duplicates, deleting and people leaving', () 
       const before = await ok<MoneyBudgetMonth>('GET', '/api/money/budget');
       const beforeShared = await ok<SharedExpensesView>('GET', '/api/money/expenses');
 
-      await ok('DELETE', `/api/members/${sam.member.id}`);
+      await ok('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
 
       const after = await ok<MoneyBudgetMonth>('GET', '/api/money/budget');
       expect(after.totals).toEqual(before.totals);

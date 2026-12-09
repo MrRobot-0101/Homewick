@@ -11,7 +11,8 @@ import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
-import { TEST_PIN } from './helpers.js';
+import { cookieFrom, deviceOnly, TEST_PIN } from './helpers.js';
+import { plusLicence, TEST_KEYS } from './licence-fixtures.js';
 
 const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
@@ -23,7 +24,7 @@ function tmp(): string {
 }
 
 async function open(dataDir: string): Promise<FastifyInstance> {
-  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
+  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS });
   apps.push(app);
   return app;
 }
@@ -35,7 +36,7 @@ function caller(app: FastifyInstance, cookie: string) {
   };
 }
 
-const cookieOf = (res: { cookies: { name: string; value: string }[] }) => `hearth_session=${res.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+const cookieOf = (res: { cookies: { name: string; value: string }[] }, extra = '') => cookieFrom(res, extra);
 
 function upload(ownerType: string, ownerId: string, name: string, data: Buffer) {
   const boundary = '----hearth-backup-test';
@@ -69,6 +70,9 @@ describe('backup and restore', () => {
     const cookie = cookieOf(setup);
     const memberId = (setup.json() as { member: { id: string } }).member.id;
     const api = caller(app, cookie);
+    // Plus, added as a licence file: it lives in the database, so the backup carries it.
+    const licence = plusLicence();
+    expect((await api('POST', '/api/licence/import', { licence })).status).toBe(200);
 
     // A little of everything that matters to a family.
     const item = await api<{ id: string }>('POST', '/api/house/items', { name: 'Boiler', room: 'Kitchen', warrantyEnds: '2029-01-01' });
@@ -96,9 +100,9 @@ describe('backup and restore', () => {
     await api('POST', '/api/house/items', { name: 'Bought after the backup' });
 
     const restored = await open(restoredDir);
-    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId, pin: TEST_PIN } });
+    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(cookie) }, payload: { memberId, pin: TEST_PIN } });
     expect(login.statusCode).toBe(200);
-    const again = caller(restored, cookieOf(login));
+    const again = caller(restored, cookieOf(login, deviceOnly(cookie)));
 
     const items = (await again<{ items: { name: string }[] }>('GET', '/api/house/items')).body.items.map((i) => i.name);
     expect(items).toEqual(['Boiler']);
@@ -108,6 +112,9 @@ describe('backup and restore', () => {
     const file = await again('GET', `/api/attachments/${attachmentId}/file`);
     expect(file.status).toBe(200);
     expect(file.raw.equals(receipt)).toBe(true);
+    // The restored household is still Plus, with the same licence.
+    expect(restored.entitlements.edition()).toBe('plus');
+    expect(restored.entitlements.licenceText()).toBe(licence);
   });
 
   it('without the attachments folder the record survives and the missing file fails kindly', async () => {
@@ -121,6 +128,7 @@ describe('backup and restore', () => {
     const cookie = cookieOf(setup);
     const memberId = (setup.json() as { member: { id: string } }).member.id;
     const api = caller(app, cookie);
+    app.entitlements.importLicence(plusLicence(), memberId);
     const item = await api<{ id: string }>('POST', '/api/house/items', { name: 'Boiler' });
     const form = upload('house.item', item.body.id, 'receipt.pdf', Buffer.from('%PDF-1.4\nhello'));
     const up = await app.inject({ method: 'POST', url: '/api/attachments', headers: { cookie, ...form.headers }, payload: form.payload });
@@ -132,10 +140,10 @@ describe('backup and restore', () => {
     source.close(); // database only: the attachments folder was forgotten
 
     const restored = await open(restoredDir);
-    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId, pin: TEST_PIN } });
-    const again = caller(restored, cookieOf(login));
+    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(cookie) }, payload: { memberId, pin: TEST_PIN } });
+    const again = caller(restored, cookieOf(login, deviceOnly(cookie)));
     expect((await again<{ items: unknown[] }>('GET', '/api/house/items')).body.items).toHaveLength(1);
-    const file = await restored.inject({ method: 'GET', url: `/api/attachments/${attachmentId}/file`, headers: { cookie: cookieOf(login) } });
+    const file = await restored.inject({ method: 'GET', url: `/api/attachments/${attachmentId}/file`, headers: { cookie: cookieOf(login, deviceOnly(cookie)) } });
     expect(file.statusCode).toBe(404);
   });
 

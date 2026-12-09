@@ -175,9 +175,7 @@ async function as(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DE
   return { status: res.statusCode, body: res.json() };
 }
 async function displayCookie(): Promise<string> {
-  const link = await t.api('POST', '/api/auth/display-links', { name: 'Hall' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  return `hearth_session=${login.cookies[0].value}`;
+  return (await t.pairDisplay('Hall')).cookie;
 }
 
 const status = async () => (await t.api<CouncilBinsStatus>('GET', '/api/bins/council')).body;
@@ -1088,8 +1086,8 @@ describe('council bins: keeping up to date', () => {
     at('2027-06-15T12:00:00.000Z');
     // Six months on, the admin's old session has long been signed out (60 days idle): sign in again.
     expect((await t.api('GET', '/api/bins/council')).status).toBe(401);
-    const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: t.admin.id, pin: TEST_PIN } });
-    const admin = cookieFrom(login);
+    const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: t.deviceCookie }, payload: { memberId: t.admin.id, pin: TEST_PIN } });
+    const admin = cookieFrom(login, t.deviceCookie);
     const nextRefresh = async () => ((await as(admin, 'GET', '/api/bins/council')).body as CouncilBinsStatus).connection!.nextRefreshAt;
     setScenario({ run: { stdout: helperJson([['Recycling', '17/06/2027']]) } });
     await as(admin, 'POST', '/api/bins/council/refresh');

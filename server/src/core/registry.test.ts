@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgendaItem, CostItem } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../test/helpers.js';
+import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { costsFor } from './registry.js';
 import { addDays, localDate } from './util.js';
 
@@ -44,9 +44,9 @@ describe('household registry', () => {
   afterEach(() => t.close());
 
   async function child() {
-    const m = await t.api('POST', '/api/members', { name: 'Kit', role: 'child' });
-    const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: m.body.id } });
-    return { id: m.body.id as string, cookie: `hearth_session=${login.cookies[0].value}` };
+    const m = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Kit', role: 'child' });
+    const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: t.deviceCookie }, payload: { memberId: m.body.id } });
+    return { id: m.body.id as string, cookie: cookieFrom(login, t.deviceCookie) };
   }
 
   it('merges agenda providers, sorts, and survives a provider that throws', async () => {
@@ -76,9 +76,8 @@ describe('household registry', () => {
     t.app.registry.agenda('chores', () => [item({ id: 'bins', title: 'Bins out' })]);
     t.app.registry.agenda('core-thing', () => [item({ id: 'other', title: 'Not an area' })]);
     const displayOf = async (name: string) => {
-      const link = await t.api<{ id: string; url: string }>('POST', '/api/auth/display-links', { name });
-      const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-      return { id: link.body.id, cookie: `hearth_session=${login.cookies.find((c) => c.name === 'hearth_session')!.value}` };
+      const paired = await t.pairDisplay(name);
+      return { id: paired.displayLinkId, cookie: paired.cookie };
     };
     const hall = await displayOf('Hall');
     const kitchen = await displayOf('Kitchen');

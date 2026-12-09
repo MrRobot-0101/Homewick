@@ -8,7 +8,7 @@ import { createStore, type Store, type SubscriptionRow, type VapidKeys } from '.
 
 export type NotifyInput = Parameters<NonNullable<Services['notify']>['send']>[0];
 
-/** Which preference switch gates each kind when the caller does not name one. `system` is always delivered. */
+/** Which preference switch gates each kind when the caller does not name one. `system` and `security` are always delivered. */
 const PREF_BY_KIND: Record<AppNotification['kind'], keyof NotificationPrefs | null> = {
   event: 'eventReminders',
   bin: 'binReminders',
@@ -25,6 +25,8 @@ const PREF_BY_KIND: Record<AppNotification['kind'], keyof NotificationPrefs | nu
   meal: 'mealReminders',
   smarthome: 'smartHomeAlerts',
   system: null,
+  // Device requests are always delivered to admins: a security decision is waiting.
+  security: null,
 };
 
 /** What the service worker receives in a push message. */

@@ -9,6 +9,8 @@ import { z } from 'zod';
 import type {
   AuthStatus,
   DeviceSession,
+  DeviceTrust,
+  JoinResult,
   DisplayInfo,
   DisplayLink,
   ID,
@@ -22,11 +24,16 @@ import type {
   StepUpGrant,
 } from '@hearth/shared';
 import type { AuthContext, Migration } from './types.js';
-import { badRequest, forbidden, httpError, newId, notFound, nowIso, originOf, parse } from './util.js';
+import { badRequest, forbidden, httpError, newId, notFound, nowIso, originOf, parse, secureCookie } from './util.js';
 import { moduleForPath } from './modules.js';
 import { demoGuide, demoPerson } from './demo-household.js';
-import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, type DisplayAccess } from './devices.js';
+import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, scheduleIfEntitled, type DisplayAccess } from './devices.js';
 import { readLayouts } from './layouts.js';
+import { hashPin, pinMeetsRules, pinProblem, verifyPin } from './pins.js';
+import { createDeviceStore, registerTrust, trustMigrations, unverifiedMigrated, type DeviceRow, type Trust } from './trust.js';
+import { isDemoDataDir, networkGuardActive } from './demo.js';
+
+export { hashPin, isWeakPin, verifyPin } from './pins.js';
 
 export const COOKIE = 'hearth_session';
 /** A phone or browser that has not been used for this long is signed out. */
@@ -36,8 +43,13 @@ export const SESSION_MAX_DAYS = 365;
 /** Wall displays follow their display link; their cookie is renewed so the browser keeps it. */
 const DISPLAY_COOKIE_DAYS = 395;
 const INVITE_HOURS = 72;
-/** A PIN reset link lasts this long, once. */
+/** A PIN reset link (made by an admin for someone else) lasts this long, once. */
 export const RESET_HOURS = 24;
+/**
+ * A recovery link (made only on the server's command line, src/cli.ts) lasts this long, once. It also trusts
+ * the device it is opened on, so it is kept short: whoever runs the command is about to open it.
+ */
+export const RECOVERY_MINUTES = 30;
 /** A step-up token is good for one request within this long. */
 export const STEP_UP_MS = 2 * 60_000;
 export const STEP_UP_HEADER = 'x-hearth-step-up';
@@ -96,6 +108,7 @@ export const authMigrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS sessions_display ON sessions(display_link_id);
     `,
   },
+  ...trustMigrations,
 ];
 
 interface MemberRow {
@@ -106,6 +119,8 @@ interface MemberRow {
   role: Role;
   birthday: string | null;
   pin_hash: string | null;
+  /** 'legacy' = saved before today's PIN rules (not yet checked), 'ok' = meets them, 'weak' = must be replaced. */
+  pin_status: 'legacy' | 'ok' | 'weak';
   created_at: string;
 }
 
@@ -115,6 +130,7 @@ interface SessionRow {
   role: SessionRole;
   member_id: string | null;
   display_link_id: string | null;
+  device_id: string | null;
   user_agent: string;
   ip: string;
   created_at: string;
@@ -127,7 +143,8 @@ interface InviteRow {
   member_id: string | null;
   expires_at: string;
   used_at: string | null;
-  kind: 'invite' | 'reset';
+  /** `recovery` links come only from the server's command line: they also approve the device they are opened on. */
+  kind: 'invite' | 'reset' | 'recovery';
 }
 
 const toMember = (r: MemberRow): Member => ({
@@ -147,55 +164,27 @@ const AVATARS = ['🦊', '🐻', '🦉', '🐙', '🦁', '🐼', '🦄', '🐢']
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
 
-export function hashPin(pin: string): string {
-  const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(pin, salt, 32);
-  return `${salt.toString('hex')}:${hash.toString('hex')}`;
-}
-export function verifyPin(pin: string, stored: string): boolean {
-  const [saltHex, hashHex] = stored.split(':');
-  if (!saltHex || !hashHex) return false;
-  const hash = crypto.scryptSync(pin, Buffer.from(saltHex, 'hex'), 32);
-  const want = Buffer.from(hashHex, 'hex');
-  return want.length === hash.length && crypto.timingSafeEqual(hash, want);
-}
+/* ───────────────────────────── PIN rules (see pins.ts) ───────────────────────────── */
 
-/* ───────────────────────────── PIN rules ───────────────────────────── */
-
-/** The PINs people pick most, beyond the repeats and runs caught below. */
-const COMMON_PINS = new Set([
-  '1212', '1004', '2000', '6969', '1122', '1313', '2001', '1010', '2580', '0852', '1379', '1590', '5683', '7410', '1998', '1999',
-  '2020', '2021', '2022', '2023', '2024', '2025', '2026', '0007', '1007', '4545', '1984', '2468', '1357', '9731', '8520',
-  '121212', '112233', '123123', '159753', '147258', '123321', '696969', '102030', '101010', '131313', '789456', '147852', '258369',
-  '12341234', '11223344', '12121212', '87654321', '13579135',
-]);
-
-/** Repeats (1111), runs up or down (1234, 9876, 8901) and repeated pairs (1212, 123123) are easy to guess. */
-export function isWeakPin(pin: string): boolean {
-  if (COMMON_PINS.has(pin)) return true;
-  if (/^(\d)\1+$/.test(pin)) return true;
-  const digits = [...pin].map(Number);
-  const steps = new Set(digits.slice(1).map((d, i) => (d - digits[i]! + 10) % 10));
-  if (steps.size === 1 && (steps.has(1) || steps.has(9))) return true;
-  for (const size of [1, 2, 3, 4]) {
-    if (pin.length % size === 0 && pin.length / size >= 2 && pin === pin.slice(0, size).repeat(pin.length / size)) return true;
-  }
-  return false;
-}
-
-const pinSchema = z.string().regex(/^\d{4,8}$/, 'PIN must be 4–8 digits');
+/** Digits only; the length and strength rules depend on the role (pins.ts). */
+const pinSchema = z.string().regex(/^\d{1,12}$/, 'A PIN is numbers only, at most 12 digits');
 
 /** Grown-ups (and, when the household asks, children) must have a PIN. */
 function pinRequiredFor(app: FastifyInstance, role: Role): boolean {
   return role !== 'child' || app.settings.get().security?.childPinsRequired === true;
 }
 
+const birthdaysOf = (app: FastifyInstance): (string | null)[] =>
+  (app.db.prepare('SELECT birthday FROM members WHERE birthday IS NOT NULL').all() as { birthday: string }[]).map((r) => r.birthday);
+
 /** Throws unless the PIN is acceptable for someone with this role. */
-function checkPinStrength(pin: string, role: Role): void {
-  if (role !== 'child' && isWeakPin(pin)) {
-    throw httpError(400, 'weak_pin', 'That PIN is too easy to guess. Avoid repeats like 1111, runs like 1234 and patterns like 2580.');
-  }
+function checkPinStrength(app: FastifyInstance, pin: string, role: Role): void {
+  const problem = pinProblem(pin, role, birthdaysOf(app));
+  if (problem) throw httpError(400, problem.code, problem.message);
 }
+
+/** What a grown-up's saved PIN means for today's rules ('ok' once it has been checked). */
+const pinStatusFor = (app: FastifyInstance, pin: string, role: Role): MemberRow['pin_status'] => (pinMeetsRules(pin, role, birthdaysOf(app)) ? 'ok' : 'weak');
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const memberInput = z.object({
@@ -293,6 +282,8 @@ interface StepUpEntry {
 
 interface AuthInternals {
   stepUps: Map<string, StepUpEntry>;
+  /** The signed-in admin after checking the PIN they typed with this request (`parentPin`); throws otherwise. */
+  confirmParent(req: FastifyRequest, pin: unknown): { id: ID; name: string };
 }
 
 /** Who is doing a sensitive action (see "Step-up" in docs/ARCHITECTURE.md). */
@@ -360,20 +351,24 @@ export function registerAuth(app: FastifyInstance): void {
     members: db.prepare('SELECT * FROM members ORDER BY created_at'),
     member: db.prepare('SELECT * FROM members WHERE id = ?'),
     insertMember: db.prepare(
-      'INSERT INTO members (id, name, color, avatar, role, birthday, pin_hash, created_at) VALUES (@id, @name, @color, @avatar, @role, @birthday, @pin_hash, @created_at)',
+      'INSERT INTO members (id, name, color, avatar, role, birthday, pin_hash, pin_status, created_at) VALUES (@id, @name, @color, @avatar, @role, @birthday, @pin_hash, @pin_status, @created_at)',
     ),
-    setPin: db.prepare('UPDATE members SET pin_hash = ? WHERE id = ?'),
+    setPin: db.prepare('UPDATE members SET pin_hash = ?, pin_status = ? WHERE id = ?'),
+    setPinStatus: db.prepare('UPDATE members SET pin_status = ? WHERE id = ?'),
     session: db.prepare('SELECT * FROM sessions WHERE token_hash = ?'),
     sessionById: db.prepare('SELECT * FROM sessions WHERE id = ?'),
     insertSession: db.prepare(
-      'INSERT INTO sessions (id, token_hash, role, member_id, display_link_id, user_agent, ip, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO sessions (id, token_hash, role, member_id, display_link_id, device_id, user_agent, ip, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ),
     touchSession: db.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ?, ip = ? WHERE id = ?'),
     deleteSession: db.prepare('DELETE FROM sessions WHERE id = ?'),
     displayLink: db.prepare('SELECT id, name, config FROM display_links WHERE id = ?'),
   };
 
-  const internals: AuthInternals = { stepUps: new Map() };
+  const internals: AuthInternals = {
+    stepUps: new Map(),
+    confirmParent: (req, pin) => confirmParent(req, pin),
+  };
   app.decorate('hearthAuth', internals);
 
   const memberRow = (id: string) => q.member.get(id) as MemberRow | undefined;
@@ -407,7 +402,7 @@ export function registerAuth(app: FastifyInstance): void {
   function createMember(input: z.infer<typeof memberInput>, fallbackRole: Role): Member {
     const count = (db.prepare('SELECT COUNT(*) AS n FROM members').get() as { n: number }).n;
     const role = input.role ?? fallbackRole;
-    if (input.pin) checkPinStrength(input.pin, role);
+    if (input.pin) checkPinStrength(app, input.pin, role);
     const row: MemberRow = {
       id: newId(),
       name: input.name,
@@ -416,6 +411,7 @@ export function registerAuth(app: FastifyInstance): void {
       role,
       birthday: input.birthday ?? null,
       pin_hash: input.pin ? hashPin(input.pin) : null,
+      pin_status: 'ok',
       created_at: nowIso(),
     };
     q.insertMember.run(row);
@@ -426,22 +422,25 @@ export function registerAuth(app: FastifyInstance): void {
   const memberExpiry = (createdAt: string, lastSeen: number) => new Date(Math.min(lastSeen + SESSION_IDLE_DAYS * DAY, Date.parse(createdAt) + SESSION_MAX_DAYS * DAY));
 
   function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token: string, expires: Date): void {
-    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: req.protocol === 'https', expires });
+    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: secureCookie(req), expires });
   }
 
-  function startSession(req: FastifyRequest, reply: FastifyReply, role: SessionRole, memberId: string | null, displayLinkId: string | null = null): void {
+  /** Sign someone (or a wall display) in on this device. Every session belongs to a trusted device. */
+  function startSession(req: FastifyRequest, reply: FastifyReply, role: SessionRole, memberId: string | null, displayLinkId: string | null, deviceId: string): void {
     // Changing who is signed in on this browser ends the session it had.
     if (req.auth) q.deleteSession.run(req.auth.sessionId);
     const token = randomToken();
     const now = new Date();
     const createdAt = now.toISOString();
     const expires = displayLinkId ? new Date(now.getTime() + DISPLAY_COOKIE_DAYS * DAY) : memberExpiry(createdAt, now.getTime());
+    const id = newId();
     q.insertSession.run(
-      newId(),
+      id,
       sha256(token),
       role,
       memberId,
       displayLinkId,
+      deviceId,
       String(req.headers['user-agent'] ?? '').slice(0, 300),
       String(req.ip ?? '').slice(0, 64),
       createdAt,
@@ -449,6 +448,11 @@ export function registerAuth(app: FastifyInstance): void {
       expires.toISOString(),
     );
     setSessionCookie(req, reply, token, displayLinkId ? expires : new Date(Date.parse(createdAt) + SESSION_MAX_DAYS * DAY));
+    req.auth = { sessionId: id, role, memberId };
+    if (displayLinkId) {
+      const link = q.displayLink.get(displayLinkId) as { id: string; name: string; config: string } | undefined;
+      req.hearthDisplay = link ? { id: link.id, name: link.name, config: parseConfig(link.config) } : null;
+    }
   }
 
   /** Is this session still good? Member sessions slide; display sessions follow their link. */
@@ -457,11 +461,14 @@ export function registerAuth(app: FastifyInstance): void {
     return now < memberExpiry(s.created_at, Date.parse(s.last_seen_at)).getTime();
   };
 
+  const devices = createDeviceStore(app);
+
   function resolve(req: FastifyRequest, reply: FastifyReply): AuthContext | null {
+    req.hearthDevice = devices.fromRequest(req);
     // A reverse proxy in front of Hearth may use the Authorization header for its own purposes,
     // so a bearer token that is not one of ours falls back to the session cookie instead of failing.
     const lookup = (token: string | undefined): SessionRow | null => {
-      if (!token) return null;
+      if (!token || token.length > 100) return null;
       const row = q.session.get(sha256(token)) as SessionRow | undefined;
       if (!row) return null;
       if (!sessionLive(row)) {
@@ -479,20 +486,65 @@ export function registerAuth(app: FastifyInstance): void {
       fromCookie = Boolean(s);
     }
     if (!s) return null;
+
+    // The session must belong to a device the household still trusts, and come from that device.
+    let device = s.device_id ? devices.byId(s.device_id) : undefined;
+    // From before trusted devices and not yet confirmed or approved: is its time up?
+    if (device?.requested_via === 'migrated' && device.expires_at && device.expires_at < nowIso()) {
+      trust.expireOld();
+      device = devices.byId(device.id);
+    }
+    if (device?.status === 'pending' && device.requested_via === 'migrated' && !req.hearthDevice) {
+      // Signed in before trusted devices, and not an admin's own: signed out here, this browser now waits for
+      // an admin's approval (it is told so, and collects its credential once approved).
+      trust.adoptMigrated(req, reply, device);
+      q.deleteSession.run(s.id);
+      reply.clearCookie(COOKIE, { path: '/' });
+      return null;
+    }
+    if (!device || device.status !== 'approved') {
+      q.deleteSession.run(s.id);
+      return null;
+    }
+    if (!device.token_hash && device.requested_via === 'migrated' && !req.hearthDevice) {
+      // Signed in before trusted devices existed: an admin's own (still to be confirmed with their PIN), or one an
+      // admin has approved since. This session vouches for its browser, once: the credential goes to it.
+      devices.issue(req, reply, device.id);
+      req.hearthDevice = devices.byId(device.id) ?? null;
+      activity(req, { action: 'device-kept', recordType: 'device', recordId: device.id, summary: `${device.kind === 'display' ? 'A wall display' : deviceOf(req)} signed in before trusted devices ${unverifiedMigrated(device) ? 'is waiting for its admin to confirm their PIN on it' : 'was kept as a trusted device, as an admin approved'}`, memberId: s.member_id });
+    } else if (req.hearthDevice?.id !== device.id) {
+      return null;
+    }
+    if (unverifiedMigrated(device)) {
+      // Only its own admin, until they confirm their PIN on it (`pinUpdateOf`).
+      // An admin with no PIN cannot confirm one, so their old session is not enough on its own: without this,
+      // it could set a PIN for itself and then confirm the device with it.
+      const who = s.member_id ? memberRow(s.member_id) : undefined;
+      if (!who || who.role !== 'admin' || !who.pin_hash) {
+        q.deleteSession.run(s.id);
+        return null;
+      }
+    }
+
     if (Date.now() - Date.parse(s.last_seen_at) > 3_600_000) {
       const now = Date.now();
       const expires = s.display_link_id ? new Date(now + DISPLAY_COOKIE_DAYS * DAY) : memberExpiry(s.created_at, now);
       q.touchSession.run(new Date(now).toISOString(), expires.toISOString(), String(req.ip ?? '').slice(0, 64), s.id);
+      devices.touch(device.id);
       // Keep a wall display's cookie fresh so the browser never drops it.
       if (fromCookie && s.display_link_id) setSessionCookie(req, reply, req.cookies[COOKIE]!, expires);
     }
     if (s.role === 'display') {
       const link = s.display_link_id ? (q.displayLink.get(s.display_link_id) as { id: string; name: string; config: string } | undefined) : undefined;
-      if (!link) {
+      if (!link || device.kind !== 'display') {
         q.deleteSession.run(s.id);
         return null;
       }
       req.hearthDisplay = { id: link.id, name: link.name, config: parseConfig(link.config) };
+    } else if (device.kind === 'display') {
+      // A member session never lives on a wall display.
+      q.deleteSession.run(s.id);
+      return null;
     }
     return { sessionId: s.id, role: s.role, memberId: s.member_id };
   }
@@ -512,15 +564,70 @@ export function registerAuth(app: FastifyInstance): void {
     return Boolean(row && !row.pin_hash && pinRequiredFor(app, row.role));
   };
 
+  /**
+   * What a grown-up must do before anything else: replace a PIN that does not meet today's rules ('change'),
+   * confirm one saved under older rules ('confirm'), or, on their own device from before trusted devices,
+   * confirm their PIN there before it is trusted ('confirm').
+   */
+  const pinUpdateOf = (req: FastifyRequest): 'confirm' | 'change' | null => {
+    const auth = req.auth;
+    if (!auth?.memberId) return null;
+    const row = memberRow(auth.memberId);
+    if (!row || row.role === 'child' || !row.pin_hash) return null;
+    if (row.pin_status === 'weak') return 'change';
+    if (row.pin_status === 'legacy' || unverifiedMigrated(req.hearthDevice)) return 'confirm';
+    return null;
+  };
+
+  /**
+   * Cross-site request forgery: a change must come from the household's own pages. Browsers say where a
+   * request came from; other households' addresses (ralph.homewick.app and evil.homewick.app are the
+   * same "site" to a browser, so SameSite cookies alone do not stop this) are refused.
+   */
+  const publicHost = (() => {
+    try {
+      return app.config.publicUrl ? new URL(app.config.publicUrl).host : '';
+    } catch {
+      return '';
+    }
+  })();
+  function checkOrigin(req: FastifyRequest): void {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    if (req.headers['sec-fetch-site'] === 'cross-site') throw httpError(403, 'cross_origin', 'That request came from another website.');
+    const origin = req.headers.origin;
+    if (!origin) return;
+    let host = '';
+    try {
+      host = origin === 'null' ? '' : new URL(origin).host;
+    } catch {
+      host = '';
+    }
+    // The proxy's word for the address is taken only from a proxy HEARTH_TRUST_PROXY lists (core/proxy.ts), and
+    // only the entry that proxy added (the last), as Fastify does: earlier entries came from the client.
+    const forwarded = app.proxyTrust.trusts(req.socket.remoteAddress) ? (String(req.headers['x-forwarded-host'] ?? '').split(',').pop() ?? '').trim() : '';
+    const allowed = [req.headers.host, forwarded, publicHost].filter(Boolean);
+    if (!host || !allowed.includes(host)) throw httpError(403, 'cross_origin', 'That request came from another website.');
+  }
+
   /* ─────────────── Global guard for /api and /media ─────────────── */
   app.decorateRequest('auth', null);
   app.decorateRequest('hearthDisplay', null);
+  app.decorateRequest('hearthDevice', null);
   app.addHook('onRequest', async (req, reply) => {
     req.auth = resolve(req, reply);
     const path = req.url.split('?')[0] ?? '';
-    if (!path.startsWith('/api/') && !path.startsWith('/media/')) return;
+    // The matched route as well as the address: if they ever disagreed, the guard still applies (app.ts
+    // refuses the spellings that could make them differ).
+    const route = req.routeOptions.url ?? '';
+    const guardedPath = (p: string) => p.startsWith('/api/') || p.startsWith('/media/');
+    if (!guardedPath(path) && !guardedPath(route)) return;
+    checkOrigin(req);
     const cfg = req.routeOptions.config ?? {};
-    if (cfg.public) return;
+    if (cfg.public) {
+      // Place search is for the first-run setup page; after that only trusted devices may use it.
+      if (path === '/api/geocode' && setupComplete() && ((!req.auth && !req.hearthDevice) || unverifiedMigrated(req.hearthDevice))) throw httpError(401, 'unauthenticated', 'Please sign in');
+      return;
+    }
     if (!req.auth) throw httpError(401, 'unauthenticated', 'Please sign in');
     const { role } = req.auth;
     if (cfg.admin && role !== 'admin') throw forbidden('Only a family admin can do that');
@@ -539,6 +646,15 @@ export function registerAuth(app: FastifyInstance): void {
       if (d && write && !d.config.allowTicks && path !== '/api/auth/step-up' && path !== '/api/auth/logout' && !peekStepUp(req)) {
         throw httpError(403, 'display_look_only', 'This display is set to look only');
       }
+    }
+    // A grown-up whose PIN predates today's rules: nothing private or changeable until it is checked or replaced.
+    // On an admin's device from before trusted devices that they have not yet confirmed: nothing at all beyond
+    // confirming the PIN or signing out (not even the live stream, which says what changed in the household).
+    if (pinUpdateOf(req)) {
+      const kept = unverifiedMigrated(req.hearthDevice);
+      const allowedNow = path === '/api/auth/logout' || path === '/api/auth/pin-upgrade' || (path === '/api/stream' && !kept);
+      const guarded = write || cfg.admin || cfg.adult || (area && ADULT_AREAS.has(area)) || path.startsWith('/api/security/') || path.startsWith('/api/auth/') || kept;
+      if (!allowedNow && guarded) throw httpError(403, 'pin_update_required', 'Please update your PIN first.');
     }
   });
 
@@ -562,10 +678,12 @@ export function registerAuth(app: FastifyInstance): void {
     if (!auth) return null;
     const row = auth.memberId ? memberRow(auth.memberId) : undefined;
     const d = req.hearthDisplay;
+    const update = pinUpdateOf(req);
     return {
       role: auth.role,
       member: row ? toMember(row) : null,
       ...(mustSetPin(auth) && { mustSetPin: true }),
+      ...(update && { pinUpdate: update }),
       ...(auth.role === 'display' && d && { display: { id: d.id, name: d.name } }),
     };
   }
@@ -587,6 +705,11 @@ export function registerAuth(app: FastifyInstance): void {
     if (pin && row.pin_hash && verifyPin(pin, row.pin_hash)) {
       perMember.succeed(row.id);
       perClient.succeed(ipKey, false);
+      // The only moment the PIN itself is known: note whether it meets today's rules (never the PIN).
+      if (row.role !== 'child') {
+        const status = pinStatusFor(app, pin, row.role);
+        if (status !== row.pin_status) q.setPinStatus.run(status, row.id);
+      }
       return;
     }
     const lockedMember = perMember.fail(row.id);
@@ -613,6 +736,21 @@ export function registerAuth(app: FastifyInstance): void {
   }
 
   /**
+   * Fresh parent verification for a security change: the signed-in admin types their own PIN with the
+   * request (`parentPin`). Checked with the same limits as sign-in. Never accepted from a wall display.
+   */
+  function confirmParent(req: FastifyRequest, pin: unknown): { id: ID; name: string } {
+    const auth = req.auth;
+    if (!auth?.memberId || auth.role !== 'admin') throw forbidden('Only a family admin can do that');
+    const row = memberRow(auth.memberId);
+    if (!row) throw httpError(401, 'unauthenticated', 'Please sign in');
+    if (!row.pin_hash) throw httpError(403, 'pin_required', 'Please set your PIN first.');
+    if (typeof pin !== 'string' || !pin) throw httpError(403, 'parent_pin_required', 'Enter your PIN to confirm this.');
+    checkPin(req, row, pin, 'confirming a security change');
+    return { id: row.id, name: row.name };
+  }
+
+  /**
    * Demo server only: the sample people's names, roles and PINs stay as the sign-in page lists them,
    * so one visitor cannot lock the next out before the data resets. Everything else stays editable.
    */
@@ -622,23 +760,97 @@ export function registerAuth(app: FastifyInstance): void {
     }
   };
 
+  /* ───────────────────────────── Trusted devices ───────────────────────────── */
+
+  const trust: Trust = registerTrust(app, {
+    store: devices,
+    memberRows: () => q.members.all() as MemberRow[],
+    confirmParent,
+    activity,
+    startDisplaySession(req, reply, device: DeviceRow) {
+      if (device.display_link_id && q.displayLink.get(device.display_link_id)) startSession(req, reply, 'display', null, device.display_link_id, device.id);
+    },
+    dropSessions: (ids) => app.bus.drop?.(ids),
+  });
+
+  /*
+   * Never locked out: when the household has people but no admin has a device that can approve others (after the
+   * update to trusted devices, or once the last one is removed; an admin with no PIN cannot approve anything),
+   * say on every start how to get back in. Only
+   * someone who can run commands on the server can do it (src/cli.ts reset-pin).
+   */
+  if (setupComplete()) {
+    const usable = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM devices d
+         WHERE d.status = 'approved' AND d.kind = 'member'
+           AND (d.requested_by IN (SELECT id FROM members WHERE role = 'admin' AND pin_hash IS NOT NULL)
+                OR d.id IN (SELECT s.device_id FROM sessions s JOIN members m ON m.id = s.member_id WHERE m.role = 'admin' AND m.pin_hash IS NOT NULL))`,
+      )
+      .get() as { n: number };
+    if (usable.n === 0) {
+      app.log.warn(
+        'No family admin has a trusted device, so nobody can approve new ones. To get back in, run on the server: ' +
+          'node --import tsx src/cli.ts reset-pin "<admin name>" (with Docker: docker compose exec hearth node --import tsx src/cli.ts reset-pin "<admin name>") ' +
+          'and open the link within 30 minutes. See "Recovery" in docs/SECURITY.md.',
+      );
+    }
+  }
+
+  /*
+   * The demo household trusts every visitor's browser, so that anyone can look around. Only when all of this holds:
+   * HEARTH_DEMO=1, the data folder is marked as a demo folder (core/demo.ts refuses to start on any other), the
+   * outbound network guard is on, and the synthetic household's admin is there. Otherwise it fails closed: devices
+   * need approval as in any household, and the log says why.
+   */
+  let demoRefusalLogged = false;
+  const demoAutoTrust = (): boolean => {
+    if (!app.config.demo) return false;
+    const synthetic = (q.members.all() as MemberRow[]).some((m) => m.role === 'admin' && demoPerson(m.name)?.role === 'admin');
+    const ok = isDemoDataDir(app.config.dataDir) && networkGuardActive() && synthetic;
+    if (!ok && !demoRefusalLogged) {
+      demoRefusalLogged = true;
+      app.log.error('Demo mode is on, but this does not look like the isolated demo household (marked data folder, network guard, sample people). Devices are not trusted automatically: they need approval as usual.');
+    }
+    return ok;
+  };
+
   /* ───────────────────────────── Routes ───────────────────────────── */
 
-  app.get('/api/auth/status', { config: { public: true } }, async (req): Promise<AuthStatus> => {
+  const untrustedStatus = (done: boolean, device: DeviceTrust): AuthStatus => ({ setupComplete: done, householdName: '', session: null, members: [], device });
+
+  app.get('/api/auth/status', { config: { public: true } }, async (req, reply): Promise<AuthStatus> => {
     const done = setupComplete();
+    // Before setup there is no household yet: the welcome screen gets the install's default look.
+    if (!done) return { ...untrustedStatus(false, { status: 'none' }), appearance: app.settings.get().appearance };
+    // The demo household is made up and resets itself: any visitor's browser is trusted at once (`demoAutoTrust`).
+    if (app.config.demo && !req.hearthDevice && demoAutoTrust()) trust.approveHere(req, reply, { via: 'demo', requestedBy: null });
+    const device = trust.standing(req, reply);
+    const here = req.hearthDevice;
+    if (!here) return untrustedStatus(true, device);
+    // A trusted wall display signs itself back in (its sessions are its own).
+    if (here.kind === 'display' && !req.auth && here.display_link_id && q.displayLink.get(here.display_link_id)) {
+      startSession(req, reply, 'display', null, here.display_link_id, here.id);
+    }
     return {
       setupComplete: done,
       householdName: app.settings.get().householdName,
       appearance: app.settings.get().appearance,
       session: sessionOf(req),
-      members: (q.members.all() as MemberRow[]).map((r) => ({
-        id: r.id,
-        name: r.name,
-        color: r.color,
-        avatar: r.avatar,
-        hasPin: Boolean(r.pin_hash),
-        canSignIn: Boolean(r.pin_hash) || !pinRequiredFor(app, r.role),
-      })),
+      device,
+      // A wall display has no sign-in screen: it does not need the family list. A device kept from before trusted
+      // devices, not yet confirmed, only needs its admins (nobody else can sign in on it).
+      members:
+        here.kind === 'display'
+          ? []
+          : (q.members.all() as MemberRow[]).filter((r) => !unverifiedMigrated(here) || r.role === 'admin').map((r) => ({
+              id: r.id,
+              name: r.name,
+              color: r.color,
+              avatar: r.avatar,
+              hasPin: Boolean(r.pin_hash),
+              canSignIn: Boolean(r.pin_hash) || !pinRequiredFor(app, r.role),
+            })),
       // Only present in demo mode, so a real install's answer is exactly as before.
       ...(app.config.demo ? { demo: true, demoGuide: demoGuide((q.members.all() as MemberRow[]).map((r) => ({ id: r.id, name: r.name, role: r.role }))) } : {}),
     };
@@ -655,9 +867,15 @@ export function registerAuth(app: FastifyInstance): void {
         longitude: z.number().min(-180).max(180).optional(),
         postcode: z.string().max(12).optional(),
         timezone: z.string().max(60).optional(),
+        setupToken: z.string().max(200).optional(),
       }),
       req.body,
     );
+    if (app.config.setupToken) {
+      const given = Buffer.from(body.setupToken ?? '');
+      const want = Buffer.from(app.config.setupToken);
+      if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw httpError(403, 'setup_token', 'Enter the setup code from whoever installed Homewick.');
+    }
     const member = createMember({ ...body.member, role: 'admin' }, 'admin');
     app.settings.patch({
       householdName: body.householdName,
@@ -667,27 +885,77 @@ export function registerAuth(app: FastifyInstance): void {
       ...(body.postcode !== undefined && { postcode: body.postcode }),
       ...(body.timezone && { timezone: body.timezone }),
     });
-    startSession(req, reply, 'admin', member.id);
+    // The household's first device: whoever sets it up is its first parent, on this device.
+    const device = trust.approveHere(req, reply, { via: 'setup', requestedBy: member.id });
+    startSession(req, reply, 'admin', member.id, null, device.id);
+    activity(req, { action: 'device-approved', recordType: 'device', recordId: device.id, summary: `${member.name} set up the household on ${deviceOf(req)}`, memberId: member.id });
     return { role: 'admin', member };
   });
 
+  /** A device the household has approved for people (not a wall display), or a refusal saying why. */
+  const memberDevice = (req: FastifyRequest): DeviceRow => {
+    const here = req.hearthDevice;
+    if (!here) throw httpError(403, 'device_not_trusted', 'This device needs a parent’s approval before anyone can sign in here.');
+    if (here.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Sign in on your own phone or computer.');
+    return here;
+  };
+
   app.post('/api/auth/login', { config: { public: true } }, async (req, reply): Promise<Session> => {
+    const here = memberDevice(req);
     const body = parse(z.object({ memberId: z.string().max(60), pin: z.string().max(12).optional() }), req.body);
     const row = memberRow(body.memberId);
     if (!row) throw notFound('No such family member');
+    // A device from before trusted devices that its admin has not confirmed: only an admin, with their PIN, may use it.
+    if (unverifiedMigrated(here) && (row.role !== 'admin' || !row.pin_hash)) {
+      throw httpError(403, 'device_not_trusted', 'A family admin needs to sign in here with their PIN first, or approve this device from another one.');
+    }
     if (row.pin_hash) checkPin(req, row, body.pin);
     else if (pinRequiredFor(app, row.role)) {
       throw httpError(403, 'pin_not_set', `${row.name} needs a PIN before signing in here. Ask a family admin for a sign-in link.`);
     }
-    startSession(req, reply, row.role, row.id);
+    // An admin has just proved their PIN on this device: from before trusted devices, it is now trusted.
+    if (unverifiedMigrated(here) && row.role === 'admin') {
+      trust.verifyMigrated(here, row.id);
+      req.hearthDevice = devices.byId(here.id) ?? null;
+    }
+    startSession(req, reply, row.role, row.id, null, here.id);
     activity(req, { action: 'signed-in', recordType: 'member', recordId: row.id, summary: `${row.name} signed in on ${deviceOf(req)}`, memberId: row.id });
-    return { role: row.role, member: toMember(row) };
+    const fresh = memberRow(row.id)!;
+    const update = pinUpdateOf(req);
+    return { role: fresh.role, member: toMember(fresh), ...(update && { pinUpdate: update }) };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
     if (req.auth) q.deleteSession.run(req.auth.sessionId);
     reply.clearCookie(COOKIE, { path: '/' });
     return { ok: true };
+  });
+
+  /* A grown-up's PIN saved under older rules: confirm it, and replace it if it is too short or too easy. */
+  app.post('/api/auth/pin-upgrade', async (req) => {
+    const auth = req.auth!;
+    if (!auth.memberId) throw forbidden('Only a family member can do that');
+    const body = parse(z.object({ currentPin: z.string().max(12), newPin: pinSchema.optional() }), req.body);
+    const row = memberRow(auth.memberId);
+    if (!row?.pin_hash) throw badRequest('There is no PIN to update');
+    checkPin(req, row, body.currentPin, 'updating PIN');
+    // On their own device from before trusted devices, an admin's PIN is what keeps it trusted.
+    if (unverifiedMigrated(req.hearthDevice) && row.role === 'admin') {
+      trust.verifyMigrated(req.hearthDevice!, row.id);
+      req.hearthDevice = devices.byId(req.hearthDevice!.id) ?? null;
+    }
+    const now = memberRow(row.id)!;
+    if (body.newPin) {
+      keepDemoPerson(row, 'PIN');
+      checkPinStrength(app, body.newPin, row.role);
+      if (body.newPin === body.currentPin) throw httpError(400, 'same_pin', 'Choose a different PIN from the one you have now.');
+      q.setPin.run(hashPin(body.newPin), 'ok', row.id);
+      activity(req, { action: 'pin-changed', recordType: 'member', recordId: row.id, summary: `${row.name} chose a new PIN that meets the new rules` });
+      app.bus.publish('members');
+      return { ok: true, changed: true };
+    }
+    if (now.pin_status === 'ok') return { ok: true, changed: false };
+    throw httpError(409, 'new_pin_needed', 'Your PIN needs to be at least 6 digits and not easy to guess. Please choose a new one.');
   });
 
   /* Step-up: someone identifies themselves on a wall display for one sensitive action. */
@@ -708,13 +976,15 @@ export function registerAuth(app: FastifyInstance): void {
     return { token, expiresAt: new Date(expiresAt).toISOString(), member: { id: row.id, name: row.name, role: row.role } };
   });
 
-  /* Invites: an admin makes a link/QR; the new phone opens it and is signed in. */
+  /* Invites: an admin (after entering their PIN) makes a link/QR for someone to join or sign in on a new phone. */
   app.post('/api/auth/invites', { config: { admin: true } }, async (req): Promise<Invite> => {
-    const body = parse(z.object({ memberId: z.string().nullable().optional() }), req.body ?? {});
+    const body = parse(z.object({ memberId: z.string().nullable().optional(), parentPin: z.string().max(12).optional() }), req.body ?? {});
+    confirmParent(req, body.parentPin);
     if (body.memberId && !memberRow(body.memberId)) throw notFound('No such family member');
     const code = randomToken(9);
     const expiresAt = new Date(Date.now() + INVITE_HOURS * 3_600_000).toISOString();
     db.prepare('INSERT INTO invites (code, member_id, expires_at) VALUES (?, ?, ?)').run(code, body.memberId ?? null, expiresAt);
+    activity(req, { action: 'invite-created', recordType: 'member', recordId: body.memberId ?? null, summary: `An invite link was made${body.memberId ? ` for ${memberRow(body.memberId)?.name}` : ' for someone new'}` });
     return { code, url: `${originOf(req)}/join?code=${code}`, memberId: body.memberId ?? null, expiresAt };
   });
 
@@ -727,7 +997,7 @@ export function registerAuth(app: FastifyInstance): void {
   /** What the join page must ask for: a new PIN, their existing PIN, or an optional one. */
   const pinAsk = (inv: InviteRow, row: MemberRow | undefined): 'new' | 'existing' | 'optional' => {
     if (!row) return 'optional';
-    if (inv.kind === 'reset') return 'new';
+    if (inv.kind === 'reset' || inv.kind === 'recovery') return 'new';
     if (row.pin_hash) return 'existing';
     return pinRequiredFor(app, row.role) ? 'new' : 'optional';
   };
@@ -737,64 +1007,92 @@ export function registerAuth(app: FastifyInstance): void {
     const row = inv.member_id ? memberRow(inv.member_id) : undefined;
     return {
       householdName: app.settings.get().householdName,
-      kind: inv.kind,
+      kind: inv.kind === 'recovery' ? 'reset' : inv.kind,
       pin: pinAsk(inv, row),
       childPinsRequired: app.settings.get().security?.childPinsRequired === true,
+      // Whether this device will need a parent's approval after joining (it does unless it is trusted already).
+      needsApproval: !req.hearthDevice && inv.kind !== 'recovery',
       member: row ? { id: row.id, name: row.name, color: row.color, avatar: row.avatar, hasPin: Boolean(row.pin_hash), role: row.role } : null,
     };
   });
 
-  app.post('/api/auth/join', { config: { public: true } }, async (req, reply): Promise<Session> => {
+  app.post('/api/auth/join', { config: { public: true } }, async (req, reply): Promise<JoinResult> => {
     const body = parse(z.object({ code: z.string().max(40), member: memberInput.optional(), pin: pinSchema.optional() }), req.body);
+    if (req.hearthDevice?.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Open the link on your own phone or computer.');
     const inv = liveInvite(body.code);
-    let member: Member;
-    if (inv.member_id) {
-      const row = memberRow(inv.member_id);
-      if (!row) throw httpError(410, 'invite_expired', 'This link has expired or was already used. Ask a family admin for a new one.');
-      const ask = pinAsk(inv, row);
-      if (ask === 'existing') {
-        if (!body.pin) throw httpError(400, 'pin_needed', `Enter ${row.name}'s PIN`);
-        checkPin(req, row, body.pin);
-      } else if (ask === 'new' || body.pin) {
-        if (!body.pin) throw httpError(400, 'pin_needed', 'Choose a PIN (4 to 8 digits)');
-        checkPinStrength(body.pin, row.role);
-        q.setPin.run(hashPin(body.pin), row.id);
-      }
-      if (inv.kind === 'reset') {
-        // A reset is for a forgotten or exposed PIN: every other device signed in as them is signed out.
-        db.prepare('DELETE FROM sessions WHERE member_id = ?').run(row.id);
-        activity(req, { action: 'pin-reset', recordType: 'member', recordId: row.id, summary: `${row.name} chose a new PIN with a reset link`, memberId: row.id });
-      } else if (ask === 'new') {
-        activity(req, { action: 'pin-set', recordType: 'member', recordId: row.id, summary: `${row.name} set their PIN`, memberId: row.id });
-      }
-      member = app.getMember(row.id);
-    } else {
-      if (!body.member) throw badRequest('Tell us who is joining');
-      // Invited people can never make themselves admin.
-      const role: Role = body.member.role === 'child' ? 'child' : 'adult';
-      const pin = body.pin ?? body.member.pin ?? undefined;
-      if (!pin && pinRequiredFor(app, role)) throw httpError(400, 'pin_needed', 'Choose a PIN (4 to 8 digits)');
-      member = createMember({ ...body.member, role, pin: pin ?? null }, 'adult');
+    // Someone's existing PIN is checked first, outside the transaction below, so a wrong one stays in the activity log.
+    const invited = inv.member_id ? memberRow(inv.member_id) : undefined;
+    if (invited && pinAsk(inv, invited) === 'existing') {
+      if (!body.pin) throw httpError(400, 'pin_needed', `Enter ${invited.name}'s PIN`);
+      checkPin(req, invited, body.pin);
     }
-    // Used up only once everything above has worked, so a weak PIN can be tried again with the same link.
-    db.prepare('UPDATE invites SET used_at = ? WHERE code = ?').run(nowIso(), inv.code);
-    startSession(req, reply, member.role, member.id);
-    activity(req, { action: 'signed-in', recordType: 'member', recordId: member.id, summary: `${member.name} signed in on ${deviceOf(req)} with a link`, memberId: member.id });
+    // One transaction: if anything below fails (a weak PIN, a link spent a moment ago), nothing is kept.
+    const member = db.transaction((): Member => {
+      let member: Member;
+      if (inv.member_id) {
+        const row = memberRow(inv.member_id);
+        if (!row) throw httpError(410, 'invite_expired', 'This link has expired or was already used. Ask a family admin for a new one.');
+        const ask = pinAsk(inv, row);
+        if (ask === 'existing') {
+          /* checked above */
+        } else if (ask === 'new' || body.pin) {
+          if (!body.pin) throw httpError(400, 'pin_needed', row.role === 'child' ? 'Choose a PIN' : 'Choose a PIN of 6 to 12 digits');
+          checkPinStrength(app, body.pin, row.role);
+          q.setPin.run(hashPin(body.pin), 'ok', row.id);
+        }
+        if (inv.kind === 'reset' || inv.kind === 'recovery') {
+          // A reset is for a forgotten or exposed PIN: every other device signed in as them is signed out.
+          db.prepare('DELETE FROM sessions WHERE member_id = ?').run(row.id);
+          activity(req, { action: 'pin-reset', recordType: 'member', recordId: row.id, summary: `${row.name} chose a new PIN with a ${inv.kind === 'recovery' ? 'recovery' : 'reset'} link`, memberId: row.id });
+        } else if (ask === 'new') {
+          activity(req, { action: 'pin-set', recordType: 'member', recordId: row.id, summary: `${row.name} set their PIN`, memberId: row.id });
+        }
+        member = app.getMember(row.id);
+      } else {
+        if (!body.member) throw badRequest('Tell us who is joining');
+        // Invited people can never make themselves admin.
+        const role: Role = body.member.role === 'child' ? 'child' : 'adult';
+        const pin = body.pin ?? body.member.pin ?? undefined;
+        if (!pin && pinRequiredFor(app, role)) throw httpError(400, 'pin_needed', role === 'child' ? 'Choose a PIN' : 'Choose a PIN of 6 to 12 digits');
+        member = createMember({ ...body.member, role, pin: pin ?? null }, 'adult');
+        activity(req, { action: 'member-joined', recordType: 'member', recordId: member.id, summary: `${member.name} joined with an invite link`, memberId: member.id });
+      }
+      // Used up only once everything above has worked, so a weak PIN can be tried again with the same link.
+      // Spent with a condition, so a link can never be used twice, even by two requests at once.
+      const spent = db.prepare('UPDATE invites SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at >= ?').run(nowIso(), inv.code, nowIso());
+      if (spent.changes !== 1) throw httpError(410, 'invite_expired', 'This link has expired or was already used. Ask a family admin for a new one.');
+      return member;
+    })();
     app.bus.publish('members');
-    return { role: member.role, member };
+
+    let here = req.hearthDevice;
+    // A recovery link comes from the server's own command line: whoever holds it controls the server.
+    if (!here && inv.kind === 'recovery') {
+      here = trust.approveHere(req, reply, { via: 'recovery', requestedBy: member.id });
+      activity(req, { action: 'device-approved', recordType: 'device', recordId: here.id, summary: `${member.name}'s ${deviceOf(req)} was trusted with a recovery link from the server`, memberId: member.id });
+    }
+    if (!here) {
+      // Joining never approves a device: a parent still has to say yes to this one.
+      return { session: null, device: trust.request(req, reply, { via: 'invite', kind: 'member', requestedBy: member.id }) };
+    }
+    startSession(req, reply, member.role, member.id, null, here.id);
+    activity(req, { action: 'signed-in', recordType: 'member', recordId: member.id, summary: `${member.name} signed in on ${deviceOf(req)} with a link`, memberId: member.id });
+    return { session: { role: member.role, member: app.getMember(member.id) }, device: trust.standing(req, reply) };
   });
 
-  /* PIN reset: an admin makes a one-time link (24 hours) that lets someone choose a new PIN. */
+  /* PIN reset: an admin (after entering their own PIN) makes a one-time link (24 hours) to choose a new PIN. */
   app.post<{ Params: { id: string } }>('/api/members/:id/reset-pin', { config: { admin: true } }, async (req): Promise<PinResetLink> => {
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
     const row = memberRow(req.params.id);
     if (!row) throw notFound('No such family member');
     keepDemoPerson(row, 'PIN');
+    confirmParent(req, body.parentPin);
     const link = createResetLink(db, row.id, originOf(req));
     activity(req, { action: 'pin-reset-link', recordType: 'member', recordId: row.id, summary: `A PIN reset link was made for ${row.name}` });
     return link;
   });
 
-  /* ───────────────────────────── Devices ───────────────────────────── */
+  /* ───────────────────────────── Sessions (where each person is signed in) ───────────────────────────── */
 
   const toDevice = (s: SessionRow & { display_name?: string | null }, current: string | null): DeviceSession => {
     const d = describeDevice(s.user_agent);
@@ -829,6 +1127,7 @@ export function registerAuth(app: FastifyInstance): void {
     const s = q.sessionById.get(req.params.id) as SessionRow | undefined;
     if (!s || (auth.role !== 'admin' && s.member_id !== auth.memberId)) throw notFound('No such device');
     q.deleteSession.run(s.id);
+    app.bus.drop?.([s.id]);
     if (s.id === auth.sessionId) reply.clearCookie(COOKIE, { path: '/' });
     const owner = s.member_id ? memberRow(s.member_id) : undefined;
     const label = s.display_link_id ? 'a wall display' : `${owner ? `${owner.name}'s ` : ''}${describeDevice(s.user_agent).device}`;
@@ -840,13 +1139,15 @@ export function registerAuth(app: FastifyInstance): void {
   app.post('/api/auth/devices/sign-out-others', async (req) => {
     const auth = req.auth!;
     if (!auth.memberId) throw forbidden('A wall display cannot sign devices out');
+    const ids = (db.prepare('SELECT id FROM sessions WHERE member_id = ? AND id != ?').all(auth.memberId, auth.sessionId) as { id: string }[]).map((r) => r.id);
     const n = db.prepare('DELETE FROM sessions WHERE member_id = ? AND id != ?').run(auth.memberId, auth.sessionId).changes;
+    app.bus.drop?.(ids);
     if (n) activity(req, { action: 'signed-out-others', recordType: 'member', recordId: auth.memberId, summary: `${memberRow(auth.memberId)?.name ?? 'Someone'} signed out ${n} other device${n === 1 ? '' : 's'}` });
     app.bus.publish('members');
     return { ok: true, signedOut: n };
   });
 
-  /* ───────────────────────────── Wall displays ───────────────────────────── */
+  /* ───────────────────────────── Wall display settings ───────────────────────────── */
 
   const configSchema = z
     .object({
@@ -870,10 +1171,10 @@ export function registerAuth(app: FastifyInstance): void {
          FROM display_links d LEFT JOIN sessions s ON s.display_link_id = d.id GROUP BY d.id ORDER BY d.created_at`,
       )
       .all() as LinkRow[];
-  const toLink = (r: LinkRow, url = ''): DisplayLink => ({
+  const toLink = (r: LinkRow): DisplayLink => ({
     id: r.id,
     name: r.name,
-    url,
+    url: '',
     createdAt: r.created_at,
     config: parseConfig(r.config),
     lastSeenAt: r.last_seen,
@@ -882,14 +1183,14 @@ export function registerAuth(app: FastifyInstance): void {
 
   app.get('/api/auth/display-links', { config: { admin: true } }, async () => listLinks().map((r) => toLink(r)));
 
+  // Display settings only: a screen joins by showing a pairing code that a parent types in (Settings → Trusted devices).
   app.post('/api/auth/display-links', { config: { admin: true } }, async (req): Promise<DisplayLink> => {
     const body = parse(z.object({ name: z.string().trim().min(1).max(40).default('Wall display'), config: configSchema.optional() }), req.body ?? {});
-    const key = randomToken(24);
     const config = cleanDisplayConfig(body.config ?? {});
     const row = { id: newId(), name: body.name, created_at: nowIso() };
-    db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(row.id, row.name, sha256(key), row.created_at, JSON.stringify(config));
-    activity(req, { action: 'display-link-created', recordType: 'display', recordId: row.id, summary: `A wall display link "${row.name}" was made` });
-    return { id: row.id, name: row.name, url: `${originOf(req)}/api/auth/display-login?key=${key}`, createdAt: row.created_at, config, lastSeenAt: null, sessions: 0 };
+    db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(row.id, row.name, sha256(randomToken(24)), row.created_at, JSON.stringify(config));
+    activity(req, { action: 'display-link-created', recordType: 'display', recordId: row.id, summary: `Wall display settings "${row.name}" were made` });
+    return { id: row.id, name: row.name, url: '', createdAt: row.created_at, config, lastSeenAt: null, sessions: 0 };
   });
 
   app.patch<{ Params: { id: string } }>('/api/auth/display-links/:id', { config: { admin: true } }, async (req): Promise<DisplayLink> => {
@@ -902,36 +1203,55 @@ export function registerAuth(app: FastifyInstance): void {
     return toLink(listLinks().find((r) => r.id === current.id)!);
   });
 
+  // Removing a display's settings removes the screens using them from the trusted devices: the admin's PIN, as for any device.
   app.delete<{ Params: { id: string } }>('/api/auth/display-links/:id', { config: { admin: true } }, async (req) => {
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
+    confirmParent(req, body.parentPin);
     const link = db.prepare('SELECT name FROM display_links WHERE id = ?').get(req.params.id) as { name: string } | undefined;
+    // The screens using these settings stop being trusted too.
+    for (const d of db.prepare(`SELECT id FROM devices WHERE display_link_id = ? AND status IN ('approved', 'pending')`).all(req.params.id) as { id: string }[]) {
+      const ids = (db.prepare('SELECT id FROM sessions WHERE device_id = ?').all(d.id) as { id: string }[]).map((r) => r.id);
+      devices.revoke(d.id, req.auth?.memberId ?? null);
+      app.bus.drop?.(ids);
+    }
     db.prepare('DELETE FROM sessions WHERE display_link_id = ?').run(req.params.id);
     db.prepare('DELETE FROM display_links WHERE id = ?').run(req.params.id);
-    if (link) activity(req, { action: 'display-link-removed', recordType: 'display', recordId: req.params.id, summary: `The wall display "${link.name}" was signed out and its link removed` });
+    if (link) activity(req, { action: 'display-link-removed', recordType: 'display', recordId: req.params.id, summary: `The wall display "${link.name}" was signed out and its settings removed` });
+    app.bus.publish('members');
     return { ok: true };
   });
 
   app.get('/api/auth/display', async (req): Promise<DisplayInfo> => {
     const d: DisplayAccess | null = req.auth?.role === 'display' ? req.hearthDisplay : null;
     if (!d) throw forbidden('Only a wall display can ask this');
-    return effectiveDisplay(d, app.settings.get(), readLayouts(db));
+    return effectiveDisplay(d, scheduleIfEntitled(app, app.settings.get()), readLayouts(db));
   });
 
+  /**
+   * Old display links (made before pairing codes). The link no longer signs a screen in by itself: the
+   * screen asks to be trusted, and a parent approves it in Settings → Trusted devices.
+   */
   app.get<{ Querystring: { key?: string } }>('/api/auth/display-login', { config: { public: true } }, async (req, reply) => {
-    const link = req.query.key
-      ? (db.prepare('SELECT id, name FROM display_links WHERE key_hash = ?').get(sha256(req.query.key)) as { id: string; name: string } | undefined)
-      : undefined;
+    const link =
+      req.query.key && req.query.key.length <= 100
+        ? (db.prepare('SELECT id, name FROM display_links WHERE key_hash = ?').get(sha256(req.query.key)) as { id: string; name: string } | undefined)
+        : undefined;
     if (!link) throw httpError(401, 'bad_display_key', 'This display link is no longer valid');
-    startSession(req, reply, 'display', null, link.id);
-    activity(req, { action: 'display-paired', recordType: 'display', recordId: link.id, summary: `The wall display "${link.name}" was opened on ${deviceOf(req)}`, memberId: null });
-    return reply.redirect('/display');
+    if (!req.hearthDevice) trust.request(req, reply, { via: 'display-link', kind: 'display', requestedBy: null, displayLinkId: link.id });
+    return reply.redirect('/');
   });
 
   /* ───────────────────────────── Members ───────────────────────────── */
 
   app.get('/api/members', async () => allMembers());
 
+  // Adding someone (a child especially) is a parent's decision: their PIN, now. It never trusts a device.
   app.post('/api/members', { config: { admin: true } }, async (req): Promise<Member> => {
-    const member = createMember(parse(memberInput, req.body), 'adult');
+    const body = parse(memberInput.extend({ parentPin: z.string().max(12).optional() }), req.body);
+    const parent = confirmParent(req, body.parentPin);
+    const { parentPin: _drop, ...input } = body;
+    const member = createMember(input, 'adult');
+    activity(req, { action: 'member-added', recordType: 'member', recordId: member.id, summary: `${parent.name} added ${member.name} (${member.role === 'child' ? 'child' : member.role === 'admin' ? 'admin' : 'grown-up'})` });
     app.bus.publish('members');
     return member;
   });
@@ -943,16 +1263,20 @@ export function registerAuth(app: FastifyInstance): void {
     const isAdmin = auth.role === 'admin';
     const self = auth.memberId === row.id;
     if (!isAdmin && !self) throw forbidden('You can only edit your own profile');
-    const body = parse(memberInput.partial().extend({ currentPin: z.string().max(12).optional() }), req.body);
+    const body = parse(memberInput.partial().extend({ currentPin: z.string().max(12).optional(), parentPin: z.string().max(12).optional() }), req.body);
     if (body.pin !== undefined) keepDemoPerson(row, 'PIN');
     if (body.name !== undefined && body.name !== row.name) keepDemoPerson(row, 'name');
     if (body.role && body.role !== row.role) keepDemoPerson(row, 'role');
-    if (body.role && body.role !== row.role) {
+    const roleChange = Boolean(body.role && body.role !== row.role);
+    if (roleChange) {
       if (!isAdmin) throw forbidden('Only an admin can change roles');
       if (row.role === 'admin' && adminCount() <= 1) throw badRequest('There has to be at least one admin');
     }
+    // Someone else's PIN (a child's) or anyone's role: the admin confirms with their own PIN.
+    if (roleChange || (body.pin !== undefined && !self)) confirmParent(req, body.parentPin);
     const role = body.role ?? row.role;
     let pinHash = row.pin_hash;
+    let pinStatus = row.pin_status;
     let pinChange: 'set' | 'changed' | 'removed' | null = null;
     if (body.pin !== undefined) {
       if (body.pin === null) {
@@ -965,7 +1289,7 @@ export function registerAuth(app: FastifyInstance): void {
           pinChange = 'removed';
         }
       } else {
-        checkPinStrength(body.pin, role);
+        checkPinStrength(app, body.pin, role);
         if (row.pin_hash && self) {
           // Changing your own PIN needs the old one, so a borrowed phone cannot lock someone out.
           if (!body.currentPin) throw httpError(400, 'current_pin_needed', 'Enter your current PIN to change it');
@@ -975,20 +1299,26 @@ export function registerAuth(app: FastifyInstance): void {
           throw httpError(403, 'use_reset_link', `Send ${row.name} a PIN reset link instead, so they choose their own PIN.`);
         }
         pinHash = hashPin(body.pin);
+        pinStatus = 'ok';
         pinChange = row.pin_hash ? 'changed' : 'set';
       }
     }
-    // (A child made a grown-up without a PIN keeps their sessions, but must set a PIN before changing anything.)
-    db.prepare('UPDATE members SET name = ?, color = ?, avatar = ?, role = ?, birthday = ?, pin_hash = ? WHERE id = ?').run(
+    // A child made a grown-up keeps a PIN that may be too short for a grown-up: it is checked at their next sign-in.
+    if (roleChange && role !== 'child' && row.role === 'child' && pinHash && pinChange === null) pinStatus = 'legacy';
+    db.prepare('UPDATE members SET name = ?, color = ?, avatar = ?, role = ?, birthday = ?, pin_hash = ?, pin_status = ? WHERE id = ?').run(
       body.name ?? row.name,
       body.color ?? row.color,
       body.avatar ?? row.avatar,
       role,
       body.birthday === undefined ? row.birthday : body.birthday,
       pinHash,
+      pinStatus,
       row.id,
     );
-    if (body.role && body.role !== row.role) db.prepare('UPDATE sessions SET role = ? WHERE member_id = ?').run(body.role, row.id);
+    if (roleChange) {
+      db.prepare('UPDATE sessions SET role = ? WHERE member_id = ?').run(body.role, row.id);
+      activity(req, { action: 'role-changed', recordType: 'member', recordId: row.id, summary: `${row.name} is now ${role === 'admin' ? 'an admin' : role === 'adult' ? 'a grown-up' : 'a child'}` });
+    }
     if (pinChange) {
       const who = self ? `${row.name} ${pinChange === 'removed' ? 'removed their PIN' : pinChange === 'set' ? 'set their PIN' : 'changed their PIN'}` : `${row.name}'s PIN was ${pinChange === 'removed' ? 'removed' : 'set'} by an admin`;
       activity(req, { action: `pin-${pinChange}`, recordType: 'member', recordId: row.id, summary: who });
@@ -1007,11 +1337,16 @@ export function registerAuth(app: FastifyInstance): void {
 
   const adminCount = () => (db.prepare(`SELECT COUNT(*) AS n FROM members WHERE role = 'admin'`).get() as { n: number }).n;
 
+  // Removing someone signs them out everywhere but leaves the devices they used trusted: other people use them too.
+  // It cannot be undone, so the admin confirms with their own PIN, here on the server, whatever the page did.
   app.delete<{ Params: { id: string } }>('/api/members/:id', { config: { admin: true } }, async (req) => {
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
     const row = memberRow(req.params.id);
     if (!row) throw notFound('No such family member');
     keepDemoPerson(row, 'membership');
     if (row.role === 'admin' && adminCount() <= 1) throw badRequest('There has to be at least one admin');
+    const parent = confirmParent(req, body.parentPin);
+    activity(req, { action: 'member-removed', recordType: 'member', recordId: row.id, summary: `${parent.name} removed ${row.name} from the family` });
     // Before the row goes: areas that need to read it (a linked account to revoke) do so now.
     for (const listener of beforeRemovedListeners) {
       try {
@@ -1021,7 +1356,9 @@ export function registerAuth(app: FastifyInstance): void {
         tidyFailed(err);
       }
     }
+    const ids = (db.prepare('SELECT id FROM sessions WHERE member_id = ?').all(row.id) as { id: string }[]).map((r) => r.id);
     db.prepare('DELETE FROM members WHERE id = ?').run(row.id);
+    app.bus.drop?.(ids);
     for (const listener of removedListeners) {
       try {
         listener(row.id);
@@ -1039,20 +1376,26 @@ export function registerAuth(app: FastifyInstance): void {
     for (const s of db.prepare('SELECT * FROM sessions WHERE display_link_id IS NULL').all() as SessionRow[]) {
       if (!sessionLive(s, now)) q.deleteSession.run(s.id);
     }
+    db.prepare(`DELETE FROM sessions WHERE device_id IS NULL OR device_id NOT IN (SELECT id FROM devices WHERE status = 'approved')`).run();
+    db.prepare(`UPDATE devices SET status = 'expired', pair_code_hash = NULL WHERE status = 'pending' AND expires_at < ?`).run(new Date(now).toISOString());
+    // Request tokens nobody came back for (the browser's cookie lasts two days).
+    db.prepare(`UPDATE devices SET request_hash = NULL WHERE status IN ('rejected', 'expired', 'revoked') AND COALESCE(decided_at, expires_at) < ?`).run(new Date(now - 3 * DAY).toISOString());
     db.prepare('DELETE FROM invites WHERE expires_at < ?').run(new Date(now - 7 * DAY).toISOString());
   });
 }
 
 /**
- * A one-time link (24 hours) that signs a member in and makes them choose a new PIN.
- * Any earlier unused reset link for them stops working. Used by the admin route and by `src/cli.ts reset-pin`.
+ * A one-time link that signs a member in and makes them choose a new PIN: 24 hours for a reset link, 30 minutes
+ * for a recovery link. Any earlier unused reset or recovery link for them stops working. Reset links come from
+ * the admin route; recovery links only from `src/cli.ts reset-pin` (no web route can make one).
  */
-export function createResetLink(db: FastifyInstance['db'], memberId: ID, origin: string): PinResetLink {
-  const code = randomToken(12);
-  const expiresAt = new Date(Date.now() + RESET_HOURS * 3_600_000).toISOString();
+export function createResetLink(db: FastifyInstance['db'], memberId: ID, origin: string, kind: 'reset' | 'recovery' = 'reset'): PinResetLink {
+  // 16 random bytes (128 bits): long enough that nobody guesses one within its life.
+  const code = randomToken(16);
+  const expiresAt = new Date(Date.now() + (kind === 'recovery' ? RECOVERY_MINUTES * 60_000 : RESET_HOURS * 3_600_000)).toISOString();
   db.transaction(() => {
-    db.prepare(`UPDATE invites SET used_at = ? WHERE member_id = ? AND kind = 'reset' AND used_at IS NULL`).run(nowIso(), memberId);
-    db.prepare(`INSERT INTO invites (code, member_id, expires_at, kind) VALUES (?, ?, ?, 'reset')`).run(code, memberId, expiresAt);
+    db.prepare(`UPDATE invites SET used_at = ? WHERE member_id = ? AND kind IN ('reset', 'recovery') AND used_at IS NULL`).run(nowIso(), memberId);
+    db.prepare(`INSERT INTO invites (code, member_id, expires_at, kind) VALUES (?, ?, ?, ?)`).run(code, memberId, expiresAt, kind);
   })();
   return { code, url: `${origin}/join?code=${code}`, expiresAt };
 }

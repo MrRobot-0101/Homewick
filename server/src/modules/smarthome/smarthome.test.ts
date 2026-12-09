@@ -7,7 +7,7 @@ import type {
   SmartHomeView,
   SmartSetupThing,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { initialCycle, observeDoor, observePower, observeStateWord, readStateWord, shownState, tickCycle, type CycleTiming } from './appliances.js';
 import { createTracker, type SavedCommand } from './commands.js';
 import { classify, proposeAppliances, proposeRoles, roleScore } from './discover.js';
@@ -42,10 +42,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: Method, url: stri
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 async function waitFor(check: () => boolean | Promise<boolean>, what = 'condition', timeoutMs = 4_000): Promise<void> {
@@ -141,10 +138,8 @@ async function allowDisplay(h: House, displayId: string, names: string[]) {
 }
 /** A wall display, with its link id. */
 async function newDisplay(t: TestApp, name = 'Kitchen'): Promise<{ cookie: string; id: string }> {
-  const link = await t.api<{ url: string; id: string }>('POST', '/api/auth/display-links', { name });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return { cookie: `hearth_session=${session!.value}`, id: link.body.id };
+  const paired = await t.pairDisplay(name);
+  return { cookie: paired.cookie, id: paired.displayLinkId };
 }
 /** Everything Maya is given in the permission tests. */
 const MAYA_THINGS = ['Hallway light', 'Lamp by the sofa', 'Movie night', 'All cosy', 'Good morning', 'Living room', 'Hot water', 'Kitchen spotlights'];
@@ -1791,7 +1786,7 @@ describe('family changes', () => {
     await h.t.api('PATCH', `/api/smarthome/appliances/${washer.id}`, { notifyMemberIds: [h.maya.id] });
     expect((await h.view(h.sam.cookie)).presence.some((p) => p.name === 'Maya')).toBe(true);
 
-    expect((await h.t.api('DELETE', `/api/members/${h.maya.id}`)).status).toBeLessThan(300);
+    expect((await h.t.api('DELETE', `/api/members/${h.maya.id}`, { parentPin: TEST_PIN })).status).toBeLessThan(300);
 
     // Saving the alerts form exactly as it came back works, and drops her.
     const after = await h.setup();
@@ -1817,7 +1812,7 @@ describe('someone leaving the family', () => {
     await h.t.api('PATCH', `/api/smarthome/appliances/${washer.id}`, { notifyMemberIds: [h.maya.id, h.sam.id] });
     const published = h.rt.published;
 
-    expect((await h.t.api('DELETE', `/api/members/${h.maya.id}`)).status).toBeLessThan(300);
+    expect((await h.t.api('DELETE', `/api/members/${h.maya.id}`, { parentPin: TEST_PIN })).status).toBeLessThan(300);
 
     // Straight away, without anyone saving anything.
     expect(h.rt.published).toBeGreaterThan(published);
@@ -2415,9 +2410,9 @@ describe('allow-lists for children and wall displays', () => {
     await allowChild(h, h.maya.id, ['Hallway light']);
     const kd = await newDisplay(h.t);
     await allowDisplay(h, kd.id, ['Hallway light']);
-    expect((await h.t.api('DELETE', `/api/members/${h.maya.id}`)).status).toBe(200);
+    expect((await h.t.api('DELETE', `/api/members/${h.maya.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect(h.rt.store.allowList(`member:${h.maya.id}`).size).toBe(0);
-    await h.t.api('DELETE', `/api/auth/display-links/${kd.id}`);
+    await h.t.api('DELETE', `/api/auth/display-links/${kd.id}`, { parentPin: TEST_PIN });
     const access = (await h.t.api('GET', '/api/smarthome/access')).body;
     expect(access.children).toEqual([]);
     expect(access.displays).toEqual([]);

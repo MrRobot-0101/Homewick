@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useFeature } from '../../lib/licence';
 import { Check, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
 import type { HouseMortgageInput, HouseMortgageOverview, HouseMortgageView, HouseProperty } from '@hearth/shared';
 import { Attachments } from '../attachments/Attachments';
@@ -342,10 +343,13 @@ function WhatIf({ part }: { part: HouseMortgageView }) {
   const rateN = toNumber(rate);
   const extraN = toNumber(extra);
   const ask = useDebounced({ rate: typeof rateN === 'number' ? Math.min(rateN, 30) : null, extraMonthly: typeof extraN === 'number' ? Math.min(extraN, 1_000_000) : 0, lumpSum: 0 });
-  const { data } = useEstimate(part.id, ask);
+  // The "what if" calculator is part of Plus; on Free the mortgage record itself stays readable.
+  const full = useFeature('house.property').access === 'full';
+  const { data } = useEstimate(part.id, ask, full);
   const c = data?.comparison;
   const o = data?.overpayment;
 
+  if (!full) return null;
   return (
     <section className="house-whatif" aria-label="What if">
       <SectionTitle>What if…</SectionTitle>

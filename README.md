@@ -175,7 +175,8 @@ Details, and exactly what each one sends, are in [docs/INTEGRATIONS.md](docs/INT
 ## Privacy
 
 Homewick is self-hosted. Your calendar, lists, photos and locations are stored on your own server and nowhere
-else. There is no telemetry, no analytics and no licence check: the project never hears from your install.
+else. There is no telemetry and no analytics, and a Plus licence is checked offline on your own server: the project
+never hears from your install.
 Only the integrations you switch on talk to outside services, and the full list of what leaves the house is in
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
@@ -239,9 +240,14 @@ switched off. Homewick's core functionality does not require an AI provider.
 Homewick is free to self-host and source-available under the [Elastic License 2.0](LICENSE). It is not open
 source.
 
+Homewick has two editions. **Free** has the everyday essentials, needs no account and stays free. **Plus** adds
+the advanced features and is unlocked by adding a licence file in **Settings → Licence**. Plus licences are not
+on sale yet. Households that used Homewick before 0.7 keep every feature for now. The split is in
+[docs/licensing](docs/licensing/README.md).
+
 - You may use, copy, modify and run it, for your household or your organisation.
 - You may not offer Homewick to others as a hosted or managed service.
-- You may not remove or work around licence notices.
+- You may not remove or work around licence notices or the licence-key checks.
 
 The Homewick and RalphTech names and logos are not covered by the licence; see [TRADEMARKS.md](TRADEMARKS.md).
 The open-source packages Homewick is built on keep their own licences, listed in

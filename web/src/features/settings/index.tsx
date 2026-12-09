@@ -20,6 +20,8 @@ import { HouseholdSection } from './HouseholdSection';
 import { CategoriesSection } from './CategoriesSection';
 import { DisplaySection } from './DisplaySection';
 import { DevicesSection } from './DevicesSection';
+import { TrustedDevicesSection } from './TrustedDevicesSection';
+import { FeedLinksSection } from './FeedLinksSection';
 import { IntegrationsSection } from './IntegrationsSection';
 import { EmberAdminSection } from '../ember-admin/EmberAdminSection';
 import { AboutSection, InstallHelp } from './AboutSection';
@@ -31,6 +33,7 @@ import { BackupsSection } from '../admin/BackupsSection';
 import { ExportSection } from '../admin/ExportSection';
 import { SetupGuide } from '../onboarding/SetupGuide';
 import { StorageSection } from '../attachments/StorageSection';
+import { LicenceSection } from './LicenceSection';
 import './settings.css';
 
 /** Settings: a grouped menu at /settings, one page per section at /settings/<slug>. */
@@ -71,7 +74,8 @@ export default function SettingsFeature() {
             <Route path="discover" element={<SectionPage slug="discover"><DiscoverPrefsSection /></SectionPage>} />
             <Route path="memberships" element={<SectionPage slug="memberships"><MembershipsSection /></SectionPage>} />
             <Route path="display" element={<SectionPage slug="display"><DisplaySection /></SectionPage>} />
-            <Route path="devices" element={<SectionPage slug="devices"><DevicesSection /></SectionPage>} />
+            <Route path="devices" element={<SectionPage slug="devices"><TrustedDevicesSection /><DevicesSection /></SectionPage>} />
+            <Route path="feed-links" element={<SectionPage slug="feed-links"><FeedLinksSection /></SectionPage>} />
             <Route path="ember-admin" element={<SectionPage slug="ember-admin"><EmberAdminSection /></SectionPage>} />
             <Route path="integrations" element={<SectionPage slug="integrations"><IntegrationsSection /></SectionPage>} />
             <Route path="activity" element={<SectionPage slug="activity"><ActivityLog /></SectionPage>} />
@@ -79,6 +83,7 @@ export default function SettingsFeature() {
             <Route path="setup" element={<SectionPage slug="setup"><SetupGuide /></SectionPage>} />
             <Route path="storage" element={<SectionPage slug="storage"><StorageSection /></SectionPage>} />
             <Route path="backups" element={<SectionPage slug="backups"><BackupsSection /></SectionPage>} />
+            <Route path="licence" element={<SectionPage slug="licence"><LicenceSection /></SectionPage>} />
             <Route path="export" element={<SectionPage slug="export"><ExportSection /></SectionPage>} />
             <Route path="about" element={<SectionPage slug="about"><AboutSection /></SectionPage>} />
             <Route

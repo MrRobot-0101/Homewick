@@ -30,6 +30,8 @@ import './tools-offers.js';
 import './tools-memory.js';
 import { memoryContext, memoryOn, styleContext } from './memory.js';
 import { ALERTING, alertGrownUps } from './safeguarding.js';
+import { entitled } from '../../core/licensing/index.js';
+import { PLUS_AI_MESSAGE } from './providers/index.js';
 
 /** Longest message a person can send. */
 export const MAX_MESSAGE_CHARS = 4_000;
@@ -363,14 +365,19 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       return;
     }
 
-    // 1. Built-in: routine questions from Homewick's own data, no AI and no cost.
-    if (config.routing.builtInFirst) {
+    // 1. Built-in: routine questions from Homewick's own data, no AI and no cost (Free; always tried without Plus).
+    const aiEntitled = entitled(app, 'ember.aiChat');
+    if (config.routing.builtInFirst || !aiEntitled) {
       const builtIn = await answerBuiltIn(body.message, toolContext, now, personal.displayName);
       if (builtIn) {
         state.budget.recordBuiltIn(memberId, 'chat');
         replyWith(builtIn.text);
         return;
       }
+    }
+    if (!aiEntitled) {
+      replyWith(PLUS_AI_MESSAGE);
+      return;
     }
     // 2. A model, within the household's limits.
     const allowCloud = config.privacy.allowCloud && !access.localOnly && !personal.localOnly;

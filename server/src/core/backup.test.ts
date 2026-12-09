@@ -10,7 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BackupOverview } from '@hearth/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
-import { TEST_PIN } from '../test/helpers.js';
+import { cookieFrom, deviceOnly, pairDisplayOn, TEST_PIN } from '../test/helpers.js';
 import { backupControl, backupDefaults, planRetention, scanBackups, verifyBackup } from './backup.js';
 
 const dirs: string[] = [];
@@ -22,7 +22,7 @@ function tmp(): string {
   return dir;
 }
 
-const cookieOf = (res: { cookies: { name: string; value: string }[] }) => `hearth_session=${res.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+const cookieOf = (res: { cookies: { name: string; value: string }[] }, extra = '') => cookieFrom(res, extra);
 
 async function household() {
   const dataDir = tmp();
@@ -205,7 +205,7 @@ describe('built-in backups', () => {
   });
 
   it('a household restored from a backup does not report that backup as interrupted', async () => {
-    const { app } = await household();
+    const { app, cookie } = await household();
     const ctl = backupControl(app);
     await ctl.run('manual');
     await ctl.run('manual');
@@ -221,8 +221,9 @@ describe('built-in backups', () => {
     const restored = await buildApp({ dataDir: restoredDir, dbFile: path.join(restoredDir, 'hearth.db'), disableJobs: true, webDist: path.join(restoredDir, 'no-web') });
     apps.push(restored);
     const admin = (restored.db.prepare(`SELECT id FROM members WHERE role = 'admin'`).get() as { id: string }).id;
-    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: admin, pin: TEST_PIN } });
-    const o = (await restored.inject({ method: 'GET', url: '/api/admin/backups', headers: { cookie: cookieOf(login) } })).json() as BackupOverview;
+    // The same browser (its trusted-device cookie is in the restored database) signs in again.
+    const login = await restored.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(cookie) }, payload: { memberId: admin, pin: TEST_PIN } });
+    const o = (await restored.inject({ method: 'GET', url: '/api/admin/backups', headers: { cookie: cookieOf(login, deviceOnly(cookie)) } })).json() as BackupOverview;
     expect(o.healthMessage).not.toContain('stopped before');
     expect(o.lastAttempt?.state).not.toBe('failed');
   });
@@ -299,13 +300,13 @@ describe('built-in backups', () => {
   });
 
   it('backup routes are admin-only', async () => {
-    const { app, api } = await household();
-    const adult = await api<{ id: string }>('POST', '/api/members', { name: 'Sam', role: 'adult', pin: TEST_PIN });
-    const child = await api<{ id: string }>('POST', '/api/members', { name: 'Kid', role: 'child' });
+    const { app, api, cookie: adminCookie } = await household();
+    const adult = await api<{ id: string }>('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'adult', pin: TEST_PIN });
+    const child = await api<{ id: string }>('POST', '/api/members', { parentPin: TEST_PIN, name: 'Kid', role: 'child' });
     for (const [m, pin] of [[adult.body, TEST_PIN], [child.body, undefined]] as const) {
-      const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: m.id, ...(pin ? { pin } : {}) } });
+      const login = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(adminCookie) }, payload: { memberId: m.id, ...(pin ? { pin } : {}) } });
       expect(login.statusCode).toBe(200);
-      const cookie = cookieOf(login);
+      const cookie = cookieOf(login, deviceOnly(adminCookie));
       for (const [method, url] of [
         ['GET', '/api/admin/backups'],
         ['POST', '/api/admin/backups/run'],
@@ -316,9 +317,7 @@ describe('built-in backups', () => {
         expect(res.statusCode).toBe(403);
       }
     }
-    const link = await api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Hall' });
-    const dlogin = await app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    const display = cookieOf(dlogin);
+    const display = await pairDisplayOn(app, adminCookie, 'Hall');
     expect((await app.inject({ method: 'GET', url: '/api/admin/backups', headers: { cookie: display } })).statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: '/api/admin/backups/run', headers: { cookie: display } })).statusCode).toBe(403);
     const anon = await app.inject({ method: 'GET', url: '/api/admin/backups' });

@@ -94,7 +94,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
       title: `Sign out ${what}?`,
       body:
         d.kind === 'display'
-          ? 'It goes back to the sign-in screen. To use it again, open its display link on it (Settings → Wall display).'
+          ? 'It restarts its display straight away. To stop a screen showing Homewick for good, remove it under Trusted devices.'
           : d.current
             ? "You'll go back to the sign-in screen."
             : 'It goes back to the sign-in screen, and needs a PIN to sign in again.',

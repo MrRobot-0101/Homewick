@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Attachment } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { realRecord } from '../../test/records.js';
 import { contentDisposition, extensionOf, MAX_NAME_LENGTH, nameForMessage, sanitiseName, withExtension } from './names.js';
 import { isAdultOnly } from './index.js';
@@ -110,12 +110,7 @@ function walk(dir: string, base = dir): string[] {
 
 /** A signed-in wall display. */
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  expect(link.status).toBe(200);
-  const res = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  expect(c).toBeTruthy();
-  return `hearth_session=${c!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 /* ───────────────────────────── Names (unit) ───────────────────────────── */
@@ -886,7 +881,7 @@ describe('attachments: removeFor / count', () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
     const a = (await upload(t, [{ name: 's.png', data: await png() }], { ownerId: 'by-sam', cookie: sam.cookie })).body[0] as Attachment;
     expect(a.uploadedBy).toBe(sam.member.id);
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const after = await list(t, 'demo.record', 'by-sam');
     expect(after).toHaveLength(1);
     expect(after[0].uploadedBy).toBeNull();

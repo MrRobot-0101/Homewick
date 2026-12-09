@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Chore, ChoreOccurrence, LeaderboardEntry, Member } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { localDate } from '../../core/util.js';
 import { dueDates, dueOn, isRealDate, normaliseRRule } from './recurrence.js';
 
@@ -27,12 +27,7 @@ async function as<T = any>(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'D
 
 /** A signed-in wall display session. */
 async function displayCookie(): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  expect(link.status).toBe(200);
-  const res = await t.app.inject({ method: 'GET', url: new URL(link.body.url).pathname + new URL(link.body.url).search });
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  expect(c).toBeTruthy();
-  return `hearth_session=${c!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 async function createChore(input: Record<string, unknown>): Promise<Chore> {
@@ -234,7 +229,7 @@ describe('chores CRUD', () => {
   it('drops assignees who have left the household', async () => {
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
     const chore = await createChore({ title: 'Dishes', assigneeIds: [jo.member.id, t.admin.id], rotation: 'rotate' });
-    expect((await t.api('DELETE', `/api/members/${jo.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${jo.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const list = await t.api<Chore[]>('GET', '/api/chores');
     expect(list.body.find((c) => c.id === chore.id)!.assigneeIds).toEqual([t.admin.id]);
   });
@@ -659,7 +654,7 @@ describe('leaderboard', () => {
   it('forgets the points of a member who leaves but keeps the tick', async () => {
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
     await as(bea.cookie, 'POST', `/api/chores/${chore.id}/complete`, { date: '2026-02-01' });
-    expect((await t.api('DELETE', `/api/members/${bea.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${bea.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
 
     const board = await leaderboard('2026-02-01', '2026-02-28');
     expect(board.map((e) => e.memberId).sort()).toEqual([t.admin.id, cal.member.id].sort());

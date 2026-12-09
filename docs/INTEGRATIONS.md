@@ -445,7 +445,7 @@ which need no setting up and are still there:
 | **Google Calendar** (this section) | Two-way sync with a Google account. Events can be edited in either place. |
 | Import a calendar file (.ics) | A one-off copy. Later changes to the original do not follow. |
 | Subscribe to a calendar link | Shows another calendar in Homewick, read-only. |
-| Show Homewick in another calendar app | Shows Homewick's events in another app, read-only. |
+| Show Homewick in another calendar app | Shows Homewick's events in another app, read-only. Admins only: the link is a key (also under **Settings → Private calendar links**). |
 
 > **Please read this first.** This feature was built against Google's
 > published documentation for the Calendar API and is tested against a

@@ -127,12 +127,13 @@ const LAYERS: { key: keyof OfferPrefs['layers']; label: string; description: str
 
 /** Settings → Memberships: the family's memberships, offer preferences, calendar layers and feeds. */
 export function MembershipsSection() {
-  const { isAdult, isDisplay } = useAuth();
+  const { isAdult, isAdmin, isDisplay } = useAuth();
   const members = useMembers();
   const info = useMemberships(!isDisplay);
   const prefs = useOfferPrefs();
   const prices = usePriceChecks(!isDisplay);
-  const feeds = useDiscoverFeeds(isAdult);
+  // Feed addresses are credentials: admins only.
+  const feeds = useDiscoverFeeds(isAdmin);
   const actions = useMembershipActions();
   const offerActions = useOfferActions();
   const [form, setForm] = useState<FormState | null>(null);
@@ -232,7 +233,7 @@ export function MembershipsSection() {
             />
           ))}
         </Panel>
-        {isAdult && feeds.data && feeds.data.extra.some((f) => f.key.startsWith('offers-')) && (
+        {isAdmin && feeds.data && feeds.data.extra.some((f) => f.key.startsWith('offers-')) && (
           <Panel>
             <div className="mbr-feeds">
               <p className="muted ofr-small">

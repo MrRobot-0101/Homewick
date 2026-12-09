@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityPage, AgendaItem, ChargePlan, ChargingSetup, CostItem, DeletedItem, DvlaLookup, FuelEntry, IntegrationHealth, SearchResults, VehicleDetail, VehicleKeyDate, VehicleSummary } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { zonedToUtc } from '../../core/util.js';
 import { buildSegments, cheapestWindow, costOf, costPerMile, costPhrase, efficiencyFromLoss, energyNeeded, nextReadyBy, offPeakIntervals, planCharge, typicalHomeRate, type PlanInput, type Tariff } from './charging.js';
 import { dvlaCooldownMs } from './dvla-guard.js';
@@ -44,10 +44,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: 'GET' | 'POST' | 
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 type Sent = { kind: string; title: string; body: string; url: string; memberIds?: string[]; dedupeKey?: string };
@@ -2177,7 +2174,7 @@ describe('vehicles API: production readiness', () => {
     const finn = await t.addMember({ name: 'Finn', role: 'adult' });
     const v = (await addVehicle(t, { driverIds: [finn.member.id] })).body;
     expect(v.driverIds).toEqual([finn.member.id]);
-    expect((await t.api('DELETE', `/api/members/${finn.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${finn.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const after = (await t.api<VehicleDetail>('GET', `/api/vehicles/${v.id}`)).body;
     expect(after.driverIds).toEqual([]);
     expect(after.nickname).toBe('Polestar');

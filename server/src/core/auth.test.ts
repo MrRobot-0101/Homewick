@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { AuthStatus, DeviceSession, DisplayInfo, DisplayLink, HouseholdSettings, Member, PinResetLink, StepUpGrant } from '@hearth/shared';
 import { buildApp } from '../app.js';
-import { createTestApp, cookieFrom, TEST_PIN, type TestApp } from '../test/helpers.js';
+import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
 import { isWeakPin, Limiter, requireStepUp } from './auth.js';
+import { plusLicence, TEST_KEYS } from '../test/licence-fixtures.js';
 
 // Every PIN check is a deliberate scrypt hash, so these tests are slower than most.
 vi.setConfig({ testTimeout: 30_000 });
@@ -22,11 +23,13 @@ async function call<T = any>(app: FastifyInstance, cookie: string | null, method
   } catch {
     parsed = res.body;
   }
-  return { status: res.statusCode, body: parsed as T, cookie: cookieFrom(res), res };
+  // The cookies the browser holds afterwards: what it sent, updated by what the response set.
+  return { status: res.statusCode, body: parsed as T, cookie: cookieFrom(res, cookie ?? ''), res };
 }
 
+/** Signing in on the household's trusted family computer (the device the admin set up on). */
 const login = (t: TestApp, memberId: string, pin?: string, headers: Record<string, string> = {}) =>
-  call(t.app, null, 'POST', '/api/auth/login', { memberId, ...(pin !== undefined ? { pin } : {}) }, headers);
+  call(t.app, t.deviceCookie, 'POST', '/api/auth/login', { memberId, ...(pin !== undefined ? { pin } : {}) }, headers);
 
 /** Records every activity line instead of the real log, so a test can see what auth wrote. */
 function spyActivity(app: FastifyInstance) {
@@ -53,19 +56,22 @@ describe('core auth', () => {
   });
 
   it('invites a new member and enforces roles', async () => {
-    const invite = await t.api('POST', '/api/auth/invites', {});
+    const invite = await t.api('POST', '/api/auth/invites', { parentPin: TEST_PIN });
     // A grown-up joining must choose a PIN, and an easy one is refused (the link still works afterwards).
     const noPin = await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam', role: 'admin' } });
     expect(noPin.status).toBe(400);
     expect(noPin.body.error).toBe('pin_needed');
-    const weak = await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam' }, pin: '1234' });
+    const weak = await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam' }, pin: '123456' });
     expect(weak.status).toBe(400);
     expect(weak.body.error).toBe('weak_pin');
-    const join = await t.app.inject({ method: 'POST', url: '/api/auth/join', payload: { code: invite.body.code, member: { name: 'Sam', role: 'admin' }, pin: TEST_PIN } });
-    expect(join.statusCode).toBe(200);
-    expect(join.json().role).toBe('adult');
-    expect(join.json().member.hasPin).toBe(true);
-    const cookie = `hearth_session=${join.cookies[0].value}`;
+    const short = await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam' }, pin: '4791' });
+    expect(short.body.error).toBe('pin_too_short');
+    // Opened on the family computer, which the household already trusts.
+    const join = await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam', role: 'admin' }, pin: TEST_PIN });
+    expect(join.status).toBe(200);
+    expect(join.body.session.role).toBe('adult');
+    expect(join.body.session.member.hasPin).toBe(true);
+    const cookie = join.cookie;
     const denied = await t.app.inject({ method: 'PATCH', url: '/api/settings', headers: { cookie }, payload: { householdName: 'x' } });
     expect(denied.statusCode).toBe(403);
     const reuse = await t.app.inject({ method: 'POST', url: '/api/auth/join', payload: { code: invite.body.code, member: { name: 'Eve' }, pin: '4791' } });
@@ -78,10 +84,7 @@ describe('core auth', () => {
     const good = await login(t, t.admin.id, TEST_PIN);
     expect(good.status).toBe(200);
 
-    const link = await t.api('POST', '/api/auth/display-links', { name: 'Hall' });
-    const paired = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    expect(paired.statusCode).toBe(302);
-    const cookie = `hearth_session=${paired.cookies[0].value}`;
+    const { cookie } = await t.pairDisplay('Hall');
     const read = await t.app.inject({ method: 'GET', url: '/api/settings', headers: { cookie } });
     expect(read.statusCode).toBe(200);
     expect(read.json().integrations.anthropicApiKey).toBe('');
@@ -90,15 +93,16 @@ describe('core auth', () => {
   });
 
   it("ignores a reverse proxy's own Authorization header and falls back to the session cookie", async () => {
-    const res0 = await t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: t.admin.id, pin: TEST_PIN } });
-    const token = res0.cookies[0].value;
-    const cookie = `hearth_session=${token}`;
+    const res0 = await login(t, t.admin.id, TEST_PIN);
+    const token = res0.res.cookies.find((c) => c.name === 'hearth_session')!.value;
+    const cookie = res0.cookie;
     for (const authorization of ['Basic cHJveHk6cHJveHk=', 'Bearer not-a-hearth-token']) {
       const res = await t.app.inject({ method: 'GET', url: '/api/members', headers: { cookie, authorization } });
       expect(res.statusCode).toBe(200);
     }
-    // A real Hearth bearer token still works on its own, and a wrong one alone is still refused.
-    expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(200);
+    // A real Hearth bearer token works from the device it was issued to, never from anywhere else; a wrong one is refused.
+    expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { cookie: t.deviceCookie, authorization: `Bearer ${token}` } })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(401);
     expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { authorization: 'Bearer not-a-hearth-token' } })).statusCode).toBe(401);
   });
 
@@ -131,7 +135,8 @@ describe('PINs', () => {
       const payload = (pin?: string) => ({ householdName: 'H', member: { name: 'Pat', ...(pin !== undefined ? { pin } : {}) } });
       expect((await call(app, null, 'POST', '/api/auth/setup', payload())).status).toBe(400);
       expect((await call(app, null, 'POST', '/api/auth/setup', payload('12'))).status).toBe(400);
-      const weak = await call(app, null, 'POST', '/api/auth/setup', payload('1111'));
+      expect((await call(app, null, 'POST', '/api/auth/setup', payload('4826'))).body.error).toBe('pin_too_short');
+      const weak = await call(app, null, 'POST', '/api/auth/setup', payload('111111'));
       expect(weak.status).toBe(400);
       expect(weak.body.error).toBe('weak_pin');
       const ok = await call(app, null, 'POST', '/api/auth/setup', payload('739104'));
@@ -144,9 +149,9 @@ describe('PINs', () => {
   });
 
   it('children’s PINs stay optional and may be easy; grown-ups’ may not', async () => {
-    expect((await t.api('POST', '/api/members', { name: 'Kid', role: 'child', pin: '1111' })).status).toBe(200);
-    expect((await t.api('POST', '/api/members', { name: 'Kid2', role: 'child' })).status).toBe(200);
-    const adult = await t.api('POST', '/api/members', { name: 'Gran', role: 'adult', pin: '0000' });
+    expect((await t.api('POST', '/api/members', { name: 'Kid', role: 'child', pin: '1111', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await t.api('POST', '/api/members', { name: 'Kid2', role: 'child', parentPin: TEST_PIN })).status).toBe(200);
+    const adult = await t.api('POST', '/api/members', { name: 'Gran', role: 'adult', pin: '000000', parentPin: TEST_PIN });
     expect(adult.status).toBe(400);
     expect(adult.body.error).toBe('weak_pin');
   });
@@ -165,12 +170,13 @@ describe('PINs', () => {
     // Grown-ups cannot remove their PIN.
     expect((await call(t.app, sam.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: null })).body.error).toBe('pin_needed');
 
-    const admin = await t.api('PATCH', `/api/members/${sam.member.id}`, { pin: '582913' });
+    const admin = await t.api('PATCH', `/api/members/${sam.member.id}`, { pin: '582913', parentPin: TEST_PIN });
     expect(admin.status).toBe(403);
     expect(admin.body.error).toBe('use_reset_link');
     // A child's PIN an admin may set or remove.
-    expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { pin: '2468' })).status).toBe(200);
-    expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { pin: null })).body.hasPin).toBe(false);
+    expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { pin: '2468' })).body.error).toBe('parent_pin_required');
+    expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { pin: '2468', parentPin: TEST_PIN })).status).toBe(200);
+    expect((await t.api('PATCH', `/api/members/${kid.member.id}`, { pin: null, parentPin: TEST_PIN })).body.hasPin).toBe(false);
 
     const lines = record.mock.calls.map((c) => c[0]);
     expect(lines.some((l) => l.action === 'pin-changed' && l.adminOnly)).toBe(true);
@@ -182,7 +188,7 @@ describe('PINs', () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
     const kid = await t.addMember({ name: 'Kit', role: 'child' });
     // A grown-up made by an admin who has not chosen a PIN yet.
-    const gran = (await t.api<Member>('POST', '/api/members', { name: 'Gran', role: 'adult' })).body;
+    const gran = (await t.api<Member>('POST', '/api/members', { name: 'Gran', role: 'adult', parentPin: TEST_PIN })).body;
 
     // From the child's phone (their session cookie is sent along).
     const asKid = (memberId: string, pin?: string) => call(t.app, kid.cookie, 'POST', '/api/auth/login', { memberId, ...(pin ? { pin } : {}) });
@@ -192,9 +198,9 @@ describe('PINs', () => {
     const pinless = await asKid(gran.id);
     expect(pinless.status).toBe(403);
     expect(pinless.body.error).toBe('pin_not_set');
-    expect(pinless.cookie).toBe('');
+    expect(pinless.res.cookies.find((c) => c.name === 'hearth_session')).toBeUndefined();
 
-    const status = await call<AuthStatus>(t.app, null, 'GET', '/api/auth/status');
+    const status = await call<AuthStatus>(t.app, t.deviceCookie, 'GET', '/api/auth/status');
     expect(status.body.members.find((m) => m.id === gran.id)!.canSignIn).toBe(false);
     expect(status.body.members.find((m) => m.id === kid.member.id)!.canSignIn).toBe(true);
 
@@ -203,7 +209,7 @@ describe('PINs', () => {
     expect((await call(t.app, kid.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: '739104' })).status).toBe(403);
     expect((await call(t.app, kid.cookie, 'PATCH', `/api/members/${gran.id}`, { pin: '739104' })).status).toBe(403);
     expect((await call(t.app, kid.cookie, 'POST', `/api/members/${gran.id}/reset-pin`)).status).toBe(403);
-    expect((await call(t.app, kid.cookie, 'POST', '/api/auth/invites', { memberId: gran.id })).status).toBe(403);
+    expect((await call(t.app, kid.cookie, 'POST', '/api/auth/invites', { memberId: gran.id, parentPin: TEST_PIN })).status).toBe(403);
     expect((await call(t.app, kid.cookie, 'PATCH', `/api/members/${kid.member.id}`, { role: 'adult' })).status).toBe(403);
     // Nor through step-up from their own phone.
     expect((await call(t.app, kid.cookie, 'POST', '/api/auth/step-up', { memberId: sam.member.id, pin: '9999' })).status).toBe(401);
@@ -212,9 +218,10 @@ describe('PINs', () => {
 
   it('a household can require children’s PINs', async () => {
     const kid = await t.addMember({ name: 'Kit', role: 'child' });
-    expect((await t.api<HouseholdSettings>('PATCH', '/api/settings', { security: { childPinsRequired: true } })).body.security?.childPinsRequired).toBe(true);
+    expect((await t.api<HouseholdSettings>('PATCH', '/api/settings', { security: { childPinsRequired: true }, parentPin: TEST_PIN })).body.security?.childPinsRequired).toBe(true);
     expect((await call(t.app, kid.cookie, 'PATCH', '/api/settings', { security: { childPinsRequired: false } })).status).toBe(403);
-    expect((await t.api('PATCH', '/api/settings', { security: { childPinsRequired: 'yes' } })).status).toBe(400);
+    expect((await t.api('PATCH', '/api/settings', { security: { childPinsRequired: 'yes' }, parentPin: TEST_PIN })).status).toBe(400);
+    expect((await t.api('PATCH', '/api/settings', { security: { childPinsRequired: false } })).body.error).toBe('parent_pin_required');
     expect((await login(t, kid.member.id)).body.error).toBe('pin_not_set');
     const status = await call<AuthStatus>(t.app, kid.cookie, 'GET', '/api/auth/status');
     expect(status.body.members.find((m) => m.id === kid.member.id)!.canSignIn).toBe(false);
@@ -256,7 +263,7 @@ describe('upgrading a household that had grown-ups without PINs', () => {
     // Nobody can pick them on the sign-in screen meanwhile.
     expect((await login(t, sam.member.id)).body.error).toBe('pin_not_set');
     // A weak PIN is refused, a good one unlocks everything (no current PIN needed: there is none).
-    expect((await call(t.app, sam.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: '1234' })).body.error).toBe('weak_pin');
+    expect((await call(t.app, sam.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: '123456' })).body.error).toBe('weak_pin');
     expect((await call(t.app, sam.cookie, 'PATCH', `/api/members/${sam.member.id}`, { pin: '739104' })).status).toBe(200);
     expect((await call(t.app, sam.cookie, 'GET', '/api/auth/status')).body.session.mustSetPin).toBeUndefined();
     expect((await call(t.app, sam.cookie, 'POST', '/api/lists', { name: 'Hols', type: 'todo' })).status).toBe(200);
@@ -265,20 +272,20 @@ describe('upgrading a household that had grown-ups without PINs', () => {
   });
 
   it('a new grown-up sets their PIN through their invite link', async () => {
-    const gran = (await t.api<Member>('POST', '/api/members', { name: 'Gran', role: 'adult' })).body;
-    const invite = await t.api('POST', '/api/auth/invites', { memberId: gran.id });
+    const gran = (await t.api<Member>('POST', '/api/members', { name: 'Gran', role: 'adult', parentPin: TEST_PIN })).body;
+    const invite = await t.api('POST', '/api/auth/invites', { memberId: gran.id, parentPin: TEST_PIN });
     const info = await call(t.app, null, 'GET', `/api/auth/invites/${invite.body.code}`);
     expect(info.body.pin).toBe('new');
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code })).body.error).toBe('pin_needed');
-    const joined = await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, pin: '739104' });
+    const joined = await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, pin: '739104' });
     expect(joined.status).toBe(200);
-    expect(joined.body.member.hasPin).toBe(true);
+    expect(joined.body.session.member.hasPin).toBe(true);
     expect((await login(t, gran.id, '739104')).status).toBe(200);
   });
 
   it('a link for someone who already has a PIN still asks for it', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
-    const invite = await t.api('POST', '/api/auth/invites', { memberId: sam.member.id });
+    const invite = await t.api('POST', '/api/auth/invites', { memberId: sam.member.id, parentPin: TEST_PIN });
     expect((await call(t.app, null, 'GET', `/api/auth/invites/${invite.body.code}`)).body.pin).toBe('existing');
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code })).status).toBe(400);
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, pin: '9999' })).status).toBe(401);
@@ -361,7 +368,8 @@ describe('PIN reset links', () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
     const record = spyActivity(t.app);
     expect((await call(t.app, sam.cookie, 'POST', `/api/members/${t.admin.id}/reset-pin`)).status).toBe(403);
-    const link = await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`);
+    expect((await t.api('POST', `/api/members/${sam.member.id}/reset-pin`)).body.error).toBe('parent_pin_required');
+    const link = await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN });
     expect(link.status).toBe(200);
     expect(link.body.url).toContain(`/join?code=${link.body.code}`);
     const hours = (Date.parse(link.body.expiresAt) - Date.now()) / 3_600_000;
@@ -371,10 +379,10 @@ describe('PIN reset links', () => {
     const info = await call(t.app, null, 'GET', `/api/auth/invites/${link.body.code}`);
     expect(info.body).toMatchObject({ kind: 'reset', pin: 'new', member: { id: sam.member.id } });
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: link.body.code })).body.error).toBe('pin_needed');
-    expect((await call(t.app, null, 'POST', '/api/auth/join', { code: link.body.code, pin: '1111' })).body.error).toBe('weak_pin');
-    const used = await call(t.app, null, 'POST', '/api/auth/join', { code: link.body.code, pin: '739104' });
+    expect((await call(t.app, null, 'POST', '/api/auth/join', { code: link.body.code, pin: '111111' })).body.error).toBe('weak_pin');
+    const used = await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: link.body.code, pin: '739104' });
     expect(used.status).toBe(200);
-    expect(used.body.member.id).toBe(sam.member.id);
+    expect(used.body.session.member.id).toBe(sam.member.id);
     // Single use.
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: link.body.code, pin: '582913' })).status).toBe(410);
     // The old PIN is gone, the new one works, and the phone Sam had is signed out.
@@ -391,8 +399,8 @@ describe('PIN reset links', () => {
 
   it('expires after 24 hours, and a newer link replaces an older one', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
-    const first = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`)).body;
-    const second = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`)).body;
+    const first = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).body;
+    const second = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).body;
     expect((await call(t.app, null, 'GET', `/api/auth/invites/${first.code}`)).status).toBe(410);
     t.app.db.prepare('UPDATE invites SET expires_at = ? WHERE code = ?').run(new Date(Date.now() - 1000).toISOString(), second.code);
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: second.code, pin: '739104' })).status).toBe(410);
@@ -436,7 +444,8 @@ describe('sessions and devices', () => {
     expect((await call(t.app, display, 'GET', '/api/settings')).status).toBe(200);
     const links = await t.api<DisplayLink[]>('GET', '/api/auth/display-links');
     expect(links.body[0]!.sessions).toBe(1);
-    await t.api('DELETE', `/api/auth/display-links/${links.body[0]!.id}`);
+    expect((await t.api('DELETE', `/api/auth/display-links/${links.body[0]!.id}`)).body.error).toBe('parent_pin_required');
+    await t.api('DELETE', `/api/auth/display-links/${links.body[0]!.id}`, { parentPin: TEST_PIN });
     expect((await call(t.app, display, 'GET', '/api/settings')).status).toBe(401);
   });
 
@@ -483,7 +492,7 @@ describe('sessions and devices', () => {
 
   it('removing a member signs them out everywhere', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
-    await t.api('DELETE', `/api/members/${sam.member.id}`);
+    await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
     expect((await call(t.app, sam.cookie, 'GET', '/api/members')).status).toBe(401);
     expect((await login(t, sam.member.id, TEST_PIN)).status).toBe(404);
   });
@@ -500,7 +509,7 @@ describe('sessions and devices', () => {
       throw new Error('a broken async area');
     });
     t.app.services.members!.onRemoved((id) => void seen.push(`after:${rowNow(id)}`));
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect(seen).toEqual(['before:Sam', 'after:gone']);
     expect(rowNow(sam.member.id)).toBe('gone');
   });
@@ -611,7 +620,9 @@ describe('step-up on a wall display', () => {
 
   beforeEach(async () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-stepup-'));
-    app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'none') });
+    // Two wall displays: Plus (Free includes one).
+    app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'none'), licenceTestKeys: TEST_KEYS });
+    app.entitlements.importLicence(plusLicence(), null);
     // A sensitive action as an area would write it.
     app.post('/api/test/medicine', { config: { displayWritable: true } }, async (req) => {
       const who = requireStepUp(req, { adult: true });
@@ -631,9 +642,9 @@ describe('step-up on a wall display', () => {
   });
 
   async function pair(name = 'Hall') {
-    const link = await call(app, admin, 'POST', '/api/auth/display-links', { name });
-    const res = await app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    return { cookie: cookieFrom(res), id: link.body.id as string };
+    const { cookie } = await pairWithCode(app, admin, 'display', { name });
+    const links = (await call<DisplayLink[]>(app, admin, 'GET', '/api/auth/display-links')).body;
+    return { cookie, id: links.find((l) => l.name === name)!.id };
   }
   const stepUp = (cookie: string, memberId: string, pin: string) => call<StepUpGrant & { error?: string }>(app, cookie, 'POST', '/api/auth/step-up', { memberId, pin });
 
@@ -673,8 +684,8 @@ describe('step-up on a wall display', () => {
 
   it('a child can identify themselves, but not for a grown-ups-only action', async () => {
     const hall = await pair();
-    const kid = await call(app, admin, 'POST', '/api/members', { name: 'Kit', role: 'child', pin: '1111' });
-    const pinless = await call(app, admin, 'POST', '/api/members', { name: 'Finn', role: 'child' });
+    const kid = await call(app, admin, 'POST', '/api/members', { name: 'Kit', role: 'child', pin: '1111', parentPin: TEST_PIN });
+    const pinless = await call(app, admin, 'POST', '/api/members', { name: 'Finn', role: 'child', parentPin: TEST_PIN });
     const g1 = await stepUp(hall.cookie, kid.body.id, '1111');
     const refused = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-hearth-step-up': g1.body.token });
     expect(refused.status).toBe(403);
@@ -687,9 +698,9 @@ describe('step-up on a wall display', () => {
   it('on a phone it is simply the signed-in member, and children are refused grown-up actions', async () => {
     const mine = await call(app, admin, 'POST', '/api/test/medicine');
     expect(mine.body).toEqual({ memberId: adminId, role: 'admin', name: 'Alex', viaDisplay: false });
-    await call(app, admin, 'POST', '/api/members', { name: 'Kit', role: 'child' });
+    await call(app, admin, 'POST', '/api/members', { name: 'Kit', role: 'child', parentPin: TEST_PIN });
     const kitId = (await call(app, admin, 'GET', '/api/members')).body.find((m: Member) => m.name === 'Kit').id;
-    const kid = await call(app, null, 'POST', '/api/auth/login', { memberId: kitId });
+    const kid = await call(app, deviceOnly(admin), 'POST', '/api/auth/login', { memberId: kitId });
     expect((await call(app, kid.cookie, 'POST', '/api/test/medicine')).status).toBe(403);
     expect((await call(app, null, 'POST', '/api/test/medicine')).status).toBe(401);
   });

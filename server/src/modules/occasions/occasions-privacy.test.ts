@@ -5,7 +5,7 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CostItem, DeletedItem, FormerMemberArchive, GiftIdea, Member, MoneyBudgetMonth, OccasionNote, OccasionsSettings, OccasionView, SearchHit } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { allRoutes, fillPath } from '../../test/scenario-kit.js';
 import { occasionCostLines } from './index.js';
 import { migrations, occasionsState } from './state.js';
@@ -36,10 +36,7 @@ async function ok<T = any>(t: TestApp, cookie: string, method: Method, url: stri
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 const member = (id: string) => ({ type: 'member' as const, id });
@@ -215,8 +212,8 @@ describe('archive: presents for someone who has left are kept, and can be delete
     await ok(t, alex.cookie, 'POST', '/api/occasions/christmas/notes', { text: 'Kit’s scooter is in the shed', visibility: 'adults-except', aboutIds: [kit.member.id] });
     await ok(t, alex.cookie, 'POST', '/api/occasions/christmas/notes', { text: 'Carols at six', visibility: 'everyone' });
     const kitId = kit.member.id;
-    expect((await as(t, jo.cookie, 'DELETE', `/api/members/${kitId}`)).status).toBe(403);
-    await ok(t, alex.cookie, 'DELETE', `/api/members/${kitId}`);
+    expect((await as(t, jo.cookie, 'DELETE', `/api/members/${kitId}`, { parentPin: TEST_PIN })).status).toBe(403);
+    await ok(t, alex.cookie, 'DELETE', `/api/members/${kitId}`, { parentPin: TEST_PIN });
     return { open, keptFromJo, kitId };
   }
 
@@ -300,7 +297,7 @@ describe('Recently deleted: presents, occasions, wishlist items and date ideas',
   it('will not put back a present for someone who has left (it would be invisible to everyone)', async () => {
     const gift = await ok<GiftIdea>(t, alex.cookie, 'POST', '/api/occasions/gifts', { recipient: member(kit.member.id), name: 'Yo-yo' });
     await ok(t, alex.cookie, 'DELETE', `/api/occasions/gifts/${gift.id}`);
-    await ok(t, alex.cookie, 'DELETE', `/api/members/${kit.member.id}`);
+    await ok(t, alex.cookie, 'DELETE', `/api/members/${kit.member.id}`, { parentPin: TEST_PIN });
     const item = (await trashOf(alex.cookie)).find((d) => d.recordId === gift.id)!;
     expect((await as(t, alex.cookie, 'POST', `/api/trash/${item.id}/restore`)).status).toBe(400);
   });

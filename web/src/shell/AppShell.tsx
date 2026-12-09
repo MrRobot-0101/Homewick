@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth';
 import { Avatar, Logo, Modal } from '../ui';
 import { NotificationBell } from '../features/notifications/NotificationBell';
 import { OutboxStatus } from './OutboxStatus';
+import { PlusPageNote } from './PlusPageNote';
 import { SearchButton } from '../features/search/SearchButton';
 import { LocationIndicator, LocationReporter } from '../features/location/LocationReporter';
 import { Ember } from '../features/assistant/Ember';
@@ -95,6 +96,7 @@ export function AppShell() {
 
       <main className="shell__main" id="main">
         <OutboxStatus />
+        <PlusPageNote />
         <Outlet />
       </main>
 

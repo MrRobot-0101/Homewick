@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnergyComparison, EnergyReference, EnergyTariff, RenewalKind, RenewalView } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { addMonths, daysBetween, defaultReminders, isRealDate, reminderText, rollForward, stageFor, tipFor } from './advice.js';
 import { KINDS, PRICE_CAP_PERIODS, RENEWAL_KINDS, TYPICAL_USAGE } from './data.js';
 import { annualCost, compareEnergy, fuelCost, priceCapFor, type ReferenceSource } from './energy.js';
@@ -33,10 +33,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: 'GET' | 'POST' | 
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 type Sent = { kind: string; pref?: string; title: string; body: string; url: string; memberIds?: string[]; dedupeKey?: string };
@@ -285,7 +282,7 @@ describe('renewals module', () => {
       expect((await t.app.inject({ method: 'GET', url: '/api/renewals' })).statusCode).toBe(401);
 
       // Someone who leaves the household stops being listed as looking after it.
-      await t.api('DELETE', `/api/members/${robin.member.id}`);
+      await t.api('DELETE', `/api/members/${robin.member.id}`, { parentPin: TEST_PIN });
       expect((await t.api<RenewalView>('GET', `/api/renewals/${created.body.id}`)).body.memberIds).toEqual([]);
     });
   });

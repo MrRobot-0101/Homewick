@@ -21,8 +21,11 @@ hearth.example.com {
 	encode @compressible zstd gzip
 
 	# "hearth" is the Compose service name. Outside Docker use 127.0.0.1:4000.
-	# Caddy passes the original address and scheme on (X-Forwarded-*), which
-	# Hearth trusts, and it streams live updates (/api/stream) without buffering.
+	# Caddy passes the original address and scheme on (X-Forwarded-*) and
+	# streams live updates without buffering. Homewick believes those headers
+	# only from an address HEARTH_TRUST_PROXY lists: in Docker, set
+	# HEARTH_TRUST_PROXY=172.30.57.10 and uncomment the "networks:" block in
+	# docker-compose.yml; outside Docker, the default (this machine) is enough.
 	reverse_proxy hearth:4000
 
 	# Photo uploads can be large (Hearth accepts up to 40 MB per photo, 50 per

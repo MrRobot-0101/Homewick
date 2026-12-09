@@ -1,6 +1,6 @@
 {
   "name": "@hearth/web",
-  "version": "0.6.3",
+  "version": "0.7.1",
   "private": true,
   "license": "Elastic-2.0",
   "type": "module",

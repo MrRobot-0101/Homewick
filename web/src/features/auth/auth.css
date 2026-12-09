@@ -35,3 +35,21 @@
 .auth__demo-pin { margin-left: auto; font-weight: 600; }
 .auth__demo code, .auth__demo-hint code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 1.05em; letter-spacing: 0.08em; padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); }
 .auth__demo-hint { text-align: center; margin-top: 0; }
+
+/* "Confirm with your PIN" (features/auth/ParentPin.tsx). */
+.parent-pin { display: flex; flex-direction: column; gap: var(--space-4); }
+.parent-pin__why { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; color: var(--text-2); font-size: var(--text-sm); }
+.parent-pin__why svg { flex: none; margin-top: 2px; color: var(--accent); }
+.parent-pin input { text-align: center; font-size: var(--text-xl); letter-spacing: 0.3em; }
+.parent-pin__actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+
+/* A device the household has not approved yet (NewDevicePage). */
+.auth__choices { width: 100%; display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
+.auth__choice { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--tap); padding: var(--space-3) var(--space-4); text-align: left; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--surface); }
+.auth__choice:hover { background: var(--surface-2); }
+.auth__choice svg { flex: none; color: var(--accent); }
+.auth__choice strong { display: block; }
+.auth__choice small { display: block; color: var(--text-2); font-size: var(--text-sm); }
+.auth__code { font-family: var(--font-mono, ui-monospace, monospace); font-size: clamp(2rem, 9vw, 3.25rem); font-weight: 700; letter-spacing: 0.12em; padding: var(--space-3) var(--space-5); border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); user-select: all; }
+.auth__steps { list-style: decimal; text-align: left; width: 100%; margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
+.auth__rules { list-style: disc; text-align: left; width: 100%; margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); color: var(--text-2); }

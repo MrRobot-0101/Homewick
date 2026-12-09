@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AgendaItem,
   CostItem,
@@ -19,7 +19,7 @@ import type {
   SharedExpense,
   SharedExpensesView,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { renewalCost } from '../renewals/costs.js';
 import { finishBudget, type BudgetBase } from './budget.js';
@@ -67,10 +67,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: 'GET' | 'POST' | 
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 const cost = (over: Partial<CostItem> & Pick<CostItem, 'id' | 'amount'>): CostItem => ({
@@ -347,11 +344,16 @@ describe('money maths', () => {
 describe('money module', () => {
   let t: TestApp;
   beforeEach(async () => {
+    // Records are stamped with the wall clock (created_at), so pin it to the test's day too: results must not
+    // depend on the date the suite runs. Only Date is faked; timers run normally.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00.000Z`));
     t = await createTestApp();
     setClock(t, `${TODAY}T12:00:00.000Z`);
   });
   afterEach(async () => {
     await t.close();
+    vi.useRealTimers();
   });
 
   const payment = async (input: Record<string, unknown>) => {
@@ -1798,7 +1800,7 @@ describe('money with the other areas', () => {
     await ok('POST', `/api/money/goals/${goal.id}/contributions`, { amount: 50, memberId: sam.id });
     const before = await budget();
 
-    await ok('DELETE', `/api/members/${sam.id}`);
+    await ok('DELETE', `/api/members/${sam.id}`, { parentPin: TEST_PIN });
 
     // Nothing current points at them…
     expect((await ok<{ id: string; memberId: string | null }[]>('GET', '/api/money/incomes')).find((i) => i.id === pay.id)?.memberId).toBeNull();

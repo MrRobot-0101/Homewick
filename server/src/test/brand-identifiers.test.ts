@@ -87,7 +87,7 @@ describe('sign-ins and monitoring keep their names', () => {
 
   it('uses the hearth_session cookie, so nobody is signed out and no wall display loses its pairing', async () => {
     expect(COOKIE).toBe('hearth_session');
-    expect(t.cookie).toMatch(/^hearth_session=.+/);
+    expect(t.cookie).toMatch(/(^|; )hearth_session=.+/);
     const me = await t.app.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie: t.cookie } });
     expect((me.json() as { session: unknown }).session).not.toBeNull();
   });

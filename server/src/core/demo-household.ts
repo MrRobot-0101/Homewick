@@ -20,8 +20,8 @@ export interface DemoPerson {
 
 /** The fictional Robinsons of Larkmoor. Grown-ups need a PIN (and an easy one is refused); the children have none. */
 export const DEMO_PEOPLE: readonly DemoPerson[] = [
-  { key: 'kate', name: 'Kate', role: 'admin', pin: '4826', about: 'Parent. Household admin: sees and can change everything, Settings included.' },
-  { key: 'tom', name: 'Tom', role: 'adult', pin: '7193', about: 'Parent. A grown-up without the admin settings.' },
+  { key: 'kate', name: 'Kate', role: 'admin', pin: '482613', about: 'Parent. Household admin: sees and can change everything, Settings included.' },
+  { key: 'tom', name: 'Tom', role: 'adult', pin: '719352', about: 'Parent. A grown-up without the admin settings.' },
   { key: 'maya', name: 'Maya', role: 'child', pin: null, about: 'Aged 11. The child’s view: no Money or Vehicles.' },
   { key: 'finn', name: 'Finn', role: 'child', pin: null, about: 'Aged 8. The child’s view, with chores and stars.' },
 ];

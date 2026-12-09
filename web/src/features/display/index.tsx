@@ -12,7 +12,8 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Cake, GraduationCap, Maximize, Minimize, MonitorSmartphone, Star, WifiOff, X } from 'lucide-react';
+import { useLicence } from '../../lib/licence';
+import { Cake, GraduationCap, Maximize, Minimize, MonitorSmartphone, PauseCircle, Star, WifiOff, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
   activeLayout,
@@ -373,7 +374,28 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
 
 /* ───────── The kiosk shell around it ───────── */
 
+/** A wall display beyond Free's one is paused: no household information, just what happened and what to do. */
 export default function DisplayFeature() {
+  const { isDisplay } = useAuth();
+  const licence = useLicence();
+  if (isDisplay && licence.data?.displayPaused) return <PausedDisplay />;
+  return <DisplayShell />;
+}
+
+function PausedDisplay() {
+  return (
+    <div className="wd-paused" role="status">
+      <div className="wd-paused__card">
+        <PauseCircle size={56} aria-hidden />
+        <h1>This display is paused</h1>
+        <p>Homewick Free includes one wall display. Your other displays keep their settings and come back as they were with Homewick Plus.</p>
+        <p className="wd-paused__muted">A family admin can choose which display stays on in Settings → Licence.</p>
+      </div>
+    </div>
+  );
+}
+
+function DisplayShell() {
   const { isDisplay, status } = useAuth();
   const preview = !isDisplay;
   const { settings, settled } = useDisplaySettings();

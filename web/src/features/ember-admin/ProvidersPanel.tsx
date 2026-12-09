@@ -6,6 +6,7 @@ import { Button, Checkbox, EmptyState, Field, IconButton, Modal, Select, TextInp
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel, Pill, SecretInput } from '../settings/components';
 import { CURRENCY_SYMBOL, fetchModels, useProviderMutations } from './data';
+import { isPlusRequired } from '../../lib/licence';
 import { Advanced, NumberField } from './parts';
 
 const HEALTH_TONE = { ok: 'success', warning: 'warning', error: 'danger', unknown: 'neutral' } as const;
@@ -98,8 +99,12 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
 
   async function loadModels() {
     if (!provider) return;
-    const r = await fetchModels(provider.id).catch(() => null);
-    if (!r?.ok) return toast(r?.message ?? 'Could not list the models', 'error');
+    let failure = 'Could not list the models';
+    const r = await fetchModels(provider.id).catch((err: unknown) => {
+      if (isPlusRequired(err)) failure = err.message;
+      return null;
+    });
+    if (!r?.ok) return toast(r?.message ?? failure, 'error');
     setAvailable(r.models);
   }
 

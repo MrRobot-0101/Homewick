@@ -78,7 +78,7 @@ export const useExpenses = () => useGet<SharedExpensesView>(['expenses'], '/api/
 export const useGoals = (includeArchived = false) => useGet<SavingsGoal[]>(['goals', includeArchived], `/api/money/goals${qs({ includeArchived: includeArchived ? 1 : undefined })}`);
 export const useGoal = (id: ID) => useGet<SavingsGoalDetail>(['goals', 'detail', id], `/api/money/goals/${enc(id)}`);
 export const useRunningCosts = () => useGet<RunningCosts>(['running-costs'], '/api/money/running-costs');
-export const useForecast = (months = 12) => useGet<MoneyForecast>(['forecast', months], `/api/money/forecast${qs({ months })}`);
+export const useForecast = (months = 12, enabled = true) => useGet<MoneyForecast>(['forecast', months], `/api/money/forecast${qs({ months })}`, enabled);
 /** "Same bill?" decisions, newest first, with who made them and whether each can still be undone. */
 export const useMerges = (enabled = true) => useGet<MoneyMergeEntry[]>(['merges'], '/api/money/merges', enabled);
 

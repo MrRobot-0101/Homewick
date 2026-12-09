@@ -100,9 +100,20 @@ Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
 `GET /api/auth/devices`, `DELETE /api/auth/devices/:id`, `POST /api/auth/devices/sign-out-others` ·
 `POST /api/members/:id/reset-pin` (admin) · `GET /api/auth/display` (display) ·
 `GET|POST /api/auth/display-links`, `PATCH|DELETE /api/auth/display-links/:id`,
-`GET /api/auth/display-login?key=` · `GET|POST /api/members`,
+`GET /api/auth/display-login?key=` (old links: now only asks for approval) · `GET|POST /api/members`,
 `PATCH|DELETE /api/members/:id` · `GET|PATCH /api/settings` · `GET /api/stream` (SSE) ·
 `GET /api/health`.
+
+Trusted devices and parent PINs (see [SECURITY.md](SECURITY.md)): `POST|DELETE /api/auth/device/request` (public:
+a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `POST /api/auth/pin-upgrade`
+`{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
+`POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId? }`, `POST /api/security/devices/revoke-others`;
+admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
+`parentPin` is also required by `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
+`DELETE /api/auth/display-links/:id`, `DELETE /api/members/:id`, `POST /api/calendar/export/rotate`, `DELETE /api/calendar/export`,
+`POST /api/discover/feeds/household/rotate`, `DELETE /api/discover/feeds/household`, `POST`/`DELETE /api/discover/feeds/personal`, `DELETE /api/discover/feeds/personal/:memberId`, `PATCH /api/members/:id` when it changes a role or someone else's PIN, and
+`PATCH /api/settings` when it changes `security`. A session only works from the trusted device it started on
+(`hearth_device` cookie); in tests use `t.deviceCookie`, `t.newDevice()` and `t.pairDisplay(name)`.
 
 ### Platform routes (core)
 
@@ -194,7 +205,8 @@ win over the environment.
 - `DELETE /api/events/:id[?scope=all|one|following&occurrenceStart=]` → `{ ok: true }`
 - `GET /api/calendar/feeds` → `CalendarFeed[]` · `POST` (adult, `CalendarFeedInput`) · `PATCH /:id` · `DELETE /:id` · `POST /api/calendar/feeds/:id/sync` → `CalendarFeed`. Feeds re-sync hourly.
 - `POST /api/calendar/import` (multipart field `file`, an .ics) → `{ imported: number }`
-- `GET /api/calendar/export` → `CalendarExportInfo` · `POST /api/calendar/export/rotate` (admin) → `CalendarExportInfo`
+- `GET /api/calendar/export` (admin) → `CalendarExportInfo` (addresses null while switched off) · `POST /api/calendar/export/rotate` (admin, `parentPin`) → `CalendarExportInfo` · `DELETE /api/calendar/export` (admin, `parentPin`: switch off)
+- Discover feeds (admin only, every plan for the security controls): `GET /api/discover/feeds/links` → `DiscoverFeedLinksView` (never makes a link) · `GET /api/discover/feeds` (Plus) → `DiscoverFeedsInfo`
 - `GET /ical/:token.ics` (public; secret token) → `text/calendar` of all local events — this is how Google Calendar on Android subscribes.
 - Service: `events.occurrences(from, to)`.
 - For other server modules: `calendarHooks(app)` (`modules/calendar/hooks.ts`) gives the calendar's `store` and `onLocalChange(listener)`, which reports every event a person saved or deleted through the routes above (`LocalEventChange[]`, after the transaction commits). Writes made straight through `store` are not reported — that is how a sync module stores what it pulled without being told about its own writes.
@@ -523,9 +535,9 @@ long-lived token; nothing about the home leaves the house except to that address
 (Owned by core auth: `server/src/core/auth.ts`, `server/src/core/devices.ts`,
 `web/src/features/auth/`. Types in `@hearth/shared` under "Auth & members".)
 
-**Who may sign in.** Admins and adults always have a PIN (4–8 digits, hashed
-with scrypt; common and sequential PINs such as `1234`, `0000`, `2580` are
-refused for grown-ups). A grown-up with no PIN cannot be chosen on the sign-in
+**Who may sign in.** Admins and adults always have a PIN (6–12 digits, hashed
+with scrypt; common, repeated, sequential and birthday PINs are refused for
+grown-ups; children 4–12, optional; see `core/pins.ts` and docs/SECURITY.md). A grown-up with no PIN cannot be chosen on the sign-in
 screen (`POST /api/auth/login` answers `403 pin_not_set`); they get a sign-in
 link from an admin instead. A session that was signed in before PINs became
 compulsory keeps working, but `Session.mustSetPin` is true and every non-GET

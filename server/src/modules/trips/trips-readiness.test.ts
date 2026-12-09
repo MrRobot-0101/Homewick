@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, CostItem, DeletedItem, SearchResults, TripDetail, TripIdea, TripTraveller } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { checkPassport, COULD_NOT_CHECK, groupOfCountry, RULES_REVIEWED, ruleForCountry } from './rules.js';
 import { tripsClock } from './store.js';
 
@@ -28,9 +28,7 @@ async function as<T = any>(t: TestApp, cookie: string | null, method: Method, ur
   return { status: res.statusCode, body: parsed as T };
 }
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  return `hearth_session=${login.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 let t: TestApp;
@@ -229,7 +227,7 @@ describe('a deleted trip in Recently deleted', () => {
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const res = await addTrip({ name: 'Lakes', startDate: plus(50), endDate: plus(52), memberIds: [sam.member.id, t.admin.id] });
     await t.api('DELETE', `/api/trips/${res.body.id}`);
-    await t.api('DELETE', `/api/members/${sam.member.id}`);
+    await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
     const item = (await t.api<DeletedItem[]>('GET', '/api/trash')).body.find((d) => d.recordId === res.body.id)!;
     expect((await t.api('POST', `/api/trash/${item.id}/restore`)).status).toBe(200);
     expect((await t.api<TripDetail>('GET', `/api/trips/${res.body.id}`)).body.memberIds).toEqual([t.admin.id]);

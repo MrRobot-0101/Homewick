@@ -166,10 +166,7 @@ describe('photos: albums', () => {
     expect(up.status).toBe(200);
     expect(up.body[0].uploadedBy).toBe(child.member.id);
 
-    const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Hall' });
-    const login = await t.app.inject({ method: 'GET', url: new URL(link.body.url).pathname + new URL(link.body.url).search });
-    const session = login.cookies.find((c) => c.name === 'hearth_session')!;
-    const displayCookie = `hearth_session=${session.value}`;
+    const displayCookie = (await t.pairDisplay('Hall')).cookie;
 
     expect((await media(t, up.body[0].displayUrl, displayCookie)).statusCode).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: '/api/photos/slideshow', headers: { cookie: displayCookie } })).statusCode).toBe(200);

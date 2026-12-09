@@ -8,6 +8,7 @@ import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
 import { createPlatform, platformMigrations, registerPlatform } from './core/platform/index.js';
 import { idempotencyMigrations, registerIdempotency } from './core/idempotency.js';
+import { jobAllowed, licensingMigrations, registerLicensing } from './core/licensing/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -17,16 +18,20 @@ import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import type { ApiError, HouseholdSettings, SettingsPatch } from '@hearth/shared';
 import { loadConfig, type Config } from './core/config.js';
+import { parseTrustProxy, redactFeedUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
 import { openDb, runMigrations } from './core/db.js';
 import { createBus } from './core/bus.js';
 import { createSettingsStore, sanitiseSettings, settingsMigrations, appearanceMigrations, withoutMaskedSecrets } from './core/settings.js';
 import { authMigrations, registerAuth } from './core/auth.js';
 import { settingsForViewer } from './core/devices.js';
-import { HttpError } from './core/util.js';
+import { HttpError, httpError } from './core/util.js';
 import type { Scheduler } from './core/types.js';
 import './core/types.js';
 import { modules } from './modules/index.js';
+
+/** A %-escape of a character that never needs one (RFC 3986 unreserved: letters, digits, - . _ ~). */
+const ESCAPED_UNRESERVED = /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|2[de]|5f|7e)/i;
 
 export async function buildApp(overrides: Partial<Config> = {}): Promise<FastifyInstance> {
   const config = loadConfig(overrides);
@@ -38,14 +43,43 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (config.dbFile !== ':memory:' && path.resolve(path.dirname(config.dbFile)) !== path.resolve(config.dataDir)) prepareDemoDataDir(path.dirname(config.dbFile));
     installNetworkGuard();
   }
+  // Forwarded headers are believed only from the proxies HEARTH_TRUST_PROXY lists (core/proxy.ts); a value
+  // that cannot be used stops the server here, before it listens.
+  const proxyTrust = parseTrustProxy(config.trustProxy);
   const app = Fastify({
-    logger: process.env.NODE_ENV === 'test' || process.env.VITEST ? false : { level: process.env.LOG_LEVEL ?? 'info' },
-    trustProxy: true,
+    logger:
+      process.env.NODE_ENV === 'test' || process.env.VITEST
+        ? false
+        : {
+            level: process.env.LOG_LEVEL ?? 'info',
+            // A calendar feed address is its own key: never write it to the log.
+            serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, url: redactFeedUrl(req.url) }) },
+          },
+    trustProxy: (address: string) => proxyTrust.trusts(address),
     bodyLimit: 2 * 1024 * 1024,
   });
+  // One spelling per address. The router decodes %-escapes before it matches a route, but the sign-in,
+  // licensing and area checks read the address as sent, so "/%61pi/members" would reach /api/members
+  // without them. No browser or app escapes a letter, digit, "-", ".", "_" or "~", and a "#" never belongs
+  // in a request, so either one is refused before anything else looks at the request.
+  app.addHook('onRequest', async (req) => {
+    const target = req.raw.url ?? req.url;
+    const q = target.indexOf('?');
+    const pathname = q === -1 ? target : target.slice(0, q);
+    if (pathname.includes('#') || ESCAPED_UNRESERVED.test(pathname)) throw httpError(400, 'bad_address', 'That address isn’t written the usual way.');
+  });
+  // Every API route as registered, so a test can check each one against the licensing rules (core/licensing).
+  const routeTable: { method: string; url: string }[] = [];
+  app.addHook('onRoute', (r) => {
+    for (const method of [r.method].flat()) if (r.url.startsWith('/api/')) routeTable.push({ method: String(method), url: r.url });
+  });
+  app.decorate('routeTable', routeTable);
+  const jobTable: string[] = [];
+  // Every background job by name (recorded even when jobs are disabled), for the same audit.
+  app.decorate('jobTable', jobTable as readonly string[]);
 
   const db = openDb(config);
-  const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
+  const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...licensingMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
   // Before any migration: back up first if an older version last ran on this data, and never open data a newer
   // version has updated (core/upgrade.ts). A refusal leaves the database exactly as it was.
   let startup: PreparedStartup | null = null;
@@ -70,10 +104,13 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   const timers: NodeJS.Timeout[] = [];
   const scheduler: Scheduler = {
     every(name, ms, fn, opts) {
+      jobTable.push(name);
       if (config.disableJobs) return;
       const area = jobModule(name);
       const run = async () => {
         if (area && !opts?.runWhenOff && !app.moduleEnabled(area)) return;
+        // A Plus job is paused while this edition does not include it (its settings are kept).
+        if (!jobAllowed(app, name)) return;
         try {
           await fn();
         } catch (err) {
@@ -88,6 +125,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   };
 
   app.decorate('config', config);
+  app.decorate('proxyTrust', proxyTrust);
   app.decorate('db', db);
   app.decorate('bus', bus);
   app.decorate('settings', createSettingsStore(db, config));
@@ -118,6 +156,9 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   });
 
   registerAuth(app);
+  // Editions and Plus capabilities: after the sign-in guard, before a replayed offline change is answered
+  // from the idempotency cache, so a replay is checked like a new request (core/licensing).
+  registerLicensing(app);
   // Request ids for the offline outbox: after sign-in checks, before any route (core/idempotency.ts).
   registerIdempotency(app);
   bus.attach(app);
@@ -127,8 +168,11 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // A wall display gets its own panels and nothing private (core/devices.ts).
   app.get('/api/settings', async (req): Promise<HouseholdSettings> => settingsForViewer(req, app.settings.get()));
   app.patch('/api/settings', { config: { admin: true } }, async (req): Promise<HouseholdSettings> => {
-    const body = (req.body ?? {}) as SettingsPatch;
-    if (typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'validation', 'Expected an object');
+    const raw = (req.body ?? {}) as SettingsPatch & { parentPin?: unknown };
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'validation', 'Expected an object');
+    const { parentPin, ...body } = raw;
+    // Household security settings (child PINs) are a parent's decision, confirmed with their PIN now.
+    if (body.security !== undefined) app.hearthAuth.confirmParent(req, parentPin);
     const patch = withoutMaskedSecrets(body);
     if ('disabledModules' in patch) patch.disabledModules = cleanModuleKeys(patch.disabledModules);
     const next = app.settings.patch(patch);

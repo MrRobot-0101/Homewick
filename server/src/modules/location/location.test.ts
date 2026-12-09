@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EventOccurrence, GeocodeResult, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@hearth/shared';
 import type { Services } from '../../core/types.js';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { createLocationEngine } from './engine.js';
 import { estimateTravel, exitMarginM, geocodeCandidates, haversineM, matchPlaceByName, resolvePlace } from './geo.js';
 import { destinationKey, leaveKey, planLeaveNow, type LeaveMember, type ResolvedDestination } from './leave.js';
@@ -39,11 +39,7 @@ const family = (cookie: string) => call<MemberLocation[]>(cookie, 'GET', '/api/l
 const storedPositions = () => (t.app.db.prepare('SELECT COUNT(*) AS n FROM location_last').get() as { n: number }).n;
 
 async function displayCookie(): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const res = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  if (!c) throw new Error('display login failed');
-  return `hearth_session=${c.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 function occurrence(over: Partial<EventOccurrence> & { id: string; start: string }): EventOccurrence {
@@ -879,7 +875,7 @@ describe('who receives it', () => {
     await optIn(t.cookie, { shareWith: 'chosen', shareWithMemberIds: [blake.member.id, sam.member.id] });
     await optIn(blake.cookie);
     await report(blake.cookie, north(10));
-    expect((await t.api('DELETE', `/api/members/${blake.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${blake.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect((await t.api<LocationPrefs>('GET', '/api/location/prefs')).body.shareWithMemberIds).toEqual([sam.member.id]);
     expect(storedPositions()).toBe(0); // Blake's own position went with them
     expect((t.app.db.prepare('SELECT share_with_member_ids AS ids FROM location_prefs WHERE member_id = ?').get(t.admin.id) as { ids: string }).ids).toBe(JSON.stringify([sam.member.id]));

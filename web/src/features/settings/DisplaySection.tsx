@@ -2,9 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { ArrowDown, ArrowUp, ExternalLink, ListChecks, Monitor, Moon, Plus, Settings2, Sun, Trash2, Tv } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Link2, ListChecks, Monitor, Moon, Plus, Settings2, Sun, Trash2, Tv } from 'lucide-react';
 import { PALETTES, type DisplayDeviceConfig, type DisplayLink, type DisplayPanel, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@hearth/shared';
-import { api } from '../../lib/api';
+import { api, apiRequest } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
 import { SWITCHABLE_AREAS, useModuleEnabled } from '../../shell/areas';
 import { Button, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SegmentedControl, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
@@ -14,6 +14,8 @@ import { SettingsSection } from './SettingsSection';
 import { AutosaveStatus, ErrorNote, FormGroup, LinkHandover, Notice, Panel, SaveRow, useDraft } from './components';
 import { useSettingsQuery } from './HouseholdSection';
 import { PalettePicker } from './PalettePicker';
+import { PairDialog } from './TrustedDevicesSection';
+import { withParentPin } from '../auth/ParentPin';
 import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDisplayLayouts } from './WallLayouts';
 
 /** Wall display: pairing screens, and what they show. */
@@ -59,35 +61,37 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   const layouts = useDisplayLayouts();
   const layoutName = (id: string | null | undefined) => (id ? layouts.data?.find((l) => l.id === id)?.name : undefined);
   const [adding, setAdding] = useState(false);
+  const [pairingTo, setPairingTo] = useState<DisplayLink | null>(null);
   const [configuring, setConfiguring] = useState<DisplayLink | null>(null);
   const close = useCallback(() => setAdding(false), []);
 
+  // Removing a display's settings also removes the screens using them from the trusted devices.
   const revoke = useMutation({
-    mutationFn: (link: DisplayLink) => api.delete(`/api/auth/display-links/${link.id}`),
-    onSuccess: (_r, link) => {
+    mutationFn: (link: DisplayLink) =>
+      withParentPin(
+        { title: `Remove "${link.name}"?`, body: 'Any screen showing it goes blank straight away and must be paired again to be used.', confirmLabel: 'Remove', danger: true },
+        (parentPin) => apiRequest('DELETE', `/api/auth/display-links/${link.id}`, { parentPin }),
+      ),
+    onSuccess: (r, link) => {
+      if (!r) return;
       toast(`${link.name} removed`, 'success');
       qc.invalidateQueries({ queryKey: ['settings', 'display-links'] });
+      qc.invalidateQueries({ queryKey: ['members', 'trusted-devices'] });
     },
     onError: toastError,
   });
 
   async function askRevoke(link: DisplayLink) {
-    const ok = await confirmDialog({
-      title: `Remove "${link.name}"?`,
-      body: 'Any screen paired with this link is signed out straight away. To use it again, add a new display and open the new link on it.',
-      confirmLabel: 'Remove',
-      danger: true,
-    });
-    if (ok) revoke.mutate(link);
+    revoke.mutate(link);
   }
 
   return (
     <SettingsSection
       title="Displays"
-      description="A display is a screen — an old tablet or a wall-mounted monitor — that shows the family's day without anyone signing in."
+      description="A display is a screen — an old tablet or a wall-mounted monitor — that shows the family's day without anyone signing in. A parent pairs it with a code; it can never sign anyone in or change settings."
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
-          Add a display
+          Pair a display
         </Button>
       }
     >
@@ -97,7 +101,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
         ) : links.isError ? (
           <ErrorNote message={links.error.message} onRetry={() => links.refetch()} />
         ) : !links.data?.length ? (
-          <EmptyState icon={<Tv size={40} />} title="No displays yet" body="Add one to get a link to open on the screen you'd like to use." />
+          <EmptyState icon={<Tv size={40} />} title="No displays yet" body="Open Homewick on the screen you'd like to use, choose “Set up as a wall display”, then pair it here with the code it shows." />
         ) : (
           <ul className="set-rows">
             {links.data.map((link) => (
@@ -123,6 +127,9 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                   </div>
                 </div>
                 <div className="set-row__actions">
+                  <IconButton label={`Pair a screen as ${link.name}`} onClick={() => setPairingTo(link)}>
+                    <Link2 size={18} />
+                  </IconButton>
                   <IconButton label={`Set up ${link.name}`} onClick={() => setConfiguring(link)}>
                     <Settings2 size={18} />
                   </IconButton>
@@ -135,74 +142,10 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
           </ul>
         )}
       </Panel>
-      {adding && <AddDisplayDialog existing={links.data ?? []} onClose={close} />}
+      {adding && <PairDialog kind="display" onClose={close} />}
+      {pairingTo && <PairDialog kind="display" displayLink={pairingTo} onClose={() => setPairingTo(null)} />}
       {configuring && <DisplayConfigDialog link={configuring} household={household ?? []} onClose={() => setConfiguring(null)} />}
     </SettingsSection>
-  );
-}
-
-function AddDisplayDialog({ existing, onClose }: { existing: DisplayLink[]; onClose: () => void }) {
-  const qc = useQueryClient();
-  const formId = useId();
-  const [name, setName] = useState(existing.length ? '' : 'Wall display');
-  const [link, setLink] = useState<DisplayLink | null>(null);
-
-  const create = useMutation({
-    mutationFn: () => api.post<DisplayLink>('/api/auth/display-links', { name: name.trim() }),
-    onSuccess: (created) => {
-      setLink(created);
-      qc.invalidateQueries({ queryKey: ['settings', 'display-links'] });
-    },
-    onError: toastError,
-  });
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (name.trim()) create.mutate();
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={link ? `Pair "${link.name}"` : 'Add a display'}
-      footer={
-        link ? (
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        ) : (
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" form={formId} variant="primary" loading={create.isPending} disabled={!name.trim()}>
-              Create link
-            </Button>
-          </>
-        )
-      }
-    >
-      {link ? (
-        <>
-          <ol className="set-steps">
-            <li>Go to the screen you want to use and open its web browser.</li>
-            <li>Open this link there once — scan the code with a tablet's camera, or type or paste the link.</li>
-            <li>It pairs itself and shows the display. From then on it stays signed in.</li>
-          </ol>
-          <LinkHandover url={link.url} qrLabel="QR code for the display pairing link" shareTitle={`Homewick display: ${link.name}`} shareText="Open this on the wall display's browser to pair it." />
-          <Notice tone="warning" title="Keep this link until the screen is set up">
-            It is only shown this once. Anyone who has it can see your family's display, so don't pass it on. If it gets lost, remove the display and add it again.
-          </Notice>
-        </>
-      ) : (
-        <form id={formId} className="set-form" onSubmit={submit} noValidate>
-          <Field label="What should we call it?" hint="Just so you can tell your displays apart — for example where it lives.">
-            <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Kitchen tablet" autoFocus />
-          </Field>
-        </form>
-      )}
-    </Modal>
   );
 }
 

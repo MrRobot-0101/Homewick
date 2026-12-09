@@ -1,7 +1,7 @@
 /** The calendar, lists and chores in the activity log, Recently deleted and search. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, CalendarEvent, Chore, DeletedItem, LeaderboardEntry, List, ListItem, ListWithItems, SearchResults } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { as, displayCookie, ok, plus, today } from '../../test/scenario-kit.js';
 
 describe('calendar, lists and chores on the platform', () => {
@@ -99,7 +99,7 @@ describe('calendar, lists and chores on the platform', () => {
       // Sam leaves the family while the list is in Recently deleted.
       await ok(t, jo.cookie, 'DELETE', `/api/lists/${list.id}`);
       expect((await activity())[0]!.summary).toBe('Jo deleted the list “Party” (1 thing still on it)');
-      await ok(t, t.cookie, 'DELETE', `/api/members/${sam.member.id}`);
+      await ok(t, t.cookie, 'DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
       const [item] = await trash(jo.cookie);
       expect(item).toMatchObject({ recordType: 'lists.list', title: 'Party' });
       expect((await as(t, display, 'POST', `/api/trash/${item!.id}/restore`)).status).toBe(403);

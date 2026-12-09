@@ -621,11 +621,7 @@ describe('assistant module', () => {
 
     it('does not let a wall display chat or read conversations', async () => {
       stubServices(t);
-      const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-      const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-      const session = login.cookies.find((c) => c.name === 'hearth_session');
-      expect(session).toBeDefined();
-      const cookie = `hearth_session=${session!.value}`;
+      const cookie = (await t.pairDisplay('Kitchen')).cookie;
 
       expect((await chat(t, { message: 'hello' }, cookie)).status).toBe(403);
       expect((await as(t, cookie, 'GET', '/api/assistant/conversations')).status).toBe(403);

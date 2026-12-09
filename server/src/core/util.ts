@@ -34,6 +34,23 @@ export function originOf(req: FastifyRequest): string {
   return `${req.protocol}://${req.host}`;
 }
 
+/**
+ * Whether a cookie set on this request should be Secure: the request came over HTTPS (as Homewick sees it, which
+ * needs a trusted proxy to say so), or it is for the household's public HTTPS address (PUBLIC_URL), which is
+ * only ever reached over HTTPS, so the cookie stays Secure even when the proxy in front is not listed.
+ * Opening Homewick by its LAN address over plain HTTP still works.
+ */
+export function secureCookie(req: FastifyRequest): boolean {
+  if (req.protocol === 'https') return true;
+  const configured = req.server.config.publicUrl;
+  if (!configured.startsWith('https://')) return false;
+  try {
+    return new URL(configured).host.toLowerCase() === String(req.headers.host ?? '').toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 /* ───────────── Timezone helpers (household-local calendar maths) ───────────── */
 
 const dtfCache = new Map<string, Intl.DateTimeFormat>();

@@ -11,6 +11,7 @@ import { CouncilSetup, DateRun, ServerHelp, typeKey } from './CouncilSetup';
 import { COUNCIL_KEY, useCouncilStatus } from './data';
 import { BinSwatch, Callout, Meta, Panel, QueryError } from './parts';
 import { addDaysIso, capitalise, fmtDay, plural, relativeTime, toIso, todayIso } from './util';
+import { PlusNotice } from '../../../lib/licence';
 
 /** "next check tonight", "trying again at 20:15" — when Hearth will next ask the council. */
 export function nextCheckText(nextIso: string | null, failing: boolean, now = new Date()): string {
@@ -84,6 +85,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
 
   return (
     <SettingsSection title={title} description={description}>
+      <PlusNotice feature="bins.councilIntegration" compact />
       {statusQ.isPending ? (
         <Panel>
           <LoadingBlock label="Checking…" />

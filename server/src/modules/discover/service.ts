@@ -8,6 +8,7 @@ import { DiscoverStore } from './store.js';
 import { buildSuggestions, EVENT_HORIZON_DAYS, WEEKEND_HORIZON_DAYS } from './suggestions.js';
 import { hash } from './text.js';
 import { fetchTicketmasterEvents } from './ticketmaster.js';
+import { entitled } from '../../core/licensing/index.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -148,6 +149,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   }
 
   async function nearbyEvents(from: IsoDate, to: IsoDate): Promise<NearbyEvent[]> {
+    if (!entitled(app, 'discover.localIntegrations')) return [];
     try {
       const loaded = await loadEvents(from, to);
       // A background-style refetch that found something different: let open clients know.
@@ -251,6 +253,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   }
 
   async function deals(): Promise<Deal[]> {
+    if (!entitled(app, 'discover.localIntegrations')) return [];
     try {
       const loaded = await loadDeals();
       if (loaded.changed && loaded.hadPrevious) announce();
@@ -331,6 +334,8 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   /* ───────────────────────────── Refresh & upkeep ───────────────────────── */
 
   async function refresh(): Promise<void> {
+    // Local listings and deals are Plus: on Free a refresh asks no outside service (suggestions stay as they are).
+    if (!entitled(app, 'discover.localIntegrations')) return announce();
     const s = app.settings.get();
     const today = localDate(s.timezone);
     const [from, to] = defaultEventWindow(today);
@@ -348,6 +353,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   }
 
   async function runJob(): Promise<void> {
+    if (!entitled(app, 'discover.localIntegrations')) return;
     const s = app.settings.get();
     const today = localDate(s.timezone);
     store.pruneEventWindows(new Date(Date.now() - EVENT_STALE_MAX_MS).toISOString());

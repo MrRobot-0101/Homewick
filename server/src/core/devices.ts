@@ -7,11 +7,12 @@
  * - `settingsForViewer` is what `GET /api/settings` returns: a display gets its own panels and pinned
  *   lists, the areas it may not use listed as switched off, and nothing private (location, keys).
  */
-import type { FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DEFAULT_PALETTE, isPaletteId, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@hearth/shared';
 import { layoutNow, layoutPlan, readLayouts } from './layouts.js';
 import { cleanModuleKeys, MODULE_KEYS } from './modules.js';
 import { cleanDisplayPanels, sanitiseSettings } from './settings.js';
+import { entitled } from './licensing/index.js';
 
 /* ───────────────────────────── Device names ───────────────────────────── */
 
@@ -120,6 +121,12 @@ export function displayLook(config: DisplayDeviceConfig, s: HouseholdSettings): 
  * its layout (a saved one, its own list, or the household default with its time-of-day changes), with every
  * widget of an area it may not use left out (see `core/layouts.ts`).
  */
+/** The household settings a display follows: the saved time-of-day schedule is kept, and followed only with Plus. */
+export function scheduleIfEntitled(app: FastifyInstance, s: HouseholdSettings): HouseholdSettings {
+  if (!s.display.schedule?.length || entitled(app, 'displays.scheduledLayouts')) return s;
+  return { ...s, display: { ...s.display, schedule: [] } };
+}
+
 export function effectiveDisplay(d: DisplayAccess, s: HouseholdSettings, layouts: readonly DisplayLayout[] = [], at: Date = new Date()): DisplayInfo {
   const off = new Set(s.disabledModules);
   const areas = MODULE_KEYS.filter((k) => !off.has(k) && (d.config.areas === null || d.config.areas.includes(k)));
@@ -152,9 +159,9 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
   if (role !== 'display') {
     // Members (the preview, and the settings screens) get the household default's plan, without switched-off areas.
     const areas = MODULE_KEYS.filter((k) => !s.disabledModules.includes(k));
-    return { ...safe, display: { ...safe.display, layout: layoutPlan(null, s, layouts, areas) } };
+    return { ...safe, display: { ...safe.display, layout: layoutPlan(null, scheduleIfEntitled(req.server, s), layouts, areas) } };
   }
-  const eff = d ? effectiveDisplay(d, s, layouts) : null;
+  const eff = d ? effectiveDisplay(d, scheduleIfEntitled(req.server, s), layouts) : null;
   return {
     ...safe,
     locationName: '',

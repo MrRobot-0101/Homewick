@@ -15,7 +15,7 @@ import type {
   TripSpend,
   TripSummary,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { sendDocumentWarnings } from './index.js';
 import { addMonths, addYears, checkPassport, countryList, daysBetween, documentStatus, isRealDate, ruleForCountry } from './rules.js';
 import { hoursBefore, tripsClock } from './store.js';
@@ -45,10 +45,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: Method, url: stri
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 type Sent = { kind: string; title: string; body: string; url: string; memberIds?: string[]; dedupeKey?: string };
@@ -1596,7 +1593,7 @@ describe('when someone leaves the family', () => {
     const idea = await as<TripIdea>(t, sam.cookie, 'POST', `/api/trips/${lakes.id}/ideas`, { title: 'Zoo' });
     await t.api('POST', `/api/trips/${lakes.id}/ideas/${idea.body.id}/heart`, { on: true });
 
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
 
     const raw = (table: string, id: string, col: string) => (t.app.db.prepare(`SELECT ${col} AS v FROM ${table} WHERE id = ?`).get(id) as { v: string }).v;
     expect(raw('trips', lakes.id, 'member_ids')).toBe('[]');

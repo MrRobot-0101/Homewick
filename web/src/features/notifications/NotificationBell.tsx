@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict, isSameYear } from 'date-fns';
-import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChecks, PawPrint, PiggyBank, Plane, ReceiptText, Settings, SprayCan, Sunrise, Trash2, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
+import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChecks, PawPrint, PiggyBank, Plane, ReceiptText, Settings, ShieldCheck, SprayCan, Sunrise, Trash2, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { AppNotification, ID } from '@hearth/shared';
 import { api } from '../../lib/api';
@@ -28,6 +28,7 @@ const KIND_ICON: Record<AppNotification['kind'], LucideIcon> = {
   meal: UtensilsCrossed,
   smarthome: Lightbulb,
   system: BellRing,
+  security: ShieldCheck,
 };
 
 /** "just now", "5 minutes ago", "yesterday"-ish, then a date once it is over a week old. */

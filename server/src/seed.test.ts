@@ -41,8 +41,8 @@ describe('seed --profile showcase', () => {
     expect(code, out.slice(-3000)).toBe(0);
     expect(out).toMatch(/\d+ steps completed, 0 skipped, 0 failed/);
     for (const step of ['Smart home (simulated)', 'Discover samples (simulated)', 'Ember conversation (simulated)']) expect(out).toContain(`done:    ${step}`);
-    expect(out).toContain('Kate (admin)  PIN 4826');
-    expect(out).toContain('Tom (adult)   PIN 7193');
+    expect(out).toContain('Kate (admin)  PIN 482613');
+    expect(out).toContain('Tom (adult)   PIN 719352');
     expect(fs.existsSync(path.join(dir, DEMO_MARKER))).toBe(true);
     expect(fs.existsSync(path.join(dir, 'hearth.db'))).toBe(true);
     // Fictional household only: none of the old real-looking places survive.

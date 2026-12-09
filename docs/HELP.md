@@ -28,9 +28,18 @@ something mentioned here, that's probably why.
 **To sign in**, pick yourself on the **Who's this?** screen and enter your
 PIN.
 
-**Every grown-up has a PIN** (4 to 8 digits), so nobody else can sign in as
-them. Children's PINs are optional unless your household asks for them.
-Homewick won't accept easy ones such as `1234` or `0000` for grown-ups.
+**Every grown-up has a PIN** (6 to 12 digits), so nobody else can sign in as
+them. Children's PINs are optional unless your household asks for them (4 to
+12 digits). Homewick won't accept easy ones such as `123456` or `000000`, or a
+family birthday, for grown-ups.
+
+**A new phone or tablet says "This device needs approval".** A parent approves
+every new device. Choose **Show a code for a parent** and ask a parent to type
+the code in **Settings → Trusted devices**, or choose **Ask with my name and
+PIN** and a parent gets a notification.
+
+**Asked to "Please update your PIN"?** Type the PIN you use now; if it is too
+short or too easy, choose a new one. You stay signed in.
 
 **Asked to "Set your PIN"?** Your household now needs one. Choose it, and
 carry on: you stay signed in.

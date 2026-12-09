@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthStatus, Member, SessionRole } from '@hearth/shared';
 import { api, ApiRequestError } from './api';
 import { outbox } from './outbox';
+import { clearOfflineData } from '../pwa';
 
 interface AuthValue {
   status: AuthStatus;
@@ -20,6 +21,8 @@ interface AuthValue {
 const Ctx = createContext<AuthValue | null>(null);
 
 const STATUS_KEY = 'hearth-auth-status';
+/** Whether this browser was trusted at the last check (so private caches are cleared once when that ends). */
+let hadTrust = true;
 
 /** Whose changes the offline outbox holds: the member, or the wall display. */
 export function outboxOwner(status: AuthStatus | undefined): string | null {
@@ -37,6 +40,18 @@ export function outboxOwner(status: AuthStatus | undefined): string | null {
 async function fetchStatus(): Promise<AuthStatus> {
   try {
     const status = await api.get<AuthStatus>('/api/auth/status');
+    if (status.setupComplete && status.device?.status !== 'approved') {
+      // Not (or no longer) a trusted device: forget everything kept here for offline use.
+      try {
+        localStorage.removeItem(STATUS_KEY);
+      } catch {
+        /* unavailable */
+      }
+      if (hadTrust) void clearOfflineData();
+      hadTrust = false;
+      return status;
+    }
+    hadTrust = true;
     try {
       localStorage.setItem(STATUS_KEY, JSON.stringify(status));
     } catch {

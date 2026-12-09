@@ -33,6 +33,8 @@ release
 !THIRD_PARTY_NOTICES.md
 **/*.test.ts
 server/src/test
+# Real staging licence and staging verification keys: private development and CI only
+server/private
 
 # Editor and OS clutter
 .vscode

@@ -119,7 +119,7 @@ function PinPanel({ me }: { me: Member }) {
   // Grown-ups (and children, when the household asks) must keep a PIN.
   const mustKeep = me.role !== 'child' || childPinsRequired;
 
-  const problem = pinProblem(pin) ?? (pin && again && pin !== again ? "Those two PINs don't match." : null);
+  const problem = pinProblem(pin, me.role !== 'child') ?? (pin && again && pin !== again ? "Those two PINs don't match." : null);
   const ready = pin.length >= 4 && pin === again && !problem && (!me.hasPin || current.length >= 4);
 
   const save = useMutation({
@@ -174,7 +174,7 @@ function PinPanel({ me }: { me: Member }) {
               </Field>
             )}
             <div className="set-grid2">
-              <Field label={me.hasPin ? 'New PIN' : 'PIN'} hint={me.role === 'child' ? '4 to 8 digits' : '4 to 8 digits. Avoid easy ones like 1234 or 1111.'}>
+              <Field label={me.hasPin ? 'New PIN' : 'PIN'} hint={me.role === 'child' ? '4 to 12 digits' : '6 to 12 digits. Not an easy one like 123456 or 111111, and not a birthday.'}>
                 <PinField value={pin} onChange={setPin} autoFocus={!me.hasPin} />
               </Field>
               <Field label="Same again" error={problem}>

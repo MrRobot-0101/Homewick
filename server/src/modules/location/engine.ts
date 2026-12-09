@@ -51,6 +51,7 @@ import {
   type LeaveNudge,
   type ResolvedDestination,
 } from './leave.js';
+import { entitled } from '../../core/licensing/index.js';
 
 export const migrations: Migration[] = [
   {
@@ -755,6 +756,7 @@ export function createLocationEngine(app: FastifyInstance) {
   async function fireReminders(memberId: ID, place: Place, trigger: 'arrive' | 'leave', now: Date): Promise<void> {
     const notify = app.services.notify;
     if (!notify) return; // nothing could be delivered: keep the reminders for later
+    if (!entitled(app, 'location.reminders')) return; // Plus: kept, not fired
     const due = (q.remindersToFire.all(place.id, trigger, memberId) as ReminderRow[]).filter(
       (r) => !r.repeats || !r.last_fired_at || now.getTime() - Date.parse(r.last_fired_at) >= REMINDER_COOLDOWN_MS,
     );

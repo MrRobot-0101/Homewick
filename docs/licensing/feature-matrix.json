@@ -1,0 +1,705 @@
+{
+  "$comment": "Generated from packages/shared/src/licence.ts by `npm run licence:matrix -w server`. Do not edit by hand.",
+  "schema": 1,
+  "editions": {
+    "free": {
+      "name": "Homewick Free",
+      "price": "£0",
+      "summary": "Everything you need for everyday organisation. Free forever, no account needed.",
+      "available": true
+    },
+    "trial": {
+      "name": "Plus trial",
+      "price": "£0 for 30 days",
+      "summary": "Every Plus feature for 30 days on this server. No payment details. Ends automatically.",
+      "available": true
+    },
+    "plus": {
+      "name": "Homewick Plus",
+      "price": "£39.99 once",
+      "summary": "Every current and future self-hosted feature for your household. No subscription.",
+      "available": true
+    },
+    "cloud": {
+      "name": "Homewick Cloud",
+      "price": "£6.99 a month or £69.99 a year",
+      "summary": "Planned: Homewick hosted for you, with updates and backups.",
+      "available": false
+    }
+  },
+  "limits": {
+    "free": {
+      "wallDisplays": 1
+    },
+    "plus": {
+      "wallDisplays": null
+    }
+  },
+  "plusFeatures": [
+    "calendar.googleSync",
+    "meals.recipeImport",
+    "meals.pantry",
+    "meals.useItUp",
+    "pets.advanced",
+    "bins.councilIntegration",
+    "renewals.advanced",
+    "discover.localIntegrations",
+    "occasions.manage",
+    "occasions.dateNights",
+    "trips.manage",
+    "house.property",
+    "house.projects",
+    "house.moving",
+    "house.quotes",
+    "vehicles.manage",
+    "vehicles.evCharging",
+    "money.budget",
+    "money.forecast",
+    "integrations.homeAssistant",
+    "location.reminders",
+    "displays.multiple",
+    "displays.scheduledLayouts",
+    "ember.aiChat",
+    "ember.aiProviders",
+    "ember.advancedTools"
+  ],
+  "features": {
+    "calendar.googleSync": {
+      "name": "Google Calendar sync",
+      "summary": "Two-way sync with Google Calendar for adults.",
+      "kind": "integration"
+    },
+    "meals.recipeImport": {
+      "name": "Recipe import",
+      "summary": "Save a recipe from a website in one step.",
+      "kind": "integration"
+    },
+    "meals.pantry": {
+      "name": "Pantry, fridge and freezer",
+      "summary": "Track stock in the cupboard, fridge and freezer, with use-by dates.",
+      "kind": "records"
+    },
+    "meals.useItUp": {
+      "name": "Defrost and use-it-up",
+      "summary": "Morning defrost nudges and ideas for food that needs using.",
+      "kind": "automation"
+    },
+    "pets.advanced": {
+      "name": "Vet visits, insurance and costs",
+      "summary": "Vet appointments, insurance, weights and what each pet costs.",
+      "kind": "records"
+    },
+    "bins.councilIntegration": {
+      "name": "Council bin dates",
+      "summary": "Fetch collection dates from supported UK councils automatically.",
+      "kind": "integration"
+    },
+    "renewals.advanced": {
+      "name": "Energy tariff checks",
+      "summary": "Compare your energy tariff with the price cap and keep references.",
+      "kind": "integration"
+    },
+    "discover.localIntegrations": {
+      "name": "Local events and offers",
+      "summary": "Local event listings, offers, memberships and their calendar feeds.",
+      "kind": "integration"
+    },
+    "occasions.manage": {
+      "name": "Occasions and gifts",
+      "summary": "Birthdays, anniversaries and Christmas, with gift ideas, budgets and a bucket list.",
+      "kind": "records"
+    },
+    "occasions.dateNights": {
+      "name": "Date nights",
+      "summary": "Date-night ideas and plans for the grown-ups.",
+      "kind": "records"
+    },
+    "trips.manage": {
+      "name": "Trips and holidays",
+      "summary": "Bookings, day-by-day plans, packing lists and trip budgets.",
+      "kind": "records"
+    },
+    "house.property": {
+      "name": "Our home",
+      "summary": "Receipts and guarantees, maintenance, mortgage, bills, meters and tradespeople.",
+      "kind": "records"
+    },
+    "house.projects": {
+      "name": "Home inventory and projects",
+      "summary": "What you own and where it is, and home projects with tasks and spending.",
+      "kind": "records"
+    },
+    "house.moving": {
+      "name": "Moving house",
+      "summary": "A dated plan to moving day and a change-of-address list.",
+      "kind": "records"
+    },
+    "house.quotes": {
+      "name": "Quote comparison",
+      "summary": "Compare quotes side by side, including total cost over the contract.",
+      "kind": "records"
+    },
+    "vehicles.manage": {
+      "name": "Vehicles",
+      "summary": "MOT, tax, insurance, servicing, finance and mileage for each vehicle.",
+      "kind": "records"
+    },
+    "vehicles.evCharging": {
+      "name": "EV charging and fuel prices",
+      "summary": "The cheapest time to charge, and local fuel prices.",
+      "kind": "integration"
+    },
+    "money.budget": {
+      "name": "Household budgets",
+      "summary": "Budgets, regular payments, spending, shared expenses and savings goals.",
+      "kind": "records"
+    },
+    "money.forecast": {
+      "name": "Financial forecast",
+      "summary": "A twelve-month forecast with each bill counted once.",
+      "kind": "records"
+    },
+    "integrations.homeAssistant": {
+      "name": "Home Assistant",
+      "summary": "Rooms, lights, heating, presence and energy from Home Assistant.",
+      "kind": "integration"
+    },
+    "location.reminders": {
+      "name": "Location reminders",
+      "summary": "Time-to-leave nudges and reminders at saved places.",
+      "kind": "automation"
+    },
+    "displays.multiple": {
+      "name": "More wall displays",
+      "summary": "Pair as many wall displays as you like.",
+      "kind": "limit"
+    },
+    "displays.scheduledLayouts": {
+      "name": "Scheduled display layouts",
+      "summary": "Change what the wall display shows by time of day.",
+      "kind": "automation"
+    },
+    "ember.aiChat": {
+      "name": "Ember AI conversation",
+      "summary": "Chat with Ember using an AI model you choose.",
+      "kind": "automation"
+    },
+    "ember.aiProviders": {
+      "name": "Ember AI providers",
+      "summary": "Connect cloud or local AI models to Ember.",
+      "kind": "integration"
+    },
+    "ember.advancedTools": {
+      "name": "Ember actions",
+      "summary": "Ember can add events, update lists and more, with your confirmation.",
+      "kind": "automation"
+    }
+  },
+  "matrix": [
+    {
+      "id": "today",
+      "group": "Everyday",
+      "label": "Today dashboard",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "dashboard-layouts",
+      "group": "Everyday",
+      "label": "Custom dashboard layouts",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "members",
+      "group": "Everyday",
+      "label": "Household members",
+      "free": "Unlimited",
+      "plus": "Unlimited"
+    },
+    {
+      "id": "search",
+      "group": "Everyday",
+      "label": "Household search",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "offline",
+      "group": "Everyday",
+      "label": "Supported offline functionality",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "calendars",
+      "group": "Calendar",
+      "label": "Shared and personal calendars",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "recurring-events",
+      "group": "Calendar",
+      "label": "Recurring events",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "ics",
+      "group": "Calendar",
+      "label": "ICS imports and subscriptions",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "google-sync",
+      "group": "Calendar",
+      "label": "Google Calendar synchronisation",
+      "free": false,
+      "plus": true,
+      "feature": "calendar.googleSync"
+    },
+    {
+      "id": "shopping-lists",
+      "group": "Lists and chores",
+      "label": "Shopping lists",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "todo-lists",
+      "group": "Lists and chores",
+      "label": "To-do lists",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "chores",
+      "group": "Lists and chores",
+      "label": "Chores and recurring tasks",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "chore-rewards",
+      "group": "Lists and chores",
+      "label": "Chore rewards and leaderboard",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "recipes",
+      "group": "Meals",
+      "label": "Recipe library",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "meal-planning",
+      "group": "Meals",
+      "label": "Manual meal planning",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "dietary-checks",
+      "group": "Meals",
+      "label": "Dietary and allergy checks",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "plan-shopping",
+      "group": "Meals",
+      "label": "Shopping lists from meal plans",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "recipe-import",
+      "group": "Meals",
+      "label": "Website recipe importing",
+      "free": false,
+      "plus": true,
+      "feature": "meals.recipeImport"
+    },
+    {
+      "id": "pantry",
+      "group": "Meals",
+      "label": "Advanced pantry management",
+      "free": false,
+      "plus": true,
+      "feature": "meals.pantry"
+    },
+    {
+      "id": "fridge-freezer",
+      "group": "Meals",
+      "label": "Fridge and freezer management",
+      "free": false,
+      "plus": true,
+      "feature": "meals.pantry"
+    },
+    {
+      "id": "stock-expiry",
+      "group": "Meals",
+      "label": "Stock expiry tracking",
+      "free": false,
+      "plus": true,
+      "feature": "meals.pantry"
+    },
+    {
+      "id": "use-it-up",
+      "group": "Meals",
+      "label": "Defrost and use-it-up suggestions",
+      "free": false,
+      "plus": true,
+      "feature": "meals.useItUp"
+    },
+    {
+      "id": "pet-profiles",
+      "group": "Pets",
+      "label": "Basic pet profiles",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "pet-care",
+      "group": "Pets",
+      "label": "Pet feeding and walking",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "pet-medication",
+      "group": "Pets",
+      "label": "Existing pet medication and safety information",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "pet-advanced",
+      "group": "Pets",
+      "label": "Advanced pet management and costs",
+      "free": false,
+      "plus": true,
+      "feature": "pets.advanced"
+    },
+    {
+      "id": "albums",
+      "group": "Photos",
+      "label": "Photo albums",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "memories",
+      "group": "Photos",
+      "label": "Photo favourites and memories",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "weather",
+      "group": "At home",
+      "label": "Weather",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "bins-manual",
+      "group": "At home",
+      "label": "Manual bin collection schedules",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "bins-council",
+      "group": "At home",
+      "label": "Automated council bin collection integration",
+      "free": false,
+      "plus": true,
+      "feature": "bins.councilIntegration"
+    },
+    {
+      "id": "renewals",
+      "group": "At home",
+      "label": "Basic renewal reminders",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "renewals-advanced",
+      "group": "At home",
+      "label": "Advanced renewal and tariff management",
+      "free": false,
+      "plus": true,
+      "feature": "renewals.advanced"
+    },
+    {
+      "id": "discover",
+      "group": "At home",
+      "label": "Basic Discover suggestions",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "discover-offers",
+      "group": "At home",
+      "label": "Member offers and memberships you add yourself",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "discover-local",
+      "group": "At home",
+      "label": "Local events and deals, offer imports and price feeds",
+      "free": false,
+      "plus": true,
+      "feature": "discover.localIntegrations"
+    },
+    {
+      "id": "home-assistant",
+      "group": "At home",
+      "label": "Home Assistant integration",
+      "free": false,
+      "plus": true,
+      "feature": "integrations.homeAssistant"
+    },
+    {
+      "id": "location-sharing",
+      "group": "At home",
+      "label": "Family location sharing and saved places",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "location-reminders",
+      "group": "At home",
+      "label": "Location-based reminders",
+      "free": false,
+      "plus": true,
+      "feature": "location.reminders"
+    },
+    {
+      "id": "occasions",
+      "group": "Plans and occasions",
+      "label": "Occasions and gift planning",
+      "free": false,
+      "plus": true,
+      "feature": "occasions.manage"
+    },
+    {
+      "id": "date-nights",
+      "group": "Plans and occasions",
+      "label": "Date night planning",
+      "free": false,
+      "plus": true,
+      "feature": "occasions.dateNights"
+    },
+    {
+      "id": "trips",
+      "group": "Plans and occasions",
+      "label": "Trips and holidays",
+      "free": false,
+      "plus": true,
+      "feature": "trips.manage"
+    },
+    {
+      "id": "property",
+      "group": "Home and money",
+      "label": "Property management",
+      "free": false,
+      "plus": true,
+      "feature": "house.property"
+    },
+    {
+      "id": "inventory-projects",
+      "group": "Home and money",
+      "label": "Home inventory and project management",
+      "free": false,
+      "plus": true,
+      "feature": "house.projects"
+    },
+    {
+      "id": "moving",
+      "group": "Home and money",
+      "label": "Moving house",
+      "free": false,
+      "plus": true,
+      "feature": "house.moving"
+    },
+    {
+      "id": "quotes",
+      "group": "Home and money",
+      "label": "Quote comparison",
+      "free": false,
+      "plus": true,
+      "feature": "house.quotes"
+    },
+    {
+      "id": "vehicles",
+      "group": "Home and money",
+      "label": "Advanced vehicle management",
+      "free": false,
+      "plus": true,
+      "feature": "vehicles.manage"
+    },
+    {
+      "id": "ev-charging",
+      "group": "Home and money",
+      "label": "EV charging integrations",
+      "free": false,
+      "plus": true,
+      "feature": "vehicles.evCharging"
+    },
+    {
+      "id": "budgeting",
+      "group": "Home and money",
+      "label": "Household budgeting",
+      "free": false,
+      "plus": true,
+      "feature": "money.budget"
+    },
+    {
+      "id": "forecasting",
+      "group": "Home and money",
+      "label": "Financial forecasting",
+      "free": false,
+      "plus": true,
+      "feature": "money.forecast"
+    },
+    {
+      "id": "wall-displays",
+      "group": "Wall displays",
+      "label": "Wall displays",
+      "free": "1",
+      "plus": "Unlimited",
+      "feature": "displays.multiple"
+    },
+    {
+      "id": "scheduled-layouts",
+      "group": "Wall displays",
+      "label": "Scheduled wall display layouts",
+      "free": false,
+      "plus": true,
+      "feature": "displays.scheduledLayouts"
+    },
+    {
+      "id": "themes",
+      "group": "Appearance",
+      "label": "All six themes",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "appearance",
+      "group": "Appearance",
+      "label": "Light, dark and system appearance",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "ember-briefings",
+      "group": "Ember",
+      "label": "Basic Ember briefings",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "ember-builtin",
+      "group": "Ember",
+      "label": "Deterministic Ember functionality",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "ember-chat",
+      "group": "Ember",
+      "label": "Ember AI conversation",
+      "free": false,
+      "plus": true,
+      "feature": "ember.aiChat"
+    },
+    {
+      "id": "ember-external",
+      "group": "Ember",
+      "label": "Ember external AI providers",
+      "free": false,
+      "plus": true,
+      "feature": "ember.aiProviders"
+    },
+    {
+      "id": "ember-local",
+      "group": "Ember",
+      "label": "Ember local AI providers",
+      "free": false,
+      "plus": true,
+      "feature": "ember.aiProviders"
+    },
+    {
+      "id": "ember-tools",
+      "group": "Ember",
+      "label": "Ember advanced AI tools",
+      "free": false,
+      "plus": true,
+      "feature": "ember.advancedTools"
+    },
+    {
+      "id": "notifications",
+      "group": "Privacy and control",
+      "label": "Notifications and essential reminders",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "roles",
+      "group": "Privacy and control",
+      "label": "Household roles and permissions",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "safeguarding",
+      "group": "Privacy and control",
+      "label": "Parental and safeguarding controls",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "emergency",
+      "group": "Privacy and control",
+      "label": "Emergency information",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "backups",
+      "group": "Running Homewick",
+      "label": "Backups and restoration",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "exports",
+      "group": "Running Homewick",
+      "label": "Data exports",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "security-updates",
+      "group": "Running Homewick",
+      "label": "Security updates",
+      "free": true,
+      "plus": true
+    },
+    {
+      "id": "android-pwa",
+      "group": "Running Homewick",
+      "label": "Android and PWA access",
+      "free": true,
+      "plus": true
+    }
+  ]
+}

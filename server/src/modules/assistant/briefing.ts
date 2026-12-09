@@ -29,6 +29,7 @@ import type { ChatRequest } from './providers/index.js';
 import { upgradeEmber } from './upgrade.js';
 import { BRIEFING_INSTRUCTIONS, EMBER_SYSTEM } from './prompt.js';
 import type { AssistantState } from './state.js';
+import { entitled } from '../../core/licensing/index.js';
 
 /* ───────────────────────────── Events, clashes, weather ─────────────────────── */
 
@@ -647,6 +648,7 @@ function briefingContext(facts: BriefingFacts): string {
  * reuses an AI-written briefing for the same person only while the facts behind it are exactly the same.
  */
 export async function composeAi(app: FastifyInstance, state: AssistantState, facts: BriefingFacts, rules: Composed, memberId: ID | null): Promise<Composed | null> {
+  if (!entitled(app, 'ember.aiChat')) return null; // Free: the rules-based briefing (no model)
   upgradeEmber(app, state.ember);
   const config = state.ember.config();
   if (!config.enabled || !config.briefings.aiWritten) return null;

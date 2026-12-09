@@ -1,0 +1,352 @@
+# Household security
+
+How Homewick keeps one household's information to that household: parent
+PINs, trusted devices, wall displays and recovery. Everything here is enforced
+by the server on every request; the app only explains it.
+
+- [Who can do what](#who-can-do-what)
+- [PINs](#pins)
+- [Trusted devices](#trusted-devices)
+- [Wall displays](#wall-displays)
+- [Recovery](#recovery)
+- [Updating an existing household](#updating-an-existing-household)
+- [Reverse proxies](#reverse-proxies)
+- [Calendar feeds](#calendar-feeds)
+- [The demo household](#the-demo-household)
+- [Other protections](#other-protections)
+- [Known limits](#known-limits)
+
+## Who can do what
+
+| | Admin (parent) | Grown-up | Child | Wall display |
+|---|---|---|---|---|
+| Use the household's areas | yes | yes | not grown-ups-only areas | dashboard only, read-mostly |
+| Approve, pair, rename or remove devices | yes, with PIN | no | no | no |
+| Add or remove someone, invite, PIN reset links | yes, with PIN | no | no | no |
+| Set or remove a child's PIN, change roles | yes, with PIN | no | no | no |
+| Security settings (children's PINs required) | yes, with PIN | no | no | no |
+| See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
+| Change their own PIN | with current PIN | with current PIN | with current PIN | — |
+
+"With PIN" means the admin types their own PIN for that action, in the same
+request (`parentPin`). Being signed in is not enough, so a phone left unlocked
+cannot be used to let a new device in or add a person. Approving a device never
+creates a person, and adding a person never approves a device: they are
+separate decisions.
+
+Only admins approve devices. A grown-up who is not an admin cannot, even with an
+admin's PIN; an admin can make them an admin (Settings → Family, with the
+admin's PIN), which takes effect on their next request, and so does taking it
+away.
+
+## PINs
+
+- Parents and other grown-ups: **6 to 12 digits**, and not easy to guess.
+  Refused: common PINs (123456, 654321, 696969, …), one digit repeated, runs in
+  either direction (123456, 135791, 975319), repeated blocks (121212, 123123),
+  PINs made of two digits, mirrored runs, the birthday of anyone in the
+  household (DDMMYY, MMDDYY, YYMMDD, the 8-digit forms, and month with year),
+  and obvious dates: any whole date with a four-digit year (15032014,
+  20140315) and any month with a four-digit year (032014, 201403), for years
+  1900 to 2099. Other six-digit day-month-year dates are allowed unless they
+  are a household birthday: refusing them all would rule out about one
+  six-digit PIN in twelve, most of them nobody's date. The obvious-date rule
+  rules out under 0.5% of six-digit PINs.
+- Children: optional unless the household requires them; 4 to 12 digits; a
+  parent chooses.
+- Stored as scrypt (N = 2^14, r = 8, p = 1) with a random 16-byte salt per PIN.
+  The PIN itself is never stored, logged or shown, including in the activity
+  log. Nobody, including an admin, can see anyone's PIN.
+
+### Wrong PINs
+
+| Where | Limit | Then |
+|---|---|---|
+| Signing in, step-up, confirming a security action | 5 wrong for one person in 15 minutes | that person paused 1 minute, doubling each time, up to 1 hour |
+| … from one address | 15 wrong | that address paused 5 minutes, doubling, up to a day |
+| Asking from a device nobody has approved (name and PIN) | 5 per hour per address, 5 per person, 30 overall | paused 15 minutes, doubling, up to a day |
+| Typing pairing codes | 5 wrong per parent session | paused 5 minutes |
+
+The limits for unapproved devices are kept separately, so someone who only
+knows the address cannot lock a parent out of their own phone. An unknown name
+and a wrong PIN get the same answer after the same amount of work.
+
+## Trusted devices
+
+A household's address (for example `ralph.homewick.app`) never grants access
+by itself. A browser, phone app or wall display must be approved by an admin
+before it can sign anyone in or see anything about the household. Until then
+`/api/auth/status` answers with no household name, no people, no colours and no
+data, and every other route answers `401`.
+
+### How a new device asks
+
+1. **Pairing code.** The device shows an 8-character code (`XXXX-XXXX`, letters
+   and digits that cannot be confused; about 8.5 × 10^11 possibilities). An
+   admin types it in **Settings → Trusted devices → Add a device** on a device
+   that is already trusted, and confirms with their PIN. The code works once,
+   for 10 minutes. Code requests are not listed anywhere: only the person
+   holding the device knows the code.
+2. **Name and PIN.** Someone in the household types their name and PIN on the
+   new device. That does not sign them in: it creates a request (valid 60
+   minutes), and every admin gets a notification. An admin approves or turns
+   it down in **Settings → Trusted devices**, with their PIN.
+3. **Invite or PIN reset link.** Opening one on a device that is not trusted
+   creates a request in the same way.
+4. **An old wall display link** (from before this version) creates a display
+   request in the same way.
+
+Only two things trust a device without an admin on another device: the
+first-run setup (the household's first device) and a
+[recovery link](#recovery) printed by the server's command line.
+
+### What the device holds
+
+On approval the device collects, once, a random 256-bit credential in an
+`HttpOnly`, `SameSite=Strict` cookie (`hearth_device`, `Secure` over HTTPS
+and always on the `PUBLIC_URL` address when that is `https://`, 400 days,
+renewed as it is used). The server keeps only its SHA-256 hash. It
+must collect it within 24 hours of approval; the request token it used is
+spent in the same database statement, so it cannot be replayed.
+
+Sessions are tied to the device they started on. A session cookie or bearer
+token copied to another browser does not work there. A device is never
+recognised by its name, user agent, fingerprint, local storage or address.
+
+### Settings → Trusted devices (admins)
+
+Shows each device's name and type, when and how it was approved and by whom,
+when it was last used, who is signed in on it, requests waiting, devices turned
+down or removed in the last 30 days, and recent device activity. Actions:
+approve, turn down, add with a code, pair a wall display, rename, remove one,
+remove all others (wall displays stay unless asked). Tokens and hashes are
+never sent to the browser.
+
+Removing a device takes effect on its next request: its credential and every
+session on it are deleted, its live updates are cut off, and its push
+notifications stop. Removing a person signs them out everywhere but leaves the
+devices they used trusted, since others use them too; removing a device keeps
+everyone's information.
+
+Two admins answering the same request at the same moment: exactly one answer
+counts (the database update only applies to a request still pending), and the
+other is told it has already been answered.
+
+## Wall displays
+
+A display pairs with a code like any device ("Set up as a wall display" on the
+screen, **Pair a wall display** in settings) and gets a display-only
+credential. It shows the dashboard for the display settings it was paired to.
+Nobody can sign in on it; it cannot see the family list, approve anything,
+change settings, or reach grown-ups-only areas, private settings or API keys.
+People can still confirm a single action on it with their own PIN (step-up),
+which an admin can switch off per display. Removing it in Trusted devices, or
+removing its settings in **Settings → Wall display** (which needs the admin's
+PIN), blanks it at once.
+
+## Recovery
+
+If a parent forgets their PIN, another admin sends them a **PIN reset link**
+(Settings → Family, with the admin's PIN). It works once, for 24 hours. Opened
+on a device that is not trusted, it still needs an admin's approval.
+
+If no admin can use any trusted device (lost phones, forgotten PIN), whoever
+runs the server makes a **recovery link** from its command line:
+
+```sh
+docker compose exec hearth node --import tsx src/cli.ts reset-pin "Kate"
+```
+
+For an admin this link also trusts the device it is opened on. It can only be
+made by someone with access to the server itself: no web route makes one, and
+an admin's reset link from Settings → Family is an ordinary reset link whose
+device still needs approving. Knowing the address is never enough to take over
+a household. A recovery link holds 128 random bits, works once (spent in the
+same database transaction that uses it, so two tabs cannot both use it), lasts
+**30 minutes**, and signs out the admin's other sessions.
+
+Restoring a backup: the backup holds the household's trusted devices, so at the
+same address they carry on. At a new address browsers have no cookie for it,
+so make a recovery link for an admin there; they then approve everyone else's
+devices. Restoring is done on the server (docs/BACKUP.md), never through the
+web.
+
+When no admin has a trusted device (for example after the update below, if no
+admin was signed in anywhere), the server says so in its log every time it
+starts, with the command to run.
+
+For a new, empty installation, set `HEARTH_SETUP_TOKEN` in `.env` if the
+address is reachable by others before you finish setting it up: the first-run
+page then asks for that code.
+
+## Updating an existing household
+
+The update (database migration `core-auth-003-trusted-devices`) only adds a
+table and columns; no data is changed or removed, and an older Homewick ignores
+them. Browsers that were signed in are not trusted indefinitely: each gets a
+**30-day transition**.
+
+- **An admin's own phone or computer** stays signed in, but for that admin only
+  and with the least access needed to finish: confirming their PIN on that
+  device ("Confirm it's you"), signing out, or opening a recovery link from the
+  server. Every other request is refused (`pin_update_required`): no
+  household data, no live updates, no settings, no place search, no feed
+  links, no device or member changes. The sign-in screen shows only the
+  household's name and its admins. Once the PIN is confirmed it is a trusted
+  device like any other; signing in on it again with their PIN counts too.
+  Nobody else can sign in on it until then. An admin with no PIN at all is
+  signed out there instead (they cannot confirm one), and gets back in with
+  a [recovery link](#recovery). This keeps a verified parent in
+  charge of the household from the first visit.
+- **Every other browser** (other grown-ups', children's, wall displays) is
+  signed out on its next visit and shows "This device needs approving". It
+  appears under **Waiting for you** in Settings → Trusted devices, and admins
+  get a notification. Approved, it collects its credential and carries on;
+  approved before it is next opened, it simply stays signed in.
+- Whatever is not confirmed or approved within the 30 days stops being
+  trusted and must ask again (code, or name and PIN). Sessions that had
+  already run out are not carried over at all.
+- From then on every session works only from the browser it belongs to: a
+  copied cookie does not work elsewhere.
+- Every saved PIN is marked to be checked. A parent or grown-up is asked once
+  to type their PIN; if it is shorter than 6 digits or easy to guess, they
+  choose a new one first. Until then they can read the household but not
+  change anything or use parent features. The PIN is checked against its
+  stored hash; it is never recovered.
+- Grown-ups with no PIN at all are asked to choose one, as before. Children's
+  PINs are unchanged.
+- Old wall display links stop signing screens in; they ask for approval.
+- No lockout: an admin who was signed in keeps access through the steps
+  above. If no admin with a PIN was signed in anywhere, the server's log says
+  so on every start, with the [recovery](#recovery) command.
+
+## Reverse proxies
+
+`HEARTH_TRUST_PROXY` lists the reverse proxies whose `X-Forwarded-For`,
+`X-Forwarded-Proto` and `X-Forwarded-Host` Homewick believes. From any other
+address those headers are ignored: the client is the connection itself and the
+scheme is plain http. Homewick never believes forwarded headers just because
+they are present. It is a comma-separated list of:
+
+| Value | Means |
+|---|---|
+| `loopback` | 127.0.0.0/8 and ::1: a proxy or tunnel on the same machine, outside Docker |
+| `none` | believe no proxy |
+| an address or range | for example `172.30.57.10`, `192.168.1.20` or `192.168.1.0/24` |
+
+Unset means `loopback` only. A proxy in Docker or anywhere else on the network
+must be listed by its own address (or a range you control); there is no
+shortcut for "every Docker network" or "every private address", because on
+many home networks those ranges also hold ordinary devices, which could then
+pretend to be anyone. A value Homewick cannot use, `docker`, `private`, or one
+that would believe everyone (`all`, `*`, `0.0.0.0/0`), stops the server at
+start with a message.
+
+| Set-up | `HEARTH_TRUST_PROXY` |
+|---|---|
+| Node.js route, proxy or `tailscale serve` on the same machine | leave unset (`loopback`) |
+| Docker, Caddy from `docker-compose.yml` | `172.30.57.10` |
+| Docker, Pangolin's connector (`newt`) from `docker-compose.yml` | `172.30.57.11` |
+| Docker, a proxy on the host (e.g. `tailscale serve`) | `172.30.57.1` (the network's gateway) |
+| A proxy elsewhere on the network (a NAS) | its address, e.g. `192.168.1.20` |
+
+The `172.30.57.x` addresses come from the optional `networks:` block at the
+bottom of `docker-compose.yml`, which gives the Compose network a fixed range
+and the optional proxies fixed addresses (turning it on needs
+`docker compose down` once; the data volumes are kept). For a proxy on the
+host with Homewick in Docker, the gateway address is also where any other
+program on that machine connects from, so trust it only on a machine you
+control, and preferably publish Homewick's port on `127.0.0.1` only
+(`"127.0.0.1:4000:4000"`). With rootless Docker or some NAS set-ups every
+connection, even from the home network, can come from one address: check the
+address shown in **Settings → Integrations → Remote access** before listing it.
+
+When proxy headers arrive from an address that is not listed, Homewick ignores
+them, logs a warning, and **Settings → Integrations → Remote access** names the
+address. Until the proxy is listed, everything still works, but everyone
+behind it shares one set of wrong-PIN limits (one person's mistakes can make
+others wait), and the "home network / outside" hint is wrong. Cookies are
+still marked Secure on the `PUBLIC_URL` address when it is `https://`; on any
+other address they are Secure only when a listed proxy says the request came
+over HTTPS. When a listed proxy sends `X-Forwarded-Host` with several values,
+only the last one (the one that proxy added) is used.
+
+What the client address is used for: the per-address limits on wrong PINs and
+on asking to be trusted, and the rough "home network / outside" hint shown
+with a request. That hint is informational only, labelled "probably", and
+never approves, refuses or signs in anything. There is no IP location lookup.
+
+## Calendar feeds
+
+The family calendar feed (`/ical/<secret>.ics`) and Discover's feeds
+(`/ical/discover/<secret>/…`: household, per category, offers, and each
+person's personal feed) stay reachable by their secret address, by design, so
+calendar apps that cannot sign in can subscribe. Each secret is 24 random
+bytes (192 bits) from the system's secure random source, compared in constant
+time, and never written to the server's log (the address is logged as
+`/ical/[secret]`).
+
+- **Only admins** see, copy, make, replace or switch off feed addresses, on a
+  trusted device. The API refuses everyone else (children, grown-ups who are
+  not admins, wall displays) with 403 and never includes an address in what it
+  sends them; the web app does not ask.
+- Making, replacing or switching off an address takes the admin's PIN.
+  Replacing gives a new address and the old one stops at once; switching off
+  means no address works, and none is handed out until an admin makes a new
+  one. Each change is recorded in the activity log (admins only).
+- **Settings → Private calendar links** lists every address the household has:
+  the family calendar, Discover's household links and every person's personal
+  Discover link (an admin sees that someone has one, and can switch it off,
+  but only sees the address of their own). A personal link made by a grown-up
+  before links became admin-only keeps working until an admin switches it off
+  there.
+- These controls work on **every plan**. A feed keeps working when Homewick
+  Plus ends, so switching it off or replacing a live one is never locked
+  behind a subscription. Making a new Discover link where none is live is part
+  of Discover's listings (Plus); the family calendar feed is Free.
+
+## The demo household
+
+With `HEARTH_DEMO=1` the server runs the fictional demo household and trusts
+every visitor's browser so anyone can look around. It does so only when all of
+these hold, checked on every visitor: the data folder is marked as a demo
+folder, the outbound network guard is on, and the sample household's admin is
+there. Turning demo mode on for a real household fails safely: the server
+refuses to start on a data folder that holds data and is not marked as a demo
+(it never opens a real household), and if anything above stops holding while it
+runs, devices need approval as in any household and the log says why.
+
+## Other protections
+
+- **Cross-site requests.** Every change must come from the household's own
+  address: requests the browser marks as cross-site are refused, and so is an
+  `Origin` that is not this server's address. This matters because
+  `ralph.homewick.app` and `evil.homewick.app` count as the same site to a
+  browser.
+- **One spelling per address.** A request whose path escapes a character
+  that never needs it (`/%61pi/...` for `/api/...`, an escaped letter, digit,
+  `-`, `.`, `_` or `~`) or contains a `#` is refused with 400 before any other
+  check, so every check sees the same path the router uses. The sign-in guard
+  also checks the matched route as well as the path. Escapes that are needed
+  (spaces, `/` inside a value, query strings) work as before.
+- **Offline data.** When a browser stops being trusted, the app clears its
+  cached household data and offline copies.
+- **Links that are spent once** (invites, reset and recovery links) are spent
+  in the same database transaction that uses them.
+
+## Known limits
+
+- **Not yet tested on real phones.** Android Chrome, iPhone Safari and the
+  iPhone Home Screen app are still to be tested. Chromium emulating a phone
+  is not counted as verification.
+
+- The "home network / outside" hint is a guess from the connection; behind a
+  listed proxy it is only as good as that proxy. It never decides anything.
+- A grown-up who is not an admin cannot approve devices: the household needs
+  an admin at hand for each new device.
+- Six-digit day-month-year dates that are nobody's birthday in the household
+  are allowed (see [PINs](#pins)).
+- Restoring a backup on a new address needs a recovery link (see
+  [Recovery](#recovery)).
+- On iPhone and iPad, a Homewick added to the Home Screen may keep its own
+  cookies, separate from Safari's, so it may need approving once more.

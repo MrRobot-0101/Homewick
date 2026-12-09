@@ -11,7 +11,7 @@ import type {
   WeatherDay,
   WeatherForecast,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { addDays } from '../../core/util.js';
 import { CATALOGUE } from './catalogue.js';
 import { analyseDays } from './days.js';
@@ -1096,8 +1096,8 @@ describe('discover API', () => {
   describe('suggestions', () => {
     /** Two adults and a six-year-old. */
     const addFamily = async () => {
-      await t.api('POST', '/api/members', { name: 'Sam', role: 'adult' });
-      await t.api('POST', '/api/members', { name: 'Mia', role: 'child', birthday: '2019-09-02' });
+      await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'adult' });
+      await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Mia', role: 'child', birthday: '2019-09-02' });
     };
     const get = async (query = '') => {
       const res = await t.api<Suggestion[]>('GET', `/api/discover/suggestions${query}`);

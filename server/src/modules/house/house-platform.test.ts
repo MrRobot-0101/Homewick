@@ -7,7 +7,7 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, DeletedItem, HouseEmergencyInfo, HouseMeter, HouseMortgageView, HouseSettings, SearchResults } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { houseCtx } from './common.js';
 import { addressForDisplay } from './contacts.js';
 import house from './index.js';
@@ -30,10 +30,7 @@ async function as<T = any>(t: TestApp, cookie: string | null, method: Method, ur
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 let t: TestApp;
@@ -133,7 +130,7 @@ describe('meter readings (decision 35)', () => {
     expect(noted.body.latest).toMatchObject({ note: 'From the bill', value: 1_290 });
 
     // The person who corrected it leaves the family: the history still says it was corrected.
-    expect((await t.api('DELETE', `/api/members/${adult.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${adult.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const after = (await t.api<HouseMeter>('GET', `/api/house/meters/${m.id}`)).body;
     expect(after.readings.map((r) => r.value)).toEqual([1_290, 1_000]);
     expect(after.corrected).toHaveLength(1);

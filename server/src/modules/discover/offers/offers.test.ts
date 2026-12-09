@@ -1,7 +1,7 @@
 import zlib from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { displayCookie } from '../../../test/scenario-kit.js';
 import { fixtureFetch, testContext } from '../sources/testing.js';
 import type { IngestMeta } from '../sources/types.js';
@@ -615,7 +615,7 @@ describe('offers and memberships over HTTP', () => {
     const feeds = (await t.api<{ extra: { key: string; url: string }[] }>('GET', '/api/discover/feeds')).body;
     expect(feeds.extra.map((f) => f.key)).toEqual(expect.arrayContaining(['offers-member-events', 'offers-expiries', 'offers-ballots', 'offers-releases']));
     // Children do not get the household feed addresses.
-    expect((await as<{ extra: unknown[] }>(finn.cookie, 'GET', '/api/discover/feeds')).body.extra).toEqual([]);
+    expect((await as(finn.cookie, 'GET', '/api/discover/feeds')).status).toBe(403);
     const pathOf = (key: string) => new URL(feeds.extra.find((f) => f.key === key)!.url).pathname;
 
     const releases = await as(null, 'GET', pathOf('offers-releases'));
@@ -661,8 +661,8 @@ describe('offers and memberships over HTTP', () => {
     expect(after).toMatch(/SEQUENCE:1/);
 
     // Revoking the household token: the old addresses stop at once.
-    expect((await as(sam.cookie, 'POST', '/api/discover/feeds/household/rotate')).status).toBe(403);
-    expect((await t.api('POST', '/api/discover/feeds/household/rotate')).status).toBe(200);
+    expect((await as(sam.cookie, 'POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).status).toBe(403);
+    expect((await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).status).toBe(200);
     expect((await as(null, 'GET', pathOf('offers-releases'))).status).toBe(404);
   });
 

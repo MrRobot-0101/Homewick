@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.7.1
+
+Released 2026-12-09. Household security, and Homewick Free and Plus (this includes 0.7.0, which was not published
+separately). Homewick makes and verifies a backup first, then updates the database. **Read "Before you update"
+first**: after this update every phone, computer and wall display must be approved once by a family admin.
+
+### Before you update
+
+- **An admin should be signed in somewhere**, ideally on the computer or phone they use most. After the update
+  they confirm their PIN there, and that device approves everyone else's. If no admin is signed in anywhere, use
+  the recovery command in [docs/SECURITY.md](docs/SECURITY.md#recovery).
+- **Behind a reverse proxy (Caddy, Pangolin, Tailscale), set `HEARTH_TRUST_PROXY`.** Homewick now believes
+  forwarded headers only from the same machine, unless you list the proxy's address. Without it everything still
+  works, but everyone behind the proxy shares one limit on wrong PINs. The values for Docker, Caddy and Pangolin
+  are in [Reverse proxies](docs/SECURITY.md#reverse-proxies), and **Settings → Integrations → Remote access**
+  shows the address to list.
+- **Set `PUBLIC_URL`** to the household's `https://` address, if you haven't already.
+
+### Security
+
+- **A security fix that matters.** Writing part of an address with %-escapes got past the sign-in check, so some
+  household information could be read without signing in. Such addresses are now refused. Please update.
+- **PINs are at least 6 digits** and can't be easy to guess, a date or a family birthday. Everyone with a shorter
+  or easy PIN is asked once to choose a new one. Until they do they can read the household but not change anything.
+- **Trusted devices.** A new phone, computer or wall display asks to join. A family admin approves it with their
+  PIN, by typing the code it shows or from **Settings → Trusted devices**, where each device can be renamed or
+  removed. Removing a device signs it out at once. A copied cookie doesn't work on another browser.
+- **After the update:** an admin's device that was already signed in is kept once they confirm their PIN on it.
+  Everyone else's device signs out and waits for an admin to approve it. A device that isn't approved within 30
+  days must ask again.
+- **Only admins approve devices and add children.** Removing a family member needs the admin's PIN.
+- **Wall displays** pair with a code, like any other device, and stay read-only unless set otherwise.
+- **Private calendar links are for admins only.** **Settings → Private calendar links** lets an admin copy,
+  replace or switch off the family calendar link and the Discover links. Calendar apps already subscribed keep
+  working until a link is replaced.
+- **Recovery:** if no admin can get in, a one-time link from the server's command line (valid 30 minutes)
+  restores access.
+
+### Homewick Free and Plus
+
+- **Households that already use Homewick keep every feature.** Nothing changes for them yet, and
+  **Settings → Licence** says so.
+- New installations start on **Homewick Free**. **Plus** features show what they do and that they need Plus.
+  Safety features (emergency information, medication and critical reminders, safeguarding) are always free.
+- A Plus licence is a small file added in **Settings → Licence**. It is checked on your server, offline; Homewick
+  never contacts the licensing service. Plus licences are not on sale yet.
+
+Real phones haven't been tested with this release yet. If something doesn't work on yours, please say so.
+
 ## 0.6.3
 
 Released 2026-12-08. Safeguarding for children's chats with Ember. Updating makes and verifies a backup first.

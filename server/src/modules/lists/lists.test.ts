@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { List, ListItem, ListWithItems } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { AISLES, AISLE_KEYWORD_COUNT, aisleFor } from './aisles.js';
 import { previewOf } from './notifier.js';
 import { mergeQuantity, parseQuantity } from './quantity.js';
@@ -44,9 +44,7 @@ describe('lists module', () => {
   const get = async (listId: string) => (await t.api<ListWithItems>('GET', `/api/lists/${listId}`)).body;
 
   async function displaySession() {
-    const link = await t.api('POST', '/api/auth/display-links', { name: 'Hall' });
-    const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    return as(`hearth_session=${login.cookies[0].value}`);
+    return as((await t.pairDisplay('Hall')).cookie);
   }
 
   /* ───────────────────────────── Lists ───────────────────────────── */
@@ -552,7 +550,7 @@ describe('lists module', () => {
     const sam = await t.addMember({ name: 'Sam' });
     const item = (await as(sam.cookie)<ListItem>('POST', `/api/lists/${todo.id}/items`, { text: 'Fix bike', assigneeId: sam.member.id })).body;
     await as(sam.cookie)('PATCH', `/api/lists/${todo.id}/items/${item.id}`, { done: true });
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect((await get(todo.id)).items[0]).toMatchObject({ text: 'Fix bike', done: true, doneBy: null, assigneeId: null, createdBy: null });
   });
 

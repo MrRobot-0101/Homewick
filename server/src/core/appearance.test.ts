@@ -147,10 +147,12 @@ describe('household default on upgrade', () => {
     expect(res.statusCode).toBe(200);
     const settings = (await app.inject({ method: 'GET', url: '/api/settings', headers: { cookie: cookieFrom(res) } })).json<HouseholdSettings>();
     expect(settings.appearance).toEqual({ palette: 'woodland', scheme: 'system' });
+    // A device the household has not approved is not told the household's choice.
+    expect((await app.inject({ method: 'GET', url: '/api/auth/status' })).json<AuthStatus>().appearance).toBeUndefined();
     await app.close();
     // Restarting changes nothing.
     const again = await buildApp(config);
-    expect((await again.inject({ method: 'GET', url: '/api/auth/status' })).json<AuthStatus>().appearance?.palette).toBe('woodland');
+    expect((await again.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie: cookieFrom(res) } })).json<AuthStatus>().appearance?.palette).toBe('woodland');
     await again.close();
   });
 
@@ -168,7 +170,7 @@ describe('household default on upgrade', () => {
     await app.close();
 
     const upgraded = await buildApp(config);
-    const status = (await upgraded.inject({ method: 'GET', url: '/api/auth/status' })).json<AuthStatus>();
+    const status = (await upgraded.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie } })).json<AuthStatus>();
     expect(status.appearance).toEqual({ palette: 'classic', scheme: 'system' });
     const settings = (await upgraded.inject({ method: 'GET', url: '/api/settings', headers: { cookie } })).json<HouseholdSettings>();
     expect(settings.appearance?.palette).toBe('classic');
@@ -181,12 +183,12 @@ describe('household default on upgrade', () => {
   it('an existing household with no saved settings row at all also keeps Classic', async () => {
     const config = fresh();
     const app = await buildApp(config);
-    await setup(app);
+    const cookie = cookieFrom(await setup(app));
     app.db.prepare("DELETE FROM settings WHERE key = 'household'").run();
     app.db.prepare("DELETE FROM _migrations WHERE id = 'core-settings-002-appearance'").run();
     await app.close();
     const upgraded = await buildApp(config);
-    expect((await upgraded.inject({ method: 'GET', url: '/api/auth/status' })).json<AuthStatus>().appearance?.palette).toBe('classic');
+    expect((await upgraded.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie } })).json<AuthStatus>().appearance?.palette).toBe('classic');
     await upgraded.close();
   });
 });
@@ -239,7 +241,7 @@ describe('appearance permissions', () => {
     expect((await t.api('PATCH', '/api/settings', { appearance: 'dark' })).status).toBe(400);
     // Everyone (and the sign-in screen) can read it.
     expect((await as(kid.cookie, 'GET', '/api/settings')).json<HouseholdSettings>().appearance).toEqual({ palette: 'terracotta', scheme: 'dark' });
-    expect((await t.app.inject({ method: 'GET', url: '/api/auth/status' })).json<AuthStatus>().appearance).toEqual({ palette: 'terracotta', scheme: 'dark' });
+    expect((await t.app.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie: t.deviceCookie } })).json<AuthStatus>().appearance).toEqual({ palette: 'terracotta', scheme: 'dark' });
   });
 
   it('wall displays have their own look, set by admins only, and never a member’s', async () => {

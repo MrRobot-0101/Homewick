@@ -293,9 +293,27 @@ export function registerHealth(app: FastifyInstance): HealthService {
   let lastProxyAt = 0;
   app.addHook('onRequest', async (req: FastifyRequest) => {
     const expected = app.config.publicUrl ? publicHost(app.config.publicUrl) : null;
-    if (!expected) return;
-    const fwdHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0]!.trim().toLowerCase();
+    // The entry the nearest proxy added (the last), as Fastify reads it.
+    const fwdHost = (String(req.headers['x-forwarded-host'] ?? '').split(',').pop() ?? '').trim().toLowerCase();
     if (!fwdHost) return;
+    const peer = String(req.socket.remoteAddress ?? '').replace(/^::ffff:/i, '');
+    if (!app.proxyTrust.trusts(req.socket.remoteAddress)) {
+      // Proxy headers from a connection Homewick does not believe: ignored (core/proxy.ts). Say so, once a minute at most.
+      const key = `untrusted:${peer}`;
+      if (key === lastProxyKey && Date.now() - lastProxyAt < 60_000) return;
+      lastProxyKey = key;
+      lastProxyAt = Date.now();
+      app.log.warn(`Ignored X-Forwarded-* headers from ${peer}, which HEARTH_TRUST_PROXY does not list. If that is your reverse proxy, add its address (see "Reverse proxies" in docs/SECURITY.md).`);
+      report('pangolin', {
+        status: 'warning',
+        ok: false,
+        message: `Requests arrive through a proxy at ${peer.slice(0, 60)} that Homewick does not trust, so it cannot tell who is connecting or whether they use https. Add it to HEARTH_TRUST_PROXY if it is yours.`,
+        verified: false,
+        detail: { publicHost: expected ?? '', untrustedProxy: peer.slice(0, 60) },
+      });
+      return;
+    }
+    if (!expected) return;
     const fwdProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]!.trim().toLowerCase();
     const matches = fwdHost === expected && fwdProto === 'https';
     const key = `${matches}:${fwdHost}:${fwdProto}`;

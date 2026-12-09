@@ -4,7 +4,8 @@ import { useAuth } from './lib/auth';
 import { useRealtime } from './lib/realtime';
 import { useAppearanceSync } from './lib/theme';
 import { AppShell } from './shell/AppShell';
-import { JoinPage, LoginPage, SetPinPage, SetupPage } from './features/auth/AuthPages';
+import { JoinPage, LoginPage, NewDevicePage, PinUpdatePage, SetPinPage, SetupPage } from './features/auth/AuthPages';
+import { ParentPinHost } from './features/auth/ParentPin';
 import { LoadingBlock } from './ui';
 
 import { AreaGate } from './shell/areas';
@@ -40,11 +41,14 @@ export function App() {
   // An invite or PIN reset link works whoever was signed in on this browser before.
   if (pathname === '/join' && (!signedIn || new URLSearchParams(window.location.search).has('code'))) return <JoinPage />;
   if (!status.setupComplete) return <SetupPage />;
-  if (!signedIn) return <LoginPage />;
+  // A device the household has not approved sees nothing but how to ask (the server sends nothing else).
+  if (!signedIn) return status.device?.status === 'approved' && status.device.kind !== 'display' ? <LoginPage /> : <NewDevicePage />;
   if (status.session?.mustSetPin) return <SetPinPage />;
+  if (status.session?.pinUpdate) return <PinUpdatePage />;
 
   return (
     <Suspense fallback={<LoadingBlock />}>
+      <ParentPinHost />
       <Routes>
         <Route path="/display" element={<Display />} />
         {isDisplay ? (

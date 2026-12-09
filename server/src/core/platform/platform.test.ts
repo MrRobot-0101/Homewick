@@ -154,9 +154,9 @@ describe('platform services over HTTP', () => {
       log('Alex tidied up');
       t.app.services.trash!.put({ recordType: 'lists.thing', recordId: 'z', title: 'Old list', snapshot: {}, actor: { memberId: sam.member.id } });
       // A real sign-in line about him (core writes these as admin-only lines, pointing at the member).
-      const again = await t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: sam.member.id, pin: TEST_PIN }, headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0' } });
+      const again = await t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: sam.member.id, pin: TEST_PIN }, headers: { cookie: t.deviceCookie, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0' } });
       expect(again.statusCode).toBe(200);
-      expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+      expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
       const page = await t.api<ActivityPage>('GET', '/api/activity');
       expect(page.body.entries.map((e) => e.summary)).toContain('Sam made a list');
       // His lines read as a former member's: no id, no link back to him; other people's lines are untouched.

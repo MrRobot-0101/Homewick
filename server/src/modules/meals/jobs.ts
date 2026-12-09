@@ -12,6 +12,7 @@ import { isDisplay, quietMeal } from './prefs.js';
 import type { RecipeStore } from './recipes.js';
 import type { MealsState } from './state.js';
 import { containsPhrase, matchKey } from './units.js';
+import { entitled } from '../../core/licensing/index.js';
 
 export interface NudgeResult {
   defrost: boolean;
@@ -90,7 +91,7 @@ export function registerToday(app: FastifyInstance, state: MealsState, deps: { r
     const cookIsChild = !!t.cook && members.find((m) => m.id === t.cook!.id)?.role === 'child';
     const defrostTo = t.cook ? (cookIsChild ? [...new Set([t.cook.id, ...adults])] : [t.cook.id]) : adults;
 
-    if (settings.defrostNudge && now >= settings.defrostTime && now < later(settings.defrostTime, 5) && t.defrost.length && state.get<string>('nudge:defrost') !== t.date) {
+    if (entitled(app, 'meals.useItUp') && settings.defrostNudge && now >= settings.defrostTime && now < later(settings.defrostTime, 5) && t.defrost.length && state.get<string>('nudge:defrost') !== t.date) {
       const names = t.defrost.map((d) => d.name.toLowerCase());
       await notify.send({
         kind: 'meal',

@@ -1,3 +1,4 @@
+import type { ProxyTrust } from './proxy.js';
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import type {
@@ -262,6 +263,8 @@ export interface SettingsStore {
 export interface Bus {
   /** Tell every connected client that data under `topic` changed. */
   publish(topic: Topic): void;
+  /** Close the live streams of these sessions (they were signed out or their device was revoked). */
+  drop?(sessionIds: string[]): void;
 }
 
 export interface Scheduler {
@@ -277,6 +280,8 @@ export interface Scheduler {
 declare module 'fastify' {
   interface FastifyInstance {
     config: Config;
+    /** Which reverse proxies' X-Forwarded-* headers are believed (HEARTH_TRUST_PROXY, core/proxy.ts). */
+    proxyTrust: ProxyTrust;
     db: Database.Database;
     bus: Bus;
     settings: SettingsStore;
@@ -284,8 +289,14 @@ declare module 'fastify' {
     services: Services;
     /** Household registry: modules report costs and upcoming dated items here. See core/registry.ts. */
     registry: Registry;
+    /** Every API route (method and URL pattern), for the licensing route audit test. */
+    routeTable: readonly { method: string; url: string }[];
+    /** Every background job name, for the same audit. */
+    jobTable: readonly string[];
     /** False when the household has switched this area off (Settings → Areas of Hearth). Unknown names are always on. */
     moduleEnabled(key: string): boolean;
+    /** Editions and Plus capabilities (core/licensing). */
+    entitlements: import('./licensing/service.js').EntitlementService;
     /** Look up a member (throws 404 when missing). */
     getMember(id: ID): Member;
     listMembers(): Member[];

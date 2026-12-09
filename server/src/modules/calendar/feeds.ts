@@ -278,11 +278,13 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
 
   /* ─────────────────────────────── Export ───────────────────────────── */
 
+  /** 24 random bytes (192 bits), base64url: far beyond guessing, and short enough for a calendar app. */
   const newToken = (): string => crypto.randomBytes(24).toString('base64url');
 
+  /** The feed's token: made the first time anyone asks, '' while an admin has turned the feed off (null = never made). */
   function exportToken(): string {
     let token = store.meta(TOKEN_KEY);
-    if (!token) {
+    if (token === null) {
       token = newToken();
       store.setMeta(TOKEN_KEY, token);
     }
@@ -290,23 +292,43 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   }
 
   function exportInfo(req: FastifyRequest, token: string): CalendarExportInfo {
+    if (!token) return { icsUrl: null, webcalUrl: null };
     const icsUrl = `${originOf(req)}/ical/${token}.ics`;
     return { icsUrl, webcalUrl: icsUrl.replace(/^https?:\/\//i, 'webcal://') };
   }
 
-  // The address is a lasting key to the whole calendar that works without signing in, so a wall display (which
-  // never needs it, and is often in a shared room) does not get it: unlinking the display must take its access away.
-  app.get('/api/calendar/export', async (req): Promise<CalendarExportInfo> => {
-    if (req.auth?.role === 'display') throw httpError(403, 'forbidden', 'The wall display cannot share the calendar address');
-    return exportInfo(req, exportToken());
-  });
+  const recordFeed = (req: FastifyRequest, action: string, summary: string) => {
+    try {
+      app.services.activity?.record({ module: 'auth', url: null, adminOnly: true, action, recordType: 'calendar-feed', recordId: null, summary, actor: { memberId: req.auth?.memberId ?? null, viaDisplay: false } });
+    } catch (err) {
+      app.log.warn({ err }, 'could not write to the activity log');
+    }
+  };
 
+  // The address is a lasting key to the whole calendar that works without signing in, so only admins see it: not
+  // children, not other grown-ups, never a wall display (often in a shared room). Every plan: it is not a Plus feature.
+  app.get('/api/calendar/export', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => exportInfo(req, exportToken()));
+
+  // A new address (the old one stops working at once), or turning the feed back on: an admin, with their PIN.
   app.post('/api/calendar/export/rotate', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => {
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
+    const parent = app.hearthAuth.confirmParent(req, body.parentPin);
     const token = newToken();
     store.setMeta(TOKEN_KEY, token);
-    // The old address stops working at once; anyone showing the link should refetch it.
+    recordFeed(req, 'calendar-feed-rotated', `${parent.name} made a new calendar feed address; the old one stopped working`);
+    // Anyone showing the link should refetch it.
     app.bus.publish('feeds');
     return exportInfo(req, token);
+  });
+
+  // Turn the feed off: the address stops working at once and none is handed out until an admin makes a new one.
+  app.delete('/api/calendar/export', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => {
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
+    const parent = app.hearthAuth.confirmParent(req, body.parentPin);
+    store.setMeta(TOKEN_KEY, '');
+    recordFeed(req, 'calendar-feed-revoked', `${parent.name} turned the calendar feed off; its address stopped working`);
+    app.bus.publish('feeds');
+    return exportInfo(req, '');
   });
 
   const sameToken = (given: string, actual: string): boolean => {

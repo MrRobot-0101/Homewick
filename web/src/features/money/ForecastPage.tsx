@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useFeature } from '../../lib/licence';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import type { CostKind, MoneyForecast, MoneyForecastMonth } from '@hearth/shared';
@@ -201,8 +202,13 @@ function MonthDetail({ m, f }: { m: MoneyForecastMonth; f: MoneyForecast }) {
 
 /** /money/forecast — the next twelve months, with every cost in the month it really falls. */
 export function ForecastPage() {
-  const query = useForecast(12);
+  const { access } = useFeature('money.forecast');
+  const query = useForecast(12, access === 'full');
   const [picked, setPicked] = useState<string | null>(null);
+
+  // On Free the forecast is not worked out (the note at the top of the page explains Plus). Budgets, payments
+  // and everything else in Money stay readable.
+  if (access !== 'full') return <MoneyPage subtitle="The next twelve months, month by month">{null}</MoneyPage>;
 
   return (
     <MoneyPage subtitle="The next twelve months, month by month">

@@ -8,7 +8,7 @@ import { expect, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Member } from '@hearth/shared';
 import { addDays, localDate } from '../core/util.js';
-import { createTestApp, pinFor, type TestApp } from './helpers.js';
+import { cookieFrom, createTestApp, pinFor, TEST_PIN, type TestApp } from './helpers.js';
 
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -58,21 +58,15 @@ export async function ok<T = any>(t: TestApp, cookie: string, method: Method, ur
 /** Add a member and sign them in. Grown-ups get `TEST_PIN` (they must have a PIN) and sign in with it. */
 export async function join(t: TestApp, input: { name: string; role: 'admin' | 'adult' | 'child'; birthday?: string; pin?: string | null }): Promise<Person> {
   const pin = pinFor(input.role, input.pin);
-  const created = await t.api<Member>('POST', '/api/members', { ...input, pin });
+  const created = await t.api<Member>('POST', '/api/members', { ...input, pin, parentPin: TEST_PIN });
   expect(created.status, JSON.stringify(created.body)).toBe(200);
-  const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: created.body.id, ...(pin ? { pin } : {}) } });
+  const login = await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: t.deviceCookie }, payload: { memberId: created.body.id, ...(pin ? { pin } : {}) } });
   expect(login.statusCode, login.body).toBe(200);
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return { member: created.body, cookie: `hearth_session=${session!.value}` };
+  return { member: created.body, cookie: cookieFrom(login, t.deviceCookie) };
 }
 
 export async function displayCookie(t: TestApp, name = 'Hall'): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name });
-  expect(link.status).toBe(200);
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  expect(login.statusCode).toBe(302);
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay(name)).cookie;
 }
 
 /**

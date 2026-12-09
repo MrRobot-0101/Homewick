@@ -307,10 +307,7 @@ describe('notify.send', () => {
   });
 
   it('sends household-wide news to wall displays but never member-targeted pushes', async () => {
-    const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-    const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    const session = login.cookies.find((c) => c.name === 'hearth_session')!;
-    const display = `hearth_session=${session.value}`;
+    const display = (await t.pairDisplay('Kitchen')).cookie;
 
     expect((await subscribe(display, 'wall')).status).toBe(200);
     expect(t.app.db.prepare('SELECT member_id FROM push_subscriptions').get()).toEqual({ member_id: null });

@@ -15,7 +15,8 @@ import type {
   LocalEventPage,
   LocalEventQuery,
 } from '@hearth/shared';
-import { api, qs } from '../../../lib/api';
+import { api, apiRequest, qs } from '../../../lib/api';
+import { withParentPin } from '../../auth/ParentPin';
 import { toast, toastError } from '../../../ui';
 
 // Every key starts with 'discover' so the server's 'discover' live updates refresh them all.
@@ -128,11 +129,46 @@ export function useSaveMyPrefs() {
 
 export function useFeedActions() {
   const qc = useQueryClient();
-  const done = (info: DiscoverFeedsInfo) => qc.setQueryData(K.feeds, info);
+  const done = (info: DiscoverFeedsInfo | null) => {
+    if (info) qc.setQueryData(K.feeds, info);
+  };
   return {
-    createPersonal: useMutation({ mutationFn: () => api.post<DiscoverFeedsInfo>('/api/discover/feeds/personal'), onSuccess: done, onError: toastError }),
-    revokePersonal: useMutation({ mutationFn: () => api.delete<DiscoverFeedsInfo>('/api/discover/feeds/personal'), onSuccess: done, onError: toastError }),
-    rotateHousehold: useMutation({ mutationFn: () => api.post<DiscoverFeedsInfo>('/api/discover/feeds/household/rotate'), onSuccess: done, onError: toastError }),
+    // Feed addresses are credentials (admins only); making, replacing or switching one off takes the admin's PIN.
+    createPersonal: useMutation({
+      mutationFn: () =>
+        withParentPin({ title: 'Make your calendar link?', body: 'A private link for your calendar app. The old one, if any, stops working.', confirmLabel: 'Make the link' }, (parentPin) =>
+          api.post<DiscoverFeedsInfo>('/api/discover/feeds/personal', { parentPin }),
+        ),
+      onSuccess: done,
+      onError: toastError,
+    }),
+    revokePersonal: useMutation({
+      mutationFn: () =>
+        withParentPin({ title: 'Switch off your calendar?', body: 'The link stops working straight away.', confirmLabel: 'Switch off', danger: true }, (parentPin) =>
+          apiRequest<DiscoverFeedsInfo>('DELETE', '/api/discover/feeds/personal', { parentPin }),
+        ),
+      onSuccess: done,
+      onError: toastError,
+    }),
+    // The household links are a lasting key to the household's feeds: replacing or switching them off takes an admin's PIN.
+    rotateHousehold: useMutation({
+      mutationFn: () =>
+        withParentPin(
+          { title: 'Make new household links?', body: 'Every household and category link stops working straight away. Anyone subscribed will need a new link. Personal links are not affected.', confirmLabel: 'Make new links', danger: true },
+          (parentPin) => api.post<DiscoverFeedsInfo>('/api/discover/feeds/household/rotate', { parentPin }),
+        ),
+      onSuccess: done,
+      onError: toastError,
+    }),
+    revokeHousehold: useMutation({
+      mutationFn: () =>
+        withParentPin(
+          { title: 'Switch the household links off?', body: 'Every household and category link stops working straight away, until you make new ones. Personal links are not affected.', confirmLabel: 'Switch off', danger: true },
+          (parentPin) => apiRequest<DiscoverFeedsInfo>('DELETE', '/api/discover/feeds/household', { parentPin }),
+        ),
+      onSuccess: done,
+      onError: toastError,
+    }),
   };
 }
 

@@ -5,7 +5,7 @@
  *  - permissions: signed out, child, wall display, and revoked or rotated feed links.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { displayCookie, noInternet } from '../../../test/scenario-kit.js';
 import { addDays, localDate } from '../../../core/util.js';
 import { parseIcs } from '../../calendar/ics.js';
@@ -163,9 +163,13 @@ describe('local events routes', () => {
     for (const e of kid.json().events) expect(e.categories).toContain('family');
     expect((await t.app.inject({ method: 'PUT', url: '/api/discover/prefs', headers: { cookie: finn.cookie }, payload: { radiusKm: 5 } })).statusCode).toBe(403);
     expect((await get('/api/discover/admin/sources', finn.cookie)).statusCode).toBe(403);
-    const feeds = (await get('/api/discover/feeds', finn.cookie)).json();
-    expect(feeds.household).toEqual([]);
-    expect(feeds.categories).toEqual([]);
+    // Feed addresses are credentials: admins only (a child never sees one, nor makes one).
+    for (const url of ['/api/discover/feeds', '/api/discover/feeds/links']) {
+      const res = await get(url, finn.cookie);
+      expect(res.statusCode, url).toBe(403);
+      expect(res.body).not.toContain('/ical/');
+    }
+    expect((await t.app.inject({ method: 'POST', url: '/api/discover/feeds/personal', headers: { cookie: finn.cookie }, payload: { parentPin: TEST_PIN } })).statusCode).toBe(403);
   });
 
   it('the wall display can look, but not save, hide, add or have feeds', async () => {
@@ -220,14 +224,29 @@ describe('local events routes', () => {
     expect(musicIcs).not.toMatch(/SUMMARY:Comedy Club Night/);
 
     expect((await get('/ical/discover/not-a-real-token/local-events.ics')).statusCode).toBe(404);
-    await t.api('POST', '/api/discover/feeds/household/rotate');
+    expect((await t.api('POST', '/api/discover/feeds/household/rotate')).body).toMatchObject({ error: 'parent_pin_required' });
+    expect((await get(main)).statusCode).toBe(200);
+    await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN });
     expect((await get(main)).statusCode).toBe(404);
     const fresh = (await t.api('GET', '/api/discover/feeds')).body;
     expect((await get(path(fresh.household[0].url))).statusCode).toBe(200);
+
+    // Switched off: every household link stops, none is handed out, personal links are untouched.
+    const personal = (await t.api('POST', '/api/discover/feeds/personal', { parentPin: TEST_PIN })).body.personal.url;
+    expect((await t.api('DELETE', '/api/discover/feeds/household')).body).toMatchObject({ error: 'parent_pin_required' });
+    const off = (await t.api('DELETE', '/api/discover/feeds/household', { parentPin: TEST_PIN })).body;
+    expect(off).toMatchObject({ household: [], categories: [], extra: [], householdOff: true });
+    expect((await get(path(fresh.household[0].url))).statusCode).toBe(404);
+    expect((await t.api('GET', '/api/discover/feeds')).body).toMatchObject({ household: [], householdOff: true });
+    expect((await get(path(personal))).statusCode).toBe(200);
+    const on = (await t.api('POST', '/api/discover/feeds/household/rotate', { parentPin: TEST_PIN })).body;
+    expect(on.householdOff).toBeUndefined();
+    expect((await get(path(on.household[0].url))).statusCode).toBe(200);
   });
 
   it('a personal feed follows that person’s choices and stops at once when revoked', async () => {
-    const made = (await t.api('POST', '/api/discover/feeds/personal')).body;
+    expect((await t.api('POST', '/api/discover/feeds/personal')).body).toMatchObject({ error: 'parent_pin_required' });
+    const made = (await t.api('POST', '/api/discover/feeds/personal', { parentPin: TEST_PIN })).body;
     const url = made.personal.url.replace(/^https?:\/\/[^/]+/, '');
     await t.api('PUT', '/api/discover/prefs/me', { categories: ['sports-exhibitions'] });
     const ics = unfold((await get(url)).body);
@@ -235,8 +254,40 @@ describe('local events routes', () => {
     expect(ics).not.toMatch(/SUMMARY:Radio Days: a Tribute Night/);
     // The personal token cannot open the household feed.
     expect((await get(url.replace('/me.ics', '/local-events.ics'))).statusCode).toBe(404);
-    await t.api('DELETE', '/api/discover/feeds/personal');
+    expect((await t.api('DELETE', '/api/discover/feeds/personal')).body).toMatchObject({ error: 'parent_pin_required' });
+    expect((await get(url)).statusCode).toBe(200);
+    await t.api('DELETE', '/api/discover/feeds/personal', { parentPin: TEST_PIN });
     expect((await get(url)).statusCode).toBe(404);
+  });
+
+  it('only admins see or change feed links; an admin can switch off anyone’s personal link', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const asJo = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => t.app.inject({ method, url, headers: { cookie: jo.cookie }, ...(payload ? { payload } : {}) });
+    for (const [method, url] of [
+      ['GET', '/api/discover/feeds'],
+      ['GET', '/api/discover/feeds/links'],
+      ['POST', '/api/discover/feeds/personal'],
+      ['DELETE', '/api/discover/feeds/personal'],
+      ['POST', '/api/discover/feeds/household/rotate'],
+      ['DELETE', '/api/discover/feeds/household'],
+      ['DELETE', `/api/discover/feeds/personal/${t.admin.id}`],
+    ] as const) {
+      const res = await asJo(method, url, { parentPin: TEST_PIN });
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+      expect(res.body).not.toContain('/ical/');
+    }
+    // A link Jo made before links were admin-only: the admin sees it (without its address) and switches it off.
+    const before = t.app.db.prepare(`INSERT INTO discover_feed_tokens (token, kind, member_id, created_at) VALUES (?, 'member', ?, ?)`);
+    const jos = 'J'.repeat(32);
+    before.run(jos, jo.member.id, new Date().toISOString());
+    expect((await get(`/ical/discover/${jos}/me.ics`)).statusCode).toBe(200);
+    const links = (await t.api('GET', '/api/discover/feeds/links')).body;
+    expect(links.personal).toEqual([expect.objectContaining({ memberId: jo.member.id, name: 'Jo', mine: false, url: null })]);
+    expect(JSON.stringify(links)).not.toContain(jos);
+    expect((await t.api('DELETE', `/api/discover/feeds/personal/${jo.member.id}`)).body).toMatchObject({ error: 'parent_pin_required' });
+    expect((await t.api('DELETE', `/api/discover/feeds/personal/${jo.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect((await get(`/ical/discover/${jos}/me.ics`)).statusCode).toBe(404);
+    expect((await t.api('GET', '/api/discover/feeds/links')).body.personal).toEqual([]);
   });
 
   it('the calendar layer lists events for a range, never as household events', async () => {

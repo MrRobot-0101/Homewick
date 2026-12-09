@@ -36,43 +36,44 @@ precaution.
 
 ## Pairing a display
 
-A display does not sign in as a person. Instead an admin creates a pairing
-link, and the screen that opens it becomes a display.
+A display does not sign in as a person. A parent pairs it with a short code,
+and from then on it shows the family dashboard and nothing else: nobody can
+sign in on it, and it cannot change settings or approve anything.
 
-1. On your own phone or computer, go to **Settings → Wall display**.
-2. Under **Displays**, add a display and give it a name ("Kitchen tablet").
-3. Homewick shows a link and a QR code. **It is shown only this once**, so keep
-   the page open until the screen is set up.
-4. On the screen itself, open the link in its web browser — scan the QR code
-   with a tablet's camera, or type or paste the link.
-5. The screen pairs itself and shows the display. It stays signed in from then
-   on; its everyday address is simply your Homewick address followed by
-   `/display`.
+1. On the screen itself, open your Homewick address in its web browser. It
+   shows **This device needs approval**.
+2. Choose **Set up as a wall display**. The screen shows a code such as
+   `DDSZ-HXQN`. It works once, for ten minutes.
+3. On your own phone or computer, go to **Settings → Trusted devices** and
+   choose **Pair a wall display** (or **Settings → Wall display → Pair a
+   display**). Type the code, give the display a name ("Kitchen tablet") and
+   confirm with your PIN.
+4. The screen moves on by itself and shows the display. Its everyday address is
+   your Homewick address followed by `/display`.
 
-Anyone holding a pairing link can see your family's display, so do not pass it
-around. To sign a screen out — or if a link goes astray — remove that display
-in **Settings → Wall display**; it stops working immediately. A paired screen
-stays signed in for a little over a year, after which you pair it again.
+To give a second screen the same set-up, use the link icon next to that
+display in **Settings → Wall display** and pair the new screen to it.
+
+To stop a screen showing Homewick, remove it in **Settings → Trusted
+devices** (or remove its settings in **Settings → Wall display**). It goes
+blank straight away and has to be paired again. A paired screen stays paired as
+long as it is used at least once every 400 days.
+
+Screens paired with an old pairing link before this version keep working.
+An old pairing link opened again no longer signs anything in: it only asks a
+parent to approve that screen.
 
 **Preview display** on the same settings page shows the display on the device
 in your hand, which is handy while you arrange the panels.
 
 ### Which address should the display use?
 
-The pairing link starts with whatever address Homewick knows itself by (your
-`PUBLIC_URL`, see [INSTALL.md](INSTALL.md#setting-public_url)). A wall display
-at home does not have to use that one. If your `https://` address only works
-through Tailscale, say, you can swap the start of the link for Homewick's local
-address and it will pair just the same:
-
-```
-https://pi.your-tailnet.ts.net/api/auth/display-login?key=AbC…
-            becomes
-http://raspberrypi.local:4000/api/auth/display-login?key=AbC…
-```
-
-If the display runs on the very computer that runs Homewick, use
-`http://localhost:4000/…`.
+Any address that reaches your Homewick works, as long as the screen keeps
+using the same one: the pairing is remembered per address by the screen's
+browser. If your `https://` address only works through Tailscale, say, a
+display at home can use Homewick's local address instead
+(`http://raspberrypi.local:4000`). If the display runs on the very computer
+that runs Homewick, use `http://localhost:4000`.
 
 One difference: over `https://` (or `localhost`) Homewick can ask the device to
 keep its screen awake. Over a plain `http://` address it cannot, so make sure
@@ -86,8 +87,8 @@ display that starts by itself when it is switched on.
 
 ### 1. Pair it
 
-Using the Pi's desktop, open Chromium, and open the pairing link once (see
-above). Check the display appears, then close Chromium. Use the normal
+Using the Pi's desktop, open Chromium at your Homewick address and pair it
+with a code (see above). Check the display appears, then close Chromium. Use the normal
 Chromium window for this, not an incognito one — the pairing is remembered in
 Chromium's ordinary profile.
 
@@ -213,7 +214,8 @@ crontab (`crontab -e`, without `sudo`) — the screen's name is whatever
 
 ### The simple way: Chrome
 
-1. Open the pairing link in Chrome and check the display appears.
+1. Open your Homewick address in Chrome, pair it with a code (see above) and
+   check the display appears.
 2. Tap the **⋮** menu → **Add to Home screen** → **Install**. Opened from its
    new icon, Homewick fills the screen with no address bar. (This needs an
    `https://` address; on plain `http://` you get a bookmark that opens in a
@@ -230,12 +232,11 @@ exactly this job: it starts with the tablet, keeps the screen on, and brings
 the page back if anything goes wrong. The basic version is free. It is on
 Google Play; for Fire tablets, download it from the maker's website.
 
-1. Install it and, when it asks for a **Start URL**, enter the pairing link.
-   The display appears.
+1. Install it and, when it asks for a **Start URL**, enter your Homewick
+   address. Pair it with a code (see above); the display appears.
 2. Open Fully's settings (swipe in from the left edge) and change
    **Web Content Settings → Start URL** to your Homewick address followed by
-   `/display`, for example `http://raspberrypi.local:4000/display`. (Leaving
-   the pairing link there would pair the tablet afresh on every restart.)
+   `/display`, for example `http://raspberrypi.local:4000/display`.
 3. Useful settings:
    - **Device Management → Keep Screen On**: on.
    - **Device Management → Launch on Boot**: on.

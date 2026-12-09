@@ -14,6 +14,7 @@ import { GoogleCalendarSetup } from './GoogleCalendarSetup';
 import { useSettingsQuery } from '../HouseholdSection';
 import { REDIRECT_PROBLEM_TEXT, redirectProblem, useGoogleStatus } from './googleData';
 import { Callout, Panel, QueryError } from './parts';
+import { PlusNotice } from '../../../lib/licence';
 
 /** What to say when Google sends someone back without a connection. */
 const PROBLEMS: Record<string, string> = {
@@ -99,6 +100,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
 
   return (
     <SettingsSection title="Google Calendar" description="Brings the events from your Google calendars into Homewick and keeps them up to date. Homewick only changes your Google Calendar if you switch that on. Samsung Calendar shows the same Google calendars, so it follows along too.">
+      <PlusNotice feature="calendar.googleSync" compact />
       {problem && (
         <Callout
           tone="danger"

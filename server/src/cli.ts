@@ -7,19 +7,24 @@
  *
  *   docker compose exec hearth node --import tsx src/cli.ts reset-pin "Kate"
  *
- * `reset-pin` prints a one-time link (good for 24 hours) that signs that person in and asks them
- * to choose a new PIN. It is for when the only admin has forgotten their PIN; an admin can make the
- * same link for anyone else in Settings → Family. It works while Hearth is running.
+ * `reset-pin` prints a one-time link (good for 24 hours) that asks that person to choose a new PIN.
+ * For an admin it is a recovery link, good for 30 minutes: the phone or computer it is opened on also becomes a trusted
+ * device, so a household whose parents have lost every trusted device (or forgotten their PINs) can get
+ * back in. Only someone who can run commands on the server can make one: knowing the household's
+ * address is never enough. For anyone else it is an ordinary reset link, and a parent still approves
+ * the device it is opened on. It works while Hearth is running. See "Recovery" in docs/SECURITY.md.
  */
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import { loadConfig } from './core/config.js';
-import { createResetLink, RESET_HOURS } from './core/auth.js';
+import { createResetLink, RECOVERY_MINUTES, RESET_HOURS } from './core/auth.js';
 
 function usage(): never {
   console.log(`Homewick command line
 
-  reset-pin "<name>"   Print a one-time link (${RESET_HOURS} hours) that lets this person choose a new PIN.
+  reset-pin "<name>"   Print a one-time link that lets this person choose a new PIN (${RESET_HOURS} hours).
+                       For an admin it is a recovery link: it also trusts the device it is opened on,
+                       and lasts ${RECOVERY_MINUTES} minutes.
   members              List the family members.
 `);
   process.exit(1);
@@ -61,9 +66,15 @@ function main(): void {
     }
     const member = matches[0]!;
     const publicUrl = loadConfig().publicUrl;
-    const link = createResetLink(db, member.id, publicUrl || 'http://<your Homewick address>');
-    console.log(`A one-time sign-in link for ${member.name}. Open it on their phone or computer within ${RESET_HOURS} hours;`);
-    console.log('it asks them to choose a new PIN and signs out their other devices.\n');
+    const recovery = member.role === 'admin';
+    const link = createResetLink(db, member.id, publicUrl || 'http://<your Homewick address>', recovery ? 'recovery' : 'reset');
+    console.log(`A one-time ${recovery ? 'recovery' : 'PIN reset'} link for ${member.name}. Open it on their phone or computer within ${recovery ? `${RECOVERY_MINUTES} minutes` : `${RESET_HOURS} hours`};`);
+    console.log('it asks them to choose a new PIN and signs out their other devices.');
+    console.log(
+      recovery
+        ? 'The device it is opened on becomes trusted, so keep this link private: anyone holding it can get in as them.\n'
+        : 'A family admin then approves the device it is opened on (Settings → Trusted devices).\n',
+    );
     console.log(`  ${link.url}\n`);
     if (!publicUrl) console.log('Replace <your Homewick address> with the address you normally open Homewick at (or set PUBLIC_URL).');
   } finally {

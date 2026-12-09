@@ -1,6 +1,6 @@
 {
   "name": "@hearth/server",
-  "version": "0.6.3",
+  "version": "0.7.1",
   "private": true,
   "license": "Elastic-2.0",
   "type": "module",
@@ -9,7 +9,10 @@
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed.ts",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "licence:matrix": "tsx scripts/licence-matrix.ts",
+    "licence:routes": "tsx scripts/licence-routes.mts",
+    "licence:website": "tsx scripts/licence-website.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useFeature } from '../../lib/licence';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Plus, Zap } from 'lucide-react';
 import type { ChargeEntry, ChargePlan, VehicleDetail } from '@hearth/shared';
@@ -27,7 +28,8 @@ function PlanCard({ v }: { v: VehicleDetail }) {
   const readyOk = isClock(readyBy);
   const valid = fromOk && toOk && readyOk;
   const changed = from !== '' || toN !== v.targetPercent || readyBy !== v.readyBy;
-  const query = usePlan(v.id, { current: fromN, target: toN, readyBy }, valid && changed);
+  const ev = useFeature('vehicles.evCharging').access === 'full';
+  const query = usePlan(v.id, { current: fromN, target: toN, readyBy }, ev && valid && changed);
   const plan: ChargePlan | null = valid && changed ? (query.data ?? v.tonight) : v.tonight;
   if (!plan) return null;
 

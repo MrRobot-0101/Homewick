@@ -5,6 +5,7 @@ import type {
   CalendarLayerEvent,
   DiscoverAreaInfo,
   DiscoverFeedLink,
+  DiscoverFeedLinksView,
   DiscoverFeedsInfo,
   DiscoverMemberPrefs,
   DiscoverPrefs,
@@ -13,6 +14,8 @@ import type {
   LocalEventPage,
 } from '@hearth/shared';
 import { addDays, badRequest, forbidden, httpError, isIsoDate, notFound, nowIso, originOf, parse } from '../../../core/util.js';
+import { entitled } from '../../../core/licensing/index.js';
+import { plusRequired } from '../../../core/licensing/service.js';
 import { buildFeed, type FeedItem } from '../feeds/ics.js';
 import { FeedTokens } from '../feeds/tokens.js';
 import { AREAS, ALL_CATEGORIES, CATEGORY_LABELS } from './model.js';
@@ -253,15 +256,34 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   const feedUrl = (req: FastifyRequest, token: string, file: string) => `${originOf(req)}/ical/discover/${token}/${file}.ics`;
 
+  // Every feed address is a lasting key that works without signing in, so only admins see, copy, replace or switch
+  // them off (and with their PIN for changes). Switching off, and replacing a link that is live, work on every plan:
+  // a leaked link must always be revocable. Making a new link is part of Discover's listings (Plus).
+  const canCreate = () => entitled(app, 'discover.localIntegrations');
+  const pinOf = (req: FastifyRequest) => parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {}).parentPin;
+  const feedEvent = (req: FastifyRequest, action: string, summary: string) => {
+    try {
+      app.services.activity?.record({ module: 'auth', url: null, adminOnly: true, action, recordType: 'discover-feed', recordId: null, summary, actor: { memberId: req.auth?.memberId ?? null, viaDisplay: false } });
+    } catch (err) {
+      app.log.warn({ err }, 'could not write to the activity log');
+    }
+  };
+
+  const householdLinks = (req: FastifyRequest, t: string) => [
+    { key: 'local-events', label: localFeedName, url: feedUrl(req, t, 'local-events') },
+    ...ALL_CATEGORIES.map((c) => ({ key: c, label: CATEGORY_LABELS[c], url: feedUrl(req, t, c) })),
+    ...[...extraFeeds.values()].map((f) => ({ key: f.key, label: f.label, url: feedUrl(req, t, f.key) })),
+  ];
+
   function feedsInfo(req: FastifyRequest): DiscoverFeedsInfo {
     const memberId = memberOnly(req);
-    const adult = req.auth?.role === 'admin' || req.auth?.role === 'adult';
     const personal = tokens.member(memberId);
     const household: DiscoverFeedLink[] = [];
     const categories: DiscoverFeedLink[] = [];
     const extra: DiscoverFeedLink[] = [];
-    if (adult) {
-      const t = tokens.household().token;
+    const live = canCreate() ? tokens.household() : tokens.liveHousehold();
+    if (live) {
+      const t = live.token;
       household.push({ key: 'local-events', label: localFeedName, url: feedUrl(req, t, 'local-events') });
       for (const c of ALL_CATEGORIES) categories.push({ key: c, label: CATEGORY_LABELS[c], url: feedUrl(req, t, c) });
       for (const f of extraFeeds.values()) extra.push({ key: f.key, label: f.label, url: feedUrl(req, t, f.key) });
@@ -272,26 +294,71 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
       personal: personal ? { key: 'me', label: 'My Discover events', url: feedUrl(req, personal.token, 'me') } : null,
       personalCreatedAt: personal?.createdAt ?? null,
       extra,
+      ...(!live && { householdOff: true }),
     };
   }
 
-  app.get('/api/discover/feeds', async (req): Promise<DiscoverFeedsInfo> => feedsInfo(req));
+  app.get('/api/discover/feeds', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => feedsInfo(req));
 
-  /** Create (or replace: the old address stops working) the caller's personalised feed. */
-  app.post('/api/discover/feeds/personal', async (req): Promise<DiscoverFeedsInfo> => {
+  // Settings → Private calendar links: what exists, on every plan, without making anything.
+  app.get('/api/discover/feeds/links', { config: { admin: true } }, async (req): Promise<DiscoverFeedLinksView> => {
+    const me = memberOnly(req);
+    const live = tokens.liveHousehold();
+    const names = new Map(app.listMembers().map((m) => [m.id, m.name]));
+    return {
+      canCreate: canCreate(),
+      household: { on: !!live, createdAt: live?.createdAt ?? null, links: live ? householdLinks(req, live.token) : [] },
+      personal: tokens
+        .liveMembers()
+        .filter((r) => r.memberId && names.has(r.memberId))
+        .map((r) => ({ memberId: r.memberId!, name: names.get(r.memberId!)!, createdAt: r.createdAt, mine: r.memberId === me, url: r.memberId === me ? feedUrl(req, r.token, 'me') : null })),
+    };
+  });
+
+  /** Create (or replace: the old address stops working) the admin's own personalised feed. */
+  app.post('/api/discover/feeds/personal', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
     const memberId = memberOnly(req);
+    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const had = !!tokens.member(memberId);
+    if (!had && !canCreate()) throw plusRequired('discover.localIntegrations', false);
     tokens.rotate('member', memberId, true);
+    feedEvent(req, had ? 'discover-feed-rotated' : 'discover-feed-created', `${parent.name} ${had ? 'replaced' : 'made'} their personal Discover calendar link`);
     return feedsInfo(req);
   });
 
-  app.delete('/api/discover/feeds/personal', async (req): Promise<DiscoverFeedsInfo> => {
+  app.delete('/api/discover/feeds/personal', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
     const memberId = memberOnly(req);
+    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
     tokens.rotate('member', memberId, false);
+    feedEvent(req, 'discover-feed-revoked', `${parent.name} switched off their personal Discover calendar link`);
     return feedsInfo(req);
   });
 
+  // Someone else's personal link (made before links were admin-only, or by another admin): an admin can switch it off.
+  app.delete<{ Params: { memberId: string } }>('/api/discover/feeds/personal/:memberId', { config: { admin: true } }, async (req): Promise<{ ok: true }> => {
+    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const who = app.listMembers().find((m) => m.id === req.params.memberId);
+    if (!who) throw notFound('No such family member');
+    tokens.rotate('member', who.id, false);
+    feedEvent(req, 'discover-feed-revoked', `${parent.name} switched off ${who.name}'s personal Discover calendar link`);
+    return { ok: true };
+  });
+
+  // New household addresses (the old ones stop working at once), or turning them back on: an admin, with their PIN.
   app.post('/api/discover/feeds/household/rotate', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
+    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    if (!tokens.liveHousehold() && !canCreate()) throw plusRequired('discover.localIntegrations', false);
     tokens.rotate('household', null, true);
+    feedEvent(req, 'discover-feed-rotated', `${parent.name} made new household Discover calendar links; the old ones stopped working`);
+    app.bus.publish('discover');
+    return feedsInfo(req);
+  });
+
+  // Turn the household addresses off until an admin makes new ones (personal links are not affected).
+  app.delete('/api/discover/feeds/household', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
+    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    tokens.rotate('household', null, false);
+    feedEvent(req, 'discover-feed-revoked', `${parent.name} switched the household Discover calendar links off`);
     app.bus.publish('discover');
     return feedsInfo(req);
   });

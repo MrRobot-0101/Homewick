@@ -83,13 +83,53 @@ describe('demo mode', () => {
     expect(networkGuardActive()).toBe(true);
   });
 
+  it('trusts a visitor’s browser at once: the isolated demo, with the sample household', async () => {
+    const visitor = await app.inject({ method: 'GET', url: '/api/auth/status' });
+    expect(visitor.json().device).toMatchObject({ status: 'approved', via: 'demo' });
+    expect(String(visitor.headers['set-cookie'])).toContain('hearth_device=');
+  });
+
+  it('fails closed: without its demo folder mark, visitors need approval like anywhere else', async () => {
+    const marker = path.join(dataDir, '.hearth-demo');
+    const saved = fs.readFileSync(marker);
+    fs.rmSync(marker);
+    try {
+      const visitor = await app.inject({ method: 'GET', url: '/api/auth/status' });
+      expect(visitor.json()).toMatchObject({ device: { status: 'none' }, members: [], householdName: '' });
+      expect(String(visitor.headers['set-cookie'] ?? '')).not.toContain('hearth_device=');
+    } finally {
+      fs.writeFileSync(marker, saved);
+    }
+  });
+
+  it('fails closed for a household that is not the sample one, even in demo mode', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-demo-real-'));
+    const other = await buildApp({ demo: true, dataDir: dir, dbFile: path.join(dir, 'hearth.db'), disableJobs: true, webDist: path.join(dir, 'no-web') });
+    try {
+      await other.ready();
+      const setup = await other.inject({ method: 'POST', url: '/api/auth/setup', payload: { householdName: 'The Patels', member: { name: 'Priya', pin: TEST_PIN } } });
+      expect(setup.statusCode).toBe(200);
+      const visitor = await other.inject({ method: 'GET', url: '/api/auth/status' });
+      expect(visitor.json()).toMatchObject({ device: { status: 'none' }, members: [] });
+    } finally {
+      await other.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('shows every feature without a licence, and refuses licences (it can never hold or make one)', () => {
+    expect(app.entitlements.edition()).toBe('demo');
+    expect(app.entitlements.has('money.budget')).toBe(true);
+    expect(app.entitlements.limits().wallDisplays).toBeNull();
+  });
+
   it('tells the web app it is a demo, so the banner shows', async () => {
     expect((await call('GET', '/api/auth/status')).body).toMatchObject({ demo: true });
   });
 
   it('tells the sign-in page who is who, with the sample PINs and the next reset', async () => {
     const status = (await call('GET', '/api/auth/status')).body;
-    expect(status.demoGuide.people).toEqual([expect.objectContaining({ name: 'Kate', role: 'admin', pin: '4826' })]);
+    expect(status.demoGuide.people).toEqual([expect.objectContaining({ name: 'Kate', role: 'admin', pin: '482613' })]);
     expect(status.demoGuide.resetEveryHours).toBe(6);
     expect(Date.parse(status.demoGuide.nextResetAt)).toBeGreaterThan(Date.now());
   });
@@ -127,7 +167,10 @@ describe('demo mode', () => {
   });
 
   it('place search answers from the made-up places, by prefix, marked as simulated (the set-up screen uses it before sign-in)', async () => {
-    const lark = await app.inject({ method: 'GET', url: '/api/geocode?q=lark' });
+    // A demo visitor's browser is trusted as soon as it opens the page (the household is made up).
+    const visit = await app.inject({ method: 'GET', url: '/api/auth/status' });
+    expect(visit.json().device.status).toBe('approved');
+    const lark = await app.inject({ method: 'GET', url: '/api/geocode?q=lark', headers: { cookie: cookieFrom(visit) } });
     expect(lark.statusCode).toBe(200);
     const places = lark.json() as { name: string; latitude: number; longitude: number; simulated?: boolean }[];
     expect(places.map((p) => p.name.split(',')[0])).toEqual(['Larkmoor', 'Larkmoor Green']);

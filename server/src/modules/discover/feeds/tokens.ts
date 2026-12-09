@@ -29,8 +29,32 @@ export class FeedTokens {
     return r ? { token: r.token, kind: r.kind, memberId: r.member_id, createdAt: r.created_at } : null;
   }
 
-  household(): FeedTokenRow {
-    return this.active('household', null) ?? this.issue('household', null);
+  /**
+   * The household token: made the first time it is asked for. Null once an admin has turned the household links off
+   * (every household token revoked and none live); `rotate('household', null, true)` turns them back on.
+   */
+  household(): FeedTokenRow | null {
+    const live = this.active('household', null);
+    if (live) return live;
+    const ever = this.db.prepare(`SELECT 1 FROM discover_feed_tokens WHERE kind = 'household' AND member_id IS NULL LIMIT 1`).get();
+    return ever ? null : this.issue('household', null);
+  }
+
+  /** The live household token, if any, without making one. */
+  liveHousehold(): FeedTokenRow | null {
+    return this.active('household', null);
+  }
+
+  /** Every person's live personal token. */
+  liveMembers(): FeedTokenRow[] {
+    return (
+      this.db.prepare(`SELECT token, kind, member_id, created_at FROM discover_feed_tokens WHERE kind = 'member' AND revoked_at IS NULL ORDER BY created_at`).all() as {
+        token: string;
+        kind: 'member';
+        member_id: string;
+        created_at: string;
+      }[]
+    ).map((r) => ({ token: r.token, kind: r.kind, memberId: r.member_id, createdAt: r.created_at }));
   }
 
   member(memberId: string): FeedTokenRow | null {

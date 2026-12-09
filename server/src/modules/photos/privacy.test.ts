@@ -9,7 +9,7 @@ import exifr from 'exifr';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Album, AlbumWithPhotos, DeletedItem, Photo, SearchResults, StorageUsage } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { ORPHAN_MIN_AGE_MS, PhotoStorage, sweepPhotoOrphans } from './storage.js';
 
 const EXIF = {
@@ -42,9 +42,7 @@ const as = (t: TestApp, cookie: string | null, method: 'GET' | 'POST' | 'PATCH' 
   t.app.inject({ method, url, headers: cookie ? { cookie } : {}, ...(payload ? { payload } : {}) });
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Hall' });
-  const res = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  return `hearth_session=${res.cookies.find((x) => x.name === 'hearth_session')!.value}`;
+  return (await t.pairDisplay('Hall')).cookie;
 }
 
 const albumDir = (t: TestApp, id: string) => path.join(t.app.config.dataDir, 'photos', id);
@@ -178,7 +176,7 @@ describe('photos: private albums', () => {
     const album = (await as(t, sam.cookie, 'POST', '/api/albums', { title: 'Sam’s', private: true, keepLocation: true })).json() as Album;
     const [photo] = (await upload(t, album.id, sam.cookie)).body as Photo[];
     expect((await t.api('GET', `/api/albums/${album.id}`)).status).toBe(404);
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const now = await t.api<Album>('GET', `/api/albums/${album.id}`);
     expect(now.status).toBe(200);
     expect(now.body).toMatchObject({ private: true, keepLocation: false });

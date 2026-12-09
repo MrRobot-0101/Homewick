@@ -12,6 +12,7 @@ import { SUBJECT_BY_KIND } from './costs.js';
 import { SUPPLIER_TTL_MS, type EnergyService } from './energy.js';
 import type { RenewalsStore } from './renewals.js';
 import { renewalsState, safeTimezone } from './state.js';
+import { entitled } from '../../core/licensing/index.js';
 
 /** Local time of day from which the daily run happens. */
 export const DAILY_RUN_TIME = '09:00';
@@ -107,7 +108,7 @@ export function createDailyJob(app: FastifyInstance, renewals: RenewalsStore, en
   }
 
   async function energyReminder(now: Date, today: IsoDate): Promise<number> {
-    if (!energy.tariff()) return 0;
+    if (!energy.tariff() || !entitled(app, 'renewals.advanced')) return 0;
     await energy.refreshSupplier(SUPPLIER_TTL_MS);
     const comparison = energy.comparison();
     // Only a change of verdict is news; the same answer day after day is not.

@@ -1,0 +1,23 @@
+.lic-status { display: flex; gap: var(--space-3); align-items: flex-start; margin-bottom: var(--space-3); }
+.lic-status__icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); }
+.lic-status__name { font-family: var(--font-display, inherit); font-size: var(--text-lg); font-weight: 700; margin: 0; }
+.lic-status__line { margin: 2px 0 0; line-height: 1.45; }
+.lic-mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.lic-help { margin: var(--space-3) 0 0; color: var(--text-2); font-size: var(--text-sm); line-height: 1.5; }
+.lic-help svg { vertical-align: -2px; }
+.lic-steps { list-style: decimal; margin: 0 0 var(--space-3); padding-left: 1.3em; display: grid; gap: var(--space-1); line-height: 1.45; }
+.lic-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.lic-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.lic-table th, .lic-table td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: 1px solid var(--border); }
+.lic-table thead th { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+.lic-table td, .lic-table thead th:not(:first-child) { width: 5.5rem; text-align: center; }
+.lic-table tbody th { font-weight: 500; }
+.lic-table__group th { background: var(--surface-2); font-weight: 700; color: var(--text-2); }
+.lic-table tr.is-locked th[scope='row']::after { content: ''; }
+.lic-yes { color: var(--success); display: inline-flex; }
+.lic-no { color: var(--text-3); display: inline-flex; }
+.lic-faq { margin: 0; display: grid; gap: var(--space-1); }
+.lic-faq dt { font-weight: 700; margin-top: var(--space-2); }
+.lic-faq dt:first-child { margin-top: 0; }
+.lic-faq dd { margin: 0; color: var(--text-2); line-height: 1.5; }
+.set-buttons a.h-btn { text-decoration: none; }

@@ -18,7 +18,7 @@ import type {
   Wishlist,
   WishlistItem,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { dateInYear, daysBetween, easterSunday, isRealDate, nextYearly, nthWeekday, tidyReminders, yearsOn } from './dates.js';
 import { findFreeSlots, rankIdeas, suggestIdeas } from './datenights.js';
 import { tidyLink } from './gifts.js';
@@ -53,10 +53,7 @@ async function join(t: TestApp, input: { name: string; role?: 'admin' | 'adult' 
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 const setClock = (t: TestApp, iso: string) => {
@@ -791,7 +788,7 @@ describe('privacy: nothing about a present reaches the person it is for', () => 
     await t.api('POST', '/api/occasions/gifts', { recipient: member(f.kit.member.id), name: 'Scooter', occasionId: 'christmas' });
     await t.api('POST', '/api/occasions/gifts', { recipient: member(f.sam.member.id), name: 'Lego', occasionId: 'christmas', buyerId: f.kit.member.id, hiddenFrom: [f.kit.member.id] });
     await t.api('PUT', '/api/occasions/christmas/budget', { recipient: member(f.kit.member.id), amount: 60 });
-    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
 
     // Straight away, before any tidying: nothing for someone who is not there, and no dangling ids.
     const gifts = (await t.api<GiftIdea[]>('GET', '/api/occasions/gifts')).body;
@@ -1539,7 +1536,7 @@ describe('occasions: fixes after review', () => {
     const f = await family(t);
     const graduation = (await t.api<OccasionView>('POST', '/api/occasions', { kind: 'custom', title: 'Kit’s graduation', date: '2027-07-01', memberIds: [f.kit.member.id] })).body;
     expect(graduation.forEveryone).toBe(false);
-    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     tidyOccasions(t.app);
     const after = (await as<OccasionView>(t, f.jo.cookie, 'GET', `/api/occasions/${graduation.id}`)).body;
     expect(after).toMatchObject({ memberIds: [], personIds: [], forEveryone: false });
@@ -1593,7 +1590,7 @@ describe('occasions: fixes after review', () => {
     expect(before.sam).toEqual(['Slime:null']); // the claim on Kit's wishlist is not hidden from the children
     expect(before.jo).toEqual(['For Kit:null', 'Hidden from Kit:null', 'Slime:null']);
 
-    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     // Sam (the recipient) and Jo (still on a list) see no more than before; only what was for Kit has gone.
     expect(await seen(f.sam)).toEqual([]);
     expect(await seen(f.jo)).toEqual(['Hidden from Kit:null']);
@@ -1615,7 +1612,7 @@ describe('occasions: fixes after review', () => {
     const f = await family(t);
     const idea = (await as<GiftIdea>(t, f.kit.cookie, 'POST', '/api/occasions/gifts', { recipient: member(f.sam.member.id), name: 'Bubbles', buyerId: f.kit.member.id })).body;
     await t.api('PATCH', `/api/occasions/gifts/${idea.id}`, { hiddenFrom: [f.kit.member.id, f.jo.member.id] });
-    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${f.kit.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     tidyOccasions(t.app);
     expect(t.app.db.prepare('SELECT buyer_id, created_by, hidden_from FROM occasions_gifts WHERE id = ?').get(idea.id)).toEqual({ buyer_id: null, created_by: null, hidden_from: JSON.stringify([f.jo.member.id]) });
   });

@@ -123,6 +123,9 @@ describe('what an answer means', () => {
     [fail(404, 'not_found'), 'gone'],
     [fail(400, 'validation'), 'failed'],
     [fail(403, 'display_look_only'), 'failed'],
+    // After Plus ends: kept for review (with the server's explanation), never dropped; it can be sent again once Plus is back.
+    [fail(403, 'plus_required'), 'failed'],
+    [fail(403, 'display_paused'), 'failed'],
   ] as const)('%o → %s', (result, kind) => {
     expect(classify(result).kind).toBe(kind);
   });

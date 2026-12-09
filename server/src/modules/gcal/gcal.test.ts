@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSyncStatus, HouseholdSettings } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { calendarHooks } from '../calendar/hooks.js';
 import type { EventRecord } from '../calendar/store.js';
 import { AUTH_URL, type GoogleEvent } from './google.js';
@@ -1623,7 +1623,7 @@ describe('disconnecting', () => {
     const refreshToken = store().accountOf(adult.member.id)!.refreshToken;
     const alexToken = store().accountOf(t.admin.id)?.refreshToken ?? null;
     g.calls.length = 0;
-    expect((await t.api('DELETE', `/api/members/${adult.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${adult.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     expect(store().accounts()).toEqual([]);
     expect(store().links()).toEqual([]);
     // Google is told to forget Sam's token (read just before his row went), and only his.
@@ -1639,7 +1639,7 @@ describe('disconnecting', () => {
     g.share('sam@example.test', 'sam@example.test', 'owner', true);
     await connect(as(adult.cookie), 'sam@example.test');
     g.once((c) => /revoke$/.test(c.path), () => 'network');
-    expect((await t.api('DELETE', `/api/members/${adult.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${adult.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     await settle();
     expect(store().accounts()).toEqual([]);
     expect((await t.api<{ id: string }[]>('GET', '/api/members')).body.map((m) => m.id)).not.toContain(adult.member.id);
@@ -1685,11 +1685,7 @@ describe('mapping', () => {
 /* ─────────────── Import, the "send to Google" switch, clashes and health ─────────────── */
 
 async function displayCookie(): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const res = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  if (!c) throw new Error('display login failed');
-  return `hearth_session=${c.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 const gcalHealth = async () => {
@@ -2014,7 +2010,7 @@ describe('removing a family member', () => {
     await setLinks([{ googleCalendarId: 'sam@example.test', memberIds: [] }], as(adult.cookie));
     expect((await all()).map((o) => [o.title, o.source])).toEqual([['Sam’s dentist', 'feed']]);
 
-    expect((await t.api('DELETE', `/api/members/${adult.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${adult.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
     const [kept] = await all();
     expect(kept).toMatchObject({ title: 'Sam’s dentist', source: 'local' });
     expect((await t.api('PATCH', `/api/events/${kept.id}`, { title: 'Dentist' })).status).toBe(200);

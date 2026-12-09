@@ -1,0 +1,708 @@
+/**
+ * Trusted devices: a household's address never grants access by itself.
+ *
+ * Every browser, phone app and wall display must be approved by a parent (a family admin, after entering
+ * their PIN) before it may sign anyone in or see anything about the household. An approved device holds a
+ * random credential in an HttpOnly cookie (`hearth_device`); the server keeps only its SHA-256 hash and the
+ * device's status, so revoking it takes effect on the next request. Sessions are bound to the device they
+ * started on: a session cookie copied to another browser does not work there.
+ *
+ * How a device asks (see "Trusted devices" in docs/SECURITY.md):
+ *   - a pairing code it shows, which a parent types in on their own trusted device (phones and wall displays);
+ *   - signing in with a family member's name and PIN, after which the admins are asked to approve it;
+ *   - an invite or PIN reset link from an admin, after which the admins are asked to approve it;
+ *   - an old wall display link, after which the admins are asked to approve it.
+ * Only the first-run setup and a recovery link printed by the server's command line approve a device
+ * without a parent on another device: both prove control of the server, not knowledge of its address.
+ */
+import crypto from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, TrustedDevice, TrustedDevicesView } from '@hearth/shared';
+import type { Migration } from './types.js';
+import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
+import { describeDevice } from './devices.js';
+import { verifyNothing, verifyPin } from './pins.js';
+
+export const DEVICE_COOKIE = 'hearth_device';
+export const REQUEST_COOKIE = 'hearth_device_request';
+/** A pairing code shown on a new device works for this long. */
+export const PAIR_CODE_MINUTES = 10;
+/** A request made by signing in, an invite or a display link waits this long for a parent. */
+export const REQUEST_MINUTES = 60;
+/** After approval, the device has this long to collect its credential (it does so on its next check, within seconds). */
+export const COLLECT_HOURS = 24;
+/** The device cookie is renewed as it is used; this is how long it lasts unused. */
+export const DEVICE_COOKIE_DAYS = 400;
+/**
+ * Browsers signed in before trusted devices existed have this long, from the update, to be confirmed (an admin's
+ * own, with their PIN) or approved (everyone else's, by an admin). After that they ask like any new device.
+ */
+export const MIGRATION_DAYS = 30;
+const DAY = 86_400_000;
+
+const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+
+/** Letters and digits that cannot be mistaken for each other (no 0/O, 1/I/L). */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** Eight characters, shown as ABCD-EFGH: about 8.5 × 10^11 possibilities, live for ten minutes. */
+export function newPairCode(): string {
+  let out = '';
+  const bytes = crypto.randomBytes(16);
+  for (let i = 0; out.length < 8; i++) {
+    const b = bytes[i % bytes.length]!;
+    // Rejection sampling keeps every character equally likely.
+    if (b < 248) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
+    if (i > 64) break;
+  }
+  return `${out.slice(0, 4)}-${out.slice(4, 8)}`;
+}
+export const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export const trustMigrations: Migration[] = [
+  {
+    // New table and columns only; nothing is deleted. Each live session signed in before this update becomes a
+    // device "signed in before trusted devices", for a transition of MIGRATION_DAYS (see `migratedState`):
+    //   - an admin's own phone or computer stays trusted for them, once they confirm their PIN on it;
+    //   - every other browser (other grown-ups, children, wall displays) waits for an admin's approval
+    //     in Settings → Trusted devices, and is not used until then;
+    //   - either way, what is not confirmed or approved within the transition stops being trusted.
+    // An older Homewick ignores the table and the columns, so going back a version needs no undo.
+    id: 'core-auth-003-trusted-devices',
+    sql: `
+      CREATE TABLE devices (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        user_agent TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        token_hash TEXT UNIQUE,
+        request_hash TEXT UNIQUE,
+        pair_code_hash TEXT UNIQUE,
+        requested_by TEXT REFERENCES members(id) ON DELETE SET NULL,
+        requested_via TEXT NOT NULL,
+        network TEXT NOT NULL DEFAULT '',
+        requested_at TEXT NOT NULL,
+        expires_at TEXT,
+        decided_by TEXT REFERENCES members(id) ON DELETE SET NULL,
+        decided_at TEXT,
+        approved_at TEXT,
+        last_active_at TEXT,
+        display_link_id TEXT REFERENCES display_links(id) ON DELETE SET NULL
+      );
+      CREATE INDEX devices_status ON devices(status);
+      ALTER TABLE sessions ADD COLUMN device_id TEXT REFERENCES devices(id) ON DELETE CASCADE;
+      CREATE INDEX sessions_device ON sessions(device_id);
+      ALTER TABLE members ADD COLUMN pin_status TEXT NOT NULL DEFAULT 'legacy';
+      INSERT INTO devices (id, kind, name, user_agent, status, requested_by, requested_via, requested_at, expires_at, approved_at, last_active_at, display_link_id)
+        SELECT 'mig-' || s.id,
+               CASE WHEN s.display_link_id IS NOT NULL THEN 'display' ELSE 'member' END,
+               COALESCE((SELECT d.name FROM display_links d WHERE d.id = s.display_link_id), ''),
+               s.user_agent,
+               CASE WHEN m.role = 'admin' AND s.display_link_id IS NULL THEN 'approved' ELSE 'pending' END,
+               s.member_id, 'migrated', s.created_at,
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+${MIGRATION_DAYS} days'),
+               CASE WHEN m.role = 'admin' AND s.display_link_id IS NULL THEN s.created_at ELSE NULL END,
+               s.last_seen_at, s.display_link_id
+        FROM sessions s LEFT JOIN members m ON m.id = s.member_id
+        WHERE s.display_link_id IS NOT NULL OR (m.id IS NOT NULL AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+      UPDATE sessions SET device_id = 'mig-' || id WHERE ('mig-' || id) IN (SELECT id FROM devices);
+    `,
+  },
+];
+
+export interface DeviceRow {
+  id: string;
+  kind: 'member' | 'display';
+  name: string;
+  user_agent: string;
+  status: DeviceStatus;
+  token_hash: string | null;
+  request_hash: string | null;
+  pair_code_hash: string | null;
+  requested_by: string | null;
+  requested_via: DeviceRequestVia;
+  network: string;
+  requested_at: string;
+  expires_at: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  approved_at: string | null;
+  last_active_at: string | null;
+  display_link_id: string | null;
+}
+
+/**
+ * A device signed in before trusted devices existed that an admin has not yet confirmed with their PIN on it.
+ * Until then it is trusted for that admin only, and only to confirm their PIN (core/auth.ts).
+ */
+export const unverifiedMigrated = (r: Pick<DeviceRow, 'requested_via' | 'status' | 'decided_at'> | null | undefined): boolean =>
+  Boolean(r && r.requested_via === 'migrated' && r.status === 'approved' && !r.decided_at);
+
+/** Only the kind of network, never the address: private ranges are "home", loopback (a proxy on the same machine) is unknown. */
+export function networkOf(ip: string): 'home' | 'internet' | '' {
+  const a = ip.replace(/^::ffff:/, '');
+  if (!a || a === '::1' || a.startsWith('127.')) return '';
+  if (/^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a) || /^169\.254\./.test(a)) return 'home';
+  if (/^f[cd][0-9a-f]{2}:/i.test(a) || /^fe80:/i.test(a)) return 'home';
+  return 'internet';
+}
+
+/** A device's type for the list: phone, tablet, computer, app or display. */
+export function deviceType(row: Pick<DeviceRow, 'kind' | 'user_agent'>): TrustedDevice['type'] {
+  if (row.kind === 'display') return 'display';
+  const d = describeDevice(row.user_agent);
+  if (d.kind === 'app') return 'app';
+  if (/iPad|Tablet/.test(row.user_agent) || (/Android/.test(row.user_agent) && !/Mobile/.test(row.user_agent))) return 'tablet';
+  return d.kind === 'phone' ? 'phone' : 'computer';
+}
+
+export interface DeviceStore {
+  byId(id: string): DeviceRow | undefined;
+  /** The approved device this request's cookie belongs to, or null. */
+  fromRequest(req: FastifyRequest): DeviceRow | null;
+  /** Issue this device its credential (a new cookie); the old credential, if any, stops working. */
+  issue(req: FastifyRequest, reply: FastifyReply, id: string): void;
+  touch(id: string): void;
+  /** Revoke: the device and every session on it stop working at once. */
+  revoke(id: string, by: ID | null): void;
+  setCookie(req: FastifyRequest, reply: FastifyReply, name: string, token: string, days: number): void;
+}
+
+export function createDeviceStore(app: FastifyInstance): DeviceStore {
+  const db = app.db;
+  const q = {
+    byId: db.prepare('SELECT * FROM devices WHERE id = ?'),
+    byToken: db.prepare(`SELECT * FROM devices WHERE token_hash = ?`),
+    setToken: db.prepare('UPDATE devices SET token_hash = ?, last_active_at = ? WHERE id = ?'),
+    touch: db.prepare('UPDATE devices SET last_active_at = ? WHERE id = ?'),
+  };
+  const setCookie: DeviceStore['setCookie'] = (req, reply, name, token, days) =>
+    reply.setCookie(name, token, {
+      path: '/',
+      httpOnly: true,
+      // Strict: the cookie only travels with requests the household's own pages make.
+      sameSite: 'strict',
+      secure: secureCookie(req),
+      expires: new Date(Date.now() + days * DAY),
+    });
+  return {
+    byId: (id) => q.byId.get(id) as DeviceRow | undefined,
+    fromRequest(req) {
+      const token = req.cookies[DEVICE_COOKIE];
+      if (!token || token.length > 100) return null;
+      const row = q.byToken.get(sha256(token)) as DeviceRow | undefined;
+      return row && row.status === 'approved' ? row : null;
+    },
+    issue(req, reply, id) {
+      const token = randomToken();
+      q.setToken.run(sha256(token), nowIso(), id);
+      setCookie(req, reply, DEVICE_COOKIE, token, DEVICE_COOKIE_DAYS);
+    },
+    touch: (id) => void q.touch.run(nowIso(), id),
+    revoke(id, by) {
+      db.transaction(() => {
+        db.prepare(`UPDATE devices SET status = 'revoked', decided_by = ?, decided_at = ?, token_hash = NULL, request_hash = NULL, pair_code_hash = NULL WHERE id = ?`).run(by, nowIso(), id);
+        db.prepare('DELETE FROM sessions WHERE device_id = ?').run(id);
+      })();
+    },
+    setCookie,
+  };
+}
+
+/** What `registerTrust` needs from core auth. */
+export interface TrustDeps {
+  store: DeviceStore;
+  memberRows(): { id: string; name: string; role: Role; pin_hash: string | null }[];
+  /** The signed-in admin, after checking the PIN they just typed. Throws otherwise. */
+  confirmParent(req: FastifyRequest, pin: unknown): { id: ID; name: string };
+  activity(req: FastifyRequest | null, entry: { action: string; recordType: string; recordId: ID | null; summary: string; memberId?: ID | null }): void;
+  /** Start a wall display's session on a just-approved display device. */
+  startDisplaySession(req: FastifyRequest, reply: FastifyReply, device: DeviceRow): void;
+  /** End live streams of these sessions (they were revoked). */
+  dropSessions(ids: string[]): void;
+}
+
+export interface Trust {
+  /** This browser's standing, for `GET /api/auth/status`; collects a credential the moment it is approved. */
+  standing(req: FastifyRequest, reply: FastifyReply): DeviceTrust;
+  /** Make a pending request for this browser (invites, display links). Returns its standing. */
+  request(req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes?: number }): DeviceTrust;
+  /**
+   * A browser signed in before trusted devices whose device waits for an admin (core-auth-003): give it the
+   * request cookie, once, so it can collect its credential when an admin approves it. Tells the admins.
+   */
+  adoptMigrated(req: FastifyRequest, reply: FastifyReply, device: DeviceRow): void;
+  /** An admin has just proved their PIN on their own device from before trusted devices: it is now fully trusted. */
+  verifyMigrated(device: DeviceRow, memberId: ID): void;
+  /** Mark requests, and devices from before trusted devices, whose time is up as expired. */
+  expireOld(): void;
+  /** Approve a device for setup or recovery (the household's own server vouched for it) and issue its credential. */
+  approveHere(req: FastifyRequest, reply: FastifyReply, opts: { via: 'setup' | 'recovery' | 'demo'; requestedBy: ID | null; kind?: 'member' | 'display' }): DeviceRow;
+}
+
+export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
+  const db = app.db;
+  const { store } = deps;
+
+  const memberName = (id: string | null) => (id ? (deps.memberRows().find((m) => m.id === id)?.name ?? null) : null);
+  const ref = (id: string | null): Pick<Member, 'id' | 'name'> | null => {
+    const name = memberName(id);
+    return id && name ? { id, name } : null;
+  };
+
+  /** Requests past their time are marked expired, so they never come back. */
+  const expireOld = () => {
+    const now = nowIso();
+    // The request token is kept, so the asking device is told once that its request ran out (see `standing`).
+    db.prepare(`UPDATE devices SET status = 'expired', pair_code_hash = NULL WHERE status = 'pending' AND expires_at < ?`).run(now);
+    // Approved but never collected (the device went away): the credential can no longer be collected.
+    db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL WHERE status = 'approved' AND token_hash IS NULL AND requested_via NOT IN ('migrated') AND approved_at < ?`).run(new Date(Date.now() - COLLECT_HOURS * 3_600_000).toISOString());
+    // Signed in before trusted devices: what was not confirmed or collected within the transition stops being trusted.
+    const ended = db.prepare(`SELECT id FROM devices WHERE status = 'approved' AND requested_via = 'migrated' AND expires_at < ? AND (decided_at IS NULL OR token_hash IS NULL)`).all(now) as { id: string }[];
+    for (const { id } of ended) {
+      const sessions = (db.prepare('SELECT id FROM sessions WHERE device_id = ?').all(id) as { id: string }[]).map((r) => r.id);
+      db.prepare(`UPDATE devices SET status = 'expired', token_hash = NULL, request_hash = NULL WHERE id = ?`).run(id);
+      db.prepare('DELETE FROM sessions WHERE device_id = ?').run(id);
+      deps.dropSessions(sessions);
+    }
+  };
+
+  const label = (r: DeviceRow) => r.name || (r.kind === 'display' ? 'Wall display' : describeDevice(r.user_agent).device);
+
+  const insertPending = (req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes: number; pairCode?: string }): DeviceRow => {
+    // A browser has one request at a time: a new one replaces the last.
+    const old = req.cookies[REQUEST_COOKIE];
+    if (old && old.length <= 100) {
+      db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(old));
+    }
+    const token = randomToken();
+    const now = Date.now();
+    const row: DeviceRow = {
+      id: newId(),
+      kind: opts.kind,
+      name: '',
+      user_agent: String(req.headers['user-agent'] ?? '').slice(0, 300),
+      status: 'pending',
+      token_hash: null,
+      request_hash: sha256(token),
+      pair_code_hash: opts.pairCode ? sha256(normaliseCode(opts.pairCode)) : null,
+      requested_by: opts.requestedBy,
+      requested_via: opts.via,
+      network: networkOf(String(req.ip ?? '')),
+      requested_at: new Date(now).toISOString(),
+      expires_at: new Date(now + opts.minutes * 60_000).toISOString(),
+      decided_by: null,
+      decided_at: null,
+      approved_at: null,
+      last_active_at: null,
+      display_link_id: opts.displayLinkId ?? null,
+    };
+    db.prepare(
+      `INSERT INTO devices (id, kind, name, user_agent, status, token_hash, request_hash, pair_code_hash, requested_by, requested_via, network, requested_at, expires_at, display_link_id)
+       VALUES (@id, @kind, @name, @user_agent, @status, @token_hash, @request_hash, @pair_code_hash, @requested_by, @requested_via, @network, @requested_at, @expires_at, @display_link_id)`,
+    ).run(row);
+    store.setCookie(req, reply, REQUEST_COOKIE, token, 2);
+    return row;
+  };
+
+  const trustOf = (r: DeviceRow): DeviceTrust => ({ status: r.status, kind: r.kind, via: r.requested_via, expiresAt: r.status === 'pending' ? r.expires_at : null });
+
+  /** Tell the admins a device is asking (not for pairing codes: a parent is already holding that device). */
+  const notifyAdmins = (r: DeviceRow) => {
+    const admins = deps.memberRows().filter((m) => m.role === 'admin').map((m) => m.id);
+    const who = memberName(r.requested_by);
+    const what = r.kind === 'display' ? 'A wall display' : `${describeDevice(r.user_agent).device}`;
+    void app.services.notify
+      ?.send({
+        kind: 'security',
+        title: 'A new device is asking to join',
+        body: `${what}${who ? ` for ${who}` : ''}. Approve it only if you recognise it.`,
+        url: '/settings/devices',
+        memberIds: admins,
+        dedupeKey: `device-request-${r.id}`,
+      })
+      .catch((err: unknown) => app.log.warn({ err }, 'could not send the device request notification'));
+    app.bus.publish('members');
+  };
+
+  /* ───────────── Limits on asking (no PINs involved: just stop floods) ───────────── */
+  const asks = new Map<string, number[]>();
+  const tooMany = (key: string, limit: number, windowMs: number) => {
+    const now = Date.now();
+    const list = (asks.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (list.length >= limit) {
+      asks.set(key, list);
+      return true;
+    }
+    list.push(now);
+    asks.set(key, list);
+    if (asks.size > 5000) for (const [k, v] of asks) if (!v.some((t) => now - t < DAY)) asks.delete(k);
+    return false;
+  };
+  /** Pending requests a household can hold at once (expired ones, and browsers from before trusted devices, do not count). */
+  const MAX_PENDING = 30;
+  const pendingCount = () => (db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending' AND requested_via != 'migrated'`).get() as { n: number }).n;
+
+  /* ───────────── Asking with a name and PIN (from a device nobody has approved) ───────────── */
+  // These limits are separate from sign-in on trusted devices, so someone who only knows the address
+  // cannot lock a parent out of their own phone by guessing.
+  type Bucket = { fails: number[]; lockUntil: number; level: number };
+  const untrusted = new Map<string, Bucket>();
+  const lockedFor = (key: string) => Math.max(0, (untrusted.get(key)?.lockUntil ?? 0) - Date.now());
+  const failUntrusted = (key: string, limit: number, baseMs: number) => {
+    const now = Date.now();
+    const b = untrusted.get(key) ?? { fails: [], lockUntil: 0, level: 0 };
+    b.fails = b.fails.filter((t) => now - t < 3_600_000);
+    b.fails.push(now);
+    if (b.fails.length >= limit) {
+      b.lockUntil = now + Math.min(baseMs * 2 ** b.level, DAY);
+      b.level += 1;
+      b.fails = [];
+    }
+    untrusted.set(key, b);
+  };
+
+  /* ───────────── Routes for the device that is asking ───────────── */
+
+  const requestBody = z.discriminatedUnion('via', [
+    z.object({ via: z.literal('code'), kind: z.enum(['member', 'display']).optional() }),
+    z.object({ via: z.literal('sign-in'), name: z.string().trim().min(1).max(40), pin: z.string().max(12) }),
+  ]);
+
+  app.post('/api/auth/device/request', { config: { public: true } }, async (req, reply): Promise<DeviceRequestResult> => {
+    if ((db.prepare('SELECT COUNT(*) AS n FROM members').get() as { n: number }).n === 0) throw httpError(409, 'not_setup', 'This household is not set up yet');
+    if (store.fromRequest(req)) throw httpError(409, 'already_trusted', 'This device is already trusted');
+    const body = parse(requestBody, req.body);
+    const ip = String(req.ip ?? '');
+    expireOld();
+    const pending = pendingCount();
+
+    if (body.via === 'code') {
+      if (tooMany(`code:${ip}`, 10, 3_600_000) || tooMany('code:all', 120, 3_600_000) || pending >= MAX_PENDING) {
+        throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
+      }
+      const pairCode = newPairCode();
+      const row = insertPending(req, reply, { via: 'code', kind: body.kind ?? 'member', requestedBy: null, minutes: PAIR_CODE_MINUTES, pairCode });
+      return { device: trustOf(row), pairCode };
+    }
+
+    // Name and PIN: the same answer for an unknown name and a wrong PIN, after the same work.
+    const ipKey = `ip:${ip}`;
+    const wait = Math.max(lockedFor(ipKey), lockedFor('all'));
+    if (wait > 0) throw httpError(429, 'locked', `Too many tries. Try again in ${Math.ceil(wait / 60_000)} minutes.`);
+    if (pending >= MAX_PENDING) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+    const wanted = body.name.toLowerCase();
+    const matches = deps.memberRows().filter((m) => m.name.trim().toLowerCase() === wanted && m.pin_hash);
+    // Checked here, not with the sign-in limits: a wrong guess from a device nobody has approved never
+    // locks the person out of the devices they already use.
+    let who: (typeof matches)[number] | null = null;
+    for (const m of matches) {
+      if (lockedFor(`member:${m.id}`) > 0) continue;
+      if (verifyPin(body.pin, m.pin_hash!)) {
+        who = m;
+        break;
+      }
+    }
+    if (!matches.length) verifyNothing(body.pin);
+    if (!who) {
+      failUntrusted(ipKey, 5, 15 * 60_000);
+      failUntrusted('all', 30, 15 * 60_000);
+      for (const m of matches) failUntrusted(`member:${m.id}`, 5, 15 * 60_000);
+      deps.activity(req, { action: 'device-request-refused', recordType: 'device', recordId: null, summary: `A device that is not trusted tried to sign in and was refused (${describeDevice(String(req.headers['user-agent'] ?? '')).device})`, memberId: null });
+      throw httpError(401, 'not_recognised', 'That name and PIN were not recognised.');
+    }
+    const row = insertPending(req, reply, { via: 'sign-in', kind: 'member', requestedBy: who.id, minutes: REQUEST_MINUTES });
+    deps.activity(req, { action: 'device-requested', recordType: 'device', recordId: row.id, summary: `${who.name} asked for ${describeDevice(row.user_agent).device} to be trusted`, memberId: who.id });
+    notifyAdmins(row);
+    return { device: trustOf(row) };
+  });
+
+  app.delete('/api/auth/device/request', { config: { public: true } }, async (req, reply) => {
+    const token = req.cookies[REQUEST_COOKIE];
+    if (token && token.length <= 100) {
+      db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(token));
+    }
+    reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  /* ───────────── Parents: Settings → Trusted devices ───────────── */
+
+  const signedInOn = (deviceId: string) =>
+    (db.prepare(`SELECT DISTINCT m.id, m.name FROM sessions s JOIN members m ON m.id = s.member_id WHERE s.device_id = ?`).all(deviceId) as { id: string; name: string }[]);
+
+  const toView = (r: DeviceRow, current: string | null): TrustedDevice => ({
+    id: r.id,
+    kind: r.kind,
+    name: label(r),
+    device: r.kind === 'display' && !r.user_agent ? 'Wall display' : describeDevice(r.user_agent).device,
+    type: deviceType(r),
+    status: r.status,
+    via: r.requested_via,
+    requestedBy: ref(r.requested_by),
+    requestedAt: r.requested_at,
+    // A request's deadline; for a device from before trusted devices, the date it stops being trusted unless confirmed.
+    expiresAt: r.status === 'pending' || unverifiedMigrated(r) || (r.requested_via === 'migrated' && r.status === 'approved' && !r.token_hash) ? r.expires_at : null,
+    network: r.network === 'home' || r.network === 'internet' ? r.network : null,
+    approvedAt: r.approved_at,
+    decidedBy: ref(r.decided_by),
+    decidedAt: r.decided_at,
+    lastActiveAt: r.last_active_at,
+    displayLinkId: r.display_link_id,
+    signedIn: signedInOn(r.id),
+    current: r.id === current,
+  });
+
+  const memberOnly = (req: FastifyRequest) => {
+    if (!req.auth?.memberId || req.auth.role === 'display') throw forbidden('Only a family admin can do that');
+  };
+
+  app.get('/api/security/devices', { config: { admin: true } }, async (req): Promise<TrustedDevicesView> => {
+    memberOnly(req);
+    expireOld();
+    const current = req.hearthDevice?.id ?? null;
+    const recent = new Date(Date.now() - 30 * DAY).toISOString();
+    const rows = db.prepare(`SELECT * FROM devices WHERE status IN ('approved', 'pending') OR decided_at > ? ORDER BY COALESCE(last_active_at, requested_at) DESC`).all(recent) as DeviceRow[];
+    return {
+      // A pairing-code request is not listed: only the parent holding that device knows its code.
+      requests: rows.filter((r) => r.status === 'pending' && r.requested_via !== 'code').map((r) => toView(r, current)),
+      devices: rows.filter((r) => r.status !== 'pending' && !(r.status === 'approved' && !r.token_hash && r.requested_via !== 'migrated')).map((r) => toView(r, current)),
+    };
+  });
+
+  const pendingRow = (id: string): DeviceRow => {
+    expireOld();
+    const r = store.byId(id);
+    if (!r) throw notFound('No such device');
+    if (r.status !== 'pending') throw httpError(409, 'not_pending', r.status === 'expired' ? 'That request has expired. Ask for a new one.' : 'That request has already been answered.');
+    return r;
+  };
+
+  /** Approve exactly once: a request answered elsewhere a moment ago cannot be answered again. */
+  const decide = (r: DeviceRow, status: 'approved' | 'rejected', by: ID, set: { name?: string; kind?: 'member' | 'display'; displayLinkId?: ID | null } = {}): void => {
+    const now = nowIso();
+    const res = db
+      .prepare(
+        `UPDATE devices SET status = ?, decided_by = ?, decided_at = ?, approved_at = ?, pair_code_hash = NULL,
+           name = COALESCE(?, name), kind = COALESCE(?, kind), display_link_id = COALESCE(?, display_link_id)
+         WHERE id = ? AND status = 'pending' AND expires_at >= ?`,
+      )
+      .run(status, by, now, status === 'approved' ? now : null, set.name ?? null, set.kind ?? null, set.displayLinkId ?? null, r.id, now);
+    if (res.changes !== 1) throw httpError(409, 'not_pending', 'That request has already been answered or has expired.');
+  };
+
+  const nameSchema = z.string().trim().min(1).max(40);
+
+  app.post<{ Params: { id: string } }>('/api/security/devices/:id/approve', { config: { admin: true } }, async (req) => {
+    memberOnly(req);
+    const body = parse(z.object({ parentPin: z.string().max(12), name: nameSchema.optional() }), req.body);
+    const r = pendingRow(req.params.id);
+    if (r.requested_via === 'code') throw httpError(409, 'use_code', 'Type in the code shown on that device instead.');
+    const parent = deps.confirmParent(req, body.parentPin);
+    decide(r, 'approved', parent.id, { name: body.name });
+    deps.activity(req, { action: 'device-approved', recordType: 'device', recordId: r.id, summary: `${parent.name} approved ${body.name ?? label(r)}${memberName(r.requested_by) ? ` for ${memberName(r.requested_by)}` : ''}` });
+    app.bus.publish('members');
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/security/devices/:id/reject', { config: { admin: true } }, async (req) => {
+    memberOnly(req);
+    const body = parse(z.object({ parentPin: z.string().max(12) }), req.body);
+    const r = pendingRow(req.params.id);
+    const parent = deps.confirmParent(req, body.parentPin);
+    decide(r, 'rejected', parent.id);
+    deps.activity(req, { action: 'device-rejected', recordType: 'device', recordId: r.id, summary: `${parent.name} turned down ${label(r)}${memberName(r.requested_by) ? ` (asked for by ${memberName(r.requested_by)})` : ''}` });
+    app.bus.publish('members');
+    return { ok: true };
+  });
+
+  // Wrong codes, per parent session: five, then a pause.
+  const codeMisses = new Map<string, { n: number; until: number }>();
+  app.post('/api/security/devices/pair', { config: { admin: true } }, async (req): Promise<TrustedDevice> => {
+    memberOnly(req);
+    const body = parse(
+      z.object({
+        code: z.string().max(20),
+        parentPin: z.string().max(12),
+        kind: z.enum(['member', 'display']),
+        name: nameSchema.optional(),
+        displayLinkId: z.string().max(60).nullable().optional(),
+      }),
+      req.body,
+    );
+    const key = req.auth!.sessionId;
+    const miss = codeMisses.get(key);
+    if (miss && miss.until > Date.now()) throw httpError(429, 'locked', 'Too many wrong codes. Wait a few minutes and try again.');
+    const parent = deps.confirmParent(req, body.parentPin);
+    expireOld();
+    const code = normaliseCode(body.code);
+    const r = code.length === 8 ? (db.prepare(`SELECT * FROM devices WHERE pair_code_hash = ? AND status = 'pending'`).get(sha256(code)) as DeviceRow | undefined) : undefined;
+    if (!r) {
+      const m = codeMisses.get(key) ?? { n: 0, until: 0 };
+      m.n += 1;
+      if (m.n >= 5) {
+        m.n = 0;
+        m.until = Date.now() + 5 * 60_000;
+      }
+      codeMisses.set(key, m);
+      throw httpError(404, 'bad_code', 'That code was not recognised. Check it, or start again on the new device.');
+    }
+    codeMisses.delete(key);
+    let displayLinkId: string | null = null;
+    if (body.kind === 'display') {
+      if (body.displayLinkId) {
+        if (!db.prepare('SELECT 1 FROM display_links WHERE id = ?').get(body.displayLinkId)) throw notFound('No such display settings');
+        displayLinkId = body.displayLinkId;
+      } else {
+        displayLinkId = newId();
+        db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(displayLinkId, body.name ?? 'Wall display', sha256(randomToken()), nowIso(), '{}');
+      }
+    }
+    decide(r, 'approved', parent.id, { name: body.name, kind: body.kind, displayLinkId });
+    deps.activity(req, {
+      action: 'device-approved',
+      recordType: 'device',
+      recordId: r.id,
+      summary: `${parent.name} paired ${body.kind === 'display' ? `the wall display "${body.name ?? 'Wall display'}"` : (body.name ?? describeDevice(r.user_agent).device)} with a code`,
+    });
+    app.bus.publish('members');
+    return toView(store.byId(r.id)!, req.hearthDevice?.id ?? null);
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/security/devices/:id', { config: { admin: true } }, async (req): Promise<TrustedDevice> => {
+    memberOnly(req);
+    const body = parse(z.object({ name: nameSchema }), req.body);
+    const r = store.byId(req.params.id);
+    if (!r || r.status !== 'approved') throw notFound('No such device');
+    db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(body.name, r.id);
+    app.bus.publish('members');
+    return toView(store.byId(r.id)!, req.hearthDevice?.id ?? null);
+  });
+
+  const revokeOne = (req: FastifyRequest, r: DeviceRow, by: { id: ID; name: string }) => {
+    const sessions = (db.prepare('SELECT id FROM sessions WHERE device_id = ?').all(r.id) as { id: string }[]).map((s) => s.id);
+    store.revoke(r.id, by.id);
+    deps.dropSessions(sessions);
+    deps.activity(req, { action: 'device-revoked', recordType: 'device', recordId: r.id, summary: `${by.name} removed ${label(r)} from the trusted devices` });
+  };
+
+  app.post<{ Params: { id: string } }>('/api/security/devices/:id/revoke', { config: { admin: true } }, async (req) => {
+    memberOnly(req);
+    const body = parse(z.object({ parentPin: z.string().max(12) }), req.body);
+    const r = store.byId(req.params.id);
+    if (!r || r.status !== 'approved') throw notFound('No such device');
+    if (r.id === req.hearthDevice?.id) throw badRequest('This is the device you are using. Sign out here, or remove it from another trusted device.');
+    const parent = deps.confirmParent(req, body.parentPin);
+    revokeOne(req, r, parent);
+    app.bus.publish('members');
+    return { ok: true };
+  });
+
+  app.post('/api/security/devices/revoke-others', { config: { admin: true } }, async (req) => {
+    memberOnly(req);
+    const body = parse(z.object({ parentPin: z.string().max(12), includeDisplays: z.boolean().optional() }), req.body);
+    const parent = deps.confirmParent(req, body.parentPin);
+    const current = req.hearthDevice?.id ?? '';
+    const rows = (db.prepare(`SELECT * FROM devices WHERE status = 'approved' AND id != ?`).all(current) as DeviceRow[]).filter((r) => body.includeDisplays !== false || r.kind !== 'display');
+    for (const r of rows) revokeOne(req, r, parent);
+    app.bus.publish('members');
+    return { ok: true, revoked: rows.length };
+  });
+
+  /* ───────────── The asking device's own view ───────────── */
+
+  const standing: Trust['standing'] = (req, reply) => {
+    const trusted = req.hearthDevice;
+    if (trusted) return { status: 'approved', kind: trusted.kind, via: trusted.requested_via, expiresAt: null };
+    const token = req.cookies[REQUEST_COOKIE];
+    if (!token || token.length > 100) return { status: 'none' };
+    expireOld();
+    const r = db.prepare('SELECT * FROM devices WHERE request_hash = ?').get(sha256(token)) as DeviceRow | undefined;
+    if (!r) {
+      reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+      return { status: 'none' };
+    }
+    if (r.status === 'approved' && !r.token_hash) {
+      // Collect the credential, once: the request token is spent in the same statement.
+      const spent = db.prepare('UPDATE devices SET request_hash = NULL WHERE id = ? AND request_hash = ? AND token_hash IS NULL').run(r.id, r.request_hash);
+      if (spent.changes !== 1) return { status: 'none' };
+      store.issue(req, reply, r.id);
+      reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+      const row = store.byId(r.id)!;
+      req.hearthDevice = row;
+      if (row.kind === 'display') deps.startDisplaySession(req, reply, row);
+      deps.activity(req, { action: 'device-joined', recordType: 'device', recordId: row.id, summary: `${label(row)} is now a trusted device`, memberId: null });
+      return { status: 'approved', kind: row.kind, via: row.requested_via, expiresAt: null };
+    }
+    if (r.status !== 'pending') {
+      // Rejected, expired or revoked: say so once, then forget the request.
+      reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+      db.prepare('UPDATE devices SET request_hash = NULL WHERE id = ?').run(r.id);
+    }
+    return trustOf(r);
+  };
+
+  return {
+    standing,
+    expireOld,
+    adoptMigrated(req, reply, device) {
+      const token = randomToken();
+      const res = db.prepare(`UPDATE devices SET request_hash = ? WHERE id = ? AND status = 'pending' AND requested_via = 'migrated' AND request_hash IS NULL`).run(sha256(token), device.id);
+      if (res.changes !== 1) return;
+      // The request cookie lasts as long as the transition, so the browser can still collect its credential at the end of it.
+      store.setCookie(req, reply, REQUEST_COOKIE, token, MIGRATION_DAYS + 1);
+      // This request's own `standing` reads it straight away.
+      req.cookies[REQUEST_COOKIE] = token;
+      deps.activity(req, {
+        action: 'device-requested',
+        recordType: 'device',
+        recordId: device.id,
+        summary: `${label(device)}${memberName(device.requested_by) ? ` (${memberName(device.requested_by)})` : ''}, signed in before trusted devices, is waiting for an admin to approve it`,
+        memberId: device.requested_by,
+      });
+      notifyAdmins(device);
+    },
+    verifyMigrated(device, memberId) {
+      const now = nowIso();
+      db.prepare(`UPDATE devices SET decided_by = ?, decided_at = ?, expires_at = NULL WHERE id = ? AND requested_via = 'migrated' AND status = 'approved' AND decided_at IS NULL`).run(memberId, now, device.id);
+      deps.activity(null, { action: 'device-approved', recordType: 'device', recordId: device.id, summary: `${memberName(memberId) ?? 'An admin'} confirmed their PIN on ${label(device)}, signed in before trusted devices: it stays trusted`, memberId });
+      app.bus.publish('members');
+    },
+    request(req, reply, opts) {
+      expireOld();
+      const pending = pendingCount();
+      if (pending >= MAX_PENDING || tooMany(`req:${req.ip}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+      const row = insertPending(req, reply, { ...opts, minutes: opts.minutes ?? REQUEST_MINUTES });
+      deps.activity(req, {
+        action: 'device-requested',
+        recordType: 'device',
+        recordId: row.id,
+        summary: `${opts.kind === 'display' ? 'A wall display' : describeDevice(row.user_agent).device} asked to be trusted (${opts.via === 'display-link' ? 'old wall display link' : opts.via === 'invite' ? 'invite link' : opts.via})`,
+        memberId: opts.requestedBy,
+      });
+      notifyAdmins(row);
+      return trustOf(row);
+    },
+    approveHere(req, reply, opts) {
+      const now = nowIso();
+      const id = newId();
+      db.prepare(
+        `INSERT INTO devices (id, kind, name, user_agent, status, requested_by, requested_via, network, requested_at, decided_by, decided_at, approved_at, last_active_at)
+         VALUES (?, ?, '', ?, 'approved', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, opts.kind ?? 'member', String(req.headers['user-agent'] ?? '').slice(0, 300), opts.requestedBy, opts.via, networkOf(String(req.ip ?? '')), now, opts.via === 'demo' ? null : opts.requestedBy, now, now, now);
+      store.issue(req, reply, id);
+      const row = store.byId(id)!;
+      req.hearthDevice = row;
+      return row;
+    },
+  };
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** The approved device this request came from (its `hearth_device` cookie), or null. */
+    hearthDevice: DeviceRow | null;
+  }
+}

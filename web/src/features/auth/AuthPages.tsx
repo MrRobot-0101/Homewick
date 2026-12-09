@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, MapPin } from 'lucide-react';
-import { PLACEHOLDERS, type AuthStatus, type DemoGuide, type GeocodeResult, type SetupInput } from '@hearth/shared';
-import { api, qs } from '../../lib/api';
+import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
+import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type GeocodeResult, type JoinResult, type Role, type SetupInput } from '@hearth/shared';
+import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, SegmentedControl, TextInput, toastError } from '../../ui';
+import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, SegmentedControl, TextInput, toast, toastError } from '../../ui';
 import { DemoBadge, SimulatedTag } from '../demo';
 import './auth.css';
 
@@ -32,15 +32,23 @@ function PinInput({ value, onChange, autoFocus }: { value: string; onChange: (v:
       type="password"
       inputMode="numeric"
       autoComplete="off"
-      pattern="\d{4,8}"
-      maxLength={8}
-      placeholder="• • • •"
+      pattern="\d{4,12}"
+      maxLength={PIN_RULES.max}
+      placeholder="• • • • • •"
       value={value}
       autoFocus={autoFocus}
       onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
     />
   );
 }
+
+/** The shortest PIN someone with this role may choose (grown-ups 6, children 4). */
+export const minPin = (role: Role | undefined | null): number => (role === 'child' ? PIN_RULES.childMin : PIN_RULES.grownUpMin);
+/** The rules, in plain words, for the hint under a PIN box. */
+export const pinRulesText = (role: Role | undefined | null): string =>
+  role === 'child'
+    ? `${PIN_RULES.childMin} to ${PIN_RULES.max} digits.`
+    : `${PIN_RULES.grownUpMin} to ${PIN_RULES.max} digits that only you know. Not an easy one like 123456, 111111 or 121212, and not a birthday.`;
 
 const ROLE_WORD: Record<DemoGuide['people'][number]['role'], string> = { admin: 'Admin', adult: 'Grown-up', child: 'Child' };
 
@@ -100,6 +108,9 @@ export function SetupPage() {
   const [place, setPlace] = useState('');
   const [picked, setPicked] = useState<GeocodeResult | null>(null);
   const [busy, setBusy] = useState(false);
+  // Only asked for when whoever installed Homewick set one (HEARTH_SETUP_TOKEN): the server says so.
+  const [needsCode, setNeedsCode] = useState(false);
+  const [setupToken, setSetupToken] = useState('');
 
   const search = useQuery({
     queryKey: ['geocode', place],
@@ -118,9 +129,10 @@ export function SetupPage() {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(picked ? { locationName: picked.name, latitude: picked.latitude, longitude: picked.longitude } : place ? { locationName: place } : {}),
       };
-      await api.post('/api/auth/setup', body);
+      await api.post('/api/auth/setup', { ...body, ...(setupToken ? { setupToken: setupToken.trim() } : {}) });
       await refresh();
     } catch (err) {
+      if (err instanceof ApiRequestError && err.code === 'setup_token') setNeedsCode(true);
       toastError(err);
     } finally {
       setBusy(false);
@@ -142,7 +154,7 @@ export function SetupPage() {
         <Field label="…and your colour">
           <ColorPicker value={color} onChange={setColor} />
         </Field>
-        <Field label="Choose a PIN" hint="4 to 8 digits. You'll type it when you sign in, so nobody else can sign in as you. Avoid easy ones like 1234.">
+        <Field label="Choose a PIN" hint={`${pinRulesText('admin')} You'll type it to sign in and to confirm security changes, like approving a new device.`}>
           <PinInput value={pin} onChange={setPin} />
         </Field>
         <Field label="Where's home?" hint="Town or postcode — used for weather, bin days and things to do nearby.">
@@ -173,7 +185,12 @@ export function SetupPage() {
             ))}
           </ul>
         )}
-        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!householdName.trim() || !name.trim() || pin.length < 4}>
+        {needsCode && (
+          <Field label="Setup code" hint="Whoever installed Homewick set a setup code, so that only your family can claim this new hub. Ask them for it.">
+            <TextInput value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" required />
+          </Field>
+        )}
+        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!householdName.trim() || !name.trim() || pin.length < minPin('admin')}>
           Create our hub
         </Button>
       </form>
@@ -257,7 +274,7 @@ export function LoginPage() {
           Greyed out? That person hasn't chosen a PIN yet. A family admin can send them a sign-in link from Settings → Family. If no admin can sign in either, whoever looks after the Homewick server can make one (see “Troubleshooting” in the install guide).
         </p>
       )}
-      <p className="muted auth__hint">New phone? Ask a family admin for an invite link from Settings → Family.</p>
+      <p className="muted auth__hint">New phone? It needs a parent’s approval first: open Homewick on it and follow the steps.</p>
       {status.demoGuide && <DemoGuideNote guide={status.demoGuide} />}
     </AuthFrame>
   );
@@ -271,6 +288,8 @@ interface InviteInfo {
   /** For a link to an existing member: what to ask for. */
   pin: 'new' | 'existing' | 'optional';
   childPinsRequired: boolean;
+  /** This device is not trusted yet: a parent approves it after the link is used. */
+  needsApproval?: boolean;
   member: (AuthStatus['members'][number] & { role?: string }) | null;
 }
 
@@ -308,13 +327,17 @@ export function JoinPage() {
   const reset = invite.data.kind === 'reset';
   // What to ask for: a PIN they choose now, the PIN they already have, or (children) an optional one.
   const ask: InviteInfo['pin'] = existing ? invite.data.pin : role === 'adult' || invite.data.childPinsRequired ? 'new' : 'optional';
-  const pinOk = ask === 'optional' ? pin.length === 0 || pin.length >= 4 : pin.length >= 4;
+  const whoRole: Role = (existing?.role as Role | undefined) ?? role;
+  const least = ask === 'existing' ? PIN_RULES.childMin : minPin(whoRole);
+  const pinOk = ask === 'optional' ? pin.length === 0 || pin.length >= PIN_RULES.childMin : pin.length >= least;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.post('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, role, ...(pin ? { pin } : {}) } });
+      const result = await api.post<JoinResult>('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, role, ...(pin ? { pin } : {}) } });
+      // On a device the household has not approved yet, the next page says a parent has been asked.
+      if (!result.session) toast('Done. Now a parent needs to approve this device.', 'success');
       await refresh();
       navigate('/', { replace: true });
     } catch (err) {
@@ -356,12 +379,17 @@ export function JoinPage() {
             ask === 'existing'
               ? 'The PIN you use to sign in to Homewick.'
               : ask === 'new'
-                ? '4 to 8 digits that only you know. Avoid easy ones like 1234 or 1111.'
-                : '4 to 8 digits. Kids can sign in without one.'
+                ? pinRulesText(whoRole)
+                : `${PIN_RULES.childMin} to ${PIN_RULES.max} digits. Kids can sign in without one.`
           }
         >
           <PinInput value={pin} onChange={setPin} />
         </Field>
+        {invite.data.needsApproval && (
+          <p className="auth__notice">
+            <ShieldCheck size={16} aria-hidden /> This device is new to your household, so a parent will be asked to approve it before it can be used.
+          </p>
+        )}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={(!existing && !name.trim()) || !pinOk}>
           {reset ? 'Save my new PIN' : 'Join the family'}
         </Button>
@@ -379,7 +407,8 @@ export function SetPinPage() {
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
-  const mismatch = again.length >= 4 && pin !== again;
+  const least = minPin(me?.role);
+  const mismatch = again.length >= least && pin !== again;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -401,18 +430,327 @@ export function SetPinPage() {
         <div className="auth__who">
           <Avatar member={me} size={72} />
         </div>
-        <Field label="Choose a PIN" hint="4 to 8 digits. Avoid easy ones like 1234, 1111 or 2580.">
+        <Field label="Choose a PIN" hint={pinRulesText(me?.role)}>
           <PinInput value={pin} onChange={setPin} autoFocus />
         </Field>
         <Field label="Type it again" error={mismatch ? "Those PINs don't match" : null}>
           <PinInput value={again} onChange={setAgain} />
         </Field>
-        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={pin.length < 4 || pin !== again}>
+        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={pin.length < least || pin !== again}>
           Save my PIN
         </Button>
         <Button variant="ghost" onClick={() => void logout()}>
           Sign out instead
         </Button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+/* ───────────────────────────── A device the household has not approved ───────────────────────────── */
+
+const CODE_KEY = 'hearth-pair-code';
+
+/** The pairing code this browser is showing, kept across a reload until it lapses (it is useless anywhere else). */
+function savedCode(): string | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CODE_KEY) ?? 'null') as { code: string; until: string } | null;
+    return saved && Date.parse(saved.until) > Date.now() ? saved.code : null;
+  } catch {
+    return null;
+  }
+}
+function saveCode(code: string | null, until?: string | null) {
+  try {
+    if (code && until) sessionStorage.setItem(CODE_KEY, JSON.stringify({ code, until }));
+    else sessionStorage.removeItem(CODE_KEY);
+  } catch {
+    /* private mode: the code just isn't kept across a reload */
+  }
+}
+
+function minutesLeft(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const m = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 60_000));
+  if (m > 48 * 60) return `${Math.ceil(m / (24 * 60))} days`;
+  if (m > 120) return `${Math.ceil(m / 60)} hours`;
+  return m <= 1 ? 'less than a minute' : `${m} minutes`;
+}
+
+/**
+ * Shown on any phone, tablet, computer or screen the household has not approved. It says nothing about
+ * the household (the server sends nothing): it only explains how a parent lets this device in.
+ */
+export function NewDevicePage() {
+  const { status, refresh } = useAuth();
+  const device = status.device ?? { status: 'none' as const };
+  const [mode, setMode] = useState<'choose' | 'sign-in'>('choose');
+  const [code, setCode] = useState<string | null>(() => savedCode());
+  const [name, setName] = useState('');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+
+  // While a parent decides, check every few seconds: the moment they approve, this page moves on.
+  useEffect(() => {
+    if (device.status !== 'pending') return;
+    const timer = setInterval(() => {
+      void refresh();
+      tick((n) => n + 1);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [device.status, refresh]);
+  useEffect(() => {
+    if (device.status !== 'pending') saveCode(null);
+  }, [device.status]);
+
+  async function ask(body: { via: 'code'; kind: 'member' | 'display' } | { via: 'sign-in'; name: string; pin: string }) {
+    setBusy(true);
+    try {
+      const res = await api.post<DeviceRequestResult>('/api/auth/device/request', body);
+      if (res.pairCode) {
+        setCode(res.pairCode);
+        saveCode(res.pairCode, res.device.expiresAt);
+      }
+      setPin('');
+      await refresh();
+    } catch (err) {
+      toastError(err);
+      setPin('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel() {
+    setBusy(true);
+    try {
+      await api.delete('/api/auth/device/request');
+      setCode(null);
+      saveCode(null);
+      setMode('choose');
+      await refresh();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (device.status === 'approved') {
+    // A trusted wall display whose settings were deleted: it has nothing to show until a parent pairs it again.
+    return (
+      <AuthFrame title="This wall display needs pairing again" subtitle="Its display settings were removed. A parent can remove it in Settings → Trusted devices on their phone, then pair it again here.">
+        <Button onClick={() => void refresh()}>Check again</Button>
+      </AuthFrame>
+    );
+  }
+
+  if (device.status === 'pending') {
+    const isCode = device.via === 'code';
+    const display = device.kind === 'display';
+    if (isCode && code) {
+      return (
+        <AuthFrame title={display ? 'Pair this wall display' : 'Ask a parent to approve this device'} subtitle="Show this code to a parent.">
+          <div className="auth__code" aria-label={`Pairing code ${code.split('').join(' ')}`}>
+            {code}
+          </div>
+          <ol className="auth__steps">
+            <li>On a phone or computer your family already uses, a parent opens <strong>Settings → Trusted devices</strong>.</li>
+            <li>They choose <strong>{display ? 'Pair a wall display' : 'Add a device'}</strong>, type this code and confirm with their PIN.</li>
+            <li>This page moves on by itself as soon as they do.</li>
+          </ol>
+          <p className="muted auth__hint">The code works once, for {minutesLeft(device.expiresAt)}.</p>
+          <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
+            Cancel
+          </Button>
+        </AuthFrame>
+      );
+    }
+    if (device.via === 'migrated') {
+      // Signed in before trusted devices: kept for a while, but a family admin must approve it now.
+      return (
+        <AuthFrame title="This device needs approving" subtitle="Homewick now asks a family admin to approve each phone, computer and wall display. This one was signed in before that.">
+          <ol className="auth__steps">
+            <li>A family admin opens <strong>Settings → Trusted devices</strong> on their own phone or computer.</li>
+            <li>They approve this {display ? 'wall display' : 'device'} under <strong>Waiting for you</strong>, with their PIN.</li>
+            <li>This page moves on by itself once they do{display ? '' : '; then sign in as usual'}.</li>
+          </ol>
+          <p className="muted auth__hint">It can be approved for the next {minutesLeft(device.expiresAt)}. After that, ask again with a code.</p>
+          <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
+            Ask a different way
+          </Button>
+        </AuthFrame>
+      );
+    }
+    return (
+      <AuthFrame title="Waiting for a parent" subtitle={isCode ? 'This code is no longer shown here. Start again for a new one.' : 'A parent has been asked to approve this device. They can do it from the notification, or in Settings → Trusted devices.'}>
+        {!isCode && <p className="muted auth__hint">This request lasts {minutesLeft(device.expiresAt)}. This page moves on by itself once it is approved.</p>}
+        <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
+          {isCode ? 'Start again' : 'Cancel the request'}
+        </Button>
+      </AuthFrame>
+    );
+  }
+
+  if (device.status === 'rejected' || device.status === 'expired' || device.status === 'revoked') {
+    const title = device.status === 'rejected' ? 'A parent did not approve this device' : device.status === 'expired' ? 'The request ran out' : 'This device was removed';
+    return (
+      <AuthFrame title={title} subtitle="Nothing on this device was shared. You can ask again if you need to.">
+        <Button variant="primary" onClick={() => void refresh()}>
+          Start again
+        </Button>
+      </AuthFrame>
+    );
+  }
+
+  if (mode === 'sign-in') {
+    return (
+      <AuthFrame title="Ask with your name and PIN" subtitle="A parent will still need to approve this device before it can be used.">
+        <form
+          className="auth__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void ask({ via: 'sign-in', name: name.trim(), pin });
+          }}
+        >
+          <Field label="Your name" hint="As it is in your family's Homewick.">
+            <TextInput value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" required maxLength={40} autoFocus />
+          </Field>
+          <Field label="Your PIN">
+            <PinInput value={pin} onChange={setPin} />
+          </Field>
+          <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!name.trim() || pin.length < PIN_RULES.childMin}>
+            Ask a parent
+          </Button>
+          <Button variant="ghost" icon={<ArrowLeft size={18} />} onClick={() => setMode('choose')}>
+            Back
+          </Button>
+        </form>
+      </AuthFrame>
+    );
+  }
+
+  return (
+    <AuthFrame title="This device needs approval" subtitle="To keep your family’s things private, a parent approves every new phone, tablet, computer and wall display before it can be used.">
+      <div className="auth__choices">
+        <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'member' })}>
+          <Smartphone size={24} aria-hidden />
+          <span>
+            <strong>Show a code for a parent</strong>
+            <small>The quickest way when a parent is with you.</small>
+          </span>
+        </button>
+        <button className="auth__choice" disabled={busy} onClick={() => setMode('sign-in')}>
+          <KeyRound size={24} aria-hidden />
+          <span>
+            <strong>Ask with my name and PIN</strong>
+            <small>A parent gets a notification to approve or turn it down.</small>
+          </span>
+        </button>
+        <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'display' })}>
+          <Tv size={24} aria-hidden />
+          <span>
+            <strong>Set up as a wall display</strong>
+            <small>For a screen in the kitchen or hall. It shows the family dashboard only.</small>
+          </span>
+        </button>
+      </div>
+      <p className="muted auth__hint">
+        Got an invite or PIN reset link? Open it on this device instead. If no parent can use any device any more, whoever looks after the Homewick server can make a recovery link (see “Troubleshooting” in the install guide).
+      </p>
+    </AuthFrame>
+  );
+}
+
+/* ───────────────────────────── PINs saved under older rules ───────────────────────────── */
+
+/**
+ * A grown-up whose PIN was chosen before the 6-digit rule: confirm it once; if it is too short or easy
+ * to guess, choose a new one. Until then the server refuses parent features (`pin_update_required`).
+ */
+export function PinUpdatePage() {
+  const { me, status, refresh, logout } = useAuth();
+  const [step, setStep] = useState<'confirm' | 'change'>(status.session?.pinUpdate === 'change' ? 'change' : 'confirm');
+  const [current, setCurrent] = useState('');
+  const [pin, setPin] = useState('');
+  const [again, setAgain] = useState('');
+  const [busy, setBusy] = useState(false);
+  const mismatch = again.length >= PIN_RULES.grownUpMin && pin !== again;
+  // A browser kept from before trusted devices: the PIN may be fine; the server wants it typed once on this device.
+  const keptDevice = step === 'confirm' && status.device.via === 'migrated';
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      if (step === 'confirm') {
+        await api.post('/api/auth/pin-upgrade', { currentPin: current });
+      } else {
+        await api.post('/api/auth/pin-upgrade', { currentPin: current, newPin: pin });
+        toast('PIN updated', 'success');
+      }
+      await refresh();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === 'new_pin_needed') {
+        setStep('change');
+        await refresh();
+      } else {
+        toastError(err);
+        if (err instanceof ApiRequestError && err.code === 'wrong_pin') setCurrent('');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthFrame
+      title={keptDevice ? 'Confirm it’s you' : 'Please update your PIN'}
+      subtitle={
+        keptDevice
+          ? 'Homewick now asks a family admin to approve each device. This one was signed in before that: type your PIN once to keep it. Nothing else changes.'
+          : 'Homewick now protects parent features, like approving new devices, with a stronger PIN. Nothing else changes: everything your family has saved stays as it is.'
+      }
+    >
+      <form className="auth__form" onSubmit={submit}>
+        <div className="auth__who">
+          <Avatar member={me} size={72} />
+        </div>
+        {!keptDevice && (
+          <ul className="auth__rules">
+            <li>At least {PIN_RULES.grownUpMin} digits (up to {PIN_RULES.max}).</li>
+            <li>Not easy to guess: no 123456, 111111, 121212 or similar.</li>
+            <li>Not someone’s birthday in your family.</li>
+          </ul>
+        )}
+        <Field label="Your PIN now" hint={step === 'confirm' ? 'First, type the PIN you use today.' : undefined}>
+          <PinInput value={current} onChange={setCurrent} autoFocus />
+        </Field>
+        {step === 'change' && (
+          <>
+            <Field label="New PIN" hint="Your PIN now is too short or too easy to guess.">
+              <PinInput value={pin} onChange={setPin} />
+            </Field>
+            <Field label="Type it again" error={mismatch ? "Those PINs don't match" : null}>
+              <PinInput value={again} onChange={setAgain} />
+            </Field>
+          </>
+        )}
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          block
+          loading={busy}
+          disabled={current.length < PIN_RULES.childMin || (step === 'change' && (pin.length < PIN_RULES.grownUpMin || pin !== again))}
+        >
+          {step === 'confirm' ? 'Continue' : 'Save my new PIN'}
+        </Button>
+        <Button variant="ghost" onClick={() => void logout()}>
+          Sign out instead
+        </Button>
+        <p className="muted auth__hint">Forgotten it? Another parent can send you a PIN reset link from Settings → Family.</p>
       </form>
     </AuthFrame>
   );

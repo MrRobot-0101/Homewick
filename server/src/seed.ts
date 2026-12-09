@@ -227,10 +227,14 @@ let app!: FastifyInstance;
 let adminCookie = '';
 const warnings: string[] = [];
 
-const cookieFrom = (res: { cookies: { name: string; value: string }[] }): string => {
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  return c ? `hearth_session=${c.value}` : '';
-};
+/** The session and trusted-device cookies a response set. */
+const cookieFrom = (res: { cookies: { name: string; value: string }[] }): string =>
+  res.cookies
+    .filter((x) => (x.name === 'hearth_session' || x.name === 'hearth_device') && x.value)
+    .map((x) => `${x.name}=${x.value}`)
+    .join('; ');
+/** Just the trusted-device part (the household computer the seed sets up on). */
+const deviceOf = (cookie: string): string => cookie.split('; ').filter((p) => p.startsWith('hearth_device=')).join('; ');
 
 function describeFailure(method: string, url: string, status: number, raw: string): string {
   let message = raw.slice(0, 200);
@@ -949,7 +953,8 @@ async function main(): Promise<number> {
       ['maya', { name: 'Maya', role: 'child', color: '#8A5CB8', avatar: '🦄', birthday: birthdayFor(-150, 11) }],
       ['finn', { name: 'Finn', role: 'child', color: '#3E8E5A', avatar: '🦁', birthday: birthdayFor(finnBirthday, 8) }],
     ];
-    for (const [key, input] of inputs) members[key] = await attempt<Member>('POST', '/api/members', input);
+    // Adding people is confirmed with the admin's PIN.
+    for (const [key, input] of inputs) members[key] = await attempt<Member>('POST', '/api/members', { ...input, parentPin: PINS.kate });
     const made = inputs.filter(([key]) => members[key]).map(([, input]) => input.name);
     return `Kate, ${made.join(', ')} (Finn turns 8 on ${day(finnBirthday)}; Tom's PIN is ${PINS.tom})`;
   });
@@ -1293,7 +1298,9 @@ async function main(): Promise<number> {
 
   type Who = keyof typeof members;
   // Sign-ins for the other members (grown-ups with their PIN, children without), made when first needed and closed at the end.
-  const loginAs = (key: Who, member: Member) => app.inject({ method: 'POST', url: '/api/auth/login', payload: { memberId: member.id, ...(key in PINS ? { pin: PINS[key as keyof typeof PINS] } : {}) } });
+  // Everyone signs in on the household's trusted device the seed set it up on.
+  const loginAs = (key: Who, member: Member) =>
+    app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOf(adminCookie) }, payload: { memberId: member.id, ...(key in PINS ? { pin: PINS[key as keyof typeof PINS] } : {}) } });
   const sessions = new Map<Who, string>();
   const cookieOf = async (key: Who): Promise<string | null> => {
     if (key === 'kate') return adminCookie;
@@ -1306,7 +1313,7 @@ async function main(): Promise<number> {
       warnings.push(`${describeFailure('POST', '/api/auth/login', res.statusCode, res.body)} [signing in as ${member.name}]`);
       return null;
     }
-    const cookie = cookieFrom(res);
+    const cookie = [cookieFrom(res), deviceOf(adminCookie)].filter(Boolean).join('; ');
     sessions.set(key, cookie);
     return cookie;
   };
@@ -2589,7 +2596,7 @@ async function main(): Promise<number> {
       if (key !== 'kate') {
         const login = await loginAs(key, member);
         if (login.statusCode !== 200) continue;
-        cookie = cookieFrom(login);
+        cookie = [cookieFrom(login), deviceOf(adminCookie)].filter(Boolean).join('; ');
       }
       try {
         const all = await call<AppNotification[]>('GET', '/api/notifications?limit=200', undefined, cookie);

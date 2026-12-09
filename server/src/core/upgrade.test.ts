@@ -13,7 +13,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BackupOverview, UpdateNotice } from '@hearth/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
-import { createTestApp, TEST_PIN } from '../test/helpers.js';
+import { cookieFrom, createTestApp, TEST_PIN } from '../test/helpers.js';
 import { appVersion, backupMigrations, planRetention, scanBackups, verifyBackup } from './backup.js';
 import { loadConfig } from './config.js';
 import { openDb, runMigrations } from './db.js';
@@ -47,7 +47,7 @@ function tmp(): string {
 /** A database file on its own, without the app: for checking the steps one at a time. */
 const fileDb = (dataDir: string) => openDb(loadConfig({ dataDir, dbFile: path.join(dataDir, 'hearth.db') }));
 
-const cookieOf = (res: { cookies: { name: string; value: string }[] }) => `hearth_session=${res.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+const cookieOf = (res: { cookies: { name: string; value: string }[] }) => cookieFrom(res);
 
 async function open(dataDir: string, extra: { allowDowngrade?: boolean } = {}): Promise<FastifyInstance> {
   const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web'), ...extra });

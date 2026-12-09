@@ -280,9 +280,7 @@ async function as(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', u
 }
 
 async function displayCookie(): Promise<string> {
-  const link = await t.api('POST', '/api/auth/display-links', { name: 'Hall' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  return `hearth_session=${login.cookies[0].value}`;
+  return (await t.pairDisplay('Hall')).cookie;
 }
 
 afterEach(async () => {
@@ -573,12 +571,19 @@ describe('home: weather', () => {
 describe('home: geocode', () => {
   beforeEach(() => setUp());
 
+  // Before setup anyone may search (the welcome screen does); afterwards only the household's trusted devices.
   const anon = async (q: string) => {
-    const res = await t.app.inject({ method: 'GET', url: `/api/geocode?q=${encodeURIComponent(q)}` });
+    const res = await t.app.inject({ method: 'GET', url: `/api/geocode?q=${encodeURIComponent(q)}`, headers: { cookie: t.deviceCookie } });
     return { status: res.statusCode, body: res.json() as GeocodeResult[] };
   };
 
-  it('finds places by name without a session, home country first, and caches them', async () => {
+  it('refuses a device the household has not approved once it is set up', async () => {
+    const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    expect((await t.app.inject({ method: 'GET', url: '/api/geocode?q=Bristol' })).statusCode).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('finds places by name on a trusted device without a session, home country first, and caches them', async () => {
     const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
     const res = await anon('Bristol');
     expect(res.status).toBe(200);
@@ -633,11 +638,11 @@ describe('home: geocode', () => {
     expect((await anon('')).body).toEqual([]);
     expect((await anon('b')).body).toEqual([]);
     expect((await anon('x'.repeat(101))).body).toEqual([]);
-    expect((await t.app.inject({ method: 'GET', url: '/api/geocode' })).json()).toEqual([]);
+    expect((await t.app.inject({ method: 'GET', url: '/api/geocode', headers: { cookie: t.deviceCookie } })).json()).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
 
     for (let i = 0; i < GEOCODE_RATE_LIMIT; i++) expect((await anon(`place ${i}`)).status).toBe(200);
-    const limited = await t.app.inject({ method: 'GET', url: '/api/geocode?q=one+too+many' });
+    const limited = await t.app.inject({ method: 'GET', url: '/api/geocode?q=one+too+many', headers: { cookie: t.deviceCookie } });
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error).toBe('rate_limited');
     expect(fetchMock).toHaveBeenCalledTimes(GEOCODE_RATE_LIMIT);

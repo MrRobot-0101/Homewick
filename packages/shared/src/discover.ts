@@ -255,6 +255,20 @@ export interface DiscoverFeedsInfo {
   personalCreatedAt: IsoDateTime | null;
   /** Feeds other areas add (offers): same token, same rules. */
   extra: DiscoverFeedLink[];
+  /** True while an admin has turned the household links off (household, categories and extra are then empty). */
+  householdOff?: boolean;
+}
+
+/**
+ * Settings → Private calendar links (admins only, on every plan): what Discover's secret feed links exist, without
+ * making any. Switching a link off, or replacing one that is live, works on every plan; making a new one needs
+ * Discover's local listings (Plus).
+ */
+export interface DiscoverFeedLinksView {
+  canCreate: boolean;
+  household: { on: boolean; createdAt: IsoDateTime | null; links: DiscoverFeedLink[] };
+  /** Each person's live personal link. The address is only included for the admin's own. */
+  personal: { memberId: string; name: string; createdAt: IsoDateTime; mine: boolean; url: string | null }[];
 }
 
 export interface DiscoverAreaInfo {

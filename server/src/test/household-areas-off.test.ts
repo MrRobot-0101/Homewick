@@ -13,7 +13,7 @@ import type { AgendaItem, CostItem, Member } from '@hearth/shared';
 import { buildApp } from '../app.js';
 import { renewalsState } from '../modules/renewals/state.js';
 import { as, family, noInternet, noonOn, ok, plus, today, type Family } from './scenario-kit.js';
-import { TEST_PIN } from './helpers.js';
+import { cookieFrom, TEST_PIN } from './helpers.js';
 
 const AREAS = ['pets', 'vehicles', 'trips', 'house', 'renewals', 'occasions'] as const;
 
@@ -123,7 +123,7 @@ describe('scenario 5: switching areas off and on again', () => {
     const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: false, webDist: path.join(dataDir, 'no-web') });
     try {
       const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { householdName: 'Test', member: { name: 'Alex', pin: TEST_PIN }, locationName: 'Bristol', latitude: 51.45, longitude: -2.59, timezone: 'Europe/London' } });
-      const cookie = `hearth_session=${setup.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+      const cookie = cookieFrom(setup);
       const admin = (setup.json() as { member: Member }).member;
       const call = (method: 'POST' | 'PATCH', url: string, payload: object) => app.inject({ method, url, headers: { cookie }, payload });
       // A renewal whose 7-day reminder is due today, after the 09:00 daily run time.

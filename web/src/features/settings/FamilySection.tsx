@@ -2,10 +2,10 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { Cake, ChevronRight, KeyRound, Pencil, QrCode as QrIcon, KeySquare, Smartphone, Trash2, UserPlus } from 'lucide-react';
-import type { ID, Invite, Member, MemberInput, PinResetLink, Role } from '@hearth/shared';
-import { api } from '../../lib/api';
+import type { HouseholdSettings, ID, Invite, Member, MemberInput, PinResetLink, Role } from '@hearth/shared';
+import { api, apiRequest } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { useSettings, useTimeFormatter, useUpdateSettings } from '../../lib/hooks';
+import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import {
   Avatar,
   Button,
@@ -19,11 +19,11 @@ import {
   Switch,
   SWATCHES,
   TextInput,
-  confirmDialog,
   toast,
   toastError,
 } from '../../ui';
 import { AVATAR_OPTIONS } from '../auth/AuthPages';
+import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, LinkHandover, Notice, Panel, Pill, PinField, formatList, pinProblem } from './components';
 import { ROLE_LABEL, withCurrent } from './ProfileSection';
@@ -231,9 +231,24 @@ function MemberDialog({
       if (!onlyAdmin) body.role = role;
       if (adminSetsPin && (!editing || pinAction === 'set') && pin) body.pin = pin;
       if (adminSetsPin && editing && pinAction === 'remove') body.pin = null;
-      return member ? api.patch<Member>(`/api/members/${member.id}`, body) : api.post<Member>('/api/members', body);
+      // Adding someone, changing a role or setting a child's PIN is a parent's decision: confirmed with their PIN.
+      const roleChange = Boolean(member && body.role && body.role !== member.role);
+      if (member && !roleChange && body.pin === undefined) return api.patch<Member>(`/api/members/${member.id}`, body);
+      return withParentPin(
+        {
+          title: member ? `Save changes to ${member.name}?` : `Add ${body.name} to the family?`,
+          body: member
+            ? roleChange
+              ? 'Changing what someone is allowed to do needs your PIN.'
+              : `Changing ${member.name}'s PIN needs your PIN.`
+            : 'Adding someone needs your PIN. It does not approve any device: each new phone or tablet is approved separately.',
+          confirmLabel: member ? 'Save' : 'Add',
+        },
+        (parentPin) => (member ? api.patch<Member>(`/api/members/${member.id}`, { ...body, parentPin }) : api.post<Member>('/api/members', { ...body, parentPin })),
+      );
     },
     onSuccess: async (saved) => {
+      if (!saved) return;
       await afterChange(saved.id);
       toast(member ? `${saved.name} updated` : `${saved.name} added to the family`, 'success');
       if (!member && onAdded) onAdded(saved);
@@ -242,9 +257,20 @@ function MemberDialog({
     onError: toastError,
   });
 
+  // Removing someone can't be undone: the server asks for the admin's PIN with the request.
   const remove = useMutation({
-    mutationFn: () => api.delete(`/api/members/${member!.id}`),
-    onSuccess: async () => {
+    mutationFn: () =>
+      withParentPin(
+        {
+          title: `Remove ${member!.name}?`,
+          body: `${member!.name} will be signed out everywhere and taken off anything assigned to them. This can't be undone. Enter your PIN to confirm.`,
+          confirmLabel: 'Remove',
+          danger: true,
+        },
+        (parentPin) => apiRequest('DELETE', `/api/members/${member!.id}`, { parentPin }),
+      ),
+    onSuccess: async (res) => {
+      if (res === null) return;
       await afterChange(undefined);
       toast(`${member!.name} removed`, 'success');
       onClose();
@@ -252,15 +278,8 @@ function MemberDialog({
     onError: toastError,
   });
 
-  async function askRemove() {
-    if (!member) return;
-    const ok = await confirmDialog({
-      title: `Remove ${member.name}?`,
-      body: `${member.name} will be signed out everywhere and taken off anything assigned to them. This can't be undone.`,
-      confirmLabel: 'Remove',
-      danger: true,
-    });
-    if (ok) remove.mutate();
+  function askRemove() {
+    if (member) remove.mutate();
   }
 
   function submit(e: FormEvent) {
@@ -356,7 +375,7 @@ function MemberDialog({
             {pinAction === 'set' && <PinField value={pin} onChange={setPin} aria-label="New PIN" autoFocus />}
           </FormGroup>
         ) : adminSetsPin ? (
-          <Field label="PIN" hint={childPinsRequired ? '4 to 8 digits. Your household asks children to have one.' : 'Optional, 4 to 8 digits. They can change it themselves later.'} error={tried ? pinError : null}>
+          <Field label="PIN" hint={childPinsRequired ? '4 to 12 digits. Your household asks children to have one.' : 'Optional, 4 to 12 digits. They can change it themselves later.'} error={tried ? pinError : null}>
             <PinField value={pin} onChange={setPin} />
           </Field>
         ) : editing && member!.role !== 'child' ? (
@@ -404,8 +423,11 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
   const target = members.find((m) => m.id === (invite ? invite.memberId : memberId)) ?? null;
 
   const create = useMutation({
-    mutationFn: (forMember: ID | null) => api.post<Invite>('/api/auth/invites', forMember ? { memberId: forMember } : {}),
-    onSuccess: setInvite,
+    mutationFn: (forMember: ID | null) =>
+      withParentPin({ title: 'Make an invite link?', body: 'Invite links let someone join or sign in, so they need your PIN. The device they open it on still needs approving.', confirmLabel: 'Make the link' }, (parentPin) =>
+        api.post<Invite>('/api/auth/invites', { ...(forMember ? { memberId: forMember } : {}), parentPin }),
+      ),
+    onSuccess: (r) => r && setInvite(r),
     onError: toastError,
   });
 
@@ -514,8 +536,8 @@ function ResetPinDialog({ member, onClose }: { member: Member; onClose: () => vo
   const fmtTime = useTimeFormatter();
   const [link, setLink] = useState<PinResetLink | null>(null);
   const make = useMutation({
-    mutationFn: () => api.post<PinResetLink>(`/api/members/${member.id}/reset-pin`),
-    onSuccess: setLink,
+    mutationFn: () => withParentPin({ title: `Reset ${member.name}'s PIN?`, confirmLabel: 'Make the link' }, (parentPin) => api.post<PinResetLink>(`/api/members/${member.id}/reset-pin`, { parentPin })),
+    onSuccess: (r) => r && setLink(r),
     onError: toastError,
   });
   const expires = link ? new Date(link.expiresAt) : null;
@@ -566,7 +588,19 @@ function ResetPinDialog({ member, onClose }: { member: Member; onClose: () => vo
 
 function SigningInSettings() {
   const settings = useSettings();
-  const update = useUpdateSettings();
+  const qc = useQueryClient();
+  const update = useMutation({
+    mutationFn: (v: boolean) =>
+      withParentPin({ title: v ? 'Ask children for a PIN?' : "Make children's PINs optional?", body: 'Security settings need your PIN.' }, (parentPin) =>
+        api.patch<HouseholdSettings>('/api/settings', { security: { childPinsRequired: v }, parentPin }),
+      ),
+    onSuccess: (data, v) => {
+      if (!data) return;
+      qc.setQueryData(['settings'], data);
+      toast(v ? 'Children now need a PIN' : "Children's PINs are optional again", 'success');
+    },
+    onError: toastError,
+  });
   const required = settings?.security?.childPinsRequired ?? false;
   return (
     <SettingsSection title="Signing in" description="Grown-ups always need a PIN, so nobody else can sign in as them.">
@@ -574,12 +608,7 @@ function SigningInSettings() {
         <Switch
           checked={required}
           disabled={!settings || update.isPending}
-          onChange={(v) =>
-            update.mutate(
-              { security: { childPinsRequired: v } },
-              { onSuccess: () => toast(v ? 'Children now need a PIN' : "Children's PINs are optional again", 'success'), onError: toastError },
-            )
-          }
+          onChange={(v) => update.mutate(v)}
           label="Children need a PIN too"
           description="Children without one will be asked to choose one next time they use Homewick."
         />

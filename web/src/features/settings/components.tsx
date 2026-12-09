@@ -84,14 +84,14 @@ export function FormGroup({ label, hint, error, children }: { label: ReactNode; 
 }
 
 /** Digits-only PIN box. */
-export function PinField({ value, onChange, placeholder = '4–8 digits', autoFocus, 'aria-label': ariaLabel }: { value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean; 'aria-label'?: string }) {
+export function PinField({ value, onChange, placeholder = '4–12 digits', autoFocus, 'aria-label': ariaLabel }: { value: string; onChange: (v: string) => void; placeholder?: string; autoFocus?: boolean; 'aria-label'?: string }) {
   return (
     <TextInput
       className="set-pin"
       type="password"
       inputMode="numeric"
       autoComplete="new-password"
-      maxLength={8}
+      maxLength={12}
       placeholder={placeholder}
       value={value}
       autoFocus={autoFocus}
@@ -101,10 +101,14 @@ export function PinField({ value, onChange, placeholder = '4–8 digits', autoFo
   );
 }
 
-/** Returns a message when the PIN is unusable, otherwise null. An empty PIN is fine (means "no PIN"). */
-export function pinProblem(pin: string): string | null {
+/**
+ * Returns a message when the PIN is the wrong length, otherwise null. An empty PIN is fine (means "no PIN").
+ * Grown-ups need 6 to 12 digits, children 4 to 12. (The server also refuses easy-to-guess grown-up PINs.)
+ */
+export function pinProblem(pin: string, grownUp = false): string | null {
   if (!pin) return null;
-  return /^\d{4,8}$/.test(pin) ? null : 'A PIN is 4 to 8 digits.';
+  const min = grownUp ? 6 : 4;
+  return new RegExp(`^\\d{${min},12}$`).test(pin) ? null : `A PIN is ${min} to 12 digits.`;
 }
 
 /** Password-style input with a show/hide toggle, for API keys. */
@@ -217,7 +221,8 @@ export function formatList(items: string[]): string {
 
 /* ───────── Links to hand to another device ───────── */
 
-async function copyText(text: string): Promise<boolean> {
+/** Copy text: the Clipboard API where it exists, else the older copy command (plain http, the Android app). */
+export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);

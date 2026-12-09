@@ -30,10 +30,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: Method, url: stri
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 const moveAgenda = (t: TestApp, from = TODAY, to = plus(200)): AgendaItem[] => t.app.registry.allAgenda(from, to).filter((a) => a.id.startsWith('move-step:'));
@@ -437,8 +434,9 @@ describe('the change-of-address list', () => {
     expect(move.addresses.find((a) => a.name === 'TV Licensing')!.sources.map((s) => s.area).sort()).toEqual(['renewals', 'suggested']);
     const octopus = move.addresses.find((a) => a.key === 'octopus energy')!;
     expect(octopus.sources.map((s) => s.area).sort()).toEqual(['house', 'renewals']);
-    // No amounts, ever.
-    expect(JSON.stringify(move.addresses)).not.toMatch(/£|32/);
+    // No amounts, ever. (Links are left out of the check: they carry random record IDs, which can contain "32".)
+    const shown = move.addresses.map((a) => ({ ...a, sources: a.sources.map((s) => ({ area: s.area, label: s.label })) }));
+    expect(JSON.stringify(shown)).not.toMatch(/£|32|amount/i);
 
     move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}/addresses/${encodeURIComponent(octopus.key)}`, { done: true })).body;
     move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}/addresses/${encodeURIComponent('suggested:hmrc')}`, { skipped: true })).body;

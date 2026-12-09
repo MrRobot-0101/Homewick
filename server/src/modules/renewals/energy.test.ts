@@ -48,10 +48,7 @@ async function as<T = any>(t: TestApp, cookie: string | null, method: 'GET' | 'P
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 const cap = (t: TestApp) => t.api<EnergyPriceCapOverview>('GET', '/api/energy/price-cap');

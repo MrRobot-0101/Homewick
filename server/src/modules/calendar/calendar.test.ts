@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, CalendarFeed, Category, EventOccurrence } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { expand, normaliseRule } from './recurrence.js';
 import { parseIcs, vtimezone } from './ics.js';
 import { isPrivateAddress } from './net.js';
@@ -46,10 +46,7 @@ function as(cookie: string) {
 }
 
 async function displayCookie(): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Hall' });
-  const res = await t.app.inject({ method: 'GET', url: new URL(link.body.url).pathname + new URL(link.body.url).search });
-  const c = res.cookies.find((x) => x.name === 'hearth_session');
-  return `hearth_session=${c!.value}`;
+  return (await t.pairDisplay('Hall')).cookie;
 }
 
 const list = async (from: string, to: string, extra = ''): Promise<EventOccurrence[]> => {
@@ -423,7 +420,7 @@ describe('filters', () => {
   it('drops a removed family member from events', async () => {
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
     const e = await create({ title: 'Jo run', start: '2026-06-10T06:00:00.000Z', end: '2026-06-10T07:00:00.000Z', memberIds: [jo.member.id] });
-    await t.api('DELETE', `/api/members/${jo.member.id}`);
+    await t.api('DELETE', `/api/members/${jo.member.id}`, { parentPin: TEST_PIN });
     expect((await t.api<CalendarEvent>('GET', `/api/events/${e.id}`)).body.memberIds).toEqual([]);
     expect((await list('2026-06-10', '2026-06-10'))[0].memberIds).toEqual([]);
   });
@@ -603,8 +600,8 @@ describe('editing and deleting part of a series', () => {
 
 describe('birthdays', () => {
   it('shows a read-only yearly birthday for members who have one', async () => {
-    const sam = await t.api('POST', '/api/members', { name: 'Sam', role: 'child', birthday: '2018-03-14' });
-    await t.api('POST', '/api/members', { name: 'Chris', birthday: '1980-08-02' });
+    const sam = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'child', birthday: '2018-03-14' });
+    await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Chris', birthday: '1980-08-02' });
     const occ = await list('2026-03-01', '2027-03-31');
     const sams = occ.filter((o) => o.id === `birthday-${sam.body.id}`);
     expect(sams.map((o) => [o.occurrenceStart, o.occurrenceEnd, o.description])).toEqual([
@@ -634,8 +631,8 @@ describe('birthdays', () => {
   });
 
   it('handles 29 February, the year of birth, placeholder years and a missing Birthdays category', async () => {
-    const leap = await t.api('POST', '/api/members', { name: 'Leap', birthday: '2024-02-29' });
-    const old = await t.api('POST', '/api/members', { name: 'Gran', birthday: '1604-06-01' });
+    const leap = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Leap', birthday: '2024-02-29' });
+    const old = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Gran', birthday: '1604-06-01' });
     const mine = async (id: string, from: string, to: string) =>
       (await list(from, to)).filter((o) => o.id === `birthday-${id}`).map((o) => [o.occurrenceStart, o.description]);
     expect(await mine(leap.body.id, '2023-01-01', '2026-12-31')).toEqual([
@@ -1055,7 +1052,7 @@ describe('ICS export', () => {
   it('hands out a tokenised public URL and serves local events as iCalendar', async () => {
     vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => icsResponse(FEED_ICS)));
     await t.api('POST', '/api/calendar/feeds', { name: 'School', url: 'https://calendar.example.com/term.ics' });
-    const sam = await t.api('POST', '/api/members', { name: 'Sam', role: 'child', birthday: '2018-03-14' });
+    const sam = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'child', birthday: '2018-03-14' });
 
     const series = await weekly({ location: 'Pool, Bristol', description: 'Bring kit\nand towel', categoryId: 'cat-sports', reminders: [30], rrule: 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20260630' });
     await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-31T08:00:00.000Z')}`);
@@ -1138,16 +1135,45 @@ describe('ICS export', () => {
     expect((await t.app.inject({ method: 'GET', url: path.replace(/\.ics$/, '') })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(200);
 
+    // The address is a credential: only admins see it, copy it or change it.
     const adult = await t.addMember({ name: 'Jo', role: 'adult' });
-    expect((await as(adult.cookie)('POST', '/api/calendar/export/rotate')).status).toBe(403);
-    expect((await as(adult.cookie)('GET', '/api/calendar/export')).body).toEqual(info);
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    for (const who of [adult, child]) {
+      expect((await as(who.cookie)('POST', '/api/calendar/export/rotate', { parentPin: TEST_PIN })).status).toBe(403);
+      const seen = await as(who.cookie)('GET', '/api/calendar/export');
+      expect(seen.status).toBe(403);
+      expect(JSON.stringify(seen.body)).not.toContain('/ical/');
+    }
 
-    const rotated = await t.api<{ icsUrl: string; webcalUrl: string }>('POST', '/api/calendar/export/rotate');
+    // A new address takes the admin's PIN, checked by the server.
+    expect((await t.api('POST', '/api/calendar/export/rotate')).body).toMatchObject({ error: 'parent_pin_required' });
+    expect((await t.api('POST', '/api/calendar/export/rotate', { parentPin: '864208' })).status).toBe(401);
+    const rotated = await t.api<{ icsUrl: string; webcalUrl: string }>('POST', '/api/calendar/export/rotate', { parentPin: TEST_PIN });
     expect(rotated.status).toBe(200);
     expect(rotated.body.icsUrl).not.toBe(info.icsUrl);
     expect(rotated.body.webcalUrl).toMatch(/^webcal:\/\//);
+    // 24 random bytes, base64url: 32 characters.
+    expect(new URL(rotated.body.icsUrl).pathname).toMatch(/^\/ical\/[A-Za-z0-9_-]{32}\.ics$/);
     expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: new URL(rotated.body.icsUrl).pathname })).statusCode).toBe(200);
+  });
+
+  it('an admin can switch the feed off (with their PIN); it stays off until they make a new address', async () => {
+    const info = (await t.api<{ icsUrl: string }>('GET', '/api/calendar/export')).body;
+    const path = new URL(info.icsUrl).pathname;
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    expect((await as(adult.cookie)('DELETE', '/api/calendar/export', { parentPin: TEST_PIN })).status).toBe(403);
+    expect((await t.api('DELETE', '/api/calendar/export')).body).toMatchObject({ error: 'parent_pin_required' });
+    const off = await t.api('DELETE', '/api/calendar/export', { parentPin: TEST_PIN });
+    expect(off.status).toBe(200);
+    expect(off.body).toEqual({ icsUrl: null, webcalUrl: null });
+    expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(404);
+    // Asking for the address does not quietly make a new one.
+    expect((await t.api('GET', '/api/calendar/export')).body).toEqual({ icsUrl: null, webcalUrl: null });
+    const on = await t.api<{ icsUrl: string }>('POST', '/api/calendar/export/rotate', { parentPin: TEST_PIN });
+    expect(on.body.icsUrl).not.toBe(info.icsUrl);
+    expect((await t.app.inject({ method: 'GET', url: new URL(on.body.icsUrl).pathname })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: path })).statusCode).toBe(404);
   });
 
   it('describes timezones with the right daylight-saving rules', () => {
@@ -1187,7 +1213,7 @@ describe('roles', () => {
 describe('events service', () => {
   it('exposes occurrences (local, feed and birthday) to other modules', async () => {
     await weekly();
-    await t.api('POST', '/api/members', { name: 'Sam', birthday: '2018-03-14' });
+    await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', birthday: '2018-03-14' });
     const service = t.app.services.events!;
     const occ = service.occurrences('2026-03-09', '2026-03-17');
     expect(occ.map((o) => [o.title, o.occurrenceStart])).toEqual([

@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Check, Copy, ExternalLink, RotateCcw, ShieldAlert } from 'lucide-react';
+import { CalendarPlus, Check, Copy, ExternalLink, Link2, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import type { CalendarExportInfo } from '@hearth/shared';
-import { api } from '../../../lib/api';
+import { api, apiRequest } from '../../../lib/api';
+import { withParentPin } from '../../auth/ParentPin';
 import { useAuth } from '../../../lib/auth';
-import { Button, LoadingBlock, SegmentedControl, confirmDialog, toast, toastError } from '../../../ui';
+import { Button, LoadingBlock, SegmentedControl, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { Callout, Panel, QueryError } from './parts';
 import { QrCode } from './QrCode';
@@ -21,13 +22,41 @@ export function CalendarExport() {
   const [guide, setGuide] = useState<Guide>('google');
   const [copied, setCopied] = useState(false);
 
-  const q = useQuery({ queryKey: EXPORT_KEY, queryFn: () => api.get<CalendarExportInfo>('/api/calendar/export'), staleTime: 5 * 60_000 });
+  // The link is a credential: the server only gives it to admins, so nobody else asks.
+  const q = useQuery({ queryKey: EXPORT_KEY, queryFn: () => api.get<CalendarExportInfo>('/api/calendar/export'), staleTime: 5 * 60_000, enabled: isAdmin });
 
+  // The link is a lasting key to the whole calendar: replacing it or switching it off takes an admin's PIN (checked by the server).
   const rotate = useMutation({
-    mutationFn: () => api.post<CalendarExportInfo>('/api/calendar/export/rotate'),
+    mutationFn: (turnOn: boolean) =>
+      withParentPin(
+        turnOn
+          ? { title: 'Make a calendar link?', body: 'A new link for calendar apps to subscribe with. Keep it private.', confirmLabel: 'Make the link' }
+          : {
+              title: 'Reset the calendar link?',
+              body: 'The current link stops working straight away. Every phone or calendar app that subscribed with it will need setting up again with the new link.',
+              confirmLabel: 'Reset link',
+              danger: true,
+            },
+        (parentPin) => api.post<CalendarExportInfo>('/api/calendar/export/rotate', { parentPin }),
+      ),
     onSuccess: (data) => {
+      if (!data) return;
       qc.setQueryData(EXPORT_KEY, data);
-      toast('New link ready — the old one no longer works', 'success');
+      toast('New link ready — any old one no longer works', 'success');
+    },
+    onError: toastError,
+  });
+
+  const switchOff = useMutation({
+    mutationFn: () =>
+      withParentPin(
+        { title: 'Switch the calendar link off?', body: 'The link stops working straight away and calendar apps stop updating. You can make a new link later.', confirmLabel: 'Switch off', danger: true },
+        (parentPin) => apiRequest<CalendarExportInfo>('DELETE', '/api/calendar/export', { parentPin }),
+      ),
+    onSuccess: (data) => {
+      if (!data) return;
+      qc.setQueryData(EXPORT_KEY, data);
+      toast('Calendar link switched off', 'success');
     },
     onError: toastError,
   });
@@ -42,17 +71,17 @@ export function CalendarExport() {
     }
   };
 
-  const reset = async () => {
-    const ok = await confirmDialog({
-      title: 'Reset the calendar link?',
-      body: 'The current link stops working straight away. Every phone or calendar app that subscribed with it will need setting up again with the new link.',
-      confirmLabel: 'Reset link',
-      danger: true,
-    });
-    if (ok) rotate.mutate();
-  };
-
   const info = q.data;
+
+  if (!isAdmin) {
+    return (
+      <SettingsSection title="Show Homewick in another calendar app" description="Read-only. Subscribe to the family calendar from any calendar app.">
+        <Panel>
+          <p className="muted">The family calendar's subscription link is private: only a family admin can see or share it. Ask an admin to add the family calendar to your calendar app for you.</p>
+        </Panel>
+      </SettingsSection>
+    );
+  }
 
   return (
     <SettingsSection title="Show Homewick in another calendar app" description="Read-only. Subscribe to the family calendar from any calendar app and Homewick events sit alongside your own there — to change them, come back to Homewick.">
@@ -62,6 +91,15 @@ export function CalendarExport() {
         </Panel>
       ) : q.isError || !info ? (
         <QueryError error={q.error} onRetry={() => q.refetch()} what="the calendar link" />
+      ) : !info.icsUrl || !info.webcalUrl ? (
+        <Panel>
+          <p className="muted">{isAdmin ? 'The calendar link is switched off: no calendar app can read the family calendar.' : 'The calendar link has been switched off by a family admin.'}</p>
+          {isAdmin && (
+            <Button variant="primary" icon={<Link2 size={18} />} onClick={() => rotate.mutate(true)} loading={rotate.isPending}>
+              Make a new link
+            </Button>
+          )}
+        </Panel>
       ) : (
         <>
           <Panel flush className="hs-export">
@@ -72,7 +110,7 @@ export function CalendarExport() {
                 </label>
                 <div className="hs-linkrow">
                   <input id="hs-ics-url" className="h-input hs-linkrow__input" readOnly value={info.icsUrl} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
-                  <Button variant="primary" icon={copied ? <Check size={18} /> : <Copy size={18} />} onClick={() => copy(info.icsUrl)}>
+                  <Button variant="primary" icon={copied ? <Check size={18} /> : <Copy size={18} />} onClick={() => copy(info.icsUrl ?? '')}>
                     {copied ? 'Copied' : 'Copy'}
                   </Button>
                 </div>
@@ -83,13 +121,18 @@ export function CalendarExport() {
                   <span>Open in calendar app</span>
                 </a>
                 {isAdmin && (
-                  <Button variant="ghost" icon={<RotateCcw size={18} />} onClick={reset} loading={rotate.isPending}>
-                    Reset link
-                  </Button>
+                  <>
+                    <Button variant="ghost" icon={<RotateCcw size={18} />} onClick={() => rotate.mutate(false)} loading={rotate.isPending}>
+                      Reset link
+                    </Button>
+                    <Button variant="ghost" icon={<Trash2 size={18} />} onClick={() => switchOff.mutate()} loading={switchOff.isPending}>
+                      Switch off
+                    </Button>
+                  </>
                 )}
               </div>
               <Callout tone="warning" icon={<ShieldAlert size={18} />} title="Keep this link private">
-                Anyone who has it can read the whole family calendar, without signing in. {isAdmin ? 'If it ever gets shared by mistake, reset it.' : 'If it ever gets shared by mistake, ask whoever runs Homewick to reset it.'}
+                Anyone who has it can read the whole family calendar, without signing in. {isAdmin ? 'If it ever gets shared by mistake, reset it or switch it off.' : 'If it ever gets shared by mistake, ask a family admin to reset it.'}
               </Callout>
               {isPrivateUrl(info.icsUrl) && (
                 <Callout tone="info" title="This address only works at home">

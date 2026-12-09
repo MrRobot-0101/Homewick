@@ -28,9 +28,7 @@ async function as<T = any>(t: TestApp, cookie: string | null, method: Method, ur
   return { status: res.statusCode, body: parsed as T };
 }
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  return `hearth_session=${login.cookies.find((c) => c.name === 'hearth_session')!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 let t: TestApp;

@@ -49,7 +49,7 @@ describe('the sign-in note', () => {
 
   it('lists the sample people still there, with their PINs, and the next reset', () => {
     const g = demoGuide(members, { TZ: 'Europe/London' }, new Date('2026-12-07T15:00:00Z'));
-    expect(g.people.map((p) => [p.name, p.pin])).toEqual([['Kate', '4826'], ['Tom', '7193'], ['Maya', null]]);
+    expect(g.people.map((p) => [p.name, p.pin])).toEqual([['Kate', '482613'], ['Tom', '719352'], ['Maya', null]]);
     expect(g.people[0].memberId).toBe('m1');
     expect(g).toMatchObject({ resetEveryHours: 6, nextResetAt: '2026-12-07T18:00:00.000Z', timezone: 'Europe/London' });
   });

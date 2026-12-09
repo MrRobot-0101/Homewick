@@ -19,7 +19,7 @@ import type {
   ShoppingPlan,
   UseItUp,
 } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { guessSection, ROUGH_PRICES, STARTER_RECIPES, storageLife } from './data.js';
 import { clashes, detectFlags, inspectRecipe, inspectTitle, unsuitable, withCorrections, type Dish } from './flags.js';
 import { assertPublicUrl, durationMinutes, extractRecipe, importRecipe, isPrivateAddress } from './importer.js';
@@ -55,10 +55,7 @@ async function as<T = any>(t: TestApp, cookie: string, method: Method, url: stri
 }
 
 async function displayCookie(t: TestApp): Promise<string> {
-  const link = await t.api<{ url: string }>('POST', '/api/auth/display-links', { name: 'Kitchen' });
-  const login = await t.app.inject({ method: 'GET', url: link.body.url.replace(/^https?:\/\/[^/]+/, '') });
-  const session = login.cookies.find((c) => c.name === 'hearth_session');
-  return `hearth_session=${session!.value}`;
+  return (await t.pairDisplay('Kitchen')).cookie;
 }
 
 type Sent = { kind: string; title: string; body: string; url: string; memberIds?: string[]; dedupeKey?: string };
@@ -2122,7 +2119,7 @@ describe('when someone leaves the family', () => {
     const justSam = await plan({ date: day(2), title: 'Fish fingers', eaterIds: [sam.member.id] });
     const pastSam = await plan({ date: day(-2), title: 'Fish fingers', eaterIds: [sam.member.id] });
 
-    expect((await t.api('DELETE', `/api/members/${sam.member.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
 
     const meals = (await t.api<PlannedMeal[]>('GET', `/api/meals/plan?from=${day(-7)}&to=${day(7)}`)).body;
     expect(meals.find((m) => m.id === shared.id)).toMatchObject({ eaterIds: [jo.member.id], cookId: null, warnings: [] });

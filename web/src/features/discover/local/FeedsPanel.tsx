@@ -1,7 +1,7 @@
 import { Copy, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import type { DiscoverFeedLink } from '@hearth/shared';
 import { useAuth } from '../../../lib/auth';
-import { Button, Card, LoadingBlock, SectionTitle, confirmDialog, toast } from '../../../ui';
+import { Button, Card, LoadingBlock, SectionTitle, toast } from '../../../ui';
 import { QueryError } from '../states';
 import { useFeedActions, useFeeds } from './data';
 
@@ -32,12 +32,21 @@ function FeedRow({ feed }: { feed: DiscoverFeedLink }) {
 
 /** Calendar subscriptions: the household feed, one per category, and each person's own (revocable) feed. */
 export function FeedsPanel() {
-  const { isAdult, isAdmin, role } = useAuth();
+  const { isAdmin, role } = useAuth();
   const member = role !== null && role !== 'display';
-  const feeds = useFeeds(member);
+  // Feed addresses are credentials: only admins see or manage them (the server refuses everyone else).
+  const feeds = useFeeds(isAdmin);
   const actions = useFeedActions();
 
   if (!member) return null;
+  if (!isAdmin) {
+    return (
+      <section className="lev-section">
+        <SectionTitle>Calendar subscriptions</SectionTitle>
+        <p className="muted lev-lead">Discover's calendar links are private, so a family admin looks after them. Ask an admin if you'd like Discover's events in your calendar app.</p>
+      </section>
+    );
+  }
   return (
     <section className="lev-section">
       <SectionTitle>Calendar subscriptions</SectionTitle>
@@ -65,10 +74,7 @@ export function FeedsPanel() {
                     variant="ghost"
                     icon={<RefreshCw size={16} />}
                     loading={actions.createPersonal.isPending}
-                    onClick={async () => {
-                      if (await confirmDialog({ title: 'Make a new link?', body: 'The old link stops working straight away. Calendars using it will need the new one.', confirmLabel: 'New link' }))
-                        actions.createPersonal.mutate();
-                    }}
+                    onClick={() => actions.createPersonal.mutate()}
                   >
                     New link
                   </Button>
@@ -77,9 +83,7 @@ export function FeedsPanel() {
                     variant="ghost"
                     icon={<Trash2 size={16} />}
                     loading={actions.revokePersonal.isPending}
-                    onClick={async () => {
-                      if (await confirmDialog({ title: 'Switch off your calendar?', body: 'The link stops working straight away.', confirmLabel: 'Switch off', danger: true })) actions.revokePersonal.mutate();
-                    }}
+                    onClick={() => actions.revokePersonal.mutate()}
                   >
                     Switch off
                   </Button>
@@ -92,7 +96,17 @@ export function FeedsPanel() {
             )}
           </Card>
 
-          {isAdult && feeds.data.household.length > 0 && (
+          {feeds.data.householdOff && (
+            <Card className="lev-feeds">
+              <h3 className="lev-feeds__title">Household links</h3>
+              <p className="muted">Switched off: the old links no longer work. Make new ones to share them again.</p>
+              <Button size="sm" icon={<Link2 size={16} />} loading={actions.rotateHousehold.isPending} onClick={() => actions.rotateHousehold.mutate()}>
+                Make new household links
+              </Button>
+            </Card>
+          )}
+
+          {feeds.data.household.length > 0 && (
             <Card className="lev-feeds">
               <h3 className="lev-feeds__title">{feeds.data.household[0].label} (household)</h3>
               <p className="muted">Everything Discover shows for the household's area and categories.</p>
@@ -121,27 +135,14 @@ export function FeedsPanel() {
                   </ul>
                 </details>
               )}
-              {isAdmin && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<RefreshCw size={16} />}
-                  loading={actions.rotateHousehold.isPending}
-                  onClick={async () => {
-                    if (
-                      await confirmDialog({
-                        title: 'Replace the household links?',
-                        body: 'Every household and category link above stops working straight away. Anyone subscribed will need a new link. Personal links are not affected.',
-                        confirmLabel: 'Replace links',
-                        danger: true,
-                      })
-                    )
-                      actions.rotateHousehold.mutate();
-                  }}
-                >
+              <div className="lev-row">
+                <Button size="sm" variant="ghost" icon={<RefreshCw size={16} />} loading={actions.rotateHousehold.isPending} onClick={() => actions.rotateHousehold.mutate()}>
                   Replace household links
                 </Button>
-              )}
+                <Button size="sm" variant="ghost" icon={<Trash2 size={16} />} loading={actions.revokeHousehold.isPending} onClick={() => actions.revokeHousehold.mutate()}>
+                  Switch off
+                </Button>
+              </div>
             </Card>
           )}
         </>
