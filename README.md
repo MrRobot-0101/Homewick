@@ -13,12 +13,12 @@ Homewick is a private, self-hosted household app. It keeps the family calendar, 
 pets, trips and the house itself in one place, on a small computer in your own home. Everyone sees it on their
 phone, and on a screen on the kitchen wall.
 
-There is no account to create, no subscription and no telemetry. Your data stays on your own server.
+Self-hosted Free requires no account or subscription. Plus is an optional £39.99 one-off licence for UK customers. There is no telemetry in the self-hosted app. Your household data stays on your own server. Prefer not to run a server? Homewick Cloud is available separately from £6.99 per month.
 
 > [!WARNING]
 > **Early release.** Homewick is in active development. It runs a real household every day, but things are
 > likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
-> pin a release (`HOMEWICK_TAG=0.5`) if you would rather update when you choose.
+> pin a release (`HOMEWICK_TAG=0.7.1`) if you would rather update when you choose.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -28,6 +28,8 @@ There is no account to create, no subscription and no telemetry. Your data stays
 The screenshots show a made-up demo household.
 
 ## Features
+
+This overview includes Free and Plus features. New installations start on Free; see the [edition comparison](https://homewick.app/#pricing) before purchasing.
 
 ### Everyday organisation
 
@@ -140,7 +142,7 @@ to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 docker compose pull && docker compose up -d
 ```
 
-`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.5` in
+`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.7.1` in
 `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).
@@ -241,8 +243,7 @@ Homewick is free to self-host and source-available under the [Elastic License 2.
 source.
 
 Homewick has two editions. **Free** has the everyday essentials, needs no account and stays free. **Plus** adds
-the advanced features and is unlocked by adding a licence file in **Settings → Licence**. Plus licences are not
-on sale yet. Households that used Homewick before 0.7 keep every feature for now. The split is in
+the advanced features and is unlocked by adding a licence file in **Settings → Licence**. [Buy Plus for £39.99](https://licence.homewick.app/activate?intent=plus) or try the optional 30-day trial. Eligible existing households retain their features and can request a permanent Plus licence from support@homewick.app. The split is in
 [docs/licensing](docs/licensing/README.md).
 
 - You may use, copy, modify and run it, for your household or your organisation.
