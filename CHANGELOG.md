@@ -1,5 +1,11 @@
 # What's new in Homewick
 
+## 0.8.1 (unreleased)
+
+- Improved wall display reliability and automatic recovery.
+- A small red dot indicates when the wall display is offline.
+- Simpler Ember replies and clearer confirmation cards.
+
 ## 0.7.1
 
 Released 9 December 2026.
