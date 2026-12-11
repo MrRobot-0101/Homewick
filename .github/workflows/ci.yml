@@ -1,9 +1,11 @@
 name: CI
 
-# Typecheck, test and build on every push and pull request.
+# Release runs the same checks for version changes on main.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_call:
 
 # Read-only: this workflow never needs to write to the repository.
 permissions:
@@ -11,8 +13,8 @@ permissions:
 
 # A newer run for the same branch or pull request cancels the one in progress.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
