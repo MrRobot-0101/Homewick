@@ -469,7 +469,7 @@ describe('assistant module', () => {
       const calls: string[] = [];
       state.inject = async (opts) => {
         calls.push(`${String(opts.method)} ${String(opts.url)}`);
-        return { statusCode: 200, body: '[]' };
+        return { statusCode: 200, body: JSON.stringify({ title: 'Music lesson' }) };
       };
       const model = fakeModel([
         {
@@ -486,14 +486,16 @@ describe('assistant module', () => {
 
       const res = await chat(t, { message: 'do things' });
       expect(res.events.at(-1)?.type).toBe('done');
-      expect(calls).toEqual([]);
+      expect(calls).toEqual(['GET /api/events/ev_1']);
       const results = model.requests[1].messages[2].content as { is_error?: boolean; content: string }[];
       expect(results).toHaveLength(4);
       expect(results.map((r) => r.is_error === true)).toEqual([true, false, true, true]);
       expect(results[0].content).toContain('input.start is required');
       // A delete is never run from the chat, whatever the model says about confirming: the person confirms on a card.
       expect(results[1].content).toContain('waiting_for_confirmation');
-      expect(res.events.some((e) => e.type === 'confirm')).toBe(true);
+      expect(res.events.find((e) => e.type === 'confirm')).toMatchObject({
+        pending: { summary: expect.stringContaining('Music lesson') },
+      });
       expect(JSON.parse(results[2].content).error).toContain('"to" must be');
       expect(results[3].content).toContain('not available');
     });
