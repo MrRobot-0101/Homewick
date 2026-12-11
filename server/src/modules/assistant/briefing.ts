@@ -655,6 +655,7 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
   const personal = memberId ? state.ember.personal(memberId) : null;
   const access = memberId ? state.ember.access(memberId) : null;
   const allowCloud = config.privacy.allowCloud && !(access?.localOnly ?? false) && !(personal?.localOnly ?? false);
+  await state.cloud?.currentModel();
   const calls = state.providers.chain(config.routing.economy ?? config.routing.advanced, config.routing.fallbacks, allowCloud);
   if (!calls.length) return null;
 

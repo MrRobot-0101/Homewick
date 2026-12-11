@@ -217,6 +217,8 @@ function knownSecrets(app: FastifyInstance): string[] {
   } catch {
     /* ignore */
   }
+  // Homewick Cloud's AI gateway credential is never stored, but no copy of it may leave in an export either.
+  if (app.config.aiGateway?.token) out.push(app.config.aiGateway.token);
   // Any value stored under a secret-looking key in a key/value table (the private calendar link token, say).
   for (const t of kvTables(app)) {
     try {

@@ -91,8 +91,11 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
     trust: app.config.licenceTrust,
     testKeys: app.config.licenceTestKeys,
     clock: app.config.licenceClock,
+    cloud: app.config.cloud && { ...app.config.cloud, setupCodeRequired: app.config.setupToken.length > 0 },
+    warn: (message) => app.log.warn(message),
   });
   app.decorate('entitlements', ent);
+  if (app.config.cloud) app.log.info(`Homewick Cloud: managed licence for installation ${ent.installationId()} (${ent.cloud()?.status ?? 'missing'}).`);
   const trust = ent.trust();
   if (trust.refused) app.log.warn(`Licensing: ${trust.refused}; trusting production keys only.`);
   else if (trust.trust === 'staging') app.log.warn('Licensing: trusting STAGING keys (development only). Production licences are not accepted.');
@@ -159,7 +162,13 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
 
   app.get('/api/licence', async (req): Promise<LicenceSummary> => ent.summary(viewer(req)));
 
+  /** Homewick Cloud: the licence is the Cloud engine's to manage, never added or removed here. */
+  const notManaged = () => {
+    if (app.config.cloud) throw new HttpError(409, 'managed_by_cloud', 'This household is on Homewick Cloud. Its licence is managed for you; billing is in your Homewick account.');
+  };
+
   app.post('/api/licence/import', { config: { admin: true } }, async (req): Promise<LicenceImportResult> => {
+    notManaged();
     const body = parse(z.object({ licence: z.string().min(1).max(MAX_TOKEN_LENGTH * 2) }).strict(), req.body ?? {});
     try {
       const { message } = ent.importLicence(body.licence, req.auth!.memberId);
@@ -182,6 +191,7 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
   });
 
   app.delete('/api/licence', { config: { admin: true } }, async (req): Promise<LicenceSummary> => {
+    notManaged();
     ent.removeLicences();
     log(req, 'licence-removed', 'The licence was removed from this server');
     return ent.summary(viewer(req));
@@ -248,8 +258,31 @@ export async function licenceTick(app: FastifyInstance): Promise<void> {
       });
     }
   }
+  // Homewick Cloud: billing emails come from the licensing service; admins also hear here when a renewal is late.
+  const cloud = ent.cloud();
+  if (cloud?.status === 'grace' && cloud.licenceId && cloud.graceEndsAt) {
+    const until = new Date(cloud.graceEndsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+    await notify.send({
+      kind: 'system',
+      title: 'Your Homewick Cloud renewal is late',
+      body: `Everything keeps working until ${until}. Check your payment details in your Homewick account so nothing changes.`,
+      url: '/settings/licence',
+      memberIds: admins,
+      dedupeKey: `licence-cloud-grace-${cloud.licenceId}`,
+    });
+  }
+  if (cloud?.status === 'lapsed' && cloud.licenceId) {
+    await notify.send({
+      kind: 'system',
+      title: 'Your Homewick Cloud subscription has ended',
+      body: 'Homewick is now on Free. Nothing is deleted: Plus records stay, to view and export. Renew in your Homewick account to bring everything back.',
+      url: '/settings/licence',
+      memberIds: admins,
+      dedupeKey: `licence-cloud-lapsed-${cloud.licenceId}`,
+    });
+  }
   const lapsed = ent.state().lapsed;
-  if (ent.edition() === 'free' && lapsed?.problem === 'expired') {
+  if (ent.edition() === 'free' && lapsed?.problem === 'expired' && lapsed.licence.claims.edition === 'trial') {
     await notify.send({
       kind: 'system',
       title: 'Your Plus trial has ended',

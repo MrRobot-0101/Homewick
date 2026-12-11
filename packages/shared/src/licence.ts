@@ -212,7 +212,7 @@ export type LicenceProblem = 'expired' | 'invalid' | 'untrusted_key' | 'wrong_in
 
 /** The signed licence's public details (never the signed text itself, except from the download route). */
 export interface LicenceDetails {
-  edition: 'plus' | 'trial';
+  edition: 'plus' | 'trial' | 'cloud';
   licenceId: string;
   entitlementId: string;
   keyId: string;
@@ -234,6 +234,8 @@ export interface LicenceSummary {
   canManage: boolean;
   /** Wall displays only: this display is paused (Free includes one wall display; an admin chooses which). */
   displayPaused?: boolean;
+  /** Homewick Cloud households only: the licence is managed for them (no adding or removing licences here). */
+  cloud?: CloudLicenceState;
   /** Admins only. */
   admin?: {
     installationId: string;
@@ -241,13 +243,28 @@ export interface LicenceSummary {
     householdSince: string | null;
     licence: LicenceDetails | null;
     /** A stored licence that no longer gives Plus, and why (an ended trial, say). */
-    lapsed: { edition: 'plus' | 'trial'; problem: LicenceProblem; expiresAt: string | null } | null;
-    /** Where to buy, start a trial or recover a licence. */
-    portal: { trial: string; plus: string; recover: string };
+    lapsed: { edition: 'plus' | 'trial' | 'cloud'; problem: LicenceProblem; expiresAt: string | null } | null;
+    /** Where to buy, start a trial or recover a licence; `account`: subscriptions and billing (Homewick Cloud). */
+    portal: { trial: string; plus: string; recover: string; account: string };
     /** Wall displays: which one stays on with Free. */
     primaryDisplayId: string | null;
     trustedKeyIds: string[];
   };
+}
+
+/**
+ * A Homewick Cloud household's managed licence. `active`: within its billing period. `grace`: past it, still
+ * working for a few days while the renewal arrives. `lapsed`: ended (the household is on Free, nothing deleted).
+ * `missing`: no Cloud licence delivered yet. Also written to the Cloud status file for the Cloud engine.
+ */
+export interface CloudLicenceState {
+  status: 'active' | 'grace' | 'lapsed' | 'missing';
+  subscriptionId: string | null;
+  licenceId: string | null;
+  expiresAt: string | null;
+  graceEndsAt: string | null;
+  /** The last time the engine's licence file was read: whether it was added, and why not. */
+  lastFile: { ok: boolean; problem: string | null; message: string; at: string } | null;
 }
 
 export interface LicenceImportResult {

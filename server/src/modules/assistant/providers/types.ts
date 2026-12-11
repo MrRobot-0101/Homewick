@@ -98,12 +98,39 @@ export interface ProviderAdapter {
   moderate?(text: string, signal: AbortSignal): Promise<ModerationResult>;
 }
 
+/** Homewick Cloud's AI gateway said an allowance is used up: this household's, or Homewick Cloud's as a whole. */
+export interface UsageLimit {
+  scope: 'household' | 'global';
+  /** When it starts again, if the gateway said (and said it in a form Homewick understands). */
+  resetsAt: string | null;
+  /** The gateway's own sentence, only when it is a short, plain one. */
+  message: string | null;
+}
+
 /** A failure talking to a provider, already classified. Never carries the API key. */
 export class ProviderError extends Error {
   constructor(
-    readonly code: 'auth' | 'rate_limited' | 'not_found' | 'bad_request' | 'unreachable' | 'timeout' | 'server' | 'unsafe_endpoint' | 'unsupported' | 'aborted',
+    /**
+     * `limit_reached` and `cloud_refused` come only from the Homewick Cloud AI gateway (providers/cloud.ts):
+     * an allowance is used up, or the gateway turned down this household's credential. Their message is
+     * already written for the person chatting.
+     */
+    readonly code:
+      | 'auth'
+      | 'rate_limited'
+      | 'not_found'
+      | 'bad_request'
+      | 'unreachable'
+      | 'timeout'
+      | 'server'
+      | 'unsafe_endpoint'
+      | 'unsupported'
+      | 'aborted'
+      | 'limit_reached'
+      | 'cloud_refused',
     message: string,
     readonly status: number | null = null,
+    readonly limit: UsageLimit | null = null,
   ) {
     super(message);
     this.name = 'ProviderError';

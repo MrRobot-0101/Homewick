@@ -64,10 +64,74 @@ export interface Config {
    * only in private development and CI: not when NODE_ENV=production, and not without the private keys file.
    */
   licenceTrust: 'production' | 'staging';
+  /**
+   * Homewick Cloud only (HOMEWICK_AI_GATEWAY_URL and HOMEWICK_AI_GATEWAY_TOKEN, both set): Ember uses the
+   * Homewick Cloud AI gateway with this household's own credential, and nobody can change that in the app
+   * (modules/assistant/providers/cloud.ts, docs/cloud/ember-gateway-contract.md). Null on a self-hosted
+   * server. The token is never stored, returned, logged or exported.
+   */
+  aiGateway: AiGatewayConfig | null;
   /** Tests only, through buildApp overrides: trust these keys instead (never read from the environment). */
   licenceTestKeys?: { kid: string; x: string }[];
   /** Tests only: the clock the licence service uses. */
   licenceClock?: () => number;
+  /**
+   * Homewick Cloud (managed hosting) only, HOMEWICK_CLOUD=1. The Cloud engine sets this household's installation
+   * ID (HOMEWICK_INSTALLATION_ID) and keeps its signed Cloud licence in a file (HOMEWICK_CLOUD_LICENCE_FILE,
+   * default <DATA_DIR>/cloud/licence); Homewick reports its licence state to HOMEWICK_CLOUD_STATUS_FILE (default
+   * <DATA_DIR>/cloud/status.json). Null = self-hosted. See docs/cloud/integration.md.
+   */
+  cloud: { installationId: string; licenceFile: string; statusFile: string } | null;
+}
+
+export interface AiGatewayConfig {
+  /** Base URL of the gateway, without a trailing slash. */
+  url: string;
+  /** This household's gateway credential (never the real Anthropic key). */
+  token: string;
+}
+
+/**
+ * A host that can only be inside Homewick Cloud's own network: a single-word Docker service name
+ * (e.g. tenant-bridge-gateway), localhost, or a loopback or private IP (10/8, 172.16/12, 192.168/16,
+ * 127/8, fc00::/7, ::1). Anything else must use https.
+ */
+export function isPrivateGatewayHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost') return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (host.includes(':')) return host === '::1' || /^f[cd][0-9a-f]{0,2}:/.test(host);
+  // A single label: a name only the local network (Docker's DNS) can answer for.
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(host) && !/^\d+$/.test(host);
+}
+
+/**
+ * The Homewick Cloud AI gateway settings, or null when neither is set (self-hosted). A half-set or
+ * unusable pair stops the server: a Cloud household must never quietly start without its managed AI.
+ * Errors name the variable, never its value.
+ */
+export function parseAiGateway(rawUrl: string | undefined, rawToken: string | undefined): AiGatewayConfig | null {
+  const urlText = (rawUrl ?? '').trim();
+  const token = (rawToken ?? '').trim();
+  if (!urlText && !token) return null;
+  if (!urlText || !token) throw new Error('HOMEWICK_AI_GATEWAY_URL and HOMEWICK_AI_GATEWAY_TOKEN must be set together (Homewick Cloud only). Leave both unset on a self-hosted server.');
+  let url: URL;
+  try {
+    url = new URL(urlText);
+  } catch {
+    throw new Error('HOMEWICK_AI_GATEWAY_URL is not a valid address.');
+  }
+  // Plain http only inside the host: the gateway on Homewick Cloud's private Docker network, or this machine.
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isPrivateGatewayHost(url.hostname)))
+    throw new Error('HOMEWICK_AI_GATEWAY_URL must start with https://, unless it is a private address (a single-word host name, localhost or a private IP).');
+  if (url.username || url.password) throw new Error('HOMEWICK_AI_GATEWAY_URL must not contain a user name or password: the credential goes in HOMEWICK_AI_GATEWAY_TOKEN.');
+  if (url.search || url.hash) throw new Error('HOMEWICK_AI_GATEWAY_URL must not have a query or fragment.');
+  if (!/^[\x21-\x7e]{32,512}$/.test(token)) throw new Error('HOMEWICK_AI_GATEWAY_TOKEN must be 32 to 512 visible characters, with no spaces.');
+  return { url: `${url.origin}${url.pathname.replace(/\/+$/, '')}`, token };
 }
 
 /** A positive whole number from the environment, or the fallback. */
@@ -99,6 +163,28 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     councilBinsWebdriver: (env.COUNCIL_BINS_WEBDRIVER ?? '').trim(),
     councilBinsTimeoutMs: positiveInt(env.COUNCIL_BINS_TIMEOUT_MS, 120_000),
     licenceTrust: env.HOMEWICK_LICENCE_TRUST === 'staging' ? 'staging' : 'production',
+    cloud: cloudConfig(env, dataDir),
+    aiGateway: 'aiGateway' in overrides ? null : parseAiGateway(env.HOMEWICK_AI_GATEWAY_URL, env.HOMEWICK_AI_GATEWAY_TOKEN),
     ...overrides,
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Managed Cloud settings, or null when self-hosted. A Cloud household without a valid installation ID does not start. */
+export function cloudConfig(env: NodeJS.ProcessEnv, dataDir: string): Config['cloud'] {
+  if (env.HOMEWICK_CLOUD !== '1') return null;
+  const installationId = (env.HOMEWICK_INSTALLATION_ID ?? '').trim().toLowerCase();
+  if (!UUID.test(installationId)) throw new Error('HOMEWICK_CLOUD=1 needs HOMEWICK_INSTALLATION_ID, this household\'s installation ID (a UUID).');
+  // A Cloud household is on the internet from the start, so its first-run setup must ask for the code from the welcome email.
+  if ((env.HEARTH_SETUP_TOKEN ?? '').length < 16) throw new Error('HOMEWICK_CLOUD=1 needs HEARTH_SETUP_TOKEN, a setup code of at least 16 characters.');
+  // Cloud households use only the managed AI gateway: never a household's own key, even one saved before moving to Cloud.
+  if (!(env.HOMEWICK_AI_GATEWAY_URL ?? '').trim() || !(env.HOMEWICK_AI_GATEWAY_TOKEN ?? '').trim()) {
+    throw new Error('HOMEWICK_CLOUD=1 needs HOMEWICK_AI_GATEWAY_URL and HOMEWICK_AI_GATEWAY_TOKEN: a Cloud household uses only the managed AI gateway.');
+  }
+  return {
+    installationId,
+    licenceFile: path.resolve((env.HOMEWICK_CLOUD_LICENCE_FILE ?? '').trim() || path.join(dataDir, 'cloud', 'licence')),
+    statusFile: path.resolve((env.HOMEWICK_CLOUD_STATUS_FILE ?? '').trim() || path.join(dataDir, 'cloud', 'status.json')),
   };
 }

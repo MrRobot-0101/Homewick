@@ -15,7 +15,7 @@ import {
   type ProviderCapabilities,
   type StopReason,
 } from './types.js';
-import { buildRequest, textOf, toolUsesOf, trackHealth, type LlmClientFactory, type LlmContentBlockParam, type LlmMessage, type LlmMessageParam } from '../model.js';
+import { buildRequest, textOf, toolUsesOf, trackHealth, type LlmClientFactory, type LlmContentBlockParam, type LlmEndpoint, type LlmMessage, type LlmMessageParam } from '../model.js';
 
 export interface AnthropicOptions {
   app: FastifyInstance;
@@ -26,6 +26,14 @@ export interface AnthropicOptions {
   leanModels: Set<string>;
   effort: 'low' | 'medium' | 'high';
   modelCaps?: (model: string) => Partial<ProviderCapabilities>;
+  /** Another address that speaks the Messages API (the Homewick Cloud AI gateway). Default: Anthropic. */
+  endpoint?: LlmEndpoint;
+  /** Report to Settings → Integrations' Anthropic health (default true; not for the Homewick Cloud gateway). */
+  reportHealth?: boolean;
+  /** Classify a failure before the usual mapping (the gateway's allowance and credential errors). */
+  classifyError?: (err: unknown) => ProviderError | null;
+  /** Send only text and client-defined tools: no prompt caching, betas or newer fields (the Homewick Cloud gateway). */
+  plain?: boolean;
 }
 
 export function toAnthropicMessages(messages: NeutralMessage[]): LlmMessageParam[] {
@@ -97,10 +105,10 @@ export class AnthropicAdapter implements ProviderAdapter {
   async chat(request: ChatRequest, onText?: (delta: string) => void): Promise<ChatResult> {
     const caps = this.capabilities(request.model);
     const tools = caps.tools && request.tools?.length ? request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as never })) : undefined;
-    const client = this.opts.factory(this.opts.apiKey);
+    const client = this.opts.endpoint ? this.opts.factory(this.opts.apiKey, this.opts.endpoint) : this.opts.factory(this.opts.apiKey);
     const timeout = AbortSignal.timeout(this.opts.timeoutMs);
     const signal = AbortSignal.any([request.signal, timeout]);
-    let lean = this.opts.leanModels.has(request.model);
+    let lean = Boolean(this.opts.plain) || this.opts.leanModels.has(request.model);
     for (;;) {
       let streamed = false;
       try {
@@ -114,6 +122,7 @@ export class AnthropicAdapter implements ProviderAdapter {
             maxTokens: request.maxOutputTokens,
             effort: this.opts.effort,
             lean,
+            plain: this.opts.plain,
             serverFallback: false,
           }),
           { signal },
@@ -125,8 +134,8 @@ export class AnthropicAdapter implements ProviderAdapter {
             onText(delta);
           });
         }
-        const message: LlmMessage = await trackHealth(this.opts.app, stream.finalMessage(), request.signal);
-        if (lean) this.opts.leanModels.add(request.model);
+        const message: LlmMessage = this.opts.reportHealth === false ? await stream.finalMessage() : await trackHealth(this.opts.app, stream.finalMessage(), request.signal);
+        if (lean && !this.opts.plain) this.opts.leanModels.add(request.model);
         const usage = message.usage
           ? {
               inputTokens: (message.usage.input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0),
@@ -146,12 +155,18 @@ export class AnthropicAdapter implements ProviderAdapter {
           lean = true; // an older model or a gateway rejected a newer field: retry with the long-standing shape
           continue;
         }
+        if (!request.signal.aborted) {
+          const special = this.opts.classifyError?.(err);
+          if (special) throw special;
+        }
         throw fromAnthropicError(err, request.signal);
       }
     }
   }
 
   async listModels(signal: AbortSignal): Promise<string[]> {
+    // The SDK below talks to Anthropic itself: never with a credential meant for another address.
+    if (this.opts.endpoint) throw new ProviderError('unsupported', 'This provider cannot list its models.');
     try {
       const sdk = new Anthropic({ apiKey: this.opts.apiKey, timeout: this.opts.timeoutMs, maxRetries: 0 });
       const page = await sdk.models.list({ limit: 100 }, { signal });

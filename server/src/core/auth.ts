@@ -822,7 +822,14 @@ export function registerAuth(app: FastifyInstance): void {
   app.get('/api/auth/status', { config: { public: true } }, async (req, reply): Promise<AuthStatus> => {
     const done = setupComplete();
     // Before setup there is no household yet: the welcome screen gets the install's default look.
-    if (!done) return { ...untrustedStatus(false, { status: 'none' }), appearance: app.settings.get().appearance };
+    if (!done) {
+      return {
+        ...untrustedStatus(false, { status: 'none' }),
+        appearance: app.settings.get().appearance,
+        ...(app.config.setupToken ? { setupCodeRequired: true } : {}),
+        ...(app.config.cloud ? { cloud: true } : {}),
+      };
+    }
     // The demo household is made up and resets itself: any visitor's browser is trusted at once (`demoAutoTrust`).
     if (app.config.demo && !req.hearthDevice && demoAutoTrust()) trust.approveHere(req, reply, { via: 'demo', requestedBy: null });
     const device = trust.standing(req, reply);

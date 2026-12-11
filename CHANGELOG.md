@@ -1,6 +1,6 @@
 # What's new in Homewick
 
-## 0.8.1 (unreleased)
+## 0.8.1
 
 - Improved wall display reliability and automatic recovery.
 - A small red dot indicates when the wall display is offline.

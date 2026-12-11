@@ -108,9 +108,21 @@ export const PROVIDER_CATALOG: Record<EmberProviderKind, EmberProviderInfo> = {
     helpUrl: '',
     capabilities: caps({ usage: false }),
   },
+  // Homewick Cloud's managed provider (providers/cloud.ts): set from the server's environment only.
+  'homewick-cloud': {
+    kind: 'homewick-cloud',
+    label: 'Homewick Cloud',
+    location: 'cloud',
+    defaultBaseUrl: '',
+    baseUrlEditable: false,
+    needsKey: false,
+    helpUrl: '',
+    capabilities: caps({ structuredOutput: true }),
+  },
 };
 
-export const PROVIDER_KINDS = Object.keys(PROVIDER_CATALOG) as EmberProviderKind[];
+/** The providers an admin can add (never the managed Homewick Cloud one). */
+export const PROVIDER_KINDS = (Object.keys(PROVIDER_CATALOG) as EmberProviderKind[]).filter((k) => k !== 'homewick-cloud');
 
 /** Providers that speak the OpenAI chat-completions protocol. */
 export const OPENAI_COMPATIBLE: ReadonlySet<EmberProviderKind> = new Set(['openai', 'deepseek', 'groq', 'openrouter', 'ollama', 'lmstudio', 'custom']);

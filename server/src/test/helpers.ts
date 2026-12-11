@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import type { Member } from '@hearth/shared';
 import { buildApp } from '../app.js';
+import type { Config } from '../core/config.js';
 import { plusLicence, TEST_KEYS } from './licence-fixtures.js';
 
 export interface TestApp {
@@ -84,10 +85,11 @@ export async function pairDisplayOn(app: FastifyInstance, adminCookie: string, n
 /**
  * A fresh in-memory household (timezone Europe/London, jobs disabled) with an admin signed in.
  * It has Homewick Plus (a test-signed licence) so feature tests see every feature; `edition: 'free'` leaves it on Free.
+ * `config` overrides server settings (e.g. the Homewick Cloud AI gateway).
  */
-export async function createTestApp(opts: { edition?: 'free' | 'plus' } = {}): Promise<TestApp> {
+export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: Partial<Config> } = {}): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-test-'));
-  const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS });
+  const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS, ...opts.config });
   const setup = await app.inject({
     method: 'POST',
     url: '/api/auth/setup',

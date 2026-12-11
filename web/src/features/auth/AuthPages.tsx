@@ -99,7 +99,7 @@ function DemoGuideNote({ guide }: { guide: DemoGuide }) {
 
 /** First run: name the household, create the first (admin) member, set the home location. */
 export function SetupPage() {
-  const { refresh } = useAuth();
+  const { refresh, status } = useAuth();
   const [householdName, setHouseholdName] = useState('');
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState(AVATAR_OPTIONS[0]);
@@ -109,7 +109,7 @@ export function SetupPage() {
   const [picked, setPicked] = useState<GeocodeResult | null>(null);
   const [busy, setBusy] = useState(false);
   // Only asked for when whoever installed Homewick set one (HEARTH_SETUP_TOKEN): the server says so.
-  const [needsCode, setNeedsCode] = useState(false);
+  const [needsCode, setNeedsCode] = useState(Boolean(status.setupCodeRequired));
   const [setupToken, setSetupToken] = useState('');
 
   const search = useQuery({
@@ -186,7 +186,14 @@ export function SetupPage() {
           </ul>
         )}
         {needsCode && (
-          <Field label="Setup code" hint="Whoever installed Homewick set a setup code, so that only your family can claim this new hub. Ask them for it.">
+          <Field
+            label="Setup code"
+            hint={
+              status.cloud
+                ? 'It is in your Homewick Cloud welcome email. It makes sure only your family can claim this new hub.'
+                : 'Whoever installed Homewick set a setup code, so that only your family can claim this new hub. Ask them for it.'
+            }
+          >
             <TextInput value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" required />
           </Field>
         )}

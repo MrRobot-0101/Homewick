@@ -12,7 +12,7 @@
 
 services:
   hearth:
-    # "latest" is the newest approved release. To stay on one release, put e.g. HOMEWICK_TAG=0.7.1 in .env.
+    # "latest" is the newest approved release. To stay on one release, put e.g. HOMEWICK_TAG=0.8.1 in .env.
     # With the optional council bin-days helper, put HOMEWICK_VARIANT=-council in .env.
     image: ${HOMEWICK_IMAGE:-ghcr.io/mrrobot-0101/homewick-server}:${HOMEWICK_TAG:-latest}${HOMEWICK_VARIANT:-}
     container_name: hearth

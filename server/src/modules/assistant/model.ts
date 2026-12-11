@@ -28,7 +28,16 @@ export interface LlmClient {
   stream(request: LlmRequest, options?: { signal?: AbortSignal }): LlmStream;
 }
 
-export type LlmClientFactory = (apiKey: string) => LlmClient;
+/** Where the client sends requests, when not to Anthropic itself (the Homewick Cloud AI gateway). */
+export interface LlmEndpoint {
+  baseURL: string;
+  /** Sends every request (guards on redirects and the address live here). */
+  fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+  /** Extra headers on every request. */
+  headers?: Record<string, string>;
+}
+
+export type LlmClientFactory = (apiKey: string, endpoint?: LlmEndpoint) => LlmClient;
 
 /**
  * Default model when ANTHROPIC_MODEL is not set: Claude Sonnet 5.5 — the household
@@ -59,11 +68,15 @@ export function apiKeyOf(app: FastifyInstance): string {
 
 const sdkClients = new Map<string, LlmClient>();
 
-/** Real client: one SDK instance per API key (the key can change in Settings at any time). */
-export const defaultClientFactory: LlmClientFactory = (apiKey) => {
-  let client = sdkClients.get(apiKey);
+/** Real client: one SDK instance per API key (the key can change in Settings at any time) and endpoint. */
+export const defaultClientFactory: LlmClientFactory = (apiKey, endpoint) => {
+  const cacheKey = endpoint ? `${endpoint.baseURL}\u0000${apiKey}` : apiKey;
+  let client = sdkClients.get(cacheKey);
   if (!client) {
-    const sdk = new Anthropic({ apiKey });
+    const sdk = endpoint
+      ? // Nothing from the environment (ANTHROPIC_BASE_URL, ANTHROPIC_LOG…) changes where this goes or what it logs.
+        new Anthropic({ apiKey, baseURL: endpoint.baseURL, fetch: endpoint.fetch as never, defaultHeaders: endpoint.headers, logLevel: 'off' })
+      : new Anthropic({ apiKey });
     client = {
       stream(request, options) {
         const stream = sdk.beta.messages.stream(request, options);
@@ -76,7 +89,7 @@ export const defaultClientFactory: LlmClientFactory = (apiKey) => {
       },
     };
     if (sdkClients.size > 8) sdkClients.clear();
-    sdkClients.set(apiKey, client);
+    sdkClients.set(cacheKey, client);
   }
   return client;
 };
@@ -99,6 +112,11 @@ export interface RequestInput {
   lean: boolean;
   /** Let the API switch to another model when this one is overloaded. Off for Ember 2.0: only the admin's fallbacks are used. */
   serverFallback?: boolean;
+  /**
+   * The plainest request: lean, and no prompt caching at all. For the Homewick Cloud AI gateway, which
+   * takes only text and client-defined tools (no caching, betas or fallbacks).
+   */
+  plain?: boolean;
 }
 
 export function buildRequest(input: RequestInput): LlmRequest {
@@ -106,15 +124,16 @@ export function buildRequest(input: RequestInput): LlmRequest {
     model: input.model,
     max_tokens: input.maxTokens,
     system: [
-      { type: 'text', text: input.stableSystem, cache_control: { type: 'ephemeral' } },
+      input.plain ? { type: 'text', text: input.stableSystem } : { type: 'text', text: input.stableSystem, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: input.contextSystem },
     ],
     messages: input.messages,
   };
+  const lean = input.lean || input.plain;
   if (input.tools?.length) {
-    request.tools = input.lean ? input.tools : input.tools.map((tool) => ({ ...tool, eager_input_streaming: true }));
+    request.tools = lean ? input.tools : input.tools.map((tool) => ({ ...tool, eager_input_streaming: true }));
   }
-  if (!input.lean) {
+  if (!lean) {
     // Cache the growing conversation tail too, so each round of a tool loop re-reads the previous one.
     request.cache_control = { type: 'ephemeral' };
     request.output_config = { effort: input.effort };

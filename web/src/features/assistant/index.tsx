@@ -290,6 +290,11 @@ export default function AssistantFeature() {
           )
         ) : (
           <>
+            {status.data?.cloud?.limited && status.data.cloud.message && (
+              <div className="ember-chat__napbar" role="note">
+                <span>{status.data.cloud.message}</span>
+              </div>
+            )}
             <Composer ref={composer} busy={busy} onSend={send} onStop={chat.stop} />
             {status.data && <AiNotice chat={status.data.chat} cloud={status.data.cloudProvider} child={child} />}
           </>

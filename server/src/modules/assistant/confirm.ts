@@ -5,13 +5,14 @@
  * their current permissions. Single use, and it expires. The model has no way to confirm anything.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { AssistantAction, EmberPendingAction, ID, Role } from '@hearth/shared';
+import type { AssistantAction, CalendarEvent, EmberPendingAction, ID, Role } from '@hearth/shared';
 import { httpError, localDate, notFound } from '../../core/util.js';
 import { policyFor, requireEmber, type EmberAccess } from './access.js';
 import { memoryOn } from './memory.js';
 import { oneLine } from './format.js';
+import { describeAction } from './action-summary.js';
 import type { AssistantState } from './state.js';
-import { runTool, toolLabel, type ToolContext } from './tools.js';
+import { call, runTool, type ToolContext } from './tools.js';
 import type { EmberConfig } from '@hearth/shared';
 
 export const PENDING_MINUTES = 15;
@@ -39,19 +40,20 @@ export function toolContextFor(app: FastifyInstance, state: AssistantState, req:
   };
 }
 
-/** A short description of the proposed action, for the card. Built from the tool and its input, never by the model. */
-export function describeAction(tool: string, input: unknown): string {
-  const verb = toolLabel(tool).replace(/…$/, '');
-  const values = Object.entries((input ?? {}) as Record<string, unknown>)
-    .filter(([k, v]) => k !== 'confirmed' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
-    .map(([k, v]) => `${k}: ${String(v)}`)
-    .slice(0, 6);
-  return oneLine(`${verb}${values.length ? ` (${values.join(', ')})` : ''}`, 240);
-}
-
-export function proposeAction(state: AssistantState, memberId: ID, conversationId: ID | null, tool: string, input: unknown): EmberPendingAction {
+export async function proposeAction(state: AssistantState, ctx: ToolContext, conversationId: ID | null, tool: string, input: unknown): Promise<EmberPendingAction> {
   const expiresAt = new Date(state.now().getTime() + PENDING_MINUTES * 60_000).toISOString();
-  const row = state.ember.addPending({ memberId, conversationId, tool, input, summary: describeAction(tool, input), expiresAt });
+  let eventTitle: string | undefined;
+  let recurring = false;
+  const eventId = (input as { eventId?: string } | null)?.eventId;
+  if ((tool === 'update_event' || tool === 'delete_event') && eventId) {
+    const current = await call<CalendarEvent>(ctx, 'GET', `/api/events/${encodeURIComponent(eventId)}`);
+    if (current.ok && current.data) {
+      eventTitle = current.data.title;
+      recurring = Boolean(current.data.rrule);
+    }
+  }
+  const summary = describeAction(tool, input, { tz: ctx.tz, timeFormat: ctx.timeFormat, today: ctx.today, eventTitle, recurring });
+  const row = state.ember.addPending({ memberId: ctx.memberId, conversationId, tool, input, summary, expiresAt });
   return { id: row.id, summary: row.summary, tool: row.tool, expiresAt: row.expiresAt };
 }
 
@@ -79,7 +81,18 @@ export async function confirmPending(app: FastifyInstance, state: AssistantState
     }
     message = `That didn't work: ${error}`;
   } else {
-    message = `Done: ${row.summary}.`;
+    // Report actual outcomes, not the proposed arguments (including for old pending cards).
+    const labels = outcome.actions.map((a) => a.label);
+    if (row.tool === 'update_event') {
+      let title: string | undefined;
+      try { title = (JSON.parse(outcome.content) as { event?: { title?: string } }).event?.title; } catch { /* use the generic result */ }
+      message = title ? `Updated ${oneLine(title, 200)} in your calendar.` : 'Your calendar has been updated.';
+    } else if (['control_lights', 'run_scene', 'set_heating', 'plan_meals'].includes(row.tool)) {
+      // These operations can be partial or awaiting a device, so do not claim every requested change succeeded.
+      message = labels.length ? labels.join('. ') + '.' : 'Request processed. Check the relevant section for the result.';
+    } else {
+      message = labels.length ? labels.join('. ') + '.' : row.tool === 'remember' ? 'Saved to memory.' : 'All done.';
+    }
   }
   if (row.conversationId && state.store.getConversation(row.conversationId, who.memberId)) {
     state.store.addMessage(row.conversationId, 'assistant', message, outcome.actions);

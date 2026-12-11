@@ -122,6 +122,7 @@
     "GET /api/admin/backups": "Free",
     "GET /api/admin/ember": "Free",
     "GET /api/admin/ember/activity": "Free",
+    "GET /api/admin/ember/allowance": "Free",
     "GET /api/admin/ember/children": "Free",
     "GET /api/admin/ember/children/conversations/:id": "Free",
     "GET /api/admin/ember/providers": "Free to read: ember.aiProviders records",

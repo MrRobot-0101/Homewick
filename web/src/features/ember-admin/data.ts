@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   EmberActivity,
   EmberAdminState,
+  EmberCloudAllowance,
   EmberConfig,
   EmberDiagnostics,
   EmberMemberAccess,
@@ -25,6 +26,7 @@ export const emberAdminKeys = {
   state: ['assistant', 'admin', 'state'] as const,
   activity: ['assistant', 'admin', 'activity'] as const,
   usage: (days: number) => ['assistant', 'admin', 'usage', days] as const,
+  allowance: ['assistant', 'admin', 'allowance'] as const,
   children: ['assistant', 'admin', 'children'] as const,
   transcript: (id: ID) => ['assistant', 'admin', 'children', id] as const,
 };
@@ -33,6 +35,10 @@ export const useEmberAdmin = () => useQuery({ queryKey: emberAdminKeys.state, qu
 export const useEmberActivity = () => useQuery({ queryKey: emberAdminKeys.activity, queryFn: () => api.get<EmberActivity[]>('/api/admin/ember/activity') });
 export const useEmberUsage = (days: number) =>
   useQuery({ queryKey: emberAdminKeys.usage(days), queryFn: () => api.get<EmberUsageSummary>(`/api/admin/ember/usage?days=${days}`) });
+
+/** Homewick Cloud only: the household's Ember allowance, as Homewick Cloud reports it (the server caches it for a minute). */
+export const useCloudAllowance = (enabled: boolean) =>
+  useQuery({ queryKey: emberAdminKeys.allowance, queryFn: () => api.get<EmberCloudAllowance>('/api/admin/ember/allowance'), enabled, staleTime: 60_000 });
 
 /** Children's Ember chats, for admins (safeguarding). Refreshes live as a child chats. */
 export const useChildrenChats = () => useQuery({ queryKey: emberAdminKeys.children, queryFn: () => api.get<SafeguardingChild[]>('/api/admin/ember/children') });

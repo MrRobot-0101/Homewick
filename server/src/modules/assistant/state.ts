@@ -4,6 +4,7 @@ import { defaultClientFactory, type LlmClientFactory } from './model.js';
 import type { AssistantStore } from './store.js';
 import { createEmberStore, type EmberStore } from './ember-store.js';
 import { ProviderService } from './providers/index.js';
+import { CloudAi, gatewayOf, managedStore } from './providers/cloud.js';
 import { Budget } from './budget.js';
 import { ToolRateLimiter } from './tool-policy.js';
 
@@ -50,6 +51,8 @@ export interface AssistantState {
   prunedOn?: string;
   /** Ember 2.0 settings, providers, usage and rules. */
   ember: EmberStore;
+  /** Homewick Cloud's managed provider, or null on a self-hosted server (providers/cloud.ts). */
+  cloud: CloudAi | null;
   providers: ProviderService;
   budget: Budget;
   toolLimiter: ToolRateLimiter;
@@ -76,13 +79,21 @@ export function initState(app: FastifyInstance, store: AssistantStore): Assistan
     generateLimiter: new RateLimiter(GENERATE_RATE.max, GENERATE_RATE.windowMs),
     tickRunning: false,
     ember: createEmberStore(app.db),
+    cloud: null,
     providers: null as unknown as ProviderService,
     budget: null as unknown as Budget,
     toolLimiter: new ToolRateLimiter(),
   };
+  // Homewick Cloud: decided by the server's environment alone, never by anything saved or sent.
+  const gateway = gatewayOf(app);
+  if (gateway) {
+    state.cloud = new CloudAi(app, gateway, () => state.now().getTime());
+    state.ember = managedStore(state.ember, state.cloud);
+  }
   state.providers = new ProviderService({
     app,
     store: state.ember,
+    cloud: state.cloud,
     // Read at call time: tests and the demo swap the client factory after start-up.
     llmFactory: () => state.llmFactory,
     leanModels: state.leanModels,

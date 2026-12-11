@@ -23,6 +23,8 @@ export interface Pricing {
 
 export function pricingFor(call: Pick<ModelCall, 'row' | 'model'>): Pricing {
   if (call.row.location === 'local') return { inputPerMillion: 0, outputPerMillion: 0, known: true };
+  // Homewick Cloud: the household pays nothing per request here. The gateway holds and enforces the allowance.
+  if (call.row.kind === 'homewick-cloud') return { inputPerMillion: 0, outputPerMillion: 0, known: true };
   const m = call.row.models.find((x) => x.id === call.model);
   if (!m || m.inputPricePerMillion === null || m.outputPricePerMillion === null) return { inputPerMillion: 0, outputPerMillion: 0, known: false };
   return { inputPerMillion: m.inputPricePerMillion, outputPerMillion: m.outputPricePerMillion, known: true };

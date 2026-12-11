@@ -2,7 +2,7 @@
   "name": "homewick-android",
   "private": true,
   "license": "Elastic-2.0",
-  "version": "0.7.1",
+  "version": "0.8.1",
   "description": "Homewick for Android — a thin Capacitor shell around your family's own Homewick server",
   "type": "module",
   "scripts": {

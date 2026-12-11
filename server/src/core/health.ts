@@ -180,7 +180,7 @@ export function registerHealth(app: FastifyInstance): HealthService {
   function knownSecrets(): string[] {
     try {
       const i = app.settings.get().integrations;
-      return [i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.googleClientId, i.dvlaApiKey, i.homeAssistantToken, app.config.anthropicApiKey, app.config.ticketmasterApiKey].filter(
+      return [i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.googleClientId, i.dvlaApiKey, i.homeAssistantToken, app.config.anthropicApiKey, app.config.ticketmasterApiKey, app.config.aiGateway?.token].filter(
         (s): s is string => typeof s === 'string' && s.length >= 6,
       );
     } catch {

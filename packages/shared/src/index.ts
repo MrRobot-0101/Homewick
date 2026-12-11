@@ -80,6 +80,10 @@ export interface AuthStatus {
   })[];
   /** The household's default palette and light/dark choice, so sign-in screens already look right. */
   appearance?: HouseholdAppearance;
+  /** Before setup only: first-run setup asks for a setup code (HEARTH_SETUP_TOKEN). Never says what it is. */
+  setupCodeRequired?: boolean;
+  /** Before setup only: a Homewick Cloud household, whose setup code is in the welcome email. */
+  cloud?: boolean;
   /**
    * True only on a demo server (HEARTH_DEMO=1): the synthetic showcase household, with every
    * integration simulated. Absent on a real install.
