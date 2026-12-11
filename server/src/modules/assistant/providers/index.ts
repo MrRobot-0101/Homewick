@@ -16,6 +16,7 @@ import { GeminiAdapter } from './gemini.js';
 import { OpenAiCompatAdapter } from './openai-compat.js';
 import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter, type ProviderCapabilities } from './types.js';
 import type { EndpointCheck } from './endpoint.js';
+import type { CloudAi } from './cloud.js';
 import { entitled } from '../../../core/licensing/index.js';
 
 /** Said when an AI model would be needed on an installation without Plus. */
@@ -34,6 +35,8 @@ export interface ProviderDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Replace the adapter for a provider (tests, demo). */
   adapterOverride?: (row: ProviderRow) => ProviderAdapter | null;
+  /** Homewick Cloud's managed provider, when this server has one (providers/cloud.ts). */
+  cloud?: CloudAi | null;
 }
 
 export const maskKey = (key: string): string => (key ? `${SECRET_MASK}${key.length >= 12 ? key.slice(-4) : ''}` : '');
@@ -83,6 +86,10 @@ export class ProviderService {
       return m ? { tools: m.tools, ...(m.contextTokens ? { contextTokens: m.contextTokens } : {}) } : {};
     };
     const timeoutMs = Math.max(5, row.timeoutSeconds) * 1000;
+    if (row.kind === 'homewick-cloud') {
+      if (!this.deps.cloud) throw new ProviderError('unsupported', 'Homewick Cloud is not set up on this server.');
+      return this.deps.cloud.adapter(this.deps.llmFactory(), this.deps.leanModels);
+    }
     if (row.kind === 'anthropic') {
       return new AnthropicAdapter({
         app: this.deps.app,
@@ -167,7 +174,7 @@ export class ProviderService {
       } catch (err) {
         const e = err instanceof ProviderError ? err : new ProviderError('server', 'The provider had a problem answering.');
         if (e.code === 'aborted') throw e;
-        this.health(c.row, e.code === 'rate_limited' ? 'warning' : 'error', e.message);
+        this.health(c.row, e.code === 'rate_limited' || e.code === 'limit_reached' ? 'warning' : 'error', e.message);
         if (!e.retryable || streamed || attempt >= retries || request.signal.aborted) throw e;
         await sleep(Math.min(4000, 500 * 2 ** attempt));
       }
@@ -184,6 +191,7 @@ export class ProviderService {
 
   /** Connection test: list models (free); when the provider cannot list them, say so. */
   async test(row: ProviderRow): Promise<{ ok: boolean; message: string; models: string[]; latencyMs: number | null }> {
+    if (row.kind === 'homewick-cloud' && this.deps.cloud) return this.deps.cloud.check();
     const adapter = this.adapter(row);
     const started = Date.now();
     try {

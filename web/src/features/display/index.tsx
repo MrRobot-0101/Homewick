@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useLicence } from '../../lib/licence';
-import { Cake, GraduationCap, Maximize, Minimize, MonitorSmartphone, PauseCircle, Star, WifiOff, X } from 'lucide-react';
+import { Cake, GraduationCap, Maximize, Minimize, MonitorSmartphone, PauseCircle, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
   activeLayout,
@@ -420,7 +420,7 @@ function DisplayShell() {
   useWakeLock();
   useIdle(rootRef);
   usePixelShift(stageRef);
-  useAutoReload();
+  useAutoReload(isDisplay, rootRef);
   const offline = useOffline();
   const notice = useNotice();
   const fullscreen = useFullscreen();
@@ -451,9 +451,8 @@ function DisplayShell() {
         </main>
         <div className="wd-dim" aria-hidden />
         {offline && (
-          <div className="wd-pill wd-offline" role="status">
-            <WifiOff aria-hidden />
-            <span>Offline — showing the last update</span>
+          <div className="wd-offline" role="status" title="Offline — showing the last update">
+            <span className="sr-only">Offline — showing the last update</span>
           </div>
         )}
         <OutboxStatus variant="display" />

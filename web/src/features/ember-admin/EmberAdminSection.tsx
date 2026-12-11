@@ -8,6 +8,7 @@ import { AccessPanel, BlockedContentPanel, SafeguardingPanel, ToolsPanel } from 
 import { ActivityPanel, DiagnosticsPanel } from './StatusPanels';
 import { UsagePanel } from './UsagePanel';
 import { ChildrenChatsPanel } from './ChildrenChatsPanel';
+import { CloudPanel } from './CloudPanel';
 import './ember-admin.css';
 
 const JUMPS: [string, string][] = [
@@ -34,7 +35,7 @@ export function EmberAdminSection() {
   return (
     <>
       <nav className="emb-jumps" aria-label="Ember settings">
-        {JUMPS.map(([id, label]) => (
+        {JUMPS.map(([id, label]) => [id, id === 'emb-providers' && s.managed ? 'Homewick Cloud' : label]).map(([id, label]) => (
           <a
             key={id}
             href={`#${id}`}
@@ -52,7 +53,7 @@ export function EmberAdminSection() {
         <GeneralPanel state={s} />
       </div>
       <div id="emb-providers" className="emb-anchor">
-        <ProvidersPanel state={s} />
+        {s.managed ? <CloudPanel state={s} /> : <ProvidersPanel state={s} />}
       </div>
       <div id="emb-routing" className="emb-anchor">
         <RoutingPanel state={s} />

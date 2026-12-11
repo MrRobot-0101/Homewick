@@ -109,6 +109,8 @@ const mod: HearthModule = {
         cloudProvider: calls[0] && calls[0].row.location === 'cloud' ? calls[0].row.label : null,
         ...(access?.reason ? { reason: access.reason } : !memberId ? { reason: 'Ember is for family members.' } : {}),
         ...(app.config.demo ? { simulated: true } : {}),
+        // Homewick Cloud: whether the household's allowance is used up. Never waits for the gateway.
+        ...(state.cloud && available ? { cloud: state.cloud.status() } : {}),
       };
     });
 

@@ -18,7 +18,7 @@ Self-hosted Free requires no account or subscription. Plus is an optional £39.9
 > [!WARNING]
 > **Early release.** Homewick is in active development. It runs a real household every day, but things are
 > likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
-> pin a release (`HOMEWICK_TAG=0.7.1`) if you would rather update when you choose.
+> pin a release (`HOMEWICK_TAG=0.8.1`) if you would rather update when you choose.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -142,7 +142,7 @@ to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 docker compose pull && docker compose up -d
 ```
 
-`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.7.1` in
+`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.8.1` in
 `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).

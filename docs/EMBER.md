@@ -14,6 +14,7 @@ here is in **Settings → Ember AI**.
 - [Tool permissions](#tool-permissions)
 - [Privacy, memory and retention](#privacy-memory-and-retention)
 - [Usage, activity and diagnostics](#usage-activity-and-diagnostics)
+- [Homewick Cloud: managed Ember](#homewick-cloud-managed-ember)
 - [Upgrading from 0.5](#upgrading-from-05)
 - [Known limitations](#known-limitations)
 
@@ -202,6 +203,56 @@ Ember works through tools, always as the person asking and with their own permis
   reached and provider problems. No message content.
 - **Connection diagnostics:** tests every provider and points out problems, such as no model chosen,
   a model without a price while a limit is set, or a cloud model while cloud providers are off.
+
+## Homewick Cloud: managed Ember
+
+On Homewick Cloud, Ember is provided for you. Each household's Homewick runs with its own credential for
+the **Homewick Cloud AI gateway**, which holds the AI service's key and keeps to each household's
+allowance. Self-hosted Homewick is not affected by any of this: with the two settings below unset,
+everything above works as described.
+
+What changes in **Settings → Ember AI**:
+
+- **AI providers** becomes **Homewick Cloud**: "Ember is provided by Homewick Cloud", the model in use,
+  and, when Homewick Cloud reports them, the allowance left and when it resets. Until Homewick Cloud
+  reports figures, it says "Your household's AI allowance is managed by Homewick Cloud".
+- **The provider, its key and address, the model, fallbacks and spending limits can't be changed.**
+  Homewick Cloud chooses the model; the server asks the gateway for it and uses no other. The settings
+  API refuses such changes with `409 managed_by_cloud`, and the Homewick Cloud provider can't be edited,
+  switched off or removed. Providers saved before (for example while self-hosting) stay in the database,
+  unused.
+- **Everything else is still the household's:** who can use Ember, safeguarding, blocked words, tools,
+  privacy, memory, retention and briefings. The message and token limits still apply, but **only as an
+  extra, stricter cap**: Homewick Cloud's allowance is enforced by the gateway, not by these settings.
+  Costs show as zero, because the household isn't charged per request.
+- **Connection diagnostics** and the test button ask the gateway for its model list; they send no chat
+  message.
+
+What people see when a limit is reached:
+
+- **The household's allowance is used up:** "This month's Ember allowance has been used. It resets on
+  1 January." (the date when Homewick Cloud gives one). The chat also shows this above the message box
+  until the allowance resets or Ember answers again. Built-in answers keep working.
+- **Homewick Cloud as a whole is busy:** "Ember is busy across Homewick Cloud right now. Try again later."
+- **The credential is turned down or suspended:** "Ember can't use Homewick Cloud's AI for this household
+  right now. An admin can check the household's Homewick Cloud account."
+- Passing server errors are retried as before.
+
+Requests to the gateway carry only text and Homewick's own tools: no prompt caching, no beta features and
+no images or files (Ember doesn't send any). Conversations go to Homewick Cloud's AI gateway, and from there
+to its AI service; the chat's notice says "Messages are sent to Homewick Cloud to answer."
+
+**For the people running Homewick Cloud.** Managed mode is switched on by the server's environment only:
+`HOMEWICK_AI_GATEWAY_URL` and `HOMEWICK_AI_GATEWAY_TOKEN`, both set (see `.env.example`). The address must
+be `https://`, except a private address inside the host (a single-word Docker host name such as
+`tenant-bridge-gateway`, `localhost`, or a loopback or private IP), which may be `http://`. If only one is
+set, or either is unusable, the server refuses to start. The token is never stored in the database, returned
+by the API, logged, exported or backed up, and it is only ever sent to the gateway's own address (redirects
+are refused). A demo server ignores both. The exact contract with the gateway is in
+[docs/cloud/ember-gateway-contract.md](cloud/ember-gateway-contract.md).
+
+Managed mode is tested against a fake gateway that follows that contract (`ember-cloud.test.ts`). That is not
+a test of the real gateway: check a new Cloud deployment with *Run checks* and a short chat.
 
 ## Upgrading from 0.5
 

@@ -34,13 +34,15 @@ export function GeneralPanel({ state }: { state: EmberAdminState }) {
           label="Let the AI write briefings"
           description="Off: briefings are written by Homewick's own rules, at no cost. On: they use the everyday model and count towards limits."
         />
-        <FormGroup label="Currency for prices and limits">
-          <SegmentedControl
-            options={Object.keys(CURRENCY_SYMBOL).map((k) => ({ value: k, label: `${CURRENCY_SYMBOL[k]} ${k}` }))}
-            value={c.currency}
-            onChange={(v) => set((x) => ({ ...x, currency: v }))}
-          />
-        </FormGroup>
+        {!state.managed && (
+          <FormGroup label="Currency for prices and limits">
+            <SegmentedControl
+              options={Object.keys(CURRENCY_SYMBOL).map((k) => ({ value: k, label: `${CURRENCY_SYMBOL[k]} ${k}` }))}
+              value={c.currency}
+              onChange={(v) => set((x) => ({ ...x, currency: v }))}
+            />
+          </FormGroup>
+        )}
       </Panel>
     </SettingsSection>
   );
@@ -53,6 +55,21 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
   const set = (change: (r: EmberConfig['routing']) => EmberConfig['routing']) => save.mutate((x) => ({ ...x, routing: change(x.routing) }));
   const isLocal = (key: string) => options.find((o) => o.key === key)?.local ?? false;
   const primaryLocal = isLocal(refKey(c.routing.economy)) || isLocal(refKey(c.routing.advanced));
+  if (state.managed) {
+    // Homewick Cloud chooses the model: only the built-in answers switch is the household's.
+    return (
+      <SettingsSection title="Models and routing" description="Routine questions are answered from Homewick itself where possible. Homewick Cloud chooses the AI model for the rest.">
+        <Panel>
+          <Switch
+            checked={c.routing.builtInFirst}
+            onChange={(v) => set((x) => ({ ...x, builtInFirst: v }))}
+            label="Answer routine questions without AI"
+            description={'"What\'s on today?", lists, bin day and the weather come straight from Homewick, free.'}
+          />
+        </Panel>
+      </SettingsSection>
+    );
+  }
   return (
     <SettingsSection title="Models and routing" description="Routine questions are answered from Homewick itself where possible. The everyday model handles most of the rest; the advanced one is kept for planning and longer requests.">
       <Panel>
@@ -140,13 +157,18 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection title="Spending and limits" description="Hard limits: when one is reached, Ember stops using AI (built-in answers carry on). Costs are estimates from the prices you enter, unless the provider reports them.">
       <Panel>
+        {state.managed && (
+          <Notice tone="info" title="Homewick Cloud sets the allowance">
+            These limits can only make Ember stricter for this household.
+          </Notice>
+        )}
         <div className="set-grid2">
-          <NumberField label="Monthly spending limit" prefix={sym} nullable step={0.5} value={l.monthlySpend} onChange={(v) => set({ monthlySpend: v })} />
-          <NumberField label="Daily spending limit" prefix={sym} nullable step={0.1} value={l.dailySpend} onChange={(v) => set({ dailySpend: v })} />
+          {!state.managed && <NumberField label="Monthly spending limit" prefix={sym} nullable step={0.5} value={l.monthlySpend} onChange={(v) => set({ monthlySpend: v })} />}
+          {!state.managed && <NumberField label="Daily spending limit" prefix={sym} nullable step={0.1} value={l.dailySpend} onChange={(v) => set({ dailySpend: v })} />}
           <NumberField label="AI messages a day, whole household" nullable max={10000} value={l.dailyMessages} onChange={(v) => set({ dailyMessages: v })} />
           <NumberField label="AI messages a day, each person" max={5000} value={l.memberDailyMessages} onChange={(v) => set({ memberDailyMessages: v ?? 0 })} />
         </div>
-        {(l.monthlySpend !== null || l.dailySpend !== null) && unpriced.length > 0 && (
+        {!state.managed && (l.monthlySpend !== null || l.dailySpend !== null) && unpriced.length > 0 && (
           <Notice tone="warning" title="Some cloud models have no price">
             While a spending limit is set, these can't be used, because their cost can't be counted: {unpriced.map((o) => o.label).join(', ')}. Add prices under AI providers.
           </Notice>

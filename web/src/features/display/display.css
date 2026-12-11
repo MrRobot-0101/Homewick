@@ -1115,14 +1115,18 @@
 }
 .wd-pill svg { width: 1.1em; height: 1.1em; }
 .wd-offline {
-  bottom: calc(var(--u) * 0.7);
-  padding: 0.2em 0.9em;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  border: 1px solid var(--border);
-  color: var(--text-2);
-  font-size: clamp(10px, calc(var(--u) * 1.6), 36px);
+  position: absolute;
+  top: calc(var(--chrome) + var(--safe-top) + 4px);
+  right: calc(var(--safe-right) + 4px);
+  z-index: 86;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 1px var(--surface);
+  pointer-events: none;
 }
-/* Ticks made while the connection was down, waiting to send (shell/OutboxStatus.tsx): above the offline pill. */
+/* Ticks made while the connection was down, waiting to send (shell/OutboxStatus.tsx). */
 .wd .outbox--display {
   position: absolute;
   z-index: 75;

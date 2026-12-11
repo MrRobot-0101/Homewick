@@ -212,7 +212,7 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
     // Only a well-formed proposal is put to the person.
     const problem = checkToolInput(name, args) ?? precheckTool(name, args, toolContext);
     if (problem) return error(problem);
-    const pending = proposeAction(state, toolContext.memberId, input.conversationId, name, args);
+    const pending = await proposeAction(state, toolContext, input.conversationId, name, args);
     emit({ type: 'confirm', pending });
     return {
       id,
@@ -263,6 +263,8 @@ const isAborted = (err: unknown, signal: AbortSignal): boolean =>
 function friendlyError(err: unknown): string {
   if (err instanceof TurnStopped) return err.message;
   if (err instanceof ProviderError) {
+    // Homewick Cloud's allowance and credential refusals: already written for the person (providers/cloud.ts).
+    if (err.code === 'limit_reached' || err.code === 'cloud_refused') return err.message;
     if (err.code === 'auth') return "Ember's AI provider turned down its key. An admin can check it in Settings → Ember.";
     if (err.code === 'rate_limited') return 'The AI provider is busy right now. Try again in a minute.';
     if (err.code === 'timeout') return 'The AI provider took too long to answer. Try again in a moment.';
@@ -329,7 +331,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     emit({ type: 'delta', text: delta });
   };
   // Children's replies are checked whole before any of it is shown; grown-ups' stream in checked sentences.
-  const providerKeys = state.ember.providers().map((p) => p.apiKey).filter(Boolean);
+  const providerKeys = [...state.ember.providers().map((p) => p.apiKey), ...(state.cloud?.secrets() ?? [])].filter(Boolean);
   const output = new SafeOutput((text) => checkOutput(text, safetyFor, providerKeys), say, !access.child);
   /** A reply Ember gives in its own words (built-in answers, limits): kept in the conversation like any other. */
   const replyWith = (text: string) => {
@@ -381,6 +383,8 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     }
     // 2. A model, within the household's limits.
     const allowCloud = config.privacy.allowCloud && !access.localOnly && !personal.localOnly;
+    // Homewick Cloud: learn the gateway's model first (cached for a minute), so the records name it.
+    await state.cloud?.currentModel();
     const chosen = route(state.providers, config, body.message, allowCloud);
     if (!chosen.calls.length) {
       replyWith(state.ember.providers().length ? NO_MODEL_MESSAGE : DISABLED_MESSAGE);

@@ -53,3 +53,24 @@ export function signLicence(claims: Record<string, unknown>, opts: SignOptions =
 
 export const plusLicence = (over: Record<string, unknown> = {}) => signLicence(plusClaims(over));
 export const trialLicence = (installationId: string, over: Record<string, unknown> = {}) => signLicence(trialClaims(installationId, over));
+
+/** A Homewick Cloud licence's claims: bound to the household, one billing period long (30 days unless given). */
+export function cloudClaims(installationId: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  const iat = (over.iat as number | undefined) ?? Math.floor(Date.now() / 1000) - 60;
+  return {
+    iss: 'https://licence.homewick.app',
+    aud: 'homewick-cloud',
+    sub: randomUUID(),
+    iat,
+    jti: randomUUID(),
+    schema: 1,
+    entitlement: 'cloud_subscription',
+    edition: 'cloud',
+    exp: iat + 30 * 86_400,
+    installation_id: installationId,
+    subscription_id: randomUUID(),
+    ...over,
+  };
+}
+
+export const cloudLicence = (installationId: string, over: Record<string, unknown> = {}) => signLicence(cloudClaims(installationId, over));

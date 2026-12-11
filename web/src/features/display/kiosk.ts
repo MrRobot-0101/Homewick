@@ -8,6 +8,7 @@ import { ApiRequestError } from '../../lib/api';
 import type { PaletteId } from '@hearth/shared';
 import { pinAppearance } from '../../lib/theme';
 import type { DisplayMode } from './layout';
+import { displayServerHealthy, displayRefreshDelay } from './recovery';
 
 /* ───────── Shared context ───────── */
 
@@ -203,54 +204,57 @@ export function usePixelShift(ref: RefObject<HTMLElement>, everyMs = 4 * 60_000)
 
 /* ───────── Self-reload ───────── */
 
-/**
- * Keeps an unattended display current: reloads when a new app version takes
- * over (service-worker `controllerchange`) and once a night at about 04:00 —
- * but only when the server answers, so a reload can never strand the screen
- * on a browser error page.
+/** Refresh a real kiosk when it is idle and the server is healthy. A React error
+ * boundary handles rendering errors; a browser/OS watchdog is still needed if
+ * JavaScript or the renderer stops running altogether.
  */
-export function useAutoReload(): void {
+export function useAutoReload(enabled: boolean, root: RefObject<HTMLElement>): void {
   useEffect(() => {
+    if (!enabled) return;
     const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
-    // The very first service worker claiming the page is not an update.
-    const hadController = Boolean(sw?.controller);
+    let hadController = Boolean(sw?.controller);
+    let disposed = false;
     let reloading = false;
+    let timer: number | undefined;
     const reload = () => {
-      if (reloading) return;
+      if (disposed || reloading) return;
       reloading = true;
       window.location.reload();
     };
-    const onControllerChange = () => {
-      if (hadController) reload();
+    const idle = () => root.current?.dataset.idle === '1' &&
+      !document.querySelector('.h-modal, .wd-overlays:not(:empty), [role="dialog"]');
+    let checking = false;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      if (!disposed && !reloading) timer = window.setTimeout(() => void attempt(), delay);
     };
-    sw?.addEventListener('controllerchange', onControllerChange);
-
-    let timer: number | undefined;
     const attempt = async () => {
+      if (disposed || reloading || checking) return;
+      checking = true;
       try {
-        const res = await fetch('/api/health', { cache: 'no-store' });
-        if (res.ok) {
+        if (idle() && await displayServerHealthy() && !disposed && idle()) {
           reload();
           return;
         }
-      } catch {
-        /* server unreachable — keep showing what we have and try again shortly */
+      } finally {
+        checking = false;
       }
-      timer = window.setTimeout(() => void attempt(), 15 * 60_000);
+      schedule(60_000);
     };
-    const now = new Date();
-    const next = new Date(now);
-    next.setHours(4, 0, 0, 0);
-    if (next.getTime() <= now.getTime() + 60_000) next.setDate(next.getDate() + 1);
-    // A little jitter so several displays in one house don't all reload in the same second.
-    const jitter = Math.floor(Math.random() * 10 * 60_000);
-    timer = window.setTimeout(() => void attempt(), next.getTime() - now.getTime() + jitter);
-
+    // First installation claiming the page isn't an update. Subsequent changes
+    // use the same guarded refresh path, rather than interrupting a touch.
+    const onControllerChange = () => {
+      if (!hadController) { hadController = true; return; }
+      schedule(1000);
+    };
+    sw?.addEventListener('controllerchange', onControllerChange);
+    schedule(displayRefreshDelay(new Date(), Math.random() * 10 * 60_000));
     return () => {
+      disposed = true;
       window.clearTimeout(timer);
       sw?.removeEventListener('controllerchange', onControllerChange);
     };
-  }, []);
+  }, [enabled, root]);
 }
 
 /* ───────── Offline detection ───────── */

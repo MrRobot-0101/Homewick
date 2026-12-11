@@ -5,7 +5,11 @@
  */
 import type { ChatMessage, Conversation, ID, IsoDate, IsoDateTime } from './index.js';
 
-export type EmberProviderKind = 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'groq' | 'openrouter' | 'ollama' | 'lmstudio' | 'custom';
+/**
+ * 'homewick-cloud' is the managed provider of a Homewick Cloud household: set by the server from its
+ * environment, never added, changed or removed by an admin (docs/cloud/ember-gateway-contract.md).
+ */
+export type EmberProviderKind = 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'groq' | 'openrouter' | 'ollama' | 'lmstudio' | 'custom' | 'homewick-cloud';
 
 /** Local: runs on the household's own network. Cloud: an outside company receives what is sent. */
 export type EmberProviderLocation = 'local' | 'cloud';
@@ -215,6 +219,38 @@ export interface EmberStatus {
   cloudProvider: string | null;
   reason?: string;
   simulated?: boolean;
+  /** Homewick Cloud households only: whether this household's Ember allowance is used up, in words for the person. */
+  cloud?: EmberCloudStatus;
+}
+
+/** What a member needs to know about a Homewick Cloud household's Ember allowance. */
+export interface EmberCloudStatus {
+  /** The allowance is used up (or Homewick Cloud is not letting Ember answer): AI chat will be refused for now. */
+  limited: boolean;
+  /** Why, in a short sentence, e.g. "This month's Ember allowance has been used. It resets on 1 January." */
+  message: string | null;
+}
+
+/**
+ * GET /api/admin/ember/allowance (Homewick Cloud households only): the household's Ember allowance as the
+ * Homewick Cloud AI gateway reports it. Fetched by the server, cached for about a minute.
+ */
+export interface EmberCloudAllowance {
+  /** False when the gateway could not be asked, or answered with something Homewick did not understand. */
+  available: boolean;
+  /** Why it is not available, in words for an admin. */
+  message: string | null;
+  /** The model Homewick Cloud lets this household use. */
+  model: string | null;
+  status: 'ok' | 'limited' | 'suspended' | null;
+  periodStart: IsoDateTime | null;
+  periodEnd: IsoDateTime | null;
+  /** What the allowance counts: tokens, requests, or pence (GBP). */
+  unit: 'tokens' | 'requests' | 'gbp_pence' | null;
+  limit: number | null;
+  used: number | null;
+  remaining: number | null;
+  checkedAt: IsoDateTime;
 }
 
 export type EmberRuleKind = 'word' | 'phrase';
@@ -391,6 +427,11 @@ export interface EmberDiagnostics {
 }
 
 export interface EmberAdminState {
+  /**
+   * True on Homewick Cloud: Ember is provided by Homewick Cloud, whose AI gateway sets the provider, the model
+   * and the allowance. Those settings (and spending limits) cannot be changed here.
+   */
+  managed: boolean;
   config: EmberConfig;
   providers: EmberProvider[];
   catalog: EmberProviderInfo[];

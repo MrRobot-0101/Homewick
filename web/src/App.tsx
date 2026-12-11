@@ -29,6 +29,7 @@ const AttachmentsDemo = lazy(() => import('./features/attachments/Demo'));
 const FilePage = lazy(() => import('./features/attachments/FilePage'));
 const Settings = lazy(() => import('./features/settings'));
 const Search = lazy(() => import('./features/search'));
+import { DisplayRecoveryBoundary } from './features/display/DisplayRecoveryBoundary';
 const Display = lazy(() => import('./features/display'));
 
 export function App() {
@@ -50,7 +51,7 @@ export function App() {
     <Suspense fallback={<LoadingBlock />}>
       <ParentPinHost />
       <Routes>
-        <Route path="/display" element={<Display />} />
+        <Route path="/display" element={<DisplayRecoveryBoundary kiosk={isDisplay}><Display /></DisplayRecoveryBoundary>} />
         {isDisplay ? (
           <Route path="*" element={<Navigate to="/display" replace />} />
         ) : (

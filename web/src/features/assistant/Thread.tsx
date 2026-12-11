@@ -84,7 +84,7 @@ function ConfirmCardView({ card, onConfirm, onCancel }: { card: ConfirmCard; onC
           {card.state === 'done' ? <Check size={16} /> : card.state === 'failed' ? <CircleAlert size={16} /> : <ShieldCheck size={16} />}
           <span>{open ? 'Needs your OK' : card.state === 'done' ? 'Done' : card.state === 'cancelled' ? 'Cancelled' : "Didn't work"}</span>
         </p>
-        <p className="ember-confirm__summary">{card.pending.summary}</p>
+        {open && <p className="ember-confirm__summary">{card.pending.summary}</p>}
         {open ? (
           <div className="ember-confirm__buttons">
             <Button size="sm" variant="primary" icon={<Check size={15} />} loading={card.state === 'working'} onClick={onConfirm}>

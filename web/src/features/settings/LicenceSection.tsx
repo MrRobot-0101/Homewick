@@ -33,6 +33,7 @@ export function LicenceSection() {
       </Notice>
     );
   }
+  if (s.cloud) return <CloudLicence s={s} />;
   return (
     <>
       <StatusPanel s={s} />
@@ -42,6 +43,89 @@ export function LicenceSection() {
       {!s.limits.wallDisplays || s.edition === 'demo' ? null : <PrimaryDisplayPanel s={s} />}
       <Comparison s={s} />
       <HelpPanel />
+    </>
+  );
+}
+
+/* ───────── Homewick Cloud ───────── */
+
+/** A Cloud household: the licence is delivered and renewed by Homewick Cloud, so there is nothing to add or remove here. */
+function CloudLicence({ s }: { s: LicenceSummary }) {
+  const a = s.admin!;
+  const c = s.cloud!;
+  const pill =
+    c.status === 'active' ? (
+      <Pill tone="success" icon={<CircleCheck size={14} />}>
+        Active
+      </Pill>
+    ) : c.status === 'grace' ? (
+      <Pill tone="warning" icon={<Clock size={14} />}>
+        Renewal late
+      </Pill>
+    ) : c.status === 'lapsed' ? (
+      <Pill tone="neutral">Ended</Pill>
+    ) : (
+      <Pill tone="neutral">Setting up</Pill>
+    );
+  return (
+    <>
+      <SettingsSection title="This household" actions={pill}>
+        <Panel>
+          <div className="lic-status">
+            <span className="lic-status__icon" aria-hidden>
+              <Sparkles size={22} />
+            </span>
+            <div>
+              <p className="lic-status__name">{EDITIONS.cloud.name}</p>
+              <p className="muted lic-status__line">
+                {c.status === 'active' && 'Hosted for you, with every Plus feature. The licence is renewed automatically while the subscription is active.'}
+                {c.status === 'grace' && c.graceEndsAt && `The latest renewal has not arrived yet. Every feature keeps working until ${dateText(c.graceEndsAt)}; check your billing details if this continues.`}
+                {c.status === 'lapsed' && 'The subscription has ended, so Homewick is on Free. Everything your family added is still here, and every feature returns as soon as the subscription is renewed.'}
+                {c.status === 'missing' && 'Homewick Cloud is setting up this household\'s licence. Until it arrives, Homewick works as Free.'}
+              </p>
+            </div>
+          </div>
+          <dl className="set-facts">
+            {c.expiresAt && (
+              <div className="set-facts__row">
+                <dt>{c.status === 'active' ? 'Renews by' : 'Period ended'}</dt>
+                <dd>{dateText(c.expiresAt)}</dd>
+              </div>
+            )}
+            {c.subscriptionId && (
+              <div className="set-facts__row">
+                <dt>Subscription</dt>
+                <dd className="lic-mono">{c.subscriptionId}</dd>
+              </div>
+            )}
+            <div className="set-facts__row">
+              <dt>Installation ID</dt>
+              <dd className="lic-mono">{a.installationId}</dd>
+            </div>
+          </dl>
+          <div className="set-buttons">
+            <a className="h-btn h-btn--secondary h-btn--md" href={a.portal.account} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={16} aria-hidden /> Manage subscription and billing
+            </a>
+          </div>
+          <p className="lic-help">Payment, invoices, plan changes and cancellation are on your Homewick account. Homewick itself never sees card details.</p>
+        </Panel>
+        {c.lastFile && !c.lastFile.ok && c.lastFile.problem !== 'missing' && (
+          <Notice tone="warning" title="The latest licence from Homewick Cloud was not applied">
+            {c.lastFile.message} Your household keeps its current licence. If this does not clear within a day, contact support and quote the installation ID.
+          </Notice>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Questions">
+        <Panel>
+          <dl className="lic-faq">
+            <dt>What happens if a payment fails?</dt>
+            <dd>Every feature keeps working for a week while the payment is retried. If the subscription ends, Homewick moves to Free and nothing your family added is deleted.</dd>
+            <dt>Can I add a Plus licence here?</dt>
+            <dd>No. A Cloud household's licence is managed for you. Plus licences are for Homewick on your own server.</dd>
+          </dl>
+        </Panel>
+      </SettingsSection>
     </>
   );
 }

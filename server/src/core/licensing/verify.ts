@@ -8,6 +8,10 @@
  *   iat, jti (UUID), schema 1, entitlement "all_self_hosted", and edition:
  *     plus  — permanent, no exp, no installation binding;
  *     trial — exp = iat + 30 days exactly, and installation_id = this installation's ID.
+ *   Homewick Cloud (managed hosting) licences differ: aud "homewick-cloud", entitlement "cloud_subscription",
+ *   edition "cloud", installation_id (this household's ID), subscription_id (the licensing service's subscription reference, e.g. Stripe's sub_…) and exp, at most 400 days
+ *   after iat. The licensing service issues a new one each billing period; one stays valid for a grace period
+ *   (CLOUD_GRACE_SECONDS) after exp, so a short licensing or renewal outage changes nothing.
  *   iat may not be in the future (a few minutes' clock difference is allowed here); a trial past exp has ended.
  *
  * Errors are `LicenceError` with a short code the UI can explain. Nothing here touches the network.
@@ -19,8 +23,13 @@ import type { TrustedKey } from './keys.js';
 
 export const ISSUER = 'https://licence.homewick.app';
 export const AUDIENCE = 'homewick-self-hosted';
+export const CLOUD_AUDIENCE = 'homewick-cloud';
 export const TYP = 'homewick-license+jwt';
 export const TRIAL_SECONDS = 2_592_000;
+/** A Cloud licence's longest term (an annual subscription with room to spare). */
+export const CLOUD_MAX_TERM_SECONDS = 400 * 86_400;
+/** How long a Cloud licence keeps working after its exp, so a late renewal or licensing outage changes nothing. */
+export const CLOUD_GRACE_SECONDS = 7 * 86_400;
 /** How far ahead of this server's clock a licence's issue time may be (clocks differ a little). */
 export const IAT_LEEWAY_SECONDS = 600;
 /** The largest licence text accepted (a real one is about 500 bytes). */
@@ -37,18 +46,20 @@ export class LicenceError extends Error {
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const int = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const common = {
-  iss: z.literal(ISSUER),
-  aud: z.literal(AUDIENCE),
-  sub: uuid,
-  iat: int,
-  jti: uuid,
-  schema: z.literal(1),
-  entitlement: z.literal('all_self_hosted'),
-};
+const base = { iss: z.literal(ISSUER), sub: uuid, iat: int, jti: uuid, schema: z.literal(1) };
+const common = { ...base, aud: z.literal(AUDIENCE), entitlement: z.literal('all_self_hosted') };
 const claimsSchema = z.discriminatedUnion('edition', [
   z.strictObject({ ...common, edition: z.literal('plus') }),
   z.strictObject({ ...common, edition: z.literal('trial'), exp: int, installation_id: uuid }),
+  z.strictObject({
+    ...base,
+    aud: z.literal(CLOUD_AUDIENCE),
+    entitlement: z.literal('cloud_subscription'),
+    edition: z.literal('cloud'),
+    exp: int,
+    installation_id: uuid,
+    subscription_id: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+  }),
 ]);
 const headerSchema = z.strictObject({ alg: z.literal('EdDSA'), typ: z.literal(TYP), kid: z.string().min(1).max(100) });
 
@@ -141,15 +152,20 @@ export function inspectLicence(
     if (c.installation_id.toLowerCase() !== installationId.toLowerCase()) return { licence, problem: 'wrong_installation' };
     if (now >= c.exp) return { licence, problem: 'expired' };
   }
+  if (c.edition === 'cloud') {
+    if (c.exp <= c.iat || c.exp - c.iat > CLOUD_MAX_TERM_SECONDS) throw new LicenceError('invalid', 'This Homewick Cloud licence is not valid.');
+    if (c.installation_id.toLowerCase() !== installationId.toLowerCase()) return { licence, problem: 'wrong_installation' };
+    if (now >= c.exp + CLOUD_GRACE_SECONDS) return { licence, problem: 'expired' };
+  }
   return { licence, problem: null };
 }
 
 export function problemMessage(problem: LicenceProblem | 'malformed'): string {
   switch (problem) {
     case 'expired':
-      return 'This trial has ended.';
+      return 'This licence has ended.';
     case 'wrong_installation':
-      return 'This trial licence was issued for a different Homewick installation.';
+      return 'This licence was issued for a different Homewick installation.';
     case 'untrusted_key':
       return 'This licence was not signed by a key Homewick trusts.';
     case 'unsupported':

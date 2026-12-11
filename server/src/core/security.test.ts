@@ -918,6 +918,10 @@ describe('first parent, first device, and recovery', () => {
   it('a setup code, when the installer sets one, stops a stranger claiming a new server', async () => {
     await fresh({ setupToken: 'brass-otter-7' });
     const body = { householdName: 'H', member: { name: 'Pat', pin: '739104' } };
+    // The welcome screen knows to ask for it, without being told what it is.
+    const before = (await new Browser(app).status()).body;
+    expect(before.setupCodeRequired).toBe(true);
+    expect(JSON.stringify(before)).not.toContain('brass-otter-7');
     expect((await new Browser(app).send('POST', '/api/auth/setup', body)).body.error).toBe('setup_token');
     expect((await new Browser(app).send('POST', '/api/auth/setup', { ...body, setupToken: 'wrong' })).body.error).toBe('setup_token');
     expect((await new Browser(app).send('POST', '/api/auth/setup', { ...body, setupToken: 'brass-otter-7' })).status).toBe(200);

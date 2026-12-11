@@ -13,6 +13,7 @@ import type { EmberConfig } from '@hearth/shared';
 import { SIMULATED_KEY } from './demo.js';
 import { DEFAULT_CONFIG, type EmberStore } from './ember-store.js';
 import { apiKeyOf, resolveModel } from './model.js';
+import { gatewayOf } from './providers/cloud.js';
 
 const ADMIN_CHANGED = 'adminChanged';
 
@@ -21,6 +22,11 @@ export const markAdminChanged = (ember: EmberStore): void => ember.putJson(ADMIN
 
 export function upgradeEmber(app: FastifyInstance, ember: EmberStore): void {
   const first = !ember.hasConfig();
+  // Homewick Cloud: the managed provider is the only one; a key in Settings → Integrations is never imported.
+  if (gatewayOf(app)) {
+    if (first) ember.saveConfig(structuredClone(DEFAULT_CONFIG));
+    return;
+  }
   if (!first && (ember.getJson(ADMIN_CHANGED) || ember.providers().length > 0)) return;
   const config: EmberConfig = first ? structuredClone(DEFAULT_CONFIG) : ember.config();
   const demo = app.config.demo;

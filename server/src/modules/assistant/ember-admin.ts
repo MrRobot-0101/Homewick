@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import type {
   EmberActivity,
   EmberAdminState,
+  EmberCloudAllowance,
   EmberConfig,
   EmberDiagnostics,
   EmberMemberAccess,
@@ -28,6 +29,7 @@ import { httpError, notFound, parse } from '../../core/util.js';
 import type { ProviderRow } from './ember-store.js';
 import { PROVIDER_CATALOG, PROVIDER_KINDS, publicProvider } from './providers/index.js';
 import { checkEndpoint, EndpointError, locationFor } from './providers/endpoint.js';
+import { changesManagedSettings, managedByCloud } from './providers/cloud.js';
 import type { AssistantState } from './state.js';
 import { markAdminChanged } from './upgrade.js';
 import { usageSummary } from './usage.js';
@@ -86,7 +88,13 @@ function pruneRefs(config: EmberConfig, rows: ProviderRow[]): EmberConfig {
 }
 
 export function registerEmberAdmin(app: FastifyInstance, state: AssistantState): void {
-  const { ember } = state;
+  const { ember, cloud } = state;
+  /** On Homewick Cloud there is nothing to add: the managed provider is the only one. */
+  const catalog = (): EmberProviderInfo[] => (cloud ? [] : PROVIDER_KINDS.map((k) => PROVIDER_CATALOG[k]));
+  /** Homewick Cloud sets the provider, its key, address and model: refused before anything is read or saved. */
+  const notManaged = () => {
+    if (cloud) throw managedByCloud();
+  };
 
   async function validated(input: EmberProviderInput, existing: ProviderRow | null): Promise<Omit<ProviderRow, 'id' | 'createdAt' | 'healthStatus' | 'healthMessage' | 'healthCheckedAt'>> {
     const kind = existing?.kind ?? input.kind;
@@ -134,12 +142,13 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     return row;
   };
 
-  app.get('/api/admin/ember/providers', admin, async (): Promise<{ providers: EmberProvider[]; catalog: EmberProviderInfo[] }> => ({
-    providers: ember.providers().map(publicProvider),
-    catalog: PROVIDER_KINDS.map((k) => PROVIDER_CATALOG[k]),
-  }));
+  app.get('/api/admin/ember/providers', admin, async (): Promise<{ providers: EmberProvider[]; catalog: EmberProviderInfo[] }> => {
+    await cloud?.currentModel();
+    return { providers: ember.providers().map(publicProvider), catalog: catalog() };
+  });
 
   app.post('/api/admin/ember/providers', admin, async (req): Promise<EmberProvider> => {
+    notManaged();
     const input = parse(providerSchema, req.body ?? {}) as EmberProviderInput;
     const row = ember.insertProvider(await validated(input, null));
     markAdminChanged(ember);
@@ -149,6 +158,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   });
 
   app.put<{ Params: { id: string } }>('/api/admin/ember/providers/:id', admin, async (req): Promise<EmberProvider> => {
+    notManaged();
     const existing = providerOr404(req.params.id);
     const input = parse(providerSchema, { kind: existing.kind, ...(req.body as object) }) as EmberProviderInput;
     const next = await validated(input, existing);
@@ -161,6 +171,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   });
 
   app.delete<{ Params: { id: string } }>('/api/admin/ember/providers/:id', admin, async (req) => {
+    notManaged();
     const existing = providerOr404(req.params.id);
     ember.deleteProvider(existing.id);
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
@@ -201,11 +212,14 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   };
 
   app.get('/api/admin/ember', admin, async (): Promise<EmberAdminState> => {
+    // Homewick Cloud: the model the gateway names (cached for a minute), so the settings show it.
+    await cloud?.currentModel();
     const config = ember.config();
     return {
+      managed: Boolean(cloud),
       config,
       providers: ember.providers().map(publicProvider),
-      catalog: PROVIDER_KINDS.map((k) => PROVIDER_CATALOG[k]),
+      catalog: catalog(),
       members: membersView(),
       rules: ember.rules(),
       safety: ember.safety(),
@@ -251,6 +265,8 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   app.put('/api/admin/ember/config', admin, async (req): Promise<EmberConfig> => {
     const next = parse(configSchema, req.body ?? {}) as EmberConfig;
+    // Homewick Cloud: the provider, model and spending limits are not the household's to change.
+    if (cloud && changesManagedSettings(next, cloud)) throw managedByCloud();
     const rows = ember.providers();
     const check = (r: EmberModelRef | null, what: string) => {
       if (!r) return;
@@ -350,6 +366,12 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   });
 
   app.get('/api/admin/ember/activity', admin, async (): Promise<EmberActivity[]> => ember.activity(200));
+
+  /** Homewick Cloud: this household's Ember allowance, as the AI gateway reports it (cached for a minute). */
+  app.get('/api/admin/ember/allowance', admin, async (): Promise<EmberCloudAllowance> => {
+    if (!cloud) throw notFound('Ember is not provided by Homewick Cloud on this server.');
+    return cloud.allowance();
+  });
 
   app.post('/api/admin/ember/diagnostics', admin, async (): Promise<EmberDiagnostics> => {
     const config = ember.config();
