@@ -19,7 +19,6 @@ export function ProvidersPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="AI providers"
-      description="A cloud service with an API key, or a model on your own network (Ollama, LM Studio)."
       actions={
         <Button onClick={() => setEditing('new')} disabled={!plus}>
           Add a provider
@@ -60,7 +59,7 @@ export function ProvidersPanel({ state }: { state: EmberAdminState }) {
                   <IconButton
                     label={`Remove ${p.label}`}
                     onClick={async () => {
-                      if (await confirmDialog({ title: `Remove ${p.label}?`, body: 'Its key is deleted, and any routing that used it is cleared.', confirmLabel: 'Remove', danger: true })) m.remove.mutate(p.id);
+                      if (await confirmDialog({ title: `Remove ${p.label}?`, body: 'Its key and routing are removed.', confirmLabel: 'Remove', danger: true })) m.remove.mutate(p.id);
                     }}
                   >
                     <Trash2 size={16} />
@@ -171,7 +170,7 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
             </Select>
           </Field>
         )}
-        <Field label="Name" hint="Shown in Settings and the usage dashboard.">
+        <Field label="Name">
           <TextInput value={label} placeholder={info.label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
         </Field>
         {kind === 'custom' && (
@@ -185,19 +184,19 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
         {info.baseUrlEditable && (
           <Field
             label="Address"
-            hint={isLocal ? 'For example http://192.168.1.20:11434/v1. Only addresses on your network work.' : 'The service’s OpenAI-compatible address, starting https://'}
+            hint={isLocal ? 'Local network only.' : 'OpenAI-compatible, https:// only.'}
           >
             <TextInput value={baseUrl} placeholder={info.defaultBaseUrl || 'https://…/v1'} inputMode="url" onChange={(e) => setBaseUrl(e.target.value)} />
           </Field>
         )}
-        <Field label={info.needsKey ? 'API key' : 'API key (if your server needs one)'} hint={provider?.apiKey ? 'Leave as it is to keep the saved key.' : info.helpUrl ? `Get one from ${new URL(info.helpUrl).host}.` : undefined}>
+        <Field label={info.needsKey ? 'API key' : 'API key (if your server needs one)'} hint={provider?.apiKey ? 'Leave as is to keep the saved key.' : info.helpUrl ? new URL(info.helpUrl).host : undefined}>
           <SecretInput value={apiKey} onChange={setApiKey} placeholder={provider && !provider.apiKey && kind === 'anthropic' ? 'Using the key in Settings → Integrations' : 'Paste the key'} />
         </Field>
         <Checkbox checked={enabled} onChange={setEnabled} label="Switched on" />
 
         <div className="set-subhead">Models</div>
         <p className="set-hint">
-          Prices are per million tokens, in {state.config.currency}. Without prices, cloud models can’t be used while a spending limit is set.
+          Prices per million tokens, in {state.config.currency}.
         </p>
         {models.length === 0 && <Notice tone="info">No models yet.</Notice>}
         {models.map((x, i) => (
@@ -214,11 +213,11 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
                 <NumberField label="Output, per million" prefix={sym} nullable step={0.01} value={x.outputPricePerMillion} onChange={(v) => setModel(i, { outputPricePerMillion: v })} />
               </div>
             )}
-            <Checkbox checked={x.tools} onChange={(v) => setModel(i, { tools: v })} label="Can use Homewick's tools (look things up, add to lists)" />
+            <Checkbox checked={x.tools} onChange={(v) => setModel(i, { tools: v })} label="Can use Homewick's tools" />
           </div>
         ))}
         <div className="set-inline set-inline--grow">
-          <TextInput aria-label="Model name" placeholder="Model name, as the provider writes it" value={newModel} onChange={(e) => setNewModel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addModel(newModel)} />
+          <TextInput aria-label="Model name" placeholder="Model name" value={newModel} onChange={(e) => setNewModel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addModel(newModel)} />
           <Button onClick={() => addModel(newModel)} disabled={!newModel.trim()}>
             Add
           </Button>

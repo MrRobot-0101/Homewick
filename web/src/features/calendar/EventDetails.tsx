@@ -45,7 +45,7 @@ function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; 
 /** Where a birthday on the calendar comes from, in words a child can follow. */
 function birthdayNote(name: string | undefined, grownUp: boolean): string {
   const whose = name ? `${name}’s birthday` : 'a birthday';
-  return grownUp ? `Comes from ${whose} in Settings → Family. Change it there.` : `Comes from ${whose}. A grown-up can change it.`;
+  return grownUp ? `From ${whose} in Settings → Family.` : `From ${whose}.`;
 }
 
 interface EventDetailsProps {
@@ -77,7 +77,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
   if (!occ) {
     return (
       <Modal open onClose={onClose} title={loading ? 'Event' : 'Event not found'} size="sm">
-        {loading ? <LoadingBlock /> : <EmptyState icon={<CalendarClock size={36} />} title="This event has gone" body="It may have been deleted, or it belongs to a calendar that is no longer shared." action={<Button onClick={onClose}>Close</Button>} />}
+        {loading ? <LoadingBlock /> : <EmptyState icon={<CalendarClock size={36} />} title="This event has gone" action={<Button onClick={onClose}>Close</Button>} />}
       </Modal>
     );
   }
@@ -207,7 +207,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
           <p className="cal-detail__source">
             <Rss size={16} aria-hidden="true" />
             <span>
-              From {feedName ? <strong>{feedName}</strong> : 'a subscribed calendar'}. It is read-only here — change it in the calendar it comes from.
+              From {feedName ? <strong>{feedName}</strong> : 'a subscribed calendar'}. Read-only here.
             </span>
           </p>
         )}
@@ -252,9 +252,6 @@ export function ScopeDialog({ open, action, occ, today, onPick, onClose }: Scope
   ];
   return (
     <Modal open onClose={onClose} title={action === 'edit' ? 'Edit repeating event' : 'Delete repeating event'} size="sm" footer={<Button variant="ghost" onClick={onClose}>Cancel</Button>}>
-      <p className="muted">
-        “{occ.title}” repeats. Which events do you want to {action === 'edit' ? 'change' : 'delete'}?
-      </p>
       <div className="cal-scope" role="group" aria-label="Which events">
         {options.map((o) => (
           <button key={o.scope} type="button" className={action === 'delete' ? 'cal-scope__option is-danger' : 'cal-scope__option'} onClick={() => onPick(o.scope)}>

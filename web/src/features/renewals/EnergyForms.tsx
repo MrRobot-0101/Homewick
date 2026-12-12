@@ -183,7 +183,7 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
   return (
     <form id={formId} className="rnw-form" onSubmit={submit} noValidate>
       <p className="rnw-help">
-        From a recent bill or your supplier’s app. Enter them in <strong>pence, including VAT</strong>.
+        Rates in <strong>pence, including VAT</strong>.
       </p>
 
       <div className="rnw-form__row">
@@ -205,9 +205,7 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
           value={draft.type}
           onChange={(type) => set({ type })}
         />
-        <span className="h-field__hint">
-          {draft.type === 'fixed' ? 'Your rates are locked until an end date.' : 'A standard or “flexible” tariff: the rates move with the price cap.'}
-        </span>
+        {draft.type === 'variable' && <span className="h-field__hint">Standard or “flexible”: moves with the price cap.</span>}
       </div>
 
       {draft.type === 'fixed' && (
@@ -215,7 +213,7 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
           <Field label="Fixed until" error={e(errors.fixedUntil)}>
             <TextInput type="date" value={draft.fixedUntil} onChange={(ev) => set({ fixedUntil: ev.target.value })} />
           </Field>
-          <Field label="Exit fees" error={e(errors.exitFee)} hint="Total for leaving early, both fuels.">
+          <Field label="Exit fees" error={e(errors.exitFee)} hint="Total, both fuels.">
             <span className="rnw-money">
               <span aria-hidden>£</span>
               <TextInput value={draft.exitFee} onChange={(ev) => set({ exitFee: ev.target.value })} inputMode="decimal" placeholder="0" autoComplete="off" aria-label="Exit fees in pounds" />
@@ -239,7 +237,7 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
           )}
         </div>
         <span className="h-field__hint">
-          Bills show this as “annual consumption”. Leave empty to use a typical home.
+          Leave empty to use a typical home.
         </span>
       </fieldset>
     </form>
@@ -337,8 +335,8 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
       <form id="rnw-quote-form" className="rnw-form" onSubmit={submit} noValidate>
         <p className="rnw-help">
           {draft.isPriceCap
-            ? 'Copy the Direct Debit rates for your region from Ofgem’s site.'
-            : 'Enter the quote’s rates in pence, including VAT.'}
+            ? 'Direct Debit rates for your region, in pence.'
+            : 'Pence, including VAT.'}
         </p>
         <Field label="Name" error={showErrors ? errors.name : null}>
           <TextInput value={draft.name} onChange={(ev) => set({ name: ev.target.value })} placeholder={draft.isPriceCap ? 'e.g. Ofgem price cap (Jan–Mar 2027)' : 'e.g. EDF Simply Fixed 12 months'} maxLength={80} autoComplete="off" />

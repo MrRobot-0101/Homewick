@@ -28,7 +28,7 @@ export default function SmarthomeFeature() {
 export function SmartHomeLocked() {
   return (
     <Page title="Smart home" className="sh">
-      <EmptyState icon="🔒" title="Part of Homewick Plus" body="With Plus, see the rooms, lights, heating and energy from Home Assistant here." />
+      <EmptyState icon="🔒" title="Part of Homewick Plus" body="Lights, heating and energy from Home Assistant." />
     </Page>
   );
 }

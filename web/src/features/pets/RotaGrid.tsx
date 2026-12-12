@@ -102,7 +102,7 @@ export function RotaGrid({ petId, petName, slots, rota, editable }: { petId: ID;
           }
         >
           <p className="muted">
-            {WEEKDAYS[cell.weekday]}, {cell.slot.name.toLowerCase()} ({timeLabel(cell.slot.time, settings?.timeFormat)}). Tap the person again to leave it empty.
+            {WEEKDAYS[cell.weekday]}, {cell.slot.name.toLowerCase()} ({timeLabel(cell.slot.time, settings?.timeFormat)})
           </p>
           <MemberPicker value={memberId} onChange={setMemberId} />
           <div className="pets-fieldset">

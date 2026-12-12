@@ -74,8 +74,8 @@ export function BatterySheet({ v, open, onClose }: { v: VehicleDetail; open: boo
 }
 
 const HA_NOTE: Record<string, string> = {
-  'not-connected': 'Home Assistant is not connected at the moment, so the level below is the last one typed in.',
-  'no-reading': "Home Assistant is connected, but those sensors are not giving a reading. Check their names in the car's details.",
+  'not-connected': 'Home Assistant is not connected. Showing the last level typed in.',
+  'no-reading': "No reading from the Home Assistant sensors. Check their names in the car's details.",
 };
 
 /** Battery, range and charging state — from Home Assistant when it is there, otherwise typed in. */
@@ -102,10 +102,10 @@ export function BatteryCard({ v, onOpenCharging }: { v: VehicleDetail; onOpenCha
       {noLevel && b.charging === 'unknown' ? (
         <p className="veh-quiet">
           {b.homeAssistant === 'not-connected'
-            ? "Home Assistant is not connected, so Homewick can't see the car just now. You can type the battery level in instead."
+            ? 'Home Assistant is not connected. Type the battery level in instead.'
             : b.homeAssistant === 'no-reading'
               ? HA_NOTE['no-reading']
-              : 'Type in the battery level the car shows.'}
+              : 'No battery level yet.'}
         </p>
       ) : (
         <>
@@ -113,7 +113,7 @@ export function BatteryCard({ v, onOpenCharging }: { v: VehicleDetail; onOpenCha
           <p className="veh-meta">
             {live ? 'Live from Home Assistant' : 'Typed in'}
             {updated ? ` · ${updated}` : ''}
-            {b.stale ? ' — probably out of date' : ''}
+            {b.stale ? ' · probably out of date' : ''}
             {b.chargerPowerKw !== null && b.charging === 'charging' ? ` · charging at ${b.chargerPowerKw} kW` : ''}
           </p>
           {note && !live && <p className="veh-footnote">{note}</p>}
@@ -136,7 +136,7 @@ export function BatteryCard({ v, onOpenCharging }: { v: VehicleDetail; onOpenCha
         <button type="button" className="veh-tonightlink" onClick={onOpenCharging}>
           <span>
             {v.tonight.headline}
-            {v.tonight.reading === 'stale' ? <span className="veh-meta"> Based on an old battery level — update it for a proper plan.</span> : null}
+            {v.tonight.reading === 'stale' ? <span className="veh-meta"> Based on an old battery level.</span> : null}
           </span>
           <span className="veh-tonightlink__go">Charging plan</span>
         </button>

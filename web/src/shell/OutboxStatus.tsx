@@ -116,7 +116,7 @@ const FIELD_NAMES: Record<string, string> = {
 function OutboxReview({ open, problems, onClose }: { open: boolean; problems: OutboxEntry[]; onClose(): void }) {
   return (
     <Modal open={open} onClose={onClose} title="Changes that weren't saved" footer={<Button onClick={onClose}>Close</Button>}>
-      <p className="outbox-review__intro">Nothing has been overwritten. Choose which version to keep for each one.</p>
+      <p className="outbox-review__intro">Nothing was overwritten. Choose which version to keep.</p>
       <ul className="outbox-review">
         {problems.map((e) => (
           <Problem key={e.id} entry={e} />

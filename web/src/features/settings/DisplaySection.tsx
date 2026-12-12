@@ -29,7 +29,6 @@ export function DisplaySection() {
         </span>
         <div className="set-preview__text">
           <strong>See what the display shows</strong>
-          <span className="muted">Opens the wall display view on this device.</span>
         </div>
         <Link to="/display" className="h-btn h-btn--secondary h-btn--md">
           <ExternalLink size={18} />
@@ -69,7 +68,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   const revoke = useMutation({
     mutationFn: (link: DisplayLink) =>
       withParentPin(
-        { title: `Remove "${link.name}"?`, body: 'Any screen showing it goes blank straight away and must be paired again to be used.', confirmLabel: 'Remove', danger: true },
+        { title: `Remove "${link.name}"?`, body: 'Any screen showing it goes blank and must be paired again.', confirmLabel: 'Remove', danger: true },
         (parentPin) => apiRequest('DELETE', `/api/auth/display-links/${link.id}`, { parentPin }),
       ),
     onSuccess: (r, link) => {
@@ -88,7 +87,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   return (
     <SettingsSection
       title="Displays"
-      description="A screen that shows the family's day. It can't sign anyone in or change settings."
+      description="Displays can't sign anyone in or change settings."
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
           Pair a wall display
@@ -101,7 +100,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
         ) : links.isError ? (
           <ErrorNote message={links.error.message} onRetry={() => links.refetch()} />
         ) : !links.data?.length ? (
-          <EmptyState icon={<Tv size={40} />} title="No displays yet" body="Open Homewick on the screen, choose “Set up as a wall display”, then pair it here." />
+          <EmptyState icon={<Tv size={40} />} title="No displays yet" body="On the screen, choose “Set up as a wall display”." />
         ) : (
           <ul className="set-rows">
             {links.data.map((link) => (
@@ -226,7 +225,7 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
   }
 
   return (
-    <SettingsSection title="Look and timing" description="These apply to every paired display.">
+    <SettingsSection title="Look and timing">
       <Panel>
         <form className="set-form" onSubmit={submit} noValidate>
           <FormGroup label="Light or dark">
@@ -361,7 +360,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
           checked={allowTicks}
           onChange={setAllowTicks}
           label="Anyone can tick things off"
-          description="Chores, list items and pet feeds, without picking who you are."
+          description="Chores, list items and pet feeds."
         />
         {!more ? (
           <Button variant="ghost" onClick={() => setMore(true)}>
@@ -373,7 +372,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
               checked={allowStepUp}
               onChange={setAllowStepUp}
               label="Allow things that need a PIN"
-              description="Medicines, money and restricted smart-home controls, with the person's PIN."
+              description="Medicines, money and restricted controls, with a PIN."
             />
             <Switch
               checked={areas === null}

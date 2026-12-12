@@ -58,24 +58,24 @@ export function DateRun({ dates, show = 3 }: { dates: readonly string[]; show?: 
 /** What someone who looks after the server can do about a failure. Others are told who to ask. */
 export function ServerHelp({ reason, isAdmin }: { reason: CouncilFailureReason; isAdmin: boolean }) {
   if (reason !== 'not_installed' && reason !== 'needs_browser' && reason !== 'browser' && reason !== 'unknown_council') return null;
-  if (!isAdmin) return <p className="hs-council__help">Ask whoever looks after your Homewick server — they can switch this on.</p>;
+  if (!isAdmin) return <p className="hs-council__help">Ask whoever runs your Homewick server.</p>;
   if (reason === 'not_installed') {
     return (
       <p className="hs-council__help">
-        To switch it on, set <code>COUNCIL_BINS=1</code> in the <code>.env</code> file on the server, then rebuild Homewick with <code>docker compose up -d --build</code>. The steps are in <code>docs/INTEGRATIONS.md</code>, under “Bin days from your council”.
+        Set <code>COUNCIL_BINS=1</code> in <code>.env</code>, then run <code>docker compose up -d --build</code>.
       </p>
     );
   }
   if (reason === 'unknown_council') {
     return (
       <p className="hs-council__help">
-        Rebuild Homewick to pick up the newest helper: <code>docker compose build --no-cache</code>, then <code>docker compose up -d</code>.
+        Rebuild: <code>docker compose build --no-cache</code>, then <code>docker compose up -d</code>.
       </p>
     );
   }
   return (
     <p className="hs-council__help">
-      The browser helper is an optional extra. How to add it is in <code>docs/INTEGRATIONS.md</code>, under “Bin days from your council”.
+      See <code>docs/INTEGRATIONS.md</code>.
     </p>
   );
 }
@@ -320,7 +320,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
   else if (councilsQ.isError || !councils) body = <QueryError error={councilsQ.error} onRetry={() => councilsQ.refetch()} what="the list of councils" />;
   else if (step === 'council' || !council) body = <CouncilPicker councils={councils} helper={helper} current={councilId} onPick={pickCouncil} />;
   else if (step === 'details') {
-    const waiting = check.isPending ? `Asking ${council.name} for your bin days… this can take a minute.` : null;
+    const waiting = check.isPending ? `Asking ${council.name}…` : null;
     body = (
       <form id={formId} className="hs-form" onSubmit={submitDetails} noValidate>
         <div className="hs-council__chosen">
@@ -338,13 +338,11 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
               </Button>
             }
           >
-            {council.name} needs the council helper, which isn’t switched on on this server.
             <ServerHelp reason="not_installed" isAdmin={isAdmin} />
           </Callout>
         )}
         {blocker === 'needs_browser' && (
           <Callout tone="warning" title={`${council.name} needs the browser helper`}>
-            {council.name}’s website needs the browser helper, which isn’t set up on this server.
             <ServerHelp reason="needs_browser" isAdmin={isAdmin} />
           </Callout>
         )}
@@ -373,7 +371,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
               </div>
             )}
 
-            {addresses !== null && addresses.length === 0 && <Callout tone="warning">{council.name} doesn’t list any addresses for that postcode. Check it and try again.</Callout>}
+            {addresses !== null && addresses.length === 0 && <Callout tone="warning">No addresses found for that postcode.</Callout>}
             {addresses !== null && addresses.length > 0 && (
               <div className="hs-group">
                 <span className="hs-group__label">Choose your address</span>
@@ -404,7 +402,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
             )}
             {council.fields.houseNumber && council.fields.uprn && <p className="hs-council__either">Fill in one of the next two.</p>}
             {council.fields.houseNumber && (
-              <Field label="House name or number" error={fieldErrors.houseNumber} hint="For example 12 or Rose Cottage.">
+              <Field label="House name or number" error={fieldErrors.houseNumber}>
                 <TextInput value={form.houseNumber} onChange={(e) => set('houseNumber', e.target.value)} autoComplete="off" maxLength={100} />
               </Field>
             )}
@@ -413,13 +411,9 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
                 label="UPRN"
                 error={fieldErrors.uprn}
                 hint={
-                  <>
-                    A UPRN is a number that identifies your address.{' '}
-                    <a href={UPRN_FINDER} target="_blank" rel="noopener noreferrer">
-                      Find yours at findmyaddress.co.uk
-                    </a>{' '}
-                    by typing your postcode.
-                  </>
+                  <a href={UPRN_FINDER} target="_blank" rel="noopener noreferrer">
+                    Find your UPRN
+                  </a>
                 }
               >
                 <TextInput value={form.uprn} onChange={(e) => set('uprn', e.target.value)} inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={20} placeholder="100012345678" />
@@ -429,15 +423,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
               <Field
                 label="Web address of your bin-day page"
                 error={fieldErrors.url}
-                hint={
-                  council.urlTemplate ? (
-                    <>
-                      Look up your address on {council.name}’s website, then copy the address of the page that shows your bin days. It should look like <code className="hs-council__code">{council.urlTemplate}</code>
-                    </>
-                  ) : (
-                    `Look up your address on ${council.name}’s website, then copy the address of the page that shows your bin days.`
-                  )
-                }
+                hint={council.urlTemplate ? <code className="hs-council__code">{council.urlTemplate}</code> : undefined}
               >
                 <TextInput type="url" value={form.url} onChange={(e) => set('url', e.target.value)} inputMode="url" autoComplete="off" spellCheck={false} maxLength={2000} placeholder="https://" />
               </Field>
@@ -577,7 +563,7 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
   const builtin = councils.filter((c) => c.provider === 'builtin').length;
   return (
     <div className="hs-form">
-      <Field label="Which council collects your bins?" hint={`${councils.length} councils across the UK.`}>
+      <Field label="Which council collects your bins?">
         <span className="hs-council__search">
           <Search size={18} aria-hidden="true" />
           <TextInput
@@ -599,7 +585,7 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
 
       {!helper.available && builtin > 0 && (
         <p className="hs-council__hint">
-          Councils marked <span className="hs-badge hs-badge--good">Works out of the box</span> are ready to use. The others need an extra helper that isn’t switched on on this server — choose yours to see what to do.
+          Only councils marked <span className="hs-badge hs-badge--good">Works out of the box</span> work on this server.
         </p>
       )}
 
@@ -623,13 +609,13 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
         ))}
         {shown.length === 0 && (
           <p className="hs-council__none">
-            No council matches “{query.trim()}”. Try the name on your council tax bill.
+            No council matches “{query.trim()}”.
           </p>
         )}
       </div>
       {matches.length > shown.length && (
         <p className="hs-council__more" aria-live="polite">
-          Showing {shown.length} of {matches.length} — keep typing to narrow it down.
+          Showing {shown.length} of {matches.length}.
         </p>
       )}
     </div>

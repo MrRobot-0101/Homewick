@@ -44,7 +44,7 @@ export function AgendaView({ range, todayKey, today, byDay, decor, fmt, loading,
         <EmptyState
           icon={<CalendarDays size={40} />}
           title={filtered ? 'Nothing matches these filters' : 'Nothing planned'}
-          body={filtered ? 'There are no events for the people and categories you have picked in the next two months.' : `The next two months from ${format(range.start, 'd MMMM')} are wide open.`}
+          body={filtered ? undefined : 'The next two months are free.'}
           action={
             filtered ? (
               <Button onClick={onClearFilters}>Clear filters</Button>

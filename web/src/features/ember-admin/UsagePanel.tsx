@@ -26,7 +26,7 @@ export function UsagePanel() {
   return (
     <SettingsSection
       title="Usage and costs"
-      description="Costs are estimates. Your provider's bill has the final figure."
+      description="Costs are estimates."
       actions={<SegmentedControl size="sm" options={RANGES} value={days} onChange={setDays} />}
     >
       {q.isLoading ? <LoadingBlock /> : q.isError || !q.data ? <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} /> : <Usage u={q.data} />}

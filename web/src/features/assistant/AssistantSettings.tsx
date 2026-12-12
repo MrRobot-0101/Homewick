@@ -80,7 +80,7 @@ export function AssistantSettings() {
     onSuccess: (b) => {
       setSample(b);
       qc.setQueryData(assistantKeys.briefing('me'), b);
-      toast('Briefing ready. It’s on your Today page too', 'success');
+      toast('Briefing ready', 'success');
     },
     onError: toastError,
   });
@@ -120,8 +120,8 @@ export function AssistantSettings() {
               {napping
                 ? status.data?.reason
                 : isAdmin
-                  ? 'Ember answers simple questions for now. Set up an AI provider for more.'
-                  : 'Ember answers simple questions for now. A family admin can set up more.'}
+                  ? 'Simple questions only for now.'
+                  : 'Simple questions only. An admin can set one up.'}
             </p>
           </div>
           {isAdmin && (
@@ -155,7 +155,7 @@ export function AssistantSettings() {
             <>
               <Card className="ember-settings__group">
                 <div className="ember-settings__item">
-                  <Switch checked={prefs.morningBriefing} onChange={(v) => set({ morningBriefing: v })} label="Morning briefing" description="The day ahead: what’s on, the weather, anything to remember" />
+                  <Switch checked={prefs.morningBriefing} onChange={(v) => set({ morningBriefing: v })} label="Morning briefing" description="The day ahead" />
                   {prefs.morningBriefing && <TimeRow label="Send it at" value={prefs.morningTime} onCommit={(v) => set({ morningTime: v })} />}
                 </div>
                 <div className="ember-settings__item">

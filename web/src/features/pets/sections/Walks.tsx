@@ -92,7 +92,6 @@ export function WalksSection({ profile }: { profile: PetProfile }) {
         </SectionTitle>
         <Card>
           <RotaGrid petId={pet.id} petName={pet.name} slots={walkSlots} rota={walkRota} editable={isAdult} />
-          {isAdult && <p className="pets-hint">Tap a square to choose who walks.</p>}
         </Card>
 
         {recentWalks.length > 0 && (

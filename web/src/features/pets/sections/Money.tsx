@@ -97,7 +97,7 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
           </SectionTitle>
           {costs.length === 0 ? (
             <Card>
-              <p className="pets-quiet">Add what {pet.name} costs regularly, like food or grooming.</p>
+              <p className="pets-quiet">No regular costs yet.</p>
             </Card>
           ) : (
             <Card padded={false}>
@@ -214,7 +214,7 @@ function InsuranceEditor({ petId, petName, policy: p, onClose }: { petId: ID; pe
           </Field>
         </div>
         <div className="pets-form__row">
-          <Field label="Renewal date" hint="Reminders 30, 14 and 3 days before">
+          <Field label="Renewal date">
             <TextInput type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} />
           </Field>
           <Field label="Claims phone">
@@ -265,7 +265,7 @@ function CostEditor({ petId, petName, cost: c, onClose }: { petId: ID; petName: 
   const amountN = numberFrom(amount);
   const amountError = amountN !== null && amountN > 0 ? null : 'An amount in pounds, more than £0';
   const oneOff = frequency === 'one-off';
-  const dateError = oneOff && !nextDue ? 'Say when it is paid — a one-off is counted in that month' : null;
+  const dateError = oneOff && !nextDue ? 'Pick when it’s paid' : null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

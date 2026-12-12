@@ -61,7 +61,7 @@ export const minPin = (role: Role | undefined | null): number => (role === 'chil
 export const pinRulesText = (role: Role | undefined | null): string =>
   role === 'child'
     ? `${PIN_RULES.childMin} to ${PIN_RULES.max} digits.`
-    : `${PIN_RULES.grownUpMin} to ${PIN_RULES.max} digits. Not an easy one like 123456, and not a birthday.`;
+    : `${PIN_RULES.grownUpMin} to ${PIN_RULES.max} digits, not easy to guess.`;
 
 const ROLE_WORD: Record<DemoGuide['people'][number]['role'], string> = { admin: 'Admin', adult: 'Grown-up', child: 'Child' };
 
@@ -83,7 +83,7 @@ function DemoGuideNote({ guide }: { guide: DemoGuide }) {
   return (
     <section className="auth__demo" aria-labelledby="auth-demo-title">
       <h2 id="auth-demo-title">{sample ? 'Meet the Robinsons' : 'Demo household: who’s who'}</h2>
-      {sample && <p>Start with Kate to see what’s for dinner and tick off the shopping. Choose Maya to see a child’s view.</p>}
+      {sample && <p>Try Kate for a parent’s view, or Maya for a child’s.</p>}
       {guide.people.length > 0 ? (
         <ul className="auth__demo-people">
           {guide.people.map((p) => (
@@ -98,16 +98,16 @@ function DemoGuideNote({ guide }: { guide: DemoGuide }) {
           ))}
         </ul>
       ) : (
-        <p>This demo starts at the welcome screens: set up a made-up household of your own.</p>
+        <p>Set up a made-up household of your own.</p>
       )}
       {guide.people.some((p) => p.role === 'admin') && (
-        <p>To see the wall display, sign in as the admin and open Settings → Wall display.</p>
+        <p>Wall display: sign in as the admin, then Settings → Wall display.</p>
       )}
       <p>
-        This is a shared demo. The family and its data are fictional. Outside services are simulated. Please leave out personal details.{' '}
+        A shared demo with made-up data. Please leave out personal details.{' '}
         {guide.resetEveryHours && guide.nextResetAt
-          ? `Your changes are wiped and the sample family comes back every ${guide.resetEveryHours === 1 ? 'hour' : `${guide.resetEveryHours} hours`}: next at ${resetTime(guide.nextResetAt, guide.timezone)}.`
-          : 'Changes you make stay until whoever runs this demo resets it.'}
+          ? `Resets every ${guide.resetEveryHours === 1 ? 'hour' : `${guide.resetEveryHours} hours`}, next at ${resetTime(guide.nextResetAt, guide.timezone)}.`
+          : 'Changes stay until the demo is reset.'}
       </p>
       <a href="https://homewick.app/pricing/">Back to plans</a>
     </section>
@@ -158,7 +158,7 @@ export function SetupPage() {
   }
 
   return (
-    <AuthFrame title="Welcome to Homewick" subtitle="Let's set up your family hub. It takes a minute.">
+    <AuthFrame title="Welcome to Homewick">
       <form className="auth__form" onSubmit={submit}>
         <Field label="What should we call your household?">
           <TextInput value={householdName} onChange={(e) => setHouseholdName(e.target.value)} placeholder="e.g. The Smiths" required maxLength={60} />
@@ -176,7 +176,7 @@ export function SetupPage() {
           <PinInput value={pin} onChange={setPin} />
         </Field>
         <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />
-        <Field label="Where's home?" hint="Town or postcode.">
+        <Field label="Where's home?">
           <TextInput
             value={place}
             onChange={(e) => {
@@ -198,7 +198,7 @@ export function SetupPage() {
                   }}
                 >
                   <MapPin size={16} /> {r.name}
-                  {r.simulated && <SimulatedTag title="A made-up place: demo mode searches a few fictional places instead of going online." />}
+                  {r.simulated && <SimulatedTag title="A made-up place for the demo." />}
                 </button>
               </li>
             ))}
@@ -208,7 +208,7 @@ export function SetupPage() {
           <p className="muted auth__hint" role="status">
             {(search.data?.length ?? 0) > 0
               ? 'Pick your town from the list.'
-              : 'We couldn’t find that place just now. You can set it later in Settings → Household.'}
+              : 'Couldn’t find that place. You can set it later in Settings → Household.'}
           </p>
         )}
         {needsCode && (
@@ -310,7 +310,7 @@ export function LoginPage() {
       </div>
       {status.members.some((m) => m.canSignIn === false) && (
         <p id="auth-needs-link" className="muted auth__hint">
-          Greyed out? That person hasn't chosen a PIN yet. A family admin can send them a sign-in link from Settings → Family.
+          Greyed out? They need a sign-in link from a family admin.
         </p>
       )}
       {status.demoGuide && <DemoGuideNote guide={status.demoGuide} />}
@@ -385,7 +385,7 @@ export function JoinPage() {
     try {
       const result = await api.post<JoinResult>('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, ...(pin ? { pin } : {}) } });
       // On a device the household has not approved yet, the next page says a parent has been asked.
-      if (!result.session) toast('Done. Now a parent approves this phone, and then you’re in.', 'success');
+      if (!result.session) toast('Done. A parent now needs to approve this phone.', 'success');
       await refresh();
       navigate('/', { replace: true });
     } catch (err) {
@@ -435,7 +435,7 @@ export function JoinPage() {
         {twice && <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />}
         {invite.data.needsApproval && (
           <p className="auth__notice">
-            <ShieldCheck size={16} aria-hidden /> Once you've joined, a parent approves this device.
+            <ShieldCheck size={16} aria-hidden /> A parent then approves this device.
           </p>
         )}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={(!existing && !name.trim()) || !pinOk}>
@@ -588,7 +588,7 @@ export function NewDevicePage() {
   if (device.status === 'approved') {
     // A trusted wall display whose settings were deleted: it has nothing to show until a parent pairs it again.
     return (
-      <AuthFrame title="This wall display needs pairing again" subtitle="Its display settings were removed. A parent can remove it in Settings → Trusted devices, then pair it again here.">
+      <AuthFrame title="This wall display needs pairing again" subtitle="Its settings were removed. Remove it in Settings → Trusted devices, then pair it again.">
         <Button onClick={() => void refresh()}>Check again</Button>
       </AuthFrame>
     );
@@ -603,12 +603,9 @@ export function NewDevicePage() {
           <div className="auth__code" aria-label={`Pairing code ${code.split('').join(' ')}`}>
             {code}
           </div>
-          <ol className="auth__steps">
-            <li>A parent opens <strong>Settings → Trusted devices</strong> on their phone or computer.</li>
-            <li>They choose <strong>{display ? 'Pair a wall display' : 'Add a device'}</strong> and type this code.</li>
-            <li>This page moves on by itself.</li>
-          </ol>
-          <p className="muted auth__hint">The code works once, for {minutesLeft(device.expiresAt)}.</p>
+          <p className="muted auth__hint">
+            Enter it in <strong>Settings → Trusted devices</strong>. Works once, for {minutesLeft(device.expiresAt)}.
+          </p>
           <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
             Cancel
           </Button>
@@ -618,13 +615,8 @@ export function NewDevicePage() {
     if (device.via === 'migrated') {
       // Signed in before trusted devices: kept for a while, but a family admin must approve it now.
       return (
-        <AuthFrame title="This device needs approving" subtitle="Homewick now asks a family admin to approve each device.">
-          <ol className="auth__steps">
-            <li>A family admin opens <strong>Settings → Trusted devices</strong> on their own phone or computer.</li>
-            <li>They approve this {display ? 'wall display' : 'device'} under <strong>Waiting for you</strong>.</li>
-            <li>This page moves on by itself{display ? '' : '; then sign in as usual'}.</li>
-          </ol>
-          <p className="muted auth__hint">It can be approved for the next {minutesLeft(device.expiresAt)}.</p>
+        <AuthFrame title="This device needs approving" subtitle="A family admin can approve it in Settings → Trusted devices.">
+          <p className="muted auth__hint">Approve within {minutesLeft(device.expiresAt)}.</p>
           <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
             Ask a different way
           </Button>
@@ -632,7 +624,7 @@ export function NewDevicePage() {
       );
     }
     return (
-      <AuthFrame title="Waiting for a parent" subtitle={isCode ? 'This code is no longer shown here. Start again for a new one.' : 'A parent has been asked to approve this device.'}>
+      <AuthFrame title="Waiting for a parent" subtitle={isCode ? 'Start again for a new code.' : 'A parent has been asked to approve this device.'}>
         {!isCode && <p className="muted auth__hint">This request lasts {minutesLeft(device.expiresAt)}.</p>}
         <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
           {isCode ? 'Start again' : 'Cancel the request'}
@@ -654,7 +646,7 @@ export function NewDevicePage() {
 
   if (mode === 'sign-in') {
     return (
-      <AuthFrame title="Ask with your name and PIN" subtitle="A parent still needs to approve this device.">
+      <AuthFrame title="Ask with your name and PIN">
         <form
           className="auth__form"
           onSubmit={(e) => {
@@ -672,7 +664,7 @@ export function NewDevicePage() {
             Ask a parent
           </Button>
           <p id="auth-no-pin" className="muted auth__hint">
-            No PIN? Go back and choose <strong>Show a code for a parent</strong> instead.
+            No PIN? Go back and show a code instead.
           </p>
           <Button variant="ghost" icon={<ArrowLeft size={18} />} onClick={() => setMode('choose')}>
             Back
@@ -683,7 +675,7 @@ export function NewDevicePage() {
   }
 
   return (
-    <AuthFrame title="This device needs approval" subtitle="A parent approves every new device before it can be used.">
+    <AuthFrame title="This device needs approval">
       <div className="auth__choices">
         <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'member' })}>
           <Smartphone size={24} aria-hidden />
@@ -708,7 +700,7 @@ export function NewDevicePage() {
         </button>
       </div>
       <p className="muted auth__hint">
-        Got an invite or PIN reset link? Open it on this device instead. If no parent can sign in any more, whoever runs the server can make a recovery link.
+        Got an invite or PIN reset link? Open it on this device instead. Locked out? Whoever runs the server can make a recovery link.
       </p>
     </AuthFrame>
   );
@@ -761,7 +753,7 @@ export function PinUpdatePage() {
       subtitle={
         keptDevice
           ? 'Type your PIN once to keep this device signed in.'
-          : 'Parent features, like approving new devices, now need a stronger PIN.'
+          : 'Parent features now need a stronger PIN.'
       }
     >
       <form className="auth__form" onSubmit={submit}>
@@ -770,17 +762,16 @@ export function PinUpdatePage() {
         </div>
         {!keptDevice && (
           <ul className="auth__rules">
-            <li>At least {PIN_RULES.grownUpMin} digits (up to {PIN_RULES.max}).</li>
-            <li>Not easy to guess: no 123456, 111111, 121212 or similar.</li>
-            <li>Not someone’s birthday in your family.</li>
+            <li>{PIN_RULES.grownUpMin} to {PIN_RULES.max} digits.</li>
+            <li>Not easy to guess, like 123456 or a birthday.</li>
           </ul>
         )}
-        <Field label="Your PIN now" hint={step === 'confirm' ? 'First, type the PIN you use today.' : undefined}>
+        <Field label="Your PIN now">
           <PinInput value={current} onChange={setCurrent} autoFocus />
         </Field>
         {step === 'change' && (
           <>
-            <Field label="New PIN" hint="Your PIN now is too short or too easy to guess.">
+            <Field label="New PIN">
               <PinInput value={pin} onChange={setPin} />
             </Field>
             <Field label="Type it again" error={mismatch ? "Those PINs don't match" : null}>
@@ -801,7 +792,7 @@ export function PinUpdatePage() {
         <Button variant="ghost" onClick={() => void logout()}>
           Sign out instead
         </Button>
-        <p className="muted auth__hint">Forgotten it? Another parent can send you a PIN reset link from Settings → Family.</p>
+        <p className="muted auth__hint">Forgotten it? Ask another parent for a reset link.</p>
       </form>
     </AuthFrame>
   );

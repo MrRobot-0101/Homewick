@@ -182,7 +182,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
                 Got it: <strong>{quickHint}</strong>
               </p>
             )}
-            {inPast && <p className="cal-quick__hint cal-quick__hint--warn">This is in the past. Check the date before adding it.</p>}
+            {inPast && <p className="cal-quick__hint cal-quick__hint--warn">This is in the past.</p>}
           </div>
         )}
 
@@ -210,7 +210,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         {singleOccurrence ? (
           <p className="cal-form__note">
             <Repeat size={16} aria-hidden="true" />
-            <span>You are changing just this one.</span>
+            <span>Just this one.</span>
           </p>
         ) : (
           <div className="cal-form__repeat">
@@ -288,7 +288,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         )}
 
         {members.length > 0 && (
-          <Group label="Who" hint={draft.memberIds.length ? 'Just the people picked.' : 'Everyone, unless you pick people.'}>
+          <Group label="Who" hint={draft.memberIds.length ? undefined : 'None picked = everyone.'}>
             <MemberPicker multiple value={draft.memberIds} onChange={toggleMembers} />
           </Group>
         )}
@@ -297,7 +297,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
           <TextInput value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add a place or address" maxLength={300} autoComplete="off" />
         </Field>
 
-        <Group label="Remind us" hint={draft.reminders.length ? undefined : 'No reminder will be sent.'}>
+        <Group label="Remind us" hint={draft.reminders.length ? undefined : 'No reminder.'}>
           <div className="cal-chips">
             {reminderChoices(draft.allDay, draft.reminders).map((value) => {
               const on = draft.reminders.includes(value);
@@ -313,7 +313,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         <Field label="Notes">
           <TextArea value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Anything worth remembering — what to bring, who is driving…" maxLength={4000} />
         </Field>
-        <p className="cal-form__note">Everyone at home and the wall display can see this event.</p>
+        <p className="cal-form__note">Visible to everyone at home and on the wall display.</p>
       </form>
     </Modal>
   );

@@ -40,7 +40,7 @@ function WishEditor({ target, ownerName, onClose }: { target: WishTarget; ownerN
     if (!target) return;
     if (!title.trim()) return setError('Say what it is.');
     const amount = parseMoney(price);
-    if (amount === undefined) return setError('The price should be a number, like 24.99.');
+    if (amount === undefined) return setError('Enter a number, like 24.99.');
     const fields = { title: title.trim(), link: link.trim(), price: amount, want, notes: notes.trim() };
     save.mutate(
       { id: editing?.id, input: editing ? fields : { ...fields, memberId: target.memberId } },
@@ -148,7 +148,7 @@ function ClaimSheet({ item, owner, onClose }: { item: WishlistItem | null; owner
         {item?.price !== null && item?.price !== undefined ? ` · about ${pounds(item.price)}` : ''}
       </p>
       <p className="muted">
-        {owner?.name ?? 'They'} will not see that anyone is getting it. Everyone else will, so nobody buys it twice.
+        {owner?.name ?? 'They'} won’t see it’s taken. Everyone else will.
       </p>
       <Field label="What is it for?">
         <Select
@@ -262,7 +262,6 @@ export function WishlistsPage() {
   return (
     <Page
       title="Occasions"
-      subtitle="What everyone would love"
       className="occ"
       actions={
         current?.canEdit ? (
@@ -298,13 +297,12 @@ export function WishlistsPage() {
             })}
           </div>
 
-          {!mine && <p className="occ-secret-note">🤫 {owner?.name ?? 'They'} can’t see who is getting what — or that anything is taken.</p>}
+          {!mine && <p className="occ-secret-note">🤫 {owner?.name ?? 'They'} can’t see who’s getting what, or that anything is taken.</p>}
 
           {current.items.length === 0 ? (
             <EmptyState
               icon={mine ? '🌠' : '📝'}
               title={mine ? 'Your wishlist is empty' : `${owner?.name ?? 'They'} has not added anything yet`}
-              body={mine ? 'Add a few things you would love.' : current.canEdit ? 'You can add things for them.' : 'Give them a nudge before the next birthday.'}
               action={
                 current.canEdit ? (
                   <PlusLock feature="occasions.manage">

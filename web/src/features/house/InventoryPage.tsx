@@ -139,7 +139,7 @@ export function ItemSheet({ open, item, room, rooms, onClose }: { open: boolean;
             label="Warranty ends"
             value={f.warrantyEnds}
             onChange={set('warrantyEnds')}
-            error={warrantyBeforePurchase ? 'This is before the day it was bought. Check the years.' : undefined}
+            error={warrantyBeforePurchase ? 'Ends before the purchase date.' : undefined}
           />
           <div className="house-chips" role="group" aria-label="Warranty length">
             {[1, 2, 3, 5].map((y) => (
@@ -186,7 +186,7 @@ function RoomsSheet({ open, rooms, inUse, onClose }: { open: boolean; rooms: str
   };
   const remove = async (room: string) => {
     const count = inUse.get(room) ?? 0;
-    if (count && !(await confirmDialog({ title: `Take ${room} off the list?`, body: `${count} ${count === 1 ? 'thing is' : 'things are'} in it. They keep the room name until you move them.`, confirmLabel: 'Remove' }))) return;
+    if (count && !(await confirmDialog({ title: `Take ${room} off the list?`, body: `${count} ${count === 1 ? 'thing keeps' : 'things keep'} the room name until moved.`, confirmLabel: 'Remove' }))) return;
     void run(() => houseApi.patchSettings({ rooms: rooms.filter((r) => r !== room) }));
   };
 
@@ -241,7 +241,7 @@ function ValueCard({ totals }: { totals: HouseInventory['totals'] }) {
           <span className="muted">
             {totals.value > 0
               ? ` of things noted${totals.priced < totals.count ? ` · ${totals.count - totals.priced} with no price yet` : ''}`
-              : ' noted — add what they cost to see the total'}
+              : ' noted · no prices yet'}
           </span>
         </span>
         {totals.value > 0 && (
@@ -264,7 +264,7 @@ function ValueCard({ totals }: { totals: HouseInventory['totals'] }) {
               </li>
             ))}
           </ul>
-          <p className="house-help">What you paid, not what it would cost to replace.</p>
+          <p className="house-help">Purchase prices, not replacement cost.</p>
         </>
       )}
     </div>
@@ -337,13 +337,11 @@ export function InventoryPage() {
     return [...map.entries()].sort((a, b) => order(a[0]) - order(b[0]));
   }, [data, rooms]);
 
-  const filtering = Boolean(room || category || q);
   const empty = data && data.totals.count === 0;
 
   return (
     <HousePage
       title="Inventory"
-      subtitle="Appliances, serial numbers, receipts, warranties and manuals"
       actions={
         <>
           <IconButton label="Edit rooms" onClick={() => setRoomsOpen(true)}>
@@ -363,7 +361,6 @@ export function InventoryPage() {
         <EmptyState
           icon="📦"
           title="Nothing in the inventory yet"
-          body="Start with the big appliances: the boiler, washing machine, fridge and oven."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Add the first thing
@@ -405,7 +402,6 @@ export function InventoryPage() {
             <EmptyState
               icon="🔎"
               title="Nothing matches"
-              body={filtering ? 'Try a different room, kind or search.' : undefined}
               action={
                 <Button
                   onClick={() => {

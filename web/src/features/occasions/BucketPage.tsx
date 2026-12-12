@@ -160,7 +160,7 @@ function DoneSheet({ item, onClose, onDone }: { item: BucketListItem | null; onC
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!item || !valid) return;
-    done.mutate({ id: item.id, done: true, date, notes: notes.trim() }, { onSuccess: () => { toast(`“${item.title}” — done! Add a photo or two.`, 'success'); onClose(); onDone(); }, onError: toastError });
+    done.mutate({ id: item.id, done: true, date, notes: notes.trim() }, { onSuccess: () => { toast(`“${item.title}” done!`, 'success'); onClose(); onDone(); }, onError: toastError });
   };
   return (
     <Modal
@@ -202,7 +202,7 @@ function TodoCard({ item, onEdit, onDone }: { item: BucketListItem; onEdit: () =
   const cat = bucketCategory(item.category);
   // A date a child picked reminds only the grown-ups until one of them agrees it.
   const waiting = item.targetDate !== null && !item.targetConfirmed;
-  const agree = () => save.mutate({ id: item.id, input: { targetDate: item.targetDate } }, { onSuccess: () => toast('Date agreed — everyone will be reminded', 'success'), onError: toastError });
+  const agree = () => save.mutate({ id: item.id, input: { targetDate: item.targetDate } }, { onSuccess: () => toast('Date agreed', 'success'), onError: toastError });
   const by = item.suggestedBy ? members.get(item.suggestedBy) : null;
   const target = bucketTarget(item);
   const canEdit = isAdult || item.suggestedBy === me?.id;
@@ -265,7 +265,7 @@ function DoneCard({ item, onEdit }: { item: BucketListItem; onEdit: () => void }
   const cat = bucketCategory(item.category);
   const canEdit = isAdult || item.suggestedBy === me?.id;
   const notDone = async () => {
-    if (!(await confirmDialog({ title: 'Not done after all?', body: `“${item.title}” goes back on the to-do side. Its photos are kept.`, confirmLabel: 'Put it back' }))) return;
+    if (!(await confirmDialog({ title: 'Not done after all?', body: `“${item.title}” goes back on the list. Photos are kept.`, confirmLabel: 'Put it back' }))) return;
     undo.mutate({ id: item.id, done: false }, { onSuccess: () => toast('Back on the list'), onError: toastError });
   };
   return (
@@ -290,7 +290,7 @@ function DoneCard({ item, onEdit }: { item: BucketListItem; onEdit: () => void }
         )}
       </div>
       {item.doneNotes && <p className="occ-bucket__notes">“{item.doneNotes}”</p>}
-      <Attachments ownerType="occasions.bucket" ownerId={item.id} childrenMayChange={!isAdult && item.suggestedBy === me?.id} title="Photos" accept="image/*" compact emptyHint="Add a photo or two of the day." />
+      <Attachments ownerType="occasions.bucket" ownerId={item.id} childrenMayChange={!isAdult && item.suggestedBy === me?.id} title="Photos" accept="image/*" compact emptyHint="No photos yet." />
     </Card>
   );
 }
@@ -308,7 +308,6 @@ export function BucketPage() {
   return (
     <Page
       title="Occasions"
-      subtitle="Things we want to do together"
       className="occ"
       actions={
         <PlusLock feature="occasions.manage">
@@ -331,7 +330,6 @@ export function BucketPage() {
           <EmptyState
             icon="⭐"
             title={done.length ? 'Everything is ticked off' : 'The bucket list is empty'}
-            body="What would you all love to do one day?"
             action={
               <PlusLock feature="occasions.manage">
                 {(locked) => (
@@ -350,7 +348,7 @@ export function BucketPage() {
           </div>
         )
       ) : done.length === 0 ? (
-        <EmptyState icon="🏆" title="Nothing done yet" body="Tap “We did it” on something from the list." />
+        <EmptyState icon="🏆" title="Nothing done yet" />
       ) : (
         <div className="occ-bucket-grid">
           {done.map((b) => (

@@ -48,18 +48,17 @@ export function OverviewSection({ profile }: { profile: PetProfile }) {
         <SectionTitle>Today</SectionTitle>
         <Card>
           {pet.archived ? (
-            <p className="pets-quiet">{pet.name} is no longer with the family. Their history is all still here.</p>
+            <p className="pets-quiet">{pet.name} is no longer with the family.</p>
           ) : hasToday ? (
             <TodayBoard feeds={profile.feedsToday} doses={profile.dosesToday} walks={profile.walksToday} />
           ) : (
             <p className="pets-quiet">
-              Nothing to tick off for {pet.name} today.{' '}
-              {isAdult ? (
+              Nothing to tick off today.
+              {isAdult && (
                 <>
-                  Start with <Link to={`/pets/${pet.id}/feeding`}>their meals</Link>.
+                  {' '}
+                  <Link to={`/pets/${pet.id}/feeding`}>Set up meals</Link>
                 </>
-              ) : (
-                'A grown-up can set up their meals and walks.'
               )}
             </p>
           )}
@@ -79,7 +78,7 @@ export function OverviewSection({ profile }: { profile: PetProfile }) {
               <Fact label="Notes">{pet.notes && <span className="pets-prose">{pet.notes}</span>}</Fact>
             </dl>
           ) : (
-            <p className="pets-quiet">{isAdult ? 'Add a birthday, microchip number and notes with Edit, above.' : 'No details yet.'}</p>
+            <p className="pets-quiet">No details yet.</p>
           )}
         </Card>
 

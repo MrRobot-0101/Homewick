@@ -425,7 +425,7 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
       .catch(toastError);
 
   const remove = async () => {
-    const ok = await confirmDialog({ title: 'Delete this photo?', body: "It'll be removed from the album for everyone. You can put it back from Recently deleted.", confirmLabel: 'Delete', danger: true });
+    const ok = await confirmDialog({ title: 'Delete this photo?', body: 'Removed for everyone. It can be restored from Recently deleted.', confirmLabel: 'Delete', danger: true });
     if (!ok) return;
     leaveCurrent();
     deletePhotos

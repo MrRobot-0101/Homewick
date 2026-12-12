@@ -111,7 +111,6 @@ export function ComingUpPage() {
   return (
     <Page
       title="Occasions"
-      subtitle="Birthdays, presents and things to look forward to"
       className="occ"
       actions={
         isAdult ? (
@@ -134,7 +133,7 @@ export function ComingUpPage() {
         <EmptyState
           icon="🎈"
           title="Nothing coming up yet"
-          body={isAdult ? 'Add everyone’s date of birth in Settings to see their birthdays here.' : 'Ask a grown-up to add some birthdays and special days.'}
+          body={isAdult ? 'Add dates of birth in Settings.' : 'Ask a grown-up to add some.'}
           action={
             isAdult ? (
               <PlusLock feature="occasions.manage">
@@ -174,7 +173,7 @@ export function ComingUpPage() {
             <p className="occ-tip">
               <span aria-hidden>🎂</span>
               <span>
-                No birthdays yet. Add each person’s date of birth in <Link to="/settings">Settings</Link>, and grandparents or friends under <Link to="/occasions/gifts">Gifts</Link>.
+                No birthdays yet. Add them in <Link to="/settings">Settings</Link> or <Link to="/occasions/gifts">Gifts</Link>.
               </span>
             </p>
           )}

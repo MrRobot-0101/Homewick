@@ -234,8 +234,6 @@
 .house-starter { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .house-starter + .house-starter { border-top: 1px solid var(--border); }
 .house-starter > .h-btn, .house-starter > .house-pill { margin-top: 2px; }
-.house-starter__why { font-size: var(--text-sm); color: var(--text-2); line-height: 1.45; margin-top: 2px; }
-.house-starter.is-on .house-starter__why { display: none; }
 
 /* ───────── Mortgage ───────── */
 

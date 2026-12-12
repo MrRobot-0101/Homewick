@@ -158,7 +158,7 @@ export function RenewalEditor({ target, onClose, onSaved }: { target: EditorTarg
       notes: draft.notes.trim(),
     };
     const done = (saved: RenewalView) => {
-      toast(editing ? 'Saved' : `Added — Homewick will remind you ${saved.remindDaysBefore.length ? 'in good time' : 'on the day'}`, 'success');
+      toast(editing ? 'Saved' : 'Added', 'success');
       onSaved?.(saved);
       onClose();
     };
@@ -268,13 +268,13 @@ export function RenewalEditor({ target, onClose, onSaved }: { target: EditorTarg
               </Chip>
             ))}
           </div>
-          <span className="h-field__hint">Homewick also reminds you on the day itself.</span>
+          <span className="h-field__hint">And on the day itself.</span>
         </div>
 
         <div className="rnw-fieldset">
           <span className="h-field__label">Who looks after it</span>
           <AdultPicker value={draft.memberIds} onChange={(memberIds) => set({ memberIds })} />
-          <span className="h-field__hint">{draft.memberIds.length ? 'Only the people picked get the reminders.' : 'Nobody picked — every grown-up gets the reminders.'}</span>
+          <span className="h-field__hint">{draft.memberIds.length ? 'Only they get the reminders.' : 'Nobody picked: every grown-up gets the reminders.'}</span>
         </div>
 
         <Field label="Notes">

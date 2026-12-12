@@ -61,7 +61,6 @@ export function Deals() {
           <EmptyState
             icon={<Tag size={40} strokeWidth={1.5} />}
             title={`No ${KIND_OPTIONS.find((k) => k.value === kind)?.label.toLowerCase()} deals right now`}
-            body="Worth another look later."
             action={<Button onClick={() => setParams({ kind: null })}>Show all deals</Button>}
           />
         ) : (
@@ -71,9 +70,9 @@ export function Deals() {
             body={
               noFeeds
                 ? isAdmin
-                  ? 'Add a deal feed (RSS) in Settings → Integrations.'
-                  : 'A family admin can add deal feeds in Settings → Integrations.'
-                : "Nothing new in your deal feeds just now."
+                  ? 'Add a deal feed in Settings → Integrations.'
+                  : 'Ask a family admin to add a deal feed.'
+                : undefined
             }
             action={
               isAdmin ? (

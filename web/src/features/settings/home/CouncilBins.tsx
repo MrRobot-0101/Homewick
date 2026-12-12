@@ -76,24 +76,21 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
     mutationFn: () => api.get<CouncilBinsStatus>('/api/bins/council?recheck=1'),
     onSuccess: (fresh) => {
       qc.setQueryData(COUNCIL_KEY, fresh);
-      if (!fresh.helper.available) toast("Still not there — the council helper isn't switched on on this server", 'info');
+      if (!fresh.helper.available) toast("Council helper still not available", 'info');
     },
     onError: toastError,
   });
 
   const title = connection ? 'Bin days from your council' : 'Get bin days from your council';
-  const description = connection
-    ? 'Updated every night, bank-holiday changes included.'
-    : 'Look up your collection dates on your council’s website.';
 
   return (
-    <SettingsSection title={title} description={description}>
+    <SettingsSection title={title}>
       <PlusNotice feature="bins.councilIntegration" compact />
       {unavailable ? (
         // The server said Plus is needed before this device's copy of the licence caught up.
         access === 'full' && statusQ.error ? (
           <Panel>
-            <p className="muted hs-quiet">{statusQ.error.message} You can still add your bins by hand below.</p>
+            <p className="muted hs-quiet">{statusQ.error.message}</p>
           </Panel>
         ) : null
       ) : statusQ.isPending ? (
@@ -116,19 +113,18 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
         />
       ) : !isAdult ? (
         <Panel>
-          <p className="muted hs-quiet">Not set up yet. An adult can choose your council here, and bin days will then fill in by themselves.</p>
+          <p className="muted hs-quiet">Not set up yet.</p>
         </Panel>
       ) : status.builtinCouncils === 0 && !status.helper.available ? (
         <Callout
           tone="neutral"
-          title="This isn’t switched on on this server"
+          title="Not available on this server"
           action={
             <Button icon={<RefreshCw size={16} />} onClick={() => recheck.mutate()} loading={recheck.isPending}>
               Check again
             </Button>
           }
         >
-          Looking up bin days needs a council helper that isn’t installed. You can still add your bins by hand below.
           <ServerHelp reason="not_installed" isAdmin={isAdmin} />
         </Callout>
       ) : (
@@ -138,8 +134,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
               <Landmark size={22} />
             </span>
             <div className="hs-gintro__text">
-              <strong>Let Homewick look them up</strong>
-              <span className="muted">Choose your council and your address once. After that Homewick checks every night — nobody has to type in dates or remember which week it is.</span>
+              <strong>Look up bin days automatically</strong>
             </div>
             <Button variant="primary" className="hs-gintro__action hs-tap" onClick={() => setSetup('new')}>
               Set up
@@ -223,8 +218,8 @@ function Connected({
 
       {failed && (
         <div className="hs-council__notice">
-          <Callout tone="warning" title="Homewick couldn’t get the latest dates">
-            {failed.message} {connection.lastFetchedAt ? `The dates it got ${relativeTime(connection.lastFetchedAt)} stay in use.` : ''} {next ? `${capitalise(next)}.` : ''}
+          <Callout tone="warning" title="Couldn’t get the latest dates">
+            {failed.message} {connection.lastFetchedAt ? `Using dates from ${relativeTime(connection.lastFetchedAt)}.` : ''} {next ? `${capitalise(next)}.` : ''}
             <ServerHelp reason={failed.reason} isAdmin={isAdmin} />
           </Callout>
         </div>
@@ -232,7 +227,7 @@ function Connected({
 
       {connection.unmappedTypes.length > 0 && (
         <div className="hs-council__notice">
-          <Callout tone="info" title={connection.unmappedTypes.length === 1 ? 'The council lists a bin Homewick isn’t showing' : 'The council lists bins Homewick isn’t showing'} action={canEdit && <Button onClick={onReview}>Choose what to do</Button>}>
+          <Callout tone="info" title={connection.unmappedTypes.length === 1 ? 'A council bin isn’t shown' : 'Some council bins aren’t shown'} action={canEdit && <Button onClick={onReview}>Choose what to do</Button>}>
             {connection.unmappedTypes.join(', ')}
           </Callout>
         </div>
@@ -260,7 +255,7 @@ function Connected({
           })}
         </ul>
       ) : (
-        <p className="hs-council__empty muted">None of the council’s bins are being shown at the moment.{canEdit ? ' Use Change to choose which ones to show.' : ''}</p>
+        <p className="hs-council__empty muted">No council bins shown.</p>
       )}
 
       {ignored.length > 0 && <p className="hs-council__ignored">Not shown: {ignored.join(', ')}</p>}
@@ -295,7 +290,7 @@ function StopDialog({ connection, bins, onClose }: { connection: CouncilConnecti
       qc.setQueryData<CouncilBinsStatus>(COUNCIL_KEY, (old) => (old ? { ...old, connection: null } : old));
       qc.invalidateQueries({ queryKey: ['bins'] });
       if (result.needSchedule.length > 0) {
-        toast(`Council dates stopped. ${result.needSchedule.map((b) => b.name).join(', ')} will go quiet after the last known date — open ${result.needSchedule.length === 1 ? 'it' : 'each one'} to add a repeat.`, 'info');
+        toast(`Council dates stopped. Add a repeat to ${result.needSchedule.map((b) => b.name).join(', ')}.`, 'info');
       } else if (result.removed > 0) {
         toast(`Council dates stopped and ${plural(result.removed, 'bin')} removed`, 'success');
       } else {
@@ -324,21 +319,17 @@ function StopDialog({ connection, bins, onClose }: { connection: CouncilConnecti
       }
     >
       <div className="hs-form">
-        <p>
-          Homewick will stop asking {connection.councilName} for bin days and forget your address. Your bins stay.
-        </p>
+        <p>Your bins stay.</p>
         <Switch
           checked={keep}
           onChange={setKeep}
           label="Keep the dates already fetched"
           description={
-            keep
-              ? noRepeat.length > 0
-                ? `The dates Homewick already has stay until they run out. ${noRepeat.map((b) => b.name).join(', ')} ${noRepeat.length === 1 ? 'has' : 'have'} no repeat of ${noRepeat.length === 1 ? 'its' : 'their'} own, so add one afterwards to carry on beyond that.`
-                : 'The dates Homewick already has stay until they run out, then each bin carries on with its own repeat.'
-              : noRepeat.length > 0
-                ? `The fetched dates are removed. ${noRepeat.map((b) => b.name).join(', ')} ${noRepeat.length === 1 ? 'has' : 'have'} no repeat of ${noRepeat.length === 1 ? 'its' : 'their'} own and will be deleted; the other bins go back to their own repeat.`
-                : 'The fetched dates are removed and each bin goes back to its own repeat straight away.'
+            noRepeat.length === 0
+              ? undefined
+              : keep
+                ? `${noRepeat.map((b) => b.name).join(', ')}: no repeat set, so ${noRepeat.length === 1 ? 'it stops' : 'they stop'} when the dates run out.`
+                : `${noRepeat.map((b) => b.name).join(', ')}: no repeat set, so ${noRepeat.length === 1 ? 'it' : 'they'} will be deleted.`
           }
         />
       </div>

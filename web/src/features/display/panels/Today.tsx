@@ -290,7 +290,7 @@ export function TodayPanel({
   return (
     <Panel name="today" title="Today" meta={meta}>
       {loading ? null : empty ? (
-        <Quiet icon={<Sunrise aria-hidden />}>Nothing in the diary today — the day is yours</Quiet>
+        <Quiet icon={<Sunrise aria-hidden />}>Nothing in the diary today</Quiet>
       ) : (
         <div className="wd-fit wd-today" ref={ref}>
           {items.map((it) => (

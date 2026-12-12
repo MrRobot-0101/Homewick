@@ -51,7 +51,7 @@ export function DiagnosticsPanel() {
   return (
     <SettingsSection
       title="Connection diagnostics"
-      description="Testing costs nothing: no chat message is sent."
+      description="Free to run."
       actions={
         <Button icon={<Stethoscope size={16} />} loading={d.isPending} onClick={() => d.mutate()}>
           Run checks

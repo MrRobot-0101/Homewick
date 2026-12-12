@@ -46,7 +46,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     clearTimeout(stop);
     // Changes that are not kept for later (anything to do with money, PINs, devices, settings, uploads or
     // deleting things) say plainly that they need a connection, and that nothing changed.
-    if (method !== 'GET') throw new ApiRequestError(0, 'offline', 'This needs a connection. Nothing was changed — try again when you’re back online.');
+    if (method !== 'GET') throw new ApiRequestError(0, 'offline', 'You’re offline. Nothing was changed.');
     throw new ApiRequestError(0, 'offline', "Can't reach Homewick — check your connection");
   }
   clearTimeout(stop);

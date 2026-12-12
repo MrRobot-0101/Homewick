@@ -19,13 +19,13 @@ export function CloudPanel({ state }: { state: EmberAdminState }) {
   const a = q.data;
   const model = a?.model ?? state.providers[0]?.models[0]?.id ?? null;
   return (
-    <SettingsSection title="Homewick Cloud" description="Homewick Cloud chooses the AI model and sets this household's allowance.">
+    <SettingsSection title="Homewick Cloud">
       <Panel>
         {q.isLoading ? (
           <LoadingBlock />
         ) : (
           <>
-            {a?.status === 'limited' && <Notice tone="warning" title="This month's allowance has been used">Built-in answers still work. AI chat starts again when the allowance resets.</Notice>}
+            {a?.status === 'limited' && <Notice tone="warning" title="This month's allowance has been used">AI chat resumes when it resets.</Notice>}
             {a?.status === 'suspended' && <Notice tone="danger" title="Homewick Cloud has paused Ember for this household">Check the household's Homewick Cloud account.</Notice>}
             <dl className="set-facts">
               <div className="set-facts__row">

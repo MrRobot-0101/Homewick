@@ -40,16 +40,11 @@ export function CompareSheet({ renewal, onClose, onRenewed }: { renewal: Renewal
           <Zap size={18} aria-hidden />
           <span>
             <strong>Energy check</strong>
-            <span>See how your tariff compares with the price cap first</span>
           </span>
         </Link>
       )}
       <LinkList links={renewal.compareLinks} />
-      <p className="rnw-footnote">
-        {official
-          ? 'These are the official services. They open in a new tab.'
-          : 'These open the comparison sites in a new tab.'}
-      </p>
+      {official && <p className="rnw-footnote">Official services.</p>}
     </Modal>
   );
 }

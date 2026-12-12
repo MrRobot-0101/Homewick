@@ -55,7 +55,7 @@ export function ManagePage() {
   const askDelete = async (c: Chore) => {
     const ok = await confirmDialog({
       title: `Delete “${c.title}”?`,
-      body: 'It comes off the rota. You can put it back from Recently deleted for a while.',
+      body: 'It comes off the rota. You can restore it from Recently deleted.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -73,7 +73,6 @@ export function ManagePage() {
       <EmptyState
         icon="🧽"
         title="No chores yet"
-        body="Start with a few common jobs, or add your own."
         action={
           <div className="chores-manage__emptyactions">
             <Button variant="primary" icon={<Wand2 size={18} />} onClick={() => setDialog({ kind: 'quick' })}>
@@ -129,7 +128,7 @@ export function ManagePage() {
   return (
     <Page
       title="Manage chores"
-      subtitle={list.length ? `${list.filter((c) => c.active).length} on the rota${list.some((c) => !c.active) ? `, ${list.filter((c) => !c.active).length} paused` : ''}` : 'Set up the family rota'}
+      subtitle={list.length ? `${list.filter((c) => c.active).length} on the rota${list.some((c) => !c.active) ? `, ${list.filter((c) => !c.active).length} paused` : ''}` : undefined}
       actions={
         <>
           <Button icon={<Wand2 size={18} />} onClick={() => setDialog({ kind: 'quick' })}>

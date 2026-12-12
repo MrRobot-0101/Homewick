@@ -10,7 +10,7 @@ const absolute = (url: string) => (/^https?:\/\//.test(url) ? url : `${window.lo
 async function copy(url: string) {
   try {
     await navigator.clipboard.writeText(absolute(url));
-    toast('Link copied. Paste it into your calendar app as a subscription.', 'success');
+    toast('Link copied', 'success');
   } catch {
     window.prompt('Copy this link', absolute(url));
   }
@@ -43,16 +43,14 @@ export function FeedsPanel() {
     return (
       <section className="lev-section">
         <SectionTitle>Calendar subscriptions</SectionTitle>
-        <p className="muted lev-lead">A family admin looks after Discover's calendar links.</p>
+        <p className="muted lev-lead">Family admins only.</p>
       </section>
     );
   }
   return (
     <section className="lev-section">
       <SectionTitle>Calendar subscriptions</SectionTitle>
-      <p className="muted lev-lead">
-        Subscribe in your calendar app ("Add calendar → From URL"). Keep the links private: anyone with one can read it.
-      </p>
+      <p className="muted lev-lead">Keep these links private.</p>
       {feeds.isPending ? (
         <LoadingBlock />
       ) : feeds.isError ? (
@@ -61,7 +59,6 @@ export function FeedsPanel() {
         <>
           <Card className="lev-feeds">
             <h3 className="lev-feeds__title">Just for you</h3>
-            <p className="muted">Built from your own choices below, plus anything you save.</p>
             {feeds.data.personal ? (
               <>
                 <ul className="lev-feedlist">
@@ -98,7 +95,7 @@ export function FeedsPanel() {
           {feeds.data.householdOff && (
             <Card className="lev-feeds">
               <h3 className="lev-feeds__title">Household links</h3>
-              <p className="muted">Switched off: the old links no longer work. Make new ones to share them again.</p>
+              <p className="muted">Switched off.</p>
               <Button size="sm" icon={<Link2 size={16} />} loading={actions.rotateHousehold.isPending} onClick={() => actions.rotateHousehold.mutate()}>
                 Make new household links
               </Button>
@@ -108,7 +105,6 @@ export function FeedsPanel() {
           {feeds.data.household.length > 0 && (
             <Card className="lev-feeds">
               <h3 className="lev-feeds__title">{feeds.data.household[0].label} (household)</h3>
-              <p className="muted">Everything Discover shows for the household's area and categories.</p>
               <ul className="lev-feedlist">
                 {feeds.data.household.map((f) => (
                   <FeedRow key={f.key} feed={f} />

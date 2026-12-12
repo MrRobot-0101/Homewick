@@ -68,7 +68,7 @@ function syncUnloadGuard(): void {
   else window.removeEventListener('beforeunload', onBeforeUnload);
 }
 
-const UNREADABLE = "Homewick couldn't open this as a photo — try exporting it as a JPEG";
+const UNREADABLE = "Couldn't open this photo. Try a JPEG.";
 
 function messageFor(err: unknown, job: Job): string {
   if (err instanceof ApiRequestError) {
@@ -167,7 +167,7 @@ async function pump(): Promise<void> {
       }
 
       const tooBig = jobs.filter((j) => batchIds.includes(j.id) && (j.prepared?.file ?? j.file).size > MAX_FILE_BYTES).map((j) => j.id);
-      update(tooBig, { status: 'error', error: 'This file is over 40 MB — too large to add' });
+      update(tooBig, { status: 'error', error: 'Over 40 MB, too large to add' });
 
       const batch = jobs.filter((j) => batchIds.includes(j.id) && !tooBig.includes(j.id));
       if (!batch.length) continue;

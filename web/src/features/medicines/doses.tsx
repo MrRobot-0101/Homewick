@@ -46,7 +46,7 @@ export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarge
       act.mutate(() => medicinesApi.log(target.medicineId, body), {
         onSuccess: (med) => {
           setOver(null);
-          const text = body.status === 'skipped' ? `${target.name}: marked as skipped` : `${target.name}: ticked off as taken`;
+          const text = body.status === 'skipped' ? `${target.name}: skipped` : `${target.name}: taken`;
           if (!opts.inline) return toast(text, 'success');
           const latest = med.recentLogs.find((l) => l.status !== 'undone') ?? null;
           setLast({ text: latest ? `${text} at ${clock(latest.at)}.` : `${text}.`, log: latest?.canUndo ? latest : null, name: target.name });
@@ -71,7 +71,7 @@ export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarge
   const undo = useCallback(
     (l: MedicineLog, name: string) =>
       act.mutate(() => medicinesApi.undo(l.id), {
-        onSuccess: () => (opts.inline ? setLast({ text: `${name}: undone. Nothing is ticked off.`, log: null, name }) : toast(`${name}: log undone`, 'success')),
+        onSuccess: () => (opts.inline ? setLast({ text: `${name}: undone`, log: null, name }) : toast(`${name}: log undone`, 'success')),
       }),
     [act, opts.inline],
   );
@@ -177,7 +177,7 @@ function LogSheet({ target, busy, onClose, onLog }: { target: LogTarget; busy: b
 function OverrideSheet({ target, message, busy, onClose, onConfirm }: { target: LogTarget; message: string; busy: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
-  const error = reason.trim() ? null : 'Say why, so everyone who looks after these medicines can see what happened';
+  const error = reason.trim() ? null : 'Say why';
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -203,7 +203,7 @@ function OverrideSheet({ target, message, busy, onClose, onConfirm }: { target: 
       <form id="meds-override-form" className="pets-form" onSubmit={submit} noValidate>
         <p role="alert">{message}</p>
         <p className="pets-hint">
-          Only log {target.whose} {target.name} now if a doctor, pharmacist or the label says it is all right. The reason is kept with the dose.
+          Only log {target.name} now if a doctor, pharmacist or the label says so. The reason is kept with the dose.
         </p>
         <Field label="Reason" error={tried ? error : undefined}>
           <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="The GP said a second dose is fine today" />

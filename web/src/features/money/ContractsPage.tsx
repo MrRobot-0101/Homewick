@@ -37,7 +37,7 @@ function ContractRow({ c }: { c: MoneyCommitmentDetail }) {
                 {next.what} {longDate(next.date)}
               </Pill>
             )}
-            {c.kind !== 'renewal' && c.contractEnd && daysUntil(c.contractEnd) < 0 && <Pill tone="good">Out of contract — free to switch</Pill>}
+            {c.kind !== 'renewal' && c.contractEnd && daysUntil(c.contractEnd) < 0 && <Pill tone="good">Out of contract</Pill>}
             {c.rises.length > 0 && <Pill tone="warning">Changes {dueLabel(c.rises[0].effectiveDate)}</Pill>}
             {last && last.difference !== null && last.difference !== 0 && (
               <Pill tone="quiet">
@@ -60,7 +60,6 @@ export function ContractsPage() {
 
   return (
     <MoneyPage
-      subtitle="Price rises, contract end dates and notice periods"
       actions={
         query.data && query.data.items.some((c) => c.trackable) ? (
           <Button variant="primary" icon={<TrendingUp size={18} />} onClick={() => setPicking(true)}>
@@ -77,7 +76,6 @@ export function ContractsPage() {
                 <EmptyState
                   icon="📈"
                   title="Nothing to track yet"
-                  body="Add regular payments or renewals to track price rises and contract end dates."
                   action={
                     <Link to="/money/costs" className="h-btn h-btn--primary">
                       Add a payment

@@ -66,7 +66,7 @@ export function ActivityLog() {
         <EmptyState
           icon={<History size={28} />}
           title={filtered ? 'Nothing matches' : 'Nothing has happened yet'}
-          body={filtered ? 'Try another area or person.' : 'Changes the family makes show up here.'}
+          body={filtered ? 'Try another area or person.' : undefined}
           action={filtered ? <Button onClick={() => (setModule(null), setMemberId(null))}>Show everything</Button> : undefined}
         />
       ) : (

@@ -63,7 +63,7 @@ export function SmartHomeCard({ link = true }: { link?: boolean }) {
         {s.heating && <li>{s.heating}</li>}
         {s.solar && <li>{s.solar}</li>}
         {s.open.length > 1 && <li>Open: {listOf(s.open)}.</li>}
-        {!s.connected && <li>Home Assistant is not answering at the moment — this is the last Homewick heard.</li>}
+        {!s.connected && <li>Home Assistant isn’t answering — showing last known state.</li>}
         {s.connected && s.powerNow !== null && !s.headline.includes(' W') && !s.headline.includes('kW') && <li>Using {powerText(s.powerNow)} right now.</li>}
       </ul>
     </Card>

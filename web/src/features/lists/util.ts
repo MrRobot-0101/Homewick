@@ -28,16 +28,16 @@ export function countLabel(list: Pick<List, 'itemCount' | 'openCount' | 'type'>)
   return `${list.openCount} left of ${list.itemCount}`;
 }
 
-export function emptyCopy(type: ListType): { icon: string; title: string; body: string } {
-  if (type === 'shopping') return { icon: '🧺', title: 'Nothing to buy', body: 'Enjoy it while it lasts.' };
-  if (type === 'todo') return { icon: '🫖', title: 'Nothing to do', body: 'Put the kettle on before someone thinks of something.' };
-  return { icon: '📄', title: 'A blank page', body: 'Add the first thing in the box above.' };
+export function emptyCopy(type: ListType): { icon: string; title: string } {
+  if (type === 'shopping') return { icon: '🧺', title: 'Nothing to buy' };
+  if (type === 'todo') return { icon: '🫖', title: 'Nothing to do' };
+  return { icon: '📄', title: 'A blank page' };
 }
 
-export function allDoneCopy(type: ListType): { icon: string; title: string; body: string } {
-  if (type === 'shopping') return { icon: '🛍️', title: 'All in the trolley', body: 'Nothing left to find. Straight to the tills.' };
-  if (type === 'todo') return { icon: '🎉', title: 'All done', body: 'Feet up. You have earned it.' };
-  return { icon: '✨', title: 'Everything ticked off', body: 'Nothing left on this one.' };
+export function allDoneCopy(type: ListType): { icon: string; title: string } {
+  if (type === 'shopping') return { icon: '🛍️', title: 'All in the trolley' };
+  if (type === 'todo') return { icon: '🎉', title: 'All done' };
+  return { icon: '✨', title: 'Everything ticked off' };
 }
 
 /* ───────── Sorting & grouping ───────── */

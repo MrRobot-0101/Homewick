@@ -32,11 +32,7 @@ export function MedicationSection({ profile }: { profile: PetProfile }) {
         <EmptyState
           icon="💊"
           title={`No medicine for ${pet.name}`}
-          body={
-            isAdult
-              ? "Add tablets or flea and worming treatments, with the limits from your vet's instructions."
-              : 'Nothing to give at the moment.'
-          }
+          body={isAdult ? undefined : 'Nothing to give.'}
           action={
             isAdult ? (
               <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
@@ -65,7 +61,7 @@ export function MedicationSection({ profile }: { profile: PetProfile }) {
             <p className="pets-quiet">Nothing to give today.</p>
           )}
         </Card>
-        {!canGive && <p className="pets-hint">Only grown-ups, and children they have named, can tick medicine as given for {pet.name}.</p>}
+        {!canGive && <p className="pets-hint">Only grown-ups and named children can tick medicine for {pet.name}.</p>}
       </div>
       <div className="pets-col">
         <SectionTitle
@@ -268,7 +264,7 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
     if (
       !(await confirmDialog({
         title: `Delete ${med.name}?`,
-        body: 'It goes to Recently deleted with its log, and can be put back from there for a while. To keep it here, pause it instead.',
+        body: 'It goes to Recently deleted with its log. To keep it, pause it instead.',
         confirmLabel: 'Delete',
         danger: true,
       }))
@@ -299,7 +295,7 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
       }
     >
       <form id="pets-med-form" className="pets-form" onSubmit={submit} noValidate>
-        <p className="pets-hint">Copy everything from the vet&rsquo;s instructions or the label. Homewick never suggests a dose.</p>
+        <p className="pets-hint">Copy from the vet&rsquo;s instructions or the label. Homewick never suggests a dose.</p>
         <div className="pets-form__row">
           <Field label="Medicine or treatment" error={tried ? errors.name : undefined}>
             <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus={!med} />
@@ -345,7 +341,7 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
           </Field>
         )}
         {schedule === 'monthly' && (
-          <Field label="How often?" hint="The next one is counted from the day it was last given" error={tried ? errors.months : undefined}>
+          <Field label="How often?" hint="Counted from the last dose" error={tried ? errors.months : undefined}>
             <Select value={intervalMonths} onChange={(e) => setIntervalMonths(e.target.value)}>
               <option value="">Choose…</option>
               {[1, 2, 3, 4, 6, 12].map((n) => (
@@ -362,14 +358,14 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
             <Field label={schedule === 'daily' ? 'First day' : 'First one due'} error={tried ? errors.start : undefined}>
               <TextInput type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             </Field>
-            <Field label="Last day" hint="Leave empty if it carries on" error={tried ? errors.end : undefined}>
+            <Field label="Last day" hint="Leave empty if ongoing" error={tried ? errors.end : undefined}>
               <TextInput type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
             </Field>
           </div>
         )}
 
         <h3 className="pets-form__head">Limits from the vet</h3>
-        <p className="pets-hint">These apply to everyone, grown-ups too. Leave a box empty if the vet didn&rsquo;t say.</p>
+        <p className="pets-hint">These apply to grown-ups too. Leave empty if the vet didn&rsquo;t say.</p>
         <div className="pets-form__row">
           <Field label="Counted in" hint="tablet, ml, pipette…">
             <TextInput value={unit} onChange={(e) => setUnit(e.target.value)} maxLength={30} />
@@ -396,7 +392,7 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
           </div>
           {tried && errors.window && <span className="h-field__error">{errors.window}</span>}
         </div>
-        {noLimits && <p className="pets-limits pets-limits--none">{NO_LIMITS_TEXT} Homewick will still stop the same dose being ticked twice.</p>}
+        {noLimits && <p className="pets-limits pets-limits--none">{NO_LIMITS_TEXT} The same dose still can’t be ticked twice.</p>}
 
         <Field label="Instructions">
           <TextArea value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="With food. Hide it in a bit of cheese." maxLength={500} />
@@ -411,10 +407,10 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
             <div className="pets-fieldset">
               <span className="h-field__label">Who usually gives it?</span>
               <MemberPicker value={giverId} onChange={setGiverId} />
-              <span className="h-field__hint">They get the reminders. Nobody picked = all the grown-ups.</span>
+              <span className="h-field__hint">Gets the reminders. Nobody picked = all grown-ups.</span>
             </div>
             <div className="pets-form__row">
-              <Field label="How many left?" hint="Counts down as doses are ticked" error={tried ? errors.stock : undefined}>
+              <Field label="How many left?" error={tried ? errors.stock : undefined}>
                 <TextInput inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
               </Field>
               <Field label="Remind to reorder at" error={tried ? errors.low : undefined}>
@@ -423,7 +419,7 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
             </div>
           </>
         )}
-        {med && <Switch checked={active} onChange={setActive} label="Currently being given" description="Switch off to pause it and its reminders" />}
+        {med && <Switch checked={active} onChange={setActive} label="Currently being given" description="Off pauses it and its reminders" />}
       </form>
     </Modal>
   );

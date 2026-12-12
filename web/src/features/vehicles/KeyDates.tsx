@@ -103,7 +103,7 @@ export function KeyDateEditor({ v, target, onClose }: { v: VehicleDetail; target
     dueDate: d.dueDate ? (isDate(d.dueDate) ? null : 'Pick a date') : byMiles ? null : 'Pick a date',
     cost: Number.isNaN(cost) || (cost !== null && cost < 0) ? 'An amount in pounds' : null,
     intervalMiles: Number.isNaN(interval) || (interval !== null && (interval < 500 || !Number.isInteger(interval))) ? 'A number of miles, such as 18000' : null,
-    lastDoneMiles: Number.isNaN(lastMiles) || (lastMiles !== null && (lastMiles < 0 || !Number.isInteger(lastMiles))) ? 'The odometer reading at the last service' : byMiles && lastMiles === null ? 'Needed to know when the next one is due (0 for a new car)' : null,
+    lastDoneMiles: Number.isNaN(lastMiles) || (lastMiles !== null && (lastMiles < 0 || !Number.isInteger(lastMiles))) ? 'The odometer reading at the last service' : byMiles && lastMiles === null ? 'Needed for the next due date (0 for a new car)' : null,
   };
   const invalid = Object.values(errors).some(Boolean);
   const err = (key: keyof typeof errors) => (showErrors ? errors[key] : null);
@@ -200,7 +200,7 @@ export function KeyDateEditor({ v, target, onClose }: { v: VehicleDetail; target
 
         {info.cost && (
           <div className="veh-form__row veh-form__row--cost">
-            <NumField label={info.cost} value={d.cost} onChange={(c) => set({ cost: c })} before="£" error={err('cost')} hint="Optional. Goes into the household budget." />
+            <NumField label={info.cost} value={d.cost} onChange={(c) => set({ cost: c })} before="£" error={err('cost')} hint="Optional. Counts in the budget." />
             {(d.kind === 'insurance' || d.kind === 'breakdown' || d.kind === 'tax') && (
               <div className="veh-fieldset veh-fieldset--inline">
                 <SegmentedControl
@@ -291,7 +291,7 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
         onError: (e) => {
           if (e instanceof ApiRequestError && e.status === 409) {
             // The list is fetched again (useAct does that whatever happens); close so the fresh date shows.
-            toast('Someone has already marked this as done — have a look at the new date.', 'info');
+            toast('Someone already marked this as done.', 'info');
             onClose();
             return;
           }
@@ -337,7 +337,7 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
                 <TextInput value={garage} onChange={(e) => setGarage(e.target.value)} maxLength={80} />
               </Field>
             </div>
-            <Field label="What was done?" hint="Goes into the service history">
+            <Field label="What was done?">
               <TextArea value={work} onChange={(e) => setWork(e.target.value)} maxLength={2000} placeholder={date.kind === 'mot' ? 'Passed, advisory on rear tyres…' : 'Annual service, brake fluid, cabin filter…'} />
             </Field>
           </>
@@ -405,7 +405,7 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
       </SectionTitle>
 
       {v.keyDates.length === 0 ? (
-        <p className="veh-quiet">Nothing yet. Add the MOT, tax and insurance dates.</p>
+        <p className="veh-quiet">Nothing yet.</p>
       ) : (
         <Card padded={false}>
           <ul className="veh-rows">
@@ -474,11 +474,11 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
               <span className="veh-dvlaline__problem">
                 {' '}
                 The last check {check$.lastFailureAt ? ago(check$.lastFailureAt) : ''} did not work: {check$.problem}
-                {v.dvla ? ' What DVLA said before is shown until it works again.' : ''}
+                {v.dvla ? ' Showing the last result.' : ''}
               </span>
             )}
             {waitUntil && (
-              <span className="muted"> · checked by hand in the last day, so it can be checked again from {new Date(waitUntil).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} (or ask an admin)</span>
+              <span className="muted"> · can check again from {new Date(waitUntil).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} (or ask an admin)</span>
             )}
           </p>
           {dvlaReady && v.registration && (

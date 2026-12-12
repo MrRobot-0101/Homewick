@@ -47,7 +47,7 @@ function SubscriptionCard({ c }: { c: MoneyCommitment }) {
       </div>
       {c.reviewDue && (
         <p className="money-callout">
-          You have had this for over a year without a second look ({gbp0(c.yearly)} a year). Is everyone still using it?
+          Not checked for over a year ({gbp0(c.yearly)} a year). Still used?
         </p>
       )}
       <div className="money-actions">
@@ -56,7 +56,7 @@ function SubscriptionCard({ c }: { c: MoneyCommitment }) {
           variant={c.reviewDue ? 'primary' : 'secondary'}
           icon={<ThumbsUp size={16} />}
           loading={reviewed.isPending}
-          onClick={() => reviewed.mutate(c.ref, { onSuccess: () => toast(`Noted — ${c.label} is staying`, 'success'), onError: toastError })}
+          onClick={() => reviewed.mutate(c.ref, { onSuccess: () => toast('Noted', 'success'), onError: toastError })}
         >
           Still worth it
         </Button>
@@ -78,7 +78,6 @@ export function SubscriptionsPage() {
 
   return (
     <MoneyPage
-      subtitle="Every subscription, and whether it still earns its keep"
       actions={
         <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={add}>
           Add a subscription
@@ -92,7 +91,6 @@ export function SubscriptionsPage() {
               <EmptyState
                 icon="📺"
                 title="No subscriptions yet"
-                body="Add the streaming services, apps, magazines and memberships the family pays for."
                 action={
                   <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={add}>
                     Add a subscription
@@ -119,7 +117,7 @@ export function SubscriptionsPage() {
                 {v.trials && v.trials.count > 0 && (
                   <p className="money-quiet">
                     {v.trials.count === 1 ? 'One free trial is' : `${v.trials.count} free trials are`} not counted yet. If kept, {v.trials.count === 1 ? 'it adds' : 'they add'}{' '}
-                    <strong className="tabular">{gbp(v.trials.monthlyAfter)}</strong> a month from the day the trial ends.
+                    <strong className="tabular">{gbp(v.trials.monthlyAfter)}</strong> a month once the trial ends.
                   </p>
                 )}
               </Card>

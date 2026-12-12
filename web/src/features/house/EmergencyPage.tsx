@@ -26,7 +26,7 @@ function GrownUpsSwitch({ isNew, label, value, onChange, description }: { isNew:
         onChange(v);
       }}
       label="Only grown-ups can see this"
-      description={auto ? 'This sounds private, so children and the wall display will not see it.' : description}
+      description={auto ? 'Sounds private, so hidden from children and the wall display.' : description}
     />
   );
 }
@@ -121,14 +121,14 @@ function AddressSheet({ open, address, onClose }: { open: boolean; address: stri
   return (
     <Modal open={open} onClose={onClose} title="Our address" footer={<SheetFooter formId="house-address-form" saving={busy} onCancel={onClose} />}>
       <form id="house-address-form" className="house-form" onSubmit={(e) => void submit(e)}>
-        <NotesField label="Address and postcode" value={value} onChange={setValue} rows={3} placeholder={PLACEHOLDERS.address} hint="Everyone signed in at home can see it, children too." />
+        <NotesField label="Address and postcode" value={value} onChange={setValue} rows={3} placeholder={PLACEHOLDERS.address} hint="Children can see this too." />
         <MoreDetails label="More options" open={onWall !== 'hidden'}>
           <SelectField
             label="On the wall display, show"
             value={onWall}
             onChange={(v) => setOnWall(v as HouseDisplayAddress)}
             options={DISPLAY_ADDRESS_OPTIONS}
-            hint="Anyone walking past the wall display can read it."
+            hint="Anyone passing can read it."
           />
         </MoreDetails>
       </form>
@@ -149,7 +149,7 @@ export function EmergencyPage() {
   const info = query.data;
 
   return (
-    <HousePage title="In an emergency" subtitle="Who to ring, and where things are in the house">
+    <HousePage title="In an emergency">
       {query.isPending ? (
         <LoadingBlock label="Loading…" />
       ) : query.isError || !info ? (
@@ -161,7 +161,7 @@ export function EmergencyPage() {
               <MapPin size={22} aria-hidden />
               <div className="house-address__text">
                 <span className="house-stat__label">We are at</span>
-                {info.address ? <p>{info.address}</p> : <p className="muted">Add your address — it is the first thing 999 will ask for.</p>}
+                {info.address ? <p>{info.address}</p> : <p className="muted">Add your address.</p>}
               </div>
               {isAdult && (
                 <IconButton label={info.address ? 'Change the address' : 'Add the address'} onClick={() => setAddressOpen(true)}>
@@ -261,7 +261,7 @@ export function EmergencyPage() {
             )}
           </section>
 
-          {isAdult && <p className="house-footnote">Everyone at home can read this page, children and the wall display too. Lines with a padlock are for grown-ups only.</p>}
+          {isAdult && <p className="house-footnote">Children and the wall display can see this page, except lines with a padlock.</p>}
         </>
       )}
 

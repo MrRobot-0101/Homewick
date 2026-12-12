@@ -47,7 +47,7 @@ export function AppNudge() {
   return isStandalone() ? <NotifyNudge /> : <InstallNudge />;
 }
 
-function Nudge({ icon, title, children, actions, onClose }: { icon: ReactNode; title: string; children: ReactNode; actions?: ReactNode; onClose: () => void }) {
+function Nudge({ icon, title, children, actions, onClose }: { icon: ReactNode; title: string; children?: ReactNode; actions?: ReactNode; onClose: () => void }) {
   return (
     <Card className="app-nudge">
       <span className="app-nudge__icon" aria-hidden>
@@ -55,7 +55,7 @@ function Nudge({ icon, title, children, actions, onClose }: { icon: ReactNode; t
       </span>
       <div className="app-nudge__main">
         <strong>{title}</strong>
-        <div className="app-nudge__body muted">{children}</div>
+        {children && <div className="app-nudge__body muted">{children}</div>}
         {actions && <div className="app-nudge__actions">{actions}</div>}
       </div>
       <IconButton label="Not now" size="sm" onClick={onClose}>
@@ -71,7 +71,7 @@ function InstallNudge() {
   const install = useMutation({
     mutationFn: promptInstall,
     onSuccess: (outcome) => {
-      if (outcome === 'accepted') toast('Homewick is being installed. Open it from its new icon.', 'success');
+      if (outcome === 'accepted') toast('Installing Homewick', 'success');
     },
   });
   if (installed || hidden) return null;
@@ -90,22 +90,20 @@ function InstallNudge() {
             Install Homewick
           </Button>
         }
-      >
-        Then reminders can reach you as notifications.
-      </Nudge>
+      />
     );
   }
   if (isIos()) {
     return (
       <Nudge icon={<Smartphone size={20} />} title="Add Homewick to your Home Screen" onClose={snooze}>
-        In Safari, tap the Share button, then <strong>Add to Home Screen</strong>. Open Homewick from the new icon to get notifications. {steps}
+        In Safari: Share → <strong>Add to Home Screen</strong>. {steps}
       </Nudge>
     );
   }
   if (isAndroid()) {
     return (
       <Nudge icon={<Smartphone size={20} />} title="Put Homewick on your home screen" onClose={snooze}>
-        Open the browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. {steps}
+        Browser menu → <strong>Install app</strong>. {steps}
       </Nudge>
     );
   }
@@ -146,8 +144,6 @@ function NotifyNudge() {
           Turn on notifications
         </Button>
       }
-    >
-      Get reminders on this device, even when Homewick is closed.
-    </Nudge>
+    />
   );
 }

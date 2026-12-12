@@ -24,7 +24,7 @@ const CHOICES: Record<keyof PlatformRetention, { value: number; label: string }[
 
 const LABELS: Record<keyof PlatformRetention, { summary: string; label: string; hint?: string; saved: string }> = {
   activityDays: { summary: 'How long to keep the activity log', label: 'Keep the activity log for', saved: 'Activity will be kept for' },
-  trashDays: { summary: 'How long to keep deleted things', label: 'Keep deleted things for', hint: 'After this they are removed for good, with any files attached to them.', saved: 'Deleted things will be kept for' },
+  trashDays: { summary: 'How long to keep deleted things', label: 'Keep deleted things for', hint: 'Then they’re removed for good, with their files.', saved: 'Deleted things will be kept for' },
 };
 
 /** A fold-out for admins, named for what it holds: how long this kind of history is kept. Hidden from everyone else. */

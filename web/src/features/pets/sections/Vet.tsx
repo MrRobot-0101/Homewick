@@ -164,7 +164,7 @@ export function VetSection({ profile }: { profile: PetProfile }) {
         {appointments.length === 0 ? (
           <Card>
             <p className="pets-quiet">
-              No vet visits yet. {isAdult ? 'Add the next appointment.' : 'A grown-up can add the next appointment.'}
+              No vet visits yet.
             </p>
           </Card>
         ) : (
@@ -212,7 +212,7 @@ export function VetSection({ profile }: { profile: PetProfile }) {
         {records.length === 0 ? (
           <Card>
             <p className="pets-quiet">
-              No records yet. {isAdult ? 'Add each vaccination with the date the next one is due.' : ''}
+              No records yet.
             </p>
           </Card>
         ) : (
@@ -290,7 +290,7 @@ function AppointmentEditor({
   const costN = numberFrom(cost);
   const errors = {
     date: date ? null : 'Pick a date',
-    cost: cost.trim() && (costN === null || costN < 0) ? 'An amount in pounds, like 45 or 45.50' : null,
+    cost: cost.trim() && (costN === null || costN < 0) ? 'Enter an amount, like 45.50' : null,
     followUp: followUp && date && followUp <= date ? 'The follow-up should be after this visit' : null,
   };
 
@@ -364,7 +364,7 @@ function AppointmentEditor({
             <Field label="Vet">
               <TextInput value={vet} onChange={(e) => setVet(e.target.value)} placeholder="e.g. the practice name" maxLength={120} />
             </Field>
-            <Field label="Notes" hint="Things to ask, what to bring">
+            <Field label="Notes">
               <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
             </Field>
             {a && <Switch checked={done} onChange={setDone} label="This visit has happened" />}
@@ -424,7 +424,7 @@ function RecordEditor({ petId, petName, defaultVet, record: r, onClose }: { petI
       act.mutate(() => petsApi.updateRecord(saved.id, input), { onSuccess: onClose });
     } else {
       // Stay open after the first save so the certificate can be attached straight away.
-      act.mutate(() => petsApi.createRecord(petId, input), { onSuccess: (rec) => (toast('Saved — you can add the certificate now', 'success'), setSaved(rec)) });
+      act.mutate(() => petsApi.createRecord(petId, input), { onSuccess: (rec) => (toast('Saved. Now add the certificate.', 'success'), setSaved(rec)) });
     }
   };
   const remove = async () => {

@@ -220,7 +220,7 @@ function Loaded({
   const empty = q.isSuccess && files.length === 0 && uploads.length === 0;
   // A child sees only the paperwork a grown-up has shared with them.
   const sharedOnly = role === 'child' && isPaperwork(ownerType);
-  const hint = sharedOnly ? 'Only grown-ups can see these files.' : (emptyHint ?? (readOnly ? 'No files.' : 'No files yet — add a photo, a PDF or a document.'));
+  const hint = sharedOnly ? 'Only grown-ups can see these files.' : (emptyHint ?? (readOnly ? 'No files.' : 'No files yet.'));
 
   let body: ReactNode;
   if (q.isPending) {

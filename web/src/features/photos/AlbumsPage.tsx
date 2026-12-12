@@ -131,7 +131,6 @@ function FirstAlbum({ onNew }: { onNew: () => void }) {
         </span>
       </div>
       <h2>Start the family album</h2>
-      <p className="muted">An album for a holiday, a day out or a birthday. Favourites show on the wall display.</p>
       <Button variant="primary" size="lg" icon={<Plus size={20} />} onClick={onNew}>
         Create your first album
       </Button>
@@ -255,7 +254,7 @@ export function AlbumsPage() {
   }, [albums]);
 
   const totalPhotos = albums.reduce((sum, a) => sum + a.photoCount, 0);
-  const subtitle = albums.length ? `${plural(albums.length, 'album')} · ${plural(totalPhotos, 'photo')}` : 'Holidays, days out and birthdays';
+  const subtitle = albums.length ? `${plural(albums.length, 'album')} · ${plural(totalPhotos, 'photo')}` : undefined;
 
   return (
     <Page

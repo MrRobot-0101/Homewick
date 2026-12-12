@@ -14,7 +14,7 @@ const REASONS: Record<MoneyForecastMonth['notable'][number]['reason'], string> =
   'one-off': 'One-off',
   'price-change': 'New price starts',
   ends: 'Payments stop',
-  overdue: 'Overdue — still to pay',
+  overdue: 'Overdue',
 };
 
 /** The parts of a month's costs, firmest first, as the chart stacks them (bottom up) and the legend names them. */
@@ -210,13 +210,13 @@ export function ForecastPage() {
   // and everything else in Money stay readable.
   if (access !== 'full')
     return (
-      <MoneyPage subtitle="The next twelve months, month by month">
-        <EmptyState icon="🔒" title="Part of Homewick Plus" body="See the next twelve months from your bills, budgets and what comes in." />
+      <MoneyPage>
+        <EmptyState icon="🔒" title="Part of Homewick Plus" />
       </MoneyPage>
     );
 
   return (
-    <MoneyPage subtitle="The next twelve months, month by month">
+    <MoneyPage>
       <Loaded query={query} what="the forecast">
         {(f) => {
           if (f.totalCosts === 0 && f.totalIncome === 0 && f.totalEveryday === 0) {
@@ -225,7 +225,6 @@ export function ForecastPage() {
                 <EmptyState
                   icon="🔭"
                   title="Nothing to forecast yet"
-                  body="Add what comes in and your regular payments to see the year ahead."
                   action={
                     <Link to="/money/budget" className="h-btn h-btn--primary">
                       Start with the budget
@@ -286,8 +285,7 @@ export function ForecastPage() {
                 <div className="money-alerts">
                   {expensive.length > 0 && (
                     <p className="money-callout">
-                      <strong>{expensive.length === 1 ? 'One expensive month' : `${expensive.length} expensive months`}:</strong> {expensive.map((m) => `${monthLabel(m.month)} (${gbp0(m.costs + m.everyday)})`).join(', ')}. Tap a month on the chart to
-                      see why.
+                      <strong>{expensive.length === 1 ? 'One expensive month' : `${expensive.length} expensive months`}:</strong> {expensive.map((m) => `${monthLabel(m.month)} (${gbp0(m.costs + m.everyday)})`).join(', ')}.
                     </p>
                   )}
                   {tight.length > 0 && (
@@ -322,7 +320,7 @@ export function ForecastPage() {
                         </div>
                         {f.totalEveryday > 0 && (
                           <p className="money-quiet">
-                            Plus {gbp0(f.totalEveryday)} of everyday spending — food, fuel and the other budgets you have set — at {gbp0(f.totalEveryday / f.months.length)} a month.
+                            Plus {gbp0(f.totalEveryday)} of everyday spending from your budgets ({gbp0(f.totalEveryday / f.months.length)} a month).
                           </p>
                         )}
                       </Card>

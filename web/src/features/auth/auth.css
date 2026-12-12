@@ -51,5 +51,4 @@
 .auth__choice strong { display: block; }
 .auth__choice small { display: block; color: var(--text-2); font-size: var(--text-sm); }
 .auth__code { font-family: var(--font-mono, ui-monospace, monospace); font-size: clamp(2rem, 9vw, 3.25rem); font-weight: 700; letter-spacing: 0.12em; padding: var(--space-3) var(--space-5); border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); user-select: all; }
-.auth__steps { list-style: decimal; text-align: left; width: 100%; margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
 .auth__rules { list-style: disc; text-align: left; width: 100%; margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); color: var(--text-2); }

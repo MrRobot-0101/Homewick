@@ -58,7 +58,7 @@ export function PlacesManager() {
         <EmptyState
           icon={<MapPin size={28} />}
           title="No places yet"
-          body={isAdult ? 'Add home, school, work or the shops to get started.' : 'Ask a grown-up to add home, school or the shops.'}
+          body={isAdult ? undefined : 'Ask a grown-up to add some.'}
           action={
             isAdult ? (
               <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
@@ -187,10 +187,10 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
       const reason = err instanceof PositionError ? err.reason : 'unavailable';
       setFindProblem(
         reason === 'denied'
-          ? 'Location is blocked for Homewick on this device. Allow it in your browser or phone settings, or search for the address instead.'
+          ? 'Location is blocked. Search for the address instead.'
           : reason === 'unsupported'
-            ? "This device can't share its location here (it needs an https connection). Search for the address instead."
-            : "Couldn't find where you are just now. Try again, or search for the address instead.",
+            ? "Location needs https. Search for the address instead."
+            : "Couldn't find you. Try again or search.",
       );
     } finally {
       setLocating(false);
@@ -304,7 +304,7 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
               <Spinner size={16} /> Searching…
             </p>
           )}
-          {results && !searching && results.length === 0 && <p className="loc-hint">Nothing found for that. Try the town or the postcode on its own.</p>}
+          {results && !searching && results.length === 0 && <p className="loc-hint">Nothing found. Try just the town or postcode.</p>}
           {results && results.length > 0 && (
             <ul className="loc-results" aria-label="Search results">
               {results.slice(0, 6).map((r, i) => (
@@ -330,7 +330,7 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
               </span>
             </p>
           ) : (
-            <span className={showErrors ? 'loc-field__error' : 'loc-field__hint'}>{showErrors ? 'Search for the address or use where you are now' : 'Search for it, or stand there and use where you are now.'}</span>
+            <span className={showErrors ? 'loc-field__error' : 'loc-field__hint'}>{showErrors ? 'Search for the address or use where you are now' : 'Search, or use where you are now.'}</span>
           )}
         </div>
 

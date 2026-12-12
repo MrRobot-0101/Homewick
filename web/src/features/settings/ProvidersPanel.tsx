@@ -75,7 +75,7 @@ export function ProvidersPanel() {
       lastWeather &&
       !(await confirmDialog({
         title: `Switch off ${p.label}?`,
-        body: 'It is the only weather provider running, so the weather on Today and in Discover will stop.',
+        body: 'It’s the only weather provider, so weather will stop.',
         confirmLabel: 'Switch off',
         danger: true,
       }))
@@ -87,13 +87,7 @@ export function ProvidersPanel() {
   return (
     <SettingsSection
       title="Data providers"
-      description={
-        <>
-          Where weather, places, events and offers come from. This server is{' '}
-          <strong>{deployment === 'cloud' ? 'Homewick Cloud' : 'self-hosted'}</strong>
-          {commercial ? ', run commercially' : ', for personal use'}.
-        </>
-      }
+      description={`${deployment === 'cloud' ? 'Homewick Cloud' : 'Self-hosted'}${commercial ? ', commercial' : ', personal use'}.`}
       actions={<Pill tone={active ? 'success' : 'neutral'}>{active === 1 ? '1 running' : `${active} running`}</Pill>}
     >
       <Panel>
@@ -117,13 +111,15 @@ function ProviderRow({ p, busy, onToggle }: { p: ProviderInfo; busy: boolean; on
         <div className="set-row__title">
           <span>{p.label}</span> <Pill tone={STATE_TONE[p.state]}>{p.state === 'active' ? 'Running' : 'Off'}</Pill> <Pill tone={licence.tone}>{licence.label}</Pill>
         </div>
-        <div className="set-row__meta">
-          <span className="set-meta">{p.stateMessage}</span>
-        </div>
+        {p.state !== 'active' && (
+          <div className="set-row__meta">
+            <span className="set-meta">{p.stateMessage}</span>
+          </div>
+        )}
         {/* The licence's small print, for whoever runs the server: folded away so the list stays readable. */}
-        <p className="set-meta set-provider__summary">{p.licence.summary}</p>
         <details className="set-provider__more">
-          <summary>Technical details</summary>
+          <summary>Details</summary>
+        <p className="set-meta set-provider__summary">{p.licence.summary}</p>
         <div className="set-provider__perms" aria-label="What the licence allows">
           {PERMISSIONS.map(([key, label]) => {
             const allowed = Boolean(p.permissions[key]);

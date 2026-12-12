@@ -9,7 +9,7 @@ export function DiscoverPlusLock() {
     <div className="dsc-pluslock">
       <PlusNotice feature="discover.localIntegrations" />
       <p className="muted">
-        Ideas for days out, from the weather and the family calendar, are free: <Link to="/discover/days-out?view=ideas">see Days Out → Ideas</Link>.
+        Days-out ideas are free: <Link to="/discover/days-out?view=ideas">see Ideas</Link>.
       </p>
     </div>
   );

@@ -30,7 +30,7 @@ export function SameBillHistory() {
   const doUndo = async (m: MoneyMergeEntry) => {
     const ok = await confirmDialog({
       title: 'Undo this decision?',
-      body: m.action === 'merged' ? `${m.label} will be counted on its own again, as well as ${m.otherLabel ?? 'the other cost'}.` : `${m.label} goes back to how it was before.`,
+      body: m.action === 'merged' ? `${m.label} and ${m.otherLabel ?? 'the other cost'} will both be counted again.` : `${m.label} goes back to how it was.`,
       confirmLabel: 'Undo',
     });
     if (!ok) return;

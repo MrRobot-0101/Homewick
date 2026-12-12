@@ -71,7 +71,6 @@ export function InventoryPage() {
   return (
     <Page
       title="Kitchen"
-      subtitle="What’s in the freezer, fridge and cupboards"
       className="meals"
       actions={
         !isDisplay ? (
@@ -106,7 +105,7 @@ export function InventoryPage() {
       {inventory.isError && <EmptyState icon="🧊" title="The kitchen list would not load" body="Check your connection and try again." action={<Button onClick={() => inventory.refetch()}>Try again</Button>} />}
 
       {inventory.data && items.length === 0 && (
-        <EmptyState icon="🧊" title="Nothing here yet" body="Add what is in the freezer, fridge and cupboards." />
+        <EmptyState icon="🧊" title="Nothing here yet" />
       )}
 
       {urgent && urgent.items.length > 0 && (
@@ -126,7 +125,7 @@ export function InventoryPage() {
               ))}
             </div>
           ) : (
-            <p className="muted meals-small">None of your recipes use these — time for something inventive.</p>
+            <p className="muted meals-small">No recipes use these.</p>
           )}
         </Card>
       )}
@@ -375,7 +374,7 @@ function ItemSheet({ item, startPlace, onClose, onUsedUp }: { item: InventoryIte
       {item && (
         <div className="meals-itemactions">
           <Pill tone={STATE_TONE[item.state]}>{expiryText(item)}</Pill>
-          {item.dateSuggested && <span className="muted meals-small">A typical date for this kind of food — go by the packet if it has one.</span>}
+          {item.dateSuggested && <span className="muted meals-small">Typical date. Go by the packet.</span>}
           <div className="meals-itemactions__buttons">
             <Button variant="primary" icon={<Check size={18} />} onClick={usedAll} loading={consume.isPending}>
               Used it all
@@ -423,7 +422,7 @@ function ItemSheet({ item, startPlace, onClose, onUsedUp }: { item: InventoryIte
         label="Date on it (optional)"
         hint={
           !item && !dateTouched && suggestion.data
-            ? `${suggestion.data.text}. Change it if the packet says otherwise.`
+            ? `${suggestion.data.text}. Go by the packet.`
             : undefined
         }
       >

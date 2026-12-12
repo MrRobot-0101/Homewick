@@ -52,12 +52,12 @@ export function DetailPage() {
   const keepers = r.memberIds.map((memberId) => members.get(memberId)).filter((m) => m !== undefined);
 
   const setArchived = (archived: boolean) =>
-    update.mutate({ id: r.id, patch: { archived } }, { onSuccess: () => toast(archived ? 'Archived — no more reminders for this one' : 'Back on the list', 'success'), onError: toastError });
+    update.mutate({ id: r.id, patch: { archived } }, { onSuccess: () => toast(archived ? 'Archived. No more reminders' : 'Back on the list', 'success'), onError: toastError });
 
   const del = async () => {
     const ok = await confirmDialog({
       title: `Delete ${r.title}?`,
-      body: r.history.length ? 'Its price history goes too. If you just want it out of the way, archive it instead.' : 'This removes it and its reminders for good.',
+      body: r.history.length ? 'Its price history goes too. To keep it, archive instead.' : 'Its reminders go too.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -186,12 +186,10 @@ export function DetailPage() {
                   <Zap size={18} aria-hidden />
                   <span>
                     <strong>Energy check</strong>
-                    <span>See how your tariff compares with the price cap</span>
                   </span>
                 </Link>
               )}
               <LinkList links={r.compareLinks} />
-              {!isOfficialKind(r.kind) && <p className="rnw-footnote">These open in a new tab.</p>}
             </section>
           )}
 

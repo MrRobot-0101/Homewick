@@ -148,10 +148,10 @@ export function MileageTab({ v }: { v: VehicleDetail }) {
               <h2>Mileage allowance</h2>
             </div>
             <p>
-              The agreement allows <strong>{miles(v.finance.annualMileage ?? 0)} a year</strong> — {miles(allowance.allowedAtEnd)} on the clock by the end.
+              <strong>{miles(v.finance.annualMileage ?? 0)} a year</strong>, so {miles(allowance.allowedAtEnd)} by the end.
             </p>
             {allowance.projectedAtEnd === null ? (
-              <p className="veh-quiet">Add a couple of readings to see whether you are on track.</p>
+              <p className="veh-quiet">Add two readings to track this.</p>
             ) : allowance.excessMiles ? (
               <p className="veh-note veh-note--warning">
                 At this rate it will show about <strong>{miles(allowance.projectedAtEnd)}</strong> at the end: around {miles(allowance.excessMiles)} over
@@ -164,7 +164,7 @@ export function MileageTab({ v }: { v: VehicleDetail }) {
               </p>
             ) : (
               <p className="veh-note veh-note--good">
-                At this rate it will show about <strong>{miles(allowance.projectedAtEnd)}</strong> at the end — inside the allowance, with about {miles(allowance.allowedAtEnd - allowance.projectedAtEnd)} to spare.
+                At this rate it will show about <strong>{miles(allowance.projectedAtEnd)}</strong> at the end, with about {miles(allowance.allowedAtEnd - allowance.projectedAtEnd)} to spare.
               </p>
             )}
             {m.estimatedNow !== null && (

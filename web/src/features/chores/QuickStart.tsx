@@ -59,7 +59,6 @@ export function QuickStart({ existing, today, onClose }: { existing: Chore[]; to
         </>
       }
     >
-      <p className="muted">Tap the jobs your house needs. You can change them afterwards.</p>
       <ul className="chores-presets">
         {CHORE_PRESETS.map((p) => {
           const added = have.has(p.title.toLowerCase());

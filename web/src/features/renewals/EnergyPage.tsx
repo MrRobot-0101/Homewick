@@ -15,7 +15,7 @@ import { CapStaleNote, PriceCapPanel, usePriceCap } from './PriceCap';
 const OFGEM_CAP_URL = 'https://www.ofgem.gov.uk/energy-price-cap';
 
 /** The way back, then the page title — the kit's Page header would put them the other way round. */
-const Header = ({ subtitle }: { subtitle: string }) => (
+const Header = () => (
   <>
     <Link to="/renewals" className="rnw-back">
       <ChevronLeft size={18} aria-hidden /> Renewals
@@ -23,7 +23,6 @@ const Header = ({ subtitle }: { subtitle: string }) => (
     <header className="h-page__header rnw-energy__header">
       <div className="h-page__titles">
         <h1>Energy check</h1>
-        <p className="muted">{subtitle}</p>
       </div>
     </header>
   </>
@@ -118,7 +117,7 @@ function TariffCard({ tariff, annualCost, onEdit }: { tariff: EnergyTariff; annu
       </dl>
 
       <p className="rnw-footnote">
-        {typical ? `Worked out for a typical home: ${usage.join(' and ')} a year.` : `Worked out from your usage: ${usage.join(' and ')} a year.`}
+        {typical ? `Based on a typical home: ${usage.join(' and ')} a year.` : `Based on your usage: ${usage.join(' and ')} a year.`}
       </p>
     </Card>
   );
@@ -156,7 +155,7 @@ function FixReminder({ tariff, renewals }: { tariff: EnergyTariff; renewals: Ren
     } else {
       create.mutate(
         { kind: 'energy', title: meta.title, provider: tariff.supplier, renewalDate: end, repeatMonths: 12, pricePeriod: 'month', autoRenews: false },
-        { onSuccess: () => toast('Reminder added — Homewick will nudge you about 7 weeks before', 'success'), onError: toastError },
+        { onSuccess: () => toast('Reminder added', 'success'), onError: toastError },
       );
     }
   };
@@ -173,7 +172,7 @@ function FixReminder({ tariff, renewals }: { tariff: EnergyTariff; renewals: Ren
           </>
         ) : (
           <>
-            Your fixed deal ends on <strong>{longDate(end)}</strong>. Want a reminder in good time to compare before it does?
+            Your fixed deal ends on <strong>{longDate(end)}</strong>.
           </>
         )}
       </p>
@@ -249,7 +248,7 @@ function ReferenceCard({ reference: ref, currentAnnualCost, exitFee, onEdit, onR
           <dt>
             <span aria-hidden>🔥</span> Gas
           </dt>
-          <dd>{ref.gasUnitRate !== null && ref.gasStandingCharge !== null ? <Rates unit={ref.gasUnitRate} standing={ref.gasStandingCharge} /> : <span className="muted">Not included — compared on electricity only</span>}</dd>
+          <dd>{ref.gasUnitRate !== null && ref.gasStandingCharge !== null ? <Rates unit={ref.gasUnitRate} standing={ref.gasStandingCharge} /> : <span className="muted">Not included: compared on electricity only</span>}</dd>
         </div>
       </dl>
 
@@ -302,7 +301,7 @@ export function EnergyPage() {
   if (!comparison) {
     return (
       <Page className="rnw rnw-energy">
-        <Header subtitle="How your gas and electricity tariff compares" />
+        <Header />
         {query.isPending ? <LoadingBlock label="Checking your tariff…" /> : <LoadError what="the energy check" error={query.error} onRetry={() => void query.refetch()} />}
       </Page>
     );
@@ -314,12 +313,9 @@ export function EnergyPage() {
   if (!comparison.available || !tariff || comparison.currentAnnualCost === null) {
     return (
       <Page className="rnw rnw-energy">
-        <Header subtitle="See how your gas and electricity tariff compares" />
+        <Header />
         <Card className="rnw-energy__setup">
           <h2>Start with your tariff</h2>
-          <p className="muted">
-            Compare what your tariff costs over a year with the Ofgem price cap and one supplier’s published prices.
-          </p>
           <TariffForm tariff={tariff} formId="rnw-tariff-form" onBusy={setSaving} />
           <div className="rnw-energy__save">
             <Button variant="primary" type="submit" form="rnw-tariff-form" loading={saving}>
@@ -339,7 +335,7 @@ export function EnergyPage() {
   const capStale = cap?.id === 'price-cap' && Boolean(cap.stale);
 
   const remove = async (ref: EnergyReference) => {
-    const ok = await confirmDialog({ title: `Remove ${ref.name}?`, body: 'It comes out of the comparison. You can add another whenever you like.', confirmLabel: 'Remove', danger: true });
+    const ok = await confirmDialog({ title: `Remove ${ref.name}?`, confirmLabel: 'Remove', danger: true });
     if (ok) removeManual.mutate();
   };
 
@@ -347,13 +343,13 @@ export function EnergyPage() {
     refresh.mutate(undefined, {
       onSuccess: (fresh) => {
         const got = fresh.references.some((r) => r.source === 'supplier');
-        toast(got ? 'Prices are up to date' : 'Couldn’t reach the supplier’s price list just now — showing what Homewick already has', got ? 'success' : 'info');
+        toast(got ? 'Prices are up to date' : 'Couldn’t reach the supplier — showing saved prices', got ? 'success' : 'info');
       },
     });
 
   return (
     <Page className="rnw rnw-energy">
-      <Header subtitle="How your gas and electricity tariff compares" />
+      <Header />
 
       <VerdictBanner comparison={comparison} />
 
@@ -366,7 +362,6 @@ export function EnergyPage() {
         <section className="rnw-energy__links" aria-label="Where to compare">
           <SectionTitle>Compare the whole market</SectionTitle>
           <LinkList links={comparison.compareLinks} />
-          <p className="rnw-footnote">These open in a new tab.</p>
         </section>
 
         <section className="rnw-energy__refs" aria-label="What Homewick compares against">
@@ -389,7 +384,7 @@ export function EnergyPage() {
                 <TriangleAlert size={20} aria-hidden />
                 <div>
                   <p>
-                    <strong>Homewick’s price cap figures are out of date.</strong> They are for the period that ended on {cap.periodTo ? longDate(cap.periodTo) : 'a while ago'}.
+                    <strong>Price cap figures out of date.</strong> {cap.periodTo ? `Period ended ${longDate(cap.periodTo)}.` : ''}
                   </p>
                   <div className="rnw-stale__actions">
                     <Button onClick={() => setQuote({ priceCap: true, hasGas })}>Enter the current cap</Button>
@@ -422,7 +417,7 @@ export function EnergyPage() {
 
           <p className="rnw-footnote">
             {hasSupplier && comparison.checkedAt
-              ? `Supplier prices checked ${formatDistanceToNow(parseISO(comparison.checkedAt), { addSuffix: true })}, for the region of the postcode in Settings (London if there isn’t one).`
+              ? `Supplier prices checked ${formatDistanceToNow(parseISO(comparison.checkedAt), { addSuffix: true })}.`
               : cap
                 ? 'Supplier prices aren’t available right now.'
                 : null}
@@ -439,7 +434,7 @@ export function EnergyPage() {
       {priceCap.data && <PriceCapPanel cap={priceCap.data} />}
 
       <p className="rnw-footnote rnw-footnote--page">
-        Estimates, including VAT, for paying by Direct Debit. Check the real figures on a comparison site before you switch.
+        Estimates, including VAT, by Direct Debit.
       </p>
 
       <Modal

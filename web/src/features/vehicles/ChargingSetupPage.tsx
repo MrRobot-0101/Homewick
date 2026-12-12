@@ -13,10 +13,9 @@ const MODES: { value: ChargingTariffMode; label: string }[] = [
   { value: 'overnight', label: 'Overnight rate' },
   { value: 'agile', label: 'Half-hourly' },
 ];
-const MODE_HELP: Record<ChargingTariffMode, string> = {
-  standard: 'The same price whenever you charge.',
-  overnight: 'Cheaper hours overnight, such as Economy 7 or Octopus Go.',
-  agile: 'Octopus Agile, where the price changes every half hour. Prices are fetched from Octopus.',
+const MODE_HELP: Partial<Record<ChargingTariffMode, string>> = {
+  overnight: 'Such as Economy 7 or Octopus Go.',
+  agile: 'Octopus Agile.',
 };
 const isClock = (text: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
 
@@ -95,7 +94,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
   const needsStandard = !useHousehold && setup.householdRate === null && d.mode !== 'agile';
   const ownNeeded = setup.householdRate !== null && d.rateSource === 'own' && d.mode !== 'agile';
   const errors = {
-    standardRate: badRate(n.standardRate) ? 'Pence a unit, such as 24.5' : (needsStandard || ownNeeded) && n.standardRate === null ? 'It is on your bill as the unit rate, in pence per kWh' : null,
+    standardRate: badRate(n.standardRate) ? 'Pence a unit, such as 24.5' : (needsStandard || ownNeeded) && n.standardRate === null ? 'The unit rate, in pence per kWh' : null,
     peakRate: d.mode === 'overnight' && badRate(n.peakRate) ? 'Pence a unit, such as 38' : null,
     peakEnd: d.mode === 'overnight' && n.peakRate !== null && !Number.isNaN(n.peakRate) && (!isClock(d.peakStart) || !isClock(d.peakEnd) || d.peakStart === d.peakEnd) ? 'Two different times' : null,
     homeChargerKw: Number.isNaN(n.homeChargerKw) || n.homeChargerKw === null || n.homeChargerKw < 1 || n.homeChargerKw > 50 ? 'kW, such as 7.4' : null,
@@ -157,7 +156,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
             <div className="veh-tabs">
               <SegmentedControl options={MODES} value={d.mode} onChange={(mode) => set({ mode })} />
             </div>
-            <p className="veh-footnote">{MODE_HELP[d.mode]}</p>
+            {MODE_HELP[d.mode] && <p className="veh-footnote">{MODE_HELP[d.mode]}</p>}
           </div>
 
           {d.mode !== 'agile' && setup.householdRate !== null && (
@@ -173,8 +172,8 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
               />
               <p className="veh-footnote">
                 {d.rateSource === 'household'
-                  ? `Uses the unit rate from your energy tariff under Renewals & bills.${d.mode === 'overnight' ? ' Add the overnight price below.' : ''}`
-                  : 'For a car charged on a different meter or tariff.'}
+                  ? `From your energy tariff.${d.mode === 'overnight' ? ' Add the overnight price below.' : ''}`
+                  : 'For a different meter or tariff.'}
               </p>
             </div>
           )}
@@ -307,7 +306,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
                 onChange={(fuelPriceMode) => set({ fuelPriceMode })}
               />
               <p className="veh-footnote">
-                {d.fuelPriceMode === 'feed' ? 'The average price at filling stations near home, fetched once a day.' : 'Always use the prices below.'}
+                {d.fuelPriceMode === 'feed' ? 'Average near home, daily.' : 'Always use the prices below.'}
               </p>
             </div>
           )}
@@ -342,19 +341,19 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
               <h2>The next 24 hours</h2>
             </div>
             <PriceChart slots={prices} />
-            <p className="veh-footnote">Pence a unit, half hour by half hour.{prices.some((p) => p.estimated) ? ' Paler bars are stand-ins until the real prices are published.' : ''}</p>
+            <p className="veh-footnote">Pence a unit, half hour by half hour.{prices.some((p) => p.estimated) ? ' Paler bars are estimates.' : ''}</p>
           </Card>
         ) : (
           <Card>
             <div className="veh-cardhead">
-              <h2>How Homewick uses this</h2>
+              <h2>Charging cost</h2>
             </div>
             <p className="veh-quiet">
               {setup.mode === 'agile'
-                ? `Half-hourly prices are not in yet.${setup.effectiveStandardRate !== null ? ` Until they are, Homewick uses ${rate(setup.effectiveStandardRate)} a unit.` : ''}`
+                ? `Half-hourly prices not in yet.${setup.effectiveStandardRate !== null ? ` Using ${rate(setup.effectiveStandardRate)} a unit.` : ''}`
                 : setup.ready
-                ? `Every charge is costed at ${setup.effectiveStandardRate !== null ? rate(setup.effectiveStandardRate) : 'your price'} a unit.`
-                : 'Add what you pay to see what a charge costs and the cheapest time to plug in.'}
+                ? `${setup.effectiveStandardRate !== null ? rate(setup.effectiveStandardRate) : 'Your price'} a unit.`
+                : 'Add what you pay.'}
             </p>
           </Card>
         )}
@@ -371,7 +370,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
 function FuelSource({ figure }: { figure: FuelPriceFigure }) {
   const when = ago(figure.updatedAt);
   if (figure.source === 'feed') return <>In use: {rate(figure.pence)} from forecourt prices{when ? `, last updated ${when}` : ''}.</>;
-  if (figure.source === 'default') return <>Homewick’s starting figure. Change it to what you pay.</>;
+  if (figure.source === 'default') return <>Default figure.</>;
   return <>Your own figure{figure.updatedAt ? `, last changed ${longDate(figure.updatedAt.slice(0, 10))}` : ''}.</>;
 }
 
@@ -395,7 +394,7 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
   const store = (enabled: boolean) =>
     save.mutate(
       { enabled, urls: list, radiusMiles: radiusBad ? feed.radiusMiles : radiusNum! },
-      { onSuccess: () => toast(enabled ? 'Saved. Fetching prices in the background.' : 'Forecourt prices are off', 'success'), onError: toastError },
+      { onSuccess: () => toast(enabled ? 'Saved. Fetching prices.' : 'Forecourt prices are off', 'success'), onError: toastError },
     );
   const fetched = ago(feed.fetchedAt);
   const avg = feed.averages;
@@ -405,15 +404,12 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
         <h2>Forecourt fuel prices</h2>
         <Pill tone="quiet">Admins only</Pill>
       </div>
-      <p className="veh-footnote">
-        Optional. Fetches the prices fuel retailers publish once a day and uses the average near home.
-      </p>
-      <Switch checked={feed.enabled} onChange={(on) => store(on)} label="Fetch forecourt prices" description="Your own petrol and diesel prices stay as the fall-back." disabled={save.isPending} />
+      <Switch checked={feed.enabled} onChange={(on) => store(on)} label="Fetch forecourt prices" description="Your own prices are the fall-back." disabled={save.isPending} />
       <MoreOptions label="More options: the price feeds">
-        <Field label="Feed addresses, one per line" hint="Each retailer’s published JSON file (https:// only).">
+        <Field label="Feed addresses, one per line" hint="https:// only.">
           <TextArea rows={5} value={urls} onChange={(e) => setUrls(e.target.value)} placeholder="https://…/fuel_prices_data.json" />
         </Field>
-        <NumField label="“Near home” means within" value={radius} onChange={setRadius} after="miles" decimal={false} error={radiusBad ? '1 to 100' : null} hint="Uses the home postcode in Settings." />
+        <NumField label="“Near home” means within" value={radius} onChange={setRadius} after="miles" decimal={false} error={radiusBad ? '1 to 100' : null} />
         <div className="veh-savebar">
           <Button size="sm" variant="primary" loading={save.isPending} disabled={radiusBad} onClick={() => store(feed.enabled)}>
             Save feeds
@@ -429,7 +425,7 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
               : feed.attemptedAt
                 ? 'No prices yet.'
                 : 'Not yet fetched.'}
-            {feed.nextTryAt ? ` Homewick will try again ${new Date(feed.nextTryAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : ''}
+            {feed.nextTryAt ? ` Retrying ${new Date(feed.nextTryAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : ''}
           </p>
           <Button
             size="sm"
@@ -449,7 +445,7 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
 export function ChargingSetupPage() {
   const query = useChargingSetup();
   return (
-    <Page title="Electricity for charging" subtitle="One set-up for the whole household." className="veh">
+    <Page title="Electricity for charging" className="veh">
       <BackLink />
       {query.isPending ? <LoadingBlock /> : query.isError ? <LoadError what="the electricity set-up" error={query.error} onRetry={() => void query.refetch()} /> : <SetupForm setup={query.data} />}
     </Page>

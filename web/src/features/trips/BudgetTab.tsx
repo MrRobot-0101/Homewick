@@ -90,10 +90,10 @@ function BudgetEditor({ trip, budget, open, onClose }: { trip: TripDetail; budge
           })}
         </div>
         <div className="trips-form__row">
-          <Field label="Holiday money" hint="Optional: the currency you will spend in" error={showErrors && errors.currency}>
+          <Field label="Holiday money" hint="Optional" error={showErrors && errors.currency}>
             <TextInput value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="EUR" maxLength={3} autoCapitalize="characters" />
           </Field>
-          <Field label={`How many ${currency.trim().toUpperCase() || 'of them'} to £1?`} hint="Type in the rate you got" error={showErrors && errors.rate}>
+          <Field label={`How many ${currency.trim().toUpperCase() || 'of them'} to £1?`} error={showErrors && errors.rate}>
             <TextInput value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder="1.17" disabled={!currency.trim()} />
           </Field>
         </div>
@@ -295,7 +295,6 @@ export function BudgetTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon={<PiggyBank size={44} />}
           title="Set a holiday budget"
-          body="Say roughly what you want to spend on travel, somewhere to stay, food and activities."
           action={
             <div className="trips-empty-actions">
               <Button variant="primary" onClick={() => setEditing(true)}>

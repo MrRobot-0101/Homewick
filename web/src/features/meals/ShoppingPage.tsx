@@ -23,7 +23,7 @@ const things = (n: number) => `${n} thing${n === 1 ? '' : 's'}`;
 
 /** "Added 12 things to Shopping. 3 were already on it." */
 export function addedText(r: ShoppingAddResult): string {
-  if (r.added === 0) return r.alreadyOn === 1 ? `It was already on ${r.listName}.` : `All ${r.alreadyOn} were already on ${r.listName}. Nothing new to add.`;
+  if (r.added === 0) return r.alreadyOn === 1 ? `It was already on ${r.listName}.` : `All ${r.alreadyOn} were already on ${r.listName}.`;
   const already = r.alreadyOn === 0 ? '' : ` ${r.alreadyOn} ${r.alreadyOn === 1 ? 'was' : 'were'} already on it.`;
   return `Added ${things(r.added)} to ${r.listName}.${already}`;
 }
@@ -223,7 +223,7 @@ export function ShoppingPage() {
         <EmptyState
           icon="🧺"
           title={plan.mealCount === 0 ? 'No meals planned for these days' : 'Nothing to buy'}
-          body={plan.mealCount === 0 ? 'Plan some meals first.' : `The meals planned (${plan.freeTextMeals.join(', ')}) have no recipe, so there are no ingredients to add up.`}
+          body={plan.mealCount === 0 ? 'Plan some meals first.' : `No recipe for ${plan.freeTextMeals.join(', ')}.`}
           action={<Button onClick={() => navigate('/meals')}>Go to the plan</Button>}
         />
       )}
@@ -232,7 +232,7 @@ export function ShoppingPage() {
         <>
           <p className="muted meals-shopsummary">
             {plan.mealCount} meal{plan.mealCount === 1 ? '' : 's'} planned.
-            {plan.freeTextMeals.length > 0 ? ` Nothing to buy for ${plan.freeTextMeals.join(', ')}.` : ''} We’ve unticked what you already have. Check the cupboard for the rest.
+            {plan.freeTextMeals.length > 0 ? ` Nothing to buy for ${plan.freeTextMeals.join(', ')}.` : ''} What you have is unticked.
           </p>
           {(plan.earlierMeals?.length ?? 0) > 0 && (
             <p className="meals-note">
@@ -306,7 +306,7 @@ export function ShoppingPage() {
               </strong>
               <span className="muted">
                 {' '}
-                {plan.rough ? 'Prices marked ~ are rough guides from typical UK prices.' : ''}
+                {plan.rough ? '~ means a rough guide.' : ''}
                 {unpriced > 0 ? ` ${unpriced} item${unpriced === 1 ? ' has' : 's have'} no price yet.` : ''}
               </span>
             </p>
@@ -340,7 +340,7 @@ export function ShoppingPage() {
                   </Button>
                 </div>
               ))}
-            {!isDisplay && !listsOn && <p className="muted">Lists are switched off. An admin can turn them on in Settings.</p>}
+            {!isDisplay && !listsOn && <p className="muted">Lists are switched off.</p>}
           </Card>
         </>
       )}

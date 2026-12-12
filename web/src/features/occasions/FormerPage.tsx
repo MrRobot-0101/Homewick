@@ -10,7 +10,7 @@ import { LoadError, Pill, Tabs } from './parts';
 function GiftLine({ gift }: { gift: ArchivedGift }) {
   const remove = useDeleteArchivedGift();
   const del = async () => {
-    if (!(await confirmDialog({ title: `Delete “${gift.name}” for good?`, body: 'It won’t go to Recently deleted, so it can’t be put back.', confirmLabel: 'Delete for good', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete “${gift.name}” for good?`, body: 'It can’t be restored.', confirmLabel: 'Delete for good', danger: true }))) return;
     remove.mutate(gift.id, { onSuccess: () => toast('Deleted for good', 'success'), onError: toastError });
   };
   const when = [gift.occasion, gift.year].filter(Boolean).join(' ') || 'Any time';
@@ -37,7 +37,7 @@ function FormerCard({ entry }: { entry: FormerMemberArchive }) {
   const everything = async () => {
     const ok = await confirmDialog({
       title: `Delete everything kept for ${entry.name}?`,
-      body: 'Their presents, receipts, budgets and the notes about them are deleted for good, including any you can’t see. This can’t be undone.',
+      body: 'Their presents, receipts, budgets and notes are deleted for good, including any you can’t see.',
       confirmLabel: 'Delete everything',
       danger: true,
     });
@@ -81,20 +81,17 @@ function FormerCard({ entry }: { entry: FormerMemberArchive }) {
 export function FormerPage() {
   const archive = useFormerArchive();
   return (
-    <Page title="People who have left" subtitle="Presents kept after someone left the household" className="occ">
+    <Page title="People who have left" className="occ">
       <Link to="/occasions/gifts" className="occ-back">
         <ArrowLeft size={18} aria-hidden /> Gifts
       </Link>
       <Tabs />
-      <p className="muted occ-hint">
-        They are out of every list and total.
-      </p>
       {archive.isPending ? (
         <LoadingBlock />
       ) : archive.isError ? (
         <LoadError what="the presents kept" onRetry={() => void archive.refetch()} />
       ) : archive.data.length === 0 ? (
-        <EmptyState icon="📦" title="Nothing kept" body="Nobody who has left had presents or notes waiting for them." />
+        <EmptyState icon="📦" title="Nothing kept" />
       ) : (
         <div className="occ-recipients">
           {archive.data.map((e) => (

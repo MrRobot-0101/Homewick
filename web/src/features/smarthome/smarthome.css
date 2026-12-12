@@ -197,8 +197,7 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 .sh-connected svg, .sh-result svg { flex: none; margin-top: 2px; color: var(--success); }
 .sh-connected.is-problem, .sh-result.is-bad { background: var(--warning-soft); }
 .sh-connected.is-problem svg, .sh-result.is-bad svg { color: var(--warning); }
-.sh-help ol { list-style: decimal; padding-left: 1.4em; display: flex; flex-direction: column; gap: var(--space-2); }
-.sh-help .muted { font-size: var(--text-sm); }
+.sh-setup__narrow { max-width: 40rem; }
 
 .sh-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .sh-intro p { flex: 1 1 320px; max-width: 70ch; }

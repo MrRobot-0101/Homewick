@@ -43,7 +43,7 @@ export function LayoutSection() {
   const cards = arrangeCards(availableCards({ role: role ?? 'child', disabledModules: settings?.disabledModules ?? [] }), prefs, true);
   return (
     <>
-      <SettingsSection title="Your shortcuts" description="The first two sit in the bar at the bottom of your phone.">
+      <SettingsSection title="Your shortcuts" description="The first two go in the bottom bar on phones.">
         <Panel>
           <div className="set-rows">
             {[...starred, ...others].map((a) => {
@@ -113,7 +113,7 @@ function TodayEditor({ cards }: { cards: TodayCardDef[] }) {
   const reset = async () => {
     const ok = await confirmDialog({
       title: 'Put your Today page back as it was?',
-      body: 'Every card goes back to its usual place and size. Your shortcuts stay as they are.',
+      body: 'Your shortcuts stay as they are.',
       confirmLabel: 'Reset',
     });
     if (ok) save(RESET_TODAY, 'Today is back to the default');
@@ -143,7 +143,6 @@ function TodayEditor({ cards }: { cards: TodayCardDef[] }) {
             );
           }}
         />
-        <p className="muted dash-row__note">Narrow cards sit in the right-hand column and wide ones in the left on a tablet or computer; full-width cards go across the top. On a phone, cards are one under another.</p>
         <div className="dash-actions">
           <Button icon={<RotateCcw size={18} />} disabled={!todayCustomised(prefs) || update.isPending} onClick={reset}>
             Reset to default

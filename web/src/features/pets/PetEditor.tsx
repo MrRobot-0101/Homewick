@@ -87,7 +87,7 @@ export function PetEditor({ pet, onClose, stay }: { pet?: Pet; onClose: () => vo
     if (!pet) return;
     const ok = await confirmDialog({
       title: `Delete ${pet.name}?`,
-      body: 'This removes everything kept here about them — feeding, medicine, vet visits, records and weights. If they are no longer with you, moving them to "No longer with us" keeps the memories.',
+      body: 'Everything about them is deleted. To keep their history, move them to "No longer with us" instead.',
       confirmLabel: 'Delete everything',
       danger: true,
     });
@@ -206,7 +206,7 @@ export function PetEditor({ pet, onClose, stay }: { pet?: Pet; onClose: () => vo
               </Field>
             </div>
 
-            <Field label="Notes" hint="Likes, dislikes, allergies, where the lead lives">
+            <Field label="Notes">
               <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} />
             </Field>
 
@@ -229,7 +229,7 @@ export function PetEditor({ pet, onClose, stay }: { pet?: Pet; onClose: () => vo
             />
             {can.medicate &&
               (children.length === 0 ? (
-                <p className="pets-hint">There are no children in the family yet. Add one in Settings, then choose them here.</p>
+                <p className="pets-hint">No children in the family yet. Add one in Settings.</p>
               ) : (
                 <div className="pets-fieldset" role="group" aria-label="Which children can give medicine">
                   <span className="h-field__label">Which children</span>

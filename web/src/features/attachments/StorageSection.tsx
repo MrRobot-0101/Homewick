@@ -37,7 +37,7 @@ export function StorageSection() {
     }
   }, [q.data, quota]);
 
-  if (!isAdmin) return <EmptyState title="Admins only" body="Ask an admin to look at the family’s storage." />;
+  if (!isAdmin) return <EmptyState title="Admins only" />;
   if (q.isPending) return <LoadingBlock label="Adding up the files…" />;
   if (q.isError) return <EmptyState title="Storage couldn’t be checked" body={q.error.message} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
 
@@ -72,11 +72,11 @@ export function StorageSection() {
               </span>
             )}
             {u.full ? (
-              <p className="storage__alert is-full">The storage is full, so new files and photos can’t be added. Delete some, or raise the limit below.</p>
+              <p className="storage__alert is-full">Storage is full. Delete some files or raise the limit below.</p>
             ) : u.warning ? (
-              <p className="storage__alert">Nearly full: {pct}% used. New uploads will be refused once the limit is reached.</p>
+              <p className="storage__alert">Nearly full: {pct}% used.</p>
             ) : null}
-            {u.deletedBytes > 0 && <p className="storage__note">Another {formatSize(u.deletedBytes)} is in Recently deleted. It doesn’t count.</p>}
+            {u.deletedBytes > 0 && <p className="storage__note">Another {formatSize(u.deletedBytes)} is in Recently deleted (not counted).</p>}
           </div>
         </Card>
       </SettingsSection>

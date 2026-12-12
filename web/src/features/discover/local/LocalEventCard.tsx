@@ -78,7 +78,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
         </ul>
         <p className="lev-source muted">
           From {e.sources.map((s) => s.label).join(', ')}
-          <SimulatedTag label="Sample (demo)" title="Sample (demo): a made-up listing for the demo household, not a real event." />
+          <SimulatedTag label="Sample (demo)" title="Made-up demo listing, not a real event" />
         </p>
       </div>
       <div className="dsc-card__actions dsc-event__actions lev-card__actions">

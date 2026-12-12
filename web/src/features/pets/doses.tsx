@@ -71,7 +71,7 @@ export function useGiveDose(): { give: (target: GiveTarget) => void | Promise<vo
           if (isAdult && !isDisplay && !extra.override) {
             const again = await confirmDialog({
               title: err.code === 'already_given' ? 'Already given' : 'Given a moment ago',
-              body: `${err.message} Only record another dose if ${target.petName} really has had an extra one — the vet's limits still apply.`,
+              body: `${err.message} Only record it if ${target.petName} really had an extra dose. The vet's limits still apply.`,
               confirmLabel: 'Record another dose',
               cancelLabel: 'Leave it',
             });
@@ -241,7 +241,7 @@ export function DoseFixSheet({ dose, med, onClose }: { dose: PetDose; med: PetMe
   const [tried, setTried] = useState(false);
   const n = numberFrom(amount);
   const errors = {
-    reason: reason.trim() ? null : 'Say why, so everyone can see what happened',
+    reason: reason.trim() ? null : 'Say why',
     when: mode === 'correct' && (!when || Number.isNaN(Date.parse(when))) ? 'Pick when it was given' : null,
     amount: mode === 'correct' && amount.trim() && (n === null || n <= 0) ? 'A number, like 1 or 2.5' : null,
   };
@@ -253,7 +253,7 @@ export function DoseFixSheet({ dose, med, onClose }: { dose: PetDose; med: PetMe
     if (mode === 'void') {
       act.mutate(() => petsApi.voidDose(dose.id, { reason: reason.trim() }), {
         onSuccess: () => {
-          toast('Dose struck off — it stays on the log', 'success');
+          toast('Dose struck off', 'success');
           onClose();
         },
       });
@@ -269,7 +269,7 @@ export function DoseFixSheet({ dose, med, onClose }: { dose: PetDose; med: PetMe
         }),
       {
         onSuccess: () => {
-          toast('Dose corrected — the original stays on the log', 'success');
+          toast('Dose corrected', 'success');
           onClose();
         },
       },
@@ -303,8 +303,8 @@ export function DoseFixSheet({ dose, med, onClose }: { dose: PetDose; med: PetMe
         />
         <p className="pets-hint">
           {mode === 'void'
-            ? 'The dose stops counting, any tablet goes back in the box, and the record stays on the log, struck off.'
-            : 'The original stays on the log as corrected. The corrected dose must still keep to the vet’s limits.'}
+            ? 'It stops counting, stock goes back up, and it stays on the log struck off.'
+            : 'The original stays on the log. The vet’s limits still apply.'}
         </p>
         {mode === 'correct' && (
           <>

@@ -60,20 +60,20 @@ export interface ProviderService {
 
 const STATE_MESSAGES: Record<ProviderState, string> = {
   active: 'Running.',
-  'off-by-admin': 'Switched off by an admin.',
-  'off-by-default': 'Off until an admin switches it on.',
-  'needs-setup': 'Needs setting up by the server operator before it can run.',
-  'awaiting-approval': 'Off until the operator records the provider’s written agreement.',
-  'not-for-commercial-use': 'Its licence does not allow commercial use, so it stays off here.',
-  'not-for-this-deployment': 'Its licence does not allow it on this kind of server.',
-  withdrawn: 'No longer used by Homewick.',
+  'off-by-admin': 'Switched off.',
+  'off-by-default': 'Off by default.',
+  'needs-setup': 'Needs server setup.',
+  'awaiting-approval': 'Awaiting provider agreement.',
+  'not-for-commercial-use': 'Not licensed for commercial use.',
+  'not-for-this-deployment': 'Not licensed for this server.',
+  withdrawn: 'No longer used.',
 };
 
 const NEED_MESSAGES: Record<ProviderNeed, string> = {
-  'open-meteo-key': 'Needs an Open-Meteo commercial API key (HOMEWICK_OPEN_METEO_API_KEY) on the server.',
-  'awin-key': 'Needs an Awin API key and approved feed ids (HOMEWICK_AWIN_API_KEY, HOMEWICK_AWIN_FEED_IDS) on the server.',
-  'skiddle-feeds': 'Needs the Skiddle affiliate feed addresses (HOMEWICK_SKIDDLE_FEED_URLS) on the server.',
-  'ticketmaster-key': 'Needs a Ticketmaster API key (Settings → Integrations).',
+  'open-meteo-key': 'Needs HOMEWICK_OPEN_METEO_API_KEY on the server.',
+  'awin-key': 'Needs HOMEWICK_AWIN_API_KEY and HOMEWICK_AWIN_FEED_IDS on the server.',
+  'skiddle-feeds': 'Needs HOMEWICK_SKIDDLE_FEED_URLS on the server.',
+  'ticketmaster-key': 'Needs a Ticketmaster API key.',
 };
 
 export interface ProviderInputs {

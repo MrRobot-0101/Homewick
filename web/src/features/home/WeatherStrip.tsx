@@ -88,7 +88,6 @@ export function WeatherStrip({ now }: { now: Date }) {
           </span>
           <span className="home-nudge__text">
             <strong>No forecast right now</strong>
-            <span>The weather for {settings.locationName || 'your area'} will show here once Homewick can fetch it.</span>
           </span>
         </div>
       );
@@ -100,8 +99,7 @@ export function WeatherStrip({ now }: { now: Date }) {
           <MapPin size={20} aria-hidden />
         </span>
         <span className="home-nudge__text">
-          <strong>Set your location in Settings</strong>
-          <span>Then today’s weather shows up here.</span>
+          <strong>Set your location for the weather</strong>
         </span>
       </Link>
     );
@@ -162,7 +160,7 @@ export function WeatherStrip({ now }: { now: Date }) {
                 </span>
               )}
               {forecast.locationName}
-              <SimulatedTag title="Simulated weather: a made-up forecast for the demo household." />
+              <SimulatedTag title="A made-up forecast for the demo." />
             </span>
             {day && (
               <span className="home-weather__brief tabular">

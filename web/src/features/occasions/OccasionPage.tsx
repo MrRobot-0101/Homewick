@@ -53,10 +53,10 @@ function BudgetSheet({ occasionId, target, onClose }: { occasionId: ID; target: 
       }
     >
       <form id="occ-budget-form" onSubmit={submit} className="occ-form">
-        <Field label="How much to spend" hint="Leave it empty for no budget." error={amount === undefined ? 'That should be a number, like 50.' : undefined}>
+        <Field label="How much to spend" error={amount === undefined ? 'Enter a number, like 50.' : undefined}>
           <MoneyInput value={text} onChange={setText} autoFocus />
         </Field>
-        <p className="muted occ-hint">{target?.recipient ? `${target.name} never sees this.` : 'For everyone’s presents together. Each person only ever sees figures that leave their own presents out.'}</p>
+        <p className="muted occ-hint">{target?.recipient ? `${target.name} never sees this.` : 'For everyone’s presents. Nobody sees figures for their own.'}</p>
       </form>
     </Modal>
   );
@@ -127,7 +127,7 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
       <EmptyState
         icon="🤫"
         title="No peeking"
-        body="This one is about you, so there is nothing to see here. If there is something you would love, pop it on your wishlist."
+        body="This one is about you."
         action={
           <Link to="/occasions/wishlists" className="h-btn h-btn--primary h-btn--md">
             <span>Open my wishlist</span>
@@ -168,7 +168,7 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
         </div>
       )}
 
-      {view.excludesYou && !past && <p className="occ-secret-note">🤫 Anything planned for you is left out — of the lists and of the totals.</p>}
+      {view.excludesYou && !past && <p className="occ-secret-note">🤫 Anything for you is left out of the lists and totals.</p>}
 
       {view.overall && !past && (canSetOverall || (view.groups.length > 1 && (view.overall.budget !== null || view.overall.planned > 0))) && (
         <Card className="occ-overall">
@@ -190,7 +190,7 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
       )}
 
       {view.groups.length === 0 ? (
-        <EmptyState icon="🎁" title="No gift ideas yet" body="Add the first idea — the person it is for will never see it." action={!past ? <PlusLock feature="occasions.manage">{(locked) => (<Button variant="primary" icon={<Plus size={18} />} onClick={() => setGift(newIdea)} disabled={locked}>Add a gift idea {locked && <PlusBadge />}</Button>)}</PlusLock> : undefined} />
+        <EmptyState icon="🎁" title="No gift ideas yet" body="The person it’s for will never see it." action={!past ? <PlusLock feature="occasions.manage">{(locked) => (<Button variant="primary" icon={<Plus size={18} />} onClick={() => setGift(newIdea)} disabled={locked}>Add a gift idea {locked && <PlusBadge />}</Button>)}</PlusLock> : undefined} />
       ) : (
         <div className="occ-recipients">
           {view.groups.map((g) => (
@@ -241,7 +241,7 @@ export function OccasionPage() {
     return (
       <Page className="occ">
         {back}
-        <EmptyState icon="🎈" title="That occasion is not here" body="It may have been deleted." action={<Button onClick={() => navigate('/occasions')}>Back to Occasions</Button>} />
+        <EmptyState icon="🎈" title="That occasion is not here" action={<Button onClick={() => navigate('/occasions')}>Back to Occasions</Button>} />
       </Page>
     );
   }

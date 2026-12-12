@@ -56,8 +56,8 @@ export function AreasSection() {
           </SettingsSection>
         );
       })}
-      <Notice tone="info" title="Switching an area off keeps everything in it">
-        It is hidden for the whole family until you switch it back on. Today, Calendar, Ember and Settings are always on.
+      <Notice tone="info" title="Switching an area off deletes nothing">
+        Today, Calendar, Ember and Settings are always on.
       </Notice>
     </>
   );

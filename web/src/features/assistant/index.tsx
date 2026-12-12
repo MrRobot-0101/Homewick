@@ -186,7 +186,7 @@ export default function AssistantFeature() {
           <div className="ember-chat__titles">
             <h1>
               {emberName}
-              <SimulatedTag label="Simulated replies" title="Simulated replies: this demo household does not use a real AI service." />
+              <SimulatedTag label="Simulated replies" title="Simulated: this demo has no real AI service." />
             </h1>
             <p aria-live="polite">{subtitle}</p>
           </div>
@@ -242,10 +242,8 @@ export default function AssistantFeature() {
               <h2>{name ? `${greeting()}, ${name}` : greeting()}</h2>
               <p className="muted">
                 {builtInOnly
-                  ? `I’m ${emberName}. I can tell you what’s on, what’s on your lists, bin days and the weather. For anything more, an admin needs to set up an AI provider.`
-                  : child
-                    ? `I’m ${emberName}. I can tell you what’s happening, what’s for dinner and lots more. What would you like to know?`
-                    : `I’m ${emberName}. I can check the calendar, add to your lists and come up with ideas. What do you need?`}
+                  ? `I’m ${emberName}. Ask about what’s on, your lists, bin days or the weather.`
+                  : `I’m ${emberName}. What do you need?`}
               </p>
               {builtInOnly && isAdmin && (
                 <Button icon={<Settings size={18} />} onClick={() => navigate('/settings/ember-admin')}>
@@ -286,7 +284,7 @@ export default function AssistantFeature() {
         {napping ? (
           !blank && (
             <div className="ember-chat__napbar" role="note">
-              <span>Ember’s napping, so you can read this chat but not add to it.</span>
+              <span>Ember’s napping. This chat is read-only.</span>
             </div>
           )
         ) : (

@@ -177,7 +177,7 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
           <Field label="Where to?">
             <TextInput value={draft.destination} onChange={(e) => set({ destination: e.target.value })} placeholder="Albufeira" maxLength={80} />
           </Field>
-          <Field label="Country" hint={draft.country === OTHER ? undefined : 'Used to check everyone’s passport'}>
+          <Field label="Country">
             <Select value={draft.country} onChange={(e) => set({ country: e.target.value })}>
               <option value="">Not decided yet</option>
               {countries.map((c) => (
@@ -191,7 +191,7 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
         </div>
         {draft.country === OTHER && <OtherCountry value={draft.otherCountry} countries={countries} onChange={(otherCountry) => set({ otherCountry })} />}
         <div className="trips-form__row">
-          <Field label="Leaving" error={showErrors && errors.startDate} hint={!draft.startDate ? 'Leave blank if you have not decided' : undefined}>
+          <Field label="Leaving" error={showErrors && errors.startDate}>
             <TextInput
               type="date"
               value={draft.startDate}
@@ -217,7 +217,7 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
             ))}
           </Select>
         </Field>
-        <Group label="Who’s going?" hint={draft.memberIds.length ? undefined : 'Nobody picked means the whole family.'}>
+        <Group label="Who’s going?" hint={draft.memberIds.length ? undefined : 'Blank means the whole family'}>
           <MemberPicker multiple value={draft.memberIds} onChange={(memberIds) => set({ memberIds })} />
         </Group>
         <Group label="How far along is it?">
@@ -246,10 +246,10 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
 function OtherCountry({ value, countries, onChange }: { value: string; countries: TripCountry[]; onChange: (value: string) => void }) {
   const match = matchCountry(value, countries);
   const hint = !value.trim()
-    ? 'An island or region is fine — Homewick knows most holiday spots'
+    ? 'An island or region is fine'
     : match
-      ? `Homewick reads this as ${match.name} for passport checks`
-      : 'Not recognised — Homewick can’t check passports for it. Choose the country it is in if you can.';
+      ? `Passport checks use ${match.name}`
+      : 'Not recognised, so passports can’t be checked';
   return (
     <Field label="Which country?" hint={hint}>
       <TextInput value={value} onChange={(e) => onChange(e.target.value)} placeholder="Tenerife" maxLength={60} autoFocus />

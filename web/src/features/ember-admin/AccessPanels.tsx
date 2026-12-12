@@ -30,7 +30,7 @@ export function AccessPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="Household access"
-      description="Children need your approval here, and always get the children's safeguards: no money, locations, browsing or settings."
+      description="Children need approval."
     >
       <Panel flush>
         <ul className="emb-rows">
@@ -66,7 +66,7 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
             ? 'Ember is off for the household.'
             : child
               ? member.enabled
-                ? `Approved${member.approvedAt ? ` on ${new Date(member.approvedAt).toLocaleDateString()}` : ''}. You can read their chats below, in Children’s chats.`
+                ? `Approved${member.approvedAt ? ` on ${new Date(member.approvedAt).toLocaleDateString()}` : ''}.`
                 : 'Off until you approve.'
               : member.explicit
                 ? undefined
@@ -75,8 +75,8 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
       />
       {member.enabled && (
         <Advanced label={`Limits for ${member.name}`}>
-          <NumberField label="AI messages a day" hint="Empty: the household's per-person limit" nullable max={5000} value={member.dailyMessages} onChange={(v) => save({ dailyMessages: v })} />
-          <Switch checked={member.localOnly} onChange={(v) => save({ localOnly: v })} label="Only local AI" description="Nothing this person types is sent to a cloud provider." />
+          <NumberField label="AI messages a day" hint="Empty: household limit" nullable max={5000} value={member.dailyMessages} onChange={(v) => save({ dailyMessages: v })} />
+          <Switch checked={member.localOnly} onChange={(v) => save({ localOnly: v })} label="Only local AI" />
           <FormGroup label="What Ember can help with">
             <div className="emb-chips">
               {groups.map((g) => {
@@ -130,12 +130,10 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="Safeguarding"
-      description="Ember's own checks always run, whichever provider answers. What you set here adds to them."
     >
       <Panel>
         <Notice tone="info" icon={<Lock size={16} />} title="Always on">
-          Sexual content involving children, grooming, weapons, threats and requests for passwords are always refused. Anyone mentioning self-harm is shown where to find help. Children are kept
-          from adult topics and pointed to a trusted adult and Childline. Admins can read children's chats, and grown-ups are alerted when Ember stops something a child sent.
+          Harmful requests are always refused. Grown-ups are alerted when a child's message is stopped.
         </Notice>
         <FormGroup label="Also restrict for children">
           <div className="emb-chips">
@@ -160,7 +158,7 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
             checked={g.providerModeration}
             onChange={(v) => save.mutate((x) => ({ ...x, safeguarding: { ...x.safeguarding, providerModeration: v } }))}
             label="Also check messages with a moderation service"
-            description={moderators.length ? 'Adds a second check before a message reaches the AI.' : 'Needs a provider with moderation, such as OpenAI.'}
+            description={moderators.length ? undefined : 'Needs a provider with moderation.'}
             disabled={!moderators.length}
           />
           {g.providerModeration && (
@@ -179,7 +177,7 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
             checked={g.requireModerationForChildren}
             onChange={(v) => save.mutate((x) => ({ ...x, safeguarding: { ...x.safeguarding, requireModerationForChildren: v } }))}
             label="Children only chat with AI when moderation works"
-            description="If the moderation service can't be reached, children get built-in answers only."
+            description="Otherwise built-in answers only."
           />
         </Advanced>
       </Panel>
@@ -270,20 +268,19 @@ export function ToolsPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="Tool permissions"
-      description="Ember acts with the asking person's own permissions, and they confirm big changes."
     >
       <Panel>
         <Switch
           checked={c.money}
           onChange={(v) => save.mutate((x) => ({ ...x, tools: { ...x.tools, money: v } }))}
           label="Money"
-          description="Read budgets and log spending, for grown-ups."
+          description="Grown-ups only."
         />
         <Switch
           checked={c.smarthome}
           onChange={(v) => save.mutate((x) => ({ ...x, tools: { ...x.tools, smarthome: v } }))}
           label="Smart home"
-          description="Lights, scenes and heating. Locks, alarms and garage doors are never available to Ember."
+          description="Lights, scenes and heating only."
         />
         <Advanced label="Every tool">
           {[...byGroup.entries()].map(([group, tools]) => (

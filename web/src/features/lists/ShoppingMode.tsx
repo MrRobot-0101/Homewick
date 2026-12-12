@@ -82,7 +82,7 @@ export function ShoppingMode({ listId, onClose }: { listId: ID; onClose(): void 
             </IconButton>
           </div>
           {gone || q.isError ? (
-            <EmptyState level={2} icon="🍂" title={gone ? 'That list has gone' : "Couldn't load the list"} body={gone ? 'Someone may have deleted it.' : 'Check your connection and try again.'} action={<Button onClick={gone ? onClose : () => q.refetch()}>{gone ? 'Back to lists' : 'Try again'}</Button>} />
+            <EmptyState level={2} icon="🍂" title={gone ? 'That list has gone' : "Couldn't load the list"} body={gone ? undefined : 'Check your connection and try again.'} action={<Button onClick={gone ? onClose : () => q.refetch()}>{gone ? 'Back to lists' : 'Try again'}</Button>} />
           ) : (
             <LoadingBlock label="Fetching the list…" />
           )}
@@ -121,7 +121,7 @@ function ShopView({ list, awake, onClose }: { list: ListWithItems; awake: boolea
   const finish = async () => {
     const ok = await confirmDialog({
       title: 'Clear the trolley?',
-      body: `The ${got === 1 ? 'ticked item comes' : `${got} ticked items come`} off the list, ready for next time.`,
+      body: `The ${got === 1 ? 'ticked item comes' : `${got} ticked items come`} off the list.`,
       confirmLabel: 'Clear and finish',
       cancelLabel: 'Not yet',
     });
@@ -155,14 +155,13 @@ function ShopView({ list, awake, onClose }: { list: ListWithItems; awake: boolea
       <OfflineBanner large />
 
       <div className="lists-shop__body">
-        {total === 0 && <EmptyState level={2} icon="🧺" title="Nothing to buy" body="Enjoy it while it lasts." action={<Button onClick={onClose}>Back to the list</Button>} />}
+        {total === 0 && <EmptyState level={2} icon="🧺" title="Nothing to buy" action={<Button onClick={onClose}>Back to the list</Button>} />}
 
         {total > 0 && groups.length === 0 && (
           <EmptyState
             level={2}
             icon="🛍️"
             title="That's the lot"
-            body="Everything is in the trolley. Straight to the tills."
             action={
               <Button variant="primary" size="lg" onClick={finish}>
                 Clear and finish

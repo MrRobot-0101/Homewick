@@ -45,7 +45,7 @@ export function RecipeDetail() {
   if (!r) {
     return (
       <Page title="Recipe" className="meals">
-        <EmptyState icon="📖" title="That recipe is not here" body="It may have been removed." action={<Button onClick={() => navigate('/meals/recipes')}>Back to recipes</Button>} />
+        <EmptyState icon="📖" title="That recipe is not here" action={<Button onClick={() => navigate('/meals/recipes')}>Back to recipes</Button>} />
       </Page>
     );
   }
@@ -56,7 +56,7 @@ export function RecipeDetail() {
   const warnings = suitability.data?.[r.id] ?? [];
 
   const del = async () => {
-    if (!(await confirmDialog({ title: `Delete ${r.title}?`, body: 'It comes off any days it is planned for from today on (days already past stay as history). You can put it back from Recently deleted for a while.', confirmLabel: 'Delete recipe', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete ${r.title}?`, body: 'It comes off future planned days. You can restore it from Recently deleted.', confirmLabel: 'Delete recipe', danger: true }))) return;
     remove.mutate(r.id, {
       onSuccess: (res) => {
         toast(res.removedMeals ? `Recipe deleted, and taken off ${res.removedMeals} planned meal${res.removedMeals === 1 ? '' : 's'}` : 'Recipe deleted');
@@ -146,14 +146,14 @@ export function RecipeDetail() {
           )}
           {!isDisplay && (
             <div className="meals-contains">
-              {!r.checked && <p className="meals-warning meals-warning--unchecked">Not checked for allergies — {r.ingredients.length ? 'the ingredients are too vague to read' : 'no ingredients are listed'}. Homewick will not plan it for anyone with an allergy.</p>}
+              {!r.checked && <p className="meals-warning meals-warning--unchecked">Not checked for allergies — {r.ingredients.length ? 'ingredients too vague' : 'no ingredients listed'}. It won’t be planned for anyone with an allergy.</p>}
               {r.contains.length > 0 ? (
                 <p>
                   <strong>Contains:</strong> {r.contains.map((f) => FLAG_LABEL[f].toLowerCase()).join(', ')}
                   {r.containsRemoved.length > 0 && <span className="muted"> — you said it does not contain {r.containsRemoved.map((f) => FLAG_LABEL[f].toLowerCase()).join(', ')}</span>}
                 </p>
               ) : (
-                r.checked && <p className="muted">Nothing that Homewick looks out for was found in the name, ingredients or notes.</p>
+                r.checked && <p className="muted">Nothing flagged.</p>
               )}
               <CheckLabel items={r.checkLabel} />
               <AllergyInfoLine info={r.allergyInfo} checkedOn={r.labelsChecked ? niceDate(r.labelsChecked.on) : null} checkedBy={r.labelsChecked?.by ? (memberMap.get(r.labelsChecked.by)?.name ?? null) : null} />
@@ -165,7 +165,7 @@ export function RecipeDetail() {
                   onClick={() =>
                     labels.mutate(
                       { id: r.id, checked: !r.labelsChecked },
-                      { onSuccess: () => toast(r.labelsChecked ? 'Marked as not checked' : 'Noted — the labels were checked today. Editing the ingredients will ask again.', 'success'), onError: toastError },
+                      { onSuccess: () => toast(r.labelsChecked ? 'Marked as not checked' : 'Labels marked as checked', 'success'), onError: toastError },
                     )
                   }
                 >
@@ -251,7 +251,7 @@ function CostLine({ recipe, makes, canPrice, onPrice }: { recipe: Recipe; makes:
       ) : (
         <p>
           <strong>About {pounds(cost.perServing * makes)}</strong> to make for {makes} — {pounds(cost.perServing)} each.{' '}
-          <span className="muted">{cost.source === 'manual' ? 'Your own figure.' : cost.rough ? 'A rough guide from typical UK prices.' : 'From the prices you have given.'}</span>
+          <span className="muted">{cost.source === 'manual' ? 'Your figure.' : cost.rough ? 'Rough guide.' : 'From your prices.'}</span>
         </p>
       )}
       {cost.source !== 'manual' && missing.length > 0 && (

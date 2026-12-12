@@ -66,11 +66,7 @@ export function ScoresView({ today }: { today: IsoDate }) {
   else if (board.isError) body = <LoadError error={board.error} onRetry={() => board.refetch()} />;
   else if (!podium.length) {
     body = (
-      <EmptyState
-        icon="🏆"
-        title="No points yet"
-        body={range === 'all' ? 'Tick off a chore and you will be first on the board.' : `Nobody has scored ${range === 'week' ? 'this week' : 'this month'} yet. First tick takes the lead.`}
-      />
+      <EmptyState icon="🏆" title="No points yet" />
     );
   } else {
     body = (

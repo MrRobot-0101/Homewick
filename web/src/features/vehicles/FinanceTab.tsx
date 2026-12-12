@@ -110,7 +110,7 @@ function FinanceEditor({ v, open, onClose }: { v: VehicleDetail; open: boolean; 
   };
 
   const del = async () => {
-    if (!(await confirmDialog({ title: 'Remove the finance details?', body: 'The payments come out of the household budget and the end-of-agreement reminders stop.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Remove the finance details?', body: 'Its payments leave the budget and its reminders stop.', confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(v.id, { onSuccess: () => (toast('Removed'), onClose()), onError: toastError });
   };
 
@@ -224,7 +224,6 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
         <EmptyState
           icon="💷"
           title="Is it on finance?"
-          body="Add the PCP, hire purchase, lease or loan details to see what is left to pay."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
               Add finance details
@@ -286,14 +285,14 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
                 {miles(f.annualMileage ?? 0)} a year, so {miles(f.mileage.allowedAtEnd)} on the clock by the end.
               </p>
               {f.mileage.projectedAtEnd === null ? (
-                <p className="veh-quiet">Add a couple of odometer readings under Mileage to see whether you are on track.</p>
+                <p className="veh-quiet">Add two odometer readings under Mileage to track this.</p>
               ) : f.mileage.excessMiles ? (
                 <p className="veh-note veh-note--warning">
                   Heading for about {miles(f.mileage.projectedAtEnd)}: around {miles(f.mileage.excessMiles)} over
                   {f.mileage.excessCharge !== null ? `, which could cost about ${money(f.mileage.excessCharge)} if you hand it back` : ''}.
                 </p>
               ) : (
-                <p className="veh-note veh-note--good">Heading for about {miles(f.mileage.projectedAtEnd)} — inside the allowance.</p>
+                <p className="veh-note veh-note--good">Heading for about {miles(f.mileage.projectedAtEnd)}, within the allowance.</p>
               )}
             </Card>
           )}
@@ -313,11 +312,11 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
                   <p className={f.equity >= 0 ? 'veh-note veh-note--good' : 'veh-note veh-note--warning'}>
                     {f.equity >= 0 ? (
                       <>
-                        If it is still worth that at the end, there is about <strong>{pounds(f.equity)}</strong> left over after the final payment — yours to put towards the next car.
+                        If it is still worth that, about <strong>{pounds(f.equity)}</strong> is left over after the final payment.
                       </>
                     ) : (
                       <>
-                        At that value the car is worth about <strong>{pounds(-f.equity)}</strong> less than the final payment, so handing it back is likely to be the better deal.
+                        About <strong>{pounds(-f.equity)}</strong> less than the final payment, so handing it back is likely better.
                       </>
                     )}
                   </p>
@@ -348,9 +347,9 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
           {(f.type === 'hp' || f.type === 'loan') && (
             <Card>
               <p>
-                {done ? 'All paid — the car is yours.' : (
+                {done ? 'All paid. The car is yours.' : (
                   <>
-                    After the last payment on <strong>{longDate(f.endDate)}</strong> the car is yours and {money(f.monthlyPayment)} a month comes back into the budget.
+                    Yours after the last payment on <strong>{longDate(f.endDate)}</strong>.
                   </>
                 )}
               </p>

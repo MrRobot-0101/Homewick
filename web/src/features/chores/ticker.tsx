@@ -97,7 +97,7 @@ export function useChoreTicker(): ChoreTicker {
       {asking && (
         <>
           <p className="muted">
-            {asking.icon} {asking.title} — the points go to whoever did it.
+            {asking.icon} {asking.title}
           </p>
           <div className="chores-who">
             {ordered.map((m) => (

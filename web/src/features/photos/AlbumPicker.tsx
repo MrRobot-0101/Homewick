@@ -38,7 +38,6 @@ export function AlbumPicker({
             </span>
             <span className="ph-picker__text">
               <strong>New album</strong>
-              <span className="muted">Start a fresh one for these</span>
             </span>
             <ChevronRight size={18} className="ph-picker__chev" />
           </button>

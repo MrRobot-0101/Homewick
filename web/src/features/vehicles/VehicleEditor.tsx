@@ -175,7 +175,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
-    if (invalid) return toast(errors.firstRegistered || errors.annualMiles || errors.chargingLossPercent ? 'Have a look at the boxes marked in red (some are under “More options”)' : 'Have a look at the boxes marked in red', 'error');
+    if (invalid) return toast(errors.firstRegistered || errors.annualMiles || errors.chargingLossPercent ? 'Check the boxes in red (some are under “More options”)' : 'Check the boxes in red', 'error');
     const input: VehicleInput = {
       nickname: d.nickname.trim(),
       registration: d.registration,
@@ -268,11 +268,11 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
             {found.motExpiryDate
               ? `MOT until ${dateLabel(found.motExpiryDate)}. `
               : found.firstMotEstimate
-                ? `No MOT yet — the first is due around ${dateLabel(found.firstMotEstimate)}. `
+                ? `No MOT yet, first due around ${dateLabel(found.firstMotEstimate)}. `
                 : found.motStatus
                   ? `MOT: ${found.motStatus}. `
                   : ''}
-            {!vehicle && (found.taxDueDate || found.motExpiryDate) ? 'These dates will be added for you.' : ''}
+            {!vehicle && (found.taxDueDate || found.motExpiryDate) ? 'These dates will be added.' : ''}
           </p>
         )}
 
@@ -302,12 +302,12 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
 
         {plugIn && (
           <div className="veh-form__row veh-form__row--3">
-            <NumField label="Usable battery" value={d.batteryKwh} onChange={(batteryKwh) => set({ batteryKwh })} after="kWh" placeholder="75" error={err('batteryKwh')} hint="In the handbook or the maker's website" />
+            <NumField label="Usable battery" value={d.batteryKwh} onChange={(batteryKwh) => set({ batteryKwh })} after="kWh" placeholder="75" error={err('batteryKwh')} />
             <NumField label="Efficiency" value={d.milesPerKwh} onChange={(milesPerKwh) => set({ milesPerKwh })} after="mi/kWh" error={err('milesPerKwh')} hint="3.5 is typical" />
             <NumField label="Home charger" value={d.chargerKw} onChange={(chargerKw) => set({ chargerKw })} after="kW" error={err('chargerKw')} hint="7.4 for most wall boxes; 2.3 for a three-pin plug" />
           </div>
         )}
-        {d.fuel !== 'electric' && <NumField label="Fuel economy" value={d.mpg} onChange={(mpg) => set({ mpg })} after="mpg" hint="Optional. Used to compare running costs." error={err('mpg')} />}
+        {d.fuel !== 'electric' && <NumField label="Fuel economy" value={d.mpg} onChange={(mpg) => set({ mpg })} after="mpg" hint="Optional" error={err('mpg')} />}
 
         <div className="veh-fieldset">
           <span className="h-field__label">Main driver or drivers</span>
@@ -322,15 +322,13 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
             {showSensors && !isAdmin && (
               <p className="veh-footnote">
                 {vehicle && (vehicle.sensors.battery || vehicle.sensors.charging)
-                  ? 'This car’s battery is read from Home Assistant. Only an admin can change the sensors.'
+                  ? 'Set up by an admin.'
                   : 'An admin can set this up.'}
               </p>
             )}
             {showSensors && isAdmin && (
               <>
-                <p className="veh-footnote">
-                  The Home Assistant sensor names for the car or charger. Leave empty to type the battery level in by hand.
-                </p>
+                <p className="veh-footnote">Leave empty to enter by hand.</p>
                 <div className="veh-form__row">
                   <Field label="Battery level">
                     <TextInput value={d.sensorBattery} onChange={(e) => set({ sensorBattery: e.target.value })} placeholder="sensor.polestar_battery_charge_level" autoCapitalize="none" spellCheck={false} />
@@ -352,7 +350,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
 
         <MoreOptions>
           <div className="veh-form__row veh-form__row--3">
-            <Field label="Type of vehicle" hint="Decides when the first MOT is due">
+            <Field label="Type of vehicle">
               <Select value={d.vehicleType} onChange={(e) => set({ vehicleType: e.target.value as VehicleType })}>
                 {TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -367,7 +365,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
                 <option value="ni">Northern Ireland</option>
               </Select>
             </Field>
-            <Field label="First registered" hint="On the V5C logbook" error={err('firstRegistered')}>
+            <Field label="First registered" error={err('firstRegistered')}>
               <TextInput value={d.firstRegistered} onChange={(e) => set({ firstRegistered: e.target.value.trim() })} placeholder="2023-06-14" inputMode="numeric" autoComplete="off" />
             </Field>
           </div>
@@ -379,7 +377,6 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
               decimal={false}
               placeholder="From the mileage log"
               error={err('annualMiles')}
-              hint="Leave empty to work it out from the mileage readings."
             />
             {plugIn && (
               <NumField
@@ -389,7 +386,6 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
                 after="%"
                 placeholder="Household figure"
                 error={err('chargingLossPercent')}
-                hint="Leave empty to use the household figure."
               />
             )}
           </div>

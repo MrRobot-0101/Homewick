@@ -57,7 +57,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
     e.preventDefault();
     const value = parseAmount(amount);
     if (value === null || Number.isNaN(value) || value <= 0) return setError(refund ? 'Type how much came back, above £0' : 'Type an amount above £0, like 12.50');
-    if (value > 10_000_000) return setError('That is more than £10 million. Check the amount.');
+    if (value > 10_000_000) return setError('Over £10 million. Check the amount.');
     if (!isDate(date)) return setError('Choose the day');
     // Present spending is private to whoever logs it unless they say otherwise; nothing else can be.
     const privacy = chosen === 'gifts' ? { private: keepPrivate } : editing?.private ? { private: false } : {};
@@ -66,7 +66,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
       {
         onSuccess: () => {
           localStorage.setItem('hearth-money-last-category', chosen);
-          toast(editing ? 'Saved' : refund ? 'Refund taken off this month’s spending' : 'Added to this month’s spending', 'success');
+          toast(editing ? 'Saved' : refund ? 'Refund logged' : 'Added', 'success');
           onClose();
         },
         onError: toastError,
@@ -124,8 +124,8 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
               label="Keep this to myself"
               description={
                 keepPrivate
-                  ? 'Other grown-ups see only a total for presents, not what it was or who it is for.'
-                  : 'Every grown-up in the family will see this, note included.'
+                  ? 'Other grown-ups see only a total for presents.'
+                  : 'Every grown-up will see this, note included.'
               }
             />
             {!keepPrivate && enabled('occasions') && (
@@ -152,12 +152,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
           {more ? 'Fewer options' : 'More options'}
         </button>
         {more && (
-          <Switch
-            checked={refund}
-            onChange={setRefund}
-            label="This is a refund"
-            description="Money that came back, such as a return."
-          />
+          <Switch checked={refund} onChange={setRefund} label="This is a refund" />
         )}
       </form>
     </Modal>
@@ -223,7 +218,7 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
 
   const del = async () => {
     if (!editing) return;
-    if (!(await confirmDialog({ title: `Remove ${editing.label}?`, body: 'It stops counting as money coming in.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove ${editing.label}?`, confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: onClose, onError: toastError });
   };
 
@@ -252,7 +247,7 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
         <div className="money-field">
           <span className="h-field__label">Whose is it?</span>
           <PeoplePicker value={who} onChange={setWho} single label="Whose income" />
-          <span className="h-field__hint">Leave everyone unticked for household money, like child benefit.</span>
+          <span className="h-field__hint">Leave everyone unticked for household income.</span>
         </div>
         <Field label="What is it?" error={errors.label}>
           <TextInput value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} placeholder="Take-home pay, child benefit…" />
@@ -325,7 +320,7 @@ export function CategorySheet({ target, onClose }: { target: CategoryTarget | nu
 
   const del = async () => {
     if (!editing || editing.builtin) return;
-    if (!(await confirmDialog({ title: `Remove ${editing.name}?`, body: 'Spending already logged against it is kept for the months it happened in.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove ${editing.name}?`, body: 'Spending already logged is kept.', confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: () => (toast('Removed'), onClose()), onError: toastError });
   };
 
@@ -369,7 +364,7 @@ export function CategorySheet({ target, onClose }: { target: CategoryTarget | nu
             </div>
           </>
         )}
-        <Field label="Budget for a month" hint="Leave empty for no limit." error={errors.limit}>
+        <Field label="Budget for a month" error={errors.limit}>
           <AmountInput value={limit} onChange={setLimit} placeholder="No limit" autoFocus={Boolean(editing) || Boolean(target?.suggestion)} />
         </Field>
       </form>

@@ -79,7 +79,7 @@ function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void;
           <Tile size="lg">🐷</Tile>
           <div>
             <h2>Nothing saved here yet</h2>
-            <p className="muted">Budgets, regular payments and savings goals are part of Homewick Plus.</p>
+            <p className="muted">Budgets, payments and savings goals are part of Homewick Plus.</p>
           </div>
         </div>
       </Card>
@@ -97,7 +97,6 @@ function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void;
         <li>
           <span>
             <strong>Say what comes in</strong>
-            <span>Take-home pay for each grown-up.</span>
           </span>
           <Button variant="primary" icon={<Plus size={18} />} onClick={onIncome}>
             Add income
@@ -106,7 +105,6 @@ function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void;
         <li>
           <span>
             <strong>Add your regular payments</strong>
-            <span>Direct debits, standing orders and subscriptions.</span>
           </span>
           <Button icon={<Plus size={18} />} onClick={onPayment}>
             Add a payment
@@ -115,7 +113,6 @@ function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void;
         <li>
           <span>
             <strong>Set something to save for</strong>
-            <span>A holiday, a new car, a rainy day.</span>
           </span>
           <Button icon={<Plus size={18} />} onClick={onGoal}>
             Add a goal
@@ -145,7 +142,7 @@ function MonthCard({ s }: { s: MoneySummary }) {
       <div className="money-stats">
         <Stat label="Money in" value={gbp0(s.income)} />
         <Stat label="Going out" value={gbp0(used)} note={`${gbp0(committed)} of it bills${s.planned > 0 ? `, ${gbp0(s.planned)} planned` : ''}`} />
-        <LeftOverStat income={s.income} left={s.left} note={overspent ? 'More is going out than coming in' : 'to spend or save'} />
+        <LeftOverStat income={s.income} left={s.left} note={overspent ? 'More going out than coming in' : undefined} />
       </div>
       {s.income > 0 ? (
         <SplitBar
@@ -162,10 +159,10 @@ function MonthCard({ s }: { s: MoneySummary }) {
         <p className="money-quiet">
           {canChange ? (
             <>
-              Add what comes in on the <Link to="/money/budget">budget</Link> to see what is left over each month.
+              Add income on the <Link to="/money/budget">budget</Link> to see what is left over.
             </>
           ) : (
-            'Adding what comes in is part of Homewick Plus, so Homewick cannot say what is left over.'
+            'Adding income is part of Homewick Plus.'
           )}
         </p>
       )}
@@ -189,7 +186,6 @@ export function OverviewPage() {
 
   return (
     <MoneyPage
-      subtitle="Your household’s money, in one place"
       actions={
         summary.data?.setUp && canChange ? (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSpend({})}>

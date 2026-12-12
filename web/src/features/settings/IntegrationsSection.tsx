@@ -20,7 +20,6 @@ export function IntegrationsSection() {
   const s = settings.data;
   return (
     <>
-      <p className="set-lead">All of these are optional.</p>
       <IntegrationHealthList />
       <ProvidersPanel />
       <KeyPanel
@@ -29,15 +28,11 @@ export function IntegrationsSection() {
         field="ticketmasterApiKey"
         configured={s.integrationStatus.ticketmaster}
         current={s.integrations.ticketmasterApiKey}
-        unlocks="Concerts, shows, sport and family events near home, in Discover."
+        unlocks="Local events in Discover."
         how={
-          <>
-            Free: create an account at{' '}
-            <a href="https://developer.ticketmaster.com" target="_blank" rel="noreferrer noopener">
-              developer.ticketmaster.com <ExternalLink size={13} aria-hidden />
-            </a>
-            , add an app, and copy its "Consumer Key" here.
-          </>
+          <a href="https://developer.ticketmaster.com" target="_blank" rel="noreferrer noopener">
+            developer.ticketmaster.com <ExternalLink size={13} aria-hidden />
+          </a>
         }
         placeholder="Consumer key"
       />
@@ -46,15 +41,11 @@ export function IntegrationsSection() {
         field="anthropicApiKey"
         configured={s.integrationStatus.ai}
         current={s.integrations.anthropicApiKey}
-        unlocks="Other AI providers and spending limits are in Settings → Ember AI."
+        unlocks="Powers Ember. More options in Settings → Ember AI."
         how={
-          <>
-            Create a key at{' '}
-            <a href="https://console.anthropic.com" target="_blank" rel="noreferrer noopener">
-              console.anthropic.com <ExternalLink size={13} aria-hidden />
-            </a>
-            . Anthropic charges a little per message, and receives what Ember needs to answer, such as events and lists.
-          </>
+          <a href="https://console.anthropic.com" target="_blank" rel="noreferrer noopener">
+            console.anthropic.com <ExternalLink size={13} aria-hidden />
+          </a>
         }
         placeholder="sk-ant-…"
       />
@@ -96,7 +87,7 @@ function KeyPanel({
 
   const trimmed = value.trim();
   const dirty = trimmed !== current;
-  const error = /\s/.test(trimmed) ? "A key doesn't contain spaces — check it was copied whole." : null;
+  const error = /\s/.test(trimmed) ? "Keys don't contain spaces." : null;
 
   function save(next: string, message: string) {
     update.mutate(
@@ -105,7 +96,7 @@ function KeyPanel({
         onSuccess: (saved) => {
           setValue(saved.integrations[field]);
           // The server falls back to a key from its own environment when none is saved here.
-          if (!next && saved.integrations[field]) toast(`Homewick is still using the ${title} key set on the server itself`, 'info');
+          if (!next && saved.integrations[field]) toast(`Still using the ${title} key set on the server`, 'info');
           else toast(message, 'success');
         },
         onError: toastError,
@@ -120,7 +111,7 @@ function KeyPanel({
   }
 
   async function remove() {
-    const ok = await confirmDialog({ title: `Remove the ${title} key?`, body: 'What it adds will switch off.', confirmLabel: 'Remove key', danger: true });
+    const ok = await confirmDialog({ title: `Remove the ${title} key?`, confirmLabel: 'Remove key', danger: true });
     if (ok) save('', `${title} key removed`);
   }
 
@@ -230,12 +221,12 @@ function DealFeedsPanel({ settings }: { settings: HouseholdSettings }) {
   return (
     <SettingsSection
       title="Deal feeds"
-      description="Offers from RSS or Atom feeds, shown in Discover."
+      description="RSS or Atom feeds, shown in Discover."
       actions={feeds.length > 0 ? <Pill tone="success">{feeds.length === 1 ? '1 feed' : `${feeds.length} feeds`}</Pill> : <Pill>None yet</Pill>}
     >
       <Panel>
         {feeds.length === 0 ? (
-          <EmptyState icon={<Rss size={36} />} title="No feeds yet" body="Paste a deal site's feed address below." />
+          <EmptyState icon={<Rss size={36} />} title="No feeds yet" />
         ) : (
           <ul className="set-rows">
             {feeds.map((url) => (

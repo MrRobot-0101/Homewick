@@ -71,7 +71,7 @@ function MembershipForm({ initial, onClose }: { initial: FormState; onClose: () 
       <Field label="Who holds it">
         <MemberPicker multiple value={f.holderIds} onChange={(ids) => set({ holderIds: ids })} />
       </Field>
-      <Field label="Notes" hint="Not for card numbers or codes: keep those in the provider’s app.">
+      <Field label="Notes" hint="No card numbers or codes.">
         <TextArea rows={2} value={f.notes} onChange={(e) => set({ notes: e.target.value })} maxLength={1000} />
       </Field>
       <div className="ofr-form__actions">
@@ -102,13 +102,13 @@ function OfferPrefsPanel({ prefs, editable }: { prefs: OfferPrefs; editable: boo
   return (
     <Panel>
       <div className="ofr-form__row">
-        <Field label="Travel up to (km)" hint="For an exceptional deal beyond your usual area">
+        <Field label="Travel up to (km)">
           <span className="mbr-number">
             <TextInput inputMode="numeric" value={travel} disabled={!editable} onChange={(e) => setTravel(e.target.value.replace(/\D/g, ''))} onBlur={save} />
             <span className="muted">km</span>
           </span>
         </Field>
-        <Field label="Exceptional means at least" hint="The saving an offer needs to count as worth the trip">
+        <Field label="Exceptional means at least">
           <span className="mbr-number">
             <TextInput inputMode="numeric" value={pct} disabled={!editable} onChange={(e) => setPct(e.target.value.replace(/\D/g, ''))} onBlur={save} />
             <span className="muted">% off</span>
@@ -120,10 +120,10 @@ function OfferPrefsPanel({ prefs, editable }: { prefs: OfferPrefs; editable: boo
 }
 
 const LAYERS: { key: keyof OfferPrefs['layers']; label: string; description: string }[] = [
-  { key: 'memberEvents', label: 'Exclusive member events', description: 'Member Days and other member-only events, on their days' },
-  { key: 'expiries', label: 'Offer end dates', description: 'When saved, member-only and free-ticket offers end' },
-  { key: 'ballots', label: 'Ballot deadlines', description: 'When free-ticket ballots close' },
-  { key: 'releases', label: 'Ticket releases', description: 'When member or free tickets go on sale' },
+  { key: 'memberEvents', label: 'Exclusive member events', description: 'Member-only events' },
+  { key: 'expiries', label: 'Offer end dates', description: 'When saved offers end' },
+  { key: 'ballots', label: 'Ballot deadlines', description: 'When ballots close' },
+  { key: 'releases', label: 'Ticket releases', description: 'When tickets go on sale' },
 ];
 
 /** Settings → Memberships: the family's memberships, offer preferences, calendar layers and feeds. */
@@ -167,7 +167,6 @@ export function MembershipsSection() {
     <SectionStack>
       <SettingsSection
         title="Memberships"
-        description="Cards and passes the family holds, to show which member-only offers you can use."
         actions={
           isAdult ? (
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setPicking(true)}>
@@ -180,7 +179,7 @@ export function MembershipsSection() {
         <Panel flush>
           {list.length === 0 ? (
             <p className="muted" style={{ padding: 'var(--space-4)' }}>
-              No memberships yet.{isAdult ? ' Add any discount card or pass the family has.' : ''}
+              No memberships yet.
             </p>
           ) : (
             <ul className="mbr-list">
@@ -219,11 +218,11 @@ export function MembershipsSection() {
         </Panel>
       </SettingsSection>
 
-      <SettingsSection title="Offers further afield" description="A deal further away shows only when it saves a lot.">
+      <SettingsSection title="Offers further afield" description="Shown only when they save a lot.">
         <OfferPrefsPanel prefs={prefs.data} editable={isAdult} />
       </SettingsSection>
 
-      <SettingsSection title="On the family calendar" description="Optional layers on the calendar. All off to begin with; codes never appear.">
+      <SettingsSection title="On the family calendar" description="Member codes never appear.">
         <Panel className="mbr-switches">
           {LAYERS.map((l) => (
             <Switch
@@ -240,7 +239,7 @@ export function MembershipsSection() {
           <Panel>
             <div className="mbr-feeds">
               <p className="muted ofr-small">
-                <CalendarPlus size={14} aria-hidden="true" /> Subscribe in another calendar app. Keep the addresses private: anyone with one can read that feed.
+                <CalendarPlus size={14} aria-hidden="true" /> Keep these addresses private.
               </p>
               {feeds.data.extra
                 .filter((f) => f.key.startsWith('offers-'))
@@ -258,11 +257,11 @@ export function MembershipsSection() {
       </SettingsSection>
 
       {!isDisplay && localIntegrations && (
-        <SettingsSection title="Standard prices you’ve checked" description="Prices looked up on a venue’s own site.">
+        <SettingsSection title="Standard prices you’ve checked">
           <Panel flush>
             {(prices.data ?? []).length === 0 ? (
               <p className="muted" style={{ padding: 'var(--space-4)' }}>
-                None yet. Open an offer and choose “I’ve checked the standard price”.
+                None yet.
               </p>
             ) : (
               <ul className="mbr-list">

@@ -312,7 +312,7 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
         )}
 
         {draft.type === 'flight' && (
-          <Field label="Remind us when online check-in opens" hint={draft.checkIn && !draft.startTime ? 'Add the departure time so Homewick knows when that is' : undefined}>
+          <Field label="Remind us when online check-in opens" hint={draft.checkIn && !draft.startTime ? 'Needs the departure time' : undefined}>
             <Select value={draft.checkIn} onChange={(e) => set({ checkIn: e.target.value })}>
               {CHECK_IN_CHOICES.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -362,7 +362,7 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
                 <TextInput value={draft.contactUrl} onChange={(e) => set({ contactUrl: e.target.value })} inputMode="url" placeholder="https://" maxLength={600} />
               </Field>
             </div>
-            <Group label="Who is it for?" hint={draft.memberIds.length ? undefined : 'Nobody picked means everyone going'}>
+            <Group label="Who is it for?" hint={draft.memberIds.length ? undefined : 'Blank means everyone going'}>
               <MemberPicker multiple value={draft.memberIds} onChange={(memberIds) => set({ memberIds })} />
             </Group>
             <Field label="Notes">
@@ -371,7 +371,7 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
           </div>
         </details>
 
-        {!editing && <p className="trips-quiet">You can add files once it is saved.</p>}
+        {!editing && <p className="trips-quiet">Add files after saving.</p>}
       </form>
     </Modal>
   );

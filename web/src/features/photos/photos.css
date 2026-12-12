@@ -48,7 +48,6 @@
 
 /* ───────── Empty / error state ───────── */
 .ph-first { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-4); padding: var(--space-8) var(--space-4) var(--space-10); }
-.ph-first p { max-width: 40ch; }
 .ph-first__icon { color: var(--text-3); }
 .ph-first__art { position: relative; width: 256px; height: 150px; margin-bottom: var(--space-2); }
 .ph-first__print { --tint: var(--accent-soft); --ink: var(--accent); position: absolute; top: var(--space-4); display: grid; place-items: center; width: 100px; height: 118px; padding: 0 0 var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); color: var(--ink); }

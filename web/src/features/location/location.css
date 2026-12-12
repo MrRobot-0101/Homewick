@@ -7,7 +7,6 @@
 .loc-block__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .loc-block__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .loc-block__titles :is(h2, h3) { font-size: var(--text-lg); }
-.loc-block__titles p { font-size: var(--text-sm); max-width: 62ch; }
 .loc-block .h-empty { padding: var(--space-6) var(--space-4); }
 .loc-block .h-loading { padding: var(--space-6); }
 

@@ -23,7 +23,6 @@ function PermissionsCard({ access }: { access: SmartAccess }) {
   };
   return (
     <Card className="sh-card">
-      <p className="muted">Grown-ups can use everything that is included. Children and wall displays can only use what you tick below, and only within these limits. Plugs, routines and scenes that change more than lights are only ever for grown-ups.</p>
       <div className="sh-stack">
         <Field label="Children may control">
           <Select value={p.children} disabled={save.isPending} onChange={(e) => change({ ...p, children: e.target.value as SmartPermissions['children'] })}>
@@ -32,7 +31,7 @@ function PermissionsCard({ access }: { access: SmartAccess }) {
             <option value="lights_heating">Lights, lamps, light-only scenes and heating</option>
           </Select>
         </Field>
-        <Field label="Wall displays may" hint="Anyone standing at a display can use it, visitors included. Scenes need a family member’s PIN there.">
+        <Field label="Wall displays may" hint="Visitors can use it too. Scenes need a PIN.">
           <Select value={p.display} disabled={save.isPending} onChange={(e) => change({ ...p, display: e.target.value as SmartPermissions['display'] })}>
             <option value="view">Only show things</option>
             <option value="lights_scenes">Control lights, lamps and light-only scenes</option>
@@ -55,7 +54,7 @@ function AllowList({ title, hint, chosen, choices, saving, onSave }: { title: st
       <h3>{title}</h3>
       {hint && <p className="muted">{hint}</p>}
       {!choices.length ? (
-        <p className="muted">Nothing that could be offered is included in the smart home yet.</p>
+        <p className="muted">Nothing available yet.</p>
       ) : (
         <ul className="sh-access__list">
           {choices.map((c) => (
@@ -109,7 +108,7 @@ function HeatingRow({ zone }: { zone: SmartHeatingLimit }) {
   const dirty = nMin !== zone.min || nMax !== zone.max;
   const has = zone.min !== null || zone.max !== null;
   const clear = async () => {
-    const ok = await confirmDialog({ title: `Remove the safe range for ${zone.name}?`, body: 'Anyone allowed to change the heating will be able to set any temperature the thermostat allows.', confirmLabel: 'Remove', danger: true });
+    const ok = await confirmDialog({ title: `Remove the safe range for ${zone.name}?`, body: 'Any temperature the thermostat allows can then be set.', confirmLabel: 'Remove', danger: true });
     if (ok) save.mutate({ id: zone.id, input: { min: null, max: null } }, { onSuccess: () => toast('Safe range removed', 'success') });
   };
   return (
@@ -157,7 +156,7 @@ export function Access() {
   if (!isAdult) {
     return (
       <Page title="Who can use what" className="sh" actions={back}>
-        <EmptyState icon="🔒" title="This bit is for grown-ups" body="A grown-up chooses which lights and heating children and wall displays can use." />
+        <EmptyState icon="🔒" title="This bit is for grown-ups" body="Ask a grown-up." />
       </Page>
     );
   }
@@ -174,23 +173,22 @@ export function Access() {
   const displayChoices = access.permissions.display === 'view' ? [] : access.choices.filter((c) => c.forDisplays);
 
   return (
-    <Page title="Who can use what" subtitle="Children and wall displays only ever control what you choose here." className="sh sh-setup" actions={back}>
+    <Page title="Who can use what" className="sh sh-setup" actions={back}>
       <Section title="What they may do at all">
         <PermissionsCard access={access} />
       </Section>
 
       <Section title="Children">
         {!access.children.length ? (
-          <EmptyState icon="🧒" title="No children in the family yet" body="Once a child is added in the family settings, you can choose what they may use here." />
+          <EmptyState icon="🧒" title="No children in the family yet" body="Add one in family settings." />
         ) : access.permissions.children === 'none' ? (
-          <p className="sh-note muted">Children can only look at the moment. Choose what they may control above to pick things for each child.</p>
+          <p className="sh-note muted">Children can only look.</p>
         ) : (
           <div className="sh-stack">
             {access.children.map((c) => (
               <AllowList
                 key={c.memberId}
                 title={c.name}
-                hint={`${c.name} can only use what is ticked.`}
                 chosen={c.thingIds}
                 choices={childChoices}
                 saving={saveChild.isPending && saveChild.variables?.memberId === c.memberId}
@@ -203,16 +201,15 @@ export function Access() {
 
       <Section title="Wall displays">
         {!access.displays.length ? (
-          <EmptyState icon="🖼️" title="No wall displays yet" body="Once a wall display is linked in the family settings, you can choose what it may control here." />
+          <EmptyState icon="🖼️" title="No wall displays yet" body="Link one in family settings." />
         ) : access.permissions.display === 'view' ? (
-          <p className="sh-note muted">Wall displays only show things at the moment. Choose what they may do above to pick lights for each display.</p>
+          <p className="sh-note muted">Wall displays can only show things.</p>
         ) : (
           <div className="sh-stack">
             {access.displays.map((d) => (
               <AllowList
                 key={d.displayId}
                 title={d.name}
-                hint="Lights and lamps only switch from the display; a scene asks for a family member’s PIN."
                 chosen={d.thingIds}
                 choices={displayChoices}
                 saving={saveDisplay.isPending && saveDisplay.variables?.displayId === d.displayId}
@@ -228,7 +225,7 @@ export function Access() {
           <p className="sh-note muted">No heating is included in the smart home.</p>
         ) : (
           <Card className="sh-card">
-            <p className="muted">Nobody — grown-ups included — can set a temperature outside these from Homewick. Leave a box empty to use what the thermostat allows.</p>
+            <p className="muted">Applies to everyone. Leave blank for the thermostat’s limits.</p>
             {access.heating.map((z) => (
               <HeatingRow key={z.id} zone={z} />
             ))}

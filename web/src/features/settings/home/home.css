@@ -128,17 +128,6 @@ a.hs-gintro__action:hover { text-decoration: none; }
   .hs-export { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-5); }
 }
 
-.hs-guide { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
-.hs-guide__tabs { display: flex; overflow-x: auto; scrollbar-width: none; }
-.hs-guide__tabs::-webkit-scrollbar { display: none; }
-.hs-guide__tabs .h-segmented button { min-height: 38px; white-space: nowrap; }
-.hs-guide__lead { font-size: var(--text-sm); color: var(--text-2); }
-.hs-guide__note { padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: var(--text-sm); color: var(--text-2); }
-.hs-steps { display: flex; flex-direction: column; gap: var(--space-3); counter-reset: hs-step; }
-.hs-steps li { position: relative; min-height: 28px; padding: 2px 0 0 40px; line-height: 1.5; counter-increment: hs-step; }
-.hs-steps li::before { content: counter(hs-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: var(--text-sm); font-weight: 700; }
-.hs-steps a { font-weight: 600; white-space: nowrap; }
-.hs-steps a svg { display: inline; vertical-align: -1px; }
 
 /* ───────── Calendars: feeds ───────── */
 .hs-feed { flex-wrap: wrap; align-items: flex-start; }
@@ -285,7 +274,6 @@ button.hs-tag--on:hover { background: var(--accent-soft); border-color: var(--ac
 .hs-radius__value { display: flex; align-items: baseline; gap: var(--space-2); }
 .hs-radius__value svg { align-self: center; color: var(--accent); }
 .hs-radius__value strong { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 600; line-height: 1.1; }
-.hs-radius__hint { font-size: var(--text-sm); }
 .hs-range { --fill: 50%; appearance: none; -webkit-appearance: none; width: 100%; height: var(--tap); margin: 0; background: transparent; cursor: pointer; }
 .hs-range::-webkit-slider-runnable-track { height: 8px; border-radius: var(--radius-full); background: linear-gradient(to right, var(--accent) var(--fill), var(--surface-3) var(--fill)); }
 .hs-range::-moz-range-track { height: 8px; border-radius: var(--radius-full); background: var(--surface-3); }

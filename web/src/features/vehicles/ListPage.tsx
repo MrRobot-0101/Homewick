@@ -46,8 +46,6 @@ function VehicleCard({ v }: { v: VehicleSummary }) {
         </ul>
       )}
 
-      {!v.archived && v.nextDates.length === 0 && <p className="veh-card__hint">Add its MOT, tax and insurance dates.</p>}
-
       <div className="veh-card__foot">
         <span>
           {v.archived
@@ -68,9 +66,9 @@ function VehicleCard({ v }: { v: VehicleSummary }) {
 function ElectricityEntry() {
   const setup = useChargingSetup().data;
   const line = !setup
-    ? 'What you pay for electricity, and the cheapest time to charge'
+    ? 'Electricity price and cheapest charging times'
     : !setup.ready
-      ? 'Tell Homewick what you pay, to see charging costs and the cheapest time'
+      ? 'Add what you pay'
       : setup.mode === 'agile'
         ? 'Half-hourly prices (Octopus Agile)'
         : setup.mode === 'overnight' && setup.offPeakRate !== null
@@ -121,7 +119,6 @@ export function ListPage() {
         <EmptyState
           icon="🚗"
           title="Add your first car"
-          body="Keep its MOT, tax, insurance and servicing dates in one place."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
               Add a vehicle
@@ -130,7 +127,7 @@ export function ListPage() {
         />
       ) : (
         <>
-          {current.length === 0 && <p className="veh-quiet">No current vehicles. Add one, or look back at the ones you used to have below.</p>}
+          {current.length === 0 && <p className="veh-quiet">No current vehicles.</p>}
           <div className="veh-cards">
             {current.map((v) => (
               <VehicleCard key={v.id} v={v} />

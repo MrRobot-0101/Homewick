@@ -35,7 +35,7 @@ export function EventDetail() {
     return (
       <div className="dsc-tab">
         {back}
-        <EmptyState title="That event is no longer listed" body="It may have finished, or the source stopped listing it." action={<Link className="h-btn h-btn--secondary h-btn--md" to="/discover">See what's on</Link>} />
+        <EmptyState title="That event is no longer listed" action={<Link className="h-btn h-btn--secondary h-btn--md" to="/discover">See what's on</Link>} />
       </div>
     );
 

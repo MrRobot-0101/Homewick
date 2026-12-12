@@ -312,7 +312,7 @@ function showBanner(): HTMLElement {
   text.className = 'hn-banner__text';
   const strong = document.createElement('strong');
   strong.textContent = "Can't reach Homewick";
-  text.append(strong, ` at ${window.location.host}. Check the Wi-Fi or VPN this phone is on.`);
+  text.append(strong, ` at ${window.location.host}. Check your Wi-Fi or VPN.`);
 
   const actions = document.createElement('div');
   actions.className = 'hn-banner__actions';
@@ -328,8 +328,8 @@ function showBanner(): HTMLElement {
   change.textContent = withHeaders ? 'Change server or header' : 'Change server';
   change.addEventListener('click', () => {
     const question = withHeaders
-      ? 'Go back to the address screen? You can change the address or the access header there.'
-      : 'Disconnect this app from this Homewick and enter a different address?';
+      ? 'Go back to the address screen to change the address or header?'
+      : 'Disconnect and enter a different address?';
     if (window.confirm(question)) void changeServer();
   });
   actions.append(retry, change);

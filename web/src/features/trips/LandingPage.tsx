@@ -128,7 +128,6 @@ export function LandingPage() {
   return (
     <Page
       title="Trips"
-      subtitle="Holidays, days out and everything that goes with them"
       className="trips"
       actions={
         isAdult && (
@@ -150,11 +149,6 @@ export function LandingPage() {
         <EmptyState
           icon="🧳"
           title="Where shall we go?"
-          body={
-            isAdult
-              ? 'Add your next holiday, or just an idea.'
-              : 'No trips yet. Ask a grown-up to add the next holiday.'
-          }
           action={
             isAdult && (
               <PlusLock feature="trips.manage">
@@ -220,7 +214,7 @@ export function LandingPage() {
             </section>
           )}
           {!hero && groups.upcoming.length === 0 && isAdult && (
-            <p className="trips-quiet">Nothing booked at the moment. Give one of your ideas some dates, or plan something new.</p>
+            <p className="trips-quiet">Nothing booked at the moment.</p>
           )}
         </>
       )}

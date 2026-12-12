@@ -188,7 +188,6 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon="💡"
           title="What shall we do there?"
-          body="Add anything that looks fun: a beach, a boat trip, a museum, a restaurant."
           action={
             <PlusLock feature="trips.manage">
               {(locked) => (
@@ -207,7 +206,7 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
   return (
     <div className="trips-ideas">
       <div className="trips-tabbar">
-        <p className="muted">Tap the heart on the ones you want to do.</p>
+        <p className="muted">Tap the heart to shortlist.</p>
         <PlusLock feature="trips.manage">
           {(locked) => (
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>

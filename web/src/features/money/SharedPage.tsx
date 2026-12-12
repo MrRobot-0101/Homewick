@@ -90,7 +90,7 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
 
   const del = async () => {
     if (!editing) return;
-    if (!(await confirmDialog({ title: `Remove “${editing.description}”?`, body: 'The balances are worked out again without it.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove “${editing.description}”?`, confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: onClose, onError: toastError });
   };
 
@@ -172,7 +172,7 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
           {mode === 'amounts' && validTotal && leftToShare !== 0 && !errors.split && (
             <span className="money-hint">{leftToShare! > 0 ? `${gbp(leftToShare!)} still to share out` : `${gbp(-leftToShare!)} over the total`}</span>
           )}
-          {mode === 'shares' && <span className="money-hint">For example 2 and 1 means one person covers two thirds.</span>}
+          {mode === 'shares' && <span className="money-hint">E.g. 2 and 1 splits it two thirds to one third.</span>}
           {errors.split && <span className="money-error">{errors.split}</span>}
         </div>
         <Field label="Note (optional)">
@@ -181,7 +181,7 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
       </form>
       {/* Outside the form on purpose: the file sheet has its own buttons and must not submit this one. */}
       <div className="money-receipt">
-        <Attachments ownerType="money.expense" ownerId={editing?.id ?? null} title="Receipt" compact labels={['Receipt']} accept="image/*,application/pdf" emptyHint="Add a photo of the receipt." />
+        <Attachments ownerType="money.expense" ownerId={editing?.id ?? null} title="Receipt" compact labels={['Receipt']} accept="image/*,application/pdf" />
       </div>
     </Modal>
   );
@@ -225,7 +225,7 @@ function SettleSheet({ target, onClose }: { target: SettleTarget | null; onClose
   };
   const del = async () => {
     if (!editing) return;
-    if (!(await confirmDialog({ title: 'Remove this repayment?', body: 'The balances go back to how they were before it.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Remove this repayment?', confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: onClose, onError: toastError });
   };
 
@@ -289,7 +289,6 @@ function Balances({ v, onSettle }: { v: SharedExpensesView; onSettle: (t: Settle
           <span aria-hidden>🤝</span>
           <div>
             <strong>All square</strong>
-            <span>Nobody owes anybody anything.</span>
           </div>
         </div>
       ) : (
@@ -343,7 +342,6 @@ export function SharedPage() {
 
   return (
     <MoneyPage
-      subtitle="Who paid for what, and who owes whom"
       actions={
         <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setExpense({})}>
           Add an expense
@@ -361,7 +359,6 @@ export function SharedPage() {
             <EmptyState
               icon="🤝"
               title="Nothing shared yet"
-              body="Add things one of you paid for both of you, like the big shop or a meal out."
               action={
                 <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setExpense({})}>
                   Add the first one

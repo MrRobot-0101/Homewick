@@ -50,10 +50,10 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
   const whole = (n: number | null, min: number, max: number) => n !== null && Number.isInteger(n) && n >= min && n <= max;
   const filledTimes = times.filter(Boolean);
   const errors = {
-    name: name.trim() ? null : 'Say what it is called, as on the label',
+    name: name.trim() ? null : 'Add its name',
     times:
       schedule === 'daily' && (times.some((t) => !/^\d\d:\d\d$/.test(t)) || new Set(filledTimes).size !== filledTimes.length)
-        ? 'Pick a time for each dose, from the label or the prescription (each time once)'
+        ? 'Pick a different time for each dose'
         : null,
     start: startDate ? null : 'Pick a date',
     end: endDate && endDate < startDate ? 'The last day cannot be before the first' : null,
@@ -94,7 +94,7 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
     if (!med) return;
     const ok = await confirmDialog({
       title: `Delete ${med.name}?`,
-      body: 'It goes to Recently deleted with its log, and can be put back from there for a while. To keep it here, pause it instead.',
+      body: 'It goes to Recently deleted with its log. Pause it instead to keep it here.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -125,7 +125,7 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
       }
     >
       <form id="meds-editor-form" className="pets-form" onSubmit={submit} noValidate>
-        <p className="pets-hint">Copy everything from the label or the prescription. Homewick keeps track; it doesn&rsquo;t give medical advice and never suggests a dose.</p>
+        <p className="pets-hint">Copy from the label or prescription. Homewick never suggests a dose.</p>
         <Field label="Medicine" error={tried ? errors.name : undefined}>
           <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus={!med} />
         </Field>
@@ -133,7 +133,7 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
           <Field label="Strength or form" hint="“10 mg tablet”">
             <TextInput value={strength} onChange={(e) => setStrength(e.target.value)} maxLength={80} />
           </Field>
-          <Field label="Dose" hint="“1 tablet”, as the label says">
+          <Field label="Dose" hint="“1 tablet”">
             <TextInput value={dose} onChange={(e) => setDose(e.target.value)} maxLength={80} />
           </Field>
         </div>
@@ -194,7 +194,7 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
         {schedule === 'as-needed' && (
           <>
             <h3 className="pets-form__head">Limits from the label</h3>
-            <p className="pets-hint">These apply to everyone. Leave a box empty if the label doesn&rsquo;t say.</p>
+            <p className="pets-hint">Applies to everyone. Leave blank if the label doesn&rsquo;t say.</p>
             <div className="pets-form__row">
               <Field label="Hours between doses" hint="At least" error={tried ? errors.hours : undefined}>
                 <TextInput inputMode="decimal" value={minHours} onChange={(e) => setMinHours(e.target.value)} />
@@ -226,7 +226,7 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
         ) : (
           <>
             <div className="pets-form__row">
-              <Field label="How many doses left?" hint="Counts down as doses are taken" error={tried ? errors.stock : undefined}>
+              <Field label="How many doses left?" error={tried ? errors.stock : undefined}>
                 <TextInput inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
               </Field>
               <Field label="Say it’s running low at" error={tried ? errors.low : undefined}>
@@ -238,7 +238,7 @@ export function MedicineEditor({ memberId, whose, med, onClose }: { memberId: ID
             </Field>
           </>
         )}
-        {med && <Switch checked={active} onChange={setActive} label="Currently taken" description="Switch off to pause it and its reminders" />}
+        {med && <Switch checked={active} onChange={setActive} label="Currently taken" description="Off pauses it and its reminders" />}
       </form>
     </Modal>
   );

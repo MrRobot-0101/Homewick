@@ -164,7 +164,7 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
             <EmptyState
               icon={<LockKeyhole size={28} />}
               title="Nobody here can do this yet"
-              body="It needs someone with a PIN. Set one on your phone in Settings → Profile."
+              body="Set a PIN in Settings → Profile first."
             />
           ) : (
             <div className="auth__members stepup__members">

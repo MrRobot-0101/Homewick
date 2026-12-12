@@ -171,7 +171,7 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
             enterKeyHint="done"
           />
         </Field>
-        <Field label="Date" hint="Roughly when it happened.">
+        <Field label="Date">
           <TextInput
             type="date"
             value={date}
@@ -220,14 +220,14 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
                 if (!v) setKeepLocation(false);
               }}
               label="Private album"
-              description="Only you can see it: not the rest of the family, children or the wall display."
+              description="Only you can see it, and it never shows on the wall display."
             />
             {isPrivate && (
               <Switch
                 checked={keepLocation}
                 onChange={setKeepLocation}
                 label="Keep where photos were taken"
-                description="Downloads of the originals keep their location. Off by default; shared albums never keep it."
+                description="Downloaded originals keep their location. Shared albums never do."
               />
             )}
           </details>

@@ -91,7 +91,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       setText(before ? `${before} ${heard.trimStart()}` : heard.trimStart());
     };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast("Homewick isn't allowed to use the microphone on this device", 'error');
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Microphone access is blocked', 'error');
     };
     rec.onend = () => {
       setListening(false);

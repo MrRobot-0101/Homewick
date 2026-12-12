@@ -82,7 +82,7 @@ function Sheet({ event: e, onClose }: { event: LocalEvent; onClose: () => void }
           <div className="h-field" role="group" aria-label="Who's going">
             <span className="h-field__label">Who's going</span>
             <MemberPicker multiple value={memberIds} onChange={setMemberIds} />
-            <span className="h-field__hint">{memberIds.length === 0 ? 'Nobody picked — it goes in for the whole family.' : 'Tap again to remove someone.'}</span>
+            {memberIds.length === 0 && <span className="h-field__hint">Nobody picked = whole family.</span>}
           </div>
         )}
 
@@ -98,7 +98,7 @@ function Sheet({ event: e, onClose }: { event: LocalEvent; onClose: () => void }
             </Select>
           </Field>
         )}
-        <p className="muted lev-sheet__note">Nothing is booked. Tickets are bought on the event's own website.</p>
+        <p className="muted lev-sheet__note">This doesn’t book tickets.</p>
       </div>
     </Modal>
   );

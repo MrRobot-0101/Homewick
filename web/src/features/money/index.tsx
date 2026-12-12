@@ -29,8 +29,7 @@ export default function MoneyFeature() {
         <EmptyState
           icon="🐷"
           title="This bit is for the grown-ups"
-          body="Bills, budgets and savings live here. Nothing you need to worry about!"
-          action={
+                    action={
             <Button variant="primary" onClick={() => navigate('/')}>
               Back to Today
             </Button>

@@ -44,7 +44,7 @@ export function RecentlyDeleted() {
     mutationFn: (item: DeletedItem) => api.delete(`/api/trash/${item.id}`),
     onSuccess: (_d, item) => {
       refresh(item);
-      toast(`“${item.title}” has been deleted for good`);
+      toast(`“${item.title}” deleted for good`);
     },
     onError: toastError,
   });
@@ -59,7 +59,7 @@ export function RecentlyDeleted() {
   const forGood = async (item: DeletedItem) => {
     const yes = await confirmDialog({
       title: `Delete “${item.title}” for good?`,
-      body: 'It can’t be put back after this, and any files attached to it go too.',
+      body: 'It can’t be put back, and its files go too.',
       confirmLabel: 'Delete for good',
       danger: true,
     });
@@ -84,7 +84,6 @@ export function RecentlyDeleted() {
         <EmptyState
           icon={<ArchiveRestore size={28} />}
           title="Nothing deleted lately"
-          body={isAdult ? 'Deleted things wait here for a while, so you can put them back.' : 'Things you can put back after deleting them show up here.'}
         />
       ) : (
         groups.map((g) => (

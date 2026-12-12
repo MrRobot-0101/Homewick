@@ -91,10 +91,10 @@ export function SwapSheet({ walk, onClose }: { walk: PetWalkDue; onClose: () => 
       }
     >
       <p className="muted">
-        {walk.slotName} walk {when}. This changes just this one walk.
+        {walk.slotName} walk {when}. Just this one.
       </p>
       <MemberPicker value={memberId} onChange={(id) => setMemberId(id)} allowNone={false} />
-      {!allowed && <p className="pets-hint">You can pass on your own walks or take one yourself. Ask a grown-up to change this one.</p>}
+      {!allowed && <p className="pets-hint">Ask a grown-up to change this one.</p>}
     </Modal>
   );
 }
@@ -129,7 +129,7 @@ export function ExtraWalkSheet({ petId, petName, onClose }: { petId: ID; petName
       }
     >
       <form id="pets-extra-walk" className="pets-form" onSubmit={save}>
-        <Field label="How long? (minutes)" hint="Leave empty if you're not sure" error={bad ? 'A whole number of minutes, please' : undefined}>
+        <Field label="How long? (minutes)" error={bad ? 'A whole number of minutes, please' : undefined}>
           <TextInput inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="20" autoFocus />
         </Field>
         <Field label="Anything to mention?">

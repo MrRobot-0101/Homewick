@@ -10,7 +10,7 @@ const RECORDS = [
 /** Development-only page (/dev/attachments) for trying the attachments component. Not linked from anywhere. */
 export default function AttachmentsDemo() {
   return (
-    <Page title="Attachments demo" subtitle="Every way the files component can be used. Development builds only.">
+    <Page title="Attachments demo" subtitle="Development builds only.">
       <Card>
         <Attachments ownerType="demo.thing" ownerId="demo-1" labels={['Receipt', 'Warranty', 'Manual']} />
       </Card>

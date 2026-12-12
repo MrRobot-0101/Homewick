@@ -48,7 +48,6 @@ export function TodayPage() {
           <EmptyState
             icon="💊"
             title="Nothing to take today"
-            body="Add the medicines someone takes, with the times from the label."
           />
         </Card>
       ) : (
@@ -101,7 +100,7 @@ export function TodayPage() {
           </ul>
         </Card>
         <p className="pets-hint">
-          A grown-up&rsquo;s medicines are seen only by them and the grown-ups they choose. A child&rsquo;s are seen by the child and the grown-ups in the household. Never on a wall display, and never by Ember.
+          Seen only by the person and the grown-ups they choose (every grown-up, for a child). Never on wall displays or by Ember.
         </p>
       </section>
       {logger.ui}

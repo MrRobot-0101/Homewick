@@ -110,7 +110,7 @@ export function ChildrenChatsPanel() {
   return (
     <SettingsSection
       title="Children’s chats"
-      description="Word for word, including refused messages. Children are told their grown-ups can read their chats."
+      description="Including refused messages."
     >
       <Panel flush>
         {q.isLoading ? (

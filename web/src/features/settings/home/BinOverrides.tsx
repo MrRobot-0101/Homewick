@@ -28,7 +28,7 @@ export function BankHolidayNotice({ holidays, upcoming, canEdit }: { holidays: H
           );
         })}
       </ul>
-      Councils often move collections around bank holidays.{canEdit ? ' Record any changes here.' : ''}
+      {canEdit ? 'Record any changes here.' : null}
     </Callout>
   );
 }
@@ -183,7 +183,6 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
       }
     >
       <form id={formId} className="hs-form" onSubmit={submit} noValidate>
-        <p className="muted">For a one-off change, like a bank holiday week. The usual schedule carries on afterwards.</p>
         <Field label="Which bin?">
           <Select value={binId} onChange={(e) => setBinId(e.target.value)}>
             {activeBins.length > 1 && <option value={ALL}>All bins out that day</option>}
@@ -197,7 +196,7 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
         <Field
           label="Which collection?"
           error={showErrors && dateError}
-          hint={!dates.length ? 'Every coming collection already has a change recorded.' : all && originalDate ? `Changes ${listNames(binsThatDay(originalDate).map((b) => b.name))}.` : undefined}
+          hint={!dates.length ? 'Every coming collection already has a change.' : all && originalDate ? `Changes ${listNames(binsThatDay(originalDate).map((b) => b.name))}.` : undefined}
         >
           <Select value={originalDate} onChange={(e) => setOriginalDate(e.target.value)} disabled={!dates.length}>
             {dates.map((d) => (
@@ -233,7 +232,7 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
             />
           </Field>
         ) : (
-          <p className="muted">Homewick will skip this collection: no reminder goes out and it drops off the list of upcoming bin days.</p>
+          <p className="muted">No reminder will go out.</p>
         )}
       </form>
     </Modal>

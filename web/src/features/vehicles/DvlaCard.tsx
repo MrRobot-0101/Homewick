@@ -32,7 +32,7 @@ export function DvlaCard() {
   };
 
   const forget = async () => {
-    if (!(await confirmDialog({ title: 'Remove the DVLA key?', body: 'Tax and MOT dates will stay as they are, but Homewick will stop checking them with DVLA.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Remove the DVLA key?', body: 'Tax and MOT dates stop updating.', confirmLabel: 'Remove', danger: true }))) return;
     remove.mutate(undefined, { onSuccess: () => toast('DVLA key removed'), onError: toastError });
   };
 
@@ -47,10 +47,10 @@ export function DvlaCard() {
           <span>
             {configured ? (
               <>
-                <Check size={14} aria-hidden /> Set up. Tax and MOT dates are checked with DVLA once a week.
+                <Check size={14} aria-hidden /> Set up.
               </>
             ) : (
-              'Optional. Fills in a car from its registration and keeps its tax and MOT dates right.'
+              'Tax and MOT dates from the registration.'
             )}
           </span>
         </div>
@@ -69,22 +69,16 @@ export function DvlaCard() {
 
       {!configured && open && (
         <div className="veh-dvla__body">
-          <ol className="veh-steps">
-            <li>
-              Go to{' '}
-              <a href="https://developer-portal.driver-vehicle-licensing.api.gov.uk/apis/vehicle-enquiry-service/vehicle-enquiry-service-description.html" target="_blank" rel="noopener noreferrer">
-                DVLA's Vehicle Enquiry Service page
-              </a>{' '}
-              and choose “Register for an API key”. It is free.
-            </li>
-            <li>Fill in the short form.</li>
-            <li>DVLA emails you the key, usually within a day.</li>
-            <li>{isAdmin ? 'Paste it in below.' : 'Ask whoever runs Homewick in your house to paste it in here.'}</li>
-          </ol>
+          <p className="veh-footnote">
+            <a href="https://developer-portal.driver-vehicle-licensing.api.gov.uk/apis/vehicle-enquiry-service/vehicle-enquiry-service-description.html" target="_blank" rel="noopener noreferrer">
+              Get a free DVLA key
+            </a>
+            {isAdmin ? null : ', then ask an admin to add it.'}
+          </p>
           {isAdmin ? (
             <form className="veh-dvla__form" onSubmit={submit}>
-              <Field label="DVLA key" hint="Only sent to DVLA.">
-                <TextInput value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the key from DVLA's email" />
+              <Field label="DVLA key">
+                <TextInput value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the key" />
               </Field>
               <div className="veh-row-actions">
                 <Button variant="ghost" onClick={() => setOpen(false)}>

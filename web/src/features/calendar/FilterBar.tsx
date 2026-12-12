@@ -47,7 +47,7 @@ export function FilterBar({
                   className={clsx("cal-filter__cat", bills!.on && "is-on")}
                   style={{ "--chip-color": "var(--success)" } as CSSProperties}
                   aria-pressed={bills!.on}
-                  title="Show payments from Money on their days (only grown-ups see this)"
+                  title="Show payments from Money (grown-ups only)"
                   onClick={bills!.toggle}
                 >
                   <span className="cal-filter__pill">
@@ -65,7 +65,7 @@ export function FilterBar({
                   )}
                   style={{ "--chip-color": "var(--info)" } as CSSProperties}
                   aria-pressed={localEvents!.on}
-                  title="Show local events from Discover on their days (they are not added to the calendar)"
+                  title="Show local events from Discover (not added to the calendar)"
                   onClick={localEvents!.toggle}
                 >
                   <span className="cal-filter__pill">

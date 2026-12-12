@@ -114,7 +114,6 @@ export function LayoutsPanel({ display }: { display: DisplaySettings }) {
   return (
     <SettingsSection
       title="Layouts"
-      description="Every display shows the household default unless it has its own."
       actions={
         <Button variant="primary" icon={<Plus size={18} />} disabled={!layouts.data} onClick={() => setStarting(true)}>
           New layout
@@ -211,7 +210,7 @@ function StartLayoutDialog({ onClose, onStart }: { onClose: () => void; onStart:
       }
     >
       <form id={formId} className="set-form" onSubmit={submit}>
-        <Field label="Start from" hint="You can change every panel on the next screen.">
+        <Field label="Start from">
           <Select value={choice} onChange={(e) => setChoice(e.target.value)}>
             {STARTERS.map((s) => (
               <option key={s.id} value={s.id}>
@@ -249,7 +248,7 @@ function LayoutEditorDialog({ editing, household, onClose }: { editing: Editing;
     const { description, module } = panelInfo(panel);
     if (!module || enabled(module)) return description;
     const area = SWITCHABLE_AREAS.find((a) => a.module === module)?.label ?? 'Its area';
-    return `${area} is switched off for your household, so this panel stays empty`;
+    return `${area} is switched off`;
   };
 
   const body = (): DisplayLayoutInput => {
@@ -293,13 +292,10 @@ function LayoutEditorDialog({ editing, household, onClose }: { editing: Editing;
     >
       <div className="set-display-config">
         {named && (
-          <Field label="Name" hint="For example Morning, Evening or Guests.">
+          <Field label="Name">
             <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Morning" autoFocus={editing.kind === 'new'} />
           </Field>
         )}
-        <p className="muted">
-          Panels go top to bottom on an upright screen, and into three columns on a wide one. Large panels get more room (a row of their own on an upright screen); small ones get less. Drag a panel by its handle, or use the arrow keys or the up and down buttons.
-        </p>
         {panels.length > 0 ? (
           <ReorderList
             label={`Panels in ${named ? name.trim() || 'this layout' : 'the household default'}`}
@@ -325,7 +321,7 @@ function LayoutEditorDialog({ editing, household, onClose }: { editing: Editing;
           />
         ) : (
           <Notice tone="warning" title="Nothing is switched on">
-            The display will be blank until you turn on at least one panel.
+            The display will be blank.
           </Notice>
         )}
         {hidden.length > 0 && (
@@ -388,14 +384,13 @@ export function SchedulePanel({ display }: { display: DisplaySettings }) {
   return (
     <SettingsSection
       title="Times of day"
-      description="Displays on the household default can switch layout at certain times."
     >
       {!scheduled && <PlusNotice feature="displays.scheduledLayouts" compact />}
       <Panel>
         {layouts.isLoading ? (
           <LoadingBlock />
         ) : saved.length === 0 ? (
-          <EmptyState icon={<Clock size={40} />} title="No saved layouts yet" body="Save a layout above, then choose when it shows here." />
+          <EmptyState icon={<Clock size={40} />} title="No saved layouts yet" body="Save a layout above first." />
         ) : (
           <form className="set-form" onSubmit={submit} noValidate>
             {periods.length > 0 && (
@@ -472,7 +467,7 @@ export function LayoutChoice({ value, onChange }: { value: string; onChange: (v:
       </Select>
       {!layouts.data?.length && (
         <span className="muted">
-          <LayoutGrid size={14} aria-hidden /> Save layouts under Layouts below to choose one here.
+          <LayoutGrid size={14} aria-hidden /> No saved layouts yet.
         </span>
       )}
     </Field>

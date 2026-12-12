@@ -37,15 +37,13 @@ const KIND_FILTERS: Record<Section, { value: 'all' | OfferKind; label: string }[
 const PERCENTS = ['0', '10', '25', '40', '50', '70'] as const;
 const DISTANCES = ['usual', '10', '25', '50', '100', 'any'] as const;
 
-const COPY: Record<Section, { empty: string; body: string; count: [string, string] }> = {
+const COPY: Record<Section, { empty: string; count: [string, string] }> = {
   exclusive: {
     empty: 'No exclusive offers to show',
-    body: 'Member-only offers and events from the family’s memberships appear here.',
     count: ['exclusive offer', 'exclusive offers'],
   },
   'free-tickets': {
     empty: 'No free tickets or ballots right now',
-    body: 'Most arrive by email: paste one in with “Add an offer”.',
     count: ['offer', 'offers'],
   },
 };
@@ -169,8 +167,7 @@ export function OffersView({ section }: { section: Section }) {
         <div className="ofr-callout">
           <IdCard size={20} aria-hidden="true" />
           <p>
-            Add the family’s memberships to see which offers you can use.{' '}
-            <Link to="/settings/memberships">Add memberships</Link>
+            <Link to="/settings/memberships">Add the family’s memberships</Link> to see which offers you can use.
           </p>
         </div>
       )}
@@ -183,7 +180,7 @@ export function OffersView({ section }: { section: Section }) {
         <EmptyState
           icon={section === 'exclusive' ? <Tag size={40} strokeWidth={1.5} /> : <Ticket size={40} strokeWidth={1.5} />}
           title={filtered ? 'Nothing matches those filters' : copy.empty}
-          body={filtered ? 'Try fewer filters or a wider distance.' : copy.body}
+          body={filtered ? 'Try fewer filters or a wider distance.' : undefined}
           action={
             filtered ? (
               <Button onClick={() => setParams({ kind: null, min: null, near: null, eligible: null, saved: null, budget: null, from: null, to: null, q: null })}>Clear filters</Button>
@@ -207,7 +204,7 @@ export function OffersView({ section }: { section: Section }) {
             ))}
           </ul>
           <p className="muted ofr-small ofr-foot">
-            Homewick never books. Offers marked “Needs checking” have not been confirmed with the provider.
+            Homewick never books. “Needs checking” means not confirmed with the provider.
           </p>
         </>
       )}

@@ -42,7 +42,7 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
       <Card className="ember-settings__group">
         {!child && (
           <div className="ember-settings__item">
-            <Field label="What you call Ember" hint="Just for you. Letters, numbers and spaces.">
+            <Field label="What you call Ember" hint="Letters, numbers and spaces">
               <TextInput
                 value={name}
                 maxLength={24}
@@ -70,7 +70,7 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
           </Field>
         </div>
         <div className="ember-settings__item">
-          <Switch checked={p.style === 'concise'} onChange={(v) => set({ style: v ? 'concise' : 'friendly' })} label="Straight to the point" description="Fewer pleasantries, just the answer." />
+          <Switch checked={p.style === 'concise'} onChange={(v) => set({ style: v ? 'concise' : 'friendly' })} label="Straight to the point" />
         </div>
         {!child && (
           <div className="ember-settings__item">
@@ -80,8 +80,8 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
               label="Only use AI on our own network"
               description={
                 status.cloudProvider && !p.localOnly
-                  ? `Right now your messages go to ${status.cloudProvider}. With this on, they stay on your network.`
-                  : 'Your messages are never sent to an AI company.'
+                  ? `Messages currently go to ${status.cloudProvider}.`
+                  : 'Messages never go to an AI company.'
               }
             />
           </div>
@@ -129,7 +129,7 @@ function MemoryList() {
   });
   const m = q.data;
   if (!m) return null;
-  const off = !m.householdOn ? 'Memory is switched off for the household.' : !m.personalOn ? 'Memory is off for you, so these notes are not used.' : null;
+  const off = !m.householdOn ? 'Memory is switched off for the household.' : !m.personalOn ? 'Memory is off for you.' : null;
   return (
     <>
       <SectionTitle
@@ -160,7 +160,7 @@ function MemoryList() {
       </SectionTitle>
       <Card className="ember-settings__group">
         {off && <p className="muted">{off}</p>}
-        {!m.personal.length && !m.household.length && <p className="muted">Nothing yet. Ask Ember to remember something, like “Remember I take the 7am train”.</p>}
+        {!m.personal.length && !m.household.length && <p className="muted">Nothing yet.</p>}
         <MemoryRows title="Just for you" items={m.personal} onRemove={(id) => remove.mutate(id)} onEdit={(id, text) => edit.mutate({ id, text })} />
         <MemoryRows title="For the household's grown-ups" items={m.household} onRemove={(id) => remove.mutate(id)} onEdit={(id, text) => edit.mutate({ id, text })} />
       </Card>

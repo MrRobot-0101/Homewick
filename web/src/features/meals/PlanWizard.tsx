@@ -126,7 +126,7 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
       }
     >
       <p className="muted">
-        Recipes that clash with someone’s diet or allergies, or could not be checked, are left out. Roll any day again, or drop it.
+        Recipes that clash with a diet or allergy, or weren’t checked, are left out.
       </p>
       <p className="meals-caveat">{LABEL_CAVEAT}</p>
 
@@ -145,7 +145,7 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
               {n}
             </p>
           ))}
-          {meals.length === 0 && proposal.notes.length === 0 && <p className="meals-note">Every day this week already has a meal. Turn on “Re-plan days that already have a meal” to start again.</p>}
+          {meals.length === 0 && proposal.notes.length === 0 && <p className="meals-note">Every day already has a meal.</p>}
 
           <ol className="meals-proposal">
             {meals.map((m) => (

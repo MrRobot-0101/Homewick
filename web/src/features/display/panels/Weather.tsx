@@ -47,7 +47,7 @@ export function WeatherNow({ forecast, className }: { forecast: WeatherForecast;
         <p className="wd-now__summary">{now.summary}</p>
         <p className="wd-now__detail">
           {showFeels ? `Feels like ${deg(now.feelsLike)}` : forecast.locationName || `Feels like ${deg(now.feelsLike)}`}
-          <SimulatedTag title="Simulated weather: a made-up forecast for the demo household." />
+          <SimulatedTag title="A made-up forecast for the demo." />
         </p>
         {rain.text && (
           <p className={clsx('wd-now__rain', rain.wet && 'is-wet')}>

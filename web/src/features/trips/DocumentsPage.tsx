@@ -46,7 +46,7 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
     memberId: draft.memberId ? null : 'Choose who it belongs to',
     issueDate: draft.issueDate && !isDate(draft.issueDate) ? 'That is not a date' : null,
     expiryDate: !draft.expiryDate
-      ? 'Add the expiry date — it is what Homewick checks'
+      ? 'Add the expiry date'
       : !isDate(draft.expiryDate)
         ? 'That is not a date'
         : draft.issueDate && draft.expiryDate <= draft.issueDate
@@ -74,7 +74,7 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
 
   const del = async () => {
     if (!doc) return;
-    if (!(await confirmDialog({ title: `Delete this ${documentName(doc).toLowerCase()}?`, body: 'Homewick will stop checking it against your trips.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete this ${documentName(doc).toLowerCase()}?`, body: 'It will no longer be checked against your trips.', confirmLabel: 'Delete', danger: true }))) return;
     remove.mutate(doc.id, { onSuccess: onClose, onError: toastError });
   };
 
@@ -133,7 +133,7 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
           </Field>
         )}
         {(isPassport || draft.type === 'visa') && (
-          <Field label={isPassport ? 'Issued by' : 'For which country?'} hint={isPassport ? 'Which country gave you this passport?' : 'So Homewick can match it to a trip'}>
+          <Field label={isPassport ? 'Issued by' : 'For which country?'}>
             <TextInput value={draft.country} onChange={(e) => set({ country: e.target.value })} list="trips-doc-countries" maxLength={60} />
             <datalist id="trips-doc-countries">
               {countries.map((c) => (
@@ -150,7 +150,7 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
             <TextInput type="date" value={draft.expiryDate} onChange={(e) => set({ expiryDate: e.target.value })} />
           </Field>
         </div>
-        <Field label="Notes" hint="Where it is kept, for instance. Leave out the passport number.">
+        <Field label="Notes" hint="Leave out the passport number.">
           <TextArea value={draft.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} maxLength={1000} />
         </Field>
       </form>
@@ -246,11 +246,6 @@ export function DocumentsPage() {
       </div>
       <header className="trips-pagehead">
         <h1>Passports and documents</h1>
-        <p className="muted">
-          {isAdult
-            ? 'Save the dates from each passport to check them against every trip.'
-            : 'Your travel documents. A grown-up looks after these.'}
-        </p>
       </header>
 
       {docs.isPending ? (
@@ -299,7 +294,7 @@ export function DocumentsPage() {
                   </header>
                   {mine.length === 0 ? (
                     <div className="trips-person__empty">
-                      <p className="muted">{isAdult ? 'No passport saved yet.' : 'Nothing saved yet — ask a grown-up to add your passport.'}</p>
+                      <p className="muted">No passport saved yet.</p>
                       {isAdult && (
                         <Button onClick={() => setTarget({ memberId: member.id, type: 'passport' })}>
                           Add {member.id === me?.id ? 'my' : `${member.name}’s`} passport
