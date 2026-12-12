@@ -100,9 +100,11 @@ export function createHolidaysService(app: FastifyInstance): HolidaysService {
   }
 
   function refresh(): Promise<boolean> {
+    // Licence first (core/providers): OGL, allowed everywhere, but still switchable off by an admin.
+    if (!app.providers.permits('gov-uk-bank-holidays')) return Promise.resolve(false);
     inflight ??= (async () => {
       try {
-        const changed = store(parseBankHolidays(await fetchJson(BANK_HOLIDAYS_URL)));
+        const changed = store(parseBankHolidays(await fetchJson(BANK_HOLIDAYS_URL, 8_000, { userAgent: app.providers.userAgent() })));
         failedAt = -Infinity;
         reportHealth(app, 'bank-holidays', true, 'Bank holidays updated');
         return changed;

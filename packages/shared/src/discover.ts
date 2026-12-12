@@ -75,6 +75,10 @@ export interface DiscoverSourceStatus {
   /** Items from this source merged into an event another source had already found (all time). */
   duplicatesRemoved: number;
   runs: DiscoverSourceRun[];
+  /** False when the source's data provider is not licensed to run on this server (core/providers). */
+  licensed?: boolean;
+  /** The provider registry entry this source belongs to (null for demo sources). */
+  providerId?: string | null;
 }
 
 export interface DiscoverSourcesOverview {

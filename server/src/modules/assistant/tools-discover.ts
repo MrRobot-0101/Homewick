@@ -102,7 +102,10 @@ export const DISCOVER_TOOLS: ToolDef[] = [
         }),
         'local events',
       );
-      let events = Array.isArray(page?.events) ? page.events : [];
+      // Only listings whose provider allows AI use (core/providers): restricted content never reaches the model.
+      const all = Array.isArray(page?.events) ? page.events : [];
+      let events = all.filter((e) => e.sources.length > 0 && e.sources.every((s) => ctx.app.providers.sourceAllowsAi(s.sourceId)));
+      const withheld = all.length - events.length;
 
       // Family availability, only where it is cheap to know (a short range).
       let freeDays: Map<string, boolean> | null = null;
@@ -141,6 +144,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
             url: e.bookingUrl ?? e.url,
           })),
           ...(events.length > LIMIT ? { note: `Showing ${LIMIT} of ${events.length}; narrow the dates, area or category for more.` } : {}),
+          ...(withheld > 0 ? { notShown: `${withheld} more listed in Discover from sources whose licence does not allow AI use: the family can see them on the Discover page.` } : {}),
           ...(events.length === 0 ? { note: 'Nothing listed for that. Homewick only knows events from the sources switched on in Discover → Event sources.' } : {}),
         },
         actions: shown.slice(0, 3).map((e) => ({ kind: 'link' as const, label: oneLine(e.title, 120), url: `/discover/event/${encodeURIComponent(e.id)}` })),

@@ -1265,13 +1265,22 @@ describe('assistant module', () => {
         ['get_weather', {}],
         ['get_bins', { days: 7 }],
         ['get_deals', {}],
-        ['find_nearby_events', { from: '2026-06-08', to: '2026-06-14' }],
         ['get_lists', {}],
       ] as const) {
         const outcome = await runTool(name, input, context(missing));
         expect(outcome.isError).toBe(true);
         expect(outcome.content).toContain('not available on this Homewick server');
       }
+      // Nearby events come from Ticketmaster, whose licence allows no AI use: the tool never asks the server at all.
+      let asked = 0;
+      const counting: InjectFn = async () => {
+        asked++;
+        return json(404, { error: 'not_found', message: 'Not found' });
+      };
+      const nearby = await runTool('find_nearby_events', { from: '2026-06-08', to: '2026-06-14' }, context(counting));
+      expect(nearby.isError).toBe(false);
+      expect(JSON.parse(nearby.content)).toMatchObject({ count: 0, events: [] });
+      expect(asked).toBe(0);
       // A route that throws is contained too.
       const broken: InjectFn = async () => {
         throw new Error('kaboom');

@@ -12,6 +12,7 @@ import { Skeleton } from './parts';
 import { isoDate } from './time';
 import { WeatherIcon, isWet, weatherTone } from './WeatherIcon';
 import { SimulatedTag } from '../demo';
+import { WeatherCredit } from '../../ui/WeatherCredit';
 
 const HOURS_SHOWN = 12;
 const deg = (n: number) => `${Math.round(n)}°`;
@@ -215,6 +216,7 @@ export function WeatherStrip({ now }: { now: Date }) {
           )}
 
           {hint && <p className="home-weather__hint">{hint}</p>}
+          <WeatherCredit forecast={forecast} className="home-weather__credit" />
         </div>
       </div>
 

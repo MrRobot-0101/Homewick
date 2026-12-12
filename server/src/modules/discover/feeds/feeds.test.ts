@@ -195,6 +195,14 @@ describe('local events routes', () => {
     expect((await t.api('POST', `/api/discover/local/${id}/calendar`, {})).status).toBe(409);
   });
 
+  it('two adds at once put it on the calendar once', async () => {
+    const id = (await t.api('GET', '/api/discover/local?q=radio')).body.events[0].id;
+    const both = await Promise.all([t.api('POST', `/api/discover/local/${id}/calendar`, {}), t.api('POST', `/api/discover/local/${id}/calendar`, {})]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const after = await t.api('GET', '/api/events?from=2027-05-06&to=2027-05-06');
+    expect(after.body.map((e: { title: string }) => e.title)).toEqual([RADIO]);
+  });
+
   it('saved and hidden are each person’s own', async () => {
     const sam = await t.addMember({ name: 'Sam' });
     const radio = (list: { id: string; title: string }[]) => list.filter((e) => e.title === RADIO);

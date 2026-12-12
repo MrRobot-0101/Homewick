@@ -18,7 +18,7 @@ import type {
   TripSummary,
   TripTraveller,
 } from '@hearth/shared';
-import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { badRequest, forbidden, httpError, keyedQueue, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { countryList, daysBetween, isRealDate, longDate } from './rules.js';
 import { snapshotTrip, trashPut, tripsActivity } from './platform.js';
 import {
@@ -267,6 +267,9 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
   }
 
   const ok = (status: number) => status >= 200 && status < 300;
+  // Anything that reads a trip, waits on the calendar and then writes the link takes turns per trip
+  // (two grown-ups adding it at once, a move while it is going on): each sees the one before's event.
+  const oneAtATime = keyedQueue();
   const setEventLink = db.prepare('UPDATE trips SET calendar_event_id = ? WHERE id = ?');
 
   /** What the trip's calendar event should say; null when the trip has no dates to show. */
@@ -379,7 +382,9 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
 
   app.get('/api/trips/:id', async (req): Promise<TripDetail> => store.detail((req.params as TripParams).id, viewerOf(req)));
 
-  app.patch('/api/trips/:id', { config: { adult: true } }, async (req): Promise<TripDetail> => {
+  app.patch('/api/trips/:id', { config: { adult: true } }, (req) => oneAtATime((req.params as TripParams).id, () => editTrip(req)));
+
+  async function editTrip(req: FastifyRequest): Promise<TripDetail> {
     const current = store.tripRow((req.params as TripParams).id);
     const patch = parse(tripPatch, req.body);
     let dates = { start_date: current.start_date, end_date: current.end_date };
@@ -414,10 +419,12 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     if (changes.length) tripsActivity(app, req, { action: 'updated', recordType: 'trip', recordId: next.id, summary: `changed the trip “${next.name}”`, changes, url: `/trips/${next.id}` });
     changed();
     return store.detail(next.id, viewerOf(req));
-  });
+  }
 
   const deleteTrip = db.prepare('DELETE FROM trips WHERE id = ?');
-  app.delete('/api/trips/:id', { config: { adult: true } }, async (req): Promise<{ ok: true }> => {
+  app.delete('/api/trips/:id', { config: { adult: true } }, (req) => oneAtATime((req.params as TripParams).id, () => deleteTripAndEvent(req)));
+
+  async function deleteTripAndEvent(req: FastifyRequest): Promise<{ ok: true }> {
     const row = store.tripRow((req.params as TripParams).id);
     const snapshot = snapshotTrip(app, store, row);
     await removeEvent(req, row, false);
@@ -430,10 +437,12 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     tripsActivity(app, req, { action: 'deleted', recordType: 'trip', recordId: row.id, summary: `deleted the trip “${row.name}”`, url: null });
     changed();
     return { ok: true };
-  });
+  }
 
   /** Put the trip on the family calendar: one all-day event across its dates. Doing it twice is harmless. */
-  app.post('/api/trips/:id/calendar', { config: { adult: true } }, async (req): Promise<TripDetail> => {
+  app.post('/api/trips/:id/calendar', { config: { adult: true } }, (req) => oneAtATime((req.params as TripParams).id, () => putOnCalendar(req)));
+
+  async function putOnCalendar(req: FastifyRequest): Promise<TripDetail> {
     const row = store.tripRow((req.params as TripParams).id);
     if (store.liveEventId(row)) return store.detail(row.id, viewerOf(req));
     const wanted = eventFor(row);
@@ -449,15 +458,17 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     tripsActivity(app, req, { action: 'updated', recordType: 'trip', recordId: row.id, summary: `put “${row.name}” on the family calendar`, url: `/trips/${row.id}` });
     changed();
     return store.detail(row.id, viewerOf(req));
-  });
+  }
 
   /** Take the trip off the family calendar (deletes its event). */
-  app.delete('/api/trips/:id/calendar', { config: { adult: true } }, async (req): Promise<TripDetail> => {
+  app.delete('/api/trips/:id/calendar', { config: { adult: true } }, (req) => oneAtATime((req.params as TripParams).id, () => takeOffCalendar(req)));
+
+  async function takeOffCalendar(req: FastifyRequest): Promise<TripDetail> {
     const row = store.tripRow((req.params as TripParams).id);
     await removeEvent(req, row, true);
     changed();
     return store.detail(row.id, viewerOf(req));
-  });
+  }
 
   /* ───────── Bookings ───────── */
 

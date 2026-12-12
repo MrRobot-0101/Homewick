@@ -3,6 +3,14 @@ import type { DiscoverSourceKind, DiscoverSourceStatus, IsoDate } from '@hearth/
 import { SECRET_MASK } from '../../../core/settings.js';
 import { addDays, localDate, nowIso, zonedToUtc } from '../../../core/util.js';
 import { HttpStatusError, safeRequest, UnsafeUrlError } from '../safeFetch.js';
+import { providerForSource } from '../../../core/providers/registry.js';
+
+/** A provider was switched off or lost its licence while a run was under way: stop before the next request. */
+export class ProviderNotPermittedError extends Error {
+  constructor(label: string) {
+    super(`${label} is not licensed to run on this server.`);
+  }
+}
 import { SourceStateStore, type SourceStateRow } from './state.js';
 import {
   SourceError,
@@ -53,7 +61,7 @@ export type RunTrigger = 'schedule' | 'manual' | 'start';
 export interface RunOutcome {
   sourceId: string;
   ok: boolean;
-  skipped?: 'disabled' | 'no-key' | 'not-due' | 'running' | 'quota' | 'too-soon';
+  skipped?: 'disabled' | 'no-key' | 'not-due' | 'running' | 'quota' | 'too-soon' | 'not-licensed';
   error?: string;
   result?: IngestResult;
 }
@@ -125,10 +133,28 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     });
   }
 
+  function licenceHealth(a: SourceAdapter) {
+    const def = providerForSource(a.id);
+    const message = def ? `${def.label}: ${app.providers.stateMessage(def.id)}` : 'Not licensed for this server.';
+    app.services.health?.report(`discover-${a.id}`, { label: `Discover: ${a.label}`, status: 'off', ok: false, message, verified: a.verified });
+  }
+
   function makeFetch(a: SourceAdapter, counter: { calls: number }): SourceFetch {
     let last = 0;
     const gap = a.minRequestGapMs ?? DEFAULT_GAP_MS;
+    // A licensed source reaches only its own provider's hosts (household-supplied feeds have no fixed host).
+    const hosts = providerForSource(a.id)?.hosts ?? [];
     return async (url, o = {}): Promise<SourceResponse> => {
+      if (!app.providers.sourcePermitted(a.id)) throw new ProviderNotPermittedError(a.label);
+      if (hosts.length) {
+        let host = '';
+        try {
+          host = new URL(url).hostname.toLowerCase();
+        } catch {
+          /* refused below */
+        }
+        if (!hosts.includes(host)) throw new UnsafeUrlError(`${a.label} may only reach ${hosts.join(', ')}`);
+      }
       const wait = last + gap - Date.now();
       if (last && wait > 0) await sleep(wait);
       last = Date.now();
@@ -140,6 +166,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
         return await request(url, {
           accept: o.accept ?? 'application/json, text/html;q=0.9, */*;q=0.8',
           headers,
+          userAgent: app.providers.userAgent(),
           maxBytes: o.maxBytes ?? DEFAULT_MAX_BYTES,
           timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         });
@@ -151,6 +178,11 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
 
   async function runOne(a: SourceAdapter, trigger: RunTrigger): Promise<RunOutcome> {
     const row = state.get(a.id);
+    // Licence first: a provider that is not active here makes no request at all, whatever its switch says.
+    if (!app.providers.sourcePermitted(a.id)) {
+      licenceHealth(a);
+      return { sourceId: a.id, ok: false, skipped: 'not-licensed' };
+    }
     if (!isEnabled(a, row)) return { sourceId: a.id, ok: false, skipped: 'disabled' };
     const key = keyFor(a, row);
     if (a.needsKey && !key) {
@@ -194,8 +226,8 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       timezone: tz(),
       window,
       cursor: row.cursor,
-      key,
-      config: row.config,
+      key: a.operator ? (a.operator(app.config.providers).key ?? null) : key,
+      config: a.operator ? (a.operator(app.config.providers).lines ?? []) : row.config,
       now,
       log: (message, detail) => app.log.info({ source: a.id, ...detail }, `discover: ${message}`),
     };
@@ -292,6 +324,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
   }
 
   function isDue(a: SourceAdapter, now: number): boolean {
+    if (!app.providers.sourcePermitted(a.id)) return false;
     const row = state.get(a.id);
     if (!isEnabled(a, row)) return false;
     if (row.backoffUntil && new Date(row.backoffUntil).getTime() > now) return false;
@@ -333,7 +366,8 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
       // Keep health honest for sources that are off or waiting for a key, even when nothing ran.
       for (const a of opts.adapters()) {
         const row = state.get(a.id);
-        if (!isEnabled(a, row)) health(a, row, { ok: false, message: 'Switched off' });
+        if (!app.providers.sourcePermitted(a.id)) licenceHealth(a);
+        else if (!isEnabled(a, row)) health(a, row, { ok: false, message: 'Switched off' });
         else if (a.needsKey && !keyFor(a, row)) health(a, row, { ok: false, message: `Needs ${a.needsKey.label}. ${a.needsKey.help}` });
       }
       notifyAfter(out);
@@ -366,7 +400,9 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
     },
     status(a: SourceAdapter): DiscoverSourceStatus {
       const row = state.get(a.id);
-      const enabled = isEnabled(a, row);
+      const licensed = app.providers.sourcePermitted(a.id);
+      const provider = providerForSource(a.id);
+      const enabled = licensed && isEnabled(a, row);
       const key = keyFor(a, row);
       const ready = enabled && (!a.needsKey || Boolean(key)) && (!a.configSpec?.required || row.config.length > 0);
       const day = today();
@@ -381,7 +417,11 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
             : row.lastSuccessAt
               ? 'ok'
               : 'unknown';
-      const message = !enabled
+      const message = !licensed
+        ? provider
+          ? `${provider.label}: ${app.providers.stateMessage(provider.id)}`
+          : 'Not licensed for this server.'
+        : !enabled
         ? 'Switched off'
         : !ready && a.needsKey && !key
           ? `Needs ${a.needsKey.label}`
@@ -429,6 +469,8 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
         itemsStored: storedCounters.get(a.kind)?.(a.id) ?? 0,
         duplicatesRemoved: row.duplicatesRemoved,
         runs: state.runs(a.id),
+        licensed,
+        providerId: provider?.id ?? null,
       };
     },
   };

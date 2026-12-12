@@ -28,6 +28,16 @@
  * Configuration: BACKUP_DIR (default `${DATA_DIR}/backups`), BACKUP_ENABLED (default 1), BACKUP_TIME
  * (default 02:30 household time), BACKUP_KEEP_NIGHTLY (7), BACKUP_KEEP_WEEKLY (4). The admin can change
  * all but the folder in Settings → Backups; those choices are kept in `backup_settings`.
+ *
+ * Homewick Cloud (HOMEWICK_CLOUD=1) runs them differently, and only there:
+ *   - a backup every day after BACKUP_TIME (the host staggers it), kept for CLOUD_KEEP_DAYS days; the admin
+ *     cannot switch them off or change how long they are kept;
+ *   - HOMEWICK_BACKUP_QUOTA_BYTES is the household's backup allowance, apart from its data allowance: the
+ *     oldest backups are removed to make room, the newest verified one never; a household whose data alone
+ *     is larger than the allowance gets a clear failure, not a full disk;
+ *   - at most CLOUD_MANUAL_PER_DAY backups by hand in any 24 hours;
+ *   - an admin can restore one of these local backups, confirmed with their PIN (core/restore.ts).
+ * Copies kept off-site are the host's business, on its own schedule: nothing here uploads or downloads.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -38,9 +48,10 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { BackupKind, BackupOverview, BackupRun, BackupSettings, RestoreTest } from '@hearth/shared';
+import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettings, ManagedBackups, RestoreTest } from '@hearth/shared';
 import type { Migration } from './types.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
+import { BACKUP_NAME, checkRestorable, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, stageRestore } from './restore.js';
 
 export const backupMigrations: Migration[] = [
   {
@@ -78,6 +89,9 @@ const VERIFIED = 'verified.json';
 const DB_FILE = 'hearth.db';
 /** Backups made before an update that retention always keeps, newest first. */
 export const PRE_UPGRADE_KEEP = 2;
+/** Homewick Cloud: days of daily backups kept, and backups by hand allowed in any 24 hours. */
+export const CLOUD_KEEP_DAYS = 7;
+export const CLOUD_MANUAL_PER_DAY = 3;
 /** Free space to leave on the backup disk, on top of what the backup needs. */
 const SPACE_MARGIN = 256 * 1024 * 1024;
 
@@ -665,6 +679,16 @@ export interface BackupControl {
   tick(now?: Date): Promise<void>;
   /** Where restoration tests unpack: null = the system's temporary folder. Tests give each household its own. */
   tempRoot: string | null;
+  /** Homewick Cloud: stop so the host starts Homewick again and the restore is carried out. Tests replace it. */
+  restart: () => void;
+  /** Homewick Cloud: the backup allowance in bytes, or null. */
+  quotaBytes: number | null;
+}
+
+/** HOMEWICK_BACKUP_QUOTA_BYTES: a whole number of bytes, at least 1 MB. Anything else means no allowance set. */
+export function quotaFrom(v: string | undefined): number | null {
+  const n = Number((v ?? '').trim());
+  return (v ?? '').trim() && Number.isSafeInteger(n) && n >= 1024 * 1024 ? n : null;
 }
 
 const controls = new WeakMap<FastifyInstance, BackupControl>();
@@ -676,7 +700,12 @@ export const backupControl = (app: FastifyInstance): BackupControl => {
 
 export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}): BackupControl {
   const dir = backupDirFor(app.config.dataDir, opts.dir);
+  const cloud = !!app.config.cloud;
+  // Restoring from Settings restarts Homewick: only offered once the host has switched it on (HOMEWICK_CLOUD_RESTORE=1).
+  const restoreOn = Boolean(app.config.cloud?.restore);
   const defaults = backupDefaults();
+  // Homewick Cloud: a daily backup kept for a week, at the time the host chose. Not the admin's to change.
+  const managedSettings: BackupSettings = { enabled: true, time: defaults.time, keepNightly: CLOUD_KEEP_DAYS, keepWeekly: 0 };
   const db = app.db;
   const q = {
     getSetting: db.prepare('SELECT value FROM backup_settings WHERE key = ?'),
@@ -691,12 +720,15 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     finishTest: db.prepare('UPDATE backup_restore_tests SET state = ?, finished_at = ?, message = ? WHERE id = ?'),
     lastTest: db.prepare('SELECT * FROM backup_restore_tests ORDER BY started_at DESC LIMIT 1'),
     lastPassedTest: db.prepare(`SELECT * FROM backup_restore_tests WHERE state = 'passed' ORDER BY started_at DESC LIMIT 1`),
+    manualSince: db.prepare(`SELECT COUNT(*) AS n FROM backup_runs WHERE kind = 'manual' AND started_at >= ?`),
+    applied: db.prepare('SELECT id FROM _migrations'),
   };
   // A server stopped half-way through leaves "running" rows: they did not finish.
   db.prepare(`UPDATE backup_runs SET state = 'failed', finished_at = ?, message = 'Homewick stopped before this backup finished' WHERE state = 'running'`).run(nowIso());
   db.prepare(`UPDATE backup_restore_tests SET state = 'failed', finished_at = ?, message = 'Homewick stopped before this test finished' WHERE state = 'running'`).run(nowIso());
 
   function settings(): BackupSettings {
+    if (cloud) return managedSettings;
     const row = q.getSetting.get('settings') as { value: string } | undefined;
     if (!row) return defaults;
     try {
@@ -707,7 +739,13 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   }
 
   const tz = () => app.settings.get().timezone || 'Europe/London';
-  let running: 'backup' | 'restore-test' | null = null;
+  let running: 'backup' | 'restore-test' | 'restore' | null = null;
+  const restorePending = () => cloud && pendingRestore(app.config.dataDir) !== null;
+  const busy = () => (running ?? (restorePending() ? 'restore' : null));
+  const busyMessage = (what: string) => {
+    const b = busy();
+    return b === 'restore' ? 'Homewick is restarting to restore a backup' : b === 'backup' ? `A backup is running; ${what}` : `A restoration test is running; ${what}`;
+  };
   let sizeCache: { at: number; bytes: number } | null = null;
 
   const toRun = (r: RunRow, onDisk: boolean, weekly: boolean): BackupRun => ({
@@ -747,6 +785,12 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       s.keepWeekly,
       tz(),
     );
+    if (cloud) {
+      // Seven days, not seven backups: anything older goes, except the newest verified backup.
+      const cutoff = new Date(Date.now() - CLOUD_KEEP_DAYS * 86_400_000).toISOString();
+      const newest = onDisk.find((b) => b.verifiedAt)?.name;
+      for (const b of onDisk) if (b.name !== newest && b.manifest.createdAt < cutoff) keep.delete(b.name);
+    }
     const removed: string[] = [];
     for (const b of onDisk) {
       if (keep.has(b.name)) continue;
@@ -770,7 +814,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   }
 
   async function run(kind: BackupKind): Promise<BackupRun> {
-    if (running) throw httpError(409, 'busy', running === 'backup' ? 'A backup is already running' : 'A restoration test is running; try again when it finishes');
+    if (busy()) throw httpError(409, 'busy', running === 'backup' ? 'A backup is already running' : busyMessage('try again when it finishes'));
     running = 'backup';
     const id = newId();
     const started = nowIso();
@@ -781,6 +825,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     let count = 0;
     let message: string;
     try {
+      if (control.quotaBytes !== null) await makeRoom(control.quotaBytes);
       const made = await makeVerifiedBackup({ db, dataDir: app.config.dataDir, backupDir: dir, kind, localStamp: backupStamp(tz()) });
       state = 'verified';
       name = made.manifest.name;
@@ -796,6 +841,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     q.finishRun.run(state, nowIso(), name, size, count, message, id);
     if (state === 'verified') {
       await prune().catch((err) => app.log.warn({ err }, 'backup retention failed'));
+      if (control.quotaBytes !== null) await fitQuota(control.quotaBytes).catch((err) => app.log.warn({ err }, 'backup allowance check failed'));
     } else {
       alertAdmins(kind === 'nightly' ? "Last night's backup didn't work" : "A backup didn't work", `${message} Open Settings → Backups to see what's wrong.`, `backup-failed:${localDate(tz())}`);
     }
@@ -803,7 +849,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   }
 
   async function runRestoreTest(): Promise<RestoreTest | null> {
-    if (running) throw httpError(409, 'busy', running === 'backup' ? 'A backup is running; try again when it finishes' : 'A restoration test is already running');
+    if (busy()) throw httpError(409, 'busy', running === 'restore-test' ? 'A restoration test is already running' : busyMessage('try again when it finishes'));
     const latest = (await scanBackups(dir)).find((b) => b.verifiedAt);
     if (!latest) return null;
     running = 'restore-test';
@@ -822,8 +868,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     return toTest(q.lastTest.get() as TestRow);
   }
 
-  async function diskBytes(): Promise<number> {
-    if (sizeCache && Date.now() - sizeCache.at < 5 * 60_000) return sizeCache.bytes;
+  async function diskBytes(fresh = false): Promise<number> {
+    if (!fresh && sizeCache && Date.now() - sizeCache.at < 5 * 60_000) return sizeCache.bytes;
     const seen = new Set<string>();
     let total = 0;
     for (const b of await scanBackups(dir)) {
@@ -841,6 +887,64 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     }
     sizeCache = { at: Date.now(), bytes: total };
     return total;
+  }
+
+  /** What a new backup will add on disk: the database and every file not unchanged since the newest verified backup. */
+  async function newBackupBytes(): Promise<number> {
+    const prev = (await scanBackups(dir)).find((b) => b.verifiedAt);
+    const before = new Map((prev?.manifest.files ?? []).map((f) => [f.path, f.bytes]));
+    // The copy is the database's pages, whatever is still in its write-ahead log.
+    let bytes = Number(db.pragma('page_count', { simple: true })) * Number(db.pragma('page_size', { simple: true }));
+    for (const d of FILE_DIRS) for (const f of await listFiles(path.join(app.config.dataDir, d), d)) if (before.get(f.rel) !== f.bytes) bytes += f.bytes;
+    return bytes;
+  }
+
+  /** Remove the oldest backups until `bytes` more would fit the allowance. Never the newest verified one. */
+  async function shrinkTo(quota: number, extra: number): Promise<void> {
+    for (;;) {
+      if ((await diskBytes(true)) + extra <= quota) return;
+      const onDisk = await scanBackups(dir);
+      const newest = onDisk.find((b) => b.verifiedAt)?.name;
+      const oldestFirst = onDisk.filter((b) => b.name !== newest).reverse();
+      // Ordinary backups go before the ones made ahead of an update.
+      const victim = oldestFirst.find((b) => b.manifest.kind !== 'pre-upgrade') ?? oldestFirst[0];
+      if (!victim) return;
+      await fsp.rm(path.join(dir, victim.name), { recursive: true, force: true });
+      app.log.info(`Removed backup ${victim.name} to stay within the backup allowance`);
+    }
+  }
+
+  async function makeRoom(quota: number): Promise<void> {
+    const need = await newBackupBytes();
+    // Even with no other backup kept it would not fit: say so, and leave the backups there are.
+    if (need > quota) {
+      throw new Error(`The household's data (${formatBytes(need)}) is larger than its backup allowance (${formatBytes(quota)}), so no backup was made. Contact Homewick Cloud support.`);
+    }
+    await shrinkTo(quota, need);
+    sizeCache = null;
+  }
+
+  async function fitQuota(quota: number): Promise<void> {
+    await shrinkTo(quota, 0);
+    sizeCache = null;
+  }
+
+  function managedInfo(): ManagedBackups | null {
+    if (!cloud) return null;
+    const history = readHistory(app.config.dataDir);
+    const pending = pendingRestore(app.config.dataDir);
+    const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    return {
+      quotaBytes: control.quotaBytes,
+      keepDays: CLOUD_KEEP_DAYS,
+      manualPerDay: CLOUD_MANUAL_PER_DAY,
+      manualUsed: (q.manualSince.get(since) as { n: number }).n,
+      restoreAvailable: restoreOn,
+      restoresPerDay: RESTORES_PER_DAY,
+      restoresUsed: restoresInLastDay(app.config.dataDir),
+      pendingRestore: pending ? (history.find((h) => h.id === pending.id) ?? null) : null,
+      lastRestore: history[0] ?? null,
+    };
   }
 
   async function overview(): Promise<BackupOverview> {
@@ -917,7 +1021,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       lastAttempt,
       lastRestoreTest: lastTestRow ? toTest(lastTestRow) : null,
       lastPassedRestoreTest: lastPassedRow ? toTest(lastPassedRow) : null,
-      running,
+      running: busy(),
       kept,
       totalBytes: await diskBytes(),
       included: [
@@ -927,12 +1031,13 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
         { what: 'Version and database updates', detail: `Homewick ${appVersion()} and the list of database updates applied` },
         { what: 'A manifest', detail: 'Size and checksum of every file, so each copy can be checked' },
       ],
+      managed: managedInfo(),
     };
   }
 
   async function tick(at: Date = new Date()): Promise<void> {
     const s = settings();
-    if (!s.enabled || running) return;
+    if (!s.enabled || busy()) return;
     const zone = tz();
     const today = localDate(zone, at);
     if (localTime(zone, at) < s.time) return;
@@ -944,12 +1049,28 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     const retryDue = failures.length < 3 && (!failures[0] || at.getTime() - Date.parse(failures[0].started_at) > 2 * 3_600_000);
     if (!done && retryDue) await run('nightly');
     const lastTest = q.lastTest.get() as TestRow | undefined;
-    if (!running && (!lastTest || at.getTime() - Date.parse(lastTest.started_at) > 7 * 24 * 3_600_000)) {
+    if (!busy() && (!lastTest || at.getTime() - Date.parse(lastTest.started_at) > 7 * 24 * 3_600_000)) {
       await runRestoreTest();
     }
   }
 
-  const control: BackupControl = { dir, settings, run, restoreTest: runRestoreTest, prune, overview, tick, tempRoot: null };
+  const control: BackupControl = {
+    dir,
+    settings,
+    run,
+    restoreTest: runRestoreTest,
+    prune,
+    overview,
+    tick,
+    tempRoot: null,
+    // The host's restart policy starts Homewick again; the restore is carried out before the database opens.
+    restart: () => {
+      app.log.warn('Restarting to restore a backup');
+      void app.close().finally(() => process.exit(RESTART_EXIT_CODE));
+    },
+    quotaBytes: cloud ? quotaFrom(process.env.HOMEWICK_BACKUP_QUOTA_BYTES) : null,
+  };
+  if (cloud && control.quotaBytes === null) app.log.warn('HOMEWICK_BACKUP_QUOTA_BYTES is not set: backups are kept for 7 days with no allowance');
   controls.set(app, control);
 
   app.scheduler.every('backup-nightly', 10 * 60_000, () => tick(), { runAtStart: false });
@@ -957,6 +1078,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   app.get('/api/admin/backups', { config: { admin: true } }, async (): Promise<BackupOverview> => overview());
 
   app.put('/api/admin/backups/settings', { config: { admin: true } }, async (req): Promise<BackupOverview> => {
+    if (cloud) throw httpError(409, 'managed_by_cloud', 'Homewick Cloud makes a backup every day and keeps each for 7 days. This can’t be changed here.');
     const patch = parse(settingsSchema, req.body ?? {});
     const next = { ...settings(), ...patch };
     q.setSetting.run('settings', JSON.stringify(next));
@@ -966,7 +1088,10 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
 
   /** Start a backup now. Answers straight away; the page watches `running`. */
   app.post('/api/admin/backups/run', { config: { admin: true } }, async (): Promise<BackupOverview> => {
-    if (running) throw httpError(409, 'busy', 'Something is already running; try again when it finishes');
+    if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? busyMessage('') : 'Something is already running; try again when it finishes');
+    if (cloud && (q.manualSince.get(new Date(Date.now() - 24 * 3_600_000).toISOString()) as { n: number }).n >= CLOUD_MANUAL_PER_DAY) {
+      throw httpError(429, 'rate_limited', `You can start ${CLOUD_MANUAL_PER_DAY} backups by hand in a day. Homewick Cloud also makes one every night.`);
+    }
     void run('manual')
       .then(() => app.bus.publish('settings'))
       .catch((err) => app.log.error({ err }, 'manual backup failed'));
@@ -974,13 +1099,54 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   });
 
   app.post('/api/admin/backups/restore-test', { config: { admin: true } }, async (): Promise<BackupOverview> => {
-    if (running) throw httpError(409, 'busy', 'Something is already running; try again when it finishes');
+    if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? busyMessage('') : 'Something is already running; try again when it finishes');
     if (!(await scanBackups(dir)).some((b) => b.verifiedAt)) throw badRequest('There is no verified backup to test yet. Make a backup first.');
     void runRestoreTest()
       .then(() => app.bus.publish('settings'))
       .catch((err) => app.log.error({ err }, 'restoration test failed'));
     return overview();
   });
+
+  if (restoreOn) registerRestore();
+  else if (cloud) {
+    // The host has not switched restoring on (HOMEWICK_CLOUD_RESTORE=1): nothing is staged and nothing restarts.
+    app.post('/api/admin/backups/restore', { config: { admin: true } }, async () => {
+      throw httpError(409, 'restore_unavailable', 'Restoring from Settings isn’t switched on for this household yet. Contact Homewick Cloud support to restore a backup.');
+    });
+  }
+
+  /**
+   * Homewick Cloud: restore one of this household's local backups. Admin only (never a wall display), confirmed
+   * with the admin's PIN; one at a time and RESTORES_PER_DAY in any 24 hours. Names a backup in the backup
+   * folder, nothing else: no path, no upload, nothing off-site. Answers, then restarts to carry it out.
+   */
+  function registerRestore(): void {
+    const body = z.object({ name: z.string().max(80), parentPin: z.unknown().optional() }).strict();
+    app.post('/api/admin/backups/restore', { config: { admin: true } }, async (req): Promise<{ restore: BackupRestore }> => {
+      const input = parse(body, req.body ?? {});
+      if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? 'A restore is already under way' : busyMessage('try again when it finishes'));
+      if (restoresInLastDay(app.config.dataDir) >= RESTORES_PER_DAY) {
+        throw httpError(429, 'rate_limited', `A household can restore ${RESTORES_PER_DAY} times in a day. Try again tomorrow, or contact Homewick Cloud support.`);
+      }
+      const who = app.hearthAuth.confirmParent(req, input.parentPin);
+      if (!BACKUP_NAME.test(input.name)) throw badRequest('Choose one of the backups listed in Settings → Backups.');
+      const found = (await scanBackups(dir)).find((b) => b.name === input.name);
+      if (!found?.verifiedAt) throw httpError(404, 'not_found', 'That backup isn’t in Settings → Backups any more. Choose another.');
+      running = 'restore';
+      try {
+        const known = (q.applied.all() as { id: string }[]).map((r) => r.id);
+        const check = await checkRestorable(path.join(dir, input.name), known, who.id);
+        if (!check.ok) throw httpError(409, 'not_restorable', check.message);
+        if (restorePending()) throw httpError(409, 'busy', 'A restore is already under way');
+        const restore = stageRestore(app.config.dataDir, input.name, who);
+        app.log.warn(`${who.name} asked to restore ${input.name}; restarting to carry it out`);
+        setTimeout(() => control.restart(), 500);
+        return { restore };
+      } finally {
+        running = null;
+      }
+    });
+  }
 
   return control;
 }

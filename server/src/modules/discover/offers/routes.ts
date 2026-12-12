@@ -50,7 +50,7 @@ import { presetByKey, publicPresets } from './presets.js';
 import { buildOfferFeed, OFFER_FEEDS } from './feeds.js';
 import { refreshLivePrices } from './prices.js';
 import { localEventsOf } from '../events/setup.js';
-import { calendarItems, isGrownUp, listOffers, membershipView, offersContext, toView, type Viewer } from './service.js';
+import { calendarItems, isGrownUp, listOffers, membershipView, offerShown, offersContext, toView, type Viewer } from './service.js';
 import { OffersStore, type OfferRow } from './store.js';
 
 const MODULE = 'discover';
@@ -379,7 +379,8 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
 
   const getRow = (id: ID): OfferRow => {
     const row = store.offer(id);
-    if (!row) throw notFound('No such offer');
+    // An offer from a provider that is not active here is hidden (kept, not deleted): as if it were not there.
+    if (!row || !offerShown(ctx(), row)) throw notFound('No such offer');
     return row;
   };
   const viewOf = (row: OfferRow, v: Viewer): Offer => toView(row, ctx(), v, store.marks(v.memberId));
@@ -547,8 +548,10 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     if (viewer.role === 'display') return [];
     const needle = normaliseKey(q);
     if (needle.length < 2) return [];
+    const c = ctx();
     return store
       .offers("status = 'active'")
+      .filter((o) => offerShown(c, o))
       .filter((o) => normaliseKey(`${o.title} ${o.provider} ${o.town}`).includes(needle))
       .slice(0, 10)
       .map((o) => ({

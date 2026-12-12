@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarPlus, Copy, IdCard, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Membership, MembershipPreset, MembershipType, OfferPrefs } from '@hearth/shared';
 import { useAuth } from '../../../lib/auth';
+import { useEntitled } from '../../../lib/licence';
 import { useMembers } from '../../../lib/hooks';
 import { Button, Field, IconButton, LoadingBlock, MemberPicker, Modal, Select, Switch, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
 import { SettingsSection } from '../../settings/SettingsSection';
@@ -131,9 +132,11 @@ export function MembershipsSection() {
   const members = useMembers();
   const info = useMemberships(!isDisplay);
   const prefs = useOfferPrefs();
-  const prices = usePriceChecks(!isDisplay);
+  // Checked prices and the offer feeds are part of Plus: only asked for (and shown) when the household has it.
+  const localIntegrations = useEntitled('discover.localIntegrations');
+  const prices = usePriceChecks(!isDisplay && localIntegrations);
   // Feed addresses are credentials: admins only.
-  const feeds = useDiscoverFeeds(isAdmin);
+  const feeds = useDiscoverFeeds(isAdmin && localIntegrations);
   const actions = useMembershipActions();
   const offerActions = useOfferActions();
   const [form, setForm] = useState<FormState | null>(null);
@@ -254,7 +257,7 @@ export function MembershipsSection() {
         )}
       </SettingsSection>
 
-      {!isDisplay && (
+      {!isDisplay && localIntegrations && (
         <SettingsSection title="Standard prices you’ve checked" description="Prices looked up on a venue’s own site. A saving is only shown as confirmed against one of these.">
           <Panel flush>
             {(prices.data ?? []).length === 0 ? (

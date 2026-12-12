@@ -6,6 +6,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { api } from '../lib/api';
 import {
+  API_CACHE,
+  MEDIA_CACHE,
   MSG_CLEAR_PRIVATE,
   MSG_NAVIGATE,
   MSG_SKIP_WAITING,
@@ -170,6 +172,20 @@ export async function clearOfflineData(): Promise<void> {
   if (!hasServiceWorker()) return;
   const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
   reg?.active?.postMessage({ type: MSG_CLEAR_PRIVATE });
+}
+
+/** Drop this device's offline copies of these addresses (e.g. an album that has just been made private). */
+export async function forgetOfflineCopies(urls: string[]): Promise<void> {
+  if (typeof caches === 'undefined' || !urls.length) return;
+  try {
+    for (const name of [API_CACHE, MEDIA_CACHE]) {
+      if (!(await caches.has(name))) continue;
+      const cache = await caches.open(name);
+      await Promise.all(urls.map((url) => cache.delete(url)));
+    }
+  } catch {
+    /* Storage is unavailable here (private browsing, for one): nothing was kept to forget. */
+  }
 }
 
 /* ───────────────────────────── Web Share Target ───────────────────────────── */

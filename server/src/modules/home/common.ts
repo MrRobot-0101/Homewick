@@ -11,16 +11,16 @@ export class ProviderError extends Error {
   }
 }
 
-const USER_AGENT = 'Hearth/0.1 (self-hosted family hub)';
+const USER_AGENT = 'Homewick (+https://homewick.app/)';
 
 /**
  * GET a JSON document from an external provider. Uses `globalThis.fetch` at
  * call time (so tests can stub it), times out, and throws on any failure —
  * callers decide what the fallback is.
  */
-export async function fetchJson(url: string, timeoutMs = 8_000): Promise<unknown> {
+export async function fetchJson(url: string, timeoutMs = 8_000, opts: { userAgent?: string } = {}): Promise<unknown> {
   const res = await globalThis.fetch(url, {
-    headers: { accept: 'application/json', 'user-agent': USER_AGENT },
+    headers: { accept: 'application/json', 'user-agent': opts.userAgent ?? USER_AGENT },
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new ProviderError(res.status, url);

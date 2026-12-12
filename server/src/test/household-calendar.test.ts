@@ -88,7 +88,7 @@ describe('scenario 4: calendar links', () => {
     expect(await eventExists(again)).toBe(false);
   });
 
-  it('a date night: one event per idea, a new date replaces the old event, unlinks when deleted on the calendar', async () => {
+  it('a date night: one event per idea, a new date moves that event, unlinks when deleted on the calendar', async () => {
     const { t, alex } = f;
     const idea = await ok<DateIdea>(t, alex.cookie, 'POST', '/api/occasions/date-ideas', { title: 'Pizza and a film', setting: 'home' });
     const slot = (day: number) => ({ date: plus(day), start: `${plus(day)}T19:00:00.000Z`, end: `${plus(day)}T22:00:00.000Z`, memberIds: [alex.member.id, f.sam.member.id] });
@@ -97,9 +97,9 @@ describe('scenario 4: calendar links', () => {
     // Pressed again for the same evening: still one event.
     await ok(t, alex.cookie, 'POST', `/api/occasions/date-ideas/${idea.id}/calendar`, slot(5));
     expect((await events(/Pizza and a film/)).length).toBe(1);
-    // Moved to another evening: the old event goes.
+    // Moved to another evening: the same event moves (so a move the calendar refuses changes nothing).
     const second = (await ok<DateIdea>(t, alex.cookie, 'POST', `/api/occasions/date-ideas/${idea.id}/calendar`, slot(9))).calendarEventId!;
-    expect(await eventExists(first)).toBe(false);
+    expect(second).toBe(first);
     expect((await events(/Pizza and a film/)).map((e) => [e.id, e.start.slice(0, 10)])).toEqual([[second, plus(9)]]);
 
     await ok(t, alex.cookie, 'DELETE', `/api/events/${second}`);

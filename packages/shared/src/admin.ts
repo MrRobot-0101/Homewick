@@ -65,12 +65,53 @@ export interface BackupOverview {
   lastAttempt: BackupRun | null;
   lastRestoreTest: RestoreTest | null;
   lastPassedRestoreTest: RestoreTest | null;
-  running: 'backup' | 'restore-test' | null;
+  /** `restore`: Homewick Cloud is about to restart to restore a backup. */
+  running: 'backup' | 'restore-test' | 'restore' | null;
   /** Backups currently kept on disk, newest first. */
   kept: BackupRun[];
   totalBytes: number;
   /** What each backup holds. */
   included: { what: string; detail: string }[];
+  /** Homewick Cloud: backups are run by Homewick Cloud and can be restored here. Null when self-hosted. */
+  managed: ManagedBackups | null;
+}
+
+/** A restore of a household from one of its local backups (Homewick Cloud only). */
+export interface BackupRestore {
+  id: ID;
+  backupName: string;
+  /** pending: Homewick is restarting to restore it. */
+  state: 'pending' | 'restored' | 'failed';
+  requestedAt: IsoDateTime;
+  /** Who asked for it (name). */
+  requestedBy: string;
+  finishedAt: IsoDateTime | null;
+  message: string | null;
+}
+
+export interface ManagedBackups {
+  /** The backup storage allowance for this household, when the host set one. */
+  quotaBytes: number | null;
+  /** Days of daily backups kept. */
+  keepDays: number;
+  /** Backups started by hand allowed in any 24 hours, and how many were. */
+  manualPerDay: number;
+  manualUsed: number;
+  /** Whether an admin can restore from here (the host has switched it on); otherwise support restores. */
+  restoreAvailable: boolean;
+  /** Restores allowed in any 24 hours, and how many were requested. */
+  restoresPerDay: number;
+  restoresUsed: number;
+  /** A restore waiting for Homewick to restart. */
+  pendingRestore: BackupRestore | null;
+  /** The most recent restore, whatever became of it. */
+  lastRestore: BackupRestore | null;
+}
+
+/** `POST /api/admin/backups/restore` (Homewick Cloud): the admin's PIN confirms it. */
+export interface BackupRestoreInput {
+  name: string;
+  parentPin: string;
 }
 
 export type BackupSettingsInput = Partial<BackupSettings>;

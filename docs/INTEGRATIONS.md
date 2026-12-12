@@ -6,9 +6,11 @@ extras that you switch on yourself. This guide explains each one: what it
 does, how to set it up, and exactly what is sent.
 
 - [At a glance](#at-a-glance)
+- [Data providers and their licences](#data-providers-and-their-licences)
 - [Weather](#weather)
 - [Bank holidays](#bank-holidays)
 - [Events near you (Ticketmaster)](#events-near-you-ticketmaster)
+- [Skiddle affiliate feeds and Awin offers (operator only)](#skiddle-affiliate-feeds-and-awin-offers-operator-only)
 - [Deal feeds](#deal-feeds)
 - [Energy price check](#energy-price-check)
 - [Bin days from your council](#bin-days-from-your-council)
@@ -26,10 +28,11 @@ does, how to set it up, and exactly what is sent.
 
 | Feature | Needs setting up? | Service | Cost |
 | --- | --- | --- | --- |
-| Weather | No | Open-Meteo | Free |
-| Looking up a place by name | No | Open-Meteo geocoding, postcodes.io | Free |
+| Weather | No | MET Norway (or Open-Meteo's commercial API, if the operator has a subscription) | Free |
+| Looking up a place by name | No (Homewick Cloud: postcodes only, unless the operator has an Open-Meteo subscription) | Open-Meteo place search, postcodes.io (Great Britain) | Free |
 | Bank holidays | No | gov.uk | Free |
-| Events near you | Yes — a key | Ticketmaster | Free |
+| Events near you | Yes — a key (self-hosted, non-commercial use only) | Ticketmaster | Free |
+| Skiddle event feeds, Awin offers | Server operator only, with a signed agreement | Skiddle, Awin | Free to the household |
 | Deal feeds | Yes — add feed addresses | The sites you choose | Free |
 | Energy price check | Only once you enter your tariff | Octopus Energy's public price list | Free |
 | Bin days from your council | Yes — choose your council and address in the app; also needs the extra council helper on the server | Your council's website | Free |
@@ -48,15 +51,107 @@ Home Assistant is connected from **Smart home**, and the DVLA key is added in
 database on your server and are never shown again once saved — admins see only
 dots and the last four characters, so they can tell which key is in use.
 
+## Data providers and their licences
+
+Publicly reachable data is not the same as data Homewick may use. From 0.8.2 every outside data
+service Homewick reads from has an entry in one **provider registry** (`server/src/core/providers/registry.ts`)
+recording what its licence allows, and the server checks that entry before **every** request. A
+provider that is not allowed here makes no request at all: switching it off in the browser is not
+what stops it, the server is.
+
+Each entry records: the licence status and its documentation; whether commercial use is allowed;
+whether it may run on Homewick Cloud and on a self-hosted server; whether its data may be cached
+(and for how long) and passed on; whether it may be given to an AI model or read aloud in a spoken
+briefing; the attribution it needs; its rate limits; and how Homewick identifies itself to it.
+
+### Who decides
+
+A provider runs only when all of these allow it, in this order:
+
+1. **Its licence.** Withdrawn providers never run.
+2. **Where Homewick runs.** Homewick Cloud is always a commercial service. A self-hosted server counts
+   as personal, non-commercial use unless its operator sets `HOMEWICK_COMMERCIAL=1` (for example a
+   business running Homewick for others).
+3. **The operator's agreement.** A provider whose terms need a signed agreement stays off until the
+   operator records it in `HOMEWICK_PROVIDER_APPROVALS`. A household cannot grant this itself.
+4. **What the operator has configured.** Keys and feed addresses (below).
+5. **The admin's switch.** Family admins can switch any provider off under **Settings → Integrations →
+   Data providers**, and back on, but only where 1–4 already allow it.
+
+The same is available to scripts as `GET /api/admin/providers` (the registry with each provider's state)
+and `PATCH /api/admin/providers/:id` with `{"enabled": true|false}`; both are admin-only, and switching
+on a provider its licence does not allow here is refused (HTTP 409).
+
+### The providers
+
+| Provider | Licence | Commercial / Cloud | Self-hosted (personal) | Cached | AI and spoken briefings | Attribution shown |
+| --- | --- | --- | --- | --- | --- | --- |
+| MET Norway Locationforecast (weather, default) | NLOD 2.0 / CC BY 4.0 | Yes | Yes | Yes, honouring its `Expires` | Yes | "Weather data from MET Norway" |
+| Open-Meteo forecast, commercial API (optional) | Paid subscription; data CC BY 4.0 | With the operator's subscription | With the operator's subscription | Yes | Yes | "Weather data by Open-Meteo.com" |
+| Open-Meteo place search | Free endpoint non-commercial only | Only with the subscription | Yes (free endpoint) | 24 hours | Yes | GeoNames / Open-Meteo |
+| Postcodes.io, Great Britain | OGL v3.0 (ONS, OS, Royal Mail) | Yes | Yes | 24 hours | Yes | OS / Royal Mail / ONS notice |
+| Postcodes.io, Northern Ireland (BT) | LPS terms; licence needed | No, until licensed | No, until licensed | — | No | — |
+| GOV.UK bank holidays | OGL v3.0 | Yes | Yes | Yes | Yes | GOV.UK, OGL |
+| Skiddle Events API | **Withdrawn** | No | No | — | — | — |
+| Skiddle affiliate XML feeds | Affiliate agreement | With the agreement | With the agreement | 24 hours | No | "Event listings from Skiddle" |
+| Ticketmaster Discovery API | Commercial use pending approval | **No** | Yes, with the household's own key | 6 hours | No | Ticketmaster |
+| Wowcher website | **Withdrawn** (terms allow personal use only) | No | No | — | — | — |
+| Awin product feeds | Publisher agreement | With the agreement | With the agreement | 24 hours | No | Awin, affiliate link |
+| Community calendar feeds (ICS) | Supplied by the household | Yes | Yes | Yes | Yes | — |
+
+### Settings on the server (operator only)
+
+These live in the server's environment (`.env`), never in the database a household can edit and
+never in anything sent to a browser:
+
+| Setting | What it does |
+| --- | --- |
+| `HOMEWICK_COMMERCIAL=1` | This self-hosted server is used commercially: providers without a commercial licence stay off. Always on for Homewick Cloud. |
+| `HOMEWICK_PROVIDER_APPROVALS` | The agreements the operator holds, as `provider=reference` pairs separated by commas, e.g. `awin=AWIN-123,skiddle-affiliate=SK-9`. |
+| `HOMEWICK_PROVIDER_CONTACT` | The contact (an `https://` page or `mailto:` address) put in the User-Agent so providers can reach whoever runs the server. Default `https://homewick.app/`. |
+| `HOMEWICK_OPEN_METEO_API_KEY` | The Open-Meteo commercial subscription key. Needs `open-meteo-forecast` (and, for place search on a commercial server, `open-meteo-geocoding`) in the approvals. |
+| `HOMEWICK_AWIN_API_KEY`, `HOMEWICK_AWIN_FEED_IDS` | The Awin publisher feed key and the approved advertisers' feed ids (comma-separated numbers). |
+| `HOMEWICK_SKIDDLE_FEED_URLS` | The feed addresses issued under the Skiddle affiliate agreement (comma- or space-separated). |
+
+### Requests, caching and back-off
+
+Every request names Homewick, its version and the operator contact in its User-Agent, and carries no
+household data in it. Each provider is asked no more often than its entry allows; a provider that
+answers "slow down" (HTTP 429) or fails is left alone for a while, and the last good copy is shown
+meanwhile. A Discover source may only reach its own provider's addresses.
+
+### Hidden, not deleted
+
+When a provider stops being allowed (withdrawn, switched off, or an agreement lapses), what it
+supplied earlier is **hidden, not deleted**: listings and offers it provided stop appearing in
+Discover and stop reaching Ember, but stay in the database, and come back if the provider is allowed
+again. Anything the family made themselves — calendar entries, saved or hidden marks, offers they
+typed in or imported, notes — is never touched.
+
+### AI models and spoken briefings
+
+Content from a provider whose licence does not cover it (Skiddle, Awin, Ticketmaster, Northern Ireland
+postcode data) is never given to an AI model and is never read out in a spoken briefing. Ember can still
+mention that Discover has listings; it does not see or repeat their details.
+
 ## Weather
 
-**Nothing to set up.** Homewick gets its forecast from
-[Open-Meteo](https://open-meteo.com), a free weather service that needs no
-account and no key.
+**Nothing to set up.** From 0.8.2 Homewick gets its forecast from
+[MET Norway](https://api.met.no/) (the Norwegian Meteorological Institute's
+Locationforecast), which is free for any use, commercial included, under
+NLOD 2.0 / CC BY 4.0. "Weather data from MET Norway" is shown with the forecast,
+as its licence asks. Open-Meteo's free API is for non-commercial use only, so
+Homewick no longer calls it; a server operator with an Open-Meteo commercial
+subscription can use that instead (see
+[Settings on the server](#settings-on-the-server-operator-only)).
 
-- **What is sent:** the coordinates of your home location, and nothing else.
-- **How often:** about every half an hour. If the internet is down, Homewick
-  carries on showing the last forecast it has.
+- **What is sent:** the coordinates of your home location, rounded to four
+  decimal places (about 10 metres), and nothing else.
+- **How often:** about every half an hour, and never before the forecast MET
+  Norway last sent has expired; repeat requests ask "only if changed". If the
+  internet is down, or MET Norway asks Homewick to slow down, Homewick carries on
+  showing the last forecast it has.
+- **Sunrise and sunset** are worked out on your server from your location.
 - **Where it shows:** the Today page, the wall display, Ember's briefings, and
   the Discover page (which uses it to decide whether to suggest outdoor or
   indoor ideas).
@@ -66,6 +161,14 @@ pick the right result. That lookup uses Open-Meteo's place search, or
 [postcodes.io](https://postcodes.io) if what you typed looks like a UK
 postcode; only the text you typed is sent. The same page chooses between
 °C and °F.
+
+- **Homewick Cloud and other commercial servers:** Open-Meteo's free place
+  search is non-commercial only, so there it works only if the operator has the
+  Open-Meteo commercial subscription. Otherwise, search by postcode.
+- **Northern Ireland (BT) postcodes** are not looked up: their location data is
+  licensed by Land & Property Services on terms Homewick does not yet hold. Type
+  your town instead (where place search is available). A BT postcode is never
+  sent to any service, including place search.
 
 The same place lookup is used when you add a saved place, and when Homewick
 works out a journey time to an event that has a location written on it — in
@@ -91,7 +194,13 @@ are different everywhere, so you type those in yourself under
 
 ## Events near you (Ticketmaster)
 
-**Optional, free.** With a Ticketmaster key, the Discover page shows concerts,
+**Optional, free, self-hosted only.** Ticketmaster's terms need its approval for
+commercial use, which Homewick does not yet have, so this never runs on Homewick
+Cloud or on a server marked `HOMEWICK_COMMERCIAL=1`. A self-hosted household can
+still use its own free key for its own use. Ticketmaster listings are not given
+to Ember's AI or read aloud.
+
+With a Ticketmaster key, the Discover page shows concerts,
 theatre, sport and family events near home, and Homewick's ideas for free days
 can include them. Without one, Discover still works — it simply has no event
 listings.
@@ -124,6 +233,27 @@ Homewick asks at most every six hours and reuses the answer in between.
 - A brand-new key can take a few minutes to start working.
 - Ticketmaster lists events in the countries it sells tickets in; in a rural
   spot, try a bigger distance under **Settings → Things to do**.
+
+## Skiddle affiliate feeds and Awin offers (operator only)
+
+**Nothing for a household to set up.** These come from agreements the server's
+operator signs with Skiddle (affiliate event feeds) and Awin (product feeds from
+advertisers who have approved Homewick). The feed addresses and key are set on the
+server (`HOMEWICK_SKIDDLE_FEED_URLS`; `HOMEWICK_AWIN_API_KEY` and
+`HOMEWICK_AWIN_FEED_IDS`) together with the agreement reference in
+`HOMEWICK_PROVIDER_APPROVALS`. Without all of them, nothing is fetched.
+
+- **What is sent:** nothing about the household. Homewick downloads the operator's
+  feeds — every six hours for Skiddle, once a day for Awin — and keeps the
+  listings that suit the household's area.
+- **Links:** "Book" and "View offer" go through the affiliate link exactly as
+  Skiddle or Awin issued it, so the tracking is kept. Pictures are not copied.
+- **AI:** these listings are not given to Ember's AI or read aloud.
+
+**Withdrawn in 0.8.2:** the Skiddle Events API (replaced by the affiliate feeds) and
+reading Wowcher's website, both the daily collection and reading a Wowcher page when
+someone shares its link (the link is now saved as typed). Items they supplied before
+are hidden, not deleted.
 
 ## Deal feeds
 
@@ -854,7 +984,9 @@ the phone's own settings.
 
 ## Running with no outside connections at all
 
-Homewick is perfectly usable on a network with no internet access. The calendar,
+Homewick is perfectly usable on a network with no internet access.
+An admin can also switch off any outside data provider individually under
+**Settings → Integrations → Data providers**. The calendar,
 lists, chores, photos, bins, renewals, the wall display and Ember's rule-based
 briefings all work. You will be without the weather forecast, new bank
 holidays, subscribed calendars, Google Calendar sync, event listings, deals, supplier prices in the

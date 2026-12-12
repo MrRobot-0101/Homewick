@@ -150,6 +150,11 @@ export interface CloudOptions {
   statusFile: string;
   /** Whether first-run setup asks for a setup code (HEARTH_SETUP_TOKEN); reported to the Cloud engine. */
   setupCodeRequired?: boolean;
+  /**
+   * HOMEWICK_CLOUD_RESTORE=1: the host restarts Homewick when it exits with code 75 and keeps BACKUP_DIR on the
+   * household's volume, so an admin can restore a local backup from Settings. Off: Settings does not offer it.
+   */
+  restore?: boolean;
 }
 
 /** Whether the household has been set up yet: only that it has, never who or what is in it. */

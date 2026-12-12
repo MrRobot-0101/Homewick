@@ -74,7 +74,7 @@
 .set-section__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .set-section__title { font-size: var(--text-lg); }
 .set-section__desc { font-size: var(--text-sm); color: var(--text-2); max-width: 64ch; }
-.set-section__actions { display: flex; align-items: center; gap: var(--space-2); flex: none; min-height: 28px; }
+.set-section__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 28px; }
 .set-section__body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
 /* A component from another feature: give bare controls a card, but step aside if it brings its own
@@ -99,6 +99,13 @@
 .set-identity__text strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 
 .set-group > .h-segmented { align-self: flex-start; max-width: 100%; }
+/* Choices wrap onto more rows rather than run off a phone screen (or with larger text); the softer
+   corners still read as a pill on one row. */
+.set-page__body .h-segmented { flex-wrap: wrap; max-width: 100%; border-radius: var(--radius-xl); }
+.set-page__body .h-segmented button { min-width: 0; }
+/* A button's label wraps rather than run past the edge of a phone screen (large text): it keeps its own
+   width otherwise, as before. */
+.set-page__body .h-btn:not(.h-btn--block) { white-space: normal; flex-shrink: 0; max-width: 100%; }
 .set-inline { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .set-inline > .h-input { flex: 0 1 220px; min-width: 0; }
 .set-inline--grow > .h-input { flex: 1 1 0; }
@@ -277,3 +284,16 @@
 .set-prose code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; padding: 1px 5px; border-radius: 6px; background: var(--surface-2); overflow-wrap: anywhere; }
 .set-bullets { display: flex; flex-direction: column; gap: var(--space-2); padding-left: var(--space-5); list-style: disc; }
 .set-bullets li::marker { color: var(--accent); }
+
+/* ───────── Data providers (Settings → Integrations) ───────── */
+.set-row--provider { align-items: flex-start; }
+.set-provider__summary { display: block; margin: var(--space-1) 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.set-provider__perms { display: flex; flex-wrap: wrap; gap: 4px var(--space-2); margin-top: var(--space-2); font-size: var(--text-xs); }
+.set-provider__perm { white-space: nowrap; }
+.set-provider__perm.is-yes { color: var(--text-1); }
+.set-provider__perm.is-no { color: var(--text-3, var(--text-2)); }
+.set-provider__facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--space-3); margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--text-2); }
+.set-provider__facts dt { font-weight: 600; }
+.set-provider__facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.set-provider__docs { display: flex; flex-wrap: wrap; gap: 2px var(--space-2); }
+.set-provider__docs a { display: inline-flex; align-items: center; gap: 2px; }

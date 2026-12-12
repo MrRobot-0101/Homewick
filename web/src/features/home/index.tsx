@@ -31,6 +31,7 @@ import { TripCard } from './TripCard';
 import { WeatherStrip } from './WeatherStrip';
 import { FinishSettingUpCard } from '../onboarding/FinishSettingUpCard';
 import { UpdateNoticeCard } from '../admin/UpdateNoticeCard';
+import { AppNudge } from '../notifications/AppNudge';
 import './home.css';
 
 /**
@@ -120,6 +121,9 @@ export default function HomePage() {
       </Safe>
       <Safe>
         <FinishSettingUpCard />
+      </Safe>
+      <Safe>
+        <AppNudge />
       </Safe>
       <Safe>
         <WeatherStrip now={now} />

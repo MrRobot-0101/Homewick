@@ -1529,6 +1529,41 @@ describe('the family calendar link (server-side, through the real calendar route
     expect((await t.api('GET', `/api/events/${eventId}`)).status).toBe(404);
     expect(await eventsBetween(plus(59), plus(68))).toHaveLength(0);
   });
+
+  it('two grown-ups adding the trip at once make one event, which then moves and comes off as one', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const trip = (await addTrip({ name: 'Lisbon', country: 'Portugal', startDate: '2027-01-10', endDate: '2027-01-10' })).body;
+    const [mine, theirs] = await Promise.all([
+      t.api<TripDetail>('POST', `/api/trips/${trip.id}/calendar`),
+      as<TripDetail>(t, jo.cookie, 'POST', `/api/trips/${trip.id}/calendar`),
+    ]);
+    expect([mine.status, theirs.status]).toEqual([200, 200]);
+    const eventId = mine.body.calendarEventId!;
+    expect(eventId).toBeTruthy();
+    expect(theirs.body.calendarEventId).toBe(eventId);
+    expect((await eventsBetween('2027-01-01', '2027-01-31')).map((e) => e.id)).toEqual([eventId]);
+
+    // Moving the trip from 10 to 11 January moves the one event.
+    expect((await t.api('PATCH', `/api/trips/${trip.id}`, { startDate: '2027-01-11', endDate: '2027-01-11' })).status).toBe(200);
+    expect(await eventsBetween('2027-01-10', '2027-01-10')).toEqual([]);
+    expect((await eventsBetween('2027-01-01', '2027-01-31')).map((e) => [e.id, e.start])).toEqual([[eventId, '2027-01-11']]);
+
+    // Taking it off the calendar leaves nothing behind, on either day.
+    expect((await t.api<TripDetail>('DELETE', `/api/trips/${trip.id}/calendar`)).body.calendarEventId).toBeNull();
+    expect(await eventsBetween('2027-01-01', '2027-01-31')).toEqual([]);
+    expect(storedLink(trip.id)).toBeNull();
+  });
+
+  it('a change of dates while the trip is going on the calendar still moves the event', async () => {
+    const trip = (await addTrip({ name: 'Lisbon', country: 'Portugal', startDate: '2027-01-10', endDate: '2027-01-10' })).body;
+    const [added, moved] = await Promise.all([
+      t.api<TripDetail>('POST', `/api/trips/${trip.id}/calendar`),
+      t.api<TripDetail>('PATCH', `/api/trips/${trip.id}`, { startDate: '2027-01-11', endDate: '2027-01-11' }),
+    ]);
+    expect([added.status, moved.status]).toEqual([200, 200]);
+    const eventId = added.body.calendarEventId!;
+    expect((await eventsBetween('2027-01-01', '2027-01-31')).map((e) => [e.id, e.start])).toEqual([[eventId, '2027-01-11']]);
+  });
 });
 
 describe('unpaid balances: overdue, undated and ideas', () => {

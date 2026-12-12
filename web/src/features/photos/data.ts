@@ -1,7 +1,8 @@
 /** Photos data layer: query keys, fetch hooks and mutations (every key starts with the `albums` topic). */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Album, AlbumInput, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@hearth/shared';
-import { api } from '../../lib/api';
+import { api, ApiRequestError } from '../../lib/api';
+import { forgetOfflineCopies } from '../../pwa';
 import { toastError } from '../../ui';
 
 export const keys = {
@@ -58,6 +59,25 @@ export function addPhotosToCache(qc: QueryClient, albumId: ID, added: Photo[]): 
     const photos = [...a.photos, ...added.filter((p) => !have.has(p.id))];
     return { ...a, photos, photoCount: photos.length, coverUrl: a.coverUrl ?? photos[0]?.thumbUrl ?? null };
   });
+}
+
+/** The server refused this album or photo to this person: it was deleted, or made private by someone else. */
+export const isAccessDenied = (err: unknown): boolean => err instanceof ApiRequestError && (err.status === 403 || err.status === 404);
+
+/**
+ * Forget an album this person can no longer see: its cached details are removed (not just marked
+ * stale, so nothing keeps showing them), it leaves the albums list and its photos leave every photo
+ * list (memories, the wall display's slideshow), and this device's offline copies are dropped.
+ */
+export function forgetAlbum(qc: QueryClient, album: AlbumWithPhotos): void {
+  qc.removeQueries({ queryKey: keys.detail(album.id), exact: true });
+  qc.setQueriesData({ queryKey: keys.all }, (data: unknown) => {
+    if (!Array.isArray(data)) return data;
+    return (data as Partial<Album & Photo>[]).filter((x) => x?.id !== album.id && x?.albumId !== album.id);
+  });
+  qc.invalidateQueries({ queryKey: keys.all });
+  const urls = [`/api/albums/${album.id}`, album.coverUrl, ...album.photos.flatMap((p) => [p.thumbUrl, p.displayUrl])];
+  void forgetOfflineCopies(urls.filter((u): u is string => Boolean(u)));
 }
 
 /* ───────── Photo mutations ───────── */

@@ -79,9 +79,61 @@ export interface Config {
    * Homewick Cloud (managed hosting) only, HOMEWICK_CLOUD=1. The Cloud engine sets this household's installation
    * ID (HOMEWICK_INSTALLATION_ID) and keeps its signed Cloud licence in a file (HOMEWICK_CLOUD_LICENCE_FILE,
    * default <DATA_DIR>/cloud/licence); Homewick reports its licence state to HOMEWICK_CLOUD_STATUS_FILE (default
-   * <DATA_DIR>/cloud/status.json). Null = self-hosted. See docs/cloud/integration.md.
+   * <DATA_DIR>/cloud/status.json). HOMEWICK_CLOUD_RESTORE=1 lets an admin restore a local backup (the host restarts Homewick on exit code 75). Null = self-hosted. See docs/cloud/integration.md.
    */
-  cloud: { installationId: string; licenceFile: string; statusFile: string } | null;
+  cloud: { installationId: string; licenceFile: string; statusFile: string; restore?: boolean } | null;
+  /** Third-party data providers: licensing posture, operator approvals and server-only credentials (core/providers). */
+  providers: ProviderConfig;
+}
+
+export interface ProviderConfig {
+  /**
+   * Is this server run commercially? Always on Homewick Cloud; HOMEWICK_COMMERCIAL=1 says so for a self-hosted
+   * server that is (a business running it for others, say). Providers without a commercial licence stay off.
+   */
+  commercial: boolean;
+  /** Contact for the User-Agent that identifies Homewick to providers (HOMEWICK_PROVIDER_CONTACT). */
+  contact: string;
+  /**
+   * Operator approvals, provider id → reference (HOMEWICK_PROVIDER_APPROVALS="awin=AWIN-123,skiddle-affiliate=SK-9").
+   * A reference records the agreement that allows a provider; without one an agreement-required provider stays off.
+   */
+  approvals: Record<string, string>;
+  /** Open-Meteo commercial subscription key (HOMEWICK_OPEN_METEO_API_KEY). Never sent to the browser. */
+  openMeteoApiKey: string;
+  /** Awin publisher API key (HOMEWICK_AWIN_API_KEY) and the approved advertisers' feed ids (HOMEWICK_AWIN_FEED_IDS). */
+  awinApiKey: string;
+  awinFeedIds: string[];
+  /** Skiddle affiliate XML feed addresses issued under the affiliate agreement (HOMEWICK_SKIDDLE_FEED_URLS). */
+  skiddleFeedUrls: string[];
+}
+
+/** "a=1, b=2" (commas or new lines) → { a: '1', b: '2' }. Ids are lower case; empty references are ignored. */
+export function parseApprovals(raw: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (raw ?? '').split(/[,\n]/)) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    const id = part.slice(0, i).trim().toLowerCase();
+    const ref = part.slice(i + 1).trim();
+    if (/^[a-z0-9-]{2,40}$/.test(id) && /^[\x21-\x7e][\x20-\x7e]{1,199}$/.test(ref)) out[id] = ref;
+  }
+  return out;
+}
+
+const listOf = (raw: string | undefined): string[] =>
+  [...new Set((raw ?? '').split(/[\s,]+/).map((v) => v.trim()).filter(Boolean))];
+
+export function providerConfig(env: NodeJS.ProcessEnv, cloud: boolean): ProviderConfig {
+  return {
+    commercial: cloud || env.HOMEWICK_COMMERCIAL === '1',
+    contact: (env.HOMEWICK_PROVIDER_CONTACT ?? '').trim() || 'https://homewick.app/',
+    approvals: parseApprovals(env.HOMEWICK_PROVIDER_APPROVALS),
+    openMeteoApiKey: (env.HOMEWICK_OPEN_METEO_API_KEY ?? '').trim(),
+    awinApiKey: (env.HOMEWICK_AWIN_API_KEY ?? '').trim(),
+    awinFeedIds: listOf(env.HOMEWICK_AWIN_FEED_IDS).filter((v) => /^\d{1,10}$/.test(v)),
+    skiddleFeedUrls: listOf(env.HOMEWICK_SKIDDLE_FEED_URLS),
+  };
 }
 
 export interface AiGatewayConfig {
@@ -164,6 +216,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     councilBinsTimeoutMs: positiveInt(env.COUNCIL_BINS_TIMEOUT_MS, 120_000),
     licenceTrust: env.HOMEWICK_LICENCE_TRUST === 'staging' ? 'staging' : 'production',
     cloud: cloudConfig(env, dataDir),
+    providers: providerConfig(env, env.HOMEWICK_CLOUD === '1'),
     aiGateway: 'aiGateway' in overrides ? null : parseAiGateway(env.HOMEWICK_AI_GATEWAY_URL, env.HOMEWICK_AI_GATEWAY_TOKEN),
     ...overrides,
   };
@@ -186,5 +239,7 @@ export function cloudConfig(env: NodeJS.ProcessEnv, dataDir: string): Config['cl
     installationId,
     licenceFile: path.resolve((env.HOMEWICK_CLOUD_LICENCE_FILE ?? '').trim() || path.join(dataDir, 'cloud', 'licence')),
     statusFile: path.resolve((env.HOMEWICK_CLOUD_STATUS_FILE ?? '').trim() || path.join(dataDir, 'cloud', 'status.json')),
+    // Restoring restarts Homewick, so it is only offered once the host says it restarts it (exit code 75).
+    restore: env.HOMEWICK_CLOUD_RESTORE === '1',
   };
 }

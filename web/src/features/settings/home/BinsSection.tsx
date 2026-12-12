@@ -6,6 +6,7 @@ import { BellRing, CalendarCog, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import type { Bin, BinCollection, ID } from '@hearth/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useEntitled } from '../../../lib/licence';
 import { Button, EmptyState, LoadingBlock, confirmDialog, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { BinModal } from './BinModal';
@@ -31,6 +32,7 @@ export function BinsSection() {
   const upcomingQ = useUpcomingCollections();
   const overridesQ = useBinOverrides();
   const councilName = useCouncilStatus().data?.connection?.councilName ?? null;
+  const councilAvailable = useEntitled('bins.councilIntegration');
   const holidaysQ = useHolidays(today, addDaysIso(today, UPCOMING_DAYS));
 
   const bins = binsQ.data ?? [];
@@ -113,7 +115,13 @@ export function BinsSection() {
             <EmptyState
               icon={<Trash2 size={40} strokeWidth={1.5} />}
               title="No bins set up yet"
-              body={isAdult ? 'Set up your council above and your bins appear here by themselves. Or add each bin by hand with the day it goes out — it only takes a minute.' : 'Once an adult adds your bins, collection days will show here.'}
+              body={
+                !isAdult
+                  ? 'Once an adult adds your bins, collection days will show here.'
+                  : councilAvailable
+                    ? 'Set up your council above and your bins appear here by themselves. Or add each bin by hand with the day it goes out — it only takes a minute.'
+                    : 'Add each bin by hand with the day it goes out — it only takes a minute.'
+              }
               action={
                 isAdult && (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>

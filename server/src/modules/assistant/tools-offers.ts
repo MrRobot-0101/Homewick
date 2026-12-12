@@ -124,7 +124,12 @@ export const OFFER_TOOLS: ToolDef[] = [
         }),
         'offers',
       );
-      const offers = Array.isArray(page?.offers) ? page.offers : [];
+      // Offers a feed collected under a licence that does not allow AI use (Awin) never reach the model (core/providers).
+      // The family's own offers (email, link, typed in) always may.
+      const all = Array.isArray(page?.offers) ? page.offers : [];
+      const offers = all.filter((o) => o.origin !== 'source' || ctx.app.providers.sourceAllowsAi(o.sourceId));
+      const withheld = all.length - offers.length;
+      const total = Math.max(0, page.total - withheld);
 
       // The family's memberships (names only), so Ember can say which card to use.
       const held = await call<MembershipsInfo>(ctx, 'GET', '/api/discover/memberships');
@@ -146,7 +151,7 @@ export const OFFER_TOOLS: ToolDef[] = [
       return {
         data: {
           ...(from ? { from, to } : {}),
-          count: page.total,
+          count: total,
           ...(memberships ? { familyMemberships: memberships } : {}),
           offers: shown.map((o) => ({
             title: oneLine(o.title, 110),
@@ -168,8 +173,9 @@ export const OFFER_TOOLS: ToolDef[] = [
             ...(o.saved ? { saved: true } : {}),
             url: o.url || undefined,
           })),
-          ...(page.total > LIMIT ? { note: `Showing ${LIMIT} of ${page.total}; narrow it down for more.` } : {}),
-          ...(page.total === 0 ? { note: 'No offers match. Homewick only knows offers from the sources switched on and those the family imported.' } : {}),
+          ...(total > LIMIT ? { note: `Showing ${LIMIT} of ${total}; narrow it down for more.` } : {}),
+          ...(withheld > 0 ? { notShown: `${withheld} more in Discover from feeds whose licence does not allow AI use: the family can see them on the Offers page.` } : {}),
+          ...(total === 0 ? { note: 'No offers match. Homewick only knows offers from the sources switched on and those the family imported.' } : {}),
         },
         actions: shown.slice(0, 3).map((o) => ({ kind: 'link' as const, label: oneLine(o.title, 120), url: `/discover/offers?offer=${encodeURIComponent(o.id)}` })),
       };

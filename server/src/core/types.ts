@@ -297,6 +297,8 @@ declare module 'fastify' {
     moduleEnabled(key: string): boolean;
     /** Editions and Plus capabilities (core/licensing). */
     entitlements: import('./licensing/service.js').EntitlementService;
+    /** Third-party data providers: licence gating and admin switches (core/providers). Ask before any outbound request. */
+    providers: import('./providers/service.js').ProviderService;
     /** Look up a member (throws 404 when missing). */
     getMember(id: ID): Member;
     listMembers(): Member[];

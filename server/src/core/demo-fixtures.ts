@@ -3,6 +3,7 @@
  * the demo network guard (`demo.ts`) instead of contacting the real service. Nothing here leaves
  * the machine. Dates follow "today", so the demo always looks current.
  *
+ *  - api.met.no Locationforecast       the same made-up forecast, in MET Norway's shape (the default provider)
  *  - api.open-meteo.com/v1/forecast    a made-up ten-day forecast (mild, bright spells, one wet day)
  *  - www.gov.uk/bank-holidays.json     England and Wales bank holidays, worked out by rule
  *  - geocoding-api.open-meteo.com and api.postcodes.io   a few made-up places round Larkmoor (`demo-places.ts`)
@@ -10,7 +11,7 @@
  * Anything else outside is refused.
  */
 import { simulatedPlaceSearch, simulatedPostcodeLookup } from './demo-places.js';
-import { addDays, localDate } from './util.js';
+import { addDays, localDate, zonedToUtc } from './util.js';
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-hearth-simulated': 'demo' } });
@@ -18,6 +19,8 @@ const json = (body: unknown, status = 200): Response =>
 /** A local answer for `url`, or null when the demo has none (the guard then refuses it). */
 export function demoFixture(url: URL): Response | null {
   if (url.hostname === 'api.open-meteo.com' && url.pathname === '/v1/forecast') return json(simulatedForecast(url));
+  if ((url.hostname === 'customer-api.open-meteo.com') && url.pathname === '/v1/forecast') return json(simulatedForecast(url));
+  if (url.hostname === 'api.met.no' && url.pathname.startsWith('/weatherapi/locationforecast/2.0/')) return json(simulatedMetForecast(url));
   if (url.hostname === 'www.gov.uk' && url.pathname === '/bank-holidays.json') return json(simulatedBankHolidays());
   if (url.hostname === 'geocoding-api.open-meteo.com' && url.pathname === '/v1/search') return json(simulatedPlaceSearch(url));
   if (url.hostname === 'api.postcodes.io' && /^\/(postcodes|outcodes)\/[^/]+$/.test(url.pathname)) {
@@ -108,6 +111,33 @@ export function simulatedForecast(url: URL, now = new Date()): unknown {
     hourly,
     daily,
   };
+}
+
+/** WMO code (as in PATTERN) → MET Norway symbol. */
+const MET_SYMBOL: Record<number, string> = { 0: 'clearsky', 1: 'fair', 2: 'partlycloudy', 3: 'cloudy', 61: 'rain', 80: 'lightrainshowers' };
+
+/** The same made-up forecast in MET Norway's Locationforecast shape (UTC timeseries, °C, m/s). */
+export function simulatedMetForecast(url: URL, now = new Date()): unknown {
+  const tz = 'Europe/London';
+  const lat = Number(url.searchParams.get('lat') ?? 0);
+  const lon = Number(url.searchParams.get('lon') ?? 0);
+  const om = simulatedForecast(new URL(`https://api.open-meteo.com/v1/forecast?timezone=${tz}&latitude=${lat}&longitude=${lon}`), now) as {
+    hourly: { time: string[]; temperature_2m: number[]; precipitation_probability: number[]; weather_code: number[]; is_day: number[] };
+    daily: { time: string[]; precipitation_sum: number[]; wind_speed_10m_max: number[]; uv_index_max: number[] };
+  };
+  const timeseries = om.hourly.time.map((local, i) => {
+    const dayIndex = Math.floor(i / 24);
+    const symbol = `${MET_SYMBOL[om.hourly.weather_code[i]] ?? 'cloudy'}_${om.hourly.is_day[i] ? 'day' : 'night'}`;
+    const wet = om.hourly.precipitation_probability[i] >= 40;
+    return {
+      time: zonedToUtc(tz, local.slice(0, 10), local.slice(11, 16)).toISOString().replace('.000Z', 'Z'),
+      data: {
+        instant: { details: { air_temperature: om.hourly.temperature_2m[i], relative_humidity: 72, wind_speed: Math.round((om.daily.wind_speed_10m_max[dayIndex] / 3.6) * 10) / 10, ultraviolet_index_clear_sky: om.daily.uv_index_max[dayIndex] } },
+        next_1_hours: { summary: { symbol_code: symbol }, details: { precipitation_amount: wet ? Math.round((om.daily.precipitation_sum[dayIndex] / 24) * 10) / 10 : 0, probability_of_precipitation: om.hourly.precipitation_probability[i] } },
+      },
+    };
+  });
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { meta: { updated_at: now.toISOString(), simulated: true }, timeseries } };
 }
 
 /* ─────────────────────────────── Bank holidays ─────────────────────────────── */

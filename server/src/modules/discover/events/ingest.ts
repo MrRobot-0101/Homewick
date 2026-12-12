@@ -37,6 +37,89 @@ function contentHash(e: Omit<EventRow, 'contentHash' | 'sequence' | 'updatedAt' 
   );
 }
 
+/**
+ * The canonical fields of an event built from these (active) listings: highest-priority source first, gaps filled
+ * from the rest. Used by the ingest, and at read time to show a mixed event from only the listings whose provider
+ * may be shown here (core/providers).
+ */
+export function canonicalFromLinks(eventId: string, uid: string, active: LinkRow[]): Omit<EventRow, 'contentHash' | 'sequence' | 'updatedAt' | 'firstSeenAt'> {
+  const ranked = [...active].sort((a, b) => b.priority - a.priority || filled(b.data) - filled(a.data) || a.firstSeenAt.localeCompare(b.firstSeenAt));
+  const p = ranked[0].data;
+  const pick = <K extends keyof NormalEvent>(k: K): NormalEvent[K] => {
+    for (const l of ranked) {
+      const v = l.data[k];
+      if (v !== null && v !== '' && v !== undefined) return v;
+    }
+    return p[k];
+  };
+  const status = active.map((l) => l.data.status).sort((a, b) => STATUS_RANK[b] - STATUS_RANK[a])[0];
+  const statusSource = active.find((l) => l.data.status === status);
+  const tags = [...new Set(active.flatMap((l) => l.data.tags))];
+  const priceMins = active.map((l) => l.data.priceMin).filter((n): n is number => n !== null);
+  const priceMaxs = active.map((l) => l.data.priceMax).filter((n): n is number => n !== null);
+  const priceMin = p.priceMin ?? (priceMins.length ? Math.min(...priceMins) : null);
+  const priceMax = p.priceMax ?? (priceMaxs.length ? Math.max(...priceMaxs) : null);
+  const free = active.some((l) => l.data.free === true) ? true : active.every((l) => l.data.free === false) ? false : null;
+  const cat = categorise({
+    title: p.title,
+    description: pick('description'),
+    tags,
+    venue: pick('venue'),
+    free,
+    priceMin,
+    priceMax,
+    allDay: p.allDay,
+    startTime: p.startTime,
+  });
+  const base: Omit<EventRow, 'contentHash' | 'sequence' | 'updatedAt' | 'firstSeenAt'> = {
+    id: eventId,
+    uid,
+    title: p.title,
+    description: pick('description'),
+    allDay: p.allDay,
+    startUtc: p.startUtc,
+    endUtc: p.endUtc,
+    startDate: p.startDate,
+    endDate: p.endDate,
+    startTime: p.startTime,
+    endTime: p.endTime,
+    venue: pick('venue'),
+    address: pick('address'),
+    town: pick('town'),
+    postcode: pick('postcode'),
+    latitude: p.latitude ?? ranked.find((l) => l.data.latitude !== null)?.data.latitude ?? null,
+    longitude: p.latitude !== null ? p.longitude : (ranked.find((l) => l.data.latitude !== null)?.data.longitude ?? null),
+    categories: cat.categories,
+    free: cat.free,
+    dateNight: cat.dateNight,
+    priceMin,
+    priceMax,
+    currency: p.currency,
+    priceText: pick('priceText'),
+    url: p.url,
+    bookingUrl: pick('bookingUrl'),
+    imageUrl: pick('imageUrl'),
+    status,
+    statusNote: status === 'scheduled' ? null : `${statusSource?.label ?? 'The source'} lists it as ${status}.`,
+  };
+  return base;
+}
+
+/**
+ * What one stored event looks like when only `visible` listings may be shown: null when none may be, the event
+ * itself when all may be, and otherwise a copy rebuilt from the visible listings alone (nothing is saved).
+ */
+export function eventFromVisibleLinks(e: EventRow, all: LinkRow[], visible: LinkRow[]): EventRow | null {
+  if (!visible.length) return null;
+  if (visible.length === all.length) return e;
+  const active = visible.filter((l) => l.missingRuns < MISSING_RUNS_TO_DROP);
+  if (!active.length) {
+    const labels = [...new Set(visible.map((l) => l.label))].join(', ');
+    return { ...e, status: 'cancelled', statusNote: `No longer listed by ${labels} (checked twice). It may have been cancelled.` };
+  }
+  return { ...e, ...canonicalFromLinks(e.id, e.uid, active) };
+}
+
 export interface EventIngestDeps {
   store: EventStore;
   timezone: () => string;
@@ -65,65 +148,8 @@ export function createEventIngest(deps: EventIngestDeps) {
       store.save({ ...next, contentHash: contentHashNext, sequence: existing.sequence + 1, updatedAt: at });
       return { before, after: 'cancelled', changed: true };
     }
-    const ranked = [...active].sort((a, b) => b.priority - a.priority || filled(b.data) - filled(a.data) || a.firstSeenAt.localeCompare(b.firstSeenAt));
-    const p = ranked[0].data;
-    const pick = <K extends keyof NormalEvent>(k: K): NormalEvent[K] => {
-      for (const l of ranked) {
-        const v = l.data[k];
-        if (v !== null && v !== '' && v !== undefined) return v;
-      }
-      return p[k];
-    };
-    const status = active.map((l) => l.data.status).sort((a, b) => STATUS_RANK[b] - STATUS_RANK[a])[0];
-    const statusSource = active.find((l) => l.data.status === status);
-    const tags = [...new Set(active.flatMap((l) => l.data.tags))];
-    const priceMins = active.map((l) => l.data.priceMin).filter((n): n is number => n !== null);
-    const priceMaxs = active.map((l) => l.data.priceMax).filter((n): n is number => n !== null);
-    const priceMin = p.priceMin ?? (priceMins.length ? Math.min(...priceMins) : null);
-    const priceMax = p.priceMax ?? (priceMaxs.length ? Math.max(...priceMaxs) : null);
-    const free = active.some((l) => l.data.free === true) ? true : active.every((l) => l.data.free === false) ? false : null;
-    const cat = categorise({
-      title: p.title,
-      description: pick('description'),
-      tags,
-      venue: pick('venue'),
-      free,
-      priceMin,
-      priceMax,
-      allDay: p.allDay,
-      startTime: p.startTime,
-    });
-    const base = {
-      id: eventId,
-      uid: existing?.uid ?? `${eventId}@hearth`,
-      title: p.title,
-      description: pick('description'),
-      allDay: p.allDay,
-      startUtc: p.startUtc,
-      endUtc: p.endUtc,
-      startDate: p.startDate,
-      endDate: p.endDate,
-      startTime: p.startTime,
-      endTime: p.endTime,
-      venue: pick('venue'),
-      address: pick('address'),
-      town: pick('town'),
-      postcode: pick('postcode'),
-      latitude: p.latitude ?? ranked.find((l) => l.data.latitude !== null)?.data.latitude ?? null,
-      longitude: p.latitude !== null ? p.longitude : (ranked.find((l) => l.data.latitude !== null)?.data.longitude ?? null),
-      categories: cat.categories,
-      free: cat.free,
-      dateNight: cat.dateNight,
-      priceMin,
-      priceMax,
-      currency: p.currency,
-      priceText: pick('priceText'),
-      url: p.url,
-      bookingUrl: pick('bookingUrl'),
-      imageUrl: pick('imageUrl'),
-      status,
-      statusNote: status === 'scheduled' ? null : `${statusSource?.label ?? 'The source'} lists it as ${status}.`,
-    };
+    const base = canonicalFromLinks(eventId, existing?.uid ?? `${eventId}@hearth`, active);
+    const status = base.status;
     const ch = contentHash(base);
     if (existing && existing.contentHash === ch) return { before, after: status, changed: false };
     store.save({

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@hearth/shared';
 import type { Config } from './config.js';
 import type { Migration, SettingsStore } from './types.js';
-import { badRequest } from './util.js';
+import { badRequest, isTimeZone, TIME_ZONE_MESSAGE } from './util.js';
 
 export const settingsMigrations: Migration[] = [
   { id: 'core-settings-001', sql: `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);` },
@@ -106,12 +106,13 @@ export function cleanSchedule(value: unknown): DisplayScheduleEntry[] {
 export const DEFAULT_DINNER_ROLLOVER = '20:00';
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export function createSettingsStore(db: Database.Database, config: Config): SettingsStore {
+export function createSettingsStore(db: Database.Database, config: Config, warn: (message: string) => void = () => undefined): SettingsStore {
   const read = db.prepare('SELECT value FROM settings WHERE key = ?');
   const write = db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   );
   let cache: HouseholdSettings | null = null;
+  let warnedTimezone: string | null = null;
 
   function load(): HouseholdSettings {
     const row = read.get('household') as { value: string } | undefined;
@@ -131,6 +132,15 @@ export function createSettingsStore(db: Database.Database, config: Config): Sett
     delete merged.display.layout;
     if (typeof merged.display.dinnerRollover !== 'string' || !HHMM.test(merged.display.dinnerRollover)) merged.display.dinnerRollover = DEFAULT_DINNER_ROLLOVER;
     merged.security = { childPinsRequired: merged.security.childPinsRequired === true };
+    // A zone saved before zones were checked (or restored from such a backup) that this server does not know:
+    // read as the default, so calendars and reminders keep working, until an admin saves a real one.
+    if (!isTimeZone(merged.timezone)) {
+      if (warnedTimezone !== String(merged.timezone)) {
+        warnedTimezone = String(merged.timezone);
+        warn(`The household time zone "${warnedTimezone}" is not one this server knows; using ${d.timezone} until an admin chooses one in Settings → Household.`);
+      }
+      merged.timezone = d.timezone;
+    }
     merged.appearance = cleanAppearance(stored.appearance, d.appearance!);
     if (!isPaletteId(merged.display.palette)) merged.display.palette = null;
     if (!['auto', 'light', 'dark'].includes(merged.display.theme)) merged.display.theme = 'auto';
@@ -155,6 +165,7 @@ export function createSettingsStore(db: Database.Database, config: Config): Sett
       const row = read.get('household') as { value: string } | undefined;
       const stored = row ? (JSON.parse(row.value) as Record<string, unknown>) : {};
       const { display, integrations, security, appearance, ...rest } = patch;
+      if ('timezone' in rest && !isTimeZone(rest.timezone)) throw badRequest(`timezone: ${TIME_ZONE_MESSAGE}`);
       const next: Record<string, unknown> = { ...stored, ...rest };
       if (appearance !== undefined) {
         if (!appearance || typeof appearance !== 'object' || Array.isArray(appearance)) throw badRequest('appearance: expected an object');

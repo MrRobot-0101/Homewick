@@ -1193,6 +1193,8 @@
 /* ───────── Compact (a phone previewing the display): one scrolling column ───────── */
 
 .wd--compact .wd-stage { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* Focusable so the keyboard can scroll it: the ring sits inside, as the board fills the screen. */
+.wd--compact .wd-stage:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; border-radius: 0; }
 .wd--compact .wd-board { display: block; }
 .wd--compact .wd-row--flex { flex: none; height: calc(var(--u) * 50); }
 .wd--compact .wd-row--suggestions { height: calc(var(--u) * 30); }
@@ -1230,3 +1232,5 @@
 .wd-paused__card h1 { font-family: var(--font-display, inherit); font-size: clamp(1.6rem, 4vmin, 3rem); margin: 0; }
 .wd-paused__card p { font-size: clamp(1rem, 2.4vmin, 1.5rem); line-height: 1.5; margin: 0; }
 .wd-paused__muted { color: var(--text-2); }
+/* Forecast attribution on the wall: small and quiet, but readable from the room. */
+.wd-now__credit { margin-top: calc(var(--u) * 0.6); font-size: calc(var(--u) * 1.1); opacity: 0.7; }

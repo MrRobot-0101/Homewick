@@ -147,6 +147,12 @@ export interface SourceAdapter<TItem = unknown> {
   needsKey?: SourceKeySpec;
   /** Lines an admin enters on the admin page (e.g. community ICS/RSS feed URLs). Passed as `ctx.config`. */
   configSpec?: SourceConfigSpec;
+  /**
+   * Set by the server operator instead (licensed feeds: the Skiddle affiliate feeds, Awin): the key and lines
+   * come from the server environment (core/config.ts `providers`) and are passed as `ctx.key` / `ctx.config`.
+   * Never shown on the admin page or sent to the browser.
+   */
+  operator?: (p: import('../../../core/config.js').ProviderConfig) => { key?: string | null; lines?: string[] };
   /** Never run more often than this, whatever the schedule or an admin's "Sync now" (minimum 5). */
   minIntervalMinutes: number;
   /** Polite gap between this source's requests within one run. Default 1000 ms. */

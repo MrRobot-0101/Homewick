@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { DiscoverSourcesOverview, DiscoverSourceStatus } from '@hearth/shared';
 import { isMaskedSecret } from '../../../core/settings.js';
-import { badRequest, notFound, parse } from '../../../core/util.js';
+import { badRequest, httpError, notFound, parse } from '../../../core/util.js';
 import { parsePublicUrl } from '../safeFetch.js';
 import type { SourceRunner } from './runner.js';
 import { SYNC_INTERVAL_MINUTES } from './types.js';
@@ -70,6 +70,9 @@ export function registerSourceRoutes(app: FastifyInstance, runner: SourceRunner,
         }
       }
       runner.setConfig(id, lines);
+    }
+    if (body.enabled === true && !app.providers.sourcePermitted(id)) {
+      throw httpError(409, 'provider_not_permitted', 'This source’s provider isn’t licensed to run on this server (Settings → Integrations → Data providers).');
     }
     if (body.enabled !== undefined) runner.setEnabled(id, body.enabled);
     app.bus.publish('discover');

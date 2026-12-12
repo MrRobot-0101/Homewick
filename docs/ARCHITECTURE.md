@@ -242,8 +242,9 @@ win over the environment.
 - `GET /media/photos/:id/:variant` (`thumb|display|original`, cookie-authenticated, long cache headers)
 
 **home** (`modules/home`, topics `weather`, `bins`, `holidays`)
-- `GET /api/weather` → `WeatherForecast` (Open-Meteo `api.open-meteo.com/v1/forecast`, cached ~30 min, stale cache served on failure, `available:false` when no location)
-- `GET /api/geocode?q=` (public — the setup screen uses it) → `GeocodeResult[]` (Open-Meteo geocoding `geocoding-api.open-meteo.com/v1/search`; UK postcodes via `api.postcodes.io`)
+- `GET /api/weather` → `WeatherForecast` (MET Norway Locationforecast `api.met.no/weatherapi/locationforecast/2.0/complete` by default, or Open-Meteo's commercial API `customer-api.open-meteo.com` when licensed; cached ~30 min and never refetched before the provider's `Expires`, `If-Modified-Since` on repeats, stale cache served on failure, `available:false` when no location or no licensed provider; `attribution` names the provider)
+- `GET /api/geocode?q=` (public — the setup screen uses it) → `GeocodeResult[]` (Open-Meteo place search `geocoding-api.open-meteo.com` where non-commercial use is allowed, `customer-geocoding-api.open-meteo.com` with the subscription on commercial servers; GB postcodes via `api.postcodes.io`; BT postcodes are not looked up unless `postcodes-io-ni` is licensed)
+- `GET /api/admin/providers` → `ProvidersOverview` · `PATCH /api/admin/providers/:id` `{ enabled }` (admin; 409 when the licence or deployment does not allow it). The provider registry is `core/providers`: every outbound data request asks `app.providers.permits(id)` first.
 - `GET /api/bins` → `Bin[]` · `POST` (adult, `BinInput`) · `PATCH /api/bins/:id` · `DELETE /api/bins/:id`
 - `GET /api/bins/upcoming?days=` → `BinCollection[]` · `GET /api/bins/overrides` → `BinOverride[]` · `POST /api/bins/overrides` `{ binId, originalDate, newDate }` · `DELETE /api/bins/overrides/:id`
 - `GET /api/holidays?from=&to=` → `Holiday[]` (bank holidays from `https://www.gov.uk/bank-holidays.json` for the configured region, cached in DB, plus `settings.schoolHolidays`)

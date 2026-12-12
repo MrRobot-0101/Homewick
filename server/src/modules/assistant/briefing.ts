@@ -405,7 +405,9 @@ async function findIdea(app: FastifyInstance, facts: BriefingFacts, events: Ev[]
   }
   const discover = app.services.discover;
   if (!discover) return null;
-  const nearby = await settle(() => discover.nearbyEvents(today, addDays(today, 10)), [], 4_000);
+  // Nearby events come from Ticketmaster: only used where its licence allows AI summaries and spoken briefings.
+  const nearbyAllowed = app.providers.sourceAllowsAi('ticketmaster') && app.providers.sourceAllowsSpoken('ticketmaster');
+  const nearby = nearbyAllowed ? await settle(() => discover.nearbyEvents(today, addDays(today, 10)), [], 4_000) : [];
   const pickNearby = nearby.find((e) => e.category === 'family') ?? nearby[0];
   if (pickNearby) {
     const where = oneLine([pickNearby.venue, pickNearby.city].filter(Boolean).join(', '), 60);

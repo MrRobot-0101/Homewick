@@ -11,7 +11,7 @@ import { CouncilSetup, DateRun, ServerHelp, typeKey } from './CouncilSetup';
 import { COUNCIL_KEY, useCouncilStatus } from './data';
 import { BinSwatch, Callout, Meta, Panel, QueryError } from './parts';
 import { addDaysIso, capitalise, fmtDay, plural, relativeTime, toIso, todayIso } from './util';
-import { PlusNotice } from '../../../lib/licence';
+import { isPlusRequired, PlusNotice, useFeature } from '../../../lib/licence';
 
 /** "next check tonight", "trying again at 20:15" — when Hearth will next ask the council. */
 export function nextCheckText(nextIso: string | null, failing: boolean, now = new Date()): string {
@@ -51,6 +51,9 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
   const { isAdult, isAdmin } = useAuth();
   const qc = useQueryClient();
   const statusQ = useCouncilStatus();
+  const { access, loading: licenceLoading } = useFeature('bins.councilIntegration');
+  // Without Plus there is nothing to load or retry: the notice says why, and bins are added by hand below.
+  const unavailable = (!licenceLoading && access !== 'full') || isPlusRequired(statusQ.error);
   const [setup, setSetup] = useState<'new' | 'change' | 'review' | null>(null);
   const [stopping, setStopping] = useState(false);
 
@@ -86,7 +89,14 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
   return (
     <SettingsSection title={title} description={description}>
       <PlusNotice feature="bins.councilIntegration" compact />
-      {statusQ.isPending ? (
+      {unavailable ? (
+        // The server said Plus is needed before this device's copy of the licence caught up.
+        access === 'full' && statusQ.error ? (
+          <Panel>
+            <p className="muted hs-quiet">{statusQ.error.message} You can still add your bins by hand below.</p>
+          </Panel>
+        ) : null
+      ) : statusQ.isPending ? (
         <Panel>
           <LoadingBlock label="Checking…" />
         </Panel>

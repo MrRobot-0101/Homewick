@@ -108,7 +108,7 @@ describe('demo off: nothing changes', () => {
 
       // The weather still goes to the real forecast service (here refused by the test stub), not a fixture.
       await t.api('GET', '/api/weather');
-      expect(outside.some((u) => u.includes('api.open-meteo.com'))).toBe(true);
+      expect(outside.some((u) => u.includes('api.met.no'))).toBe(true);
 
       // Place search too: the made-up demo places are not offered, and the real services are asked.
       expect((await t.api('GET', '/api/geocode?q=Larkmoor')).body).toEqual([]);

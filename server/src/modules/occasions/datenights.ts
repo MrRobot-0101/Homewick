@@ -14,7 +14,7 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { CalendarEvent, DateIdea, DateNearbyEvent, DateNightPlan, DateSlot, DateSuggestion, EventOccurrence, ID, IsoDate, NearbyEvent } from '@hearth/shared';
-import { addDays, badRequest, httpError, localDate, localTime, newId, notFound, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
+import { addDays, badRequest, httpError, keyedQueue, localDate, localTime, newId, notFound, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
 import type { Actor } from '../../core/types.js';
 import { daysBetween, isRealDate } from './dates.js';
 import { nameOf } from './notes.js';
@@ -187,7 +187,7 @@ export function registerDateNights(app: FastifyInstance): DateIdeaStore {
   });
 
   /** The calendar's own routes, as the person asking — so its checks, reminders and sync all apply. */
-  async function asCaller(req: FastifyRequest, method: 'POST' | 'DELETE', url: string, payload?: object) {
+  async function asCaller(req: FastifyRequest, method: 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) {
     const res = await app.inject({ method, url, headers: { cookie: req.headers.cookie ?? '' }, ...(payload ? { payload } : {}) });
     let body: unknown = null;
     try {
@@ -276,17 +276,7 @@ export function registerDateNights(app: FastifyInstance): DateIdeaStore {
 
   // Two taps at once (or two adults at once) on the same idea take turns, so the second sees the
   // first one's event and moves it rather than leaving a second evening on the calendar.
-  const queues = new Map<string, Promise<unknown>>();
-  function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const before = queues.get(key) ?? Promise.resolve();
-    const mine = before.catch(() => undefined).then(work);
-    const tail = mine.catch(() => undefined);
-    queues.set(key, tail);
-    void tail.then(() => {
-      if (queues.get(key) === tail) queues.delete(key);
-    });
-    return mine;
-  }
+  const oneAtATime = keyedQueue();
 
   app.post('/api/occasions/date-ideas/:id/calendar', adult, (req) => oneAtATime((req.params as { id: string }).id, () => putOnCalendar(req)));
 
@@ -299,24 +289,26 @@ export function registerDateNights(app: FastifyInstance): DateIdeaStore {
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw badRequest('start: expected a date and time');
     if (end <= start) throw badRequest('end: must be after the start');
     if (input.date < todayFor(app)) throw badRequest('date: that day has gone');
+    const known = new Set(app.listMembers().map((m) => m.id));
+    for (const id of input.memberIds ?? []) if (!known.has(id)) throw badRequest('memberIds: that person is not in this household');
     if (!app.services.calendar) throw httpError(503, 'calendar_unavailable', 'The calendar is not available right now');
-
-    // Moving it to another evening: the old entry goes first.
-    if (current.event_id && linked(current)) await asCaller(req, 'DELETE', `/api/events/${encodeURIComponent(current.event_id)}`);
 
     // A nudge the evening before (19:00), or at once if that has already passed.
     const tz = safeTimezone(app.settings.get().timezone);
     const eveningBefore = zonedToUtc(tz, addDays(input.date, -1), '19:00').getTime();
     const minutes = Math.round((start - eveningBefore) / 60_000);
-    const res = await asCaller(req, 'POST', '/api/events', {
+    const entry = {
       title: current.title,
+      allDay: false,
       start: input.start,
       end: input.end,
-      // The family calendar is read by the children and the wall display too: the idea's notes stay with the grown-ups.
-      description: '',
       memberIds: input.memberIds ?? [viewer.memberId],
       reminders: minutes > 0 ? [minutes] : [],
-    });
+    };
+    // Moving it to another evening: the entry itself moves, so a move the calendar refuses changes nothing.
+    let res = current.event_id && linked(current) ? await asCaller(req, 'PATCH', `/api/events/${encodeURIComponent(current.event_id)}`, entry) : null;
+    // The family calendar is read by the children and the wall display too: the idea's notes stay with the grown-ups.
+    if (!res || res.status === 404) res = await asCaller(req, 'POST', '/api/events', { ...entry, description: '' });
     if (res.status !== 200) {
       const body = (res.body ?? {}) as { error?: string; message?: string };
       throw httpError(res.status, body.error ?? 'calendar_refused', body.message ?? 'The calendar would not take it');
@@ -327,7 +319,9 @@ export function registerDateNights(app: FastifyInstance): DateIdeaStore {
     return idea(getRow(current.id));
   }
 
-  app.delete('/api/occasions/date-ideas/:id/calendar', adult, async (req): Promise<DateIdea> => {
+  app.delete('/api/occasions/date-ideas/:id/calendar', adult, (req) => oneAtATime((req.params as { id: string }).id, () => takeOffCalendar(req)));
+
+  async function takeOffCalendar(req: FastifyRequest): Promise<DateIdea> {
     const current = getRow((req.params as { id: string }).id);
     if (current.event_id) {
       const res = await asCaller(req, 'DELETE', `/api/events/${encodeURIComponent(current.event_id)}`);
@@ -340,7 +334,7 @@ export function registerDateNights(app: FastifyInstance): DateIdeaStore {
     }
     app.bus.publish('occasions');
     return idea(getRow(current.id));
-  });
+  }
 
   /** Things on nearby, when Discover is set up. Never allowed to slow the page down or break it. */
   async function nearby(from: IsoDate, to: IsoDate): Promise<NearbyEvent[]> {

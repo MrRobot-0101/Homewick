@@ -7,7 +7,6 @@ import { fixtureFetch, testContext } from '../sources/testing.js';
 import type { IngestMeta } from '../sources/types.js';
 import { OFFER_SOURCES } from '../sources/offers/index.js';
 import type { SourcedOffer } from '../sources/offers/types.js';
-import { dealsFromPage, mapDeal, wowcherAdapter } from '../sources/offers/wowcher.js';
 import { classifyOffer, percentSaved } from './classify.js';
 import { dateAfter, firstDate } from './dates.js';
 import { codeIn, draftFromEmail, parseEmail } from './email.js';
@@ -21,50 +20,237 @@ import { runTool, type ToolContext } from '../../assistant/tools.js';
 import { weekendRange } from '../../assistant/tools-offers.js';
 
 /*
- * SYNTHETIC Wowcher-style pages, written for these tests: the same page shape (deal data as JSON in
- * `__NEXT_DATA__`), with made-up deals, venues and prices. Nothing here was copied from a real listing.
+ * SYNTHETIC deal-site offers, written for these tests (made-up deals, venues and prices; nothing copied from a
+ * real listing). Stored under a test source id: the Wowcher website reader was withdrawn (core/providers).
  */
-const closing = (day: string) => Date.parse(`${day}T12:00:00Z`);
-const wowcherPage = (deals: Record<string, unknown>[]) =>
-  `<!doctype html><html><head><title>Deals</title></head><body><main>Deals</main><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
-    props: { pageProps: { initialState: { deals: { mainDeal: deals[0] ?? null, deals: deals.slice(1) } } } },
-  })}</script></body></html>`;
-const deal = (id: number, headline: string, urlPath: string, price: number, originalPrice: number, more: Record<string, unknown> = {}) => ({
-  id,
-  status: 'live',
-  open: true,
-  headline,
-  price,
-  originalPrice,
-  discountPercentage: Math.round(((originalPrice - price) / originalPrice) * 100),
-  currency: 'gbp',
-  closingDate: closing('2027-01-31'),
-  urlPath,
-  ...more,
-});
-const WOWCHER_ACTIVITIES = wowcherPage([
-  deal(1001, "A Christmas Carol Ticket, 11th – 24th Dec | Riverside Hall, Liverpool", '/deal/liverpool/christmas-carol-1001', 19, 49, { discountPercentage: 61, closingDate: closing('2026-12-24') }),
-  deal(1002, 'Escape Room Game for up to 4 | Five UK Locations', '/deal/national/escape-room-1002', 25, 60),
-  deal(1003, 'Afternoon Tea for Two | Milton Keynes, Leeds or York', '/deal/leeds/afternoon-tea-1003', 22, 40),
-  deal(1004, 'Weekly Lottery Syndicate Lines', '/deal/national/bingo-gambling/lottery-1004', 5, 10),
-  deal(1005, 'Theatre Show Tickets for Two | Westway Theatre, London', '/deal/london/theatre-1005', 30, 70),
-]);
-const WOWCHER_RESTAURANTS = wowcherPage([
-  deal(2003, 'Thermal Spa Day and Two-Course Lunch | Lakeside Spa, Leeds', '/deal/leeds/thermal-spa-2003', 45, 90, { pricePerPerson: true }),
-  deal(3001, 'Three-Course Dinner for Two | The Old Mill, Manchester', '/deal/manchester/dinner-3001', 39, 70),
-]);
-const WOWCHER_SPA = wowcherPage([
-  deal(2001, 'Relaxation Reset Spa Day with Treatment | Oak Hotel, Leeds', '/deal/leeds/relaxation-reset-2001', 84, 149, { pricePerPerson: true }),
-  deal(2002, 'Bath Bomb Gift Set', '/deal/shop/beauty/bath-bombs-2002', 9, 20),
-  deal(2003, 'Thermal Spa Day and Two-Course Lunch | Lakeside Spa, Leeds', '/deal/leeds/thermal-spa-2003', 45, 90, { pricePerPerson: true }),
-  deal(2004, '60-Minute Combination Massage | Calm Spa, Manchester', '/deal/manchester/massage-2004', 22, 100),
-  deal(2005, 'Pamper Package for One | Willow Spa, Leeds', '/deal/leeds/pamper-2005', 39, 80, { pricePerPerson: true }),
-]);
-const WOWCHER_PAGES = {
-  'https://www.wowcher.co.uk/deals/leeds/activities-entertainment': WOWCHER_ACTIVITIES,
-  'https://www.wowcher.co.uk/deals/leeds/restaurants-food': WOWCHER_RESTAURANTS,
-  'https://www.wowcher.co.uk/deals/leeds/beauty/pamper-packages': WOWCHER_SPA,
-};
+const SAMPLE_DEALS: SourcedOffer[] = [
+  {
+    "sourceOfferId": "1001",
+    "title": "A Christmas Carol Ticket, 11th – 24th Dec | Riverside Hall, Liverpool",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/liverpool/christmas-carol-1001",
+    "kinds": [
+      "day-out"
+    ],
+    "tags": [],
+    "standardPrice": 49,
+    "discountedPrice": 19,
+    "currency": "GBP",
+    "percentSaved": 61,
+    "pricePer": null,
+    "priceText": null,
+    "expiresOn": "2026-12-24",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "Riverside Hall",
+    "town": "Liverpool",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "1002",
+    "title": "Escape Room Game for up to 4 | Five UK Locations",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/national/escape-room-1002",
+    "kinds": [
+      "day-out"
+    ],
+    "tags": [],
+    "standardPrice": 60,
+    "discountedPrice": 25,
+    "currency": "GBP",
+    "percentSaved": 58,
+    "pricePer": null,
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": null,
+    "town": null,
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "1003",
+    "title": "Afternoon Tea for Two | Milton Keynes, Leeds or York",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/leeds/afternoon-tea-1003",
+    "kinds": [
+      "day-out"
+    ],
+    "tags": [],
+    "standardPrice": 40,
+    "discountedPrice": 22,
+    "currency": "GBP",
+    "percentSaved": 45,
+    "pricePer": null,
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": null,
+    "town": "Leeds",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "1005",
+    "title": "Theatre Show Tickets for Two | Westway Theatre, London",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/london/theatre-1005",
+    "kinds": [
+      "day-out"
+    ],
+    "tags": [],
+    "standardPrice": 70,
+    "discountedPrice": 30,
+    "currency": "GBP",
+    "percentSaved": 57,
+    "pricePer": null,
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "Westway Theatre",
+    "town": "London",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "2003",
+    "title": "Thermal Spa Day and Two-Course Lunch | Lakeside Spa, Leeds",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/leeds/thermal-spa-2003",
+    "kinds": [
+      "restaurant",
+      "spa"
+    ],
+    "tags": [],
+    "standardPrice": 90,
+    "discountedPrice": 45,
+    "currency": "GBP",
+    "percentSaved": 50,
+    "pricePer": "person",
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "Lakeside Spa",
+    "town": "Leeds",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "3001",
+    "title": "Three-Course Dinner for Two | The Old Mill, Manchester",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/manchester/dinner-3001",
+    "kinds": [
+      "restaurant"
+    ],
+    "tags": [],
+    "standardPrice": 70,
+    "discountedPrice": 39,
+    "currency": "GBP",
+    "percentSaved": 44,
+    "pricePer": null,
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "The Old Mill",
+    "town": "Manchester",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "2001",
+    "title": "Relaxation Reset Spa Day with Treatment | Oak Hotel, Leeds",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/leeds/relaxation-reset-2001",
+    "kinds": [
+      "spa"
+    ],
+    "tags": [],
+    "standardPrice": 149,
+    "discountedPrice": 84,
+    "currency": "GBP",
+    "percentSaved": 44,
+    "pricePer": "person",
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "Oak Hotel",
+    "town": "Leeds",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "2004",
+    "title": "60-Minute Combination Massage | Calm Spa, Manchester",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/manchester/massage-2004",
+    "kinds": [
+      "spa"
+    ],
+    "tags": [],
+    "standardPrice": 100,
+    "discountedPrice": 22,
+    "currency": "GBP",
+    "percentSaved": 78,
+    "pricePer": null,
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "Calm Spa",
+    "town": "Manchester",
+    "verification": "verified",
+    "ended": false
+  },
+  {
+    "sourceOfferId": "2005",
+    "title": "Pamper Package for One | Willow Spa, Leeds",
+    "description": null,
+    "provider": "Example Deals",
+    "url": "https://deals.example/deal/leeds/pamper-2005",
+    "kinds": [
+      "spa"
+    ],
+    "tags": [],
+    "standardPrice": 80,
+    "discountedPrice": 39,
+    "currency": "GBP",
+    "percentSaved": 51,
+    "pricePer": "person",
+    "priceText": null,
+    "expiresOn": "2027-01-31",
+    "bookUntil": null,
+    "membershipKey": null,
+    "restrictions": null,
+    "venue": "Willow Spa",
+    "town": "Leeds",
+    "verification": "verified",
+    "ended": false
+  }
+];
 
 /* SYNTHETIC member offers, for a membership the family can hold (the venues are fictional). */
 const MEMBER_DAYS: SourcedOffer[] = [
@@ -159,48 +345,9 @@ describe('offer adapters (synthetic pages)', () => {
     expect(OFFER_SOURCES.map((a) => a.id)).not.toContain('groupon');
   });
 
-  it('reads Wowcher deals from the page data, dropping posted products and gambling', () => {
-    const deals = dealsFromPage(WOWCHER_ACTIVITIES);
-    expect(deals).toHaveLength(5);
-    const mapped = deals.map((d) => mapDeal(d, ['day-out'], { timezone: 'Europe/London' }));
-    expect(mapped.filter((m) => m === null)).toHaveLength(1); // the lottery line
-    const carol = mapped.find((m) => m?.sourceOfferId === '1001')!;
-    expect(carol).toMatchObject({
-      title: 'A Christmas Carol Ticket, 11th – 24th Dec | Riverside Hall, Liverpool',
-      provider: 'Wowcher',
-      standardPrice: 49,
-      discountedPrice: 19,
-      percentSaved: 61,
-      expiresOn: '2026-12-24',
-      venue: 'Riverside Hall',
-      town: 'Liverpool',
-      verification: 'verified',
-    });
-    expect(carol.url).toMatch(/^https:\/\/www\.wowcher\.co\.uk\/deal\//);
-    // "Five UK Locations" is national: no town to measure from.
-    expect(mapped.find((m) => m?.sourceOfferId === '1002')?.town).toBeNull();
-    // A list of towns after the bar is not a venue.
-    expect(mapped.find((m) => m?.sourceOfferId === '1003')).toMatchObject({ venue: null, town: 'Leeds' });
-    const spa = dealsFromPage(WOWCHER_SPA).map((d) => mapDeal(d, ['spa'], { timezone: 'Europe/London' }));
-    expect(spa.filter((m) => m === null)).toHaveLength(1); // a bath-bomb gift set sent by post
-    expect(spa.find((m) => m?.sourceOfferId === '2001')).toMatchObject({ town: 'Leeds', discountedPrice: 84, standardPrice: 149 });
-  });
-
-  it('runs the Wowcher adapter over the chosen cities, merging deals listed twice', async () => {
-    const seen: { url: string }[] = [];
-    const out = await wowcherAdapter.fetch(testContext({ config: ['leeds'], fetch: fixtureFetch(WOWCHER_PAGES, seen) }));
-    expect(seen).toHaveLength(3); // 1 city × 3 categories, nothing else
-    expect(seen.every((s) => s.url.startsWith('https://www.wowcher.co.uk/deals/'))).toBe(true);
-    expect(out.complete).toBe(false); // first page only: never a full listing
-    // The thermal spa day appears in both the restaurants and pamper pages: one item, both kinds.
-    const thermal = out.items.filter((i) => i.sourceOfferId === '2003');
-    expect(thermal).toHaveLength(1);
-    expect(thermal[0]!.kinds).toEqual(expect.arrayContaining(['restaurant', 'spa']));
-    expect(out.items.length).toBe(9);
-  });
-
-  it('reads nothing until a city is chosen', () => {
-    expect(wowcherAdapter.configSpec?.required).toBe(true);
+  it('no longer reads the Wowcher website (withdrawn), and nothing scrapes a deal site', () => {
+    expect(OFFER_SOURCES.map((a) => a.id)).not.toContain('wowcher');
+    expect(OFFER_SOURCES.every((a) => a.method !== 'structured-data')).toBe(true);
   });
 });
 
@@ -271,17 +418,10 @@ describe('email import (synthetic test email, labelled above)', () => {
 
 describe('shared links', () => {
   it('only reads sites whose terms allow it', () => {
-    expect(linkPolicy(new URL('https://www.wowcher.co.uk/deal/x'))?.allowed).toBe(true);
+    expect(linkPolicy(new URL('https://www.wowcher.co.uk/deal/x'))?.allowed).toBe(false);
     expect(linkPolicy(new URL('https://www.groupon.co.uk/deals/x'))?.allowed).toBe(false);
     expect(linkPolicy(new URL('https://www.travelzoo.com/uk/local-deals/x'))?.allowed).toBe(false);
     expect(linkPolicy(new URL('https://www.example.com/offer'))).toBeNull();
-  });
-
-  it('drafts from a Wowcher deal page as "needs checking" material', () => {
-    const d = draftFromPage(WOWCHER_SPA, new URL('https://www.wowcher.co.uk/deals/leeds/beauty/pamper-packages'));
-    expect(d.origin).toBe('link');
-    expect(d.title.length).toBeGreaterThan(5);
-    expect(d.provider).toBe('Wowcher');
   });
 
   it('scrubs a code out of text fields and links before storing', () => {
@@ -453,10 +593,7 @@ describe('offers and memberships over HTTP', () => {
       ],
       meta('member-offers'),
     );
-    const wow = (await wowcherAdapter.fetch(
-      testContext({ config: ['leeds'], fetch: fixtureFetch(WOWCHER_PAGES) }),
-    )) as { items: SourcedOffer[] };
-    ingest(wow.items, meta('wowcher', { complete: false }));
+    ingest(SAMPLE_DEALS, meta('sample-deals', { complete: false }));
   });
   afterAll(async () => {
     await t.close();
@@ -560,14 +697,18 @@ describe('offers and memberships over HTTP', () => {
     expect((await as(finn.cookie, 'POST', `/api/discover/offers/${id}/confirm`)).status).toBe(403);
   });
 
-  it('does not fetch a link from an unchecked or refused site, and reads Wowcher only through the safe fetch', async () => {
-    const fetchSpy = vi.fn(async () => new Response(WOWCHER_SPA, { status: 200, headers: { 'content-type': 'text/html' } }));
+  it('does not fetch a link from an unchecked, refused or withdrawn site', async () => {
+    const fetchSpy = vi.fn(async () => new Response('<html><title>Deal</title></html>', { status: 200, headers: { 'content-type': 'text/html' } }));
     vi.stubGlobal('fetch', fetchSpy);
     const unknown = await t.api<OfferLinkImportResult>('POST', '/api/discover/offers/import/link', { url: 'https://www.example.com/offer' });
     expect(unknown.body.fetched).toBe(false);
     expect(unknown.body.draft.url).toBe('https://www.example.com/offer');
     const groupon = await t.api<OfferLinkImportResult>('POST', '/api/discover/offers/import/link', { url: 'https://www.groupon.co.uk/deals/x' });
     expect(groupon.body.fetched).toBe(false);
+    // Wowcher pages are no longer read, even when a family shares one: the link is saved as typed.
+    const wowcher = await t.api<OfferLinkImportResult>('POST', '/api/discover/offers/import/link', { url: 'https://www.wowcher.co.uk/deal/leeds/x' });
+    expect(wowcher.body.fetched).toBe(false);
+    expect(wowcher.body.draft.url).toBe('https://www.wowcher.co.uk/deal/leeds/x');
     expect(fetchSpy).not.toHaveBeenCalled();
     expect((await t.api('POST', '/api/discover/offers/import/link', { url: 'http://127.0.0.1/x' })).status).toBe(400);
   });
@@ -584,7 +725,7 @@ describe('offers and memberships over HTTP', () => {
   it('confirms a saving only against a price check, and source offers cannot be deleted', async () => {
     const spa = (await t.api<OfferPage>('GET', '/api/discover/offers?q=Relaxation%20Reset')).body.offers[0]!;
     expect(spa.saving.status).toBe('not-checked');
-    expect(spa.standardPrice).toBe(149); // Wowcher's own figure, shown as theirs
+    expect(spa.standardPrice).toBe(149); // the deal site's own figure, shown as theirs
     expect((await as(finn.cookie, 'POST', '/api/discover/offers/prices', { label: 'x', keywords: ['relaxation'], price: 1 })).status).toBe(403);
     const check = await t.api('POST', '/api/discover/offers/prices', { label: 'Spa’s own price list', keywords: ['relaxation', 'reset'], price: 120 });
     expect(check.status).toBe(200);

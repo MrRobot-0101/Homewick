@@ -430,3 +430,4 @@ a.home-memory:hover { text-decoration: none; box-shadow: var(--shadow-2); transf
 .home .sh-today .sh-section__head h2 { font-size: var(--text-xl); }
 .home .sh-today__all { font-weight: 650; color: var(--text-2); }
 .home .sh-today__all:hover { color: var(--accent); text-decoration: none; }
+.home-weather__credit { margin-top: var(--space-1); }

@@ -13,7 +13,8 @@ import type {
 import { addDays, localDate, weekday } from '../../../core/util.js';
 import type { HomeContext } from '../sources/runner.js';
 import { ALL_CATEGORIES, CATEGORY_LABELS, distanceFrom, inAreas } from './model.js';
-import { EventStore, type EventRow } from './store.js';
+import { eventFromVisibleLinks } from './ingest.js';
+import { EventStore, type EventRow, type LinkRow } from './store.js';
 
 export interface Viewer {
   role: SessionRole;
@@ -57,6 +58,37 @@ export function createEventService(app: FastifyInstance) {
   const store = new EventStore(app.db);
   const tz = () => app.settings.get().timezone || 'Europe/London';
   const today = () => localDate(tz());
+
+  /* ── What may be shown (core/providers) ──
+   * Stored listings from a provider that is not active here (withdrawn, unlicensed, switched off) are hidden,
+   * never deleted: they come back if the provider does. A mixed event is shown as built from the visible listings
+   * only. Households' marks and calendar entries are kept whatever happens. */
+
+  const visibleLinks = (eventId: string): LinkRow[] => store.links(eventId).filter((l) => app.providers.sourceVisible(l.sourceId));
+
+  function visible(e: EventRow | null): EventRow | null {
+    if (!e) return null;
+    const all = store.links(e.id);
+    return eventFromVisibleLinks(e, all, all.filter((l) => app.providers.sourceVisible(l.sourceId)));
+  }
+
+  /** Stored events in the window, as they may be shown here. */
+  function visibleBetween(from: string, to: string): EventRow[] {
+    const out: EventRow[] = [];
+    for (const raw of store.between(from, to)) {
+      const e = visible(raw);
+      if (e && e.endDate >= from && e.startDate <= to) out.push(e);
+    }
+    return out;
+  }
+
+  const visibleGet = (id: string): EventRow | null => visible(store.get(id));
+
+  /** May this event's content go to an AI model (or, with `spoken`, be read aloud)? Every listing it is built from must allow it. */
+  function aiAllowed(eventId: string, spoken = false): boolean {
+    const links = visibleLinks(eventId);
+    return links.length > 0 && links.every((l) => (spoken ? app.providers.sourceAllowsSpoken(l.sourceId) : app.providers.sourceAllowsAi(l.sourceId)));
+  }
 
   /* ── Prefs ── */
 
@@ -109,8 +141,9 @@ export function createEventService(app: FastifyInstance) {
   /* ── Shaping ── */
 
   function toLocal(e: EventRow, marks: Set<string> | undefined, calendarId: string | null, home: HomeContext['home']): LocalEvent {
-    const links = store.links(e.id).filter((l) => l.missingRuns < 2);
-    const all = links.length ? links : store.links(e.id);
+    const shown = visibleLinks(e.id);
+    const links = shown.filter((l) => l.missingRuns < 2);
+    const all = links.length ? links : shown;
     const d = distanceFrom(home, e);
     return {
       id: e.id,
@@ -191,7 +224,7 @@ export function createEventService(app: FastifyInstance) {
     const cal = liveCalendarLinks();
     const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     const out: LocalEvent[] = [];
-    for (const e of store.between(from, to)) {
+    for (const e of visibleBetween(from, to)) {
       const m = marks.get(e.id);
       if (q.saved && !m?.has('saved')) continue;
       if (!q.includeHidden && m?.has('hidden') && !q.saved) continue;
@@ -220,7 +253,7 @@ export function createEventService(app: FastifyInstance) {
   }
 
   function get(id: string, viewer: Viewer): LocalEvent | null {
-    const e = store.get(id);
+    const e = visibleGet(id);
     if (!e) return null;
     if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) return null;
     return toLocal(e, store.marks(viewer.memberId).get(id), liveCalendarLinks().get(id) ?? null, homeContext().home);
@@ -232,7 +265,7 @@ export function createEventService(app: FastifyInstance) {
     const p = prefs();
     const home = homeContext().home;
     const marks = store.marks(memberId);
-    return store.between(from, to).filter((e) => {
+    return visibleBetween(from, to).filter((e) => {
       const m = marks.get(e.id);
       if (m?.has('hidden')) return false;
       if (mp.includeSaved && m?.has('saved')) return true;
@@ -247,7 +280,7 @@ export function createEventService(app: FastifyInstance) {
   function forHousehold(from: string, to: string, category?: LocalEventCategory): EventRow[] {
     const p = prefs();
     const home = homeContext().home;
-    return store.between(from, to).filter((e) => inScope(e, p, home, p.radiusKm, p.areas, category ? [category] : p.categories) && (!category || e.categories.includes(category)));
+    return visibleBetween(from, to).filter((e) => inScope(e, p, home, p.radiusKm, p.areas, category ? [category] : p.categories) && (!category || e.categories.includes(category)));
   }
 
   function layer(from: string, to: string, viewer: Viewer): CalendarLayerEvent[] {
@@ -265,7 +298,7 @@ export function createEventService(app: FastifyInstance) {
     }));
   }
 
-  return { store, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
+  return { store, visibleGet, visibleLinks, visibleBetween, aiAllowed, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
 }
 
 export type EventService = ReturnType<typeof createEventService>;

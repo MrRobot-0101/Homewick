@@ -24,7 +24,7 @@ import type {
   StepUpGrant,
 } from '@hearth/shared';
 import type { AuthContext, Migration } from './types.js';
-import { badRequest, forbidden, httpError, newId, notFound, nowIso, originOf, parse, secureCookie } from './util.js';
+import { badRequest, forbidden, httpError, isTimeZone, newId, notFound, nowIso, originOf, parse, secureCookie, TIME_ZONE_MESSAGE } from './util.js';
 import { moduleForPath } from './modules.js';
 import { demoGuide, demoPerson } from './demo-household.js';
 import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, scheduleIfEntitled, type DisplayAccess } from './devices.js';
@@ -873,7 +873,8 @@ export function registerAuth(app: FastifyInstance): void {
         latitude: z.number().min(-90).max(90).optional(),
         longitude: z.number().min(-180).max(180).optional(),
         postcode: z.string().max(12).optional(),
-        timezone: z.string().max(60).optional(),
+        // Checked before anything is created, so a zone the server does not know leaves the household unset up.
+        timezone: z.string().max(64).refine((tz) => tz === '' || isTimeZone(tz), TIME_ZONE_MESSAGE).optional(),
         setupToken: z.string().max(200).optional(),
       }),
       req.body,
