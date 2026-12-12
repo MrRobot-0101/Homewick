@@ -737,8 +737,8 @@ describe('vehicles API', () => {
     expect((await t.api('POST', '/api/vehicles/nope/dates', { kind: 'mot' })).status).toBe(404);
 
     // Renewed early: the anniversary is kept.
-    const renewed = (await t.api<VehicleKeyDate>('POST', `${base}/${insurance.id}/done`, { cost: 455.5 })).body;
-    expect(renewed).toMatchObject({ dueDate: addMonths(plusDays(20), 12), cost: 455.5, lastDoneDate: TODAY, status: 'ok' });
+    const renewed = (await t.api<VehicleKeyDate>('POST', `${base}/${insurance.id}/done`, { cost: 455.5, provider: 'Direct Line' })).body;
+    expect(renewed).toMatchObject({ dueDate: addMonths(plusDays(20), 12), cost: 455.5, lastDoneDate: TODAY, status: 'ok', provider: 'Direct Line' });
     // Paid late: it still moves on to next year's date.
     const taxed = (await t.api<VehicleKeyDate>('POST', `${base}/${tax.id}/done`, {})).body;
     expect(taxed.dueDate).toBe(addMonths(plusDays(-2), 12));
@@ -842,6 +842,34 @@ describe('vehicles API', () => {
 
     expect((await t.api('DELETE', `${url}/${d.odometer[0].id}`)).status).toBe(200);
     expect((await t.api('DELETE', `${url}/${d.odometer[0].id}`)).status).toBe(404);
+  });
+
+  it('a reading far above the last one gets an "is this right?", like a lower one', async () => {
+    const v = (await addVehicle(t)).body;
+    const url = `/api/vehicles/${v.id}/odometer`;
+    await t.api('POST', url, { miles: 18_768, date: '2026-12-01' });
+    // An extra digit: 168,912 miles in 6 days.
+    const typo = await t.api<{ error: string; message: string }>('POST', url, { miles: 187_680 });
+    expect(typo.status).toBe(409);
+    expect(typo.body.error).toBe('check_reading');
+    expect(typo.body.message).toContain('168,912 miles since 1 December 2026');
+    expect((await t.api<VehicleDetail>('GET', `/api/vehicles/${v.id}`)).body.odometer).toHaveLength(1);
+    // A long trip is fine; and the family can say a big jump is right.
+    expect((await t.api('POST', url, { miles: 19_500 })).status).toBe(200);
+    expect((await t.api('POST', `/api/vehicles/${v.id}/odometer`, { miles: 40_000, confirmed: true })).status).toBe(200);
+  });
+
+  it('a charge bigger than the battery gets an "is this right?"', async () => {
+    const v = (await addVehicle(t, { batteryKwh: 64.8 })).body;
+    const url = `/api/vehicles/${v.id}/charges`;
+    const big = await t.api<{ error: string; message: string }>('POST', url, { kwh: 500 });
+    expect(big.status).toBe(409);
+    expect(big.body).toMatchObject({ error: 'check_charge' });
+    expect(big.body.message).toContain('64.8 kWh');
+    const ok = await t.api<{ id: string }>('POST', url, { kwh: 60 });
+    expect(ok.status).toBe(200);
+    expect((await t.api('PATCH', `${url}/${ok.body.id}`, { kwh: 300 })).status).toBe(409);
+    expect((await t.api('PATCH', `${url}/${ok.body.id}`, { kwh: 90, confirmed: true })).status).toBe(200);
   });
 
   /* ───────────── Finance ───────────── */

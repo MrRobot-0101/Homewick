@@ -1,5 +1,7 @@
 /** Settings → Ember AI → Children's chats: admins read a child's conversations word for word (safeguarding). */
 import { useSearchParams } from 'react-router-dom';
+import { format } from 'date-fns';
+import { useTimeFormatter } from '../../lib/hooks';
 import { MessagesSquare, ShieldAlert } from 'lucide-react';
 import type { EmberMessageFlag, ID, SafeguardingConversation } from '@hearth/shared';
 import { Button, EmptyState, LoadingBlock, Modal } from '../../ui';
@@ -16,9 +18,14 @@ const FLAG_LABEL: Record<EmberMessageFlag, string> = {
   output: 'Ember’s reply was stopped',
 };
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** "12 Dec at 16:06", in the household's 12- or 24-hour style, like the rest of the app. */
+function useWhen(): (iso: string) => string {
+  const time = useTimeFormatter();
+  return (iso: string) => `${format(new Date(iso), 'd MMM')} at ${time(iso).trim()}`;
+}
 
 function ConversationRow({ c, onOpen }: { c: SafeguardingConversation; onOpen: () => void }) {
+  const when = useWhen();
   return (
     <li className="emb-row">
       <button type="button" className="emb-chatrow" onClick={onOpen}>
@@ -46,6 +53,7 @@ function ConversationRow({ c, onOpen }: { c: SafeguardingConversation; onOpen: (
 
 function Transcript({ id, onClose }: { id: ID | null; onClose: () => void }) {
   const q = useTranscript(id);
+  const when = useWhen();
   const t = q.data;
   return (
     <Modal open={Boolean(id)} onClose={onClose} size="lg" title={t ? `${t.name}: ${t.title || 'Untitled chat'}` : 'Conversation'}>
@@ -57,7 +65,7 @@ function Transcript({ id, onClose }: { id: ID | null; onClose: () => void }) {
         <>
           {t.hiddenByChild && (
             <Notice tone="info">
-              {t.name} deleted this from their history. It is kept here until the household’s retention period removes it.
+              {t.name} deleted this from their history. It stays here until the retention period ends.
             </Notice>
           )}
           <ol className="emb-transcript">
@@ -102,7 +110,7 @@ export function ChildrenChatsPanel() {
   return (
     <SettingsSection
       title="Children’s chats"
-      description="Everything your children have said to Ember and what it replied, word for word, including messages it refused. Grown-ups’ chats stay private. Children are told their grown-ups can read their chats."
+      description="Word for word, including refused messages. Children are told their grown-ups can read their chats."
     >
       <Panel flush>
         {q.isLoading ? (

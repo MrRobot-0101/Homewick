@@ -5,10 +5,11 @@ import { ExternalLink, Gift, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ID, Member, Wishlist, WishlistItem, WishlistWant } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
-import { Avatar, Button, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SegmentedControl, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { Avatar, Button, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useClaimWish, useDeleteWish, useOccasions, useSaveWish, useUnclaimWish, useWishlists } from './api';
 import { STATUS, WANT, mediumDate, parseMoney, pounds } from './format';
-import { FormError, Group, LoadError, MoneyInput, Pill, Tabs } from './parts';
+import { Choice, FormError, Group, LoadError, MoneyInput, Pill, Tabs } from './parts';
 
 type WishTarget = { item?: WishlistItem; memberId: ID } | null;
 
@@ -78,7 +79,7 @@ function WishEditor({ target, ownerName, onClose }: { target: WishTarget; ownerN
           <TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Roller skates, size 3" maxLength={120} autoFocus={!editing} />
         </Field>
         <Group label="How much do you want it?">
-          <SegmentedControl size="sm" value={String(want) as '1' | '2' | '3'} onChange={(v) => setWant(Number(v) as WishlistWant)} options={([1, 2, 3] as const).map((w) => ({ value: String(w) as '1' | '2' | '3', label: WANT[w].label }))} />
+          <Choice size="sm" value={String(want) as '1' | '2' | '3'} onChange={(v) => setWant(Number(v) as WishlistWant)} options={([1, 2, 3] as const).map((w) => ({ value: String(w) as '1' | '2' | '3', label: WANT[w].label }))} />
         </Group>
         <div className="occ-form__row">
           <Field label="About how much?">
@@ -191,9 +192,8 @@ function ItemRow({ item, list, owner, onEdit, onClaim }: { item: WishlistItem; l
       <div className="occ-wish__text">
         <span className="occ-wish__title">{item.title}</span>
         <span className="occ-wish__meta">
-          <span className={clsx('occ-hearts', `occ-hearts--${item.want}`)} title={WANT[item.want].label}>
-            <span aria-hidden>{WANT[item.want].hearts}</span>
-            <span className="sr-only">{WANT[item.want].label}</span>
+          <span className={clsx('occ-hearts', `occ-hearts--${item.want}`)} aria-hidden>
+            {WANT[item.want].hearts}
           </span>
           <span>{WANT[item.want].label}</span>
           {item.price !== null && <span>about {pounds(item.price)}</span>}
@@ -266,9 +266,13 @@ export function WishlistsPage() {
       className="occ"
       actions={
         current?.canEdit ? (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({ memberId: current.memberId })}>
-            {mine ? 'Add a wish' : `Add for ${owner?.name ?? 'them'}`}
-          </Button>
+          <PlusLock feature="occasions.manage">
+            {(locked) => (
+              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({ memberId: current.memberId })} disabled={locked}>
+                {mine ? 'Add a wish' : `Add for ${owner?.name ?? 'them'}`} {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         ) : undefined
       }
     >
@@ -300,12 +304,16 @@ export function WishlistsPage() {
             <EmptyState
               icon={mine ? '🌠' : '📝'}
               title={mine ? 'Your wishlist is empty' : `${owner?.name ?? 'They'} has not added anything yet`}
-              body={mine ? 'Add a few things you would love, so nobody has to guess. A link and a rough price help.' : current.canEdit ? 'You can add things for them — handy for little ones.' : 'Give them a nudge before the next birthday.'}
+              body={mine ? 'Add a few things you would love.' : current.canEdit ? 'You can add things for them.' : 'Give them a nudge before the next birthday.'}
               action={
                 current.canEdit ? (
-                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({ memberId: current.memberId })}>
-                    {mine ? 'Add my first wish' : `Add for ${owner?.name ?? 'them'}`}
-                  </Button>
+                  <PlusLock feature="occasions.manage">
+                    {(locked) => (
+                      <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({ memberId: current.memberId })} disabled={locked}>
+                        {mine ? 'Add my first wish' : `Add for ${owner?.name ?? 'them'}`} {locked && <PlusBadge />}
+                      </Button>
+                    )}
+                  </PlusLock>
                 ) : undefined
               }
             />

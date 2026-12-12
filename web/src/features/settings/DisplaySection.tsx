@@ -88,10 +88,10 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   return (
     <SettingsSection
       title="Displays"
-      description="A display is a screen — an old tablet or a wall-mounted monitor — that shows the family's day without anyone signing in. A parent pairs it with a code; it can never sign anyone in or change settings."
+      description="A screen that shows the family's day. It can't sign anyone in or change settings."
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
-          Pair a display
+          Pair a wall display
         </Button>
       }
     >
@@ -101,7 +101,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
         ) : links.isError ? (
           <ErrorNote message={links.error.message} onRetry={() => links.refetch()} />
         ) : !links.data?.length ? (
-          <EmptyState icon={<Tv size={40} />} title="No displays yet" body="Open Homewick on the screen you'd like to use, choose “Set up as a wall display”, then pair it here with the code it shows." />
+          <EmptyState icon={<Tv size={40} />} title="No displays yet" body="Open Homewick on the screen, choose “Set up as a wall display”, then pair it here." />
         ) : (
           <ul className="set-rows">
             {links.data.map((link) => (
@@ -229,21 +229,21 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
     <SettingsSection title="Look and timing" description="These apply to every paired display.">
       <Panel>
         <form className="set-form" onSubmit={submit} noValidate>
-          <FormGroup label="Light or dark" hint={d.theme === 'auto' ? 'Auto: light in the daytime, dark during the night hours below.' : undefined}>
+          <FormGroup label="Light or dark">
             <SegmentedControl<DisplaySettings['theme']> value={d.theme} onChange={(theme) => draft.set({ theme })} options={DISPLAY_THEME_OPTIONS} />
           </FormGroup>
           <Switch
             checked={d.palette === null}
             onChange={(v) => draft.set({ palette: v ? null : householdPalette })}
             label="Use the household’s colours"
-            description={`Displays use ${PALETTES[householdPalette].label}, the household’s palette (Settings → Appearance). Members’ own choices never reach a display.`}
+            description={PALETTES[householdPalette].label}
           />
           {d.palette !== null && (
             <FormGroup label="Colours for displays">
               <PalettePicker compact label="Colours for displays" value={d.palette} onChange={(palette) => draft.set({ palette })} />
             </FormGroup>
           )}
-          <FormGroup label="Night dimming" hint="Between these times the display dims right down so it isn't glaring at night." error={nightError}>
+          <FormGroup label="Night dimming" error={nightError}>
             <div className="set-range">
               <label className="set-range__part">
                 <span className="muted">From</span>
@@ -255,13 +255,13 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
               </label>
             </div>
           </FormGroup>
-          <Field label="Slideshow speed" hint="How long each photo stays up in the photo slideshow." error={secondsError}>
+          <Field label="Slideshow speed" error={secondsError}>
             <span className="set-inline">
               <TextInput className="set-short" type="number" inputMode="numeric" min={5} max={600} step={1} value={d.slideshowSeconds} onChange={(e) => draft.set({ slideshowSeconds: e.target.value })} />
               <span className="muted">seconds per photo</span>
             </span>
           </Field>
-          <Field label="Dinner panel looks ahead from" hint="From this time the dinner panel shows tomorrow's meal instead of tonight's." error={dinnerError}>
+          <Field label="Dinner panel shows tomorrow from" error={dinnerError}>
             <TextInput className="set-short" type="time" value={d.dinnerRollover} onChange={(e) => draft.set({ dinnerRollover: e.target.value })} />
           </Field>
           <SaveRow dirty={draft.dirty} saving={update.isPending} disabled={invalid} onDiscard={draft.reset} />
@@ -346,11 +346,10 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
             setTheme(v ? null : householdLook.theme);
           }}
           label="Same look as the other displays"
-          description="The colours and light or dark chosen under Look and timing. Switch off to give this screen its own."
         />
         {(palette !== null || theme !== null) && (
           <div className="set-display-look">
-            <FormGroup label="Light or dark" hint={(theme ?? householdLook.theme) === 'auto' ? 'Auto: light in the daytime, dark during the night hours.' : undefined}>
+            <FormGroup label="Light or dark">
               <SegmentedControl<DisplaySettings['theme']> value={theme ?? householdLook.theme} onChange={setTheme} options={DISPLAY_THEME_OPTIONS} />
             </FormGroup>
             <FormGroup label="Colours">
@@ -362,7 +361,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
           checked={allowTicks}
           onChange={setAllowTicks}
           label="Anyone can tick things off"
-          description="Chores, list items and pet feeds can be ticked off on this screen without picking who you are."
+          description="Chores, list items and pet feeds, without picking who you are."
         />
         {!more ? (
           <Button variant="ghost" onClick={() => setMore(true)}>
@@ -374,16 +373,15 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
               checked={allowStepUp}
               onChange={setAllowStepUp}
               label="Allow things that need a PIN"
-              description="Medicines, anything with money and restricted smart-home controls, after the person picks themselves and enters their PIN."
+              description="Medicines, money and restricted smart-home controls, with the person's PIN."
             />
             <Switch
               checked={areas === null}
               onChange={(v) => setAreas(v ? null : onAreas.map((a) => a.module))}
               label="Every area"
-              description="Switch off to keep some areas of Homewick off this screen completely."
             />
             {areas !== null && (
-              <FormGroup label="Areas this screen may show" hint="Anything not chosen is hidden here, and the screen can't ask for it.">
+              <FormGroup label="Areas this screen may show">
                 <div className="set-display-config__areas">
                   {onAreas.map((a) => (
                     <Chip key={a.module} selected={areas.includes(a.module)} onClick={() => toggleArea(a.module)} icon={<a.icon size={16} />}>
@@ -464,14 +462,14 @@ function PinnedListsPanel({ display }: { display: DisplaySettings }) {
   };
 
   return (
-    <SettingsSection title="Pinned lists" description="Lists that stay up on the display, so anyone walking past can see what's needed." actions={<AutosaveStatus state={state} />}>
+    <SettingsSection title="Pinned lists" actions={<AutosaveStatus state={state} />}>
       <Panel>
         {lists.isLoading ? (
           <LoadingBlock />
         ) : lists.isError ? (
           <ErrorNote message={lists.error.message} onRetry={() => lists.refetch()} />
         ) : !lists.data?.length ? (
-          <EmptyState icon={<ListChecks size={40} />} title="No lists yet" body="Once you've made a list — shopping, say — you can pin it to the display here." />
+          <EmptyState icon={<ListChecks size={40} />} title="No lists yet" body="Make a list first, then pin it here." />
         ) : (
           <>
             <ul className="set-checks">
@@ -497,7 +495,7 @@ function PinnedListsPanel({ display }: { display: DisplaySettings }) {
                 ))}
             </ul>
             {pinned.length > 0 && !listsPanelOn && (
-              <Notice tone="info">The Lists panel is switched off above, so pinned lists won't show until you turn it on.</Notice>
+              <Notice tone="info">The Lists panel is off above, so pinned lists won't show.</Notice>
             )}
           </>
         )}

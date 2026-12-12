@@ -82,6 +82,19 @@ export function canSeeAlbum(viewer: Viewer, a: Pick<AlbumRow, 'private' | 'priva
   if (a.private_to) return viewer.memberId === a.private_to;
   return viewer.role === 'admin';
 }
+/**
+ * Deleting is for grown-ups, and for whoever uploaded the photo: a child can tidy up their own pictures but
+ * not delete a parent's, or a whole family album. A child may delete an album only if they made it and every
+ * photo in it is theirs.
+ */
+export function canDeletePhoto(viewer: Viewer, p: Pick<PhotoRow, 'uploaded_by'>): boolean {
+  return grownUp(viewer.role) || (!!viewer.memberId && p.uploaded_by === viewer.memberId);
+}
+export function canDeleteAlbum(viewer: Viewer, a: Pick<AlbumRow, 'created_by'>, photos: Pick<PhotoRow, 'uploaded_by'>[]): boolean {
+  if (grownUp(viewer.role)) return true;
+  return !!viewer.memberId && a.created_by === viewer.memberId && photos.every((p) => p.uploaded_by === viewer.memberId);
+}
+
 /** The same as a Visibility, for the activity log, recently deleted and search. */
 const albumVisibility = (a: Pick<AlbumRow, 'private' | 'private_to'>): Visibility =>
   a.private !== 1 ? {} : a.private_to ? { adultOnly: true, memberIds: [a.private_to] } : { adminOnly: true };
@@ -443,6 +456,7 @@ const mod: HearthModule = {
     app.delete<{ Params: { id: string } }>('/api/albums/:id', async (req) => {
       const album = mustAlbum(req, req.params.id);
       const photos = albumPhotos(album.id);
+      if (!canDeleteAlbum(viewerOf(req), album, photos)) throw forbidden('Only a grown-up can delete this album — it has photos other people added');
       const trash = app.services.trash;
       db.transaction(() => {
         db.prepare('DELETE FROM albums WHERE id = ?').run(album.id); // photos cascade
@@ -618,6 +632,8 @@ const mod: HearthModule = {
       if (moving) {
         const target = albumRow(body.albumId!);
         if (!target || !canSeeAlbum(viewerOf(req), target)) throw badRequest("The album to move this photo to doesn't exist");
+        // Moving a photo out of its album takes it away from there, so it follows the same rule as deleting.
+        if (!canDeletePhoto(viewerOf(req), photo)) throw forbidden('You can move photos you added. Ask a grown-up to move this one');
       }
 
       const sets: string[] = [];
@@ -662,6 +678,7 @@ const mod: HearthModule = {
 
     app.delete<{ Params: { id: string } }>('/api/photos/:id', async (req) => {
       const { photo, album } = mustPhoto(req, req.params.id);
+      if (!canDeletePhoto(viewerOf(req), photo)) throw forbidden('You can delete photos you added. Ask a grown-up to delete this one');
       const trash = app.services.trash;
       db.transaction(() => {
         db.prepare('DELETE FROM photos WHERE id = ?').run(photo.id);

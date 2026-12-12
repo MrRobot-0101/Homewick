@@ -6,6 +6,7 @@ import type { ID, Member, TravelDocumentInput, TravelDocumentType, TravelDocumen
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, Card, confirmDialog, Field, LoadingBlock, Modal, Page, SectionTitle, Select, TextArea, TextInput, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useCountries, useCreateDocument, useDeleteDocument, useSetTraveller, useTravelDocuments, useTravellers, useTrips, useUpdateDocument } from './api';
 import { dateLabel, DOCUMENT_TYPES, documentName, isDate, timeLeft, useToday } from './format';
 import { DocumentCheckRow, LoadError, Pill, type Tone } from './parts';
@@ -132,7 +133,7 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
           </Field>
         )}
         {(isPassport || draft.type === 'visa') && (
-          <Field label={isPassport ? 'Issued by' : 'For which country?'} hint={isPassport ? 'The Europe rules are different for UK passports' : 'So Homewick can match it to a trip'}>
+          <Field label={isPassport ? 'Issued by' : 'For which country?'} hint={isPassport ? 'Which country gave you this passport?' : 'So Homewick can match it to a trip'}>
             <TextInput value={draft.country} onChange={(e) => set({ country: e.target.value })} list="trips-doc-countries" maxLength={60} />
             <datalist id="trips-doc-countries">
               {countries.map((c) => (
@@ -149,10 +150,9 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
             <TextInput type="date" value={draft.expiryDate} onChange={(e) => set({ expiryDate: e.target.value })} />
           </Field>
         </div>
-        <Field label="Notes" hint="Where it is kept, for instance. Please leave out the passport number — Homewick doesn’t keep it.">
+        <Field label="Notes" hint="Where it is kept, for instance. Leave out the passport number.">
           <TextArea value={draft.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} maxLength={1000} />
         </Field>
-        {isPassport && !doc && <p className="trips-dochint">Homewick reminds you before this passport runs out, so there is no need for a passport reminder in Renewals as well — you would get both.</p>}
       </form>
     </Modal>
   );
@@ -175,7 +175,7 @@ function NationalityRow({ member, value, canEdit }: { member: Member; value: Tra
   }
   return (
     <div className="trips-person__nationality">
-      <Field label="Nationality for passport checks" hint="Homewick’s checks are for British passports. For anyone else it says “we couldn’t check this” and points you to the official rules.">
+      <Field label="Nationality for passport checks" hint="Passport checks are for British passports only.">
         <Select
           value={value ?? ''}
           disabled={save.isPending}
@@ -214,8 +214,9 @@ function DocRow({ doc, today, onOpen }: { doc: TravelDocumentView; today: string
     </>
   );
   return onOpen ? (
-    <button type="button" className={clsx('trips-doc', 'trips-doc--tap')} onClick={onOpen} aria-label={`Edit ${documentName(doc)}`}>
+    <button type="button" className={clsx('trips-doc', 'trips-doc--tap')} onClick={onOpen}>
       {body}
+      <span className="sr-only"> (edit)</span>
     </button>
   ) : (
     <div className="trips-doc">{body}</div>
@@ -247,7 +248,7 @@ export function DocumentsPage() {
         <h1>Passports and documents</h1>
         <p className="muted">
           {isAdult
-            ? 'Save the dates from each passport and Homewick checks them against every trip, and reminds you nine, six and three months before one runs out.'
+            ? 'Save the dates from each passport to check them against every trip.'
             : 'Your travel documents. A grown-up looks after these.'}
         </p>
       </header>
@@ -287,9 +288,13 @@ export function DocumentsPage() {
                     <Avatar member={member} size={40} />
                     <h2>{member.name}</h2>
                     {isAdult && (
-                      <Button size="sm" variant="ghost" icon={<Plus size={16} />} onClick={() => setTarget({ memberId: member.id, type: hasPassport ? 'ghic' : 'passport' })} aria-label={`Add a document for ${member.name}`}>
-                        Add
-                      </Button>
+                      <PlusLock feature="trips.manage">
+                        {(locked) => (
+                          <Button size="sm" variant="ghost" icon={<Plus size={16} />} onClick={() => setTarget({ memberId: member.id, type: hasPassport ? 'ghic' : 'passport' })} aria-label={`Add a document for ${member.name}`} disabled={locked}>
+                            Add {locked && <PlusBadge />}
+                          </Button>
+                        )}
+                      </PlusLock>
                     )}
                   </header>
                   {mine.length === 0 ? (
@@ -315,7 +320,7 @@ export function DocumentsPage() {
           </div>
 
           <div className="trips-docs-help">
-            <p>Renewing a passport can take several weeks, so it is worth doing well before you book. Many countries also want months to spare on it.</p>
+            <p>Renewing a passport can take several weeks.</p>
             <a className="trips-extlink" href="https://www.gov.uk/renew-adult-passport" target="_blank" rel="noopener noreferrer">
               <span>
                 <strong>Renew or replace a passport</strong>

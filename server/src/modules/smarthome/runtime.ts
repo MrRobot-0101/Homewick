@@ -672,12 +672,8 @@ export function createRuntime(app: FastifyInstance): Runtime {
           }
           store.setKv('energy', { ...store.energy(), roles, counting });
           for (const a of proposeAppliances(named)) store.addAppliance(a);
-          const members = app.listMembers();
-          for (const person of store.things().filter((t) => t.kind === 'person')) {
-            const first = person.originalName.trim().split(/\s+/)[0]?.toLowerCase();
-            const match = members.find((m) => m.name.trim().toLowerCase() === person.originalName.trim().toLowerCase()) ?? members.find((m) => m.name.trim().split(/\s+/)[0]?.toLowerCase() === first);
-            if (match) store.updateThing(person.id, { memberId: match.id });
-          }
+          // People are never matched to the family by name: an admin chooses who is who, and each
+          // person then decides for themselves whether the family may see if they are home.
           store.setKv('proposed', true);
         }
       });

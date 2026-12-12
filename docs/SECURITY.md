@@ -26,7 +26,7 @@ by the server on every request; the app only explains it.
 | Set or remove a child's PIN, change roles | yes, with PIN | no | no | no |
 | Security settings (children's PINs required) | yes, with PIN | no | no | no |
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
-| Change their own PIN | with current PIN | with current PIN | with current PIN | — |
+| Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
 
 "With PIN" means the admin types their own PIN for that action, in the same
 request (`parentPin`). Being signed in is not enough, so a phone left unlocked
@@ -92,7 +92,15 @@ data, and every other route answers `401`.
    minutes), and every admin gets a notification. An admin approves or turns
    it down in **Settings → Trusted devices**, with their PIN.
 3. **Invite or PIN reset link.** Opening one on a device that is not trusted
-   creates a request in the same way.
+   creates a request in the same way. A "someone new" invite carries the role
+   the admin chose when making it (grown-up or child); the person joining
+   cannot change it, and an older invite without one makes a child. The
+   request shows that role, and turning it down also removes the person the
+   join made (signing them out anywhere they signed in meanwhile).
+
+Once a request made with a name and PIN, or with an invite link, is approved,
+the person who asked is signed in on that device when it collects its
+credential: they proved who they are when asking.
 4. **An old wall display link** (from before this version) creates a display
    request in the same way.
 
@@ -137,7 +145,8 @@ other is told it has already been answered.
 A display pairs with a code like any device ("Set up as a wall display" on the
 screen, **Pair a wall display** in settings) and gets a display-only
 credential. It shows the dashboard for the display settings it was paired to.
-Nobody can sign in on it; it cannot see the family list, approve anything,
+Nobody can sign in on it; it cannot see the family list (it gets names and
+avatars for what it shows, never birthdays), approve anything,
 change settings, or reach grown-ups-only areas, private settings or API keys.
 People can still confirm a single action on it with their own PIN (step-up),
 which an admin can switch off per display. Removing it in Trusted devices, or

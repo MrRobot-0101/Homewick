@@ -43,7 +43,7 @@ export function LayoutSection() {
   const cards = arrangeCards(availableCards({ role: role ?? 'child', disabledModules: settings?.disabledModules ?? [] }), prefs, true);
   return (
     <>
-      <SettingsSection title="Your shortcuts" description="The first two sit in the bar at the bottom of your phone, next to Today and Calendar. All of them are starred in the menu.">
+      <SettingsSection title="Your shortcuts" description="The first two sit in the bar at the bottom of your phone.">
         <Panel>
           <div className="set-rows">
             {[...starred, ...others].map((a) => {
@@ -113,17 +113,14 @@ function TodayEditor({ cards }: { cards: TodayCardDef[] }) {
   const reset = async () => {
     const ok = await confirmDialog({
       title: 'Put your Today page back as it was?',
-      body: 'Every card goes back to its usual place and size, and cards that start switched off are switched off again. Your shortcuts stay as they are.',
+      body: 'Every card goes back to its usual place and size. Your shortcuts stay as they are.',
       confirmLabel: 'Reset',
     });
     if (ok) save(RESET_TODAY, 'Today is back to the default');
   };
 
   return (
-    <SettingsSection
-      title="Your Today page"
-      description="Choose the cards you want, the order they come in and how much room each takes. Drag a card by its handle, or use the arrow keys or the up and down buttons. A card only appears when it has something to show."
-    >
+    <SettingsSection title="Your Today page" description="A card only appears when it has something to show.">
       <Panel>
         <ReorderList
           label="Cards on your Today page"

@@ -69,7 +69,7 @@ function ProjectSheet({ target, onClose, onDeleted }: { target: { project?: Hous
           <SelectField label="Where?" value={f.room} onChange={set('room')} options={roomOptions} />
           <SelectField label="How far along?" value={f.status} onChange={set('status')} options={PROJECT_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
         </FieldRow>
-        <MoneyField label="Budget" value={f.budget} onChange={(v) => (setError(''), set('budget')(v))} error={error} placeholder="6,000" hint="A rough figure is fine. Leave it blank for an idea you are still mulling over." />
+        <MoneyField label="Budget" value={f.budget} onChange={(v) => (setError(''), set('budget')(v))} error={error} placeholder="6,000" hint="A rough figure is fine." />
         <FieldRow>
           <DateField label="Starts" value={f.startDate} onChange={set('startDate')} />
           <DateField label="Aiming to finish" value={f.targetDate} onChange={set('targetDate')} min={f.startDate || undefined} />
@@ -156,7 +156,7 @@ export function ProjectsPage() {
         <EmptyState
           icon="🛠️"
           title="No projects yet"
-          body="Jot down the things you would like to do to the house — even the someday ones. Each project keeps its to-do list, quotes, spending and before-and-after photos together."
+          body="Jot down the things you would like to do to the house, even the someday ones."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Start a project
@@ -267,7 +267,7 @@ function QuoteSheet({ project, target, contacts, onClose }: { project: HouseProj
       <NumberField label="Contract length" suffix="months" inputMode="numeric" value={f.termMonths} onChange={(v) => (clear(), set('termMonths')(v))} error={error?.field === 'term' ? error.text : undefined} placeholder="24" hint="Without one, the first year is used for the total." />
     </>
   );
-  const validField = <DateField label="Price stands until" value={f.validUntil} onChange={set('validUntil')} hint="You get a reminder a few days before it runs out." />;
+  const validField = <DateField label="Price stands until" value={f.validUntil} onChange={set('validUntil')} />;
   const showRegular = regularJob || Boolean(quote && (quote.regular !== null || quote.termMonths !== null));
   const showValid = Boolean(project.jobKind || quote?.validUntil);
   return (
@@ -297,7 +297,7 @@ function QuoteSheet({ project, target, contacts, onClose }: { project: HouseProj
           </MoreDetails>
         )}
         <NotesField value={f.notes} onChange={set('notes')} rows={2} placeholder="What it includes, when they could start, anything left out…" />
-        <Switch checked={f.accepted} onChange={set('accepted')} label="We have gone with this one" description="Accepted quotes count as the plan for what it will cost." />
+        <Switch checked={f.accepted} onChange={set('accepted')} label="We have gone with this one" />
       </form>
       {quote && <Attachments ownerType="house.quote" ownerId={quote.id} title="The quote itself" labels={['Quote']} compact emptyHint="Attach the PDF or a photo of the quote." />}
     </Modal>
@@ -540,7 +540,7 @@ export function ProjectPage() {
         </SectionTitle>
         <Comparison project={p} onOpen={(quote) => setQuoteSheet({ quote })} />
         {p.quotes.length === 0 ? (
-          <p className="house-help">No quotes yet. Three is the usual advice for anything sizeable — add each one here to compare them side by side.</p>
+          <p className="house-help">No quotes yet.</p>
         ) : (
           <ul className="house-log">
             {p.quotes.map((q) => (
@@ -574,7 +574,7 @@ export function ProjectPage() {
           Spending
         </SectionTitle>
         {p.spending.length === 0 ? (
-          <p className="house-help">Nothing spent yet. Add deposits, materials and invoices as they come, and Homewick keeps the running total against your budget.</p>
+          <p className="house-help">Nothing spent yet.</p>
         ) : (
           <ul className="house-log">
             {p.spending.map((s) => (
@@ -593,7 +593,7 @@ export function ProjectPage() {
         )}
       </section>
 
-      <Attachments ownerType="house.project" ownerId={p.id} title="Photos and documents" labels={['Before', 'After', 'Plan', 'Invoice']} emptyHint="Take a “before” photo now — you will be glad of it." />
+      <Attachments ownerType="house.project" ownerId={p.id} title="Photos and documents" labels={['Before', 'After', 'Plan', 'Invoice']} />
 
       <Notes project={p} />
 

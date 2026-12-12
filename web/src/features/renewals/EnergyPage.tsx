@@ -35,8 +35,12 @@ const kwh = (n: number): string => `${Math.round(n).toLocaleString('en-GB')} kWh
 
 function VerdictBanner({ comparison }: { comparison: EnergyComparison }) {
   const best = comparison.references.filter((r) => r.source !== 'price-cap').sort((a, b) => b.saving - a.saving)[0];
+  // Only an out-of-date price cap to compare with: say so, rather than "no need to do anything".
+  const onlyStaleCap = comparison.verdict === 'stay' && !best && comparison.references.some((r) => r.source === 'price-cap' && r.stale);
   const view =
-    comparison.verdict === 'switch'
+    onlyStaleCap
+      ? { tone: 'warning', icon: <TriangleAlert size={24} aria-hidden />, title: 'Homewick can’t tell just now' }
+      : comparison.verdict === 'switch'
       ? { tone: 'accent', icon: <Search size={24} aria-hidden />, title: best && best.saving > 0 ? `You could save about ${pounds(best.saving)} a year` : 'You could save by switching' }
       : comparison.verdict === 'check'
         ? { tone: 'warning', icon: <TriangleAlert size={24} aria-hidden />, title: 'Worth checking what else is out there' }
@@ -114,7 +118,7 @@ function TariffCard({ tariff, annualCost, onEdit }: { tariff: EnergyTariff; annu
       </dl>
 
       <p className="rnw-footnote">
-        {typical ? `Worked out for a typical home: ${usage.join(' and ')} a year. Add your own usage from a bill for a closer estimate.` : `Worked out from your usage: ${usage.join(' and ')} a year.`}
+        {typical ? `Worked out for a typical home: ${usage.join(' and ')} a year.` : `Worked out from your usage: ${usage.join(' and ')} a year.`}
       </p>
     </Card>
   );
@@ -314,8 +318,7 @@ export function EnergyPage() {
         <Card className="rnw-energy__setup">
           <h2>Start with your tariff</h2>
           <p className="muted">
-            Homewick works out what your tariff costs over a year and sets it against the Ofgem price cap and one supplier’s published prices. It can’t fetch quotes or see every deal on the
-            market — for that it points you to the comparison sites.
+            Compare what your tariff costs over a year with the Ofgem price cap and one supplier’s published prices.
           </p>
           <TariffForm tariff={tariff} formId="rnw-tariff-form" onBusy={setSaving} />
           <div className="rnw-energy__save">
@@ -363,7 +366,7 @@ export function EnergyPage() {
         <section className="rnw-energy__links" aria-label="Where to compare">
           <SectionTitle>Compare the whole market</SectionTitle>
           <LinkList links={comparison.compareLinks} />
-          <p className="rnw-footnote">These open in a new tab. Have a recent bill to hand — they will ask for the same figures you entered here.</p>
+          <p className="rnw-footnote">These open in a new tab.</p>
         </section>
 
         <section className="rnw-energy__refs" aria-label="What Homewick compares against">
@@ -401,7 +404,7 @@ export function EnergyPage() {
           )}
 
           {refs.length === 0 ? (
-            <p className="rnw-quiet">Homewick has nothing to compare with at the moment. Add a quote you have been given, or use one of the comparison sites.</p>
+            <p className="rnw-quiet">Nothing to compare with at the moment.</p>
           ) : (
             <ul className="rnw-refs">
               {refs.map((ref) => (
@@ -421,7 +424,7 @@ export function EnergyPage() {
             {hasSupplier && comparison.checkedAt
               ? `Supplier prices checked ${formatDistanceToNow(parseISO(comparison.checkedAt), { addSuffix: true })}, for the region of the postcode in Settings (London if there isn’t one).`
               : cap
-                ? 'Supplier prices aren’t available right now — Homewick looks again by itself, or you can ask it to check.'
+                ? 'Supplier prices aren’t available right now.'
                 : null}
           </p>
 
@@ -436,8 +439,7 @@ export function EnergyPage() {
       {priceCap.data && <PriceCapPanel cap={priceCap.data} />}
 
       <p className="rnw-footnote rnw-footnote--page">
-        These are estimates, including VAT, for paying by Direct Debit. Homewick compares your tariff with the Ofgem price cap and one supplier’s published prices only — it can’t fetch personal
-        quotes and doesn’t see the whole market, so check the real figures on a comparison site before you switch.
+        Estimates, including VAT, for paying by Direct Debit. Check the real figures on a comparison site before you switch.
       </p>
 
       <Modal

@@ -5,6 +5,7 @@ import { BatteryCharging, CircleAlert, Droplets, Flame, Lightbulb, LightbulbOff,
 import { labelInName } from '@hearth/shared';
 import type { ID, SmartAppliance, SmartHeatingZone, SmartHomeCan, SmartHomeView, SmartHotWater, SmartLight, SmartOpening, SmartRoom, SmartScene, SmartConfirmation } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
+import { isPlusRequired } from '../../lib/licence';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, LoadingBlock, Modal, Page, Switch } from '../../ui';
 import { useActivateScene, useAllOff, useHeatingCommand, useHotWaterCommand, useLightCommand, usePresencePref, useSmartHome } from './api';
@@ -61,10 +62,14 @@ function PresenceSection({ view }: { view: SmartHomeView }) {
         {view.me && (
           <div className="sh-divided">
             <Switch
-              checked={!view.me.presenceHidden}
-              onChange={(show) => pref.mutate(!show)}
+              checked={view.me.presenceShown}
+              onChange={(show) => pref.mutate(show)}
               label="Show whether I’m home"
-              description={view.me.presenceHidden ? 'You are hidden: nobody in the family sees whether you are in or out.' : 'The rest of the family can see whether you are in or out.'}
+              description={
+                view.me.presenceShown
+                  ? 'On. The grown-ups in the family can see whether you are in or out.'
+                  : 'Off. Nobody can see whether you are in or out. Only you can switch this on.'
+              }
             />
           </div>
         )}
@@ -132,8 +137,8 @@ function EnergySection({ view }: { view: SmartHomeView }) {
         </dl>
         {(e.costToday !== null || partial) && (
           <p className="sh-note muted">
-            {e.costToday !== null && (e.costSource === 'tariff' ? 'Cost is worked out from your tariff’s unit rates, without the daily standing charge.' : 'Cost as Home Assistant reports it.')}
-            {partial && ' Homewick started counting part-way through today, so today’s figures are low; from tomorrow they cover the whole day.'}
+            {e.costToday !== null && (e.costSource === 'tariff' ? 'Cost from your tariff, without the standing charge.' : 'Cost as Home Assistant reports it.')}
+            {partial && ' Today’s figures started part-way through the day.'}
           </p>
         )}
       </Card>
@@ -280,6 +285,7 @@ function SceneButtons({ scenes, can, offline }: { scenes: SmartScene[]; can: Sma
 }
 
 function LightsSection({ view, onRoom }: { view: SmartHomeView; onRoom: (id: ID) => void }) {
+  const { isAdult } = useAuth();
   const allOff = useAllOff();
   const offline = !view.status.connected;
   const lights = view.lights;
@@ -307,7 +313,7 @@ function LightsSection({ view, onRoom }: { view: SmartHomeView; onRoom: (id: ID)
       }
     >
       <SceneButtons scenes={view.scenes} can={view.can} offline={offline} />
-      {lights.length > 0 && !lights.some((l) => mayControl(l, view.can)) && <p className="sh-note muted">You can see the lights here, but not change them.</p>}
+      {lights.length > 0 && !lights.some((l) => mayControl(l, view.can)) && <p className="sh-note muted">{isAdult ? 'You can see the lights here, but not change them.' : 'You can look, but not change them. Ask a grown-up.'}</p>}
       <div className="sh-lightgroups">
         {ordered.map((roomId) => {
           const room = roomId ? roomName.get(roomId) : null;
@@ -669,7 +675,9 @@ export function Dashboard() {
   if (!view) {
     return (
       <Page title="Smart home" className="sh">
-        {q.isError ? (
+        {q.isError && isPlusRequired(q.error) ? (
+          <EmptyState icon="🔒" title="Part of Homewick Plus" body="With Plus, see the rooms, lights, heating and energy from Home Assistant here." />
+        ) : q.isError ? (
           <EmptyState icon="🔌" title="Could not load the smart home" body="Homewick could not be reached just now." action={<Button onClick={() => q.refetch()}>Try again</Button>} />
         ) : (
           <LoadingBlock />
@@ -687,7 +695,7 @@ export function Dashboard() {
           title={isAdmin ? 'Connect your Home Assistant' : 'Not connected yet'}
           body={
             isAdmin
-              ? 'If you run Home Assistant, Homewick can be the family’s friendly front for it: lights, heating, energy, the washing machine, doors and windows — nothing technical in sight. It takes about five minutes.'
+              ? 'Connect Home Assistant to see and control the lights, heating and energy here.'
               : 'Once a family admin connects Home Assistant, you will be able to see and control things in the house from here.'
           }
           action={
@@ -707,7 +715,7 @@ export function Dashboard() {
         <EmptyState
           icon="🧰"
           title={isAdmin ? 'Nearly there' : 'Being set up'}
-          body={isAdmin ? 'Homewick is connected and has had a look round. Check what it found, then switch it on for the family.' : 'A family admin is choosing what appears here. Check back soon.'}
+          body={isAdmin ? 'Check what Homewick found, then switch it on for the family.' : 'A family admin is choosing what appears here. Check back soon.'}
           action={
             isAdmin ? (
               <Button variant="primary" onClick={() => navigate('/smarthome/setup')}>
@@ -737,7 +745,7 @@ export function Dashboard() {
           </span>
         </p>
       )}
-      {!status.problem && status.connected && !status.live && <p className="sh-note muted">Homewick is checking the house every 20 seconds at the moment, so changes may take a little while to show.</p>}
+      {!status.problem && status.connected && !status.live && <p className="sh-note muted">Changes may take a little while to show.</p>}
       {empty && (
         <EmptyState
           icon="🕯️"

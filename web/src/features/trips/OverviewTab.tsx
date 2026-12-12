@@ -94,7 +94,7 @@ function Passports({ trip, adult, onEdit }: { trip: TripDetail; adult: boolean; 
             <button type="button" className="trips-linkbtn" onClick={onEdit}>
               Choose the country
             </button>{' '}
-            and Homewick will check everyone’s passport against its rules.
+            to check everyone’s passport.
           </p>
         )}
         {report.checks.length > 0 && (
@@ -117,7 +117,7 @@ function Passports({ trip, adult, onEdit }: { trip: TripDetail; adult: boolean; 
         )}
         {report.rule !== 'home' && report.rulesReviewed && (
           <p className="muted trips-passports__reviewed">
-            Homewick’s rules were last checked against {report.rulesSource ?? 'GOV.UK'} on {dateLabel(report.rulesReviewed)}. They cover British passports, and Irish and EU passports only where they travel freely.
+            Checked against GOV.UK on {dateLabel(report.rulesReviewed)}. Always check GOV.UK before you go.
           </p>
         )}
       </Card>
@@ -180,7 +180,7 @@ export function OverviewTab({ trip, onEdit }: { trip: TripDetail; onEdit: () => 
                 <button type="button" className="trips-linkbtn" onClick={onEdit}>
                   Add them
                 </button>{' '}
-                to start the countdown and lay out the days.
+                to start the countdown.
               </p>
             )}
             {isAdult && trip.startDate && (

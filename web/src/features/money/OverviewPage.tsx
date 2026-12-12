@@ -9,7 +9,7 @@ import { IncomeSheet, SpendSheet, type SpendTarget } from './BudgetSheets';
 import { dayLabel, gbp, gbp0, monthLabel } from './format';
 import { GoalEditor } from './GoalSheets';
 import { PaymentEditor, type PaymentTarget } from './PaymentEditor';
-import { Loaded, Meter, MoneyPage, NoBankNote, Ring, SplitBar, Stat, Tile } from './parts';
+import { LeftOverStat, Loaded, Meter, MoneyPage, NoBankNote, Ring, SplitBar, Stat, Tile, useCanChangeMoney } from './parts';
 
 const ALERT_ICONS: Record<MoneyAlert['kind'], typeof TrendingUp> = {
   'price-rise': TrendingUp,
@@ -71,13 +71,26 @@ function AlertRow({ alert }: { alert: MoneyAlert }) {
 
 /** First visit: three ways in, biggest win first. */
 function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void; onPayment: () => void; onGoal: () => void }) {
+  const canChange = useCanChangeMoney();
+  if (!canChange) {
+    return (
+      <Card className="money-start">
+        <div className="money-start__head">
+          <Tile size="lg">🐷</Tile>
+          <div>
+            <h2>Nothing saved here yet</h2>
+            <p className="muted">Budgets, regular payments and savings goals are part of Homewick Plus.</p>
+          </div>
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card className="money-start">
       <div className="money-start__head">
         <Tile size="lg">🐷</Tile>
         <div>
           <h2>Let’s see where the money goes</h2>
-          <p className="muted">Three small things get you a monthly budget, a list of what is about to leave the account and a forecast for the year.</p>
         </div>
       </div>
       <ol className="money-steps">
@@ -93,7 +106,7 @@ function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void;
         <li>
           <span>
             <strong>Add your regular payments</strong>
-            <span>Direct debits, standing orders and subscriptions. Renewals and other parts of Homewick are counted for you.</span>
+            <span>Direct debits, standing orders and subscriptions.</span>
           </span>
           <Button icon={<Plus size={18} />} onClick={onPayment}>
             Add a payment
@@ -115,6 +128,7 @@ function GettingStarted({ onIncome, onPayment, onGoal }: { onIncome: () => void;
 }
 
 function MonthCard({ s }: { s: MoneySummary }) {
+  const canChange = useCanChangeMoney();
   const overspent = s.left < 0;
   // The same split as the budget page: bills and contracts, plans, then spending (or the budgets and estimates it replaces).
   const used = s.used;
@@ -131,7 +145,7 @@ function MonthCard({ s }: { s: MoneySummary }) {
       <div className="money-stats">
         <Stat label="Money in" value={gbp0(s.income)} />
         <Stat label="Going out" value={gbp0(used)} note={`${gbp0(committed)} of it bills${s.planned > 0 ? `, ${gbp0(s.planned)} planned` : ''}`} />
-        <Stat label={overspent ? 'Short by' : 'Left over'} value={gbp0(Math.abs(s.left))} tone={overspent ? 'danger' : 'good'} note={overspent ? 'More is going out than coming in' : s.income > 0 ? 'to spend or save' : undefined} />
+        <LeftOverStat income={s.income} left={s.left} note={overspent ? 'More is going out than coming in' : 'to spend or save'} />
       </div>
       {s.income > 0 ? (
         <SplitBar
@@ -146,7 +160,13 @@ function MonthCard({ s }: { s: MoneySummary }) {
         />
       ) : (
         <p className="money-quiet">
-          Add what comes in on the <Link to="/money/budget">budget</Link> to see what is left over each month.
+          {canChange ? (
+            <>
+              Add what comes in on the <Link to="/money/budget">budget</Link> to see what is left over each month.
+            </>
+          ) : (
+            'Adding what comes in is part of Homewick Plus, so Homewick cannot say what is left over.'
+          )}
         </p>
       )}
     </Card>
@@ -162,6 +182,7 @@ export function OverviewPage() {
   const [income, setIncome] = useState(false);
   const [payment, setPayment] = useState<PaymentTarget | null>(null);
   const [goal, setGoal] = useState(false);
+  const canChange = useCanChangeMoney();
 
   const limited = (budget.data?.categories ?? []).filter((c) => c.limit !== null && c.limit > 0).sort((a, b) => b.used / (b.limit ?? 1) - a.used / (a.limit ?? 1));
   const openGoals = (goals.data ?? []).filter((g) => !g.archived).slice(0, 3);
@@ -170,7 +191,7 @@ export function OverviewPage() {
     <MoneyPage
       subtitle="Your household’s money, in one place"
       actions={
-        summary.data?.setUp ? (
+        summary.data?.setUp && canChange ? (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSpend({})}>
             Log spending
           </Button>
@@ -214,7 +235,7 @@ export function OverviewPage() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="money-quiet">Nothing with a known date in the next month. Give your payments a day of the month and they show up here.</p>
+                      <p className="money-quiet">Nothing with a date in the next month.</p>
                     )}
                   </Card>
                 </section>
@@ -260,7 +281,7 @@ export function OverviewPage() {
                     </div>
                   ) : (
                     <Card>
-                      <p className="money-quiet">Nothing needs your attention. No price rises on the way, no contracts about to end, and every budget is within its limit.</p>
+                      <p className="money-quiet">Nothing needs your attention.</p>
                     </Card>
                   )}
                 </section>

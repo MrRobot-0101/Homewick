@@ -289,7 +289,12 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
 
   const changed = () => app.bus.publish('meals');
   const forViewer = (req: FastifyRequest, meals: PlannedMeal[]): PlannedMeal[] => (isDisplay(req) ? meals.map(quietMeal) : meals);
-  const requestsFor = (req: FastifyRequest): MealRequest[] => (isDisplay(req) ? openRequests().map(hideAsker) : openRequests());
+  /** A request carries the allergy and diet clashes it would have for the whole family ("Contains peanuts — Finn is allergic"), so the grown-up sees them before planning it. Never on a wall display. */
+  const requestsFor = (req: FastifyRequest): MealRequest[] => {
+    if (isDisplay(req)) return openRequests().map(hideAsker);
+    const map = recipeMap();
+    return openRequests().map((r) => ({ ...r, warnings: warningsFor(dishOf({ recipeId: r.recipeId, title: r.title }, map), []).filter((w) => w.kind === 'allergy' || w.kind === 'diet') }));
+  };
   const needRow = (id: ID): PlanRow => {
     const row = q.get.get(id) as PlanRow | undefined;
     if (!row) throw notFound('That meal is not in the plan any more');

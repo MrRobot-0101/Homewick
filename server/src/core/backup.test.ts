@@ -184,6 +184,19 @@ describe('built-in backups', () => {
     expect([...plan2.keep]).toEqual(['b0']);
   });
 
+  it('"Back up now" keeps the earlier backup from the same day', () => {
+    const nightly = { name: 'night', createdAt: '2026-12-12T02:30:00Z', verified: true, kind: 'nightly' as const };
+    const morning = { name: 'manual-1', createdAt: '2026-12-12T10:00:00Z', verified: true, kind: 'manual' as const };
+    const later = { name: 'manual-2', createdAt: '2026-12-12T16:01:00Z', verified: true, kind: 'manual' as const };
+    expect([...planRetention([nightly, morning], 7, 4, 'Europe/London').keep].sort()).toEqual(['manual-1', 'night']);
+    // Pressed again later: the first and the newest of the day stay.
+    const plan = planRetention([later, morning, nightly], 7, 4, 'Europe/London');
+    expect(plan.keep.has('night')).toBe(true);
+    expect(plan.keep.has('manual-2')).toBe(true);
+    // Twice by hand on a day with no nightly backup: both stay.
+    expect([...planRetention([later, morning], 7, 4, 'Europe/London').keep].sort()).toEqual(['manual-1', 'manual-2']);
+  });
+
   it('prunes old backups from disk by the rules, leaving other files alone', async () => {
     const { app, api } = await household();
     const ctl = backupControl(app);
@@ -287,12 +300,12 @@ describe('built-in backups', () => {
     expect(runs).toHaveLength(1);
   });
 
-  it('switched off: no nightly backups, and the overview says other backups are not visible to Homewick', async () => {
+  it('switched off: no nightly backups, and the overview says other backups cannot be checked', async () => {
     const { app, api } = await household();
     const res = await api<BackupOverview>('PUT', '/api/admin/backups/settings', { enabled: false });
     expect(res.status).toBe(200);
     expect(res.body.health).toBe('off');
-    expect(res.body.healthMessage).toContain('not visible to Homewick');
+    expect(res.body.healthMessage).toContain("can't check backups made another way");
     await backupControl(app).tick(new Date());
     expect(app.db.prepare('SELECT * FROM backup_runs').all()).toHaveLength(0);
     expect((await api('PUT', '/api/admin/backups/settings', { keepNightly: 0 })).status).toBe(400);

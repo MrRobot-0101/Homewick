@@ -27,7 +27,7 @@ export function RenewalCard({ renewal: r, onCompare, onRenewed, onEdit, onRestor
         <span className="rnw-card__text">
           <span className="rnw-card__top">
             <strong className="rnw-card__title">{r.title}</strong>
-            <StagePill kind={r.kind} stage={r.stage} archived={r.archived} />
+            <StagePill kind={r.kind} stage={r.stage} archived={r.archived} autoRenews={r.autoRenews} />
           </span>
           <span className="rnw-card__meta">
             {[r.provider, price].filter(Boolean).join(' · ') || 'No price noted yet'}
@@ -55,9 +55,12 @@ export function RenewalCard({ renewal: r, onCompare, onRenewed, onEdit, onRestor
                 {compareLabel(r.kind)}
               </Button>
             )}
-            <Button icon={<Check size={18} />} onClick={() => onRenewed(r)}>
-              Renewed
-            </Button>
+            {/* "All set" months away: no one-tap "Renewed" to hit by mistake (it stays on the detail page). */}
+            {r.stage !== 'ok' && (
+              <Button icon={<Check size={18} />} onClick={() => onRenewed(r)}>
+                Renewed
+              </Button>
+            )}
           </>
         )}
         <IconButton label={`Edit ${r.title}`} className="rnw-card__edit" onClick={() => onEdit(r)}>

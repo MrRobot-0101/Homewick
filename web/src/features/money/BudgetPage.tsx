@@ -8,7 +8,7 @@ import { Button, Card, Chip, IconButton, SectionTitle } from '../../ui';
 import { useBudget, useBudgetMonths, useCategories, useIncomes, useSpends } from './api';
 import { CategorySheet, IncomeSheet, SpendSheet, type CategoryTarget, type SpendTarget } from './BudgetSheets';
 import { costPath, dayLabel, gbp, gbp0, monthLabel } from './format';
-import { KindPill, Loaded, Meter, MoneyPage, NoBankNote, PersonName, Pill, SplitBar, Stat, Tile } from './parts';
+import { KindPill, LeftOverStat, Loaded, Meter, MoneyPage, NoBankNote, PersonName, Pill, SplitBar, Stat, Tile, useCanChangeMoney } from './parts';
 
 /** Everyday pots most families want that are not in the built-in list. */
 const SUGGESTIONS = [
@@ -69,7 +69,7 @@ function CategoryRow({ c, max, readOnly, onBudget, onSpend }: { c: MoneyBudgetCa
             {(soft > 0 || c.spent > 0) && (
               <li>
                 <span className="money-legend__key money-fill--accent2" aria-hidden />
-                <span>{spendingCounts || c.expected === 0 ? 'Actually spent' : c.allowance > 0 ? 'Budget from elsewhere' : 'Estimated'}</span>
+                <span>{spendingCounts || c.expected === 0 ? 'Actually spent' : c.allowance > 0 ? 'Budgets' : 'Estimated'}</span>
                 <strong className="tabular">{gbp(soft)}</strong>
               </li>
             )}
@@ -82,7 +82,7 @@ function CategoryRow({ c, max, readOnly, onBudget, onSpend }: { c: MoneyBudgetCa
                     <span className="money-row__main">
                       <strong>{i.label}</strong>
                       {i.costKind === 'allowance' || i.costKind === 'estimated' ? (
-                        <span>{i.costKind === 'allowance' ? 'A spending limit — what you log is counted instead, not as well' : 'An estimate — real spending replaces it'}</span>
+                        <span>Counts this or what you log, whichever is bigger</span>
                       ) : i.oneOff ? (
                         <span>{i.overdue ? 'Its date has passed and it is still to pay' : 'Once, this month'}</span>
                       ) : null}
@@ -98,7 +98,7 @@ function CategoryRow({ c, max, readOnly, onBudget, onSpend }: { c: MoneyBudgetCa
           {c.items.length === 0 && c.spent === 0 && <p className="money-quiet">Nothing regular in here, and nothing logged yet this month.</p>}
           {c.spent > 0 && c.expected > c.spent && (
             <p className="money-quiet">
-              {gbp(c.spent)} logged so far; the {c.allowance > 0 ? 'budget' : 'estimate'} of {gbp(c.expected)} is used until spending passes it.
+              {c.allowance > 0 ? 'Budget' : 'Estimate'}: {gbp(c.expected)}. Logged so far: {gbp(c.spent)}. Homewick counts whichever is bigger.
             </p>
           )}
           {c.spent > 0 && c.expected > 0 && c.spent >= c.expected && (
@@ -125,18 +125,12 @@ function CategoryRow({ c, max, readOnly, onBudget, onSpend }: { c: MoneyBudgetCa
 function Totals({ b }: { b: MoneyBudgetMonth }) {
   const t = b.totals;
   const extra = Math.max(0, t.used - t.committed - t.planned);
-  const short = t.left < 0;
   return (
     <Card>
       <div className="money-stats">
         <Stat label="Money in" value={gbp0(t.income)} />
         <Stat label="Going out" value={gbp0(t.used)} note={`${gbp0(t.committed)} of it bills${t.planned > 0 ? `, ${gbp0(t.planned)} planned` : ''}`} />
-        <Stat
-          label={short ? 'Short by' : 'Left over'}
-          value={gbp0(Math.abs(t.left))}
-          tone={short ? 'danger' : 'good'}
-          note={b.isCurrent ? (b.daysLeft === 1 ? 'last day of the month' : `${b.daysLeft} days to go`) : undefined}
-        />
+        <LeftOverStat income={t.income} left={t.left} note={b.isCurrent ? (b.daysLeft === 1 ? 'last day of the month' : `${b.daysLeft} days to go`) : undefined} />
       </div>
       {t.income > 0 || t.used > 0 ? (
         <SplitBar
@@ -146,7 +140,8 @@ function Totals({ b }: { b: MoneyBudgetMonth }) {
             { key: 'committed', label: 'Bills and contracts', value: t.committed, tone: 'accent' },
             ...(t.planned > 0 ? [{ key: 'planned', label: 'Planned', value: t.planned, tone: 'info' as const }] : []),
             { key: 'extra', label: t.spent >= t.expected ? 'Actually spent' : 'Spending, budgets and estimates', value: extra, tone: 'accent2' },
-            { key: 'left', label: 'Left over', value: Math.max(0, t.left), tone: 'good' },
+            // Without what comes in there is nothing to be left over from, so no "Left over £0".
+            ...(t.income > 0 ? [{ key: 'left', label: 'Left over', value: Math.max(0, t.left), tone: 'good' as const }] : []),
           ]}
         />
       ) : null}
@@ -178,6 +173,7 @@ export function BudgetPage() {
   const [spend, setSpend] = useState<SpendTarget | null>(null);
   const [income, setIncome] = useState<{ income?: NonNullable<typeof incomes.data>[number] } | null>(null);
   const [category, setCategory] = useState<CategoryTarget | null>(null);
+  const canChange = useCanChangeMoney();
 
   const list = (months.data ?? []).map((m) => m.month); // newest first
   const shown = budget.data?.month ?? month ?? list[0];
@@ -189,9 +185,11 @@ export function BudgetPage() {
     <MoneyPage
       subtitle="What comes in, what goes out, and what is left"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSpend({})}>
-          Log spending
-        </Button>
+        canChange ? (
+          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSpend({})}>
+            Log spending
+          </Button>
+        ) : undefined
       }
     >
       <div className="money-monthnav">
@@ -209,7 +207,8 @@ export function BudgetPage() {
 
       <Loaded query={budget} what="the budget">
         {(b) => {
-          const readOnly = !b.isCurrent;
+          // On Free what is saved stays visible; adding and changing it is Plus (the note at the top says so).
+          const readOnly = !b.isCurrent || !canChange;
           const inBudget = new Set(b.categories.map((c) => c.id));
           const unused = (allCategories.data ?? []).filter((c) => !inBudget.has(c.id));
           const names = new Set((allCategories.data ?? []).map((c) => c.name.toLowerCase()));
@@ -219,9 +218,8 @@ export function BudgetPage() {
             <div className="money-grid">
               <div className="money-col">
                 <Totals b={b} />
-                <p className="money-quiet">Budgets spread yearly and quarterly bills evenly across the year, so each month carries its share. The forecast shows when they are actually paid.</p>
                 {!b.isCurrent && !b.hasBudget && (
-                  <p className="money-callout">Homewick was not keeping the budget yet in this month, so only the spending you logged for it is shown.</p>
+                  <p className="money-callout">Only the spending you logged is shown for this month.</p>
                 )}
 
                 <section aria-label="Where it goes">
@@ -245,7 +243,7 @@ export function BudgetPage() {
                     <Card>
                       <p className="money-quiet">
                         {b.isCurrent
-                          ? 'Nothing here yet. Add your regular payments, set a budget for something like food, or log a bit of spending and it all appears here.'
+                          ? 'Nothing here yet. Add a regular payment, a budget or some spending.'
                           : 'Nothing was recorded for this month.'}
                       </p>
                     </Card>
@@ -307,9 +305,10 @@ export function BudgetPage() {
                           return (
                             <li key={i.id}>
                               {!readOnly && full ? (
-                                <button type="button" className="money-row money-row--link" onClick={() => setIncome({ income: full })} aria-label={`Edit ${i.label}`}>
+                                <button type="button" className="money-row money-row--link" onClick={() => setIncome({ income: full })}>
                                   {body}
                                   <Pencil size={15} aria-hidden />
+                                  <span className="sr-only">(change it)</span>
                                 </button>
                               ) : (
                                 <div className="money-row">{body}</div>
@@ -337,7 +336,7 @@ export function BudgetPage() {
                       log.length === 0 ? (
                         <Card>
                           <p className="money-quiet">
-                            Nothing logged {b.isCurrent ? 'yet this month' : 'for this month'}. A quick note of the big shop or a tank of fuel is enough — no need to record every coffee.
+                            Nothing logged {b.isCurrent ? 'yet this month' : 'for this month'}.
                           </p>
                         </Card>
                       ) : (
@@ -364,7 +363,7 @@ export function BudgetPage() {
                               }
                               return (
                                 <li key={s.id}>
-                                  <button type="button" className="money-row money-row--link" onClick={() => setSpend({ spend: s })} aria-label={`Edit ${gbp(s.amount)} on ${dayLabel(s.date)}`}>
+                                  <button type="button" className="money-row money-row--link" onClick={() => setSpend({ spend: s })}>
                                     <Tile size="sm">{cat?.emoji ?? '📦'}</Tile>
                                     <span className="money-row__main">
                                       <strong>{s.note || cat?.name || 'Spending'}</strong>
@@ -376,6 +375,7 @@ export function BudgetPage() {
                                       </span>
                                     </span>
                                     <strong className={clsx('tabular', s.amount < 0 && 'money-good')}>{s.amount < 0 ? `−${gbp(-s.amount)}` : gbp(s.amount)}</strong>
+                                    <span className="sr-only">(change it)</span>
                                   </button>
                                 </li>
                               );
@@ -407,7 +407,7 @@ export function BudgetPage() {
                     </Card>
                   </section>
                 )}
-                <NoBankNote>Homewick never connects to your bank, so spending only counts when you log it here.</NoBankNote>
+                <NoBankNote />
               </div>
             </div>
           );

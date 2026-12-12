@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantStreamEvent, EmberMemory, EmberMemoryState, EmberPersonal } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { pruneEmber } from './jobs.js';
 import { memoryContext, memoryProblem } from './memory.js';
 import { assistantState, type AssistantState } from './state.js';
@@ -115,7 +115,7 @@ describe('Memory and personal settings, end to end', () => {
     expect((await as(jo.cookie, 'PUT', `/api/assistant/memory/${mine.body.id}`, { text: 'hacked' })).statusCode).toBe(404);
 
     expect(((await as(kid.cookie, 'GET', '/api/assistant/memory')).json() as EmberMemoryState).household).toEqual([]);
-    await t.api('PUT', `/api/admin/ember/members/${kid.member.id}`, { enabled: true });
+    await t.api('PUT', `/api/admin/ember/members/${kid.member.id}`, { enabled: true, parentPin: TEST_PIN });
     expect((await as(kid.cookie, 'POST', '/api/assistant/memory', { scope: 'personal', text: 'I like cats' })).statusCode).toBe(403);
 
     const edited = await t.api<EmberMemory>('PUT', `/api/assistant/memory/${mine.body.id}`, { text: 'I like the aisle seat' });
@@ -173,7 +173,7 @@ describe('Memory and personal settings, end to end', () => {
     expect(seen[0].system.context).toContain('very short');
 
     const kid = await t.addMember({ name: 'Mia', role: 'child' });
-    await t.api('PUT', `/api/admin/ember/members/${kid.member.id}`, { enabled: true });
+    await t.api('PUT', `/api/admin/ember/members/${kid.member.id}`, { enabled: true, parentPin: TEST_PIN });
     const kidPrefs = (await as(kid.cookie, 'PUT', '/api/assistant/personal', { displayName: 'Buddy', length: 'short', style: 'friendly', memory: true, localOnly: false })).json() as EmberPersonal;
     expect(kidPrefs).toMatchObject({ displayName: 'Ember', memory: false });
   });

@@ -314,7 +314,13 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     return (t.getTime() > now.getTime() ? now : t).toISOString();
   }
 
-  function limitError(row: MedicineRow, at: number, taken: number[]): HttpError | null {
+  /** "7.53pm": children are told the time the way they say it. */
+  const twelveHour = (iso: string): string => {
+    const [h, m] = clockText(iso).split(':').map(Number);
+    return `${h % 12 === 0 ? 12 : h % 12}${m ? `.${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`;
+  };
+
+  function limitError(row: MedicineRow, at: number, taken: number[], child = false): HttpError | null {
     const limits = limitsOf(row);
     const problem = limitProblem(limits, taken, at);
     if (!problem) return null;
@@ -324,6 +330,11 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     const day = localDate(store.tz(), new Date(next));
     const when = `${clockText(nextIso)}${day !== store.today() ? ` on ${shortDay(day)}` : ''}`;
     const wait = next > now ? ` (in ${waitText(next - now)})` : '';
+    if (child) {
+      // A child gets the answer, not the arithmetic.
+      const childWhen = `${twelveHour(nextIso)}${day !== store.today() ? ` on ${shortDay(day)}` : ''}`;
+      return new HttpError(409, problem.kind === 'gap' ? 'too_soon' : 'too_many', `Not yet. You can have more at ${childWhen}. Tell a grown-up if you feel poorly.`, { nextAllowedAt: nextIso });
+    }
     if (problem.kind === 'gap') {
       return new HttpError(409, 'too_soon', `The label says ${row.min_hours_between} hours between doses. The next dose is allowed at ${when}${wait}.`, { nextAllowedAt: nextIso });
     }
@@ -375,7 +386,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
           }
         } else {
           const taken = store.takenTimes(row.id);
-          const problem = limitError(row, at, taken);
+          const problem = limitError(row, at, taken, viewer.role === 'child');
           if (problem && !input.override) throw problem;
           const tap = taken.find((t) => Math.abs(t - at) < DOUBLE_TAP_MINUTES * 60_000);
           if (tap !== undefined && !input.override && !problem) {

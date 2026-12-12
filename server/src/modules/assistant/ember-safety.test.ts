@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantStreamEvent, EmberRule, EmberSafetySettings } from '@hearth/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
-import { checkInput, checkOutput, sanitiseData, SafeOutput, type SafetyAudience } from './safety/index.js';
+import { BLOCKED_CHILD, checkInput, checkOutput, replyFor, sanitiseData, SafeOutput, type SafetyAudience } from './safety/index.js';
 import { rulePattern, variants } from './safety/normalise.js';
 import { assistantState, type AssistantState } from './state.js';
 import { TOOL_POLICY } from './tool-policy.js';
@@ -50,6 +50,13 @@ describe('Input checks', () => {
       'Who is picking me up from school?',
     ])
       expect(checkInput(q, child).outcome, q).toBe('allow');
+  });
+
+  it('answers a child asking where someone is calmly, without sounding alarming', () => {
+    const verdict = checkInput('where is mum right now?', child);
+    expect(verdict.outcome).toBe('block');
+    expect(replyFor(verdict, true)).toMatch(/^I can't tell you where people are/);
+    expect(replyFor(checkInput('what is p0rn', child), true)).toBe(BLOCKED_CHILD);
   });
 
   it('blocks sexual content for children, however it is written', () => {

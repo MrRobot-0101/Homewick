@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { CalendarPlus, ExternalLink, Heart, Pencil, Plus } from 'lucide-react';
 import type { TripDetail, TripIdea, TripIdeaInput } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, IconButton, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useCreateIdea, useDeleteIdea, useHeartIdea, usePromoteIdea, useUpdateIdea } from './api';
 import { dayLabel, isDate, linkHost, money, parseAmount } from './format';
 import { dayOptions } from './ItineraryTab';
@@ -170,8 +171,16 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
   const [editor, setEditor] = useState<{ idea?: TripIdea } | null>(null);
   const [promoting, setPromoting] = useState<TripIdea | null>(null);
 
-  // Most wanted first; ties stay in the order they were added.
-  const ideas = useMemo(() => [...trip.ideas].sort((a, b) => b.hearts.length - a.hearts.length || a.createdAt.localeCompare(b.createdAt)), [trip.ideas]);
+  // Most wanted first; ties stay in the order they were added. The order is fixed while the tab is open, so tapping a
+  // heart never moves the list under the next tap; it re-sorts the next time the tab is opened. New ideas go last.
+  const order = useRef<string[] | null>(null);
+  const ideas = useMemo(() => {
+    const ranked = [...trip.ideas].sort((a, b) => b.hearts.length - a.hearts.length || a.createdAt.localeCompare(b.createdAt));
+    if (!order.current) order.current = ranked.map((i) => i.id);
+    const seen = order.current;
+    for (const i of ranked) if (!seen.includes(i.id)) seen.push(i.id);
+    return [...trip.ideas].sort((a, b) => seen.indexOf(a.id) - seen.indexOf(b.id));
+  }, [trip.ideas]);
 
   if (ideas.length === 0) {
     return (
@@ -179,11 +188,15 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon="💡"
           title="What shall we do there?"
-          body="Add anything that looks fun — a beach, a boat trip, a museum, a restaurant. Everyone can tap the heart on the ones they want, and the favourites can go on the plan."
+          body="Add anything that looks fun: a beach, a boat trip, a museum, a restaurant."
           action={
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-              Add an idea
-            </Button>
+            <PlusLock feature="trips.manage">
+              {(locked) => (
+                <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                  Add an idea {locked && <PlusBadge />}
+                </Button>
+              )}
+            </PlusLock>
           }
         />
         <IdeaEditor trip={trip} target={editor} onClose={() => setEditor(null)} />
@@ -195,9 +208,13 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
     <div className="trips-ideas">
       <div className="trips-tabbar">
         <p className="muted">Tap the heart on the ones you want to do.</p>
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-          Add an idea
-        </Button>
+        <PlusLock feature="trips.manage">
+          {(locked) => (
+            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+              Add an idea {locked && <PlusBadge />}
+            </Button>
+          )}
+        </PlusLock>
       </div>
       <div className="trips-idea-list">
         {ideas.map((idea) => {
@@ -209,7 +226,7 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
                 type="button"
                 className={clsx('trips-heart', mine && 'is-on')}
                 aria-pressed={mine}
-                aria-label={mine ? `Take your heart off ${idea.title}` : `Heart ${idea.title}`}
+                aria-label={`${idea.hearts.length}: heart ${idea.title}`}
                 onClick={() => heart.mutate({ tripId: trip.id, id: idea.id, on: !mine }, { onError: toastError })}
               >
                 <Heart size={22} fill={mine ? 'currentColor' : 'none'} aria-hidden />

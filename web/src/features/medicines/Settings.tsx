@@ -65,8 +65,8 @@ export function SettingsCard({ person }: { person: MedicinePerson }) {
           checked={settings.childMayLog}
           disabled={!can}
           onChange={(on) => save({ childMayLog: on })}
-          label={`${owner?.name ?? 'They'} can log their own doses`}
-          description="Grown-ups can always log them. Limits still apply to everyone."
+          label={isMe(person.memberId) ? 'I can tick off my own doses' : `${owner?.name ?? 'They'} can tick off their own doses`}
+          description={can ? 'Grown-ups can always tick them off. Limits still apply to everyone.' : 'Only a grown-up can change this.'}
         />
       )}
       <Switch
@@ -74,9 +74,9 @@ export function SettingsCard({ person }: { person: MedicinePerson }) {
         disabled={!can}
         onChange={(on) => save({ showNamesInNotifications: on })}
         label="Show medicine names in notifications"
-        description={`Off: reminders just say “Time for ${isMe(person.memberId) ? 'your' : whose(person.memberId)} medicine”.`}
+        description={`Off: reminders just say “Time for ${isMe(person.memberId) ? 'your' : whose(person.memberId)} medicine”.${can ? '' : ' Only a grown-up can change this.'}`}
       />
-      <Field label="If a dose isn’t logged, remind once after" hint="One reminder, then Homewick stops asking">
+      <Field label="If nobody ticks it off, remind again after" hint={can ? 'One more reminder, then Homewick stops asking' : 'One more reminder, then Homewick stops asking. Only a grown-up can change this.'}>
         <Select value={String(settings.followUpMinutes)} disabled={!can} onChange={(e) => save({ followUpMinutes: Number(e.target.value) })}>
           {[...new Set([...FOLLOW_UPS, settings.followUpMinutes])]
             .sort((a, b) => a - b)

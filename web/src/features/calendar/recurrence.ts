@@ -4,13 +4,13 @@ import { RRule, Weekday, type Options } from 'rrule';
 import type { CalendarEvent, EventOccurrence } from '@hearth/shared';
 import { dayKey, joinList, parseDay } from './dates';
 
-export type RepeatFreq = 'none' | 'daily' | 'weekly' | 'fortnightly' | 'monthly' | 'yearly' | 'custom';
+export type RepeatFreq = 'none' | 'daily' | 'weekdays' | 'weekly' | 'fortnightly' | 'monthly' | 'yearly' | 'custom';
 export type RepeatEnds = 'never' | 'until' | 'count';
 
 /** The editor's model of a repeat rule. */
 export interface RepeatState {
   freq: RepeatFreq;
-  /** rrule weekday numbers (0 = Monday … 6 = Sunday); used by weekly and fortnightly. */
+  /** rrule weekday numbers (0 = Monday … 6 = Sunday); used by weekly and fortnightly ("weekdays" keeps Mon–Fri here). */
   weekdays: number[];
   ends: RepeatEnds;
   /** IsoDate; used when ends === 'until'. */
@@ -27,6 +27,8 @@ const ORDINAL_WORDS: Record<string, string> = { '1': 'first', '2': 'second', '3'
 
 /** rrule's weekday number (0 = Monday) for a local date. */
 export const rruleWeekday = (d: Date): number => (d.getDay() + 6) % 7;
+
+const MON_TO_FRI = [0, 1, 2, 3, 4];
 
 export const noRepeat = (): RepeatState => ({ freq: 'none', weekdays: [], ends: 'never', until: '', count: '10', custom: null });
 
@@ -56,9 +58,10 @@ const numList = (v: number | number[] | null | undefined): number[] => (v === un
 export function buildRRule(r: RepeatState, startDay: string): string | null {
   if (r.freq === 'none') return null;
   if (r.freq === 'custom') return r.custom;
-  const freq = { daily: RRule.DAILY, weekly: RRule.WEEKLY, fortnightly: RRule.WEEKLY, monthly: RRule.MONTHLY, yearly: RRule.YEARLY }[r.freq];
+  const freq = { daily: RRule.DAILY, weekdays: RRule.WEEKLY, weekly: RRule.WEEKLY, fortnightly: RRule.WEEKLY, monthly: RRule.MONTHLY, yearly: RRule.YEARLY }[r.freq];
   const opts: Partial<Options> = { freq };
   if (r.freq === 'fortnightly') opts.interval = 2;
+  if (r.freq === 'weekdays') opts.byweekday = MON_TO_FRI.map((n) => new Weekday(n));
   if (r.freq === 'weekly' || r.freq === 'fortnightly') {
     const days = r.weekdays.length ? [...new Set(r.weekdays)].sort((a, b) => a - b) : [rruleWeekday(parseDay(startDay))];
     opts.byweekday = days.map((n) => new Weekday(n));
@@ -112,6 +115,7 @@ export function parseRepeat(rrule: string | null, startDay: string): RepeatState
   if (o.freq === RRule.DAILY && interval === 1 && !days.length && !monthDays.length && !months.length) return { ...state, freq: 'daily' };
   if (o.freq === RRule.WEEKLY && (interval === 1 || interval === 2) && plainDays && !monthDays.length && !months.length) {
     const weekdays = days.length ? [...new Set(days.map((d) => d.weekday))].sort((a, b) => a - b) : [rruleWeekday(start)];
+    if (interval === 1 && weekdays.join() === MON_TO_FRI.join()) return { ...state, freq: 'weekdays', weekdays };
     return { ...state, freq: interval === 2 ? 'fortnightly' : 'weekly', weekdays };
   }
   if (o.freq === RRule.MONTHLY && interval === 1 && !days.length && dayMatches && !months.length) return { ...state, freq: 'monthly' };

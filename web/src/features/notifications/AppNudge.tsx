@@ -91,7 +91,7 @@ function InstallNudge() {
           </Button>
         }
       >
-        It opens full screen like any other app, and reminders can reach you as notifications.
+        Then reminders can reach you as notifications.
       </Nudge>
     );
   }
@@ -147,8 +147,7 @@ function NotifyNudge() {
         </Button>
       }
     >
-      Get event, bin and chore reminders on this device, even when Homewick is closed. You choose which ones in{' '}
-      <Link to="/settings/notifications">Settings → Notifications</Link>.
+      Get reminders on this device, even when Homewick is closed.
     </Nudge>
   );
 }

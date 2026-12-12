@@ -139,7 +139,7 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 .sh-zone__now .muted { font-size: var(--text-sm); font-weight: 500; }
 .sh-zone__controls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
 .sh-zone__buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.sh-zone__buttons .h-btn--sm { min-height: 40px; }
+.sh-zone__buttons .h-btn--sm { min-height: 44px; }
 .sh-row { flex-direction: row; align-items: center; gap: var(--space-3); }
 .sh-row__main { flex: 1; min-width: 0; }
 
@@ -212,7 +212,7 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 .sh-review__head h3 { min-width: 0; overflow-wrap: anywhere; }
 .sh-review__count { margin-left: auto; font-size: var(--text-sm); white-space: nowrap; }
 .sh-review__foot { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0 calc(var(--space-2) * -1); }
-.sh-review__foot .h-btn--sm { min-height: 40px; }
+.sh-review__foot .h-btn--sm { min-height: 44px; }
 .sh-things { display: flex; flex-direction: column; }
 .sh-thing { display: flex; flex-direction: column; padding: 2px 0; }
 .sh-thing__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -220,7 +220,7 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 .sh-thing__caution { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-2) 34px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--warning-soft); font-size: var(--text-sm); }
 .sh-thing__caution svg { flex: none; margin-top: 2px; color: var(--warning); }
 .sh-thing__extra { margin: 0 0 var(--space-2) 34px; font-size: var(--text-sm); }
-.sh-thing__extra .h-check { min-height: 40px; }
+.sh-thing__extra .h-check { min-height: 44px; }
 .sh-callout { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); }
 .sh-callout svg { flex: none; margin-top: 2px; color: var(--warning); }
 .sh-callout p { margin: 0; max-width: 75ch; }
@@ -229,7 +229,7 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 .sh-statepicks legend { float: left; width: 100%; padding: 0; font-weight: 600; }
 .sh-statepicks .muted { margin: 0; font-size: var(--text-sm); }
 .sh-statepicks__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 var(--space-3); }
-.sh-statepicks__list .h-check { min-height: 40px; }
+.sh-statepicks__list .h-check { min-height: 44px; }
 .sh-thing .h-check { flex: 1; min-width: 0; min-height: 52px; }
 .sh-thing .h-iconbtn--sm { width: 40px; height: 40px; }
 .sh-thing.is-out .sh-thing__text { opacity: 0.6; }
@@ -257,7 +257,7 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 
 /* Appliance editor */
 .sh-footer-left { margin-right: auto; }
-.sh-linkbtn { align-self: flex-start; min-height: 40px; padding: 0; border: none; background: none; color: var(--accent); font-weight: 600; text-align: left; }
+.sh-linkbtn { align-self: flex-start; min-height: 44px; padding: 0; border: none; background: none; color: var(--accent); font-weight: 600; text-align: left; }
 .sh-linkbtn:hover { text-decoration: underline; }
 .sh-finetune { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
 .sh-finetune .muted { font-size: var(--text-sm); }
@@ -285,3 +285,6 @@ button.sh-lightgroup__name:hover { color: var(--accent); }
 .sh-access__row > strong { flex: 1 1 160px; align-self: center; }
 .sh-access__num { width: 6.5rem; }
 .sh-access__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
+
+/* Tap targets: small buttons are still 44px tall. */
+.sh .h-btn--sm { min-height: 44px; }

@@ -112,14 +112,14 @@ export function FeedRow({ feed, showPet }: { feed: PetFeed; showPet: boolean }) 
               <Check size={18} strokeWidth={3} aria-hidden /> Fed
             </span>
             {feed.canMark && (
-              <IconButton label={`Undo: ${feed.petName} has not had ${feed.name.toLowerCase()}`} size="sm" onClick={() => tick.mutate({ feed, fed: false })}>
-                <Undo2 size={16} />
-              </IconButton>
+              <Button size="sm" variant="ghost" className="pets-undo" icon={<Undo2 size={16} />} aria-label={`Undo: mark ${feed.petName}'s ${feed.name.toLowerCase()} as not fed`} onClick={() => tick.mutate({ feed, fed: false })}>
+                Undo
+              </Button>
             )}
           </span>
         ) : feed.canMark ? (
-          <Button variant={feed.state === 'upcoming' ? 'secondary' : 'primary'} icon={<Check size={18} />} onClick={mark} aria-label={`Mark ${feed.petName}'s ${feed.name.toLowerCase()} as fed`}>
-            Fed
+          <Button variant={feed.state === 'upcoming' ? 'secondary' : 'primary'} onClick={mark} aria-label={`Mark as fed: ${feed.petName}'s ${feed.name.toLowerCase()}`}>
+            Mark as fed
           </Button>
         ) : (
           <span className="pets-row__note">Ask a grown-up</span>
@@ -179,23 +179,23 @@ export function DoseRow({ dose, showPet }: { dose: PetDoseDue; showPet: boolean 
                 <Check size={18} strokeWidth={3} aria-hidden /> Given
               </span>
               {mayUndo && (
-                <IconButton label={`Undo: ${dose.name} has not been given`} size="sm" onClick={() => act.mutate(() => petsApi.undoGiven(dose.doseId!))}>
-                  <Undo2 size={16} />
-                </IconButton>
+                <Button size="sm" variant="ghost" className="pets-undo" icon={<Undo2 size={16} />} aria-label={`Undo: mark ${dose.petName}'s ${dose.name} as not given`} onClick={() => act.mutate(() => petsApi.undoGiven(dose.doseId!))}>
+                  Undo
+                </Button>
               )}
             </span>
           ) : dose.canMark ? (
             <Button
               variant={dose.state === 'upcoming' ? 'secondary' : 'primary'}
-              icon={<Check size={18} />}
               loading={giveDose.busy}
-              aria-label={`Mark ${dose.petName}'s ${dose.name} as given`}
+              aria-label={`Mark as given: ${dose.petName}'s ${dose.name}`}
               onClick={() =>
                 giveDose.give({
                   medicationId: dose.medicationId,
                   name: dose.name,
                   petName: dose.petName,
                   time: dose.time,
+                  date: dose.date,
                   unit: dose.unit,
                   doseQuantity: dose.doseQuantity,
                   askQuantity: dose.askQuantity,
@@ -203,7 +203,7 @@ export function DoseRow({ dose, showPet }: { dose: PetDoseDue; showPet: boolean 
                 })
               }
             >
-              Given
+              Mark as given
             </Button>
           ) : (
             <span className="pets-row__note">Grown-ups only</span>
@@ -261,8 +261,8 @@ export function WalkRow({ walk, showPet, showDate = false }: { walk: PetWalkDue;
                 <Check size={18} strokeWidth={3} aria-hidden /> Walked
               </span>
               {walk.canMark && !isDisplay && (
-                <IconButton label="Add how long, or undo" size="sm" onClick={() => setSheet('walk')}>
-                  <Clock size={16} />
+                <IconButton label="Add how long, or undo" onClick={() => setSheet('walk')}>
+                  <Clock size={18} />
                 </IconButton>
               )}
             </span>
@@ -277,12 +277,11 @@ export function WalkRow({ walk, showPet, showDate = false }: { walk: PetWalkDue;
                 (walk.canMark ? (
                   <Button
                     variant={walk.state === 'upcoming' ? 'secondary' : 'primary'}
-                    icon={<Check size={18} />}
                     loading={act.isPending}
-                    aria-label={`Mark ${walk.petName}'s ${walk.slotName.toLowerCase()} walk as walked`}
+                    aria-label={`Mark as walked: ${walk.petName}'s ${walk.slotName.toLowerCase()} walk`}
                     onClick={() => act.mutate(() => petsApi.markWalked(walk.petId, { date: walk.date, slotId: walk.slotId }))}
                   >
-                    Walked
+                    Mark as walked
                   </Button>
                 ) : (
                   <span className="pets-row__note">Ask a grown-up</span>

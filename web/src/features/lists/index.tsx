@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { Plus } from 'lucide-react';
 import type { List, ListType } from '@hearth/shared';
 import { Button, EmptyState, LoadingBlock, Page, Switch } from '../../ui';
+import { UndoToastHost } from '../../lib/undoToast';
 import { useArchivedLists, useLists } from './data';
 import { ListDetail } from './ListDetail';
 import { ListFormModal } from './ListFormModal';
@@ -17,13 +18,16 @@ const TYPES: ListType[] = ['todo', 'shopping', 'custom'];
 /** Lists: to-do, shopping and anything else the family keeps track of. Mounted at /lists/*. */
 export default function ListsFeature() {
   return (
-    <Routes>
-      <Route element={<ListsScreen />}>
-        <Route index element={null} />
-        <Route path=":id" element={null} />
-        <Route path=":id/shop" element={null} />
-      </Route>
-    </Routes>
+    <>
+      <Routes>
+        <Route element={<ListsScreen />}>
+          <Route index element={null} />
+          <Route path=":id" element={null} />
+          <Route path=":id/shop" element={null} />
+        </Route>
+      </Routes>
+      <UndoToastHost />
+    </>
   );
 }
 
@@ -103,7 +107,7 @@ function ListsScreen() {
             ) : archived.isError && !archived.data ? (
               <p className="muted lists-archived__none">Couldn't load archived lists.</p>
             ) : archivedLists.length === 0 ? (
-              <p className="muted lists-archived__none">Nothing archived. Lists you archive wait here until you want them again.</p>
+              <p className="muted lists-archived__none">Nothing archived.</p>
             ) : (
               <div className="lists-cards">
                 {archivedLists.map((l) => (

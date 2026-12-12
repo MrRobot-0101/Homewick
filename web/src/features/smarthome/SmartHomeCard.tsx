@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import type { SmartHomeSummary } from '@hearth/shared';
 import { api } from '../../lib/api';
+import { useEntitled } from '../../lib/licence';
 import { Card } from '../../ui';
 import { Pill, listOf, powerText } from './parts';
 import './smarthome.css';
@@ -15,9 +16,12 @@ import { SimulatedTag } from '../demo';
  * Pass `link={false}` where there is nowhere to go (the wall display).
  */
 export function SmartHomeCard({ link = true }: { link?: boolean }) {
+  // On Free there is nothing to ask for (Home Assistant is part of Plus): no refused request on every visit.
+  const entitled = useEntitled('integrations.homeAssistant');
   const q = useQuery({
     queryKey: ['smarthome', 'summary'],
     queryFn: () => api.get<SmartHomeSummary>('/api/smarthome/summary'),
+    enabled: entitled,
     refetchInterval: 60_000,
     staleTime: 1_000,
     retry: false,

@@ -62,8 +62,17 @@ export function Group({ label, hint, children }: { label: ReactNode; hint?: Reac
   );
 }
 
+/** A chip that is on or off (an allergy, a diet): says which to screen readers with aria-pressed. */
+export function ToggleChip({ on, onToggle, children }: { on: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className={clsx('h-chip h-chip--clickable', on && 'is-selected')} aria-pressed={on} onClick={onToggle}>
+      {children}
+    </button>
+  );
+}
+
 /** What is true about allergy checking, said wherever a warning (or the lack of one) is shown. */
-export const LABEL_CAVEAT = 'Homewick checks recipe names, ingredients and notes and warns — it cannot see inside a jar or packet, so always check the label.';
+export const LABEL_CAVEAT = 'Always check the label on jars and packets.';
 
 /** "Check the label: pesto, stock cube" — shop-made foods whose contents depend on the brand. */
 export function CheckLabel({ items, compact }: { items: string[]; compact?: boolean }) {
@@ -82,7 +91,7 @@ export function CheckLabel({ items, compact }: { items: string[]; compact?: bool
  * Allergy and diet clashes, loudest first. Allergies are impossible to miss; "not checked" is just as
  * loud; dislikes are a quiet aside. Beside any serious warning: what to check on the label, and (full size only) the caveat.
  */
-export function Warnings({ warnings, compact, checkLabel = [] }: { warnings: DietWarning[]; compact?: boolean; checkLabel?: string[] }) {
+export function Warnings({ warnings, compact, checkLabel = [], caveat = true }: { warnings: DietWarning[]; compact?: boolean; checkLabel?: string[]; /** False where the page says it once already. */ caveat?: boolean }) {
   if (!warnings.length) return null;
   const serious = warnings.filter((w) => w.kind !== 'dislike');
   const mild = warnings.filter((w) => w.kind === 'dislike');
@@ -95,8 +104,8 @@ export function Warnings({ warnings, compact, checkLabel = [] }: { warnings: Die
           <span>{w.message}</span>
         </p>
       ))}
-      {health && <CheckLabel items={checkLabel} compact={compact} />}
-      {health && !compact && <p className="meals-caveat">{LABEL_CAVEAT}</p>}
+      {health && caveat && <CheckLabel items={checkLabel} compact={compact} />}
+      {health && caveat && !compact && <p className="meals-caveat">{LABEL_CAVEAT}</p>}
       {mild.length > 0 && <p className="meals-warning meals-warning--dislike">{mild.map((w) => w.message).join(' · ')}</p>}
     </div>
   );
@@ -171,8 +180,9 @@ export function SafetyTip({ text, className }: { text: string | null | undefined
   if (!text) return null;
   return (
     <span ref={ref} className={clsx('meals-tip', className)}>
-      <button type="button" className="meals-tip__btn" aria-label={text} aria-expanded={open} aria-controls={open ? id : undefined} title={text} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="meals-tip__btn" aria-expanded={open} aria-controls={open ? id : undefined} title={text} onClick={() => setOpen((o) => !o)}>
         <ShieldAlert size={16} aria-hidden />
+        <span>Check labels</span>
       </button>
       {open && (
         <span id={id} ref={pop} className="meals-tip__pop" style={shift ? { transform: `translateX(${shift}px)` } : undefined}>

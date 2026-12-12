@@ -12,7 +12,7 @@ export const amount = z
   .number({ error: (iss) => (iss.input === undefined ? undefined : 'expected an amount in pounds') })
   .finite()
   .gt(0, 'must be more than £0')
-  .max(10_000_000, 'that is too much')
+  .max(10_000_000, 'can be at most £10 million')
   .refine((v) => Math.round(v * 100) >= 1, 'must be at least 1p');
 export const amountOrZero = z.number().finite().min(0, 'cannot be negative').max(10_000_000);
 export const frequency = z.enum(FREQUENCIES);

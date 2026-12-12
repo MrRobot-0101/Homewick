@@ -317,8 +317,8 @@ export interface SmartAppliance {
 export interface SmartHomeView {
   status: SmartHomeStatus;
   can: SmartHomeCan;
-  /** The viewer's own presence switch; null for displays and for members not matched to a person. */
-  me: { presenceHidden: boolean } | null;
+  /** The viewer's own "show whether I'm home" switch (off until they turn it on); null for displays and for members not matched to a person. */
+  me: { presenceShown: boolean } | null;
   presence: SmartPresence[];
   energy: SmartEnergyNow | null;
   rooms: SmartRoom[];
@@ -495,8 +495,8 @@ export interface SmartSetupPerson {
   /** Only a person matched to someone in the household is ever shown on the dashboard. */
   memberId: ID | null;
   home: boolean | null;
-  /** The matched member has chosen not to show whether they are home, so the match cannot be changed. */
-  locked: boolean;
+  /** The matched member has switched on "show whether I'm home" (until then `home` is null). */
+  shared: boolean;
 }
 
 export interface SmartApplianceConfig {

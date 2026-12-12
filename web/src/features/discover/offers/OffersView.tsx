@@ -40,12 +40,12 @@ const DISTANCES = ['usual', '10', '25', '50', '100', 'any'] as const;
 const COPY: Record<Section, { empty: string; body: string; count: [string, string] }> = {
   exclusive: {
     empty: 'No exclusive offers to show',
-    body: 'Member-only offers and events appear here: member days and brand offers from the family’s memberships, plus anything you import from an email or link.',
+    body: 'Member-only offers and events from the family’s memberships appear here.',
     count: ['exclusive offer', 'exclusive offers'],
   },
   'free-tickets': {
     empty: 'No free tickets or ballots right now',
-    body: 'Free tickets, ballots and ticket releases appear here. Most arrive by email: paste one in with “Add an offer”.',
+    body: 'Most arrive by email: paste one in with “Add an offer”.',
     count: ['offer', 'offers'],
   },
 };
@@ -169,7 +169,7 @@ export function OffersView({ section }: { section: Section }) {
         <div className="ofr-callout">
           <IdCard size={20} aria-hidden="true" />
           <p>
-            Tell Homewick which memberships the family has (a discount card, an annual pass…) and it will show which offers you can use.{' '}
+            Add the family’s memberships to see which offers you can use.{' '}
             <Link to="/settings/memberships">Add memberships</Link>
           </p>
         </div>
@@ -207,7 +207,7 @@ export function OffersView({ section }: { section: Section }) {
             ))}
           </ul>
           <p className="muted ofr-small ofr-foot">
-            Homewick suggests; it never books. A saving is only called confirmed against a standard price someone has checked. Offers marked “Needs checking” have not been confirmed with the provider.
+            Homewick never books. Offers marked “Needs checking” have not been confirmed with the provider.
           </p>
         </>
       )}

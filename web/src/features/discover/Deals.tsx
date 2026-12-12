@@ -61,7 +61,7 @@ export function Deals() {
           <EmptyState
             icon={<Tag size={40} strokeWidth={1.5} />}
             title={`No ${KIND_OPTIONS.find((k) => k.value === kind)?.label.toLowerCase()} deals right now`}
-            body="Homewick checks your deal feeds through the day, so it's worth another look later."
+            body="Worth another look later."
             action={<Button onClick={() => setParams({ kind: null })}>Show all deals</Button>}
           />
         ) : (
@@ -71,9 +71,9 @@ export function Deals() {
             body={
               noFeeds
                 ? isAdmin
-                  ? 'Homewick watches deal feeds (RSS) for nights away, days out and meals, and shows the good ones here. Add a feed or two in Settings → Integrations.'
-                  : 'Homewick watches deal feeds (RSS) for nights away, days out and meals. A family admin can add feeds in Settings → Integrations.'
-                : "Nothing new in your deal feeds just now. Homewick checks them through the day, and feeds are managed in Settings → Integrations."
+                  ? 'Add a deal feed (RSS) in Settings → Integrations.'
+                  : 'A family admin can add deal feeds in Settings → Integrations.'
+                : "Nothing new in your deal feeds just now."
             }
             action={
               isAdmin ? (

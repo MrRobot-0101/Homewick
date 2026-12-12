@@ -6,8 +6,8 @@ import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { isHeld, outbox } from '../../lib/outbox';
-import { Avatar, Checkbox, toastError } from '../../ui';
-import { choreTickChange } from '../chores/api';
+import { Avatar, Checkbox, toast, toastError } from '../../ui';
+import { choreTickChange, lostRace } from '../chores/api';
 import { HomeCard, SkeletonCard } from './parts';
 
 /** Today's chores that are mine (or up for grabs), tick-off-able in place. */
@@ -34,6 +34,10 @@ export function MyChores({ today }: { today: IsoDate }) {
       );
       return { previous };
     },
+    onSuccess: (result, { done }) => {
+      const lost = lostRace(result, done, me?.id ?? null, members);
+      if (lost) toast(lost);
+    },
     onError: (err, _vars, ctx) => {
       if (ctx?.previous) qc.setQueryData(key, ctx.previous);
       if (!isHeld(err)) toastError(err);
@@ -49,6 +53,8 @@ export function MyChores({ today }: { today: IsoDate }) {
   const doneCount = mine.filter((o) => o.done).length;
   const earned = mine.filter((o) => o.done && o.doneBy === me?.id).reduce((sum, o) => sum + o.points, 0);
   const allDone = mine.length > 0 && doneCount === mine.length;
+  // Only praise the person whose Today this is when they did some of it ("Finn did it" is not their win).
+  const didSome = mine.some((o) => o.done && o.doneBy === me?.id);
 
   return (
     <HomeCard title="My chores" meta={mine.length > 0 ? `${doneCount} of ${mine.length} done` : undefined} link={{ to: '/chores', label: 'All chores' }} className="home-chores">
@@ -105,7 +111,7 @@ export function MyChores({ today }: { today: IsoDate }) {
             <p className={clsx('home-chores__cheer', allDone && 'is-complete')} aria-live="polite">
               {allDone && <PartyPopper size={16} aria-hidden />}
               <span>
-                {allDone ? 'All done. Nice work' : 'Good going'}
+                {allDone ? (didSome ? 'All done. Nice work' : 'All done for today') : 'Good going'}
                 {earned > 0 && ` · ${earned} ${earned === 1 ? 'point' : 'points'} earned today`}
               </span>
             </p>

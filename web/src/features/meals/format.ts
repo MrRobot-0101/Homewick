@@ -19,6 +19,14 @@ export const dayName = (day: IsoDate): string => format(parseISO(day), 'EEEE');
 export const shortDay = (day: IsoDate): string => format(parseISO(day), 'EEE d');
 export const niceDate = (day: IsoDate): string => format(parseISO(day), 'EEE d MMM');
 export const longDate = (day: IsoDate): string => format(parseISO(day), 'd MMMM yyyy');
+/** "Saturday 19 December". */
+export const dayAndDate = (day: IsoDate): string => format(parseISO(day), 'EEEE d MMMM');
+/** "Saturday 19 to Friday 25 December" / "Saturday 26 December to Friday 1 January". */
+export function daysText(from: IsoDate, to: IsoDate): string {
+  const a = parseISO(from);
+  const b = parseISO(to);
+  return `${format(a, isSameMonth(a, b) ? 'EEEE d' : 'EEEE d MMMM')} to ${format(b, 'EEEE d MMMM')}`;
+}
 
 /* ───────── Money, time, amounts ───────── */
 
@@ -141,6 +149,19 @@ export const UNITS = ['', 'g', 'kg', 'ml', 'l', 'tsp', 'tbsp', 'tin', 'jar', 'pa
 
 /* ───────── Inventory ───────── */
 
+/**
+ * "2 packs of chicken thighs" → 2, pack, chicken thighs; "500g mince" → 500, g, mince; "6 eggs" → 6, eggs.
+ * A number must be followed by a space before the name, so "7up" stays a name. The server tidies the unit.
+ */
+export function splitAmount(text: string): { name: string; quantity: number | null; unit: string } {
+  const m = /^(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|packs?|packets?|tins?|cans?|jars?|bags?|bottles?|box(?:es)?|bunch(?:es)?|loaf|loaves|slices?)?\s+(?:of\s+)?(\S.*)$/i.exec(text.trim());
+  if (!m) return { name: text.trim(), quantity: null, unit: '' };
+  const quantity = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 9999) return { name: text.trim(), quantity: null, unit: '' };
+  const name = m[3].trim();
+  return { name: name.charAt(0).toUpperCase() + name.slice(1), quantity, unit: (m[2] ?? '').toLowerCase() };
+}
+
 export type Tone = 'danger' | 'warning' | 'ok' | 'muted';
 export const STATE_TONE: Record<ExpiryState, Tone> = { expired: 'danger', today: 'danger', soon: 'warning', 'past-best': 'warning', ok: 'ok', none: 'muted' };
 
@@ -185,6 +206,34 @@ const EMOJI: [RegExp, string][] = [
   [/out |eating out|restaurant|gran|party|picnic/, '🎉'],
   [/bean|lentil|veg|chickpea/, '🥕'],
 ];
+const FOOD: [RegExp, string][] = [
+  [/milk|cream|yogh?urt/, '🥛'],
+  [/cheese|cheddar|mozzarella|feta/, '🧀'],
+  [/butter/, '🧈'],
+  [/pepper/, '🫑'],
+  [/spinach|lettuce|cabbage|kale|greens|herb|broccoli/, '🥬'],
+  [/bread|loaf|roll/, '🍞'],
+  [/apple/, '🍎'],
+  [/banana/, '🍌'],
+  [/carrot/, '🥕'],
+  [/tomato/, '🍅'],
+  [/onion/, '🧅'],
+  [/peas\b/, '🫛'],
+  [/mushroom/, '🍄'],
+  [/lemon|lime/, '🍋'],
+  [/berr/, '🍓'],
+  [/ham|bacon/, '🥓'],
+];
+
+/** A picture for one food in the kitchen: what it looks like if Homewick can tell, else where it lives (never a milk bottle for spinach). */
+export function foodEmoji(name: string, place: StorePlace): string {
+  const t = `${name.toLowerCase()} `;
+  for (const [pattern, emoji] of FOOD) if (pattern.test(t)) return emoji;
+  const meal = mealEmoji(name);
+  if (meal !== '🍽️') return meal;
+  return place === 'fridge' ? '🍽️' : PLACE_ICON[place];
+}
+
 export function mealEmoji(title: string): string {
   const t = `${title.toLowerCase()} `;
   for (const [pattern, emoji] of EMOJI) if (pattern.test(t)) return emoji;

@@ -102,7 +102,7 @@ export function ScoresView({ today }: { today: IsoDate }) {
         <section className="chores-board" aria-labelledby="chores-board-title">
           <header className="chores-group__head">
             <h3 id="chores-board-title">Everyone</h3>
-            <span className="chores-group__count tabular">{totalPoints} points between you</span>
+            <span className="chores-group__count tabular">{totalPoints} points all together</span>
           </header>
           <ol className="chores-board__list">
             {ranked.map((r) => (

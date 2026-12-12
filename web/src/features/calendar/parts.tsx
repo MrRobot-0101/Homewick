@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
-import { Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudRain, CloudRainWind, CloudSnow, CloudSun, MapPin, Plus, Repeat, Sun, type LucideIcon } from 'lucide-react';
+import { Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudRain, CloudRainWind, CloudSnow, CloudSun, MapPin, Plus, Repeat, Sun, Trash2, type LucideIcon } from 'lucide-react';
 import { labelInName, type Holiday, type WeatherCondition } from '@hearth/shared';
 import { useCategories, useMembers } from '../../lib/hooks';
 import { AvatarStack } from '../../ui';
@@ -52,7 +52,7 @@ export function decorSummary(decor: DayDecor | undefined): string[] {
   return out;
 }
 
-/** Compact marks for a day: small bin dots and the forecast icon with the day's high. */
+/** Compact marks for a day: small bin pictures and the forecast icon with the day's high. */
 export function DecorMarks({ decor, weather = true, bins = true }: { decor: DayDecor | undefined; weather?: boolean; bins?: boolean }) {
   if (!decor) return null;
   const showBins = bins && decor.bins.length > 0;
@@ -80,8 +80,9 @@ export function DecorMarks({ decor, weather = true, bins = true }: { decor: DayD
       )}
       {showBins && (
         <span className="cal-bins" title={`${decor.bins.map((b) => b.name).join(', ')} collection${decor.binsMoved ? ' (moved)' : ''}`}>
+          {/* A small bin picture in each bin's colour, so the mark says "bin day" without a legend. */}
           {decor.bins.slice(0, 3).map((b) => (
-            <span key={b.id} className="cal-bin" style={{ background: b.color }} />
+            <Trash2 key={b.id} className="cal-binicon" style={{ color: b.color }} strokeWidth={2.5} />
           ))}
         </span>
       )}

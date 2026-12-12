@@ -28,7 +28,7 @@ export function ExportSection() {
   async function download() {
     const ok = await confirmDialog({
       title: 'Download everything?',
-      body: 'The export holds all of your household’s information, including surprise presents, private notes and adults-only records. Keep the file somewhere safe.',
+      body: 'It holds all of your household’s information. Keep the file somewhere safe.',
       confirmLabel: 'Download',
     });
     if (!ok) return;
@@ -47,7 +47,7 @@ export function ExportSection() {
         Including surprise presents, private notes and adults-only records. Passwords, PINs and service keys are never included.
       </Notice>
 
-      <SettingsSection title="What you'll get" description="A .tar.gz file that opens on any computer, with a README explaining each file.">
+      <SettingsSection title="What you'll get" description="A .tar.gz file, with a README.">
         <Panel>
           <ul className="set-rows">
             <li className="set-row">
@@ -60,7 +60,7 @@ export function ExportSection() {
                 </div>
                 <div className="set-row__meta">
                   <span className="set-meta">
-                    {records.toLocaleString('en-GB')} records in {s.tables.length} spreadsheets, with ids kept so links between them survive
+                    {records.toLocaleString('en-GB')} {records === 1 ? 'record' : 'records'} so far, with one spreadsheet for each kind of thing ({s.tables.length}, many still empty). Ids are kept so links between them survive.
                   </span>
                 </div>
               </div>

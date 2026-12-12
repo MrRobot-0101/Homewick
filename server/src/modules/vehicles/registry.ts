@@ -70,7 +70,7 @@ export function agendaItems(store: Store, from: IsoDate, to: IsoDate): AgendaIte
 }
 
 /** The real-world bill behind a key date, so Money can tell when the same one is also recorded under Renewals. */
-const SUBJECT: Record<string, string> = { insurance: 'car-insurance', tax: 'car-tax', mot: 'mot', breakdown: 'breakdown-cover' };
+export const SUBJECT: Record<string, string> = { insurance: 'car-insurance', tax: 'car-tax', mot: 'mot', breakdown: 'breakdown-cover' };
 
 function dateCost(v: { id: string; nickname: string }, d: DateRow, on: IsoDate): CostItem | null {
   if (d.cost === null || d.cost <= 0) return null;
@@ -78,7 +78,7 @@ function dateCost(v: { id: string; nickname: string }, d: DateRow, on: IsoDate):
   const item = {
     id: `date:${d.id}`,
     module: 'vehicles',
-    label: `${v.nickname} ${(d.title || meta.title || 'cost').toLowerCase() === 'mot' ? 'MOT' : (d.title || meta.title || 'cost').toLowerCase()}`,
+    label: `${v.nickname} ${(d.title || meta.title || 'cost').toLowerCase().replace(/\bmot\b/g, 'MOT')}`,
     category: meta.category,
     url: `/vehicles/${v.id}`,
     endsOn: null,

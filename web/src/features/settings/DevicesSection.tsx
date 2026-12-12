@@ -10,7 +10,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, IconButton, LoadingBlock, confirmDialog, toast, toastError } from '../../ui';
-import { SettingsSection } from './SettingsSection';
+import { SectionSubhead, SettingsSection } from './SettingsSection';
 import { ErrorNote, Panel, Pill } from './components';
 import './devices.css';
 
@@ -94,7 +94,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
       title: `Sign out ${what}?`,
       body:
         d.kind === 'display'
-          ? 'It restarts its display straight away. To stop a screen showing Homewick for good, remove it under Trusted devices.'
+          ? 'It restarts straight away. To remove it for good, use Trusted devices.'
           : d.current
             ? "You'll go back to the sign-in screen."
             : 'It goes back to the sign-in screen, and needs a PIN to sign in again.',
@@ -118,11 +118,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
   return (
     <SettingsSection
       title={mine ? 'Your devices' : 'Signed-in devices'}
-      description={
-        mine
-          ? 'Phones and browsers signed in as you. Lost one? Sign it out here.'
-          : 'Every phone, browser and wall display signed in to Homewick. Signing one out sends it back to the sign-in screen.'
-      }
+      description={mine ? 'Lost one? Sign it out here.' : undefined}
       actions={
         mine && others.length > 0 ? (
           <Button
@@ -155,7 +151,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
           <div className="set-devices">
             {groups.map((g) => (
               <div key={g.key} className="set-devices__group">
-                <h3 className="set-devices__head">{g.title}</h3>
+                <SectionSubhead className="set-devices__head">{g.title}</SectionSubhead>
                 <ul className="set-rows">
                   {g.items.map((d) => (
                     <DeviceRow key={d.id} d={d} owner={undefined} onSignOut={() => ask(d)} busy={signOut.isPending} />

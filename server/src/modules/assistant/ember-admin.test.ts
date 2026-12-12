@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantStatus, EmberActivity, EmberAdminState, EmberConfig, EmberDiagnostics, EmberProvider, EmberRule, EmberRuleTestResult } from '@hearth/shared';
 import type { EmberUsageSummary } from '@hearth/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { assistantState } from './state.js';
 import { localDate } from '../../core/util.js';
 
@@ -70,7 +70,11 @@ describe('Settings → Ember AI', () => {
   it('records who approved a child, and forgets it when access is withdrawn', async () => {
     const child = await t.addMember({ name: 'Mia', role: 'child' });
     expect((await status(child.cookie)).available).toBe(false);
-    const on = await t.api('PUT', `/api/admin/ember/members/${child.member.id}`, { enabled: true, dailyMessages: 10, groups: ['lists', 'calendar', 'made-up'], localOnly: true });
+    // Letting a child use Ember needs the parent's PIN, like other safeguards.
+    const noPin = await t.api('PUT', `/api/admin/ember/members/${child.member.id}`, { enabled: true });
+    expect(noPin.body.error).toBe('parent_pin_required');
+    expect((await t.api('PUT', `/api/admin/ember/members/${child.member.id}`, { enabled: true, parentPin: '000000' })).status).toBe(401);
+    const on = await t.api('PUT', `/api/admin/ember/members/${child.member.id}`, { enabled: true, dailyMessages: 10, groups: ['lists', 'calendar', 'made-up'], localOnly: true, parentPin: TEST_PIN });
     expect(on.status).toBe(200);
     expect(on.body).toMatchObject({ enabled: true, approvedBy: t.admin.id, dailyMessages: 10, groups: ['lists', 'calendar'], localOnly: true });
     expect(on.body.approvedAt).toBeTruthy();

@@ -33,7 +33,7 @@ export function CalendarExport() {
           ? { title: 'Make a calendar link?', body: 'A new link for calendar apps to subscribe with. Keep it private.', confirmLabel: 'Make the link' }
           : {
               title: 'Reset the calendar link?',
-              body: 'The current link stops working straight away. Every phone or calendar app that subscribed with it will need setting up again with the new link.',
+              body: 'The current link stops working straight away. Calendar apps using it will need the new link.',
               confirmLabel: 'Reset link',
               danger: true,
             },
@@ -50,7 +50,7 @@ export function CalendarExport() {
   const switchOff = useMutation({
     mutationFn: () =>
       withParentPin(
-        { title: 'Switch the calendar link off?', body: 'The link stops working straight away and calendar apps stop updating. You can make a new link later.', confirmLabel: 'Switch off', danger: true },
+        { title: 'Switch the calendar link off?', body: 'The link stops working straight away and calendar apps stop updating.', confirmLabel: 'Switch off', danger: true },
         (parentPin) => apiRequest<CalendarExportInfo>('DELETE', '/api/calendar/export', { parentPin }),
       ),
     onSuccess: (data) => {
@@ -75,16 +75,16 @@ export function CalendarExport() {
 
   if (!isAdmin) {
     return (
-      <SettingsSection title="Show Homewick in another calendar app" description="Read-only. Subscribe to the family calendar from any calendar app.">
+      <SettingsSection title="Show Homewick in another calendar app">
         <Panel>
-          <p className="muted">The family calendar's subscription link is private: only a family admin can see or share it. Ask an admin to add the family calendar to your calendar app for you.</p>
+          <p className="muted">Only a family admin can see or share the calendar link. Ask one to add it to your calendar app.</p>
         </Panel>
       </SettingsSection>
     );
   }
 
   return (
-    <SettingsSection title="Show Homewick in another calendar app" description="Read-only. Subscribe to the family calendar from any calendar app and Homewick events sit alongside your own there — to change them, come back to Homewick.">
+    <SettingsSection title="Show Homewick in another calendar app" description="Read-only. Subscribe from any calendar app.">
       {q.isPending ? (
         <Panel>
           <LoadingBlock label="Fetching your calendar link…" />
@@ -93,7 +93,7 @@ export function CalendarExport() {
         <QueryError error={q.error} onRetry={() => q.refetch()} what="the calendar link" />
       ) : !info.icsUrl || !info.webcalUrl ? (
         <Panel>
-          <p className="muted">{isAdmin ? 'The calendar link is switched off: no calendar app can read the family calendar.' : 'The calendar link has been switched off by a family admin.'}</p>
+          <p className="muted">{isAdmin ? 'The calendar link is switched off.' : 'The calendar link has been switched off by a family admin.'}</p>
           {isAdmin && (
             <Button variant="primary" icon={<Link2 size={18} />} onClick={() => rotate.mutate(true)} loading={rotate.isPending}>
               Make a new link
@@ -132,17 +132,17 @@ export function CalendarExport() {
                 )}
               </div>
               <Callout tone="warning" icon={<ShieldAlert size={18} />} title="Keep this link private">
-                Anyone who has it can read the whole family calendar, without signing in. {isAdmin ? 'If it ever gets shared by mistake, reset it or switch it off.' : 'If it ever gets shared by mistake, ask a family admin to reset it.'}
+                Anyone who has it can read the whole family calendar. {isAdmin ? 'If it is shared by mistake, reset it or switch it off.' : 'If it is shared by mistake, ask a family admin to reset it.'}
               </Callout>
               {isPrivateUrl(info.icsUrl) && (
                 <Callout tone="info" title="This address only works at home">
-                  Google fetches the calendar from the internet, so it can't reach a home-network address like this one. Calendar apps that fetch from the phone itself will update while it's on your Wi-Fi. For Google Calendar, open Homewick through its internet address and copy the link from there.
+                  Google can't reach a home-network address like this one. For Google Calendar, copy the link from Homewick's internet address.
                 </Callout>
               )}
             </div>
             <figure className="hs-export__qr">
               <QrCode value={info.webcalUrl} label="QR code for the family calendar link" />
-              <figcaption>Scan with a phone camera to open the link there</figcaption>
+              <figcaption>Scan with a phone camera</figcaption>
             </figure>
           </Panel>
 
@@ -161,7 +161,7 @@ export function CalendarExport() {
             </div>
             {guide === 'google' && (
               <>
-                <p className="hs-guide__lead">Google Calendar on Android can't add a link from the phone itself — it takes a minute on a computer, once.</p>
+                <p className="hs-guide__lead">This needs a computer, once.</p>
                 <ol className="hs-steps">
                   <li>Copy the link above.</li>
                   <li>
@@ -181,20 +181,19 @@ export function CalendarExport() {
                     On your phone, open the Google Calendar app, go to <strong>Settings</strong>, tap the new calendar and switch on <strong>Sync</strong>.
                   </li>
                 </ol>
-                <p className="hs-guide__note">Google only refreshes subscribed calendars every several hours — sometimes as little as once a day — so changes made in Homewick won't show up there straight away. Homewick itself is always up to date.</p>
+                <p className="hs-guide__note">Google only refreshes subscribed calendars every few hours.</p>
               </>
             )}
             {guide === 'apple' && (
               <>
                 <ol className="hs-steps">
                   <li>
-                    Scan the QR code with the camera — or, if you're reading this on the device itself, tap <strong>Open in calendar app</strong>.
+                    Scan the QR code, or tap <strong>Open in calendar app</strong> on the device itself.
                   </li>
                   <li>
                     Tap <strong>Subscribe</strong>, then <strong>Add</strong>.
                   </li>
                 </ol>
-                <p className="hs-guide__note">Apple devices refresh subscribed calendars on their own schedule, usually every few hours.</p>
               </>
             )}
             {guide === 'other' && (
@@ -204,9 +203,9 @@ export function CalendarExport() {
                   <li>
                     In your calendar app, look for <strong>Subscribe to calendar</strong>, <strong>Add calendar from internet</strong> or <strong>From URL</strong>.
                   </li>
-                  <li>Paste the link. Choose subscribe rather than import, so the calendar keeps itself up to date.</li>
+                  <li>Paste the link and choose subscribe, not import.</li>
                 </ol>
-                <p className="hs-guide__note">Works with Outlook, Thunderbird and most other calendar apps. Subscribed calendars are read-only: make changes in Homewick.</p>
+                <p className="hs-guide__note">Works with Outlook and most other calendar apps.</p>
               </>
             )}
           </Panel>

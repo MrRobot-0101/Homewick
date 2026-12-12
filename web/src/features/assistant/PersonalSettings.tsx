@@ -80,7 +80,7 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
               label="Only use AI on our own network"
               description={
                 status.cloudProvider && !p.localOnly
-                  ? `Right now your messages go to ${status.cloudProvider}. With this on, they never leave your network, and Ember may answer less when no local model is set up.`
+                  ? `Right now your messages go to ${status.cloudProvider}. With this on, they stay on your network.`
                   : 'Your messages are never sent to an AI company.'
               }
             />
@@ -92,7 +92,7 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
               checked={p.memory}
               onChange={(v) => set({ memory: v })}
               label="Let Ember remember things for me"
-              description="Only when you ask, and only after you tap Confirm. Never health details, passwords or bank details."
+              description="Only when you ask. Never health details, passwords or bank details."
             />
           </div>
         )}

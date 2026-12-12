@@ -22,16 +22,20 @@ export interface Notice {
 }
 
 const URL = '/medicines';
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** What a medicine is called in a notification: its name only when the person opted in. */
 const named = (settings: MedicineSettings, rows: Pick<MedicineRow, 'name'>[]): string | null =>
   settings.showNamesInNotifications ? listText([...new Set(rows.map((r) => r.name))]) : null;
 
+/** "your" when the reminder goes to the person alone (as the settings promise), else "Sam's". */
+const whose = (member: Member, to: ID[]): string => (to.length === 1 && to[0] === member.id ? 'your' : possessive(member.name));
+
 export function dueNotice(member: Member, settings: MedicineSettings, rows: MedicineRow[], time: string, date: string, to: ID[]): Notice {
   const names = named(settings, rows);
   return {
-    title: `Time for ${possessive(member.name)} medicine`,
-    body: names ? `${names}, due at ${time}.` : `Due at ${time}. Log it in Homewick when it's taken.`,
+    title: `Time for ${whose(member, to)} medicine`,
+    body: names ? `${names}, due at ${time}.` : `Due at ${time}. Tick it off in Homewick when it's taken.`,
     url: URL,
     memberIds: to,
     dedupeKey: `medicines:due:${member.id}:${date}:${time}`,
@@ -42,7 +46,7 @@ export function followUpNotice(member: Member, settings: MedicineSettings, rows:
   const names = named(settings, rows);
   return {
     title: `A medicine hasn't been logged yet`,
-    body: names ? `${possessive(member.name)} ${names}, due at ${time}.` : `${possessive(member.name)} medicine, due at ${time}. Log it as taken or skipped.`,
+    body: names ? `${capitalise(whose(member, to))} ${names}, due at ${time}.` : `${capitalise(whose(member, to))} medicine, due at ${time}. Tick it off as taken or skipped.`,
     url: URL,
     memberIds: to,
     dedupeKey: `medicines:late:${member.id}:${date}:${time}`,
@@ -53,7 +57,8 @@ export function lowStockNotice(member: Member, settings: MedicineSettings, row: 
   const names = named(settings, [row]);
   return {
     title: names ? `Running low on ${names}` : 'A medicine is running low',
-    body: `${possessive(member.name)} medicine: ${left === 0 ? 'none' : `only ${left}`} left. Time to get a refill.`,
+    // Without the person's say-so the name stays off the lock screen, so say where to find it.
+    body: `${capitalise(whose(member, to))} medicine: ${left === 0 ? 'none' : `only ${left}`} left. Time to get a refill.${names ? '' : ' Open Medicines to see which one.'}`,
     url: URL,
     memberIds: to,
     dedupeKey: `medicines:low-stock:${doseId}`,

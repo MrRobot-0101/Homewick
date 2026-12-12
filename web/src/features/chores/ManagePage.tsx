@@ -55,7 +55,7 @@ export function ManagePage() {
   const askDelete = async (c: Chore) => {
     const ok = await confirmDialog({
       title: `Delete “${c.title}”?`,
-      body: 'It comes off the rota for good. To give it a rest instead, switch it off.',
+      body: 'It comes off the rota. You can put it back from Recently deleted for a while.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -73,7 +73,7 @@ export function ManagePage() {
       <EmptyState
         icon="🧽"
         title="No chores yet"
-        body="Start with a few common jobs, or add your own. Homewick shares them out and keeps score."
+        body="Start with a few common jobs, or add your own."
         action={
           <div className="chores-manage__emptyactions">
             <Button variant="primary" icon={<Wand2 size={18} />} onClick={() => setDialog({ kind: 'quick' })}>

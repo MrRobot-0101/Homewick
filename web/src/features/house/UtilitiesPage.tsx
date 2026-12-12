@@ -8,8 +8,10 @@ import { AttachmentCount, Attachments } from '../attachments/Attachments';
 import { Button, Card, EmptyState, Field, LoadingBlock, Modal, SegmentedControl, Select, Switch, confirmDialog, toast } from '../../ui';
 import { useMembers } from '../../lib/hooks';
 import { AREAS } from '../../shell/areas';
+import { useRenewals } from '../renewals/api';
 import { houseApi, useAct, useAllCosts, useHouseSettings, useMeters, useUtilities } from './api';
 import { METER_KINDS, PAYMENT_METHODS, UTILITY_KINDS, fromNumber, inDays, meterMeta, money, num, orNull, pounds, shortDate, telHref, toNumber, useToday, utilityMeta, webHref } from './format';
+import { muchHigherThanUsual } from './readings';
 import { DateField, Fact, FieldRow, HousePage, IconTile, LoadError, MoneyField, MoreDetails, NotesField, NumberField, Pill, SelectField, SheetFooter, TextField, useFields } from './parts';
 import { UsageChart } from './UsageChart';
 
@@ -133,12 +135,11 @@ export function UtilitySheet({ target, onClose }: { target: { utility?: HouseUti
           <SelectField label="How it is paid" value={f.paymentMethod} onChange={set('paymentMethod')} options={[{ value: '', label: 'Not sure' }, ...PAYMENT_METHODS]} />
           <NumberField label="Paid on" value={f.paymentDay} onChange={(v) => (setBad(''), set('paymentDay')(v))} error={bad === 'paymentDay' ? 'A day from 1 to 31' : undefined} suffix="of the month" placeholder="15" inputMode="numeric" />
         </FieldRow>
-        <DateField label={f.kind === 'home-insurance' ? 'Renewal date' : 'Contract or fixed deal ends'} value={f.contractEnds} onChange={set('contractEnds')} hint="Homewick reminds you 30 and 7 days before, so you can compare prices." />
+        <DateField label={f.kind === 'home-insurance' ? 'Renewal date' : 'Contract or fixed deal ends'} value={f.contractEnds} onChange={set('contractEnds')} />
         <Switch
           checked={f.inBudget}
           onChange={set('inBudget')}
           label="Count this in the household budget"
-          description="Money spots a bill that is also in Renewals and counts it once. Turn this off to leave it out of the budget altogether."
         />
         <MoreDetails label="Phone, website and notes" open={Boolean(utility && (utility.phone || utility.website || utility.notes))}>
           <FieldRow>
@@ -202,19 +203,22 @@ function ProviderCard({ u, onOpen }: { u: HouseUtility; onOpen: () => void }) {
 
 function Providers({ onAdd, onOpen }: { onAdd: (kind?: HouseUtilityKind) => void; onOpen: (u: HouseUtility) => void }) {
   const query = useUtilities();
+  const renewals = useRenewals();
   const list = query.data;
   if (query.isPending) return <LoadingBlock label="Loading your providers…" />;
   if (query.isError || !list) return <LoadError what="your providers" error={query.error} onRetry={() => void query.refetch()} />;
 
   const have = new Set(list.map((u) => u.kind));
+  // Something already kept in Renewals (the TV licence, home insurance…) is not "still to add" here as well.
+  const inRenewals = new Set((renewals.data ?? []).filter((r) => !r.archived).map((r) => r.kind as string));
   // Dual fuel covers both gas and electricity.
-  const missing = UTILITY_KINDS.filter((k) => k.value !== 'other' && k.value !== 'phone' && !have.has(k.value) && !((k.value === 'electricity' || k.value === 'gas') && have.has('energy')) && !(k.value === 'energy' && (have.has('electricity') || have.has('gas'))));
+  const missing = UTILITY_KINDS.filter((k) => k.value !== 'other' && k.value !== 'phone' && !have.has(k.value) && !(k.subject && inRenewals.has(k.subject)) && !((k.value === 'electricity' || k.value === 'gas') && have.has('energy')) && !(k.value === 'energy' && (have.has('electricity') || have.has('gas'))));
   const monthly = list.reduce((sum, u) => sum + (u.monthlyCost ?? 0), 0);
 
   return (
     <>
       {list.length === 0 ? (
-        <EmptyState icon="🧾" title="No providers yet" body="Note who supplies the house and the account numbers, so they are to hand when you need to ring up, switch or move." />
+        <EmptyState icon="🧾" title="No providers yet" body="Note who supplies the house and the account numbers." />
       ) : (
         <>
           {monthly > 0 && (
@@ -372,6 +376,21 @@ function ReadingsSheet({ open, meters, only, onClose }: { open: boolean; meters:
         });
         if (!newMeter) return;
         entry.kind = 'meter-change';
+        continue;
+      }
+      // The same question the other way: an extra digit makes a meter look like it ran for months in a day.
+      const nowTime = new Date().toTimeString().slice(0, 5);
+      const high = muchHigherThanUsual(entry.meter.readings, entry.value, on, time || (on === today ? nowTime : '12:00'));
+      if (high) {
+        const unit = entry.meter.unit ? ` ${entry.meter.unit}` : '';
+        const days = Math.round(high.days);
+        const ok = await confirmDialog({
+          title: `${label(entry.meter)}: much higher than usual?`,
+          body: `${num(entry.value)} would mean ${num(high.used)}${unit} used since ${when(high.before)}${days > 1 ? ` (${days} days)` : ''}${high.usualPerDay !== null ? `, when it is usually about ${num(high.usualPerDay)}${unit} a day` : ''}. Check the number on the meter — an extra digit is easy to type.`,
+          confirmLabel: 'The number is right',
+          cancelLabel: 'Check it',
+        });
+        if (!ok) return;
       }
     }
     const done: { meter: HouseMeter; reading: HouseReading }[] = [];
@@ -440,7 +459,7 @@ function ReadingsSheet({ open, meters, only, onClose }: { open: boolean; meters:
               autoFocus={i === 0}
             />
           ))}
-          {!only && list.length > 1 && <p className="house-help">Leave one blank to skip it. You can add a photo of each meter after saving.</p>}
+          {!only && list.length > 1 && <p className="house-help">Leave one blank to skip it.</p>}
           <MoreDetails label="More options">
             <TextField label="Time" type="time" value={time} onChange={setTime} hint={date === today ? 'Leave blank for now' : 'Leave blank for midday'} />
             <SelectField label="Where the number came from" value={source} onChange={(v) => setSource(v as HouseReadingSource)} options={READING_SOURCE_OPTIONS} />
@@ -516,7 +535,6 @@ function ReadingSheet({ target, onClose }: { target: { meter: HouseMeter; readin
       )}
       {fixing ? (
         <form id="house-correct-form" className="house-form" onSubmit={(e) => void correct(e)}>
-          <p className="house-help">The right number is saved as a correction. This one stays in the history, marked as corrected.</p>
           <NumberField label="The right number" value={value} onChange={(v) => (setError(undefined), setValue(v))} error={error} suffix={meter.unit} placeholder={String(reading.value)} autoFocus />
           <TextField label="Why (optional)" value={note} onChange={setNote} placeholder="Misread a digit" maxLength={200} />
         </form>
@@ -558,7 +576,7 @@ function MeterCard({ meter, onRead, onEdit, onReading }: { meter: HouseMeter; on
             {meta.label}
             {meter.name && ` · ${meter.name}`}
           </h2>
-          <span className="house-row__sub">{[meter.location, meter.serial && `S/N ${meter.serial}`, meter.supplyNumber && `${meter.kind === 'electricity' ? 'MPAN' : meter.kind === 'gas' ? 'MPRN' : 'No.'} ${meter.supplyNumber}`].filter(Boolean).join(' · ') || 'Tap the pencil to note where it is and its serial number'}</span>
+          <span className="house-row__sub">{[meter.location, meter.serial && `S/N ${meter.serial}`, meter.supplyNumber && `${meter.kind === 'electricity' ? 'Supply number (MPAN)' : meter.kind === 'gas' ? 'Supply number (MPRN)' : 'Supply number'} ${meter.supplyNumber}`].filter(Boolean).join(' · ') || 'Tap the pencil to note where it is and its serial number'}</span>
         </div>
         <Button size="sm" variant="ghost" icon={<Pencil size={16} />} onClick={onEdit} aria-label={`Edit the ${meta.label.toLowerCase()} meter`} />
       </header>
@@ -585,7 +603,7 @@ function MeterCard({ meter, onRead, onEdit, onReading }: { meter: HouseMeter; on
           )}
         </div>
       ) : (
-        <p className="house-help">No readings yet. Take one now, and another next month, and Homewick will show what you use.</p>
+        <p className="house-help">No readings yet.</p>
       )}
 
       <UsageChart readings={meter.readings} unit={meter.unit} />
@@ -674,7 +692,7 @@ function Meters() {
         <EmptyState
           icon="🔢"
           title="No meters yet"
-          body="Add your electricity, gas and water meters, then take a reading each month. It keeps bills honest, and it is the proof you need on moving day or if a bill is ever wrong."
+          body="Add your electricity, gas and water meters, then take a reading each month."
         />
       ) : (
         <>
@@ -711,7 +729,7 @@ function Meters() {
 
       {s && meters.length > 0 && (
         <Card className="house-reminder">
-          <Switch checked={s.meterReminder} onChange={(v) => void run(() => houseApi.patchSettings({ meterReminder: v }))} label="Remind us to take readings" description="Once a month, unless every meter has already been read that month." />
+          <Switch checked={s.meterReminder} onChange={(v) => void run(() => houseApi.patchSettings({ meterReminder: v }))} label="Remind us to take readings" description="Once a month." />
           {s.meterReminder && (
             <label className="house-reminder__day">
               <span>On the</span>

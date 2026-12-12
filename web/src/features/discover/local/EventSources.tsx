@@ -60,8 +60,7 @@ export function EventSources() {
           </div>
         </dl>
         <p className="muted">
-          Homewick checks each source every {Math.round(o.syncIntervalMinutes / 60)} hours (or less often when a source asks), with polite gaps between requests. Collecting, tidying, de-duplicating and the
-          calendar feeds are all rule-based: no AI is used.
+          Each source is checked every {Math.round(o.syncIntervalMinutes / 60)} hours. No AI is used.
         </p>
         <Button variant="primary" icon={<RefreshCw size={18} className={clsx(o.running.length > 0 && 'lev-spin')} />} loading={actions.syncAll.isPending} onClick={() => actions.syncAll.mutate()}>
           {o.running.length ? 'Collecting…' : 'Sync all now'}
@@ -109,10 +108,10 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
         <Switch checked={s.enabled} disabled={unlicensed} label={<span className="sr-only">Use {s.label}</span>} onChange={(enabled) => actions.patch.mutate({ id: s.id, patch: { enabled } })} />
       </div>
       <div className="lev-src__badges">
-        <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : unlicensed ? 'Not licensed here' : STATUS_TEXT[s.status]}</span>
+        <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : unlicensed ? 'Off: needs setting up' : STATUS_TEXT[s.status]}</span>
       </div>
       {s.message && <p className="lev-src__msg">{s.message}</p>}
-      {unlicensed && <p className="lev-src__msg muted">Data providers and their licences are listed in Settings → Integrations.</p>}
+      {unlicensed && <p className="lev-src__msg muted">It needs a key or an agreement with the provider first. See Settings → Integrations → Data providers.</p>}
       {s.lastError && s.status !== 'ok' && <p className="lev-src__err">Last error: {s.lastError}</p>}
       <dl className="lev-src__facts">
         <div>

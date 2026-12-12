@@ -126,7 +126,7 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
       }
     >
       <p className="muted">
-        Homewick has picked meals that use up what is about to go off and keep busy evenings quick, and left out recipes whose names, ingredients or notes clash with someone’s diet or allergies — or that it could not check. Roll any day again, or drop it and fill it in yourself.
+        Recipes that clash with someone’s diet or allergies, or could not be checked, are left out. Roll any day again, or drop it.
       </p>
       <p className="meals-caveat">{LABEL_CAVEAT}</p>
 
@@ -166,7 +166,7 @@ export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; 
                         <Clock size={13} aria-hidden /> {minutesText(m.totalMinutes)}
                       </span>
                     )}
-                    <span>for {m.servings}</span>
+                    <span>{m.recipeId && meals.some((o) => o.leftoverOf === m.recipeId) ? `Cook double (for ${m.servings})` : `for ${m.servings}`}</span>
                     {m.estimatedCost !== null && m.estimatedCost > 0 && <span>about {roughPounds(m.estimatedCost)}</span>}
                   </span>
                   <Warnings warnings={m.warnings} checkLabel={m.checkLabel} compact />

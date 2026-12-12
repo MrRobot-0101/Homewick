@@ -239,7 +239,7 @@ export function RenewalEditor({ target, onClose, onSaved }: { target: EditorTarg
         </div>
 
         <div className="rnw-form__row rnw-form__row--price">
-          <Field label="What it costs now" error={err('price')} hint="Optional — it lets Homewick show the change when you renew.">
+          <Field label="What it costs now" error={err('price')} hint="Optional.">
             <span className="rnw-money">
               <span aria-hidden>£</span>
               <TextInput value={draft.price} onChange={(e) => set({ price: e.target.value })} inputMode="decimal" placeholder="0.00" autoComplete="off" aria-label="Price in pounds" />
@@ -257,7 +257,7 @@ export function RenewalEditor({ target, onClose, onSaved }: { target: EditorTarg
           </div>
         </div>
 
-        <Switch checked={draft.autoRenews} onChange={(autoRenews) => set({ autoRenews })} label="Renews by itself" description="It rolls over automatically unless you cancel or switch." />
+        <Switch checked={draft.autoRenews} onChange={(autoRenews) => set({ autoRenews })} label="Renews by itself" />
 
         <div className="rnw-fieldset">
           <span className="h-field__label">Remind us</span>

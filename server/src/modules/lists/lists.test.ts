@@ -186,7 +186,7 @@ describe('lists module', () => {
 
     expect((await get(todo.id)).items.map((i) => i.text)).toEqual(['2 emails to school', 'Book the orthodontist']);
 
-    expect((await t.api('DELETE', `/api/lists/${todo.id}/items/${item.id}`)).body).toEqual({ ok: true });
+    expect((await t.api('DELETE', `/api/lists/${todo.id}/items/${item.id}`)).body).toEqual({ ok: true, trashId: expect.any(String) });
     expect((await t.api('DELETE', `/api/lists/${todo.id}/items/${item.id}`)).status).toBe(404);
     expect((await get(todo.id)).items.map((i) => i.id)).toEqual([plain.id]);
   });

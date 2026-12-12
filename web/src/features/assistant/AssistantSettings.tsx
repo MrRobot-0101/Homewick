@@ -103,7 +103,6 @@ export function AssistantSettings() {
           <p className="ember-settings__hi">
             {name ? `Hello, ${name}.` : 'Hello.'} I’m {status.data?.name || 'Ember'}.
           </p>
-          <p className="muted">I keep an eye on the calendar, the weather and the bins, and send you a short briefing when it’s useful.</p>
           {status.data && (
             <p className={clsx('ember-settings__status', napping ? 'is-off' : 'is-on')}>
               <span className="ember-settings__dot" />
@@ -121,8 +120,8 @@ export function AssistantSettings() {
               {napping
                 ? status.data?.reason
                 : isAdmin
-                  ? 'Ember answers simple questions from Homewick for now. Set up an AI provider for everything else.'
-                  : 'Ember answers simple questions from Homewick for now. A family admin can set up more in Settings → Ember AI.'}
+                  ? 'Ember answers simple questions for now. Set up an AI provider for more.'
+                  : 'Ember answers simple questions for now. A family admin can set up more.'}
             </p>
           </div>
           {isAdmin && (
@@ -160,18 +159,18 @@ export function AssistantSettings() {
                   {prefs.morningBriefing && <TimeRow label="Send it at" value={prefs.morningTime} onCommit={(v) => set({ morningTime: v })} />}
                 </div>
                 <div className="ember-settings__item">
-                  <Switch checked={prefs.eveningBriefing} onChange={(v) => set({ eveningBriefing: v })} label="Evening briefing" description="Tomorrow at a glance, so nothing catches you out" />
+                  <Switch checked={prefs.eveningBriefing} onChange={(v) => set({ eveningBriefing: v })} label="Evening briefing" description="Tomorrow at a glance" />
                   {prefs.eveningBriefing && <TimeRow label="Send it at" value={prefs.eveningTime} onCommit={(v) => set({ eveningTime: v })} />}
                 </div>
                 <div className="ember-settings__item">
-                  <Switch checked={prefs.weeklyPreview} onChange={(v) => set({ weeklyPreview: v })} label="Weekly preview" description="A look at the week ahead, every Sunday evening" />
+                  <Switch checked={prefs.weeklyPreview} onChange={(v) => set({ weeklyPreview: v })} label="Weekly preview" description="Every Sunday evening" />
                 </div>
                 <div className="ember-settings__item">
                   <Switch
                     checked={prefs.proactiveNudges}
                     onChange={(v) => set({ proactiveNudges: v })}
                     label="Helpful nudges"
-                    description="Let Ember speak up when it matters, like rain before football or two things clashing"
+                    description="Like rain before football, or two things clashing"
                   />
                 </div>
               </Card>
@@ -180,7 +179,6 @@ export function AssistantSettings() {
                 <div className="ember-settings__now-row">
                   <div>
                     <strong>Try it out</strong>
-                    <p className="muted">Ember will put together a briefing for you right now.</p>
                   </div>
                   <Button icon={<Send size={16} />} onClick={() => sendNow.mutate()} loading={sendNow.isPending}>
                     Send me a briefing now

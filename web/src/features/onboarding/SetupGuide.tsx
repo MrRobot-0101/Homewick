@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, PartyPopper } from 'lucide-react';
-import type { OnboardingStepId } from '@hearth/shared';
+import type { FeatureId, OnboardingStepId } from '@hearth/shared';
 import { Button, Card, EmptyState, LoadingBlock } from '../../ui';
 import { useOnboarding, useUpdateOnboarding } from './api';
-import { ErrorNote, Notice } from '../settings/components';
+import { ErrorNote, Notice, UnsavedFormContext, type UnsavedForm } from '../settings/components';
+import { PlusBadge, PlusNotice, useLicence } from '../../lib/licence';
 import { AreasSection } from '../settings/AreasSection';
 import { FamilySection } from '../settings/FamilySection';
 import { HouseholdSection } from '../settings/HouseholdSection';
@@ -13,12 +14,22 @@ import { STEPS } from './steps';
 import { DietaryStep, IntegrationsStep, PetsStep, PropertyStep, VehiclesStep } from './StepAreas';
 import './onboarding.css';
 
+/** Steps that need Homewick Plus to add anything (on Free they can be looked at and skipped). */
+const STEP_FEATURE: Partial<Record<OnboardingStepId, FeatureId>> = { property: 'house.property', vehicles: 'vehicles.manage' };
+
 /** Settings → Finish setting up: one short step at a time, each skippable, picking up where it was left. */
 export function SetupGuide() {
   const q = useOnboarding();
   const update = useUpdateOnboarding();
   const navigate = useNavigate();
+  const licence = useLicence();
   const [viewing, setViewing] = useState<OnboardingStepId | null>(null);
+  // The step's form with changes not saved yet (Your household): "Done, next" saves them first.
+  const unsaved = useRef<UnsavedForm | null>(null);
+  const needsPlus = (id: OnboardingStepId) => {
+    const f = STEP_FEATURE[id];
+    return Boolean(f && licence.data && licence.data.features[f] !== 'full');
+  };
 
   // Back from Google's sign-in (?google=…): reopen "Connect services". Otherwise start at the first step
   // still to do (or the first step, when everything is done).
@@ -42,8 +53,16 @@ export function SetupGuide() {
   const done = s.steps.filter((x) => x.state !== 'todo').length;
   const allDone = s.current === null;
 
-  const go = (id: OnboardingStepId | undefined) => id && setViewing(id);
-  const mark = (state: 'done' | 'skipped') =>
+  /** Leaving a step with unsaved changes some other way than "Done, next": ask first. */
+  const mayLeave = () => !unsaved.current?.dirty || window.confirm('You have unsaved changes on this step. Leave without saving them?');
+  const go = (id: OnboardingStepId | undefined) => id && mayLeave() && setViewing(id);
+  const mark = async (state: 'done' | 'skipped') => {
+    if (unsaved.current?.dirty) {
+      if (state === 'done') {
+        // "Done" means done: save what was changed, and stay here if it can't be saved.
+        if (!(await unsaved.current.save())) return;
+      } else if (!mayLeave()) return;
+    }
     update.mutate(
       { step: step.id, state },
       {
@@ -59,6 +78,7 @@ export function SetupGuide() {
         },
       },
     );
+  };
 
   return (
     <div className="onb">
@@ -69,9 +89,10 @@ export function SetupGuide() {
               <button
                 type="button"
                 className={clsx('onb-dot', x.state === 'done' && 'onb-dot--done', x.state === 'skipped' && 'onb-dot--skipped', i === index && 'onb-dot--current')}
-                aria-label={`${STEPS[x.id].title}${x.state === 'done' ? ', done' : x.state === 'skipped' ? ', skipped' : ''}`}
+                // Starts with the number it shows, so "click 2" works with voice control.
+                aria-label={`${i + 1}: ${STEPS[x.id].title}${x.state === 'done' ? ', done' : x.state === 'skipped' ? ', skipped' : ''}${needsPlus(x.id) ? ', needs Plus' : ''}`}
                 aria-current={i === index ? 'step' : undefined}
-                onClick={() => setViewing(x.id)}
+                onClick={() => go(x.id)}
               >
                 {x.state === 'done' ? <Check size={14} /> : i + 1}
               </button>
@@ -85,7 +106,7 @@ export function SetupGuide() {
 
       {allDone && index === 0 && (
         <Notice tone="success" icon={<PartyPopper size={18} />} title="All set up">
-          Every step is done or skipped. You can come back to any of them here.
+          Every step is done or skipped.
         </Notice>
       )}
 
@@ -100,7 +121,9 @@ export function SetupGuide() {
               {step.state === 'done' && ' · done'}
               {step.state === 'skipped' && ' · skipped'}
             </p>
-            <h2 className="onb-step__title">{def.title}</h2>
+            <h2 className="onb-step__title">
+              {def.title} {needsPlus(step.id) && <PlusBadge />}
+            </h2>
           </div>
         </div>
         <p className="onb-step__intro">{def.intro}</p>
@@ -111,17 +134,25 @@ export function SetupGuide() {
         )}
       </Card>
 
-      <StepBody id={step.id} />
+      {needsPlus(step.id) && (
+        <PlusNotice feature={STEP_FEATURE[step.id]!} compact>
+          Adding things here needs Plus. You can skip this step.
+        </PlusNotice>
+      )}
+
+      <UnsavedFormContext.Provider value={unsaved}>
+        <StepBody id={step.id} />
+      </UnsavedFormContext.Provider>
 
       <div className="onb-actions">
         <Button variant="ghost" icon={<ArrowLeft size={18} />} disabled={index === 0} onClick={() => go(s.steps[index - 1]?.id)}>
           Back
         </Button>
         <span className="onb-actions__right">
-          <Button variant="ghost" disabled={update.isPending} onClick={() => mark('skipped')}>
+          <Button variant="ghost" disabled={update.isPending} onClick={() => void mark('skipped')}>
             Skip
           </Button>
-          <Button variant="primary" icon={<ArrowRight size={18} />} loading={update.isPending} onClick={() => mark('done')}>
+          <Button variant="primary" icon={<ArrowRight size={18} />} loading={update.isPending} onClick={() => void mark('done')}>
             {index === s.steps.length - 1 ? 'Finish' : 'Done, next'}
           </Button>
         </span>
@@ -145,10 +176,10 @@ function StepBody({ id }: { id: OnboardingStepId }) {
 }
 
 const ROLES: { who: string; can: string }[] = [
-  { who: 'Admins', can: 'Everything, including Settings, adding people, backups and connecting services. Usually one or two grown-ups.' },
-  { who: 'Adults', can: 'See and change everything for the family, including money, renewals and presents (except surprises for them).' },
-  { who: 'Children', can: 'See the calendar, lists, chores and the family’s plans, and tick things off. No money, private documents or surprises.' },
-  { who: 'Wall display', can: 'Shows the day on a screen at home. It can tick off chores and lists, but sees nothing private and changes no settings.' },
+  { who: 'Admin', can: 'Everything, including Settings, adding people and backups.' },
+  { who: 'Grown-up', can: 'Everything for the family, including money and presents (except surprises for them).' },
+  { who: 'Child', can: 'The calendar, lists, chores and plans. No money, private documents or surprises.' },
+  { who: 'Wall display', can: 'Shows the day. Sees nothing private and changes no settings.' },
 ];
 
 function Permissions() {
@@ -162,7 +193,7 @@ function Permissions() {
           </div>
         ))}
       </dl>
-      <p className="muted onb-small">Change anyone’s role in Settings → Family. Grown-ups protect their sign-in with their own PIN.</p>
+      <p className="muted onb-small">Change anyone’s role in Settings → Family.</p>
     </Card>
   );
 }

@@ -12,7 +12,7 @@ import { api } from '../../lib/api';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { PlusNotice, useLicence } from '../../lib/licence';
-import { SettingsSection } from './SettingsSection';
+import { SectionSubhead, SettingsSection } from './SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from './components';
 import './devices.css';
 
@@ -40,7 +40,7 @@ const VIA: Record<TrustedDevice['via'], string> = {
 const ago = (iso: string | null) => (iso ? (Date.now() - Date.parse(iso) < 2 * 60_000 ? 'just now' : `${formatDistanceToNowStrict(new Date(iso))} ago`) : null);
 /** A rough hint from the connection, for information only: it never approves or refuses anything. */
 const where = (n: TrustedDevice['network']) => (n === 'home' ? 'Probably on your home network' : n === 'internet' ? 'Probably from outside your home network' : null);
-const WHERE_NOTE = 'A rough guess from the connection. It can be wrong, and it never decides anything: only you do.';
+const WHERE_NOTE = 'A rough guess from the connection. It can be wrong.';
 
 function useInvalidate() {
   const qc = useQueryClient();
@@ -63,8 +63,12 @@ export function TrustedDevicesSection() {
         {
           title: approve ? `Approve ${d.device}?` : `Turn down ${d.device}?`,
           body: approve
-            ? `${d.requestedBy ? `${d.requestedBy.name} asked for it. ` : ''}Approve it only if you recognise it. It can then be used to sign in; it gets no parent permissions.`
-            : 'It will not be able to sign in or see anything. They can ask again.',
+            ? d.joining && d.requestedBy
+              ? `${d.requestedBy.name} is joining the family as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'} and asked for this ${d.type}. Approve it only if you know who this is.`
+              : `${d.requestedBy ? `${d.requestedBy.name} asked for it. ` : ''}Approve it only if you recognise it. ${d.requestedBy ? `${d.requestedBy.name} can sign in on it` : 'It can be used to sign in'}. It can't change family settings.`
+            : d.joining && d.requestedBy
+              ? `${d.requestedBy.name} joined with an invite on this ${d.type}. Turning it down also removes ${d.requestedBy.name} from the family.`
+              : 'It will not be able to sign in or see anything. They can ask again.',
           confirmLabel: approve ? 'Approve' : 'Turn down',
           danger: !approve,
         },
@@ -105,7 +109,7 @@ export function TrustedDevicesSection() {
       withParentPin(
         {
           title: 'Remove every other device?',
-          body: 'Every phone, tablet and computer except this one is signed out and must be approved again. Wall displays stay paired. Use this if a device is lost or you are not sure who has access.',
+          body: 'Every phone, tablet and computer except this one is signed out and must be approved again. Wall displays stay paired.',
           confirmLabel: 'Remove all others',
           danger: true,
         },
@@ -128,7 +132,7 @@ export function TrustedDevicesSection() {
     <>
       <SettingsSection
         title="Trusted devices"
-        description="Only devices a parent has approved can sign in or show anything from Homewick. Knowing your Homewick address is not enough."
+        description="Only approved devices can sign in or show anything from Homewick."
         actions={
           <>
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setPairing('member')}>
@@ -148,7 +152,7 @@ export function TrustedDevicesSection() {
           <>
             {requests.length > 0 && (
               <Panel>
-                <h3 className="set-devices__head">Waiting for you</h3>
+                <SectionSubhead className="set-devices__head">Waiting for you</SectionSubhead>
                 <ul className="set-rows">
                   {requests.map((d) => (
                     <RequestRow key={d.id} d={d} busy={decide.isPending} onApprove={() => decide.mutate({ d, approve: true })} onReject={() => decide.mutate({ d, approve: false })} />
@@ -176,7 +180,7 @@ export function TrustedDevicesSection() {
             )}
             {past.length > 0 && (
               <Panel>
-                <h3 className="set-devices__head">Turned down or removed (last 30 days)</h3>
+                <SectionSubhead className="set-devices__head">Turned down or removed (last 30 days)</SectionSubhead>
                 <ul className="set-rows">
                   {past.map((d) => (
                     <DeviceRow key={d.id} d={d} />
@@ -213,7 +217,11 @@ function RequestRow({ d, busy, onApprove, onReject }: { d: TrustedDevice; busy: 
           <Pill tone="warning">Waiting</Pill>
         </div>
         <div className="set-row__meta">
-          {d.requestedBy && <span className="set-meta">For {d.requestedBy.name}</span>}
+          {d.requestedBy && (
+            <span className="set-meta">
+              {d.joining ? `New: ${d.requestedBy.name}, joining as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'}` : `For ${d.requestedBy.name}`}
+            </span>
+          )}
           <span className="set-meta">Asked {format(new Date(d.requestedAt), "d MMM 'at' HH:mm")}</span>
           {where(d.network) && (
             <span className="set-meta" title={WHERE_NOTE}>
@@ -326,7 +334,7 @@ function RenameDialog({ d, onClose }: { d: TrustedDevice; onClose: () => void })
           if (name.trim()) save.mutate();
         }}
       >
-        <Field label="Name" hint="So you can tell your devices apart, for example “Kitchen iPad”.">
+        <Field label="Name" hint="For example “Kitchen iPad”.">
           <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus />
         </Field>
       </form>
@@ -430,7 +438,7 @@ function RecentActivity() {
   });
   const entries = (q.data?.entries ?? []).filter((e) => e.recordType === 'device').slice(0, 12);
   return (
-    <SettingsSection title="Recent device activity" description="Approvals, requests, removals and refused attempts. Only admins see this.">
+    <SettingsSection title="Recent device activity">
       <Panel>
         {q.isLoading ? (
           <LoadingBlock />

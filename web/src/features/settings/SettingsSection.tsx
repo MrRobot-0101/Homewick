@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
+import { HeadingLevel, useHeadingTag } from '../../ui';
 import './settings.css';
 
 export interface SettingsSectionProps {
@@ -39,9 +40,18 @@ export function SettingsSection({ title, description, children, actions }: Setti
           {actions && <div className="set-section__actions">{actions}</div>}
         </header>
       )}
-      <div className="set-section__body">{children}</div>
+      {/* Headings inside sit one level below this section's title, or the page's when it has none of its own. */}
+      <div className="set-section__body">
+        <HeadingLevel level={repeatsPage ? 2 : 3}>{children}</HeadingLevel>
+      </div>
     </section>
   );
+}
+
+/** A small heading inside a settings section, at the right level for where it sits. */
+export function SectionSubhead({ className, children }: { className?: string; children: ReactNode }) {
+  const Tag = useHeadingTag();
+  return <Tag className={className}>{children}</Tag>;
 }
 
 export default SettingsSection;

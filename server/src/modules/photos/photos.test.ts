@@ -174,6 +174,35 @@ describe('photos: albums', () => {
     expect((await t.app.inject({ method: 'DELETE', url: `/api/photos/${up.body[0].id}`, headers: { cookie: displayCookie } })).statusCode).toBe(403);
     await t.api('DELETE', `/api/albums/${album.id}`);
   });
+
+  it('lets a child delete only photos they added, never a parent’s photo or a family album', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    const del = (cookie: string, url: string) => t.app.inject({ method: 'DELETE', url, headers: { cookie } });
+    const family = await newAlbum(t, { title: 'St Ives' });
+    const [parents] = (await upload(t, family.id, [{ name: 'chips.png', type: 'image/png', data: await png(30, 20) }])).body;
+    const [finns] = (await upload(t, family.id, [{ name: 'mine.png', type: 'image/png', data: await png(30, 20) }], finn.cookie)).body;
+
+    // Not a parent's photo, not moved out either, and not the whole album.
+    expect((await del(finn.cookie, `/api/photos/${parents.id}`)).statusCode).toBe(403);
+    const other = await newAlbum(t, { title: 'Other' });
+    expect((await t.app.inject({ method: 'PATCH', url: `/api/photos/${parents.id}`, headers: { cookie: finn.cookie }, payload: { albumId: other.id } })).statusCode).toBe(403);
+    expect((await del(finn.cookie, `/api/albums/${family.id}`)).statusCode).toBe(403);
+    // A child's own photo is theirs to delete; captions are still for everyone.
+    expect((await t.app.inject({ method: 'PATCH', url: `/api/photos/${parents.id}`, headers: { cookie: finn.cookie }, payload: { caption: 'Chips!' } })).statusCode).toBe(200);
+    expect((await del(finn.cookie, `/api/photos/${finns.id}`)).statusCode).toBe(200);
+    expect((await t.api<AlbumWithPhotos>('GET', `/api/albums/${family.id}`)).body.photos.map((p) => p.id)).toEqual([parents.id]);
+
+    // An album Finn made with only his photos in it is his to delete; once a parent adds one, it is not.
+    const drawings = (await t.app.inject({ method: 'POST', url: '/api/albums', headers: { cookie: finn.cookie }, payload: { title: 'Drawings' } })).json() as Album;
+    await upload(t, drawings.id, [{ name: 'd.png', type: 'image/png', data: await png(30, 20) }], finn.cookie);
+    const mixed = (await t.app.inject({ method: 'POST', url: '/api/albums', headers: { cookie: finn.cookie }, payload: { title: 'Mixed' } })).json() as Album;
+    await upload(t, mixed.id, [{ name: 'p.png', type: 'image/png', data: await png(30, 20) }]);
+    expect((await del(finn.cookie, `/api/albums/${mixed.id}`)).statusCode).toBe(403);
+    expect((await del(finn.cookie, `/api/albums/${drawings.id}`)).statusCode).toBe(200);
+    // Grown-ups can delete anything.
+    expect((await t.api('DELETE', `/api/albums/${mixed.id}`)).status).toBe(200);
+    for (const a of [family, other]) await t.api('DELETE', `/api/albums/${a.id}`);
+  });
 });
 
 /* ───────────────────────────── Upload & media ───────────────────────────── */

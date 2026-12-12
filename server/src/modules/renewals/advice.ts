@@ -76,7 +76,7 @@ type Tip = string | ((ctx: TipContext) => string);
 
 const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
   'car-insurance': {
-    ok: 'Insurers usually quote cheapest about three to four weeks before renewal — Homewick will remind you then.',
+    ok: 'Insurers usually quote cheapest about three to four weeks before renewal.',
     'shop-around':
       'This is the best time to compare: quotes are typically cheapest three to four weeks ahead and creep up nearer the day. Get a few, then ask your current insurer to beat the best one.',
     'due-soon': ({ autoRenews }) =>
@@ -86,7 +86,7 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
     overdue: 'The renewal date has passed. Check you are still covered (it may have renewed by itself), then mark it renewed here with the new price.',
   },
   'home-insurance': {
-    ok: 'Home insurance quotes are usually cheapest about three to four weeks before renewal — Homewick will remind you then.',
+    ok: 'Home insurance quotes are usually cheapest about three to four weeks before renewal.',
     'shop-around':
       'This is the best time to compare: quotes are typically cheapest three to four weeks ahead. Check the rebuild cost and contents cover are still right, then ask your insurer to beat the best quote.',
     'due-soon': ({ autoRenews }) =>
@@ -96,7 +96,7 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
     overdue: 'The renewal date has passed. Check you are still covered (it may have renewed by itself), then mark it renewed here with the new price.',
   },
   energy: {
-    ok: 'In the last 49 days of a fixed deal you can switch without paying exit fees — Homewick will remind you when that window opens.',
+    ok: 'In the last 49 days of a fixed deal you can switch without paying exit fees.',
     'shop-around':
       'You can now leave this fixed deal without exit fees. Compare new fixes against the price cap on the Energy check page before it rolls onto the standard variable tariff.',
     'due-soon':
@@ -105,14 +105,14 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
       'The fixed deal has ended, so you are probably on the standard variable tariff now. Update your tariff on the Energy check page to see how it compares.',
   },
   broadband: {
-    ok: 'Prices usually jump when the minimum term ends. Your provider has to tell you before it does, and Homewick will remind you a month ahead.',
+    ok: 'Prices usually jump when the minimum term ends.',
     'shop-around':
       'The contract is nearly up, so you will soon be free to switch without an exit fee. Compare deals, then ask your provider to beat the best one — new-customer prices are often much lower.',
     'due-soon': 'From the end date you can leave freely. Do nothing and you will usually roll onto a higher out-of-contract price.',
     overdue: 'You are probably out of contract and may be paying more than you need to. Compare deals, or ring your provider and ask for their new-customer price.',
   },
   mobile: {
-    ok: 'After the minimum term you may carry on paying for a handset you have already paid off. Homewick will remind you a month before it ends.',
+    ok: 'After the minimum term you may carry on paying for a handset you have already paid off.',
     'shop-around':
       'Nearly out of contract: once the handset is paid off a SIM-only deal is often far cheaper. Compare, and text PAC to 65075 if you want to keep your number when you switch.',
     'due-soon': 'From the end date you can switch freely. Text PAC to 65075 to keep your number, or INFO to 85075 to check for exit charges.',
@@ -125,13 +125,13 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
     overdue: 'The MOT has run out. The car can only be driven to a pre-booked test or to be repaired. Book a test, then mark it done here.',
   },
   'car-tax': {
-    ok: 'DVLA sends a reminder (V11) a few weeks before the tax runs out. Homewick will nudge you too.',
+    ok: 'DVLA sends a reminder (V11) a few weeks before the tax runs out.',
     'shop-around': 'You can renew vehicle tax online now with the reference on your V11 reminder or your V5C log book. The car needs a valid MOT.',
     'due-soon': 'Vehicle tax runs out soon. Renew it online at GOV.UK — paying by Direct Debit renews it by itself in future.',
     overdue: 'The tax date has passed. An untaxed vehicle on the road can be fined, so tax it or declare it off the road (SORN).',
   },
   'breakdown-cover': {
-    ok: 'Breakdown cover often renews at more than new customers pay. Homewick will remind you in time to compare.',
+    ok: 'Breakdown cover often renews at more than new customers pay.',
     'shop-around':
       'Renewal prices are often higher than new-customer deals. Compare, ask your provider to match — and check whether a bank account or your car insurance already includes cover.',
     'due-soon': ({ autoRenews }) =>
@@ -139,7 +139,7 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
     overdue: 'The renewal date has passed. Check whether you are still covered, then mark it renewed here.',
   },
   'pet-insurance': {
-    ok: 'Homewick will remind you before renewal so there is time to look at the price.',
+    ok: 'Pet insurance usually renews by itself each year.',
     'shop-around':
       'Look at the renewal price, but take care before switching: a new insurer will not normally cover conditions your pet already has. Asking your current insurer to review the price can be the better move.',
     'due-soon': 'It usually renews by itself. If the price has jumped, ring the insurer before the date — switching can leave existing conditions uncovered.',
@@ -152,27 +152,27 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
     overdue: 'The date has passed. Check whether the policy is still in force, then update it here.',
   },
   'travel-insurance': {
-    ok: 'Annual travel cover usually renews by itself. Homewick will remind you in time to compare.',
+    ok: 'Annual travel cover usually renews by itself.',
     'shop-around':
       'Compare before it renews, check a bank account does not already include travel cover, and make sure any medical conditions are declared on a new policy.',
     'due-soon': 'If you have a trip booked, make sure there is no gap in cover — cancellation cover only works while a policy is in force.',
     overdue: 'The renewal date has passed. If you have a trip booked, check you are still covered.',
   },
   'tv-licence': {
-    ok: 'A TV licence lasts a year. Homewick will remind you before it runs out.',
+    ok: 'A TV licence lasts a year, then needs renewing.',
     'shop-around':
       'It renews soon. If nobody at home watches live TV on any channel or uses BBC iPlayer any more, you may not need one — you can check on the TV Licensing site.',
     'due-soon': 'The licence runs out soon. Renew online, or tell TV Licensing if you no longer need one.',
     overdue: 'The licence date has passed. Renew it, or tell TV Licensing you no longer need one.',
   },
   'boiler-service': {
-    ok: 'A yearly service keeps the boiler safe and is often a condition of its warranty. Homewick will remind you in time to book.',
+    ok: 'A yearly service keeps the boiler safe and is often a condition of its warranty.',
     'shop-around': 'Time to book a Gas Safe registered engineer — slots fill up quickly once the weather turns cold.',
     'due-soon': 'The service is due soon. If it is not booked yet, ring round now; check the engineer’s Gas Safe ID when they arrive.',
     overdue: 'The service is overdue. Book a Gas Safe registered engineer — a missed service can affect the warranty.',
   },
   subscription: {
-    ok: 'Homewick will remind you before it renews so you can decide whether you still want it.',
+    ok: 'Worth asking before it renews whether you still use it.',
     'shop-around': 'Still using it? Decide before it renews. Yearly plans are often cheaper than monthly, and some services offer a better price when you go to cancel.',
     'due-soon': ({ autoRenews }) =>
       autoRenews ? 'It renews by itself soon. Cancel before the date if you no longer use it.' : 'It runs out soon — renew it if you still want it.',
@@ -185,7 +185,7 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
     overdue: 'The passport has expired, so it cannot be used for travel. Renew it online at GOV.UK.',
   },
   other: {
-    ok: 'Homewick will remind you before the date so there is time to look around.',
+    ok: 'Nothing to do until it gets closer to the date.',
     'shop-around': 'A good time to look around and see whether there is a better price before it renews.',
     'due-soon': ({ autoRenews }) => (autoRenews ? 'It renews by itself soon. Act before the date if you want to change or cancel it.' : 'It is due soon — sort it before the date.'),
     overdue: 'The date has passed. Once it is sorted, mark it renewed here.',
@@ -194,6 +194,9 @@ const TIPS: Record<RenewalKind, Record<RenewalStage, Tip>> = {
 
 /** Plain advice for this kind of renewal at this stage. */
 export function tipFor(kind: RenewalKind, stage: RenewalStage, ctx: TipContext): string {
+  // Something that renews by itself has most likely just done so: "check whether you are still covered" would alarm for nothing.
+  if (stage === 'overdue' && ctx.autoRenews && kind !== 'mot' && kind !== 'passport')
+    return 'It renews by itself, so it has most likely renewed already. Check the new price in the email or your account, then mark it renewed here.';
   const tip = TIPS[kind][stage];
   return typeof tip === 'function' ? tip(ctx) : tip;
 }

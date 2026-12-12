@@ -85,7 +85,7 @@ export function ParentPinHost() {
     <Modal open={Boolean(pending)} onClose={() => close(null)} title={pending?.title} size="sm">
       <form className="h-form parent-pin" onSubmit={submit}>
         <p className="parent-pin__why">
-          <ShieldCheck size={18} aria-hidden /> {pending?.body ?? 'This is a security change, so Homewick checks it is really you.'}
+          <ShieldCheck size={18} aria-hidden /> {pending?.body ?? 'This is a security change, so Homewick checks it is you.'}
         </p>
         <Field label="Your PIN" error={error}>
           <TextInput

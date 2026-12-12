@@ -97,5 +97,5 @@ export function shortDate(date: IsoDate): string {
   return `${Number(date.slice(8))} ${months[Number(date.slice(5, 7)) - 1]}`;
 }
 
-/** "Sam's" / "Chris'" — the same rule the calendar uses for birthday titles. */
-export const possessive = (name: string): string => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
+/** "Sam's" / "Chris's" — the same rule the calendar (and Trips) use for birthday titles. */
+export const possessive = (name: string): string => `${name}'s`;

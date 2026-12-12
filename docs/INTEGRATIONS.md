@@ -834,8 +834,11 @@ control, if you want a tighter limit than Homewick's own choices.
    the address and the token and presses **Test**. Homewick says what it found.
 2. Choose which rooms, lights, heating, sensors and scenes the family sees.
    Nothing is shown until it is chosen.
-3. Optionally match family members to Home Assistant people (for "who is home")
-   and choose the energy sensors and alerts.
+3. Optionally choose which family member each Home Assistant person is (for
+   "who is home") and choose the energy sensors and alerts. Homewick never
+   matches people by name on its own, and a match shows nothing until that
+   person switches on **Show whether I'm home** on the Smart home page — the
+   same promise as Location: only they can switch it on.
 
 ### What children can do
 
@@ -848,6 +851,7 @@ lights, to begin with; or those and the heating; or nothing), what wall
 displays may do (only show things, to begin with; or lights and light-only
 scenes), and a safe temperature range for each heating zone. Smart plugs,
 routines, locks and scenes that do more than lights are always for adults.
+Children and wall displays never see locks, alarms or who is home.
 
 ### What is sent, and to whom
 
@@ -920,10 +924,10 @@ rules than everything else.
 - **Off until you switch it on.** Nobody's location is collected until that
   person turns on **Share my location** under **Settings → Location** on their
   own device. Nobody else — not even an admin — can switch it on for them.
-- **Each person decides who sees it.** A second switch, **Show the family
-  where I am**, controls whether others can see you. With it off, Homewick still
-  uses your location for your own nudges and reminders, but nobody else sees
-  it.
+- **Each person decides who sees it.** **Who can see where I am** offers
+  everyone, the grown-ups, chosen people, or only you. It starts as the
+  grown-ups only. With only you, Homewick still uses your location for your
+  own nudges and reminders, but nobody else sees it.
 - **Only the latest position is kept.** Each new position replaces the last.
   There is no history, no trail and no map of where anyone has been.
 - **Switching off deletes it.** Turn sharing off and your stored position is

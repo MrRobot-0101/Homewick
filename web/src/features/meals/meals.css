@@ -43,7 +43,7 @@
 
 /* "Check ingredients before serving" on a week card: a shield to tap, showing the text in a small bubble. */
 .meals-tip { position: relative; display: inline-flex; }
-.meals-tip__btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--danger); border-radius: 999px; background: var(--danger-soft); color: var(--danger); cursor: pointer; }
+.meals-tip__btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; min-height: 32px; padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: 700; border: 1px solid var(--danger); border-radius: 999px; background: var(--danger-soft); color: var(--danger); cursor: pointer; }
 .meals-tip__btn:hover { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); }
 .meals-tip__pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: max-content; max-width: min(220px, 70vw); padding: var(--space-2) var(--space-3); border: 1px solid var(--danger); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2, var(--shadow-1)); color: var(--danger); font-size: var(--text-sm); font-weight: 700; line-height: 1.35; text-align: left; white-space: normal; }
 .meals-slotwrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
@@ -148,7 +148,9 @@ button.meals-recipe__main:hover { background: var(--surface-2); }
 .meals-day { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
 .meals-day.is-today { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-1); }
 .meals-day.is-past { box-shadow: none; background: transparent; }
-.meals-day.is-past .meals-slot:not(.meals-slot--empty) { opacity: 0.72; }
+/* Past days are quieter, without fading the words below readable contrast. */
+.meals-day.is-past .meals-slot:not(.meals-slot--empty) { background: transparent; }
+.meals-day.is-past .meals-slot__title, .meals-day.is-past .meals-slot__label { color: var(--text-2); }
 .meals-day__head { display: flex; align-items: baseline; gap: var(--space-2); padding: 0 var(--space-1); }
 .meals-day__name { font-weight: 700; }
 .meals-day__date { color: var(--text-2); font-size: var(--text-sm); }
@@ -169,7 +171,8 @@ button.meals-slot--empty:hover { background: var(--surface-2); color: var(--acce
 .meals-slot__meta { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); font-size: var(--text-sm); color: var(--text-2); }
 .meals-slot__meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .meals-slot__note { font-style: italic; }
-.meals-slot__cook { flex: none; display: inline-flex; }
+.meals-slot__cook { flex: none; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.meals-slot__cookname { font-size: var(--text-xs); font-weight: 600; color: var(--text-2); max-width: 6rem; overflow-wrap: anywhere; text-align: center; }
 
 .meals-menu { display: flex; flex-direction: column; gap: var(--space-1); }
 .meals-menu button { display: flex; align-items: center; gap: var(--space-3); min-height: 60px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); text-align: left; color: var(--text); }
@@ -306,8 +309,12 @@ button.meals-slot--empty:hover { background: var(--surface-2); color: var(--acce
 .meals-quickadd form { display: flex; flex-direction: column; gap: var(--space-3); }
 .meals-quickadd__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .meals-quickadd__row .h-segmented button { min-height: 40px; }
+/* Place pickers wrap on a narrow phone (or with large text) rather than pushing the page sideways. */
+.meals .h-segmented { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 480px) { .meals .h-segmented { border-radius: var(--radius-lg); } }
 .meals .h-segmented button { white-space: nowrap; min-height: 40px; }
 .meals-useup { display: flex; flex-direction: column; gap: var(--space-3); border-color: var(--warning); background: color-mix(in srgb, var(--warning-soft) 45%, var(--surface)); }
+.meals-useup__title { font-size: var(--text-lg); }
 .meals-useup p { margin: 0; line-height: 1.45; }
 
 .meals-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
@@ -330,9 +337,20 @@ button.meals-item__main:hover { background: var(--surface-2); }
 /* ───────── Shopping ───────── */
 
 .meals-range { display: flex; flex-direction: column; gap: var(--space-3); }
+.meals-range .h-chip--clickable { min-height: var(--tap); padding: 0 var(--space-4); font-size: var(--text-md); }
+.meals-range .meals-small a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.meals-shopday__title { margin: 0; font-size: var(--text-lg); line-height: 1.3; }
+.meals-shopday__days { margin: var(--space-1) 0 0; line-height: 1.45; }
+.meals-shopday__result { font-size: var(--text-md); }
+.meals-shopday__result a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .meals-range__dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .meals-shopsummary { margin: 0; line-height: 1.45; }
 .meals-shopsection { display: flex; flex-direction: column; gap: var(--space-1); }
+.meals-shopsection__title { font-size: var(--text-lg); }
+/* "Add 42 things to Shopping" wraps rather than running off a narrow screen with big text. */
+.h-btn.meals-addbtn { white-space: normal; max-width: 100%; text-align: center; padding-block: var(--space-2); }
+/* The "Add N things to Shopping" button wraps instead of running off a narrow screen with large text. */
+.meals .h-page__actions { min-width: 0; max-width: 100%; }
 .meals-shopsection ul { list-style: none; margin: 0; padding: 0; }
 .meals-shopline { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .meals-shopline:last-child { border-bottom: 0; }
@@ -345,7 +363,7 @@ button.meals-item__main:hover { background: var(--surface-2); }
 .meals-shopline__amount { color: var(--text-2); font-weight: 600; }
 .meals-shopline__have { font-size: var(--text-sm); font-weight: 600; color: color-mix(in srgb, var(--success) 80%, var(--text)); }
 .meals-shopline__for { font-size: var(--text-sm); overflow-wrap: anywhere; }
-.meals-shopline__price { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; min-height: 40px; min-width: 3.5rem; font-variant-numeric: tabular-nums; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
+.meals-shopline__price { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; min-height: var(--tap); min-width: 3.5rem; font-variant-numeric: tabular-nums; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
 button.meals-shopline__price { padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
 button.meals-shopline__price:hover { background: var(--surface-2); color: var(--text); }
 .meals-shopline__price--none { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
@@ -365,6 +383,7 @@ button.meals-shopline__price:hover { background: var(--surface-2); color: var(--
 .meals-person__allergy { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--danger); }
 .meals-person__allergy svg { flex: none; margin-top: 3px; }
 .meals-settings { display: flex; flex-direction: column; gap: var(--space-4); }
+.meals-settings__title { font-size: var(--text-lg); }
 .meals-settings > p { margin: calc(var(--space-3) * -1) 0 0; }
 .meals-settings .h-input[type='time'] { max-width: 9rem; }
 .meals-settings .h-select { max-width: 22rem; }
@@ -382,17 +401,22 @@ button.meals-shopline__price:hover { background: var(--surface-2); color: var(--
 }
 
 @media (min-width: 1000px) {
-  .meals-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2); align-items: stretch; }
+  /* Four days to a row until there is room for seven that can still hold a warning; space below for the floating Ember button. */
+  .meals-week { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); align-items: stretch; padding-bottom: 72px; }
   .meals-day { padding: var(--space-2); }
   .meals-day__head { flex-wrap: wrap; }
   .meals-slot { flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3) var(--space-2); }
   .meals-slot--empty { flex-direction: row; align-items: center; min-height: 72px; }
-  .meals-slot__cook { align-self: flex-end; }
+  .meals-slot__cook { align-self: flex-end; flex-direction: row; }
   .meals-slot__meta { flex-direction: column; }
   .meals-slot--tip { padding-right: var(--space-2); }
   .meals-slotwrap__tip { top: var(--space-2); right: var(--space-2); }
   .meals-detail { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
   .meals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1500px) {
+  .meals-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 
 /* "Used up" with a way to put it back */

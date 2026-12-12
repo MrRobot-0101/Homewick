@@ -74,7 +74,6 @@ export function PriceModal({ target, onClose }: { target: PriceTarget | null; on
         </>
       }
     >
-      <p className="muted">Homewick uses this for every recipe and shopping list from now on.</p>
       <Field label="Price">
         <div className="meals-money">
           <span>£</span>

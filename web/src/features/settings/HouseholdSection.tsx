@@ -8,7 +8,7 @@ import { useAuth } from '../../lib/auth';
 import { useMembers, useUpdateSettings } from '../../lib/hooks';
 import { Field, IconButton, LoadingBlock, SegmentedControl, Select, Spinner, TextInput, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
-import { AdminOnlyNotice, ErrorNote, FormGroup, Panel, SaveRow, useDraft } from './components';
+import { AdminOnlyNotice, ErrorNote, FormGroup, Panel, SaveRow, useDraft, useReportUnsaved } from './components';
 
 type Region = HouseholdSettings['bankHolidayRegion'];
 
@@ -134,32 +134,41 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
   const postcodeError = d.postcode.trim().length > 12 ? "That's too long for a postcode." : null;
   const invalid = Boolean(nameError || postcodeError);
 
+  async function save(): Promise<boolean> {
+    if (invalid) return false;
+    const patch: SettingsPatch = { ...d, householdName: d.householdName.trim(), postcode: d.postcode.trim().toUpperCase() };
+    try {
+      const saved = await update.mutateAsync(patch);
+      draft.replace(toDraft(saved));
+      toast('Household settings saved', 'success');
+      // The household name is shown in the app's header, which reads it from the sign-in status.
+      if (saved.householdName !== settings.householdName) await refresh();
+      return true;
+    } catch (err) {
+      toastError(err);
+      return false;
+    }
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (invalid) return;
-    const patch: SettingsPatch = { ...d, householdName: d.householdName.trim(), postcode: d.postcode.trim().toUpperCase() };
-    update.mutate(patch, {
-      onSuccess: async (saved) => {
-        draft.replace(toDraft(saved));
-        toast('Household settings saved', 'success');
-        // The household name is shown in the app's header, which reads it from the sign-in status.
-        if (saved.householdName !== settings.householdName) await refresh();
-      },
-      onError: toastError,
-    });
+    void save();
   }
+
+  // Finish setting up's "Done, next" saves these instead of leaving them behind.
+  useReportUnsaved(draft.dirty, save);
 
   return (
     <form className="set-stack" onSubmit={submit} noValidate>
       <SettingsSection title="Name">
         <Panel>
-          <Field label="Household name" hint="Shown at the top of the app and on the wall display." error={nameError}>
+          <Field label="Household name" error={nameError}>
             <TextInput value={d.householdName} onChange={(e) => draft.set({ householdName: e.target.value })} maxLength={60} />
           </Field>
         </Panel>
       </SettingsSection>
 
-      <SettingsSection title="Where home is" description="Used for the weather, how far away things are, and ideas for days out.">
+      <SettingsSection title="Where home is">
         <Panel>
           <LocationPicker
             locationName={d.locationName}
@@ -176,7 +185,7 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
             }
             onClear={() => draft.set({ locationName: '', latitude: null, longitude: null })}
           />
-          <Field label="Postcode" hint="Optional. Handy for anything looked up by postcode, like council bin days." error={postcodeError}>
+          <Field label="Postcode" hint="Optional." error={postcodeError}>
             <TextInput className="set-short" value={d.postcode} onChange={(e) => draft.set({ postcode: e.target.value })} maxLength={12} autoComplete="postal-code" autoCapitalize="characters" placeholder={PLACEHOLDERS.postcode} />
           </Field>
         </Panel>
@@ -194,9 +203,7 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
                     Use that
                   </button>
                 </>
-              ) : (
-                'Reminders, bin days and "today" all follow this.'
-              )
+              ) : undefined
             }
           >
             <Select value={d.timezone} onChange={(e) => draft.set({ timezone: e.target.value })}>
@@ -237,7 +244,7 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
               ]}
             />
           </FormGroup>
-          <Field label="Bank holidays" hint="Which UK bank holidays appear on the calendar.">
+          <Field label="Bank holidays">
             <Select value={d.bankHolidayRegion} onChange={(e) => draft.set({ bankHolidayRegion: e.target.value as Region })}>
               {(Object.keys(REGION_LABEL) as Region[]).map((r) => (
                 <option key={r} value={r}>
@@ -311,7 +318,7 @@ function LocationPicker({
           </IconButton>
         )}
       </div>
-      <Field label={locationName ? 'Change it' : 'Find your town'} hint="Type a town, village or postcode, then pick the right one.">
+      <Field label={locationName ? 'Change it' : 'Find your town'}>
         <span className="set-search">
           <Search size={18} className="set-search__icon" aria-hidden />
           <TextInput type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={PLACEHOLDERS.townOrPostcode} autoComplete="off" enterKeyHint="search" onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
@@ -322,7 +329,7 @@ function LocationPicker({
           )}
         </span>
       </Field>
-      {active && !search.isFetching && search.isError && <p className="set-search__note">Place search isn't available just now. Check the server's internet connection and try again.</p>}
+      {active && !search.isFetching && search.isError && <p className="set-search__note">Place search isn't available just now. Try again later.</p>}
       {active && !search.isFetching && search.data && search.data.length === 0 && <p className="set-search__note">No places found for "{term}". Try a nearby town or the full postcode.</p>}
       {active && search.data && search.data.length > 0 && (
         <ul className="set-results" aria-label="Places found">

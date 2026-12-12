@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellOff, BellRing, Download, Info, Send, ShieldAlert, Smartphone, TriangleAlert } from 'lucide-react';
 import clsx from 'clsx';
-import type { NotificationPrefs } from '@hearth/shared';
+import type { ModuleKey, NotificationPrefs } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useSettings } from '../../lib/hooks';
 import { getPushStatus, isIos, PushError, subscribeToPush, unsubscribeFromPush, useInstallPrompt, type PushStatus } from '../../pwa';
 import { Button, LoadingBlock, Spinner, Switch, TextInput, toast, toastError } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
@@ -89,14 +90,14 @@ function DeviceSection() {
   const phone = touchDevice();
 
   return (
-    <SettingsSection title="Notifications on this device" description="Reminders can pop up here even when Homewick is closed. Each phone, tablet or computer is switched on separately.">
+    <SettingsSection title="Notifications on this device" description="Each device is switched on separately.">
       {!status ? (
         <LoadingBlock label="Checking this device…" />
       ) : !status.supported ? (
         <UnsupportedNotice reason={status.reason} />
       ) : status.permission === 'denied' ? (
         <StatusBlock tone="warn" icon={<ShieldAlert size={22} />} title="Notifications are blocked">
-          <p>This browser has been told not to show notifications from Homewick, so Homewick cannot ask again. To allow them:</p>
+          <p>This browser is blocking notifications from Homewick. To allow them:</p>
           <ol>
             {installed ? (
               <li>Open your phone's Settings, then Apps, then Homewick, then Notifications, and allow them.</li>
@@ -122,7 +123,7 @@ function DeviceSection() {
             </>
           }
         >
-          <p>{me ? `Reminders for ${me.name} arrive here.` : 'Reminders arrive here.'} Signing out on this device stops them.</p>
+          <p>{me ? `Reminders for ${me.name} arrive here.` : 'Reminders arrive here.'}</p>
         </StatusBlock>
       ) : (
         <StatusBlock
@@ -137,7 +138,7 @@ function DeviceSection() {
         >
           <p>
             {status.permission === 'default'
-              ? 'Your browser will ask for permission. Choose Allow so reminders can reach you.'
+              ? 'Your browser will ask for permission. Choose Allow.'
               : 'Turn on to get event, bin and chore reminders here.'}
           </p>
         </StatusBlock>
@@ -150,7 +151,7 @@ function DeviceSection() {
           </span>
           <div className="notif-install__text">
             <strong>{phone ? 'Put Homewick on your home screen' : 'Install Homewick as an app'}</strong>
-            <span className="muted">It opens full screen like any other app, and notifications arrive more reliably.</span>
+            <span className="muted">Notifications arrive more reliably.</span>
           </div>
           <Button icon={<Download size={16} />} loading={install.isPending} onClick={() => install.mutate()}>
             {phone ? 'Install Homewick on this phone' : 'Install Homewick on this computer'}
@@ -165,7 +166,6 @@ function UnsupportedNotice({ reason }: { reason: PushStatus['reason'] }) {
   if (reason === 'ios-needs-install') {
     return (
       <StatusBlock tone="info" icon={<Smartphone size={22} />} title="Add Homewick to your Home Screen first">
-        <p>On iPhone and iPad, notifications only work when Homewick is opened from its Home Screen icon.</p>
         <ol>
           <li>In Safari, tap the Share button.</li>
           <li>Choose Add to Home Screen.</li>
@@ -181,8 +181,7 @@ function UnsupportedNotice({ reason }: { reason: PushStatus['reason'] }) {
     return (
       <StatusBlock tone="warn" icon={<TriangleAlert size={22} />} title="Notifications need a secure address">
         <p>
-          Browsers only allow notifications on addresses that start with <strong>https://</strong>. Open Homewick through its secure address and try again. Until then, reminders
-          still collect under the bell inside Homewick.
+          Browsers only allow notifications on addresses that start with <strong>https://</strong>. Until then, reminders still collect under the bell.
         </p>
       </StatusBlock>
     );
@@ -244,54 +243,58 @@ interface PrefRow {
   label: string;
   description: string;
   time?: { key: TimePref; label: string };
+  /** Left out when this area is switched off for the household. */
+  module?: ModuleKey;
+  /** Grown-ups only (children can't use these areas). */
+  adultOnly?: boolean;
 }
 
 const PREF_GROUPS: { title: string; rows: PrefRow[] }[] = [
   {
     title: 'Reminders',
     rows: [
-      { key: 'eventReminders', label: 'Events', description: 'At the reminder times set on each event you are part of.' },
+      { key: 'eventReminders', label: 'Events', description: 'Before your events, and when one is added or moved.' },
       { key: 'binReminders', label: 'Bin night', description: 'The evening before a collection, with which bins go out.', time: { key: 'binReminderTime', label: 'Remind me at' } },
-      { key: 'choreReminders', label: 'Chores', description: 'A nudge at 4pm if any of your chores for the day are not ticked off.' },
+      { key: 'choreReminders', label: 'Chores', description: 'At 4pm if any of your chores are not ticked off.', module: 'chores' },
       { key: 'dailyDigest', label: 'Daily summary', description: "One message with the day's events, chores and bins.", time: { key: 'dailyDigestTime', label: 'Send it at' } },
     ],
   },
   {
     title: 'Family activity',
-    rows: [{ key: 'listChanges', label: 'List changes', description: 'When someone else adds to a shared list.' }],
+    rows: [{ key: 'listChanges', label: 'List changes', description: 'When someone adds to a shared list, or gives you a job on one.', module: 'lists' }],
   },
   {
     title: 'Out and about',
     rows: [
-      { key: 'leaveNowReminders', label: 'Time to leave', description: 'A nudge when it is time to set off, worked out from where you are. Needs location sharing.' },
+      { key: 'leaveNowReminders', label: 'Time to leave', description: 'When it is time to set off. Needs location sharing.' },
       { key: 'placeReminders', label: 'Places', description: 'Reminders when you arrive at or leave a saved place.' },
     ],
   },
   {
     title: 'Ember',
-    rows: [{ key: 'assistantBriefings', label: 'Briefings from Ember', description: 'Morning, evening and week-ahead updates.' }],
+    rows: [{ key: 'assistantBriefings', label: 'Briefings from Ember', description: 'Like “Bins tonight, swimming at 5”.' }],
   },
   {
     title: 'Renewals and bills',
-    rows: [{ key: 'renewalReminders', label: 'Renewal reminders', description: 'Insurance, MOT and other renewals coming up, and when a better energy deal appears.' }],
+    rows: [{ key: 'renewalReminders', label: 'Renewal reminders', description: 'Insurance, MOT and other renewals, and better energy deals.', module: 'renewals', adultOnly: true }],
   },
   {
     title: 'Around the house',
     rows: [
-      { key: 'houseReminders', label: 'Home upkeep', description: 'Servicing, warranties running out and the mortgage deal ending.' },
-      { key: 'moneyReminders', label: 'Money', description: 'Payments about to go out, budgets and price rises.' },
-      { key: 'vehicleReminders', label: 'Vehicles', description: 'MOT, tax, servicing, finance payments and charging.' },
-      { key: 'smartHomeAlerts', label: 'Smart home alerts', description: 'The washing has finished, a door has been left open, and similar.' },
+      { key: 'houseReminders', label: 'Home upkeep', description: 'Servicing, warranties running out and the mortgage deal ending.', module: 'house', adultOnly: true },
+      { key: 'moneyReminders', label: 'Money', description: 'Payments about to go out, budgets and price rises.', module: 'money', adultOnly: true },
+      { key: 'vehicleReminders', label: 'Vehicles', description: 'MOT, tax, servicing, finance payments and charging.', module: 'vehicles', adultOnly: true },
+      { key: 'smartHomeAlerts', label: 'Smart home alerts', description: 'Like the washing finishing, or a door left open.', module: 'smarthome' },
     ],
   },
   {
     title: 'Family life',
     rows: [
-      { key: 'occasionReminders', label: 'Occasions and presents', description: 'Birthdays and anniversaries coming up, and presents still to buy.' },
-      { key: 'tripReminders', label: 'Trips', description: 'Holidays coming up, payments due and passports to check.' },
-      { key: 'petReminders', label: 'Pets', description: 'Feeding, medication, vet visits and vaccinations.' },
-      { key: 'medicineReminders', label: 'Medicines', description: 'A dose that is due, one reminder if it hasn\u2019t been logged, and running low. Medicine names stay out unless the person chooses.' },
-      { key: 'mealReminders', label: 'Meals and food', description: 'Tonight\u2019s meal, and food that is about to go off.' },
+      { key: 'occasionReminders', label: 'Occasions and presents', description: 'Birthdays and anniversaries coming up, and presents still to buy.', module: 'occasions' },
+      { key: 'tripReminders', label: 'Trips', description: 'Holidays coming up, payments due and passports to check.', module: 'trips' },
+      { key: 'petReminders', label: 'Pets', description: 'Feeding, medication, vet visits and vaccinations.', module: 'pets' },
+      { key: 'medicineReminders', label: 'Medicines', description: 'A dose that is due, one reminder if it hasn\u2019t been logged, and running low. Medicine names stay out unless the person chooses.', module: 'medicines' },
+      { key: 'mealReminders', label: 'Meals and food', description: 'Tonight\u2019s meal, and food that is about to go off.', module: 'meals' },
     ],
   },
 ];
@@ -300,7 +303,10 @@ const SAVE_PREFS_KEY = ['notifications', 'prefs', 'save'] as const;
 
 function PreferencesSection() {
   const qc = useQueryClient();
-  const { me } = useAuth();
+  const { me, isAdult } = useAuth();
+  const disabled = useSettings()?.disabledModules;
+  // Only the switches for areas this person can use: no Money or Vehicles for a child, nothing for an area that is off.
+  const groups = PREF_GROUPS.map((g) => ({ ...g, rows: g.rows.filter((r) => (!r.adultOnly || isAdult) && !(r.module && disabled?.includes(r.module))) })).filter((g) => g.rows.length > 0);
   const prefsQuery = useQuery({ queryKey: notificationKeys.prefs, queryFn: () => api.get<NotificationPrefs>('/api/notifications/prefs') });
   const prefs = prefsQuery.data;
 
@@ -326,7 +332,7 @@ function PreferencesSection() {
   return (
     <SettingsSection
       title="What to tell me about"
-      description={me ? `These are ${me.name}'s choices. They apply on every device ${me.name} is signed in to, and to the list under the bell.` : undefined}
+      description={me ? `${me.name}'s choices, on every device.` : undefined}
       actions={save.isPending ? <Spinner size={18} /> : undefined}
     >
       {prefsQuery.isPending ? (
@@ -339,7 +345,7 @@ function PreferencesSection() {
           </Button>
         </div>
       ) : (
-        PREF_GROUPS.map((group) => (
+        groups.map((group) => (
           <div key={group.title} className="notif-prefs" role="group" aria-label={group.title}>
             <h3 className="notif-prefs__title">{group.title}</h3>
             {group.rows.map((row) => (

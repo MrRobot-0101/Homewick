@@ -174,8 +174,8 @@ const NO_INPUT: ToolDef['schema'] = { type: 'object', properties: {}, additional
 
 const SLOTS = ['breakfast', 'lunch', 'dinner'] as const satisfies readonly MealSlot[];
 
-/** How the meals module words a meal it could not check for allergies ("Only the name was checked…"). */
-const UNCHECKED = /not checked|only the name was checked/i;
+/** How the meals module words a meal it could not check for allergies ("…so we can’t check it for Sam’s allergies"). */
+const UNCHECKED = /not checked|only the name was checked|can[’']t check it for/i;
 
 /** What is known about a meal's ingredients, in words Ember can repeat. Never "safe". */
 const ALLERGY_WORDS = {

@@ -10,7 +10,6 @@ import type {
   InventoryItem,
   IsoDate,
   List,
-  ListItemInput,
   MealRequest,
   MealRequestInput,
   MealSettings,
@@ -32,6 +31,8 @@ import type {
   RecipeIngredient,
   RecipeInput,
   RecipeSummary,
+  ShoppingAddInput,
+  ShoppingAddResult,
   ShoppingPlan,
   StarterRecipe,
   StorageSuggestion,
@@ -39,8 +40,6 @@ import type {
   UseItUp,
 } from '@hearth/shared';
 import { api, qs } from '../../lib/api';
-import { outbox } from '../../lib/outbox';
-import { listItemAddChange, listItemStandIn } from '../lists/data';
 
 /* Every key starts with the 'meals' topic so realtime invalidation reaches it. */
 const ALL = ['meals'] as const;
@@ -137,33 +136,21 @@ export function useDateSuggestion(name: string, place: StorePlace, enabled: bool
 
 /* ───────── Shopping & prices ───────── */
 
-export const useShopping = (from: IsoDate, to: IsoDate) => useQuery({ queryKey: ['meals', 'shopping', from, to], queryFn: () => api.get<ShoppingPlan>(`/api/meals/shopping${qs({ from, to })}`), placeholderData: keepPreviousData });
+/** A date range, or one shop on the family's shopping day (`this` = the next shop, `next` = the one a week later). */
+export type ShoppingRange = { from: IsoDate; to: IsoDate } | { shop: 'this' | 'next' };
+export const useShopping = (range: ShoppingRange, enabled = true) =>
+  useQuery({ queryKey: ['meals', 'shopping', range], queryFn: () => api.get<ShoppingPlan>(`/api/meals/shopping${qs(range)}`), placeholderData: keepPreviousData, enabled });
 export const usePrices = (enabled = true) => useQuery({ queryKey: ['meals', 'prices'], queryFn: () => api.get<PriceEntry[]>('/api/meals/prices'), enabled });
 export const useSavePrice = () => useMealsMutation((input: PriceInput) => api.put<PriceEntry>('/api/meals/prices', input));
 
 /* The family's ordinary lists: shopping goes there through the lists API, so it behaves like anything else on a list. */
 export const useLists = (enabled = true) => useQuery({ queryKey: ['lists'], queryFn: () => api.get<List[]>('/api/lists'), enabled });
 
-/** Add lines to one of the family's lists, one at a time so the list's own merging ("already on the list") applies. Returns how many went on. */
-export function useSendToList() {
+/** Put the shopping on a list. The server leaves off anything already on it and not ticked off, so pressing again adds nothing twice. */
+export function useAddShopping() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ listId, items }: { listId: ID; items: ListItemInput[] }) => {
-      let added = 0;
-      const list = { id: listId, name: qc.getQueryData<List[]>(['lists'])?.find((l) => l.id === listId)?.name ?? 'the list' };
-      try {
-        for (const item of items) {
-          // With no signal each line is kept on the device and added when it is back (lib/outbox).
-          await outbox.send(listItemAddChange(list, listItemStandIn(listId, item, null), item));
-          added++;
-        }
-      } catch (err) {
-        // Say how far it got rather than pretending nothing happened.
-        if (added > 0) throw new Error(`Only ${added} of ${items.length} items were added — ${err instanceof Error ? err.message : 'something went wrong'}`);
-        throw err;
-      }
-      return added;
-    },
+    mutationFn: (input: ShoppingAddInput) => api.post<ShoppingAddResult>('/api/meals/shopping/add', input),
     onSettled: () => qc.invalidateQueries({ queryKey: ['lists'] }),
   });
 }

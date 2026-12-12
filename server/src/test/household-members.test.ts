@@ -137,6 +137,8 @@ describe('scenario 6: a family member leaves', () => {
     const setup = await ok<{ people: { id: string; name: string }[] }>(t, alex.cookie, 'GET', '/api/smarthome/setup');
     const maya = setup.people.find((p) => p.name === 'Maya')!;
     await ok(t, alex.cookie, 'PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId: finn.member.id, included: true }] });
+    // Whether someone is home is only shown once they switch it on themselves.
+    await ok(t, finn.cookie, 'PUT', '/api/smarthome/presence/me', { shown: true });
     const before = await ok<SmartHomeView>(t, alex.cookie, 'GET', '/api/smarthome');
     expect(before.presence.some((p) => p.memberId === finn.member.id)).toBe(true);
 

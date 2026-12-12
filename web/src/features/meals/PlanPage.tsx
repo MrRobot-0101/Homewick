@@ -162,6 +162,7 @@ export function PlanPage() {
                           {mine ? 'You' : (who?.name ?? 'Someone')} would like {r.title}
                         </strong>
                         {r.note && <span className="muted">“{r.note}”</span>}
+                        {(r.warnings?.length ?? 0) > 0 && <Warnings warnings={r.warnings!} compact />}
                       </span>
                       {isAdult && (
                         <Button size="sm" variant="primary" onClick={() => setPlacing(r)}>
@@ -195,8 +196,8 @@ export function PlanPage() {
                 <strong>Nothing planned for this week yet</strong>
                 <p className="muted">
                   {noRecipes
-                    ? 'Start by adding a few recipes — the starter set is one tap — then let Homewick plan the week, or tap a day to fill it in yourself.'
-                    : 'Tap a day to add a meal, or let Homewick suggest a whole week around what you like and what is in the house.'}
+                    ? 'Add a few recipes, then let Homewick plan the week.'
+                    : 'Tap a day to add a meal, or let Homewick plan the week.'}
                 </p>
                 <div className="meals-hint__actions">
                   {noRecipes ? (
@@ -243,10 +244,10 @@ export function PlanPage() {
                     const cook = meal.cookId ? members.get(meal.cookId) : null;
                     const clickable = isAdult || !!meal.recipeId;
                     const Tag = clickable && !isDisplay ? 'button' : 'div';
-                    const loud = meal.warnings.some((w) => w.kind === 'allergy' || w.kind === 'unchecked');
+                    const loud = date >= today && meal.warnings.some((w) => w.kind === 'allergy' || w.kind === 'unchecked');
                     // The quiet reminder sits beside the card as a tap-to-show shield (a button can't hold another
                     // button). The wall display can't be tapped, so it keeps the written line.
-                    const tip = !loud && !isDisplay && meal.safetyNote ? meal.safetyNote : null;
+                    const tip = !loud && !isDisplay && date >= today && meal.safetyNote ? meal.safetyNote : null;
                     const card = (
                       <Tag key={slot} type={Tag === 'button' ? 'button' : undefined} className={clsx('meals-slot', loud && 'meals-slot--allergy', tip && 'meals-slot--tip')} onClick={Tag === 'button' ? () => open(date, slot, meal) : undefined}>
                         <span className="meals-slot__emoji" aria-hidden>
@@ -267,14 +268,18 @@ export function PlanPage() {
                             </span>
                             {meal.note && <span className="meals-slot__note">{meal.note}</span>}
                           </span>
-                          <Warnings warnings={meal.warnings} checkLabel={meal.checkLabel} compact />
+                          {/* Past meals have been eaten: their warnings are only noise now (someone may have joined since). */}
+                          {date >= today && <Warnings warnings={meal.warnings} checkLabel={meal.checkLabel} compact />}
                           {/* The loud warnings already say it; otherwise (and always on the wall display) the plain reminder. */}
-                          {!loud && isDisplay && <SafetyNote text={meal.safetyNote} compact />}
+                          {!loud && isDisplay && date >= today && <SafetyNote text={meal.safetyNote} compact />}
                         </span>
                         {cook && (
                           <span className="meals-slot__cook" title={`${cook.name} is cooking`}>
                             <Avatar member={cook} size={30} />
-                            <span className="sr-only">{cook.name} is cooking</span>
+                            <span className="meals-slot__cookname">
+                              {cook.name}
+                              <span className="sr-only"> is cooking</span>
+                            </span>
                           </span>
                         )}
                       </Tag>

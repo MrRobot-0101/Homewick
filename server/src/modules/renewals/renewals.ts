@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ID, IsoDate, Renewal, RenewalHistoryEntry, RenewalView } from '@hearth/shared';
-import type { Migration } from '../../core/types.js';
+import type { Migration, RenewedElsewhere } from '../../core/types.js';
+import { pickSameBill } from '../../core/same-bill.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { dayOfMonth, daysBetween, defaultReminders, isRealDate, rollForward, stageFor, tidyReminders, tipFor } from './advice.js';
-import { renewalsChanged, renewalsHooks } from './costs.js';
+import { SUBJECT_BY_KIND, renewalsChanged, renewalsHooks } from './costs.js';
 import { KINDS, RENEWAL_KINDS } from './data.js';
 import { renewalsState, safeTimezone } from './state.js';
 
@@ -155,6 +156,8 @@ export interface RenewalsStore {
   upcoming(days: number, memberId?: ID | null): RenewalView[];
   /** Ids of the adults (admins included) in the household. */
   adultIds(): ID[];
+  /** The same bill was renewed in Vehicles or Our home: roll the matching renewal on to the same date. */
+  followRenewal(e: RenewedElsewhere): boolean;
 }
 
 const isAdult = (req: FastifyRequest): boolean => req.auth?.role === 'admin' || req.auth?.role === 'adult';
@@ -466,10 +469,34 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
       { field: 'Next date', from: current.renewal_date, to: archived ? null : renewalDate },
     ]);
     renewalsChanged(app);
+    // The same bill kept in Vehicles or Our home (the car insurance, the MOT, the boiler service) moves on too.
+    const subject = SUBJECT_BY_KIND[current.kind as Renewal['kind']];
+    if (!archived && subject) {
+      const e: RenewedElsewhere = { subject, from: current.renewal_date, to: renewalDate, price: price !== null && current.price_period !== 'month' ? price : null, hint: current.title };
+      app.services.vehicles?.followRenewal(e);
+      app.services.house?.followRenewal(e);
+    }
     return viewOf(current.id);
   });
 
-  return { today, list, upcoming, adultIds };
+  function followRenewal(e: RenewedElsewhere): boolean {
+    const kinds = Object.entries(SUBJECT_BY_KIND)
+      .filter(([, s]) => s === e.subject)
+      .map(([kind]) => kind);
+    const rows = (q.active.all() as RenewalRow[]).filter((r) => kinds.includes(r.kind) && r.repeat_months !== null);
+    const current = pickSameBill(rows, e, (r) => r.renewal_date, (r) => r.title);
+    if (!current) return false;
+    const price = e.price !== null && current.price_period !== 'month' ? money(e.price) : current.price;
+    db.transaction(() => {
+      q.insertHistory.run({ id: newId(), renewal_id: current.id, date: current.renewal_date, provider: current.provider, price, saving: null, recorded_at: nowIso() });
+      q.update.run({ ...current, price, renewal_date: e.to, anchor_day: dayOfMonth(e.to) });
+    })();
+    if (price !== current.price) renewalsHooks(app).priceSet(current.id);
+    renewalsChanged(app);
+    return true;
+  }
+
+  return { today, list, upcoming, adultIds, followRenewal };
 }
 
 /** Guard for routes that answer children and displays with a plain "no" rather than through route config. */

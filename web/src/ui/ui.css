@@ -1,5 +1,8 @@
 /* Buttons */
 .h-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-4); border-radius: var(--radius-full); border: 1px solid transparent; font-weight: 600; font-size: var(--text-md); white-space: nowrap; transition: background 0.15s var(--ease), transform 0.1s var(--ease), border-color 0.15s; }
+/* With large text on a narrow phone a button's words wrap inside it rather than running off the screen
+   (Settings already did this; now every page does). It never shrinks for its neighbours, as before. */
+.h-btn:not(.h-btn--block) { white-space: normal; flex-shrink: 0; max-width: 100%; }
 .h-btn:active:not(:disabled) { transform: scale(0.97); }
 .h-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .h-btn--sm { min-height: 34px; padding: 0 var(--space-3); font-size: var(--text-sm); }
@@ -71,6 +74,7 @@
 .h-field__label { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
 .h-field__hint { font-size: var(--text-xs); color: var(--text-3); }
 .h-field__error { font-size: var(--text-xs); color: var(--danger); }
+.h-field__live { display: contents; }
 .h-input { width: 100%; min-height: var(--tap); padding: 0 var(--space-3); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); transition: border-color 0.15s, box-shadow 0.15s; }
 .h-input::placeholder { color: var(--text-3); }
 .h-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -104,10 +108,19 @@
 .h-chip__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--chip-color); flex: none; }
 
 .h-swatches, .h-emojis { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.h-swatch { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border); display: grid; place-items: center; }
+.h-swatch { width: var(--tap); height: var(--tap); border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border); display: grid; place-items: center; }
 .h-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--text); }
 .h-emoji { width: 44px; height: 44px; border-radius: var(--radius-md); border: 1px solid transparent; background: var(--surface-2); font-size: 1.25rem; }
 .h-emoji.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+
+/* Small controls keep their look but get a full 44×44 px tap area: an invisible layer, centred on the
+   control, that is at least --tap in each direction. */
+.h-btn--sm, .h-iconbtn--sm, .h-segmented button, .h-switch__track, .h-chip--clickable { position: relative; }
+.h-btn--sm::after, .h-iconbtn--sm::after, .h-segmented button::after, .h-switch__track::after, .h-chip--clickable::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap)); height: max(100%, var(--tap)); transform: translate(-50%, -50%);
+}
+/* A checkbox with no words beside it: the whole 44 px square is the target. */
+.h-check:not(:has(.h-check__label)) { min-width: var(--tap); justify-content: center; }
 
 /* People */
 .h-avatar { display: inline-grid; place-items: center; border-radius: 50%; border: 2px solid var(--border); line-height: 1; flex: none; user-select: none; }

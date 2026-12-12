@@ -1382,12 +1382,15 @@ describe('money module', () => {
       await t.api('POST', '/api/money/spends', { amount: 64, category: fun.id });
       await t.api('PATCH', '/api/money/categories/food', { monthlyLimit: 460 });
       await t.api('POST', '/api/money/goals', { name: 'Car fund', target: 500, startDate: '2026-06-01', targetDate: '2027-06-01' });
+      // The £433.33 estimate alone is not spending: nothing is "nearly used up" until money really goes out.
+      expect((await t.api<MoneySummary>('GET', '/api/money/summary')).body.alerts.some((a) => a.kind === 'nearly-over-budget')).toBe(false);
+      await t.api('POST', '/api/money/spends', { amount: 420, category: 'food' });
 
       const s = (await t.api<MoneySummary>('GET', '/api/money/summary')).body;
       // Committed: 950 + 45 + 35 + 5 firm — the free trial is still running today, so it is not current spending (it is
       // in the upcoming payments and the forecast from the day it is paid for); the £433.33 food estimate apart;
       // used: both, plus the £64 logged in Fun.
-      expect(s).toMatchObject({ month: '2026-12', income: 2800, used: 1532.33, committed: 1035, estimated: 433.33, planned: 0, allowance: 0, spent: 64, left: 1267.67, saved: 0, setUp: true });
+      expect(s).toMatchObject({ month: '2026-12', income: 2800, used: 1532.33, committed: 1035, estimated: 433.33, planned: 0, allowance: 0, spent: 484, left: 1267.67, saved: 0, setUp: true });
       expect(s.next7).toEqual({ total: 80, count: 2 }); // Sky on the 10th, gym on the 12th
       expect(s.next30.count).toBe(4);
       expect(s.next30.total).toBe(1037.99);
@@ -1414,7 +1417,7 @@ describe('money module', () => {
       expect(alert('notice-deadline')).toMatchObject({ title: 'Last day to give notice on Sky: 21 December', date: '2026-12-21' });
       expect(alert('contract-ending')).toMatchObject({ title: 'Gym contract ends on 15 January 2027' });
       expect(alert('over-budget')).toMatchObject({ title: 'Fun is over budget', detail: '£64 used of £50 this month — £14 over.' });
-      expect(alert('nearly-over-budget')).toMatchObject({ title: 'Food and groceries is nearly used up' });
+      expect(alert('nearly-over-budget')).toMatchObject({ title: 'Food and groceries is nearly used up', detail: '£40 left of £460 with 25 days of the month to go.' });
       expect(alert('trial-ending')).toMatchObject({ title: 'Free trial of Audiobooks ends in 8 days' });
       expect(alert('review-due')).toMatchObject({ title: 'Is Old magazine still worth it?' });
       expect(alert('goal-behind').title).toMatch(/Car fund is falling behind/);
@@ -1515,6 +1518,24 @@ describe('money with the other areas', () => {
     expect(after.byCategory.find((c) => c.category === 'insurance')?.monthly).toBe(50);
     expect(inRunning(after, 'car-insurance').map((i) => i.ref)).toEqual([renewalRef]);
     expect((await ok<CostItem[]>('GET', '/api/costs')).filter((c) => c.module === 'money').map((c) => c.label)).toEqual(['Admiral DD']);
+  });
+
+  it('dates a new car’s first MOT when it is really due, not a year early', async () => {
+    const v = await ok<{ id: string }>('POST', '/api/vehicles', { nickname: 'The Niro', fuel: 'electric' });
+    await ok('POST', `/api/vehicles/${v.id}/dates`, { kind: 'mot', title: 'First MOT', dueDate: addMonths(today, 14), cost: 54.85, costPeriod: 'year' });
+    const f = await forecast();
+    expect(f.byCategory.find((c) => c.category === 'transport')?.total ?? 0).toBe(0);
+    const item = (await running()).items.find((i) => i.label.includes('Niro'));
+    expect(item?.label).toBe('The Niro first MOT');
+  });
+
+  it('does not call two insurances "the same bill" just because both are insurance', async () => {
+    await ok('POST', '/api/renewals', { kind: 'home-insurance', title: 'Home insurance — buildings and contents', provider: 'Wendleshire Mutual', renewalDate: addMonths(today, 4), price: 25.5, pricePeriod: 'month' });
+    await ok('POST', '/api/money/payments', { name: 'Life insurance', kind: 'direct-debit', category: 'insurance', amount: 24.5, frequency: 'monthly', paymentDay: 8 });
+    expect((await summary()).alerts.find((a) => a.kind === 'lookalike')).toBeUndefined();
+    // The same supplier still is: a payment to Wendleshire Mutual at nearly the same figure.
+    await ok('POST', '/api/money/payments', { name: 'Wendleshire Mutual DD', kind: 'direct-debit', category: 'insurance', amount: 26, frequency: 'monthly', paymentDay: 3 });
+    expect((await summary()).alerts.find((a) => a.kind === 'lookalike')?.sameCost?.reason).toMatch(/^same supplier/);
   });
 
   it('counts broadband kept in Our home and in Renewals once, and asks when the prices are far apart', async () => {

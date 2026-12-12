@@ -487,8 +487,8 @@ export function checkPassport(
       return {
         level: 'problem',
         code: 'three-months',
-        title: `${name}’s passport may not be accepted`,
-        detail: `Most of Europe wants a British passport valid for at least 3 months after the day you leave — so until ${longDate(needsUntil)}. This one expires on ${expires} — check the entry rules and renew if needed.`,
+        title: `${name}’s passport runs out too soon for this trip`,
+        detail: `Most of Europe wants a British passport valid for at least 3 months after the day you leave — so until ${longDate(needsUntil)}. This one expires on ${expires}. Renew it before you go, and check the rules on GOV.UK.`,
       };
     }
     if (!passport.issueDate) {
@@ -503,8 +503,8 @@ export function checkPassport(
       return {
         level: 'problem',
         code: 'ten-years',
-        title: `${name}’s passport may not be accepted`,
-        detail: `It was issued on ${longDate(passport.issueDate)}, which is 10 years or more before you arrive. Most of Europe will not accept it even though it has not expired — check the entry rules and renew if needed.`,
+        title: `${name}’s passport is too old for this trip`,
+        detail: `It was issued on ${longDate(passport.issueDate)}, which is 10 years or more before you arrive. Most of Europe will not accept it even though it has not expired. Renew it before you go, and check the rules on GOV.UK.`,
       };
     }
     return { level: 'ok', code: 'ok', title: `${name}’s passport looks fine for this trip`, detail: `Valid until ${expires}. Check the entry requirements on GOV.UK before you go — rules change.` };
@@ -517,8 +517,8 @@ export function checkPassport(
       return {
         level: 'problem',
         code: 'six-months',
-        title: `${name}’s passport may not be accepted`,
-        detail: `${where} usually asks for at least ${periodText(period)} left on a British passport on the day you arrive. This one expires on ${expires}, before ${longDate(onArrival)} — check the entry rules and renew if needed.`,
+        title: `${name}’s passport runs out too soon for this trip`,
+        detail: `${where} usually asks for at least ${periodText(period)} left on a British passport on the day you arrive. This one expires on ${expires}, before ${longDate(onArrival)}. Renew it before you go, and check the rules on GOV.UK.`,
       };
     }
     // Six months on arrival but not on the way home: some airlines and borders count from the return.
@@ -541,8 +541,8 @@ export function checkPassport(
       return {
         level: 'problem',
         code: 'validity',
-        title: `${name}’s passport may not be accepted`,
-        detail: `${where} usually asks for a British passport valid for at least ${periodText(opts.validity)} ${anchorText(opts.validity)} — so until ${longDate(needsUntil)}. This one expires on ${expires} — check the entry rules and renew if needed.`,
+        title: `${name}’s passport runs out too soon for this trip`,
+        detail: `${where} usually asks for a British passport valid for at least ${periodText(opts.validity)} ${anchorText(opts.validity)} — so until ${longDate(needsUntil)}. This one expires on ${expires}. Renew it before you go, and check the rules on GOV.UK.`,
       };
     }
     return usual;

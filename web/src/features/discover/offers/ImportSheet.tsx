@@ -4,6 +4,7 @@ import type { OfferDraft, OfferInput, OfferKind } from '@hearth/shared';
 import { Button, Checkbox, Field, Modal, SegmentedControl, Select, TextArea, TextInput, toast } from '../../../ui';
 import { KIND_LABELS, useMemberships, useOfferActions } from './data';
 import { useDemo } from '../../demo';
+import { parseTypedNumber } from '../../../lib/typedNumber';
 
 type Mode = 'email' | 'link' | 'manual';
 
@@ -18,10 +19,8 @@ export function blankDraft(origin: OfferDraft['origin'] = 'manual'): OfferDraft 
 }
 
 const num = (s: string): number | null => {
-  const v = s.trim().replace(/^£/, '');
-  if (!v) return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  const n = parseTypedNumber(s);
+  return n !== null && Number.isFinite(n) && n >= 0 ? n : null;
 };
 const toLocalInput = (iso: string | null) => {
   if (!iso) return '';
@@ -131,7 +130,7 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
           <Field label="Offer price (£)">
             <TextInput inputMode="decimal" value={now} onChange={(e) => setNow(e.target.value)} placeholder="19.00" />
           </Field>
-          <Field label="Their “was” price (£)" hint="As the provider states it: Homewick does not treat it as checked">
+          <Field label="Their “was” price (£)" hint="As the provider states it">
             <TextInput inputMode="decimal" value={std} onChange={(e) => setStd(e.target.value)} placeholder="49.00" />
           </Field>
           <Field label="Price is">
@@ -182,7 +181,7 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
       <Field label="Terms and restrictions">
         <TextArea rows={2} value={d.restrictions} onChange={(e) => set({ restrictions: e.target.value })} maxLength={2000} />
       </Field>
-      <Field label="Member code (optional)" hint="Kept for grown-ups only, in the app. Never in calendar feeds, search or the activity log.">
+      <Field label="Member code (optional)" hint="Only grown-ups can see it.">
         <TextInput value={d.code ?? ''} onChange={(e) => set({ code: e.target.value })} maxLength={60} autoComplete="off" spellCheck={false} />
       </Field>
       <Checkbox checked={confirmed} onChange={setConfirmed} label="I’ve checked these details against the offer itself" />
@@ -261,7 +260,7 @@ export function ImportSheet({ open, onClose, defaults }: { open: boolean; onClos
           {mode === 'email' && (
             <form className="ofr-form" onSubmit={readEmail}>
               <p className="muted ofr-small">
-                Paste a promotional email (a membership scheme, a venue’s newsletter…) or open a saved .eml file. Homewick reads it here, on your server, with simple rules: no AI and nothing sent anywhere.
+                Paste a promotional email or open a saved .eml file.
               </p>
               <Field label="The email">
                 <TextArea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the whole email here" />
@@ -281,8 +280,8 @@ export function ImportSheet({ open, onClose, defaults }: { open: boolean; onClos
             <form className="ofr-form" onSubmit={readLink}>
               <p className="muted ofr-small">
                 {demo
-                  ? 'Share a link to an offer. This is the demo household, so Homewick fetches nothing: it keeps the link and you type in the details.'
-                  : 'Share a link to an offer. Homewick reads the page only from sites whose terms allow it (such as Wowcher); for others it keeps the link and you type in the details.'}
+                  ? 'Share a link to an offer. In the demo nothing is fetched, so type in the details.'
+                  : 'Share a link to an offer. Homewick reads the page only from sites that allow it; for others, type in the details.'}
               </p>
               <Field label="Link">
                 <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.wowcher.co.uk/deal/…" required />

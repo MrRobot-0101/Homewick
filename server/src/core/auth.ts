@@ -109,6 +109,16 @@ export const authMigrations: Migration[] = [
     `,
   },
   ...trustMigrations,
+  {
+    // Adds columns only. A "someone new" invite remembers the role the admin chose for it (an older invite
+    // without one makes a child, never a grown-up), and a device request made by joining with one remembers
+    // the person that join made, so turning the request down removes them again.
+    id: 'core-auth-004-invite-role',
+    sql: `
+      ALTER TABLE invites ADD COLUMN role TEXT;
+      ALTER TABLE devices ADD COLUMN joined_member_id TEXT REFERENCES members(id) ON DELETE SET NULL;
+    `,
+  },
 ];
 
 interface MemberRow {
@@ -145,7 +155,12 @@ interface InviteRow {
   used_at: string | null;
   /** `recovery` links come only from the server's command line: they also approve the device they are opened on. */
   kind: 'invite' | 'reset' | 'recovery';
+  /** A "someone new" invite: the role the admin chose. Null on older invites, which make a child. */
+  role: 'adult' | 'child' | null;
 }
+
+/** The role a "someone new" invite gives: what the admin chose, else (an older invite) a child, never a grown-up. */
+export const inviteRole = (inv: Pick<InviteRow, 'role'>): 'adult' | 'child' => (inv.role === 'adult' ? 'adult' : 'child');
 
 const toMember = (r: MemberRow): Member => ({
   id: r.id,
@@ -225,6 +240,14 @@ export class Limiter {
   lockedFor(key: string): number {
     const b = this.buckets.get(key);
     return b ? Math.max(0, b.lockUntil - this.now()) : 0;
+  }
+
+  /** Wrong tries left before the key is paused. */
+  triesLeft(key: string): number {
+    const b = this.buckets.get(key);
+    const now = this.now();
+    if (!b || now - b.lastAt > DAY || now - b.firstAt > this.windowMs) return this.limit;
+    return Math.max(0, this.limit - b.fails);
   }
 
   /** Record a miss. Returns the lock length if this miss locked the key. */
@@ -732,7 +755,9 @@ export function registerAuth(app: FastifyInstance): void {
       });
       throw httpError(429, 'locked', `Too many wrong PINs. Try again in ${waitText(locked)}.`);
     }
-    throw httpError(401, 'wrong_pin', 'That PIN is not right');
+    // Say so before the pause, not only after it.
+    const left = Math.min(perMember.triesLeft(row.id), perClient.triesLeft(ipKey));
+    throw httpError(401, 'wrong_pin', left === 1 ? 'That PIN is not right. One more wrong try and signing in pauses for a while.' : 'That PIN is not right');
   }
 
   /**
@@ -771,6 +796,17 @@ export function registerAuth(app: FastifyInstance): void {
       if (device.display_link_id && q.displayLink.get(device.display_link_id)) startSession(req, reply, 'display', null, device.display_link_id, device.id);
     },
     dropSessions: (ids) => app.bus.drop?.(ids),
+    startMemberSession(req, reply, device) {
+      const row = device.requested_by ? memberRow(device.requested_by) : undefined;
+      if (!row || (!row.pin_hash && pinRequiredFor(app, row.role))) return;
+      startSession(req, reply, row.role, row.id, null, device.id);
+      activity(req, { action: 'signed-in', recordType: 'member', recordId: row.id, summary: `${row.name} signed in on ${deviceOf(req)}, just approved`, memberId: row.id });
+    },
+    removeJoinedMember(req, memberId, by) {
+      const row = memberRow(memberId);
+      if (!row) return;
+      removeMember(req, row, `${by.name} turned down ${row.name}'s request to join, so ${row.name} was removed from the family`);
+    },
   });
 
   /*
@@ -986,19 +1022,22 @@ export function registerAuth(app: FastifyInstance): void {
 
   /* Invites: an admin (after entering their PIN) makes a link/QR for someone to join or sign in on a new phone. */
   app.post('/api/auth/invites', { config: { admin: true } }, async (req): Promise<Invite> => {
-    const body = parse(z.object({ memberId: z.string().nullable().optional(), parentPin: z.string().max(12).optional() }), req.body ?? {});
+    // "Someone new": the admin decides whether they join as a grown-up or a child; the person joining cannot.
+    const body = parse(z.object({ memberId: z.string().nullable().optional(), role: z.enum(['adult', 'child']).optional(), parentPin: z.string().max(12).optional() }), req.body ?? {});
     confirmParent(req, body.parentPin);
     if (body.memberId && !memberRow(body.memberId)) throw notFound('No such family member');
     const code = randomToken(9);
     const expiresAt = new Date(Date.now() + INVITE_HOURS * 3_600_000).toISOString();
-    db.prepare('INSERT INTO invites (code, member_id, expires_at) VALUES (?, ?, ?)').run(code, body.memberId ?? null, expiresAt);
-    activity(req, { action: 'invite-created', recordType: 'member', recordId: body.memberId ?? null, summary: `An invite link was made${body.memberId ? ` for ${memberRow(body.memberId)?.name}` : ' for someone new'}` });
-    return { code, url: `${originOf(req)}/join?code=${code}`, memberId: body.memberId ?? null, expiresAt };
+    const role = body.memberId ? null : (body.role ?? 'child');
+    db.prepare('INSERT INTO invites (code, member_id, expires_at, role) VALUES (?, ?, ?, ?)').run(code, body.memberId ?? null, expiresAt, role);
+    activity(req, { action: 'invite-created', recordType: 'member', recordId: body.memberId ?? null, summary: `An invite link was made${body.memberId ? ` for ${memberRow(body.memberId)?.name}` : ` for someone new (${role === 'adult' ? 'a grown-up' : 'a child'})`}` });
+    return { code, url: `${originOf(req)}/join?code=${code}`, memberId: body.memberId ?? null, role, expiresAt };
   });
 
   const liveInvite = (code: string): InviteRow => {
     const inv = db.prepare('SELECT * FROM invites WHERE code = ?').get(code) as InviteRow | undefined;
-    if (!inv || inv.used_at || inv.expires_at < nowIso()) throw httpError(410, 'invite_expired', 'This link has expired or was already used. Ask a family admin for a new one.');
+    if (inv?.used_at) throw httpError(410, 'invite_used', 'This link has already been used. Ask a family admin for a new one.');
+    if (!inv || inv.expires_at < nowIso()) throw httpError(410, 'invite_expired', 'This link has expired. Ask a family admin for a new one.');
     return inv;
   };
 
@@ -1021,6 +1060,8 @@ export function registerAuth(app: FastifyInstance): void {
       // Whether this device will need a parent's approval after joining (it does unless it is trusted already).
       needsApproval: !req.hearthDevice && inv.kind !== 'recovery',
       member: row ? { id: row.id, name: row.name, color: row.color, avatar: row.avatar, hasPin: Boolean(row.pin_hash), role: row.role } : null,
+      // "Someone new": the role an admin chose for them. The join page shows it; it cannot change it.
+      newRole: row ? null : inviteRole(inv),
     };
   });
 
@@ -1035,6 +1076,7 @@ export function registerAuth(app: FastifyInstance): void {
       checkPin(req, invited, body.pin);
     }
     // One transaction: if anything below fails (a weak PIN, a link spent a moment ago), nothing is kept.
+    let joinedNew = false;
     const member = db.transaction((): Member => {
       let member: Member;
       if (inv.member_id) {
@@ -1058,12 +1100,13 @@ export function registerAuth(app: FastifyInstance): void {
         member = app.getMember(row.id);
       } else {
         if (!body.member) throw badRequest('Tell us who is joining');
-        // Invited people can never make themselves admin.
-        const role: Role = body.member.role === 'child' ? 'child' : 'adult';
+        // The admin chose the role when making the link; whatever the joining page sends is ignored.
+        const role: Role = inviteRole(inv);
         const pin = body.pin ?? body.member.pin ?? undefined;
         if (!pin && pinRequiredFor(app, role)) throw httpError(400, 'pin_needed', role === 'child' ? 'Choose a PIN' : 'Choose a PIN of 6 to 12 digits');
         member = createMember({ ...body.member, role, pin: pin ?? null }, 'adult');
-        activity(req, { action: 'member-joined', recordType: 'member', recordId: member.id, summary: `${member.name} joined with an invite link`, memberId: member.id });
+        activity(req, { action: 'member-joined', recordType: 'member', recordId: member.id, summary: `${member.name} joined with an invite link (${role === 'adult' ? 'grown-up' : 'child'})`, memberId: member.id });
+        joinedNew = true;
       }
       // Used up only once everything above has worked, so a weak PIN can be tried again with the same link.
       // Spent with a condition, so a link can never be used twice, even by two requests at once.
@@ -1081,7 +1124,8 @@ export function registerAuth(app: FastifyInstance): void {
     }
     if (!here) {
       // Joining never approves a device: a parent still has to say yes to this one.
-      return { session: null, device: trust.request(req, reply, { via: 'invite', kind: 'member', requestedBy: member.id }) };
+      // Someone new: turning this request down removes the person this join made (see trust.ts, reject).
+      return { session: null, device: trust.request(req, reply, { via: 'invite', kind: 'member', requestedBy: member.id, joinedMember: joinedNew }) };
     }
     startSession(req, reply, member.role, member.id, null, here.id);
     activity(req, { action: 'signed-in', recordType: 'member', recordId: member.id, summary: `${member.name} signed in on ${deviceOf(req)} with a link`, memberId: member.id });
@@ -1251,7 +1295,9 @@ export function registerAuth(app: FastifyInstance): void {
 
   /* ───────────────────────────── Members ───────────────────────────── */
 
-  app.get('/api/members', async () => allMembers());
+  // A wall display shows names and avatars; it never gets anyone's birthday. (It keeps `hasPin`: its step-up
+  // dialog only offers people who can confirm with a PIN.)
+  app.get('/api/members', async (req) => (req.auth?.role === 'display' ? allMembers().map((m) => ({ ...m, birthday: null })) : allMembers()));
 
   // Adding someone (a child especially) is a parent's decision: their PIN, now. It never trusts a device.
   app.post('/api/members', { config: { admin: true } }, async (req): Promise<Member> => {
@@ -1293,6 +1339,11 @@ export function registerAuth(app: FastifyInstance): void {
         } else if (pinRequiredFor(app, role)) {
           throw httpError(400, 'pin_needed', role === 'child' ? 'Children need a PIN in this household' : 'Grown-ups need a PIN');
         } else {
+          // Removing your own PIN needs it typed now, so whoever picks up a signed-in tablet cannot take it off.
+          if (self) {
+            if (!body.currentPin) throw httpError(400, 'current_pin_needed', 'Enter your current PIN to remove it');
+            checkPin(req, row, body.currentPin, 'removing PIN');
+          }
           pinHash = null;
           pinChange = 'removed';
         }
@@ -1354,7 +1405,13 @@ export function registerAuth(app: FastifyInstance): void {
     keepDemoPerson(row, 'membership');
     if (row.role === 'admin' && adminCount() <= 1) throw badRequest('There has to be at least one admin');
     const parent = confirmParent(req, body.parentPin);
-    activity(req, { action: 'member-removed', recordType: 'member', recordId: row.id, summary: `${parent.name} removed ${row.name} from the family` });
+    removeMember(req, row, `${parent.name} removed ${row.name} from the family`);
+    return { ok: true };
+  });
+
+  /** Remove someone: signed out everywhere, and every area tidies up after them. */
+  function removeMember(req: FastifyRequest, row: MemberRow, summary: string): void {
+    activity(req, { action: 'member-removed', recordType: 'member', recordId: row.id, summary });
     // Before the row goes: areas that need to read it (a linked account to revoke) do so now.
     for (const listener of beforeRemovedListeners) {
       try {
@@ -1375,8 +1432,7 @@ export function registerAuth(app: FastifyInstance): void {
       }
     }
     app.bus.publish('members');
-    return { ok: true };
-  });
+  }
 
   /* Tidy-up: forget sessions that have run out and links nobody can use any more. */
   app.scheduler.every('auth-tidy', 6 * 3_600_000, () => {

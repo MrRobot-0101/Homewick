@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Chore, ChoreInput, ChoreOccurrence, ID, IsoDate, LeaderboardEntry } from '@hearth/shared';
 import { api, qs } from '../../lib/api';
 import { isHeld, outbox, type Change } from '../../lib/outbox';
-import { toastError } from '../../ui';
+import { useMemberMap } from '../../lib/hooks';
+import { toast, toastError } from '../../ui';
+import { lostRace } from './util';
+
+export { lostRace };
 
 /* Every key starts with the 'chores' topic so realtime invalidation reaches it. */
 const SCHEDULE = ['chores', 'schedule'] as const;
@@ -58,6 +62,7 @@ export function choreTickChange(occ: ChoreOccurrence, done: boolean, opts: { mem
 /** Tick or un-tick one occurrence. Optimistic across every cached schedule range; rolls back on failure; kept for later when offline. */
 export function useToggleComplete() {
   const qc = useQueryClient();
+  const members = useMemberMap();
   return useMutation({
     mutationFn: ({ occ, done, memberId, actorId }: ToggleVars) =>
       outbox.send<ChoreOccurrence>(choreTickChange(occ, done, { memberId, doneBy: memberId ?? actorId })),
@@ -69,6 +74,10 @@ export function useToggleComplete() {
         old?.map((o) => (o.id === occ.id ? { ...o, done, doneBy: done ? (memberId ?? actorId) : null, doneAt } : o)),
       );
       return { snapshot };
+    },
+    onSuccess: (result, { done, memberId, actorId }) => {
+      const lost = lostRace(result, done, memberId ?? actorId ?? null, members);
+      if (lost) toast(lost);
     },
     onError: (err, _vars, ctx) => {
       ctx?.snapshot.forEach(([key, data]) => qc.setQueryData(key, data));

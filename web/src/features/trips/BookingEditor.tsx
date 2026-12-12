@@ -371,7 +371,7 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
           </div>
         </details>
 
-        {!editing && <p className="trips-quiet">You can add the confirmation email, tickets or vouchers once it is saved.</p>}
+        {!editing && <p className="trips-quiet">You can add files once it is saved.</p>}
       </form>
     </Modal>
   );

@@ -5,6 +5,7 @@ import { ExternalLink, Plus } from 'lucide-react';
 import type { IsoDate, TripDay, TripDetail, TripPlanItem, TripPlanItemInput } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useCreatePlanItem, useDeletePlanItem, useUpdatePlanItem } from './api';
 import { dayLabel, dayLabelLong, isDate, linkHost, useToday } from './format';
 import { DayEntry } from './parts';
@@ -133,9 +134,13 @@ function Day({ trip, day, today, adult, onAdd, onOpen }: { trip: TripDetail; day
         </div>
         {isToday && <span className="trips-day__today">Today</span>}
         {adult && (
-          <Button size="sm" variant="ghost" icon={<Plus size={16} />} onClick={onAdd} aria-label={`Add something to ${dayLabel(day.date)}`}>
-            Add
-          </Button>
+          <PlusLock feature="trips.manage">
+            {(locked) => (
+              <Button size="sm" variant="ghost" icon={<Plus size={16} />} onClick={onAdd} aria-label={`Add something to ${dayLabel(day.date)}`} disabled={locked}>
+                Add {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         )}
       </header>
       {day.entries.length === 0 ? (
@@ -185,14 +190,18 @@ export function ItineraryTab({ trip }: { trip: TripDetail }) {
           trip.startDate
             ? 'Add bookings and they will appear on their days, or add things to do by hand.'
             : isAdult
-              ? 'Add the trip’s dates and each day will be laid out here. Flights and check-ins from your bookings appear on their days by themselves.'
+              ? 'Add the trip’s dates to lay out each day.'
               : 'Once a grown-up adds the dates, each day of the trip will be laid out here.'
         }
         action={
           isAdult && (
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({})}>
-              Add something
-            </Button>
+            <PlusLock feature="trips.manage">
+              {(locked) => (
+                <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({})} disabled={locked}>
+                  Add something {locked && <PlusBadge />}
+                </Button>
+              )}
+            </PlusLock>
           )
         }
       />
@@ -204,9 +213,13 @@ export function ItineraryTab({ trip }: { trip: TripDetail }) {
       {isAdult && (
         <div className="trips-tabbar">
           <p className="muted">Flights, check-ins and other bookings appear on their days by themselves.</p>
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({ date: trip.phase === 'now' ? today : undefined })}>
-            Add to the plan
-          </Button>
+          <PlusLock feature="trips.manage">
+            {(locked) => (
+              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({ date: trip.phase === 'now' ? today : undefined })} disabled={locked}>
+                Add to the plan {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         </div>
       )}
       <div className="trips-days">

@@ -29,7 +29,7 @@ export function FeedingSection({ profile }: { profile: PetProfile }) {
           title={`No meals set up for ${pet.name}`}
           body={
             isAdult
-              ? 'Add each meal with its time. Every day it appears with a big "Fed" button, and everyone can see who fed them and when.'
+              ? 'Add each meal with its time.'
               : 'Ask a grown-up to add their meals. Then you can tick "Fed" here.'
           }
           action={
@@ -107,7 +107,6 @@ export function FeedingSection({ profile }: { profile: PetProfile }) {
           </ul>
         </Card>
         <p className="pets-hint">
-          If a meal has not been ticked half an hour after its time, Homewick sends a gentle nudge.{' '}
           {pet.childrenCan.feed ? 'Children and the wall display can tick "Fed".' : 'Only grown-ups can tick "Fed" for this pet.'}
         </p>
       </div>

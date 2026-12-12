@@ -5,10 +5,11 @@ import { CalendarCheck, CalendarPlus, Check, ExternalLink, Pencil, Plus, Trash2,
 import type { DateIdea, DateSlot, ID } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers, useTimeFormatter } from '../../lib/hooks';
-import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, SegmentedControl, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useAddToCalendar, useDateIdeaDone, useDateIdeas, useDateNights, useDeleteDateIdea, useIdeaOffCalendar, useIdeaToCalendar, useSaveDateIdea } from './api';
 import { fullDate, parseMoney, pounds, useToday } from './format';
-import { FormError, Group, LoadError, MemberChips, MoneyInput, Pill, Tabs } from './parts';
+import { Choice, FormError, Group, LoadError, MemberChips, MoneyInput, Pill, Tabs } from './parts';
 
 type IdeaTarget = { idea?: DateIdea } | null;
 
@@ -81,10 +82,10 @@ function IdeaEditor({ target, onClose }: { target: IdeaTarget; onClose: () => vo
           <TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tapas and a film" maxLength={120} autoFocus={!editing} />
         </Field>
         <Group label="Where?">
-          <SegmentedControl value={setting} onChange={setSetting} options={[{ value: 'out', label: 'Going out' }, { value: 'home', label: 'At home' }]} />
+          <Choice value={setting} onChange={setSetting} options={[{ value: 'out', label: 'Going out' }, { value: 'home', label: 'At home' }]} />
         </Group>
         <Group label="When does it work?">
-          <SegmentedControl size="sm" value={suits} onChange={setSuits} options={[{ value: 'either', label: 'Any time' }, { value: 'evening', label: 'Evenings' }, { value: 'day', label: 'Daytime' }]} />
+          <Choice size="sm" value={suits} onChange={setSuits} options={[{ value: 'either', label: 'Any time' }, { value: 'evening', label: 'Evenings' }, { value: 'day', label: 'Daytime' }]} />
         </Group>
         <Field label="Roughly how much?" hint="For the two of you together. 0 for free.">
           <MoneyInput value={cost} onChange={setCost} placeholder="" />
@@ -210,9 +211,13 @@ export function DateNightsPage() {
       subtitle="Time for the two of you"
       className="occ"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-          Date idea
-        </Button>
+        <PlusLock feature="occasions.dateNights">
+          {(locked) => (
+            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+              Date idea {locked && <PlusBadge />}
+            </Button>
+          )}
+        </PlusLock>
       }
     >
       <Tabs />
@@ -221,14 +226,14 @@ export function DateNightsPage() {
           <MemberChips label="Who is going" value={memberIds} onChange={setWho} />
         </Group>
         <Group label="Look ahead">
-          <SegmentedControl size="sm" value={days} onChange={setDays} options={[{ value: '14', label: '2 weeks' }, { value: '28', label: '4 weeks' }, { value: '56', label: '8 weeks' }]} />
+          <Choice size="sm" value={days} onChange={setDays} options={[{ value: '14', label: '2 weeks' }, { value: '28', label: '4 weeks' }, { value: '56', label: '8 weeks' }]} />
         </Group>
       </Card>
 
       <section aria-label="When you are free">
         <SectionTitle>When you are all free</SectionTitle>
         {memberIds.length < 2 ? (
-          <p className="muted occ-hint">Choose who is going above and Homewick will look through the calendar.</p>
+          <p className="muted occ-hint">Choose who is going above.</p>
         ) : plan.isPending ? (
           <LoadingBlock label="Checking everyone’s calendar…" />
         ) : plan.isError || !plan.data ? (
@@ -250,7 +255,6 @@ export function DateNightsPage() {
                 </Button>
               </div>
             )}
-            <p className="occ-footnote">Free means nothing in the calendar for any of you between 6 and 11 in the evening (10 to 5 on weekend days).</p>
           </>
         )}
       </section>
@@ -265,11 +269,15 @@ export function DateNightsPage() {
           <EmptyState
             icon="💡"
             title="No date ideas yet"
-            body="Keep a list of things you would both enjoy — a walk and a pub lunch, a film at home, that restaurant. Homewick suggests the ones you have not done for a while."
+            body="Keep a list of things you would both enjoy: a walk and a pub lunch, a film at home, that restaurant."
             action={
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-                Add the first idea
-              </Button>
+              <PlusLock feature="occasions.dateNights">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                    Add the first idea {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             }
           />
         ) : (

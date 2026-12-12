@@ -5,8 +5,9 @@ import type { GiftRecipient, GiftRecipientGroup, ID, OccasionGiftsView } from '@
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useOccasionGifts, useSetBudget } from './api';
-import { countdown, countdownParts, longDate, occasionTitle, onlyAboutMe, parseMoney, pounds, reminderLabel } from './format';
+import { countdown, countdownParts, longDate, useOccasionTitle, onlyAboutMe, parseMoney, pounds, reminderLabel } from './format';
 import { GiftEditor, type GiftEditorTarget } from './GiftEditor';
 import { GiftRow } from './GiftRow';
 import { NotesSection } from './NotesSection';
@@ -81,9 +82,13 @@ function RecipientCard({ group, isAdult, onAdd, onOpen, onBudget, past }: { grou
           </IconButton>
         )}
         {!past && (
-          <Button size="sm" icon={<Plus size={16} />} onClick={onAdd}>
-            Idea
-          </Button>
+          <PlusLock feature="occasions.manage">
+            {(locked) => (
+              <Button size="sm" icon={<Plus size={16} />} onClick={onAdd} disabled={locked}>
+                Idea {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         )}
       </header>
       {group.money && group.money.budget !== null && (
@@ -132,15 +137,18 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
     );
   }
 
-  const total = view.groups.reduce((n, g) => n + g.gifts.length, 0);
   return (
     <section className="occ-gifts-section" aria-label="Presents">
       <SectionTitle
         action={
           !past ? (
-            <Button size="sm" variant="primary" icon={<Plus size={16} />} onClick={() => setGift(newIdea)}>
-              Gift idea
-            </Button>
+            <PlusLock feature="occasions.manage">
+              {(locked) => (
+                <Button size="sm" variant="primary" icon={<Plus size={16} />} onClick={() => setGift(newIdea)} disabled={locked}>
+                  Gift idea {locked && <PlusBadge />}
+                </Button>
+              )}
+            </PlusLock>
           ) : undefined
         }
       >
@@ -172,7 +180,7 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
               </Button>
             )}
           </div>
-          {view.overall.budget === null && view.overall.planned === 0 ? <p className="muted">No budget yet. Set one to see what is left as presents are bought.</p> : <BudgetBar money={view.overall} />}
+          {view.overall.budget === null && view.overall.planned === 0 ? <p className="muted">No budget yet.</p> : <BudgetBar money={view.overall} />}
           {view.overall.unpriced > 0 && (
             <p className="muted occ-budget__note">
               {view.overall.unpriced === 1 ? '1 present has' : `${view.overall.unpriced} presents have`} no price yet.
@@ -182,7 +190,7 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
       )}
 
       {view.groups.length === 0 ? (
-        <EmptyState icon="🎁" title="No gift ideas yet" body="Add the first idea — the person it is for will never see it." action={!past ? <Button variant="primary" icon={<Plus size={18} />} onClick={() => setGift(newIdea)}>Add a gift idea</Button> : undefined} />
+        <EmptyState icon="🎁" title="No gift ideas yet" body="Add the first idea — the person it is for will never see it." action={!past ? <PlusLock feature="occasions.manage">{(locked) => (<Button variant="primary" icon={<Plus size={18} />} onClick={() => setGift(newIdea)} disabled={locked}>Add a gift idea {locked && <PlusBadge />}</Button>)}</PlusLock> : undefined} />
       ) : (
         <div className="occ-recipients">
           {view.groups.map((g) => (
@@ -198,7 +206,6 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
           ))}
         </div>
       )}
-      {total === 0 && view.groups.length > 0 && !past && <p className="muted occ-hint">Tap “Idea” next to someone to jot down the first thing that comes to mind.</p>}
 
       <GiftEditor target={gift} onClose={() => setGift(null)} />
       <BudgetSheet occasionId={occasion.id} target={budget} onClose={() => setBudget(null)} />
@@ -211,6 +218,7 @@ export function OccasionPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { me, isAdult } = useAuth();
+  const titleOf = useOccasionTitle(me?.id);
   const [year, setYear] = useState<number | undefined>(undefined);
   const query = useOccasionGifts(id, year);
   const [editor, setEditor] = useState<OccasionEditorTarget>(null);
@@ -248,7 +256,7 @@ export function OccasionPage() {
       <header className="occ-detail">
         <IconTile size="lg">{o.icon}</IconTile>
         <div className="occ-detail__text">
-          <h1>{occasionTitle(o, me?.id)}</h1>
+          <h1>{titleOf(o)}</h1>
           <p className="muted">
             {o.nextDate ? longDate(o.nextDate) : `Was on ${longDate(o.date)}`}
             {o.yearsLabel && ` · ${o.yearsLabel}`}

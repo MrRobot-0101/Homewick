@@ -8,7 +8,7 @@ import { Avatar, Button, Card, EmptyState, Field, Modal, SectionTitle, Segmented
 import { Attachments } from '../attachments/Attachments';
 import { useDeleteExpense, useExpenses, useSaveExpense, useSettleUp } from './api';
 import { dayLabel, gbp, isDate, parseAmount, todayIso } from './format';
-import { AmountInput, Loaded, MoneyPage, PeoplePicker, PersonName, Pill, Stat, useAdults } from './parts';
+import { AmountInput, Loaded, MoneyPage, PeoplePicker, PersonName, Pill, Stat, useAdults, ChangeButton } from './parts';
 
 const name = (members: Map<ID, Member>, id: ID) => members.get(id)?.name ?? 'Former member';
 
@@ -264,7 +264,6 @@ function SettleSheet({ target, onClose }: { target: SettleTarget | null; onClose
           <Field label="When">
             <TextInput type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
           </Field>
-          <p className="money-quiet">Homewick only keeps the tally — the money itself moves however you like: bank transfer, cash, or the next round.</p>
         </form>
       )}
     </Modal>
@@ -346,14 +345,14 @@ export function SharedPage() {
     <MoneyPage
       subtitle="Who paid for what, and who owes whom"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setExpense({})}>
+        <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setExpense({})}>
           Add an expense
-        </Button>
+        </ChangeButton>
       }
     >
       {alone && (
         <p className="money-callout">
-          Shared expenses are split between the grown-ups in the household, and there is only one so far. Add another grown-up in Settings → People and this page works out who owes whom.
+          Shared expenses need a second grown-up. Add one in Settings → People.
         </p>
       )}
       <Loaded query={query} what="shared expenses">
@@ -362,11 +361,11 @@ export function SharedPage() {
             <EmptyState
               icon="🤝"
               title="Nothing shared yet"
-              body="When one of you pays for something that is for both of you — the big shop, a meal out, a present — add it here. Homewick keeps the tally and works out the simplest way to square up."
+              body="Add things one of you paid for both of you, like the big shop or a meal out."
               action={
-                <Button variant="primary" icon={<Plus size={18} />} onClick={() => setExpense({})}>
+                <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setExpense({})}>
                   Add the first one
-                </Button>
+                </ChangeButton>
               }
             />
           ) : (

@@ -40,3 +40,5 @@ export function pastDayLabel(date: IsoDate, today: IsoDate): string {
   if (diff === 1) return 'Yesterday';
   return format(parseISO(date), 'EEEE');
 }
+
+export { lostRace } from './race';

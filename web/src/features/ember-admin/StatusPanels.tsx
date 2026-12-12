@@ -21,7 +21,7 @@ const KIND_LABEL: Record<EmberActivity['kind'], string> = {
 export function ActivityPanel() {
   const q = useEmberActivity();
   return (
-    <SettingsSection title="Activity history" description="Changes to these settings, refused requests, children's chats read, spending limits reached and provider problems. It never records what anyone said to Ember.">
+    <SettingsSection title="Activity history" description="It never records what anyone said to Ember.">
       <Panel flush>
         {q.isLoading ? (
           <LoadingBlock />
@@ -51,7 +51,7 @@ export function DiagnosticsPanel() {
   return (
     <SettingsSection
       title="Connection diagnostics"
-      description="Checks every provider and the routing. Testing sends a request for the model list only, never a chat message, so it costs nothing."
+      description="Testing costs nothing: no chat message is sent."
       actions={
         <Button icon={<Stethoscope size={16} />} loading={d.isPending} onClick={() => d.mutate()}>
           Run checks

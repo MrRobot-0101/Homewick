@@ -718,7 +718,7 @@
 .wd-pets--roomy .wd-pets__who { max-width: none; }
 .wd-pets--roomy .wd-chores__list { flex-direction: column; flex-wrap: nowrap; }
 .wd-pets--roomy .wd-chores__list { gap: calc(var(--u) * 0.9); }
-.wd-pets--roomy .wd-chore { width: 100%; min-height: calc(var(--u) * 5.4); }
+.wd-pets--roomy .wd-chore { width: 100%; min-height: max(44px, calc(var(--u) * 5.4)); }
 /* A long medicine name ("Antibiotic tablets (…)") gets a second line rather than an ellipsis. */
 .wd-pets--roomy .wd-chore__title { flex: 1 1 auto; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.2; }
 .wd-chore__time { flex: none; margin-left: auto; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -755,7 +755,8 @@
   align-items: center;
   gap: calc(var(--u) * 0.9);
   max-width: 100%;
-  min-height: calc(var(--u) * 4.6);
+  /* Children tick these with a finger: never under 44px tall, even on an upright screen. */
+  min-height: max(44px, calc(var(--u) * 4.6));
   padding: calc(var(--u) * 0.4) calc(var(--u) * 1.5) calc(var(--u) * 0.4) calc(var(--u) * 0.8);
   border: 0;
   border-radius: 999px;
@@ -1167,6 +1168,8 @@
 }
 .wd-fs svg { width: 46%; height: 46%; }
 .wd[data-idle='1'] .wd-fs { opacity: 0; pointer-events: none; }
+/* The full-screen button sits over the top-right panel's heading: keep that heading's words clear of it. */
+.wd--landscape .wd-col:last-child > :nth-child(1 of .wd-row:not(.wd-row--aux)) .wd-panel__head { padding-right: calc(clamp(44px, calc(var(--u) * 5), 84px) + var(--u) * 0.4); }
 
 /* ───────── Landscape ───────── */
 

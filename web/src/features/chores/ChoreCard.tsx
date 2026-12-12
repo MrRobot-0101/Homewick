@@ -47,21 +47,24 @@ export function PointsPill({ value }: { value: number }) {
 interface TickProps {
   occ: ChoreOccurrence;
   canTick: boolean;
+  /** Why it can't be ticked here ("This is Maya's job"), said instead of "Mark … as done". */
+  lockedReason?: string;
   celebrate: boolean;
   onToggle: () => void;
   size?: 'md' | 'lg';
 }
 
 /** The big round tick. Pressed = done; tapping again undoes it. */
-export function TickButton({ occ, canTick, celebrate, onToggle, size = 'lg' }: TickProps) {
+export function TickButton({ occ, canTick, lockedReason, celebrate, onToggle, size = 'lg' }: TickProps) {
   const icon = size === 'lg' ? 28 : 22;
+  const locked = lockedReason ?? 'Only a grown-up can tick this one';
   return (
     <button
       type="button"
       className={clsx('chore-tick', `chore-tick--${size}`, occ.done && 'is-done', celebrate && 'is-celebrating')}
       aria-pressed={occ.done}
-      aria-label={occ.done ? `${occ.title}: done. Tap to undo` : `Mark ${occ.title} as done`}
-      title={!canTick ? 'Only a grown-up can tick this one' : occ.done ? 'Undo' : 'Mark as done'}
+      aria-label={!canTick ? `${occ.title}: ${occ.done ? 'done' : locked}` : occ.done ? `${occ.title}: done. Tap to undo` : `Mark ${occ.title} as done`}
+      title={!canTick ? locked : occ.done ? 'Undo' : 'Mark as done'}
       disabled={!canTick}
       onClick={onToggle}
     >
@@ -81,7 +84,7 @@ interface CardProps extends Omit<TickProps, 'size'> {
 }
 
 /** One chore on one day: emoji, title, points, and a big tick. */
-export function ChoreCard({ occ, canTick, celebrate, onToggle, note, assignee, doneBy, overdue }: CardProps) {
+export function ChoreCard({ occ, canTick, lockedReason, celebrate, onToggle, note, assignee, doneBy, overdue }: CardProps) {
   return (
     <li className={clsx('chore-card', occ.done && 'is-done', overdue && !occ.done && 'is-overdue')}>
       <span className="chore-card__icon" aria-hidden="true">
@@ -97,10 +100,18 @@ export function ChoreCard({ occ, canTick, celebrate, onToggle, note, assignee, d
               {assignee ? assignee.name : 'Anyone'}
             </span>
           )}
-          {occ.done && doneBy ? <span className="chore-card__note">Done by {doneBy.name}</span> : note ? <span className="chore-card__note">{note}</span> : null}
+          {occ.done && doneBy ? (
+            <span className="chore-card__note">Done by {doneBy.name}</span>
+          ) : note ? (
+            <span className="chore-card__note">{note}</span>
+          ) : !canTick && lockedReason ? (
+            <span className="chore-card__note" aria-hidden="true">
+              {lockedReason}
+            </span>
+          ) : null}
         </div>
       </div>
-      <TickButton occ={occ} canTick={canTick} celebrate={celebrate} onToggle={onToggle} />
+      <TickButton occ={occ} canTick={canTick} lockedReason={lockedReason} celebrate={celebrate} onToggle={onToggle} />
     </li>
   );
 }

@@ -43,7 +43,7 @@ export function FeedsPanel() {
     return (
       <section className="lev-section">
         <SectionTitle>Calendar subscriptions</SectionTitle>
-        <p className="muted lev-lead">Discover's calendar links are private, so a family admin looks after them. Ask an admin if you'd like Discover's events in your calendar app.</p>
+        <p className="muted lev-lead">A family admin looks after Discover's calendar links.</p>
       </section>
     );
   }
@@ -51,8 +51,7 @@ export function FeedsPanel() {
     <section className="lev-section">
       <SectionTitle>Calendar subscriptions</SectionTitle>
       <p className="muted lev-lead">
-        Subscribe in Google Calendar, Apple Calendar or Outlook ("Add calendar → From URL") and new, changed and cancelled events follow on their own. These calendars sit apart from the family
-        calendar. Keep the links private: anyone with one can read it.
+        Subscribe in your calendar app ("Add calendar → From URL"). Keep the links private: anyone with one can read it.
       </p>
       {feeds.isPending ? (
         <LoadingBlock />
@@ -62,7 +61,7 @@ export function FeedsPanel() {
         <>
           <Card className="lev-feeds">
             <h3 className="lev-feeds__title">Just for you</h3>
-            <p className="muted">Built from your own choices below: your categories, distance and price, plus anything you save. You can switch it off at any time and the old link stops working.</p>
+            <p className="muted">Built from your own choices below, plus anything you save.</p>
             {feeds.data.personal ? (
               <>
                 <ul className="lev-feedlist">

@@ -22,12 +22,12 @@ const CHOICES: Record<keyof PlatformRetention, { value: number; label: string }[
   ],
 };
 
-const LABELS: Record<keyof PlatformRetention, { label: string; hint: string; saved: string }> = {
-  activityDays: { label: 'Keep the activity log for', hint: 'Older lines are tidied away once a day.', saved: 'Activity will be kept for' },
-  trashDays: { label: 'Keep deleted things for', hint: 'After this they are removed for good, with any files attached to them.', saved: 'Deleted things will be kept for' },
+const LABELS: Record<keyof PlatformRetention, { summary: string; label: string; hint?: string; saved: string }> = {
+  activityDays: { summary: 'How long to keep the activity log', label: 'Keep the activity log for', saved: 'Activity will be kept for' },
+  trashDays: { summary: 'How long to keep deleted things', label: 'Keep deleted things for', hint: 'After this they are removed for good, with any files attached to them.', saved: 'Deleted things will be kept for' },
 };
 
-/** "More options" for admins: how long this kind of history is kept. Hidden from everyone else. */
+/** A fold-out for admins, named for what it holds: how long this kind of history is kept. Hidden from everyone else. */
 export function RetentionOptions({ field }: { field: keyof PlatformRetention }) {
   const { isAdmin } = useAuth();
   const retention = useRetention(isAdmin);
@@ -39,7 +39,7 @@ export function RetentionOptions({ field }: { field: keyof PlatformRetention }) 
   const text = LABELS[field];
   return (
     <details className="act-more">
-      <summary>More options</summary>
+      <summary>{text.summary}</summary>
       <div className="act-more__body">
         <Field label={text.label} hint={text.hint}>
           <Select

@@ -88,7 +88,19 @@ function useInvalidate() {
 
 /* ───────────── Controls (optimistic, so a tap feels instant) ───────────── */
 
-function useOptimisticView<V>(mutationFn: (vars: V) => Promise<unknown>, apply: (view: SmartHomeView, vars: V) => SmartHomeView, labelOf?: (view: SmartHomeView | undefined, vars: V) => string) {
+/** The latest tap on each thing, so a check on an earlier tap does not speak over a newer one. */
+const latestTap = new Map<string, number>();
+let taps = 0;
+/** How long a device gets to show its new state before "it didn't change" is said. */
+const DIDNT_CHANGE_MS = 6_000;
+
+function useOptimisticView<V>(
+  mutationFn: (vars: V) => Promise<unknown>,
+  apply: (view: SmartHomeView, vars: V) => SmartHomeView,
+  labelOf?: (view: SmartHomeView | undefined, vars: V) => string,
+  /** For a single thing: its id, and whether a view shows what was asked for. */
+  check?: { id: (vars: V) => string; done: (view: SmartHomeView, vars: V) => boolean },
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn,
@@ -96,12 +108,23 @@ function useOptimisticView<V>(mutationFn: (vars: V) => Promise<unknown>, apply: 
       await qc.cancelQueries({ queryKey: VIEW });
       const previous = qc.getQueryData<SmartHomeView>(VIEW);
       if (previous) qc.setQueryData<SmartHomeView>(VIEW, apply(previous, vars));
-      return { previous };
+      const tap = ++taps;
+      if (check) latestTap.set(check.id(vars), tap);
+      return { previous, tap };
     },
     onSuccess: (result, vars, ctx) => {
       if (!labelOf) return;
-      void followCommand(result as SmartCommandResult, labelOf(ctx?.previous, vars)).then((outcome) => {
+      const label = labelOf(ctx?.previous, vars);
+      void followCommand(result as SmartCommandResult, label).then((outcome) => {
         if (outcome && outcome !== 'confirmed') void qc.invalidateQueries({ queryKey: VIEW });
+        // Home Assistant took the instruction, but a device can still ignore it: say so rather than let the switch quietly flip back.
+        if (outcome !== 'confirmed' || !check) return;
+        setTimeout(() => {
+          void qc.fetchQuery({ queryKey: VIEW, queryFn: () => api.get<SmartHomeView>('/api/smarthome'), staleTime: 0 }).then((view) => {
+            if (latestTap.get(check.id(vars)) !== ctx?.tap || check.done(view, vars)) return;
+            toast(`${label} didn’t change. Home Assistant took the instruction, but the device did not do it. Try again, or check it in Home Assistant.`, 'error');
+          }, () => undefined);
+        }, DIDNT_CHANGE_MS);
       });
     },
     onError: (err, _vars, ctx) => {
@@ -132,6 +155,7 @@ export function useLightCommand() {
       }),
     }),
     (view, { id }) => view?.lights.find((l) => l.id === id)?.name ?? 'The light',
+    { id: ({ id }) => id, done: (view, { id, command }) => (view.lights.find((l) => l.id === id)?.on ?? (command.on ?? true)) === (command.on ?? true) },
   );
 }
 
@@ -195,8 +219,8 @@ export function useActivateScene() {
 
 export function usePresencePref() {
   return useOptimisticView(
-    (hidden: boolean) => api.put('/api/smarthome/presence/me', { hidden }),
-    (view, hidden) => ({ ...view, me: view.me ? { presenceHidden: hidden } : view.me }),
+    (shown: boolean) => api.put('/api/smarthome/presence/me', { shown }),
+    (view, shown) => ({ ...view, me: view.me ? { presenceShown: shown } : view.me }),
   );
 }
 

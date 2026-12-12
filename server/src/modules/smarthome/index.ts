@@ -25,7 +25,7 @@ import { normaliseHaUrl, testHaConnection, type HaFailure } from './ha.js';
 import { createRuntime, HISTORY_KINDS, type Runtime } from './runtime.js';
 import { startSimulatedHouse } from './demo.js';
 import { smarthomeMigrations, type Appliance } from './store.js';
-import { buildSetup, buildSummary, buildView } from './view.js';
+import { buildSetup, buildSummary, buildView, GROWN_UPS_ONLY_KINDS } from './view.js';
 
 export { smarthomeRuntime } from './runtime.js';
 
@@ -162,14 +162,18 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   app.get('/api/smarthome/status', async (req): Promise<SmartHomeStatus> => statusFor(req));
   app.get('/api/smarthome/summary', async (req): Promise<SmartHomeSummary> => buildSummary(rt, req.auth!));
 
-  /** A member's own "don't show whether I'm home" switch. */
+  /**
+   * A member's own "show whether I'm home" switch. Off until they switch it on — like Location,
+   * nobody can switch it on for someone else. (`hidden` is what older pages send.)
+   */
   app.put('/api/smarthome/presence/me', async (req) => {
-    const body = parse(z.object({ hidden: z.boolean() }).strict(), req.body);
+    const body = parse(z.union([z.object({ shown: z.boolean() }).strict(), z.object({ hidden: z.boolean() }).strict()]), req.body);
     const memberId = req.auth!.memberId;
     if (!memberId) throw forbidden('Only a family member can change this');
-    store.setPresenceHidden(memberId, body.hidden);
+    const shown = 'shown' in body ? body.shown : !body.hidden;
+    store.setPresenceShown(memberId, shown);
     rt.publishNow();
-    return { hidden: body.hidden };
+    return { shown };
   });
 
   /* ───────────── Connection (admin) ───────────── */
@@ -337,28 +341,29 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
   app.put('/api/smarthome/setup/people', { config: { admin: true } }, async (req) => {
     const body = parse(peopleInput, req.body);
     rt.members();
-    const hidden = store.presenceHidden();
     const claimed = new Set<string>();
-    const hiddenMessage = (memberId: string) =>
-      `${app.getMember(memberId).name} has chosen not to show whether they are home, so who they are matched to cannot be changed until they switch that back on.`;
     for (const p of body.people) {
       const thing = store.thing(p.id);
       if (!thing || thing.kind !== 'person') throw notFound('No such person');
-      // Un-matching (or re-matching) someone who hides their presence would show them again.
-      if (thing.memberId && hidden.has(thing.memberId) && p.memberId !== thing.memberId) throw httpError(409, 'presence_hidden', hiddenMessage(thing.memberId));
       if (p.memberId) {
         app.getMember(p.memberId);
         if (claimed.has(p.memberId)) throw badRequest('Each family member can only be matched to one person');
         claimed.add(p.memberId);
       }
     }
-    for (const t of store.things()) {
-      if (t.kind === 'person' && t.memberId && claimed.has(t.memberId) && hidden.has(t.memberId) && !body.people.some((p) => p.id === t.id)) throw httpError(409, 'presence_hidden', hiddenMessage(t.memberId));
-    }
     store.transaction(() => {
       // Anyone else holding a member that has just been given to another person lets go of it.
       for (const t of store.things()) if (t.kind === 'person' && t.memberId && claimed.has(t.memberId) && !body.people.some((p) => p.id === t.id)) store.updateThing(t.id, { memberId: null });
-      for (const p of body.people) store.updateThing(p.id, { memberId: p.memberId, included: p.included });
+      for (const p of body.people) {
+        const before = store.thing(p.id)!.memberId;
+        // A new match is a different Home Assistant person: whoever is affected chooses again
+        // whether to show it, rather than their earlier "yes" following them to someone else's phone.
+        if (before !== p.memberId) {
+          if (before) store.setPresenceShown(before, false);
+          if (p.memberId) store.setPresenceShown(p.memberId, false);
+        }
+        store.updateThing(p.id, { memberId: p.memberId, included: p.included });
+      }
     });
     rt.publishNow();
     return { ok: true as const };
@@ -525,6 +530,7 @@ function registerPlatform(app: FastifyInstance, rt: Runtime): void {
       // Plain plugs, routines and scenes that do more than lights are for grown-ups only.
       const grownUpsOnly = (t.kind === 'switch' && !t.lamp) || t.kind === 'script' || (t.kind === 'scene' && rt.sceneScope(t).grownUpsOnly);
       if (grownUpsOnly && !(grown && (t.kind === 'switch' ? can.plugs : can.scripts))) continue;
+      if (!grown && GROWN_UPS_ONLY_KINDS.includes(t.kind)) continue;
       const room = t.roomId ? roomName.get(t.roomId) : undefined;
       hits.push({
         module: 'smarthome',
@@ -538,7 +544,7 @@ function registerPlatform(app: FastifyInstance, rt: Runtime): void {
     }
     for (const r of rooms) {
       if (!r.name.toLowerCase().includes(term)) continue;
-      if (!store.things().some((t) => t.roomId === r.id && rt.visible(t) && t.kind !== 'person')) continue;
+      if (!store.things().some((t) => t.roomId === r.id && rt.visible(t) && t.kind !== 'person' && (grown || !GROWN_UPS_ONLY_KINDS.includes(t.kind)))) continue;
       hits.push({ module: 'smarthome', type: 'room', id: r.id, title: r.name, subtitle: 'Room in the smart home', url: `/smarthome?room=${encodeURIComponent(r.id)}` });
     }
     return hits;

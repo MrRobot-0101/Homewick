@@ -6,9 +6,10 @@ import type { ID, PetAppointment, PetAppointmentInput, PetProfile, PetRecord, Pe
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, SegmentedControl, Switch, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
+import { PlusBadge, PlusLock } from '../../../lib/licence';
 import { AttachmentCount, Attachments } from '../../attachments/Attachments';
 import { petsApi, usePetsAction } from '../api';
-import { RECORD_KINDS, dayLabel, daysFromToday, numberFrom, pounds, relativeDays, timeLabel, todayIso } from '../format';
+import { RECORD_KINDS, dayLabel, daysFromToday, numberFrom, pounds, relativeDays, timeLabel, todayIso, yearLabel } from '../format';
 import { Pill } from '../parts';
 
 export function VetSection({ profile }: { profile: PetProfile }) {
@@ -139,9 +140,13 @@ export function VetSection({ profile }: { profile: PetProfile }) {
         <SectionTitle
           action={
             isAdult ? (
-              <Button size="sm" icon={<Plus size={16} />} onClick={() => setAppt({})}>
-                Add appointment
-              </Button>
+              <PlusLock feature="pets.advanced">
+                {(locked) => (
+                  <Button size="sm" icon={<Plus size={16} />} onClick={() => setAppt({})} disabled={locked}>
+                    Add appointment {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             ) : undefined
           }
         >
@@ -159,7 +164,7 @@ export function VetSection({ profile }: { profile: PetProfile }) {
         {appointments.length === 0 ? (
           <Card>
             <p className="pets-quiet">
-              No vet visits yet. {isAdult ? 'Add the next appointment and Homewick reminds everyone the day before and on the day.' : 'A grown-up can add the next appointment.'}
+              No vet visits yet. {isAdult ? 'Add the next appointment.' : 'A grown-up can add the next appointment.'}
             </p>
           </Card>
         ) : (
@@ -207,7 +212,7 @@ export function VetSection({ profile }: { profile: PetProfile }) {
         {records.length === 0 ? (
           <Card>
             <p className="pets-quiet">
-              No records yet. {isAdult ? 'Add each vaccination with the date the next one is due — reminders go out 30 and 7 days before, and on the day. You can attach the certificate too.' : ''}
+              No records yet. {isAdult ? 'Add each vaccination with the date the next one is due.' : ''}
             </p>
           </Card>
         ) : (
@@ -220,7 +225,7 @@ export function VetSection({ profile }: { profile: PetProfile }) {
                     <div className="pets-entry__text">
                       <strong>{r.name}</strong>
                       <span className="muted">
-                        Given {dayLabel(r.dateGiven)}
+                        Given {yearLabel(r.dateGiven)}
                         {r.vet ? ` · ${r.vet}` : ''}
                         {r.batch ? ` · batch ${r.batch}` : ''}
                       </span>
@@ -234,7 +239,7 @@ export function VetSection({ profile }: { profile: PetProfile }) {
                   </div>
                   {r.nextDue && !r.superseded && (
                     <p className="pets-entry__line">
-                      Next due {dayLabel(r.nextDue)}
+                      Next due {yearLabel(r.nextDue)}
                       {r.dueInDays !== null && <Pill tone={r.dueInDays < 0 ? 'danger' : r.dueInDays <= 30 ? 'warning' : 'good'}>{r.dueInDays < 0 ? `Due ${relativeDays(r.dueInDays)}` : relativeDays(r.dueInDays)}</Pill>}
                     </p>
                   )}
@@ -340,7 +345,7 @@ function AppointmentEditor({
       <form id="pets-appt-form" className="pets-form" onSubmit={submit} noValidate>
         {followUpOf && (
           <p className="pets-hint">
-            The follow-up after {followUpOf.reason ? `“${followUpOf.reason}”` : 'the visit'} on {dayLabel(followUpOf.date)}. Once it is booked, the reminder to book it stops.
+            The follow-up after {followUpOf.reason ? `“${followUpOf.reason}”` : 'the visit'} on {dayLabel(followUpOf.date)}.
           </p>
         )}
         {!askOutcome && (
@@ -362,7 +367,7 @@ function AppointmentEditor({
             <Field label="Notes" hint="Things to ask, what to bring">
               <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
             </Field>
-            {a && <Switch checked={done} onChange={setDone} label="This visit has happened" description="Then you can note how it went" />}
+            {a && <Switch checked={done} onChange={setDone} label="This visit has happened" />}
           </>
         )}
         {done && (
@@ -374,7 +379,7 @@ function AppointmentEditor({
               <Field label="Cost (£)" error={tried ? errors.cost : undefined}>
                 <TextInput inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="45.00" />
               </Field>
-              <Field label="Follow-up due" hint="Homewick reminds you to book it" error={tried ? errors.followUp : undefined}>
+              <Field label="Follow-up due" error={tried ? errors.followUp : undefined}>
                 <TextInput type="date" value={followUp} min={date || undefined} onChange={(e) => setFollowUp(e.target.value)} />
               </Field>
             </div>
@@ -460,7 +465,7 @@ function RecordEditor({ petId, petName, defaultVet, record: r, onClose }: { petI
           <Field label="Date given" error={tried ? errors.dateGiven : undefined}>
             <TextInput type="date" value={dateGiven} max={todayIso()} onChange={(e) => setDateGiven(e.target.value)} />
           </Field>
-          <Field label="Next due" hint="Reminders 30 and 7 days before, and on the day" error={tried ? errors.nextDue : undefined}>
+          <Field label="Next due" error={tried ? errors.nextDue : undefined}>
             <TextInput type="date" value={nextDue} min={dateGiven || undefined} onChange={(e) => setNextDue(e.target.value)} />
           </Field>
         </div>

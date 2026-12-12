@@ -1,26 +1,25 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import clsx from 'clsx';
-import type { List, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, List, ListItem, ListWithItems } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { isHeld, isTempId, outbox } from '../../lib/outbox';
 import { IconButton, TextInput, toastError } from '../../ui';
-import { listItemAddChange, listItemStandIn } from '../lists/data';
+import { listItemAddChange, listItemStandIn, useListItemToggle } from '../lists/data';
+import { splitShoppingText } from '../lists/util';
 import { HomeCard, Skeleton } from './parts';
 import { SHOPPING_INPUT_ID } from './QuickActions';
+import { itemName, shoppingChips, tickAnnouncement, tickLabel } from './shopping';
 
 const CHIPS_SHOWN = 6;
+/** How long a just-ticked item stays on the card (struck through, tap again to put it back) before it goes. */
+const LINGER_MS = 5000;
+const detailKeyOf = (listId: ID) => ['lists', 'home', 'detail', listId];
 
-/** "milk, eggs , bread" → ["milk", "eggs", "bread"] */
-const splitItems = (raw: string) =>
-  raw
-    .split(/[,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
 
-/** The shopping list at a glance, with a field to add to it without leaving Today. */
+/** The shopping list at a glance: tap an item to tick it off, or add to it without leaving Today. */
 export function ShoppingQuickAdd() {
   const { me } = useAuth();
   const qc = useQueryClient();
@@ -31,7 +30,7 @@ export function ShoppingQuickAdd() {
   const lists = useQuery({ queryKey: indexKey, queryFn: () => api.get<List[]>('/api/lists') });
   const list = Array.isArray(lists.data) ? lists.data.find((l) => l.type === 'shopping' && !l.archived) : undefined;
 
-  const detailKey = ['lists', 'home', 'detail', list?.id];
+  const detailKey = detailKeyOf(list?.id ?? '');
   const detail = useQuery({
     queryKey: detailKey,
     queryFn: () => api.get<ListWithItems>(`/api/lists/${encodeURIComponent(list!.id)}`),
@@ -69,6 +68,38 @@ export function ShoppingQuickAdd() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['lists'] }),
   });
 
+  // Ticking off: the same change the wall display and the Lists page send, kept on the phone with no signal.
+  const toggle = useListItemToggle(detailKeyOf, me?.id ?? null);
+  // Items ticked off a moment ago on this card: they stay, struck through, so a mistaken tap can be undone.
+  const [lingering, setLingering] = useState<ReadonlySet<ID>>(() => new Set());
+  const timers = useRef(new Map<ID, number>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const forget = (id: ID) => {
+    window.clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    setLingering((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  /** The item goes from the card: if it had the keyboard focus, hand it to a neighbour rather than lose it. */
+  const leave = (id: ID) => {
+    const button = document.querySelector<HTMLButtonElement>(`[data-shopping-item="${CSS.escape(id)}"]`);
+    if (button && button === document.activeElement) {
+      const li = button.closest('li');
+      const target = li?.nextElementSibling?.querySelector('button') ?? li?.previousElementSibling?.querySelector('button') ?? document.getElementById(SHOPPING_INPUT_ID);
+      target?.focus();
+    }
+    forget(id);
+  };
+
   if (lists.isPending) {
     return (
       <HomeCard title="Shopping">
@@ -84,16 +115,41 @@ export function ShoppingQuickAdd() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const texts = splitItems(text);
+    const texts = splitShoppingText(text);
     if (!texts.length) return;
     setText('');
     const stamp = Date.now();
     add.mutate(texts.map((t, i) => ({ ...listItemStandIn(list.id, { text: t }, me?.id ?? null), createdAt: new Date(stamp + i).toISOString() })));
   };
 
-  const open = (Array.isArray(detail.data?.items) ? detail.data.items : []).filter((i) => !i.done).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const hidden = Math.max(0, list.openCount - Math.min(open.length, CHIPS_SHOWN));
+  const loaded = Array.isArray(detail.data?.items);
+  const chips = shoppingChips(loaded ? detail.data!.items : [], lingering, CHIPS_SHOWN);
+  // Until the items have loaded, the overview's count stands in.
+  const toGet = loaded ? chips.toGet : list.openCount;
+  const hidden = loaded ? chips.hidden : list.openCount;
   const listUrl = `/lists/${encodeURIComponent(list.id)}`;
+
+  const tick = (item: ListItem) => {
+    const done = !item.done;
+    // Either way the item stays put for a few seconds (putting it back must not make it blink off and on while
+    // the change is on its way). Then it goes if it is ticked off, and stays if it is still to get.
+    window.clearTimeout(timers.current.get(item.id));
+    setLingering((prev) => (prev.has(item.id) ? prev : new Set(prev).add(item.id)));
+    timers.current.set(
+      item.id,
+      window.setTimeout(() => {
+        const now = qc.getQueryData<ListWithItems>(detailKeyOf(list.id))?.items.find((i) => i.id === item.id);
+        if (now?.done) leave(item.id);
+        else forget(item.id);
+      }, LINGER_MS),
+    );
+    setAnnounce(tickAnnouncement(item, done));
+    // mutateAsync, not mutate's callbacks: those only run for the latest tap, and every failed tap must be told.
+    toggle.mutateAsync({ listId: list.id, itemId: item.id, done }).catch((err: unknown) => {
+      setAnnounce(done ? `Couldn’t tick off ${item.text}` : `Couldn’t put back ${item.text}`);
+      if (!isHeld(err)) toastError(err);
+    });
+  };
 
   return (
     <HomeCard
@@ -102,7 +158,7 @@ export function ShoppingQuickAdd() {
           <span aria-hidden>{list.icon}</span> {list.name}
         </>
       }
-      meta={list.openCount === 0 ? 'All bought' : `${list.openCount} to get`}
+      meta={toGet === 0 ? 'All bought' : `${toGet} to get`}
       link={{ to: listUrl, label: 'Open list' }}
       className="home-shopping"
     >
@@ -123,18 +179,36 @@ export function ShoppingQuickAdd() {
         </IconButton>
       </form>
 
-      {open.length > 0 && (
+      {chips.shown.length > 0 && (
         <ul className="home-shopping__items" aria-label="On the list">
-          {open.slice(0, CHIPS_SHOWN).map((item) => (
-            <li key={item.id} className={clsx('home-shopping__item', isTempId(item.id) && 'is-new')}>
-              {item.text}
-              {item.quantity && <span className="home-shopping__qty"> × {item.quantity}</span>}
-            </li>
-          ))}
+          {chips.shown.map((item) => {
+            const saving = isTempId(item.id);
+            return (
+              <li key={item.id} className={clsx('home-shopping__item', item.done && 'is-done', saving && 'is-new')}>
+                <button
+                  type="button"
+                  className="home-shopping__tick"
+                  data-shopping-item={item.id}
+                  // Just added and not saved yet: it can be ticked off once it is.
+                  disabled={saving}
+                  aria-label={saving ? `${itemName(item)}, saving` : tickLabel(item)}
+                  onClick={() => tick(item)}
+                >
+                  <span className="home-shopping__box" aria-hidden>
+                    {item.done && <Check size={14} strokeWidth={3} />}
+                  </span>
+                  <span className="home-shopping__text">
+                    {item.text}
+                    {item.quantity && <span className="home-shopping__qty"> × {item.quantity}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
           {hidden > 0 && <li className="home-shopping__more">+{hidden} more</li>}
         </ul>
       )}
-      {open.length === 0 && list.openCount === 0 && <p className="home-shopping__empty muted">Nothing on the list. Add things as you think of them — commas add several at once.</p>}
+      {chips.shown.length === 0 && toGet === 0 && <p className="home-shopping__empty muted">Nothing on the list.</p>}
 
       <span className="sr-only" role="status" aria-live="polite">
         {announce}

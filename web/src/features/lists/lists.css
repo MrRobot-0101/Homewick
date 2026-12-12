@@ -73,12 +73,14 @@
 /* ───────── Detail ───────── */
 
 .lists-detail { --lists-sticky-top: calc(56px + var(--safe-top)); /* height of the phone top bar */ display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.lists-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.lists-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
 .lists-head__back { margin: 0 calc(-1 * var(--space-1)) 0 calc(-1 * var(--space-2)); color: var(--text); }
 .lists-head__back:hover { text-decoration: none; }
-.lists-head__titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.lists-head__name { font-size: var(--text-xl); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lists-head__count { font-size: var(--text-sm); }
+/* The name gets the room it needs (it wraps rather than shrinking to "S…"); the buttons move below when it doesn't fit. */
+.lists-head__titles { flex: 1 1 8em; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lists-head__name { font-size: var(--text-xl); overflow-wrap: break-word; hyphens: auto; }
+.lists-head__count { font-size: var(--text-sm); white-space: nowrap; }
+.lists-head__actions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
 
 .lists-note { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text-2); font-size: var(--text-sm); }
 .lists-note > span { flex: 1; }
@@ -109,6 +111,7 @@
 .lists-add__option-text { min-width: 0; overflow-wrap: anywhere; color: var(--text-2); }
 .lists-add__option-text strong { font-weight: 700; color: var(--text); }
 .lists-add__option-hint { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-3); }
+.lists-add__similar { margin: var(--space-1) var(--space-2) 0; font-size: var(--text-sm); color: var(--text-2); }
 
 .lists-filter { display: flex; }
 
@@ -175,6 +178,7 @@ html.lists-dragging, html.lists-dragging * { cursor: grabbing !important; user-s
 
 /* Ticked off */
 .lists-done { margin-top: var(--space-2); }
+.h-btn.lists-done__clear { min-height: var(--tap); font-size: var(--text-sm); }
 .lists-done__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .lists-done__toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 var(--space-3) 0 0; border: none; background: none; border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
 .lists-done__chev { flex: none; transition: transform 0.2s var(--ease); }

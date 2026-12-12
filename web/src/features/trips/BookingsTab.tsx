@@ -5,6 +5,7 @@ import { Copy, ExternalLink, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
 import type { ID, TripBooking, TripDetail } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Modal, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
 import { useDeleteBooking } from './api';
 import { BookingEditor, type BookingTarget } from './BookingEditor';
@@ -170,7 +171,7 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
         title="Confirmations"
         labels={['Confirmation', 'Ticket', 'Voucher']}
         readOnly={!isAdult}
-        emptyHint={isAdult ? 'Add the confirmation email, tickets or vouchers so they are to hand when you need them.' : 'No files yet.'}
+        emptyHint={isAdult ? 'Add the confirmation email, tickets or vouchers.' : 'No files yet.'}
       />
     </Modal>
   );
@@ -204,14 +205,18 @@ export function BookingsTab({ trip }: { trip: TripDetail }) {
           title="No bookings yet"
           body={
             isAdult
-              ? 'Add flights, somewhere to stay, car hire, tickets and insurance. Keep each reference and confirmation here, and Homewick will remind you when balances are due.'
+              ? 'Add flights, somewhere to stay, car hire, tickets and insurance.'
               : 'When a grown-up adds the flights and where you are staying, they will show up here.'
           }
           action={
             isAdult && (
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-                Add a booking
-              </Button>
+              <PlusLock feature="trips.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                    Add a booking {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             )
           }
         />
@@ -228,9 +233,13 @@ export function BookingsTab({ trip }: { trip: TripDetail }) {
               )}
             </p>
             {isAdult && (
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-                Add a booking
-              </Button>
+              <PlusLock feature="trips.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                    Add a booking {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             )}
           </div>
           <div className="trips-booking-list">

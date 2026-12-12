@@ -41,8 +41,7 @@ export function PlacesManager() {
     <section className="loc-block" aria-label="Saved places">
       <header className="loc-block__head">
         <div className="loc-block__titles">
-          <h3>Saved places</h3>
-          <p className="muted">Places Homewick recognises, so it can say “At School” and tie reminders to them.</p>
+          <h2>Saved places</h2>
         </div>
         {isAdult && (
           <Button size="sm" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
@@ -113,8 +112,17 @@ interface Draft {
   radiusM: number;
 }
 
+/** Roughly how far apart two points are, in metres (fine for "is this the same spot?"). */
+function metresApart(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const k = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * k * Math.cos(((a.latitude + b.latitude) / 2) * k);
+  const y = (b.latitude - a.latitude) * k;
+  return Math.sqrt(x * x + y * y) * 6_371_000;
+}
+
 function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => void }) {
   const save = useSavePlace();
+  const others = (usePlaces().data ?? []).filter((p) => p.id !== place?.id);
   const [draft, setDraft] = useState<Draft>(() =>
     place
       ? { name: place.name, kind: place.kind, icon: place.icon, address: place.address, latitude: place.latitude, longitude: place.longitude, radiusM: place.radiusM }
@@ -189,11 +197,25 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (nameMissing || !pinned) {
       setShowErrors(true);
       return;
     }
+    // A second "Home", or a new place on top of one already saved, is usually a mistake: ask first.
+    const name = draft.name.trim().toLowerCase();
+    const twin = others.find(
+      (p) => p.name.trim().toLowerCase() === name || metresApart(p, { latitude: draft.latitude as number, longitude: draft.longitude as number }) < Math.max(50, Math.min(p.radiusM, draft.radiusM)),
+    );
+    if (
+      twin &&
+      !(await confirmDialog({
+        title: twin.name.trim().toLowerCase() === name ? `There is already a place called ${twin.name}` : `This is where ${twin.name} is`,
+        body: 'Saving another one gives two reminders for the same place. Save it anyway?',
+        confirmLabel: 'Save anyway',
+      }))
+    )
+      return;
     const input: PlaceInput = {
       name: draft.name.trim(),
       kind: draft.kind,
@@ -225,7 +247,7 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} loading={save.isPending}>
+          <Button variant="primary" onClick={() => void submit()} loading={save.isPending}>
             {place ? 'Save' : 'Add place'}
           </Button>
         </>
@@ -332,7 +354,7 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
             value={Math.min(1000, draft.radiusM)}
             onChange={(e) => patch({ radiusM: Number(e.target.value) })}
           />
-          <span className="loc-field__hint">{radiusHint(draft.radiusM)}. Bigger is more forgiving of a vague signal.</span>
+          <span className="loc-field__hint">{radiusHint(draft.radiusM)}.</span>
         </div>
       </div>
     </Modal>

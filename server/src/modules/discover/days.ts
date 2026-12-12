@@ -95,7 +95,8 @@ export function analyseDays(
 
   return dates.map((date, i) => {
     const covering = holidays.filter((h) => h.date <= date && (h.endDate || h.date) >= date);
-    const bank = covering.find((h) => h.type === 'bank')?.name ?? null;
+    // With no bank holidays to hand (no network yet, or the feed failed), the three every UK nation shares still count.
+    const bank = covering.find((h) => h.type === 'bank')?.name ?? FIXED_BANK_HOLIDAYS[date.slice(5)] ?? null;
     const school = covering.find((h) => h.type === 'school')?.name ?? null;
     const dow = weekday(date);
     return {
@@ -111,6 +112,9 @@ export function analyseDays(
     };
   });
 }
+
+/** Fallback names for the bank holidays every part of the UK has on a fixed date (by month-day). */
+const FIXED_BANK_HOLIDAYS: Record<string, string> = { '12-25': 'Christmas Day', '12-26': 'Boxing Day', '01-01': 'New Year’s Day' };
 
 /** Gather calendar occurrences and holidays through the cross-module services (both optional) and analyse the range. */
 export async function computeDays(app: FastifyInstance, from: IsoDate, to: IsoDate): Promise<DayInfo[]> {

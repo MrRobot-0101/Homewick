@@ -92,7 +92,7 @@ export function RunningCosts({ v }: { v: VehicleDetail }) {
           <Basis>From what you have logged</Basis>
         </div>
         {s.entries === 0 ? (
-          <p className="veh-quiet">Nothing logged in the last 12 months. {burnsFuel ? 'Add fill-ups below, ' : ''}{plugsIn(v.fuel) ? 'log charges on the Charging tab, ' : ''}and add services and repairs to the history to see what this car really costs.</p>
+          <p className="veh-quiet">Nothing logged in the last 12 months.</p>
         ) : (
           <dl className="veh-assume">
             {s.fuel > 0 && (
@@ -124,12 +124,11 @@ export function RunningCosts({ v }: { v: VehicleDetail }) {
           </dl>
         )}
         <p className="veh-footnote">
-          {longDate(s.from)} to {longDate(s.to)}.{plugsIn(v.fuel) ? ' Home charges Homewick had to cost itself are left out here: they are estimates.' : ''}
+          {longDate(s.from)} to {longDate(s.to)}.{plugsIn(v.fuel) ? ' Estimated home charges are left out.' : ''}
         </p>
       </Card>
 
       <MoreOptions label="The figures behind the estimates">
-        <p className="veh-footnote">Every estimate of what this car costs to run uses these. Change the car’s own figures with Edit at the top, or the household’s under Electricity for charging.</p>
         <dl className="veh-assume">
           <Assumption label="Miles a year" a={a.annualMiles} show={num} />
           <Assumption label="Efficiency" a={a.milesPerKwh} show={(n) => `${n} miles per kWh`} />
@@ -148,7 +147,7 @@ export function RunningCosts({ v }: { v: VehicleDetail }) {
           </div>
           <AddFillUp v={v} />
           {v.fuelLog.length === 0 ? (
-            <p className="veh-quiet">None logged yet. After a few, Money uses what you really spend on fuel instead of an estimate.</p>
+            <p className="veh-quiet">None logged yet.</p>
           ) : (
             <ul className="veh-rows">
               {fills.map((f) => (

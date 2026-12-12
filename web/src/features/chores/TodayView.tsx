@@ -94,7 +94,7 @@ export function TodayView({ today }: { today: IsoDate }) {
         <EmptyState
           icon="🧹"
           title="No chores yet"
-          body={isAdult ? 'Add a few jobs and Homewick will share them out and keep score.' : 'Ask a grown-up to add some chores, then come back to earn points.'}
+          body={isAdult ? 'Add a few jobs to share out.' : 'Ask a grown-up to add some chores, then come back to earn points.'}
           action={
             isAdult ? (
               <Button variant="primary" onClick={() => navigate('/chores/manage?quick=1')}>
@@ -112,6 +112,9 @@ export function TodayView({ today }: { today: IsoDate }) {
   const done = todays.filter((o) => o.done).length;
   const allDone = total > 0 && done === total;
   const mineDone = mine.filter((o) => o.done).length;
+  // Their own chores from earlier days that are still waiting: "all ticked off" would not be true.
+  const myLeftFromEarlier = overdue.filter((o) => o.assigneeId === meId && !o.done).length;
+  const leftFromEarlier = `${myLeftFromEarlier} left from earlier.`;
   const earned = [...todays, ...overdue].filter((o) => o.done && o.doneBy === meId && (o.date === today || caughtUp.has(o.id))).reduce((sum, o) => sum + o.points, 0);
 
   const toggle = (occ: ChoreOccurrence) => {
@@ -124,6 +127,7 @@ export function TodayView({ today }: { today: IsoDate }) {
       key={occ.id}
       occ={occ}
       canTick={ticker.canTick(occ)}
+      lockedReason={occ.assigneeId && occ.assigneeId !== meId ? `This is ${memberMap.get(occ.assigneeId)?.name ?? 'someone else'}’s job` : undefined}
       celebrate={ticker.isCelebrating(occ)}
       onToggle={() => toggle(occ)}
       doneBy={occ.doneBy && occ.doneBy !== occ.assigneeId ? memberMap.get(occ.doneBy) : undefined}
@@ -147,9 +151,11 @@ export function TodayView({ today }: { today: IsoDate }) {
   } else if (allDone) {
     headline = 'All done for today';
     detail = earned > 0 ? `Lovely work — you earned ${points(earned)}.` : 'Lovely work, everyone.';
+    if (myLeftFromEarlier) detail += ` ${leftFromEarlier}`;
   } else {
     headline = `${done} of ${total} done today`;
-    if (mine.length && mineDone === mine.length) detail = earned > 0 ? `Yours are all ticked off — ${points(earned)} earned.` : 'Yours are all ticked off.';
+    if (mine.length && mineDone === mine.length && myLeftFromEarlier) detail = `Today’s are done — ${leftFromEarlier.toLowerCase()}`;
+    else if (mine.length && mineDone === mine.length) detail = earned > 0 ? `Yours are all ticked off — ${points(earned)} earned.` : 'Yours are all ticked off.';
     else if (mine.length) detail = `You have ${mine.length - mineDone} left${earned > 0 ? ` · ${points(earned)} earned so far` : ''}.`;
     else if (grabs.some((o) => !o.done)) detail = 'Nothing has your name on it — grab one for bonus points.';
     else detail = 'Nothing has your name on it today.';

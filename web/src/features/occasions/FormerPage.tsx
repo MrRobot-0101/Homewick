@@ -79,7 +79,6 @@ function FormerCard({ entry }: { entry: FormerMemberArchive }) {
 
 /** /occasions/former — presents (and notes) kept for people who have left the household. Grown-ups only. */
 export function FormerPage() {
-  const { isAdmin } = useAuth();
   const archive = useFormerArchive();
   return (
     <Page title="People who have left" subtitle="Presents kept after someone left the household" className="occ">
@@ -88,8 +87,7 @@ export function FormerPage() {
       </Link>
       <Tabs />
       <p className="muted occ-hint">
-        When someone leaves, the presents planned for them are kept here rather than deleted. They are out of every list and total. Delete them for good when you no longer need them
-        {isAdmin ? ', or delete everything kept for someone in one go.' : '. An admin can delete everything kept for someone in one go.'}
+        They are out of every list and total.
       </p>
       {archive.isPending ? (
         <LoadingBlock />

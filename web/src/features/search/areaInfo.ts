@@ -1,4 +1,4 @@
-import { Paperclip, Settings, type LucideIcon } from 'lucide-react';
+import { Paperclip, Settings, Trash2, type LucideIcon } from 'lucide-react';
 import { AREAS } from '../../shell/areas';
 
 export interface AreaInfo {
@@ -8,9 +8,10 @@ export interface AreaInfo {
   order: number;
 }
 
-/** Things that are not an area of their own but are worth naming: files attached to records anywhere. */
+/** Things that are not an area of their own but are worth naming: files attached to records anywhere, bin days. */
 const OTHERS: Record<string, { label: string; icon: LucideIcon }> = {
   attachments: { label: 'Files', icon: Paperclip },
+  bins: { label: 'Bin days', icon: Trash2 },
 };
 
 /**

@@ -10,6 +10,7 @@ import { useAuth } from '../../lib/auth';
 import { setAppBadge, syncPushSubscription } from '../../pwa';
 import { Button, EmptyState, IconButton, LoadingBlock, Modal, toastError } from '../../ui';
 import { notificationKeys } from './data';
+import { groupNotifications, type BellRow } from './group';
 import './notifications.css';
 
 const KIND_ICON: Record<AppNotification['kind'], LucideIcon> = {
@@ -104,10 +105,12 @@ export function NotificationBell() {
     else navigate(url.startsWith('/') ? url : `/${url}`);
   };
 
-  const openItem = (n: AppNotification) => {
-    if (!n.read) markRead.mutate([n.id]);
-    go(n.url || '/');
+  const openItem = (row: BellRow) => {
+    const unreadIds = row.ids.filter((id) => items.some((n) => n.id === id && !n.read));
+    if (unreadIds.length) markRead.mutate(unreadIds);
+    go(row.url || '/');
   };
+  const rows = groupNotifications(items);
 
   if (!me) return null;
 
@@ -130,10 +133,10 @@ export function NotificationBell() {
         title="Notifications"
         footer={
           <div className="notif-panel__footer">
-            <Button variant="ghost" size="sm" icon={<Settings size={16} />} onClick={() => go('/settings/notifications')}>
+            <Button variant="ghost" icon={<Settings size={18} />} onClick={() => go('/settings/notifications')}>
               Settings
             </Button>
-            <Button variant="secondary" size="sm" icon={<CheckCheck size={16} />} disabled={!anyUnread || markRead.isPending} onClick={() => markRead.mutate(undefined)}>
+            <Button variant="secondary" icon={<CheckCheck size={18} />} disabled={!anyUnread || markRead.isPending} onClick={() => markRead.mutate(undefined)}>
               Mark all read
             </Button>
           </div>
@@ -153,13 +156,13 @@ export function NotificationBell() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState icon={<Bell size={40} />} title="Nothing yet" body="Reminders for events, bins and chores will collect here as they arrive." />
+          <EmptyState icon={<Bell size={40} />} title="Nothing yet" body="Reminders will collect here." />
         ) : (
           <ul className="notif-list">
-            {items.map((n) => {
+            {rows.map((n) => {
               const Icon = KIND_ICON[n.kind] ?? BellRing;
               return (
-                <li key={n.id}>
+                <li key={n.key}>
                   <button type="button" className={clsx('notif-item', !n.read && 'is-unread')} onClick={() => openItem(n)}>
                     <span className={clsx('notif-item__icon', `notif-item__icon--${n.kind}`)} aria-hidden="true">
                       <Icon size={20} />

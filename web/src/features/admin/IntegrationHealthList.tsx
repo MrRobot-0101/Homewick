@@ -66,12 +66,12 @@ export function IntegrationHealthList() {
   return (
     <SettingsSection
       title="How they're doing"
-      description="Every outside service Homewick uses, and when it last worked. Refreshes every minute."
+      description="When each outside service last worked."
       actions={problems ? <Pill tone="danger">{problems === 1 ? '1 problem' : `${problems} problems`}</Pill> : on.length ? <Pill tone="success">All fine</Pill> : undefined}
     >
       <Panel>
         {on.length === 0 ? (
-          <p className="muted adm-empty">Nothing is set up yet. The services below add extras when you want them.</p>
+          <p className="muted adm-empty">Nothing is set up yet.</p>
         ) : (
           <ul className="set-rows">
             {on.map((h) => (

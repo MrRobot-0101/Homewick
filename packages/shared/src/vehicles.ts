@@ -332,6 +332,8 @@ export interface VehicleKeyDateDoneInput {
   /** Servicing: also add a line to the service history. */
   garage?: string;
   work?: string;
+  /** Who it is with now (insurance, breakdown cover…), when that changed at renewal. */
+  provider?: string;
 }
 
 export interface VehicleServiceEntry {
@@ -361,6 +363,8 @@ export interface VehicleOdometerInput {
   /** Default today. */
   date?: IsoDate;
   note?: string;
+  /** Yes, a reading far above the last one is right (otherwise 409 `check_reading` asks). */
+  confirmed?: boolean;
 }
 
 export interface VehicleMileageStats {
@@ -652,7 +656,8 @@ export interface ChargeEntry {
   note: string;
   createdAt: IsoDateTime;
 }
-export type ChargeInput = Partial<Pick<ChargeEntry, 'date' | 'cost' | 'location' | 'note'>> & { kwh: number };
+/** `confirmed`: yes, a charge bigger than the battery is right (otherwise 409 `check_charge` asks). */
+export type ChargeInput = Partial<Pick<ChargeEntry, 'date' | 'cost' | 'location' | 'note'>> & { kwh: number; confirmed?: boolean };
 
 /** A fill-up of petrol or diesel: what was actually spent. */
 export interface FuelEntry {

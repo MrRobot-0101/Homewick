@@ -5,6 +5,7 @@ import type { ID, TripBudgetCategory, TripBudgetView, TripDetail, TripSpend, Tri
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, Chip, confirmDialog, EmptyState, Field, LoadingBlock, MemberPicker, Modal, SectionTitle, SegmentedControl, TextInput, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useAddSpend, useDeleteSpend, useSaveBudget, useTripBudget, useUpdateSpend } from './api';
 import { BUDGET_CATEGORIES, budgetMeta, dayLabel, foreignMoney, isDate, money, parseAmount, useToday } from './format';
 import { Group, LoadError } from './parts';
@@ -74,7 +75,6 @@ function BudgetEditor({ trip, budget, open, onClose }: { trip: TripDetail; budge
       }
     >
       <form id="trips-budget-form" className="trips-form" onSubmit={submit} noValidate>
-        <p className="muted">How much do you want to spend on each part? Bookings count towards their part by themselves.</p>
         <div className="trips-budget-inputs">
           {budget.lines.map((line) => {
             const meta = budgetMeta(line.category);
@@ -295,15 +295,19 @@ export function BudgetTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon={<PiggyBank size={44} />}
           title="Set a holiday budget"
-          body="Say roughly what you want to spend on travel, somewhere to stay, food, activities and spending money. Bookings count towards it by themselves, and you can jot down what you spend while you are away."
+          body="Say roughly what you want to spend on travel, somewhere to stay, food and activities."
           action={
             <div className="trips-empty-actions">
               <Button variant="primary" onClick={() => setEditing(true)}>
                 Set a budget
               </Button>
-              <Button icon={<Plus size={18} />} onClick={() => setSpendTarget({})}>
-                Just log a spend
-              </Button>
+              <PlusLock feature="trips.manage">
+                {(locked) => (
+                  <Button icon={<Plus size={18} />} onClick={() => setSpendTarget({})} disabled={locked}>
+                    Just log a spend {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             </div>
           }
         />
@@ -326,22 +330,22 @@ export function BudgetTab({ trip }: { trip: TripDetail }) {
                   <span className="trips-dot trips-dot--booked" aria-hidden /> Booked
                 </dt>
                 <dd>{money(totals.committed)}</dd>
-                {budget.bookingsOwed > 0 && <span className="trips-budget__sub">{money(budget.bookingsOwed)} of it still to pay</span>}
+                {budget.bookingsOwed > 0 && <dd className="trips-budget__sub">{money(budget.bookingsOwed)} of it still to pay</dd>}
               </div>
               <div>
                 <dt>
                   <span className="trips-dot trips-dot--spent" aria-hidden /> Spent
                 </dt>
                 <dd>{money(totals.spent)}</dd>
-                {budget.spentPerDay !== null && totals.spent > 0 && <span className="trips-budget__sub">about {money(budget.spentPerDay)} a day</span>}
+                {budget.spentPerDay !== null && totals.spent > 0 && <dd className="trips-budget__sub">about {money(budget.spentPerDay)} a day</dd>}
               </div>
               {budget.perDay !== null && budget.daysLeft !== null && (
                 <div>
                   <dt>Left per day</dt>
                   <dd className={clsx(budget.perDay < 0 && 'is-over')}>{money(budget.perDay)}</dd>
-                  <span className="trips-budget__sub">
+                  <dd className="trips-budget__sub">
                     {trip.phase === 'now' ? `for the ${budget.daysLeft} ${budget.daysLeft === 1 ? 'day' : 'days'} left` : `across ${budget.daysLeft} ${budget.daysLeft === 1 ? 'day' : 'days'}`}
-                  </span>
+                  </dd>
                 </div>
               )}
             </dl>
@@ -380,15 +384,19 @@ export function BudgetTab({ trip }: { trip: TripDetail }) {
           <section className="trips-section" aria-label="Spending">
             <SectionTitle
               action={
-                <Button size="sm" variant="primary" icon={<Plus size={16} />} onClick={() => setSpendTarget({})}>
-                  Add spend
-                </Button>
+                <PlusLock feature="trips.manage">
+                  {(locked) => (
+                    <Button size="sm" variant="primary" icon={<Plus size={16} />} onClick={() => setSpendTarget({})} disabled={locked}>
+                      Add spend {locked && <PlusBadge />}
+                    </Button>
+                  )}
+                </PlusLock>
               }
             >
               Spent while away
             </SectionTitle>
             {budget.spends.length === 0 ? (
-              <p className="trips-quiet">Nothing logged yet. Tap “Add spend” after a meal out or a day trip — it takes a few seconds.</p>
+              <p className="trips-quiet">Nothing logged yet.</p>
             ) : (
               <Card padded={false} className="trips-spends">
                 {budget.spends.map((s) => {

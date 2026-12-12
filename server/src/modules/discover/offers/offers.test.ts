@@ -410,6 +410,18 @@ describe('email import (synthetic test email, labelled above)', () => {
     expect(d.kinds).toContain('two-for-one');
   });
 
+  it('reads a bare date range, a short title and who it is from out of pasted text', () => {
+    const d = draftFromEmail('Larkmoor Wildlife Park: members get 25% off the Winter Lantern Trail, 18 Dec to 3 Jan. Use code LANTERN25 at booking. Adults £18, children £12.', {
+      timezone: 'Europe/London',
+      today: '2026-12-12',
+    });
+    expect(d.bookFrom).toBe('2026-12-18');
+    expect(d.bookUntil).toBe('2027-01-03');
+    expect(d.notes.join(' ')).not.toMatch(/No closing date/);
+    expect(d.title).toBe('Larkmoor Wildlife Park: members get 25% off the Winter Lantern Trail');
+    expect(d.provider).toBe('Larkmoor Wildlife Park');
+  });
+
   it('finds codes only where a code is named', () => {
     expect(codeIn('Use code SAVE20 at checkout')).toBe('SAVE20');
     expect(codeIn('Valid until 20 December')).toBeNull();

@@ -37,6 +37,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 /* Money and number tables line their figures up. */
 table { font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-2); }
+/* "Skip to main content": hidden until it has keyboard focus, then shown at the top left. */
+.skip-link { position: fixed; top: calc(var(--safe-top) + var(--space-2)); left: calc(var(--safe-left) + var(--space-2)); z-index: 1000; padding: var(--space-2) var(--space-4); min-height: var(--tap); display: inline-flex; align-items: center; background: var(--surface); color: var(--text); border-radius: var(--radius-md); box-shadow: var(--shadow-3); font-weight: 600; transform: translateY(-200%); }
+.skip-link:focus, .skip-link:focus-visible { transform: none; }
+#main:focus { outline: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

@@ -28,8 +28,7 @@ export function FeedLinksSection() {
   return (
     <SectionStack>
       <Callout tone="warning" title="These links are keys">
-        Each one lets a calendar app read part of the family's calendar without signing in. Only admins can see them here. If one is shared by mistake, replace it or switch it off: the old address
-        stops working at once. This works on every plan.
+        Anyone with one can read part of the family's calendar without signing in. If one is shared by mistake, replace it or switch it off.
       </Callout>
       <CalendarExport />
       <DiscoverLinks />
@@ -87,7 +86,7 @@ function DiscoverLinks() {
 
   const v = q.data;
   return (
-    <SettingsSection title="Discover calendar links" description="Calendars of local events and offers from Discover, for calendar apps to subscribe to.">
+    <SettingsSection title="Discover calendar links">
       {q.isPending ? (
         <Panel>
           <LoadingBlock label="Fetching the Discover links…" />
@@ -118,7 +117,7 @@ function DiscoverLinks() {
             </>
           ) : (
             <>
-              <p className="muted">None: no household Discover link works.</p>
+              <p className="muted">No household links.</p>
               {v.canCreate ? (
                 <Button size="sm" icon={<Link2 size={16} />} loading={replaceHousehold.isPending} onClick={() => replaceHousehold.mutate(true)}>
                   Make household links

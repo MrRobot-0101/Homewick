@@ -105,7 +105,7 @@ export function BatteryCard({ v, onOpenCharging }: { v: VehicleDetail; onOpenCha
             ? "Home Assistant is not connected, so Homewick can't see the car just now. You can type the battery level in instead."
             : b.homeAssistant === 'no-reading'
               ? HA_NOTE['no-reading']
-              : 'Type in what the car says and Homewick will work out the range, and how long and how much it takes to charge.'}
+              : 'Type in the battery level the car shows.'}
         </p>
       ) : (
         <>

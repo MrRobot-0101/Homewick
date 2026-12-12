@@ -48,7 +48,7 @@ export function OverviewSection({ profile }: { profile: PetProfile }) {
         <SectionTitle>Today</SectionTitle>
         <Card>
           {pet.archived ? (
-            <p className="pets-quiet">{pet.name} is no longer with the family, so there is nothing to tick off. Their history is all still here.</p>
+            <p className="pets-quiet">{pet.name} is no longer with the family. Their history is all still here.</p>
           ) : hasToday ? (
             <TodayBoard feeds={profile.feedsToday} doses={profile.dosesToday} walks={profile.walksToday} />
           ) : (
@@ -56,7 +56,7 @@ export function OverviewSection({ profile }: { profile: PetProfile }) {
               Nothing to tick off for {pet.name} today.{' '}
               {isAdult ? (
                 <>
-                  Start with <Link to={`/pets/${pet.id}/feeding`}>their meals</Link> — then everyone can see who has fed them.
+                  Start with <Link to={`/pets/${pet.id}/feeding`}>their meals</Link>.
                 </>
               ) : (
                 'A grown-up can set up their meals and walks.'
@@ -110,7 +110,6 @@ export function OverviewSection({ profile }: { profile: PetProfile }) {
               title="Photos and documents"
               readOnly={!isAdult}
               labels={['Photo', 'Microchip certificate', 'Adoption papers', 'Pedigree']}
-              emptyHint={`Keep ${pet.name}'s microchip certificate, adoption papers and favourite photos here.`}
             />
           </Card>
         )}

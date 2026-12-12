@@ -20,6 +20,7 @@ import type {
 } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { toast, toastError } from '../../ui';
+import { withParentPin } from '../auth/ParentPin';
 
 /** Under the `assistant` topic, so the server's realtime "assistant" messages refresh them. */
 export const emberAdminKeys = {
@@ -99,7 +100,13 @@ export function useProviderMutations() {
 export function useSetMemberAccess() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ id, input }: { id: ID; input: EmberMemberAccessInput }) => api.put<EmberMemberAccess>(`/api/admin/ember/members/${id}`, input),
+    // Letting a child use Ember is confirmed with the parent's PIN (the server checks it).
+    mutationFn: ({ id, input, child, name }: { id: ID; input: EmberMemberAccessInput; child?: boolean; name?: string }) =>
+      child && input.enabled
+        ? withParentPin({ title: `Let ${name ?? 'this child'} use Ember?`, body: 'You can read their chats with Ember, and switch it off again at any time.', confirmLabel: 'Allow' }, (parentPin) =>
+            api.put<EmberMemberAccess>(`/api/admin/ember/members/${id}`, { ...input, parentPin }),
+          )
+        : api.put<EmberMemberAccess>(`/api/admin/ember/members/${id}`, input),
     onSuccess: () => void invalidate(),
     onError: toastError,
   });

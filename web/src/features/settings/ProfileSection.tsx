@@ -9,7 +9,7 @@ import { useOutbox, waitingText } from '../../lib/outbox';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, SWATCHES, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { AVATAR_OPTIONS } from '../auth/AuthPages';
 import { SettingsSection } from './SettingsSection';
-import { FormGroup, Panel, Pill, PinField, SaveRow, pinProblem, useDraft } from './components';
+import { FormGroup, Notice, Panel, Pill, PinField, SaveRow, pinProblem, useDraft } from './components';
 import { DevicesSection } from './DevicesSection';
 import { useSettings } from '../../lib/hooks';
 
@@ -19,7 +19,7 @@ export function withCurrent(options: string[], current: string): string[] {
   return options.some((o) => o.toLowerCase() === current.toLowerCase()) ? options : [current, ...options];
 }
 
-export const ROLE_LABEL: Record<Member['role'], string> = { admin: 'Admin', adult: 'Grown-up', child: 'Kid' };
+export const ROLE_LABEL: Record<Member['role'], string> = { admin: 'Admin', adult: 'Grown-up', child: 'Child' };
 
 interface ProfileDraft {
   name: string;
@@ -88,10 +88,10 @@ function DetailsForm({ me }: { me: Member }) {
           <FormGroup label="Avatar">
             <EmojiPicker value={d.avatar} onChange={(avatar) => draft.set({ avatar })} options={withCurrent(AVATAR_OPTIONS, d.avatar)} />
           </FormGroup>
-          <FormGroup label="Colour" hint="Your events, chores and initials use this colour everywhere.">
+          <FormGroup label="Colour">
             <ColorPicker value={d.color} onChange={(color) => draft.set({ color })} colors={withCurrent(SWATCHES, d.color)} />
           </FormGroup>
-          <Field label="Birthday" hint="Optional. It shows on the family calendar every year." error={birthdayError}>
+          <Field label="Birthday" hint="Optional." error={birthdayError}>
             <span className="set-inline">
               <TextInput type="date" value={d.birthday} max={today} onChange={(e) => draft.set({ birthday: e.target.value })} />
               {d.birthday && (
@@ -112,6 +112,8 @@ function PinPanel({ me }: { me: Member }) {
   const { refresh } = useAuth();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
+  // Removing it needs the PIN typed now, so whoever picks up a signed-in tablet can't take it off.
+  const [removing, setRemoving] = useState(false);
   const [current, setCurrent] = useState('');
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');
@@ -123,11 +125,12 @@ function PinPanel({ me }: { me: Member }) {
   const ready = pin.length >= 4 && pin === again && !problem && (!me.hasPin || current.length >= 4);
 
   const save = useMutation({
-    mutationFn: (next: string | null) => api.patch<Member>(`/api/members/${me.id}`, next === null ? { pin: null } : { pin: next, ...(me.hasPin ? { currentPin: current } : {}) }),
+    mutationFn: (next: string | null) => api.patch<Member>(`/api/members/${me.id}`, next === null ? { pin: null, currentPin: current } : { pin: next, ...(me.hasPin ? { currentPin: current } : {}) }),
     onSuccess: async (_saved, next) => {
       qc.invalidateQueries({ queryKey: ['members'] });
       await refresh();
       setEditing(false);
+      setRemoving(false);
       setCurrent('');
       setPin('');
       setAgain('');
@@ -136,15 +139,18 @@ function PinPanel({ me }: { me: Member }) {
     onError: toastError,
   });
 
-  async function remove() {
-    const ok = await confirmDialog({
-      title: 'Remove your PIN?',
-      body: 'Anyone at home will be able to sign in as you by tapping your face.',
-      confirmLabel: 'Remove PIN',
-      danger: true,
-    });
-    if (ok) save.mutate(null);
+  function remove(e: FormEvent) {
+    e.preventDefault();
+    if (current.length >= 4) save.mutate(null);
   }
+
+  const cancel = () => {
+    setEditing(false);
+    setRemoving(false);
+    setCurrent('');
+    setPin('');
+    setAgain('');
+  };
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -152,7 +158,7 @@ function PinPanel({ me }: { me: Member }) {
   }
 
   return (
-    <SettingsSection title="PIN" description="A short code asked for when you sign in, so nobody else can sign in as you.">
+    <SettingsSection title="PIN">
       <Panel>
         <div className="set-statusline">
           <span className="set-statusline__icon">
@@ -161,20 +167,37 @@ function PinPanel({ me }: { me: Member }) {
           <div className="set-statusline__text">
             <strong>{me.hasPin ? 'You have a PIN' : "You don't have a PIN"}</strong>
             <span className="muted">
-              {me.hasPin ? 'It is asked for each time you sign in on a device, and on the wall display for things that need to know it is you.' : 'Signing in only takes a tap on your face.'}
+              {me.hasPin ? 'Asked for when you sign in.' : 'Signing in only takes a tap on your face.'}
             </span>
           </div>
           <Pill tone={me.hasPin ? 'success' : 'neutral'}>{me.hasPin ? 'On' : 'Off'}</Pill>
         </div>
-        {editing ? (
+        {removing ? (
+          <form className="set-form" onSubmit={remove} noValidate>
+            <Notice tone="warning" title="Remove your PIN?">
+              Anyone at home will be able to sign in as you by tapping your face.
+            </Notice>
+            <Field label="Your PIN now" hint="Forgotten it? Ask a family admin.">
+              <PinField value={current} onChange={setCurrent} autoFocus placeholder="Your PIN now" />
+            </Field>
+            <div className="set-buttons set-buttons--end">
+              <Button variant="ghost" onClick={cancel}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" loading={save.isPending} disabled={current.length < 4}>
+                Remove PIN
+              </Button>
+            </div>
+          </form>
+        ) : editing ? (
           <form className="set-form" onSubmit={submit} noValidate>
             {me.hasPin && (
-              <Field label="Current PIN" hint="If you've forgotten it, ask a family admin for a reset link.">
+              <Field label="Current PIN" hint="Forgotten it? Ask a family admin.">
                 <PinField value={current} onChange={setCurrent} autoFocus placeholder="Your PIN now" />
               </Field>
             )}
             <div className="set-grid2">
-              <Field label={me.hasPin ? 'New PIN' : 'PIN'} hint={me.role === 'child' ? '4 to 12 digits' : '6 to 12 digits. Not an easy one like 123456 or 111111, and not a birthday.'}>
+              <Field label={me.hasPin ? 'New PIN' : 'PIN'} hint={me.role === 'child' ? '4 to 12 digits' : '6 to 12 digits. Not an easy one like 123456, and not a birthday.'}>
                 <PinField value={pin} onChange={setPin} autoFocus={!me.hasPin} />
               </Field>
               <Field label="Same again" error={problem}>
@@ -182,15 +205,7 @@ function PinPanel({ me }: { me: Member }) {
               </Field>
             </div>
             <div className="set-buttons set-buttons--end">
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setEditing(false);
-                  setCurrent('');
-                  setPin('');
-                  setAgain('');
-                }}
-              >
+              <Button variant="ghost" onClick={cancel}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" loading={save.isPending} disabled={!ready}>
@@ -202,7 +217,7 @@ function PinPanel({ me }: { me: Member }) {
           <div className="set-buttons">
             <Button onClick={() => setEditing(true)}>{me.hasPin ? 'Change PIN' : 'Set a PIN'}</Button>
             {me.hasPin && !mustKeep && (
-              <Button variant="ghost" onClick={remove} disabled={save.isPending}>
+              <Button variant="ghost" onClick={() => setRemoving(true)} disabled={save.isPending}>
                 Remove PIN
               </Button>
             )}
@@ -237,7 +252,7 @@ function SignOutPanel({ me }: { me: Member }) {
   }
 
   return (
-    <SettingsSection title="Sign out" description={`Signed in as ${me.name}. Signing out only affects this device.`}>
+    <SettingsSection title="Sign out" description={`Signed in as ${me.name}.`}>
       <Panel>
         <div className="set-buttons">
           <Button icon={<LogOut size={18} />} onClick={signOut} loading={busy}>

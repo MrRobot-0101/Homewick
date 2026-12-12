@@ -201,7 +201,7 @@ describe('existing households: PIN update on the next visit', () => {
   it('the database update keeps the data and every live sign-in, but trusts only admins’ own browsers, for now', () => {
     const db = new Database(':memory:');
     try {
-      for (const m of authMigrations.filter((m) => m.id !== 'core-auth-003-trusted-devices')) db.exec(m.sql);
+      for (const m of authMigrations.filter((m) => m.id === 'core-auth-001' || m.id === 'core-auth-002-devices')) db.exec(m.sql);
       const member = db.prepare(`INSERT INTO members (id, name, role, color, avatar, pin_hash, created_at) VALUES (?, ?, ?, '#000', '', ?, '2026-01-01')`);
       member.run('m1', 'Alex', 'admin', hashPin('4826'));
       member.run('m2', 'Sam', 'adult', hashPin('739104'));
@@ -819,8 +819,80 @@ describe('child profiles and device approvals are independent', () => {
     const req = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests[0]!;
     expect(req.requestedBy?.name).toBe('Gran');
     await t.api('POST', `/api/security/devices/${req.id}/approve`, { parentPin: TEST_PIN });
-    await phone.status();
+    // Once approved, the phone moves on signed in as Gran: she proved who she is with the link and her PIN.
+    expect((await phone.status()).body.session?.member?.name).toBe('Gran');
     expect((await phone.send('POST', '/api/auth/login', { memberId: req.requestedBy!.id, pin: '739104' })).status).toBe(200);
+  });
+
+  it('a "someone new" invite: the admin chooses the role, the person joining cannot', async () => {
+    const grownUp = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
+    expect(grownUp.body.role).toBe('adult');
+    expect((await new Browser(t.app).send('GET', `/api/auth/invites/${grownUp.body.code}`)).body.newRole).toBe('adult');
+    const kid = await t.api('POST', '/api/auth/invites', { role: 'child', parentPin: TEST_PIN });
+    // The page asks for a grown-up and even an admin: a kid's link still makes a kid.
+    const sam = await new Browser(t.app, '', PHONE).send('POST', '/api/auth/join', { code: kid.body.code, member: { name: 'Cousin Sam', role: 'adult' }, pin: '739104' });
+    expect(sam.status).toBe(200);
+    expect(count(t.app, `SELECT COUNT(*) AS n FROM members WHERE name = 'Cousin Sam' AND role = 'child'`)).toBe(1);
+    const gran = await new Browser(t.app, '', PHONE).send('POST', '/api/auth/join', { code: grownUp.body.code, member: { name: 'Gran', role: 'admin' }, pin: '739104' });
+    expect(gran.status).toBe(200);
+    expect(count(t.app, `SELECT COUNT(*) AS n FROM members WHERE name = 'Gran' AND role = 'adult'`)).toBe(1);
+    // The approval box is told who is joining, and as what.
+    const requests = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests;
+    expect(requests.find((r) => r.requestedBy?.name === 'Cousin Sam')?.joining).toEqual({ role: 'child' });
+    expect(requests.find((r) => r.requestedBy?.name === 'Gran')?.joining).toEqual({ role: 'adult' });
+  });
+
+  it('an older "someone new" invite with no role saved makes a child, never a grown-up', async () => {
+    const invite = await t.api('POST', '/api/auth/invites', { parentPin: TEST_PIN });
+    // As an invite made before the role was saved.
+    t.app.db.prepare('UPDATE invites SET role = NULL WHERE code = ?').run(invite.body.code);
+    expect((await new Browser(t.app).send('GET', `/api/auth/invites/${invite.body.code}`)).body.newRole).toBe('child');
+    const joined = await new Browser(t.app, '', PHONE).send('POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam', role: 'adult' }, pin: '739104' });
+    expect(joined.status).toBe(200);
+    expect(count(t.app, `SELECT COUNT(*) AS n FROM members WHERE name = 'Sam' AND role = 'child'`)).toBe(1);
+  });
+
+  it('turning down a "someone new" join removes the person it made, and signs them out', async () => {
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
+    const phone = new Browser(t.app, '', PHONE);
+    await phone.send('POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Cousin Sam' }, pin: '739104' });
+    const req = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests[0]!;
+    // Meanwhile Sam signs in on the family tablet, which is already trusted.
+    const tablet = await t.newDevice();
+    const shared = new Browser(t.app, tablet.cookie);
+    expect((await shared.send('POST', '/api/auth/login', { memberId: req.requestedBy!.id, pin: '739104' })).status).toBe(200);
+    expect((await t.api('POST', `/api/security/devices/${req.id}/reject`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect(count(t.app, `SELECT COUNT(*) AS n FROM members WHERE name = 'Cousin Sam'`)).toBe(0);
+    expect((await shared.send('GET', '/api/lists')).status).toBe(401);
+    expect((await phone.status()).body.device.status).toBe('rejected');
+    // Turning down an existing member's new phone removes nobody.
+    const kid = await t.addMember({ name: 'Maya', role: 'child' });
+    const link = await t.api('POST', '/api/auth/invites', { memberId: kid.member.id, parentPin: TEST_PIN });
+    await new Browser(t.app, '', PHONE).send('POST', '/api/auth/join', { code: link.body.code });
+    const mayaReq = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests.find((r) => r.requestedBy?.id === kid.member.id)!;
+    expect(mayaReq.joining).toBeUndefined();
+    expect((await t.api('POST', `/api/security/devices/${mayaReq.id}/reject`, { parentPin: TEST_PIN })).status).toBe(200);
+    expect(count(t.app, 'SELECT COUNT(*) AS n FROM members WHERE id = ?', kid.member.id)).toBe(1);
+  });
+
+  it('approving a request without naming it calls it after the person ("Maya’s phone")', async () => {
+    const kid = await t.addMember({ name: 'Maya', role: 'child' });
+    const link = await t.api('POST', '/api/auth/invites', { memberId: kid.member.id, parentPin: TEST_PIN });
+    const phone = new Browser(t.app, '', PHONE);
+    await phone.send('POST', '/api/auth/join', { code: link.body.code });
+    const req = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests[0]!;
+    await t.api('POST', `/api/security/devices/${req.id}/approve`, { parentPin: TEST_PIN });
+    await phone.status();
+    const devices = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.devices;
+    expect(devices.find((d) => d.id === req.id)?.name).toBe('Maya’s phone');
+  });
+
+  it('a used link says it was used, not that it expired', async () => {
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'child', parentPin: TEST_PIN });
+    await new Browser(t.app, t.deviceCookie).send('POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Finn' } });
+    const again = await new Browser(t.app).send('GET', `/api/auth/invites/${invite.body.code}`);
+    expect(again.status).toBe(410);
+    expect(again.body.error).toBe('invite_used');
   });
 
   it('removing a family member needs a fresh admin PIN, checked by the server', async () => {

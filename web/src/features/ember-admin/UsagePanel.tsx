@@ -26,7 +26,7 @@ export function UsagePanel() {
   return (
     <SettingsSection
       title="Usage and costs"
-      description="Requests, tokens and spending. Costs are Ember's estimates from the prices you entered, unless the provider reports its own; check your provider's bill for the final figure."
+      description="Costs are estimates. Your provider's bill has the final figure."
       actions={<SegmentedControl size="sm" options={RANGES} value={days} onChange={setDays} />}
     >
       {q.isLoading ? <LoadingBlock /> : q.isError || !q.data ? <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} /> : <Usage u={q.data} />}

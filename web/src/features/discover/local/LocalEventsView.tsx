@@ -4,10 +4,11 @@ import { CalendarSearch, Search, Settings2, SlidersHorizontal } from 'lucide-rea
 import type { LocalEvent, LocalEventCategory, LocalEventQuery, LocalEventWhen } from '@hearth/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
+import { isPlusRequired, PlusNotice, useFeature } from '../../../lib/licence';
 import { Button, EmptyState, Field, LoadingBlock, Select, Switch, TextInput } from '../../../ui';
 import { FilterChips } from '../FilterChips';
 import { isIsoDate, toIso } from '../format';
-import { QueryError } from '../states';
+import { DiscoverPlusLock, QueryError } from '../states';
 import { oneOf, useUrlState } from '../urlState';
 import { AddLocalSheet } from './AddLocalSheet';
 import { useDiscoverPrefs, useLocalEvents } from './data';
@@ -111,7 +112,9 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
     return out;
   }, [spec.fixed, section, month, when, rawFrom, rawTo, cat, free, near, budget, people, q]);
 
-  const list = useLocalEvents(query);
+  const { access, loading: licenceLoading } = useFeature('discover.localIntegrations');
+  const locked = !licenceLoading && access !== 'full';
+  const list = useLocalEvents(query, !locked);
   const events = useMemo(() => {
     const all = list.data?.events ?? [];
     // "All" in Days Out means any of its categories.
@@ -203,10 +206,14 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
         )}
       </div>
 
-      {section === 'calendar' ? (
+      {locked ? (
+        <DiscoverPlusLock />
+      ) : section === 'calendar' ? (
         <EventsMonth month={month} onMonth={(m) => setParams({ month: m === today.slice(0, 7) ? null : m })} events={events} loading={list.isPending} today={today} units={units} onAdd={setAdding} />
       ) : list.isPending ? (
         <LoadingBlock label="Looking for what's on…" />
+      ) : isPlusRequired(list.error) ? (
+        <PlusNotice feature="discover.localIntegrations" />
       ) : list.isError ? (
         <QueryError title="Couldn't load local events" error={list.error} onRetry={() => list.refetch()} retrying={list.isFetching} />
       ) : events.length === 0 ? (
@@ -217,7 +224,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
             <>
               {spec.empty}
               {filtersOn ? ' Try fewer filters.' : ''}
-              {!filtersOn && section !== 'saved' && (isAdmin ? ' Check Event sources to see what Homewick collects.' : ' Homewick lists events from official listings as it finds them.')}
+              {!filtersOn && section !== 'saved' && isAdmin ? ' Check Event sources to see what Homewick collects.' : ''}
             </>
           }
           action={
@@ -254,7 +261,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
           </ul>
         </>
       )}
-      {isAdult && section !== 'saved' && <p className="lev-foot muted">Listings come from official event sites and change as they do. Always check the official page before you go.</p>}
+      {isAdult && section !== 'saved' && <p className="lev-foot muted">Always check the official page before you go.</p>}
       <AddLocalSheet event={adding} onClose={() => setAdding(null)} />
     </div>
   );

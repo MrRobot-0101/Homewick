@@ -76,7 +76,7 @@ export function StorageSection() {
             ) : u.warning ? (
               <p className="storage__alert">Nearly full: {pct}% used. New uploads will be refused once the limit is reached.</p>
             ) : null}
-            {u.deletedBytes > 0 && <p className="storage__note">Another {formatSize(u.deletedBytes)} is waiting in Recently deleted. It doesn’t count, and is cleared automatically.</p>}
+            {u.deletedBytes > 0 && <p className="storage__note">Another {formatSize(u.deletedBytes)} is in Recently deleted. It doesn’t count.</p>}
           </div>
         </Card>
       </SettingsSection>
@@ -127,7 +127,7 @@ export function StorageSection() {
         )}
       </SettingsSection>
 
-      <SettingsSection title="Limit" description={`Uploads that would go over it are refused, and admins get a warning at 90%. Each file can be up to ${formatSize(u.maxFileBytes)}.`}>
+      <SettingsSection title="Limit" description={`Each file can be up to ${formatSize(u.maxFileBytes)}.`}>
         <Card>
           <div className="storage__limit">
             <Field label="Household limit">

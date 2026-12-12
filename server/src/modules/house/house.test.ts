@@ -420,6 +420,33 @@ describe('settings and the getting-settled checklist', () => {
   });
 });
 
+describe('getting settled after a while', () => {
+  it('is put away for a family who moved in more than six months ago, and still comes back when asked', async () => {
+    const lastMonth = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    await t.api('PATCH', '/api/house/settings', { movedInOn: lastMonth });
+    expect((await t.api<HouseSummary>('GET', '/api/house/summary')).body.checklist.dismissed).toBe(false);
+    await t.api('PATCH', '/api/house/settings', { movedInOn: '2022-06-01' });
+    expect((await t.api<HouseSummary>('GET', '/api/house/summary')).body.checklist.dismissed).toBe(true);
+    // Another setting saved afterwards does not change that.
+    await t.api('PATCH', '/api/house/settings', { meterReminderDay: 5 });
+    expect((await t.api<HouseSummary>('GET', '/api/house/summary')).body.checklist.dismissed).toBe(true);
+    await t.api('PATCH', '/api/house/settings', { checklistDismissed: false });
+    expect((await t.api<HouseSummary>('GET', '/api/house/summary')).body.checklist.dismissed).toBe(false);
+  });
+});
+
+describe('warranty dates', () => {
+  it('refuses a warranty that ends before the day it was bought', async () => {
+    const bad = await t.api('POST', '/api/house/items', { name: 'Fridge', purchaseDate: '2026-11-30', warrantyEnds: '2025-11-30' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toMatch(/before the day it was bought/);
+    const ok = await t.api<HouseItem>('POST', '/api/house/items', { name: 'Fridge', purchaseDate: '2026-11-30', warrantyEnds: '2028-11-30' });
+    expect(ok.status).toBe(200);
+    expect((await t.api('PATCH', `/api/house/items/${ok.body.id}`, { warrantyEnds: '2025-11-30' })).status).toBe(400);
+    expect((await t.api('PATCH', `/api/house/items/${ok.body.id}`, { purchaseDate: '2029-01-01' })).status).toBe(400);
+  });
+});
+
 /* ─────────────────────────────────── Inventory ──────────────────────────────── */
 
 describe('inventory', () => {

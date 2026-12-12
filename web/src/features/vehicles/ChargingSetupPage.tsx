@@ -15,8 +15,8 @@ const MODES: { value: ChargingTariffMode; label: string }[] = [
 ];
 const MODE_HELP: Record<ChargingTariffMode, string> = {
   standard: 'The same price whenever you charge.',
-  overnight: 'An electric-car or Economy 7 tariff with cheaper hours overnight, such as Intelligent Octopus Go or EDF GoElectric.',
-  agile: 'Octopus Agile, where the price changes every half hour. Homewick fetches the prices from Octopus — no account details needed.',
+  overnight: 'Cheaper hours overnight, such as Economy 7 or Octopus Go.',
+  agile: 'Octopus Agile, where the price changes every half hour. Prices are fetched from Octopus.',
 };
 const isClock = (text: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
 
@@ -173,7 +173,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
               />
               <p className="veh-footnote">
                 {d.rateSource === 'household'
-                  ? `Uses the unit rate from your energy tariff under Renewals & bills, so you only type it in once.${d.mode === 'overnight' ? ' That is the daytime price; add the overnight price below.' : ''}`
+                  ? `Uses the unit rate from your energy tariff under Renewals & bills.${d.mode === 'overnight' ? ' Add the overnight price below.' : ''}`
                   : 'For a car charged on a different meter or tariff.'}
               </p>
             </div>
@@ -187,7 +187,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
               after="p a unit"
               placeholder="24.5"
               error={err('standardRate')}
-              hint="The unit rate on your electricity bill, in pence per kWh, including VAT."
+              hint="The unit rate on your bill, including VAT."
             />
           )}
 
@@ -205,7 +205,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
 
           {d.mode === 'overnight' && (
             <MoreOptions label="More options: a dearer peak time">
-              <p className="veh-footnote">Some tariffs charge more at busy times, often 4pm to 7pm. Add it so Homewick never suggests charging then. Leave the price empty if yours has no peak.</p>
+              <p className="veh-footnote">Leave empty if your tariff has no peak price.</p>
               <div className="veh-form__row veh-form__row--3">
                 <NumField label="Peak price" value={d.peakRate} onChange={(peakRate) => set({ peakRate })} after="p a unit" placeholder="None" error={err('peakRate')} />
                 <Field label="From">
@@ -226,7 +226,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
                 onChange={(homeChargerKw) => set({ homeChargerKw })}
                 after="kW"
                 error={err('homeChargerKw')}
-                hint="Most home chargers are 7.4 kW. Each car starts with this; change a car’s own figure in its details."
+                hint="Most home chargers are 7.4 kW."
               />
               <NumField
                 label="Lost while charging"
@@ -234,14 +234,14 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
                 onChange={(chargingLossPercent) => set({ chargingLossPercent })}
                 after="%"
                 error={err('chargingLossPercent')}
-                hint="Some electricity turns to heat on the way into the battery: about 10% is usual."
+                hint="About 10% is usual."
               />
             </div>
           </MoreOptions>
 
           {d.mode === 'agile' && (
             <>
-              <Field label="Your region" error={err('agileRegion')} hint="Prices differ a little around the country. It is the area your electricity network covers.">
+              <Field label="Your region" error={err('agileRegion')}>
                 <Select value={d.agileRegion} onChange={(e) => set({ agileRegion: e.target.value })}>
                   <option value="">Choose…</option>
                   {setup.regions.map((r) => (
@@ -275,7 +275,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
             checked={d.eveningNotify}
             onChange={(eveningNotify) => set({ eveningNotify })}
             label="Tell us the cheapest time each evening"
-            description="A message to the grown-ups: “Plug in tonight. Cheapest: 01:30–05:00, about £2.10.” Nothing is sent when the car does not need charging."
+            description="Only when the car needs charging."
           />
           {d.eveningNotify && (
             <Field label="Send it at" error={err('eveningNotifyTime')}>
@@ -286,7 +286,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
             checked={d.lowBatteryNudge}
             onChange={(lowBatteryNudge) => set({ lowBatteryNudge })}
             label="Nudge us when the battery is low and the car is not plugged in"
-            description="Needs the car linked through Home Assistant, so Homewick can see the battery by itself. At most once a day."
+            description="Needs the car linked through Home Assistant."
           />
           {d.lowBatteryNudge && <NumField label="Low means below" value={d.lowBatteryPercent} onChange={(lowBatteryPercent) => set({ lowBatteryPercent })} after="%" decimal={false} error={err('lowBatteryPercent')} />}
         </Card>
@@ -295,7 +295,6 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
           <div className="veh-cardhead">
             <h2>Petrol and diesel</h2>
           </div>
-          <p className="veh-footnote">Used to work out what a petrol or diesel car costs to run, and to compare cars on the “Next car” shortlist.</p>
           {setup.fuelFeed.enabled && (
             <div className="veh-fieldset">
               <SegmentedControl
@@ -308,7 +307,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
                 onChange={(fuelPriceMode) => set({ fuelPriceMode })}
               />
               <p className="veh-footnote">
-                {d.fuelPriceMode === 'feed' ? 'The average price at filling stations near home, fetched once a day. Your own prices below are used whenever those are not available.' : 'Always use the prices below.'}
+                {d.fuelPriceMode === 'feed' ? 'The average price at filling stations near home, fetched once a day.' : 'Always use the prices below.'}
               </p>
             </div>
           )}
@@ -352,15 +351,15 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
             </div>
             <p className="veh-quiet">
               {setup.mode === 'agile'
-                ? `Half-hourly prices are not in yet. ${setup.effectiveStandardRate !== null ? `Until they are, Homewick uses ${rate(setup.effectiveStandardRate)} a unit as a stand-in.` : 'Homewick will keep trying, and show the cheapest time to charge as soon as they arrive.'}`
+                ? `Half-hourly prices are not in yet.${setup.effectiveStandardRate !== null ? ` Until they are, Homewick uses ${rate(setup.effectiveStandardRate)} a unit.` : ''}`
                 : setup.ready
-                ? `Every charge is costed at ${setup.effectiveStandardRate !== null ? rate(setup.effectiveStandardRate) : 'your price'} a unit. If you move to a tariff with cheaper hours, change it here and Homewick will start finding the cheapest time to charge.`
-                : 'Once Homewick knows what you pay, each car shows what a charge costs, what a mile costs, and — on a tariff with cheaper hours — the cheapest time to plug in tonight.'}
+                ? `Every charge is costed at ${setup.effectiveStandardRate !== null ? rate(setup.effectiveStandardRate) : 'your price'} a unit.`
+                : 'Add what you pay to see what a charge costs and the cheapest time to plug in.'}
             </p>
           </Card>
         )}
         <p className="veh-footnote">
-          Homewick assumes a {setup.homeChargerKw} kW home charger and that about {setup.chargingLossPercent}% of the electricity is lost on the way into the battery. Change either under “More options”, or for one car in its details.
+          Based on a {setup.homeChargerKw} kW home charger and about {setup.chargingLossPercent}% lost while charging.
         </p>
         {isAdmin && <FuelFeedCard setup={setup} />}
       </div>
@@ -407,14 +406,14 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
         <Pill tone="quiet">Admins only</Pill>
       </div>
       <p className="veh-footnote">
-        Optional. Many fuel retailers publish their prices for every filling station. Homewick can fetch them once a day and use the average near home instead of a price typed in by hand.
+        Optional. Fetches the prices fuel retailers publish once a day and uses the average near home.
       </p>
       <Switch checked={feed.enabled} onChange={(on) => store(on)} label="Fetch forecourt prices" description="Your own petrol and diesel prices stay as the fall-back." disabled={save.isPending} />
       <MoreOptions label="More options: the price feeds">
-        <Field label="Feed addresses, one per line" hint="Each retailer’s published JSON file (https:// only). The list changes from time to time, so it is kept here rather than built in.">
+        <Field label="Feed addresses, one per line" hint="Each retailer’s published JSON file (https:// only).">
           <TextArea rows={5} value={urls} onChange={(e) => setUrls(e.target.value)} placeholder="https://…/fuel_prices_data.json" />
         </Field>
-        <NumField label="“Near home” means within" value={radius} onChange={setRadius} after="miles" decimal={false} error={radiusBad ? '1 to 100' : null} hint="Uses the home postcode in Settings. With too few stations nearby, the national average is used." />
+        <NumField label="“Near home” means within" value={radius} onChange={setRadius} after="miles" decimal={false} error={radiusBad ? '1 to 100' : null} hint="Uses the home postcode in Settings." />
         <div className="veh-savebar">
           <Button size="sm" variant="primary" loading={save.isPending} disabled={radiusBad} onClick={() => store(feed.enabled)}>
             Save feeds

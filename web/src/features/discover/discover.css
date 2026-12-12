@@ -199,3 +199,7 @@
 @keyframes dsc-rise { from { transform: translateY(24px); opacity: 0; } }
 @media (min-width: 900px) { .dsc-toasts { bottom: var(--space-6); } }
 .dsc-outlook__credit { margin-top: var(--space-1); }
+
+/* On Free: the Plus lock in place of local listings. */
+.dsc-pluslock { display: grid; gap: var(--space-3); margin-block: var(--space-4); }
+.dsc-pluslock a { text-decoration: underline; text-underline-offset: 2px; }

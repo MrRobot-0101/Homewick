@@ -17,7 +17,7 @@ export function NotAvailable({ reason = 'restricted', what }: { reason?: 'restri
         body={
           reason === 'off'
             ? `${what ?? 'This part of Homewick'} is switched off for your household. A family admin can switch it back on in Settings → Areas of Homewick.`
-            : `${what ?? 'This part of Homewick'} is just for grown-ups. If you think you should see it, ask a grown-up.`
+            : `${what ?? 'This part of Homewick'} is just for grown-ups.`
         }
         action={
           <Button variant="primary" icon={<Home size={18} />} onClick={() => navigate('/')}>

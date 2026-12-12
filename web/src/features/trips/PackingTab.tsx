@@ -5,6 +5,7 @@ import type { ID, Member, TripDetail, TripPackingCategory, TripPackingItem } fro
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Checkbox, Chip, EmptyState, Modal, Select, Spinner, TextInput, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useAddPackingItem, useApplyPacking, useDeletePackingItem, usePackingTemplates, useTickPackingItem, useTrips } from './api';
 import { PACKING_CATEGORIES } from './format';
 import { Meter } from './parts';
@@ -35,8 +36,8 @@ function StartSheet({ trip, open, onClose }: { trip: TripDetail; open: boolean; 
     <Modal open={open} onClose={onClose} title="Start from a list">
       <p className="muted">
         {isAdult
-          ? 'Each person going gets their own things; the family bits go on the shared list. Nothing already on the list is added twice.'
-          : 'This adds the usual things to your own list. Nothing already on it is added twice.'}
+          ? 'Nothing already on the list is added twice.'
+          : 'Nothing already on your list is added twice.'}
       </p>
       {templates.isPending ? (
         <Spinner />
@@ -227,9 +228,13 @@ export function PackingTab({ trip }: { trip: TripDetail }) {
             </span>
           )}
         </div>
-        <Button icon={<ListPlus size={18} />} onClick={() => setStarting(true)}>
-          Start from a list
-        </Button>
+        <PlusLock feature="trips.manage">
+          {(locked) => (
+            <Button icon={<ListPlus size={18} />} onClick={() => setStarting(true)} disabled={locked}>
+              Start from a list {locked && <PlusBadge />}
+            </Button>
+          )}
+        </PlusLock>
       </div>
       {trip.packing.total > 0 && <Meter value={trip.packing.packed} max={trip.packing.total} tone={toPack === 0 ? 'good' : 'accent'} label={`${trip.packing.packed} of ${trip.packing.total} packed`} />}
 
@@ -251,9 +256,13 @@ export function PackingTab({ trip }: { trip: TripDetail }) {
               </option>
             ))}
           </Select>
-          <Button variant="primary" type="submit" icon={<Plus size={18} />} loading={add.isPending} disabled={!name.trim()}>
-            Add
-          </Button>
+          <PlusLock feature="trips.manage">
+            {(locked) => (
+              <Button variant="primary" type="submit" icon={<Plus size={18} />} loading={add.isPending} disabled={locked || !name.trim()}>
+                Add {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         </div>
       </form>
 
@@ -261,11 +270,15 @@ export function PackingTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon="🎒"
           title="Start your packing list"
-          body="Begin with a ready-made list for a beach holiday, a city break, skiing, camping, a baby or a UK weekend — or copy the one from a trip you have packed for before. Then add your own bits."
+          body="Begin with a ready-made list, or copy one from another trip."
           action={
-            <Button variant="primary" icon={<ListPlus size={18} />} onClick={() => setStarting(true)}>
-              Start from a list
-            </Button>
+            <PlusLock feature="trips.manage">
+              {(locked) => (
+                <Button variant="primary" icon={<ListPlus size={18} />} onClick={() => setStarting(true)} disabled={locked}>
+                  Start from a list {locked && <PlusBadge />}
+                </Button>
+              )}
+            </PlusLock>
           }
         />
       ) : (

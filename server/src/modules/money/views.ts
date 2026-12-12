@@ -568,6 +568,9 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
 
     for (const cat of month.categories) {
       if (cat.limit === null || cat.limit <= 0) continue;
+      // "Nearly used up" is about money really going out (bills and what was logged), never a plan or an
+      // estimate held against the limit — the meal plan's food budget is not spending.
+      const actual = cat.committed + cat.planned + cat.spent;
       if (cat.over) {
         out.push({
           id: `over-${cat.id}`,
@@ -578,13 +581,13 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
           url: '/money/budget',
           date: null,
         });
-      } else if (cat.used >= cat.limit * 0.9 && month.daysLeft > 3) {
+      } else if (actual >= cat.limit * 0.9 && month.daysLeft > 3) {
         out.push({
           id: `nearly-${cat.id}`,
           kind: 'nearly-over-budget',
           severity: 'info',
           title: `${cat.name} is nearly used up`,
-          detail: `${gbp(toPence(cat.left!))} left of ${gbp(toPence(cat.limit))} with ${month.daysLeft} days of the month to go.`,
+          detail: `${gbp(toPence(cat.limit - actual))} left of ${gbp(toPence(cat.limit))} with ${month.daysLeft} days of the month to go.`,
           url: '/money/budget',
           date: null,
         });

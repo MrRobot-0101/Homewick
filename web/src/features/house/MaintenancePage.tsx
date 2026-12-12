@@ -145,7 +145,7 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
         <TextField label="What needs doing?" value={f.title} onChange={set('title')} placeholder="Service the boiler" required maxLength={120} autoFocus={!job && !template} />
         <FieldRow>
           <SelectField label="How often?" value={f.interval} onChange={set('interval')} options={intervals} />
-          <MoneyField label="Usual cost" value={f.typicalCost} onChange={(v) => (setCostError(''), set('typicalCost')(v))} error={costError} hint="Each time. Goes into the household budget as an estimate." placeholder="90" />
+          <MoneyField label="Usual cost" value={f.typicalCost} onChange={(v) => (setCostError(''), set('typicalCost')(v))} error={costError} hint="Each time." placeholder="90" />
         </FieldRow>
         <FieldRow>
           <DateField label="Last done" value={f.lastDone} onChange={set('lastDone')} hint={job ? undefined : 'Not sure? Leave it blank.'} />
@@ -191,7 +191,7 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
           checked={f.inBudget}
           onChange={set('inBudget')}
           label="Count the cost in the household budget"
-          description="Its usual cost goes to Money as an estimate. Turn this off if it is already paid for elsewhere — a boiler cover plan in Renewals, say."
+          description="Turn this off if it is already paid for elsewhere, such as a cover plan in Renewals."
         />
         <NotesField value={f.notes} onChange={set('notes')} placeholder="Where the filter is, what to ask for, the make and model…" />
       </form>
@@ -402,7 +402,7 @@ export function MaintenancePage() {
             <EmptyState
               icon="🧰"
               title="No jobs set up yet"
-              body="Switch on the usual ones below — the yearly boiler service is the one most worth a reminder — or add your own."
+              body="Switch on the usual ones below, or add your own."
             />
           )}
 
@@ -449,7 +449,6 @@ export function MaintenancePage() {
                 </button>
               ) : (
                 <>
-                  <p className="house-help">Ready-made reminders for a UK home. Switch on the ones that apply to your house; you can change anything afterwards.</p>
                   <Starters templates={templates.data} onPick={(t) => setSheet({ template: t })} />
                 </>
               )}

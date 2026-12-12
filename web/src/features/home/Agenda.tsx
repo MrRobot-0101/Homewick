@@ -120,7 +120,7 @@ export function Agenda({ now }: { now: Date }) {
       <HomeCard title="Today" link={{ to: '/calendar', label: 'Calendar' }}>
         <p className="home-quiet">
           <CloudOff size={18} aria-hidden />
-          <span>Can’t load today’s plans just now. They’ll appear here as soon as the calendar is back.</span>
+          <span>Can’t load today’s plans just now.</span>
         </p>
       </HomeCard>
     );

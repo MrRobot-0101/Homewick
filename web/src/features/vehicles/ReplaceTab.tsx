@@ -328,7 +328,7 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
           </div>
           {!hasPlan ? (
             <p className="veh-quiet">
-              When do you expect to change {v.nickname}, and how much will you need? Set a rough date and a budget and Homewick works out what to put aside each month.{' '}
+              Set a rough date and a budget to see what to put aside each month.{' '}
               {!v.finance && (
                 <>
                   If it is on finance,{' '}
@@ -345,7 +345,7 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
                 <Stat
                   value={r.targetDate ? longDate(r.targetDate) : 'No date yet'}
                   label={r.dateFromFinance && v.finance ? `when the ${FINANCE_LABEL[v.finance.type]} ends` : 'replace it around'}
-                  hint={r.monthsLeft !== null ? (r.monthsLeft <= 0 ? 'now' : `${r.monthsLeft} ${r.monthsLeft === 1 ? 'month' : 'months'} away`) : undefined}
+                  hint={r.monthsLeft !== null ? (r.monthsLeft <= 0 ? 'now' : `in ${r.monthsLeft} ${r.monthsLeft === 1 ? 'month' : 'months'}`) : undefined}
                 />
                 {r.budget !== null && <Stat value={pounds(r.budget)} label="to find" hint={r.savedSoFar ? `${pounds(r.savedSoFar)} saved so far` : undefined} />}
                 {r.monthlySaving !== null && r.stillToSave !== null && r.stillToSave > 0 && <Stat value={pounds(r.monthlySaving)} label="a month to put aside" hint={`${pounds(r.stillToSave)} still to save`} />}
@@ -368,7 +368,7 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
           </div>
           <CostLines r={r.current} fuel={v.fuel} />
           <p className="veh-footnote">
-            Based on {miles(r.current.annualMiles)} a year ({v.assumptions.annualMiles.label.toLowerCase()}). Tax and insurance come from the key dates; anything not known is left out of the total.
+            Based on {miles(r.current.annualMiles)} a year ({v.assumptions.annualMiles.label.toLowerCase()}). Anything not known is left out of the total.
             {v.spending.entries > 0 ? ` What was actually spent in the last 12 months (${pounds(v.spending.total)} logged) is under Miles & costs.` : ''}
           </p>
         </Card>
@@ -386,7 +386,7 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
             Shortlist
           </SectionTitle>
           {v.candidates.length === 0 ? (
-            <p className="veh-quiet">Cars you are thinking about. Add the price, range and running figures for each and Homewick compares what they would cost in a year with what {v.nickname} costs now.</p>
+            <p className="veh-quiet">Add cars you are thinking about to compare them with {v.nickname}.</p>
           ) : (
             v.candidates.map((c) => <CandidateCard key={c.id} c={c} onEdit={() => setTarget({ candidate: c })} />)
           )}

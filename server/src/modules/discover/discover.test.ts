@@ -800,6 +800,8 @@ describe('discover API', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
     t = await createTestApp();
+    // Two grown-ups, so the "just the two of you" ideas are on offer.
+    await t.addMember({ name: 'Sam', role: 'adult' });
   });
 
   afterEach(async () => {
@@ -1521,6 +1523,21 @@ describe('suggestion engine', () => {
     for (const summery of ['idea-beach-day', 'idea-picnic', 'idea-lido', 'idea-pick-your-own', 'idea-barbecue']) expect(december).not.toContain(summery);
   });
 
+  it('knows Christmas, Boxing Day and New Year’s Day without the bank holiday feed, and suggests no day out on Christmas Day', () => {
+    const days = analyseDays('2026-12-20', '2027-01-02', 'Europe/London', [], []);
+    expect(days.find((d) => d.date === '2026-12-25')?.bankHoliday).toBe('Christmas Day');
+    expect(days.find((d) => d.date === '2026-12-26')?.bankHoliday).toBe('Boxing Day');
+    expect(days.find((d) => d.date === '2027-01-01')?.bankHoliday).toBe('New Year’s Day');
+    expect(days.find((d) => d.date === '2026-12-24')?.bankHoliday).toBeNull();
+    const list = buildSuggestions({
+      ...base,
+      now: new Date('2026-12-20T08:00:00Z'),
+      days,
+      weather: { ...forecast('sunny'), daily: Array.from({ length: 10 }, (_, i) => weatherDay(addDays('2026-12-20', i), 'sunny')) },
+    });
+    expect(list.filter((s) => s.date === '2026-12-25').map((s) => s.id + ' ' + s.kind)).toEqual([]);
+  });
+
   it('does not offer child-centred ideas to a household without children, or toddler ideas to teenagers', () => {
     const adultsOnly = buildSuggestions({ ...base, members: base.members.slice(0, 2), days: days(), weather: forecast('wet') });
     expect(adultsOnly.some((s) => s.audience === 'kids')).toBe(false);
@@ -1528,6 +1545,16 @@ describe('suggestion engine', () => {
 
     const teen = buildSuggestions({ ...base, members: [...base.members.slice(0, 2), { role: 'child' as const, birthday: '2011-01-15' }], days: days(), weather: forecast('wet') });
     expect(teen.map((s) => s.id)).not.toContain('idea-soft-play');
+  });
+
+  it('only suggests "just the two of you" when there are two grown-ups', () => {
+    const two = buildSuggestions({ ...base, days: days(), weather: forecast('wet') });
+    expect(two.some((s) => s.audience === 'couple')).toBe(true);
+    for (const members of [[base.members[0]], [base.members[0], base.members[2]]]) {
+      const one = buildSuggestions({ ...base, members, days: days(), weather: forecast('wet') });
+      expect(one.some((s) => s.audience === 'couple' && (s.kind === 'night-away' || s.id.startsWith('idea-')))).toBe(false);
+      expect(one.map((s) => s.title)).not.toContain('Dinner out, just the two of you');
+    }
   });
 
   it('keeps ideas as undated standbys when the fortnight is full', () => {

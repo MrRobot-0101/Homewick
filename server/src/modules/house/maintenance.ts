@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AgendaItem, CostItem, HouseJob, HouseJobDone, HouseJobStatus, HouseJobTemplate, IsoDate } from '@hearth/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { pickSameBill } from '../../core/same-bill.js';
 import {
   ADULT,
   addMonths,
@@ -632,8 +633,26 @@ export function registerMaintenance(ctx: HouseCtx): MaintenanceStore {
       url: `/house/maintenance?job=${current.id}`,
     });
     changed();
+    // The boiler service kept in Renewals too moves on to the same date, so it stops nagging.
+    const nextDue = cols.next_due as string | null | undefined;
+    if (current.template_key === 'boiler-service' && current.next_due && nextDue && nextDue > current.next_due) {
+      app.services.renewals?.followRenewal?.({ subject: 'boiler-service', from: current.next_due, to: nextDue, price: current.interval_months === 12 && cost ? cost : null });
+    }
     return one(current.id);
   });
+
+  // …and the other way: the boiler service marked renewed in Renewals moves the upkeep job on.
+  app.services.house = {
+    followRenewal(e) {
+      if (e.subject !== 'boiler-service') return false;
+      const rows = db.prepare("SELECT * FROM house_jobs WHERE archived = 0 AND template_key = 'boiler-service'").all() as JobRow[];
+      const job = pickSameBill(rows, e, (r) => r.next_due, (r) => r.title);
+      if (!job) return false;
+      updateRow(db, 'house_jobs', job.id, { next_due: e.to });
+      changed();
+      return true;
+    },
+  };
 
   /**
    * Undo a "done". When it is the line that last moved the job's dates on, and nobody has changed

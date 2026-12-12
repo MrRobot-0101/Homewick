@@ -36,7 +36,8 @@ const SECTIONS: { path: string; label: string; icon: ReactNode }[] = [
   { path: 'free-tickets', label: 'Free Tickets', icon: <TicketCheck size={16} aria-hidden="true" /> },
   { path: 'date-nights', label: 'Date Nights', icon: <Wine size={16} aria-hidden="true" /> },
   { path: 'saved', label: 'Saved', icon: <Heart size={16} aria-hidden="true" /> },
-  { path: 'calendar', label: 'Calendar', icon: <CalendarDays size={16} aria-hidden="true" /> },
+  // "By month", not "Calendar": the family calendar is something else.
+  { path: 'calendar', label: 'By month', icon: <CalendarDays size={16} aria-hidden="true" /> },
 ];
 
 type DaysOutView = 'events' | 'ideas' | 'deals';
@@ -146,7 +147,7 @@ export default function DiscoverFeature() {
       }
     >
       <nav className="lev-nav" aria-label="Discover sections">
-        {SECTIONS.map((s) => (
+        {SECTIONS.filter((s) => role !== 'child' || s.path !== 'date-nights').map((s) => (
           <NavLink key={s.path} to={s.path ? `/discover/${s.path}` : '/discover'} end className={({ isActive }) => clsx('lev-nav__link', isActive && 'is-active')}>
             {s.icon}
             <span>{s.label}</span>
@@ -174,7 +175,7 @@ export default function DiscoverFeature() {
             </Suspense>
           }
         />
-        <Route path="date-nights" element={<LocalEventsView section="date-nights" />} />
+        <Route path="date-nights" element={role === 'child' ? <Navigate to="/discover" replace /> : <LocalEventsView section="date-nights" />} />
         <Route path="saved" element={<LocalEventsView section="saved" />} />
         <Route path="calendar" element={<LocalEventsView section="calendar" />} />
         <Route path="event/:id" element={<EventDetail />} />

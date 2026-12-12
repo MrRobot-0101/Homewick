@@ -228,6 +228,8 @@ interface GeocodeRow {
 }
 
 const SHARE_WITH: readonly LocationShareWith[] = ['everyone', 'adults', 'chosen', 'nobody'];
+/** Who receives the location of someone who starts sharing without choosing (before 0.8.5: everyone). */
+export const NEW_SHARER_AUDIENCE: LocationShareWith = 'adults';
 
 function idList(text: string): ID[] {
   try {
@@ -248,7 +250,8 @@ const toStored = (r: PrefsRow | undefined): StoredPrefs =>
         showOnDisplay: Boolean(r.show_on_display),
         pausedUntil: r.paused_until,
       }
-    : { sharing: false, travelMode: DEFAULT_PREFS.travelMode, shareWith: 'everyone', shareWithMemberIds: [], showOnDisplay: false, pausedUntil: null };
+    : // Someone who has never set this: grown-ups only until they choose. Everyone who has saved a choice keeps it.
+      { sharing: false, travelMode: DEFAULT_PREFS.travelMode, shareWith: NEW_SHARER_AUDIENCE, shareWithMemberIds: [], showOnDisplay: false, pausedUntil: null };
 
 /** On, paused (until a time still to come) or off. */
 function stateOf(p: StoredPrefs, now: Date): LocationSharingState {

@@ -338,6 +338,11 @@ Vehicles is for grown-ups.
 - **Children and wall displays** can only use the lights, scenes and heating
   a grown-up has chosen for them. If something isn't there, ask a grown-up to
   add it under **Smart home → Who can use what**.
+- **Locks, alarms and who is home** are shown to grown-ups only.
+- **Who is home** is off for each person until they switch it on themselves:
+  **Smart home → At home now → Show whether I'm home**. An admin choosing who
+  is who in Home Assistant does not show anything by itself, and nobody can
+  switch it on for someone else.
 - **Heating** can only be set within the family's safe range, if one is set.
 - **"Confirmation pending"** means Homewick has asked Home Assistant and is
   waiting to see that it happened. It then changes to done, **Didn't work** or

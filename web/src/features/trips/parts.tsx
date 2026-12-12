@@ -56,7 +56,9 @@ export function People({ ids, size = 28, names = false, unassigned = false }: { 
 }
 
 /** The colourful banner at the top of a trip, with the countdown. */
-export function TripCover({ trip, compact, children }: { trip: TripSummary; compact?: boolean; children?: ReactNode }) {
+/** `heading`: h1 on the trip's own page (it is the page title), h2 where it is one card among others. */
+export function TripCover({ trip, compact, children, heading = 'h2' }: { trip: TripSummary; compact?: boolean; children?: ReactNode; heading?: 'h1' | 'h2' }) {
+  const Name = heading;
   const count = countdown(trip);
   const where = [trip.destination, trip.country].filter(Boolean).join(', ');
   return (
@@ -65,7 +67,7 @@ export function TripCover({ trip, compact, children }: { trip: TripSummary; comp
         {trip.emoji}
       </span>
       <div className="trips-cover__text">
-        <h2 className="trips-cover__name">{trip.name}</h2>
+        <Name className="trips-cover__name">{trip.name}</Name>
         {where && <p className="trips-cover__where">{where}</p>}
         <p className="trips-cover__dates">{[dateRange(trip.startDate, trip.endDate), trip.startDate ? nightsLabel(trip.nights) : null].filter(Boolean).join(' · ')}</p>
       </div>

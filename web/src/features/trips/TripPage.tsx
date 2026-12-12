@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from '
 import { ChevronLeft, Pencil } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { ApiRequestError } from '../../lib/api';
+import { PlusBadge, usePlusLocked } from '../../lib/licence';
 import { Button, EmptyState, LoadingBlock, Page } from '../../ui';
 import { useTrip } from './api';
 import { BookingsTab } from './BookingsTab';
@@ -21,6 +22,7 @@ export function TripPage() {
   const navigate = useNavigate();
   const query = useTrip(id);
   const [editing, setEditing] = useState(false);
+  const locked = usePlusLocked('trips.manage');
   const trip = query.data;
 
   if (query.isPending) {
@@ -69,13 +71,13 @@ export function TripPage() {
           <ChevronLeft size={18} aria-hidden /> All trips
         </Link>
         {isAdult && (
-          <Button size="sm" variant="ghost" icon={<Pencil size={16} />} onClick={() => setEditing(true)}>
-            Edit
+          <Button size="sm" variant="ghost" icon={<Pencil size={16} />} onClick={() => setEditing(true)} disabled={locked}>
+            Edit {locked && <PlusBadge />}
           </Button>
         )}
       </div>
 
-      <TripCover trip={trip}>
+      <TripCover trip={trip} heading="h1">
         <People ids={trip.travellerIds} size={30} unassigned={trip.unassigned} />
       </TripCover>
 

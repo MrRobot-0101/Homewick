@@ -1151,7 +1151,8 @@ export function createPetStore(app: FastifyInstance) {
           id: `course-end:${m.id}`,
           date: m.end_date!,
           title: `${p.name}: last day of ${m.name}`,
-          detail: 'The course finishes today',
+          // Shown beside the date and "in 5 days": no "today", and no second copy of the date.
+          detail: 'The last dose of the course',
           icon: '💊',
           url: `/pets/${p.id}/medication`,
           memberIds: to_,

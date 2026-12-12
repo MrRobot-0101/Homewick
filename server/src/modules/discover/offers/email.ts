@@ -114,7 +114,8 @@ export function parseEmail(raw: string): ParsedEmail {
     const subjectLine = /^subject:\s*(.+)$/im.exec(input)?.[1];
     const fromLine = /^from:\s*(.+)$/im.exec(input)?.[1];
     return {
-      subject: (subjectLine ?? firstLine).trim(),
+      // Pasted text has no subject: its first line, up to the first full stop, stands in for one.
+      subject: (subjectLine ?? (isHtml ? firstLine : (sentences(firstLine)[0] ?? firstLine))).trim(),
       from: fromLine?.trim() ?? '',
       date: null,
       text: isHtml ? '' : input,
@@ -248,7 +249,9 @@ export function draftFromEmail(raw: string, opts: DraftOptions): OfferDraft {
   const pricePer: OfferDraft['pricePer'] = groupSize ? 'group' : /\b(?:pp|per person|each|per ticket|a head)\b/i.test(all) ? 'person' : null;
 
   const expiresOn = dateAfter(flat, '(?:offer )?(?:ends?|expires?|expiry(?: date)?|closes?|valid (?:until|till|to|through)|available (?:until|till)|book (?:by|before)|redeem by|use by|claim by|last day(?: to (?:book|buy|claim))?|until)', ref);
-  const range = dateRangeAfter(flat, '(?:valid|available|for (?:visits|stays|bookings|travel)|use(?:able)?|redeemable|visit|stay|travel)', ref);
+  // "Valid 18 Dec to 3 Jan", or a bare "…Lantern Trail, 18 Dec to 3 Jan." with no lead-in at all.
+  const range =
+    dateRangeAfter(flat, '(?:valid|available|for (?:visits|stays|bookings|travel)|use(?:able)?|redeemable|visit|stay|travel)', ref) ?? dateRangeAfter(flat, '\\b', ref);
   const ballotClosesOn = /\bballot\b|\bprize draw\b/i.test(all)
     ? dateAfter(flat, '(?:ballot|draw|entries) (?:closes?|ends?|deadline)|(?:enter|apply) (?:by|before)|closing date', ref)
     : null;
@@ -256,7 +259,10 @@ export function draftFromEmail(raw: string, opts: DraftOptions): OfferDraft {
   const releaseAt = releaseInstant(flat, ref, opts.timezone);
 
   const membershipKey = membershipFromText(`${mail.from} ${all}`);
-  const provider = providerFrom(mail.from) || (membershipKey ? presetByKey(membershipKey)!.name : '');
+  // Pasted text often starts "Larkmoor Wildlife Park: members get…": the part before the colon is who it is from.
+  const firstSentence = subject || (sentences(text)[0] ?? '');
+  const lead = mail.from ? '' : (/^([A-Z][^:.!?]{2,40}):\s/.exec(firstSentence)?.[1]?.trim() ?? '');
+  const provider = providerFrom(mail.from) || (membershipKey ? presetByKey(membershipKey)!.name : '') || lead;
   const url = pickLink([...linksFromHtml(mail.html), ...linksFromText(mail.text)]);
   const code = codeIn(flat);
   const place = placeIn(all);
@@ -267,7 +273,9 @@ export function draftFromEmail(raw: string, opts: DraftOptions): OfferDraft {
   if (code) notes.push('A code was found. It is kept for grown-ups only and never goes into calendar feeds.');
   if (!url) notes.push('No booking link found.');
 
-  const title = subject || truncate(sentences(text)[0] ?? 'Offer from email', 120);
+  // The subject (or the first sentence of pasted text) is the title, less any dates at its end ("…Trail, 18 Dec to 3 Jan.").
+  const fromText = firstSentence.replace(new RegExp(`[,;–—-]?\\s*(?:from\\s+)?${DATE_SOURCE}(?:\\s*(?:to|until|till|-|–|—)\\s*${DATE_SOURCE})?\\s*[.!]?$`, 'i'), '').replace(/[.!]$/, '');
+  const title = truncate(fromText || firstSentence || 'Offer from email', subject ? 160 : 90);
   const hideCode = (s: string) => (code ? s.split(code).join('[code]') : s);
   return {
     title: truncate(hideCode(title), 160),

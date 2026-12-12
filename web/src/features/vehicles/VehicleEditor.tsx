@@ -322,15 +322,14 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
             {showSensors && !isAdmin && (
               <p className="veh-footnote">
                 {vehicle && (vehicle.sensors.battery || vehicle.sensors.charging)
-                  ? 'This car’s battery is read from Home Assistant. An admin chose the sensors and is the one who can change them.'
-                  : 'An admin sets this up: they choose which Home Assistant sensors the car’s battery and charging state are read from. Until then, type the battery level in by hand.'}
+                  ? 'This car’s battery is read from Home Assistant. Only an admin can change the sensors.'
+                  : 'An admin can set this up.'}
               </p>
             )}
             {showSensors && isAdmin && (
               <>
                 <p className="veh-footnote">
-                  If the car (or the charger) is in your Home Assistant, type the names of its sensors here and Homewick will show the battery and charging state live. You will find them in Home Assistant under
-                  Settings → Devices → the car; they start with “sensor.” or “binary_sensor.”. Leave these empty to type the battery level in by hand instead.
+                  The Home Assistant sensor names for the car or charger. Leave empty to type the battery level in by hand.
                 </p>
                 <div className="veh-form__row">
                   <Field label="Battery level">
@@ -380,7 +379,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
               decimal={false}
               placeholder="From the mileage log"
               error={err('annualMiles')}
-              hint="Leave empty and Homewick works it out from the mileage readings (or the finance allowance)."
+              hint="Leave empty to work it out from the mileage readings."
             />
             {plugIn && (
               <NumField
@@ -390,7 +389,7 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
                 after="%"
                 placeholder="Household figure"
                 error={err('chargingLossPercent')}
-                hint="Leave empty to use the household figure under Electricity for charging."
+                hint="Leave empty to use the household figure."
               />
             )}
           </div>

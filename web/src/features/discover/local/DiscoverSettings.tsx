@@ -30,7 +30,6 @@ export function DiscoverSettings() {
       {isAdmin && (
         <section className="lev-section">
           <SectionTitle>Event sources</SectionTitle>
-          <p className="muted lev-lead">Which sites Homewick reads, how they are doing, API keys and "Sync now".</p>
           <Link className="h-btn h-btn--secondary h-btn--md" to="/discover/sources">
             <Settings2 size={18} aria-hidden="true" />
             <span>Manage event sources</span>
@@ -160,7 +159,7 @@ function MyPrefs() {
     <section className="lev-section">
       <SectionTitle>Your calendar choices</SectionTitle>
       <Card className="lev-form">
-        <p className="muted">These shape your own calendar link (below). They don't change what the rest of the family sees.</p>
+        <p className="muted">These only shape your own calendar link.</p>
         <CategoryPicker label="Categories" value={p.categories} onChange={(categories) => put({ categories })} />
         <Field label="Distance">
           <Select value={p.radiusKm === null ? '' : String(p.radiusKm)} onChange={(e) => put({ radiusKm: e.target.value ? Number(e.target.value) : null })}>

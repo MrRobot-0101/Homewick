@@ -6,7 +6,7 @@ import { Button, Checkbox, EmptyState, Field, IconButton, Modal, Select, TextInp
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel, Pill, SecretInput } from '../settings/components';
 import { CURRENCY_SYMBOL, fetchModels, useProviderMutations } from './data';
-import { isPlusRequired } from '../../lib/licence';
+import { isPlusRequired, PlusBadge, PlusNotice, useFeature } from '../../lib/licence';
 import { Advanced, NumberField } from './parts';
 
 const HEALTH_TONE = { ok: 'success', warning: 'warning', error: 'danger', unknown: 'neutral' } as const;
@@ -14,15 +14,23 @@ const HEALTH_TONE = { ok: 'success', warning: 'warning', error: 'danger', unknow
 export function ProvidersPanel({ state }: { state: EmberAdminState }) {
   const m = useProviderMutations();
   const [editing, setEditing] = useState<EmberProvider | 'new' | null>(null);
+  // On Free, say so up front rather than after the form is filled in.
+  const plus = useFeature('ember.aiProviders').access === 'full';
   return (
     <SettingsSection
       title="AI providers"
-      description="Where Ember's AI runs: a cloud service with an API key, or a model on your own network (Ollama, LM Studio). Keys stay on your Homewick server and are never shown again."
-      actions={<Button onClick={() => setEditing('new')}>Add a provider</Button>}
+      description="A cloud service with an API key, or a model on your own network (Ollama, LM Studio)."
+      actions={
+        <Button onClick={() => setEditing('new')} disabled={!plus}>
+          Add a provider
+          {!plus && <PlusBadge />}
+        </Button>
+      }
     >
+      {!plus && <PlusNotice feature="ember.aiProviders" compact />}
       <Panel flush>
         {state.providers.length === 0 ? (
-          <EmptyState icon={<PlugZap />} title="No AI provider yet" body="Ember still answers routine questions from Homewick on its own. Add a provider to chat with it." />
+          <EmptyState icon={<PlugZap />} title="No AI provider yet" body="Add a provider to chat with Ember." />
         ) : (
           <ul className="emb-rows">
             {state.providers.map((p) => (
@@ -157,7 +165,7 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
               {state.catalog.map((c) => (
                 <option key={c.kind} value={c.kind}>
                   {c.label}
-                  {c.location === 'local' ? ' (on your network)' : ''}
+                  {c.location === 'local' && !c.label.includes('on your network') ? ' (on your network)' : ''}
                 </option>
               ))}
             </Select>
@@ -177,7 +185,7 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
         {info.baseUrlEditable && (
           <Field
             label="Address"
-            hint={isLocal ? 'A computer in your home, for example http://192.168.1.20:11434/v1. Addresses outside your network are refused.' : 'The service’s OpenAI-compatible address, starting https://'}
+            hint={isLocal ? 'For example http://192.168.1.20:11434/v1. Only addresses on your network work.' : 'The service’s OpenAI-compatible address, starting https://'}
           >
             <TextInput value={baseUrl} placeholder={info.defaultBaseUrl || 'https://…/v1'} inputMode="url" onChange={(e) => setBaseUrl(e.target.value)} />
           </Field>
@@ -189,8 +197,7 @@ function ProviderEditor({ state, provider, onClose }: { state: EmberAdminState; 
 
         <div className="set-subhead">Models</div>
         <p className="set-hint">
-          Add the models you want Ember to use, and their prices per million tokens in {state.config.currency}, from the provider’s price list. Without prices, Ember can’t keep to a spending limit
-          and won’t use a cloud model while one is set.
+          Prices are per million tokens, in {state.config.currency}. Without prices, cloud models can’t be used while a spending limit is set.
         </p>
         {models.length === 0 && <Notice tone="info">No models yet.</Notice>}
         {models.map((x, i) => (

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { AlignLeft, Bell, Bike, Cake, CalendarClock, Car, Footprints, Images, MapPin, Pencil, Repeat, Rss, Tag, TrainFront, Trash2, Users } from 'lucide-react';
-import type { TravelMode } from '@hearth/shared';
+import { mayDeleteEvent, type TravelMode } from '@hearth/shared';
+import { useAuth } from '../../lib/auth';
 import { useCategories, useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal } from '../../ui';
 import { isTempId, useFeedName, useTravelEstimate, type Scope } from './data';
@@ -41,6 +42,12 @@ function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; 
   );
 }
 
+/** Where a birthday on the calendar comes from, in words a child can follow. */
+function birthdayNote(name: string | undefined, grownUp: boolean): string {
+  const whose = name ? `${name}’s birthday` : 'a birthday';
+  return grownUp ? `Comes from ${whose} in Settings → Family. Change it there.` : `Comes from ${whose}. A grown-up can change it.`;
+}
+
 interface EventDetailsProps {
   open: boolean;
   occ: Occ | null;
@@ -60,6 +67,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
   const settings = useSettings();
   const categories = useCategories();
   const memberMap = useMemberMap();
+  const { role, me } = useAuth();
   const feedName = useFeedName(open && occ?.source === 'feed' ? occ.feedId : null);
   const upcoming = Boolean(occ && occ.e.getTime() > Date.now());
   const travel = useTravelEstimate(occ?.id ?? null, occ?.occurrenceStart ?? null, Boolean(open && occ && occ.location && occ.source !== 'birthday' && !isTempId(occ.id) && upcoming));
@@ -81,6 +89,8 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
   const people = occ.memberIds.map((id) => memberMap.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
   const creator = occ.createdBy ? memberMap.get(occ.createdBy) : undefined;
   const readOnly = occ.source !== 'local';
+  // Children can delete only their own events or ones they are on (the server says the same).
+  const canDelete = role !== null && mayDeleteEvent(occ, { role, memberId: me?.id ?? null });
   const pending = isTempId(occ.id);
   const imperial = settings?.units === 'imperial';
   const TravelIcon = travel ? TRAVEL[travel.mode]?.icon ?? Car : Car;
@@ -89,9 +99,11 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
     <Button onClick={onClose}>Close</Button>
   ) : (
     <>
-      <Button variant="ghost" className="cal-detail__delete" icon={<Trash2 size={18} />} onClick={() => onDelete(occ)} disabled={pending}>
-        Delete
-      </Button>
+      {canDelete && (
+        <Button variant="ghost" className="cal-detail__delete" icon={<Trash2 size={18} />} onClick={() => onDelete(occ)} disabled={pending}>
+          Delete
+        </Button>
+      )}
       <Button variant="primary" icon={<Pencil size={18} />} onClick={() => onEdit(occ)} disabled={pending}>
         Edit
       </Button>
@@ -202,7 +214,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
         {occ.source === 'birthday' && (
           <p className="cal-detail__source">
             <Cake size={16} aria-hidden="true" />
-            <span>Added automatically from the birthday on this person's profile. Change it in Settings.</span>
+            <span>{birthdayNote(people[0]?.name, role === 'admin' || role === 'adult')}</span>
           </p>
         )}
         {occ.source === 'local' && creator && (

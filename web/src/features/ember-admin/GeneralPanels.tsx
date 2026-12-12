@@ -5,6 +5,7 @@ import { Button, IconButton, SegmentedControl, Select, Switch } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel } from '../settings/components';
 import { CURRENCY_SYMBOL, useSaveConfig } from './data';
+import { PlusNotice } from '../../lib/licence';
 import { Advanced, ModelSelect, NumberField, modelOptions, refKey } from './parts';
 
 type Change = (c: EmberConfig) => EmberConfig;
@@ -14,25 +15,28 @@ export function GeneralPanel({ state }: { state: EmberAdminState }) {
   const c = state.config;
   const set = (change: Change) => save.mutate(change);
   return (
-    <SettingsSection title="General" description="Ember is Homewick's AI helper. It can make mistakes, so check anything important.">
+    <SettingsSection title="General" description="Ember can make mistakes, so check anything important.">
+      <PlusNotice feature="ember.aiChat" compact>
+        On Free, Ember answers everyday questions from your household's own information. AI chat needs Plus.
+      </PlusNotice>
       <Panel>
         <Switch
           checked={c.enabled}
           onChange={(v) => set((x) => ({ ...x, enabled: v }))}
           label="Ember for this household"
-          description="Off: Ember disappears for everyone, and every briefing and nudge stops, including on the wall display."
+          description="Off: Ember, its briefings and its nudges stop for everyone."
         />
         <Switch
           checked={c.access.adultsByDefault}
           onChange={(v) => set((x) => ({ ...x, access: { adultsByDefault: v } }))}
           label="Grown-ups can use Ember"
-          description="Children never can until you approve each child under Household access."
+          description="Each child needs approving under Household access."
         />
         <Switch
           checked={c.briefings.aiWritten}
           onChange={(v) => set((x) => ({ ...x, briefings: { aiWritten: v } }))}
           label="Let the AI write briefings"
-          description="Off: briefings are written by Homewick's own rules, at no cost. On: they use the everyday model and count towards limits."
+          description="Uses the everyday model and counts towards limits."
         />
         {!state.managed && (
           <FormGroup label="Currency for prices and limits">
@@ -58,33 +62,33 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
   if (state.managed) {
     // Homewick Cloud chooses the model: only the built-in answers switch is the household's.
     return (
-      <SettingsSection title="Models and routing" description="Routine questions are answered from Homewick itself where possible. Homewick Cloud chooses the AI model for the rest.">
+      <SettingsSection title="Models and routing" description="Homewick Cloud chooses the AI model.">
         <Panel>
           <Switch
             checked={c.routing.builtInFirst}
             onChange={(v) => set((x) => ({ ...x, builtInFirst: v }))}
             label="Answer routine questions without AI"
-            description={'"What\'s on today?", lists, bin day and the weather come straight from Homewick, free.'}
+            description={'Like "What\'s on today?" or bin day. Free.'}
           />
         </Panel>
       </SettingsSection>
     );
   }
   return (
-    <SettingsSection title="Models and routing" description="Routine questions are answered from Homewick itself where possible. The everyday model handles most of the rest; the advanced one is kept for planning and longer requests.">
+    <SettingsSection title="Models and routing">
       <Panel>
         {options.length === 0 && <Notice tone="info" title="Add a provider first">Then pick its models here.</Notice>}
-        <FormGroup label="Everyday model" hint="Used for most questions. A small, inexpensive model is usually right.">
+        <FormGroup label="Everyday model" hint="A small, inexpensive model is usually right.">
           <ModelSelect label="Everyday model" state={state} value={c.routing.economy} onChange={(r) => set((x) => ({ ...x, economy: r }))} />
         </FormGroup>
-        <FormGroup label="Advanced model" hint="Planning, writing and multi-part questions. Leave empty to use the everyday model for everything.">
+        <FormGroup label="Advanced model" hint="For planning and longer requests. Optional.">
           <ModelSelect label="Advanced model" state={state} value={c.routing.advanced} onChange={(r) => set((x) => ({ ...x, advanced: r }))} />
         </FormGroup>
         <Switch
           checked={c.routing.builtInFirst}
           onChange={(v) => set((x) => ({ ...x, builtInFirst: v }))}
           label="Answer routine questions without AI"
-          description={'"What\'s on today?", lists, bin day and the weather come straight from Homewick, free.'}
+          description={'Like "What\'s on today?" or bin day. Free.'}
         />
         <Advanced>
           <FormGroup label="Which model answers">
@@ -100,7 +104,7 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
           </FormGroup>
           <FormGroup
             label="If a model fails, try"
-            hint={primaryLocal ? 'Your chosen model is local: only local models are tried after it, so nothing is ever sent to a cloud service without you choosing that.' : 'Tried in this order, only when the first one fails before replying.'}
+            hint={primaryLocal ? 'Your chosen model is local, so only local models are tried after it.' : 'Tried in this order.'}
           >
             <div className="emb-list">
               {c.routing.fallbacks.map((f, i) => (
@@ -155,7 +159,7 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
   const set = (patch: Partial<EmberLimits>) => save.mutate((x) => ({ ...x, limits: { ...x.limits, ...patch } }));
   const unpriced = modelOptions(state).filter((o) => !o.priced);
   return (
-    <SettingsSection title="Spending and limits" description="Hard limits: when one is reached, Ember stops using AI (built-in answers carry on). Costs are estimates from the prices you enter, unless the provider reports them.">
+    <SettingsSection title="Spending and limits" description="When a limit is reached, Ember stops using AI. Costs are estimates.">
       <Panel>
         {state.managed && (
           <Notice tone="info" title="Homewick Cloud sets the allowance">
@@ -170,7 +174,7 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
         </div>
         {!state.managed && (l.monthlySpend !== null || l.dailySpend !== null) && unpriced.length > 0 && (
           <Notice tone="warning" title="Some cloud models have no price">
-            While a spending limit is set, these can't be used, because their cost can't be counted: {unpriced.map((o) => o.label).join(', ')}. Add prices under AI providers.
+            With a spending limit set, these can't be used: {unpriced.map((o) => o.label).join(', ')}. Add prices under AI providers.
           </Notice>
         )}
         <Advanced>
@@ -203,19 +207,19 @@ export function PrivacyPanel({ state }: { state: EmberAdminState }) {
   const set = (patch: Partial<EmberConfig['privacy']>) => save.mutate((x) => ({ ...x, privacy: { ...x.privacy, ...patch } }));
   return (
     <>
-      <SettingsSection title="Privacy and memory" description="Ember only sends a provider what it needs to answer: the question, a short summary of the household, and what its tools look up. Nothing is sent anywhere else, and Homewick sends no telemetry.">
+      <SettingsSection title="Privacy and memory" description="A provider receives the question, a short summary of the household and what Ember's tools look up.">
         <Panel>
           <Switch
             checked={p.allowCloud}
             onChange={(v) => set({ allowCloud: v })}
             label="Allow cloud AI providers"
-            description="Off: only providers on your own network are used. Ember never switches from a local model to a cloud one by itself."
+            description="Off: only providers on your own network are used."
           />
           <Switch
             checked={p.memory}
             onChange={(v) => set({ memory: v })}
             label="Ember's memory"
-            description="Things people ask Ember to remember. Each person can see, edit and delete their own; Ember never saves passwords, health details or locations."
+            description="Each person can see and delete their own. Ember never saves passwords, health details or locations."
           />
         </Panel>
       </SettingsSection>

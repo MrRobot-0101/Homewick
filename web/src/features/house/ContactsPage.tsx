@@ -119,7 +119,7 @@ function ContactSheet({ target, onClose }: { target: { contact?: HouseContact; t
               ]}
             />
           </Field>
-          <DateField label="Last used" value={f.lastUsed} onChange={set('lastUsed')} max={today} hint="Updates itself when you mark a job done with them." />
+          <DateField label="Last used" value={f.lastUsed} onChange={set('lastUsed')} max={today} />
         </FieldRow>
         <NotesField value={f.notes} onChange={set('notes')} placeholder="Who recommended them, what they did, what they charged…" />
       </form>
@@ -216,13 +216,13 @@ export function ContactsPage() {
             <EmptyState
               icon="🧑‍🔧"
               title="No tradespeople saved yet"
-              body="When you find a good plumber or electrician, save them here with a note of what they did — you will thank yourself at 7am with a leak."
+              body="Save the plumbers and electricians you would ring again."
             />
           )}
           {groups.map(([trade, list]) => (
             <section key={trade} className="house-section" aria-label={trade}>
               <div className="house-grouphead">
-                <h3>{trade}</h3>
+                <h2>{trade}</h2>
                 {list.length > 1 && <Pill>{list.length}</Pill>}
               </div>
               <ul className="house-rows house-rows--cards">

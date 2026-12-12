@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addMonths, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { IsoDate, Renewal, RenewalHistoryEntry } from '@hearth/shared';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseISO(value).getTime());
@@ -121,9 +122,8 @@ export function savingShort(entry: Pick<RenewalHistoryEntry, 'saving'>, currency
 
 export const daysSince = (date: IsoDate, today: IsoDate): number => differenceInCalendarDays(parseISO(today), parseISO(date));
 
-/** Parse a typed number ("412.50", "£412", "1,234") — null when empty, NaN when it is not a number. */
+/** Parse a typed number ("412.50", "£412", "1,234", "12,50" = 12.5, "24.5p") — null when empty, NaN when it is not a number. */
 export function parseAmount(raw: string): number | null {
-  const cleaned = raw.replace(/[£,\s]/g, '').replace(/p$/i, '');
-  if (cleaned === '') return null;
-  return /^\d*\.?\d+$/.test(cleaned) ? Number(cleaned) : Number.NaN;
+  const n = parseTypedNumber(raw.trim().replace(/p$/i, ''));
+  return n !== null && n < 0 ? Number.NaN : n;
 }

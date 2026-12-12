@@ -40,11 +40,11 @@ export function openSince(rt: Runtime): Record<ID, number> {
   return rt.store.kv<Record<ID, number>>('openSince', () => ({}));
 }
 
-/** The people "everyone" means: included, matched to someone in the family, and not hiding. */
+/** The people "everyone" means: included, matched to someone in the family, and who chose to show it. */
 export function trackedPeople(rt: Runtime): Thing[] {
   const members = new Set(rt.members().map((m) => m.id));
-  const hidden = rt.store.presenceHidden();
-  return rt.store.things().filter((t) => t.kind === 'person' && rt.visible(t) && t.memberId !== null && members.has(t.memberId) && !hidden.has(t.memberId));
+  const shown = rt.store.presenceShown();
+  return rt.store.things().filter((t) => t.kind === 'person' && rt.visible(t) && t.memberId !== null && members.has(t.memberId) && shown.has(t.memberId));
 }
 
 const startOf = (lastChanged: string, now: number): number => {
@@ -105,11 +105,10 @@ export function openThings(rt: Runtime): SmartOpening[] {
 
 /** Who door alerts go to: the people chosen (any since removed are skipped), otherwise every grown-up. */
 export function alertRecipients(rt: Runtime, settings: SmartAlertSettings): ID[] {
-  const members = rt.members();
-  const known = new Set(members.map((m) => m.id));
-  const chosen = settings.memberIds.filter((id) => known.has(id));
-  if (chosen.length) return chosen;
-  return members.filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
+  // Only grown-ups: these say what is unlocked and when everyone is out. Nobody grown-up picked means all of them.
+  const grownUps = rt.members().filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
+  const chosen = settings.memberIds.filter((id) => grownUps.includes(id));
+  return chosen.length ? chosen : grownUps;
 }
 
 function describeOpen(open: SmartOpening[]): string {

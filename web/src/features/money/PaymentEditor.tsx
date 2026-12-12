@@ -221,11 +221,11 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
         )}
         <div className="money-form__row">
           {monthly ? (
-            <Field label="Day of the month it is taken" hint="Optional, but it puts the payment on the timeline." error={errors.day}>
+            <Field label="Day of the month it is taken" hint="Optional." error={errors.day}>
               <TextInput inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} placeholder="1" />
             </Field>
           ) : (
-            <Field label={frequency === 'one-off' ? 'Date' : 'Next date it is taken'} hint={frequency === 'one-off' ? undefined : 'Optional — Homewick works out the ones after it.'} error={errors.date}>
+            <Field label={frequency === 'one-off' ? 'Date' : 'Next date it is taken'} hint={frequency === 'one-off' ? undefined : 'Optional.'} error={errors.date}>
               <TextInput type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
             </Field>
           )}
@@ -286,12 +286,12 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
               <Field label="Contract ends" hint="The end of the minimum term.">
                 <TextInput type="date" value={contractEnd} onChange={(e) => setContractEnd(e.target.value)} />
               </Field>
-              <Field label="Notice needed (days)" hint="Homewick reminds you before the last day to give it." error={errors.notice}>
+              <Field label="Notice needed (days)" error={errors.notice}>
                 <TextInput inputMode="numeric" value={noticeDays} onChange={(e) => setNoticeDays(e.target.value)} placeholder="30" />
               </Field>
             </div>
             {monthly && (
-              <Field label="First payment" hint="Only for a payment that has not started yet — nothing is counted or reminded before it.">
+              <Field label="First payment" hint="Only for a payment that has not started yet.">
                 <TextInput type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
               </Field>
             )}
@@ -307,7 +307,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
               <TextInput inputMode="url" value={cancelUrl} onChange={(e) => setCancelUrl(e.target.value)} placeholder="https://…" />
             </Field>
             {(linkable.length > 0 || linked) && (
-              <Field label="Is this the same as something Homewick already counts?" hint="For example the direct debit for a renewal, or the mortgage from Our home. Linking them means it is only counted once.">
+              <Field label="Is this the same as something Homewick already counts?" hint="Linking them means it is only counted once.">
                 <Select value={linked} onChange={(e) => setLinked(e.target.value)}>
                   <option value="">No — count it on its own</option>
                   {linkGone && <option value={linked}>Something that is not there any more (deleted, or its area is switched off)</option>}

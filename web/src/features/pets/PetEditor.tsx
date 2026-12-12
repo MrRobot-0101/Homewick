@@ -218,7 +218,6 @@ export function PetEditor({ pet, onClose, stay }: { pet?: Pet; onClose: () => vo
                 setWalksChosen(true);
               }}
               label="Walking rota"
-              description="Plan who walks them and tick walks off"
             />
             <Switch checked={can.feed} onChange={(v) => setCan({ ...can, feed: v })} label="Children can mark meals as fed" description="Also lets the wall display do it" />
             {walks && <Switch checked={can.walk} onChange={(v) => setCan({ ...can, walk: v })} label="Children can mark walks as done" description="Also lets the wall display do it" />}
@@ -226,7 +225,7 @@ export function PetEditor({ pet, onClose, stay }: { pet?: Pet; onClose: () => vo
               checked={can.medicate}
               onChange={(v) => setCan({ ...can, medicate: v, medicateIds: v ? (can.medicateIds.length ? can.medicateIds : children.map((c) => c.id)) : [] })}
               label="Children can mark medicine as given"
-              description="Off unless you switch it on. The vet's limits still apply to everyone."
+              description="The vet's limits still apply to everyone."
             />
             {can.medicate &&
               (children.length === 0 ? (

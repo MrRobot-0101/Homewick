@@ -34,7 +34,7 @@ export function MedicationSection({ profile }: { profile: PetProfile }) {
           title={`No medicine for ${pet.name}`}
           body={
             isAdult
-              ? "Add tablets with their times, or flea and worming treatments that come round every month or so, with the limits from your vet's instructions. Homewick reminds whoever gives them, stops a dose being given twice, and keeps a log."
+              ? "Add tablets or flea and worming treatments, with the limits from your vet's instructions."
               : 'Nothing to give at the moment.'
           }
           action={
@@ -155,13 +155,14 @@ function MedCard({ med, petName, canGive, onEdit }: { med: PetMedication; petNam
       </div>
       {canGive && med.status === 'active' && med.schedule !== 'daily' && (
         <Button
-          icon={<Check size={18} />}
           loading={giveDose.busy}
+          aria-label={`Mark as given: ${petName}'s ${med.name}`}
           onClick={() =>
             giveDose.give({ medicationId: med.id, name: med.name, petName, unit: med.unit, doseQuantity: med.doseQuantity, askQuantity: med.maxPerDose !== null && med.doseQuantity === null })
           }
         >
-          {med.schedule === 'as-needed' ? 'Given just now' : 'Given today'}
+          {/* An action, not a status: "Given today" read as if it already had been. */}
+          {med.schedule === 'as-needed' ? 'Mark as given now' : 'Mark as given today'}
         </Button>
       )}
       <DoseLog med={med} />

@@ -304,6 +304,10 @@ describe('passport checks', () => {
       checkPassport('stay', uk('2018-01-01', '2027-09-01'), trip, 'Sam'),
     ];
     for (const r of results) expect(`${r.title} ${r.detail}`).toMatch(/check/i);
+    // Plain words for what is wrong and what to do.
+    expect(results[0].title).toBe('Sam’s passport runs out too soon for this trip');
+    expect(results[0].detail).toMatch(/Renew it before you go/);
+    expect(results[1].title).toBe('Sam’s passport is too old for this trip');
   });
 
   it('grades how long a document has left', () => {
@@ -1658,6 +1662,31 @@ describe('when someone leaves the family', () => {
     // Naming people again works as before; naming nobody is the whole family.
     const everyone = await t.api<TripDetail>('PATCH', `/api/trips/${lakes.id}`, { memberIds: [] });
     expect(everyone.body.travellerIds.sort()).toEqual([t.admin.id, jo.member.id].sort());
+  });
+});
+
+describe('when someone joins the family', () => {
+  it('puts them on whole-family trips automatically, but not on trips for named people', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const family = (await addTrip({ name: 'Cornwall', startDate: plus(40), endDate: plus(44) })).body;
+    const named = (await addTrip({ name: 'Work trip', startDate: plus(50), endDate: plus(51), memberIds: [jo.member.id] })).body;
+    expect(family.travellerIds.sort()).toEqual([t.admin.id, jo.member.id].sort());
+
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+
+    // The whole-family trip now includes Finn, in the trip, the list and what Finn sees.
+    const detail = (await t.api<TripDetail>('GET', `/api/trips/${family.id}`)).body;
+    expect(detail.memberIds).toEqual([]);
+    expect(detail.travellerIds.sort()).toEqual([t.admin.id, jo.member.id, finn.member.id].sort());
+    const listed = (await as<TripSummary[]>(t, finn.cookie, 'GET', '/api/trips')).body;
+    expect(listed.find((x) => x.id === family.id)!.travellerIds).toContain(finn.member.id);
+    // The trip for named people stays as it was.
+    expect((await t.api<TripDetail>('GET', `/api/trips/${named.id}`)).body.travellerIds).toEqual([jo.member.id]);
+
+    // Starting packing lists from a template fills Finn's own list too.
+    expect((await t.api('POST', `/api/trips/${family.id}/packing/apply`, { template: 'beach' })).status).toBe(200);
+    const items = (await t.api<TripDetail>('GET', `/api/trips/${family.id}`)).body.packing.items;
+    expect(items.some((p) => p.memberId === finn.member.id)).toBe(true);
   });
 });
 

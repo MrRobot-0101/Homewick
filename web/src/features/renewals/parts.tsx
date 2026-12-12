@@ -19,8 +19,8 @@ export function Pill({ tone, children }: { tone: StageTone | 'good'; children: R
   return <span className={clsx('rnw-pill', `rnw-pill--${tone}`)}>{children}</span>;
 }
 
-export function StagePill({ kind, stage, archived }: { kind: RenewalKind; stage: RenewalStage; archived?: boolean }) {
-  const { label, tone } = stagePill(kind, stage, archived);
+export function StagePill({ kind, stage, archived, autoRenews }: { kind: RenewalKind; stage: RenewalStage; archived?: boolean; autoRenews?: boolean }) {
+  const { label, tone } = stagePill(kind, stage, archived, autoRenews);
   return <Pill tone={tone}>{label}</Pill>;
 }
 

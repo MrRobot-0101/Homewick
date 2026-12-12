@@ -3,16 +3,16 @@
 .money h2:not(:where(.h-section-title > *, .h-empty > *)) { font-size: var(--text-xl); } /* section titles and empty states keep their own look */
 .money section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 /* Small controls still need a finger-sized target in here. */
-.money .h-btn--sm { min-height: 40px; }
+.money .h-btn--sm { min-height: 44px; }
 .money .h-iconbtn--sm { width: 40px; height: 40px; }
-.money .h-chip--clickable { min-height: 40px; }
+.money .h-chip--clickable { min-height: 44px; }
 .money a.h-btn:hover { text-decoration: none; }
 
 /* ───────── Page frame ───────── */
 
 .money-nav { display: flex; gap: var(--space-1); margin: 0 calc(var(--space-4) * -1); padding: 2px var(--space-4); overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .money-nav::-webkit-scrollbar { display: none; }
-.money-nav__tab { flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-full); font-size: var(--text-sm); font-weight: 650; color: var(--text-2); white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.money-nav__tab { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-full); font-size: var(--text-sm); font-weight: 650; color: var(--text-2); white-space: nowrap; transition: background 0.15s, color 0.15s; }
 .money-nav__tab:hover { text-decoration: none; background: var(--surface-2); color: var(--text); }
 .money-nav__tab.is-active { background: var(--text); color: var(--bg); }
 @media (min-width: 900px) { .money-nav { margin: 0; padding: 2px 0; flex-wrap: wrap; overflow: visible; } }
@@ -27,11 +27,11 @@
 
 .money-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); margin: calc(var(--space-2) * -1) 0 calc(var(--space-2) * -1) calc(var(--space-1) * -1); padding-right: var(--space-3); font-weight: 650; font-size: var(--text-sm); color: var(--text-2); }
 .money-back:hover { color: var(--accent); text-decoration: none; }
-.money-link { flex: none; display: inline-flex; align-items: center; gap: 2px; min-height: 40px; font-size: var(--text-sm); font-weight: 650; }
+.money-link { flex: none; display: inline-flex; align-items: center; gap: 2px; min-height: 44px; font-size: var(--text-sm); font-weight: 650; }
 .money-toolbar { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .money-toolbar::-webkit-scrollbar { display: none; }
 .money-toolbar .h-segmented { flex: none; }
-.money-toolbar .h-segmented button { min-height: 40px; white-space: nowrap; }
+.money-toolbar .h-segmented button { min-height: 44px; white-space: nowrap; }
 .money-subhead { margin-top: var(--space-2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
 .money-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .money-danger { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border); }
@@ -70,7 +70,7 @@
 
 /* ───────── Figures ───────── */
 
-.money-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.money-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr)); gap: var(--space-3); }
 .money-stats--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .money-stats + * { margin-top: var(--space-4); }
 .money-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -169,7 +169,7 @@
 .money-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-3); align-items: start; }
 .money-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .money-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.money-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--border-strong); background: var(--surface); font-size: var(--text-sm); font-weight: 600; color: var(--text); white-space: nowrap; }
+.money-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--border-strong); background: var(--surface); font-size: var(--text-sm); font-weight: 600; color: var(--text); white-space: nowrap; }
 .money-chip.is-selected { background: var(--accent-soft); border-color: var(--accent); }
 .money-emojis { display: flex; flex-wrap: wrap; gap: 6px; }
 .money-emoji { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-md); border: 1.5px solid transparent; background: var(--surface-2); font-size: 1.3rem; line-height: 1; }
@@ -195,7 +195,7 @@
 .money-steps li > span::before { content: counter(money-step); position: absolute; left: 0; top: 2px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); font-size: var(--text-sm); font-weight: 700; color: var(--text-2); }
 .money-steps li > span > span { font-size: var(--text-sm); color: var(--text-2); }
 
-.money-month__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.money-month__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 
 .money-alerts { display: flex; flex-direction: column; gap: var(--space-2); }
 .money-alert { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); transition: border-color 0.15s, box-shadow 0.15s; }
@@ -369,7 +369,7 @@
 .money-chart__flag { position: absolute; left: 50%; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--warning); }
 @media (max-width: 480px) { .money-chart__plot { padding-left: 32px; } .money-chart__col { padding: 0 1px; } .money-chart__label { font-size: 0.6875rem; } }
 
-.money-table summary { display: inline-flex; align-items: center; min-height: 40px; font-size: var(--text-sm); font-weight: 650; color: var(--text-2); cursor: pointer; }
+.money-table summary { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 650; color: var(--text-2); cursor: pointer; }
 .money-table__scroll { overflow-x: auto; }
 .money-table table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .money-table th, .money-table td { padding: var(--space-2); text-align: right; white-space: nowrap; border-top: 1px solid var(--border); }
@@ -380,7 +380,7 @@
 .money-monthdetail .money-stats + * { margin-top: 0; }
 .money-barlist + .money-quiet { margin-top: var(--space-3); }
 .money-form .h-segmented { align-self: flex-start; max-width: 100%; }
-.money-form .h-segmented button { min-height: 40px; white-space: nowrap; }
+.money-form .h-segmented button { min-height: 44px; white-space: nowrap; }
 
 /* A refund in the spending log. */
 .money-good { color: color-mix(in srgb, var(--success) 85%, var(--text)); }

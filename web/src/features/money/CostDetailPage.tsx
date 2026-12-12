@@ -75,12 +75,12 @@ function PrefsCard({ c }: { c: MoneyCommitmentDetail }) {
 
   return (
     <Card className="money-prefs">
-      <Switch checked={c.essential} onChange={(v) => change({ essential: v })} label="Essential" description="Switch off for things that are nice to have and could go if money were tight." />
+      <Switch checked={c.essential} onChange={(v) => change({ essential: v })} label="Essential" />
       <Switch
         checked={!c.ignored}
         onChange={(v) => change({ ignored: !v })}
         label="Count this in the budget"
-        description="Switch off if the same cost is already counted somewhere else, so it is not added twice."
+        description="Switch off if it is already counted somewhere else."
       />
       {(c.kind === 'renewal' || c.subscription) && (
         <div className="money-form">
@@ -128,7 +128,7 @@ function CountingNotes({ c }: { c: MoneyCommitmentDetail }) {
       )}
       {!c.duplicateOf && c.separate && (
         <div className="money-callout">
-          <Switch checked onChange={(v) => !v && change({ separate: false }, 'Homewick will count them once if they match')} label="These are two different bills" description="You said this is not the same as a similar cost elsewhere, so both are counted." />
+          <Switch checked onChange={(v) => !v && change({ separate: false }, 'Homewick will count them once if they match')} label="These are two different bills" description="Both are counted." />
         </div>
       )}
       {c.alsoIn.length > 0 && (
@@ -274,9 +274,9 @@ export function CostDetailPage() {
             <Stat label="Each year" value={gbp(c.yearly)} note={c.rises.length > 0 && c.yearlyAfterRises !== c.yearly ? `${gbp(c.yearlyAfterRises)} after the price change` : undefined} />
           )}
         </div>
-        {c.costKind === 'estimated' && <p className="money-quiet">This is Homewick’s best guess from what it knows. Real spending you log in the same category takes its place.</p>}
-        {c.costKind === 'allowance' && <p className="money-quiet">This is a spending limit you set, not a bill. What you log as spent in the same category is counted instead of it — never on top.</p>}
-        {c.costKind === 'planned' && <p className="money-quiet">Planned, not a bill yet: it could still change. It is counted in the month it is due.</p>}
+        {c.costKind === 'estimated' && <p className="money-quiet">Homewick’s best guess. Spending you log in the same category takes its place.</p>}
+        {c.costKind === 'allowance' && <p className="money-quiet">A spending limit you set, not a bill. What you log in the same category counts instead.</p>}
+        {c.costKind === 'planned' && <p className="money-quiet">Planned, not a bill yet. It counts in the month it is due.</p>}
         <div className="money-actions">
           {isPayment && (
             <Button variant="primary" icon={<Pencil size={18} />} disabled={!payment.data} onClick={() => payment.data && setEditor({ payment: payment.data })}>
@@ -359,14 +359,13 @@ export function CostDetailPage() {
                 checked={payment.data.essential}
                 onChange={(v) => savePayment.mutate({ id: payment.data!.id, input: { essential: v } }, { onError: toastError })}
                 label="Essential"
-                description="Switch off for things that are nice to have and could go if money were tight."
               />
             </Card>
           )}
           {elsewhere && <PrefsCard c={c} />}
           {isPayment && c.sourceId && (
             <Card>
-              <Attachments ownerType="money.payment" ownerId={c.sourceId} title="Paperwork" labels={['Contract', 'Letter', 'Bill']} emptyHint="Keep the contract or the price-rise letter with the payment." />
+              <Attachments ownerType="money.payment" ownerId={c.sourceId} title="Paperwork" labels={['Contract', 'Letter', 'Bill']} />
             </Card>
           )}
         </div>
@@ -380,8 +379,8 @@ export function CostDetailPage() {
                   {c.paidBy
                     ? `Your payment “${c.paidBy.label}” is what leaves the account for this, so price changes are tracked on that payment.`
                     : c.trackable
-                    ? 'None on record. When a letter says the price is going up, add it here: Homewick reminds you beforehand and uses the new price in the forecast from that date.'
-                    : 'Price changes can be tracked for your regular payments and renewals. This figure comes straight from another part of Homewick.'}
+                    ? 'None on record.'
+                    : 'This figure comes from another part of Homewick.'}
                 </p>
               </Card>
             ) : (

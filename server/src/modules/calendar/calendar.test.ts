@@ -175,7 +175,7 @@ describe('events CRUD', () => {
       isRecurring: false,
     });
 
-    expect((await t.api('DELETE', `/api/events/${event.id}`)).body).toEqual({ ok: true });
+    expect((await t.api('DELETE', `/api/events/${event.id}`)).body).toMatchObject({ ok: true });
     expect((await t.api('GET', `/api/events/${event.id}`)).status).toBe(404);
     expect((await t.api('DELETE', `/api/events/${event.id}`)).status).toBe(404);
     expect(await list('2026-06-10', '2026-06-10')).toEqual([]);
@@ -473,7 +473,7 @@ describe('editing and deleting part of a series', () => {
   it('scope=one delete excludes just that date', async () => {
     const series = await weekly();
     const res = await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toMatchObject({ ok: true });
     expect(starts(await list('2026-03-01', '2026-03-20'))).toEqual(['2026-03-03T09:00:00.000Z', '2026-03-17T09:00:00.000Z']);
     // Already gone: no longer one of the series' dates.
     expect((await t.api('DELETE', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-03-10T09:00:00.000Z')}`)).status).toBe(400);
@@ -545,7 +545,7 @@ describe('editing and deleting part of a series', () => {
     const dropped = await t.api<CalendarEvent>('PATCH', `/api/events/${series.id}?scope=one&occurrenceStart=${enc('2026-04-07T08:00:00.000Z')}`, { title: 'Dropped one-off' });
 
     const res = await t.api('DELETE', `/api/events/${series.id}?scope=following&occurrenceStart=${enc('2026-03-24T09:00:00.000Z')}`);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toMatchObject({ ok: true });
     expect((await list('2026-03-01', '2026-12-31')).map((o) => [o.title, o.occurrenceStart])).toEqual([
       ['Swimming', '2026-03-03T09:00:00.000Z'],
       ['Kept one-off', '2026-03-10T09:00:00.000Z'],
@@ -591,7 +591,7 @@ describe('editing and deleting part of a series', () => {
 
     // Scope is ignored for a one-off event.
     const single = await create({ title: 'One-off', allDay: true, start: '2026-02-02', end: '2026-02-02' });
-    expect((await t.api('DELETE', `/api/events/${single.id}?scope=following&occurrenceStart=2026-02-02`)).body).toEqual({ ok: true });
+    expect((await t.api('DELETE', `/api/events/${single.id}?scope=following&occurrenceStart=2026-02-02`)).body).toMatchObject({ ok: true });
     expect((await t.api('GET', `/api/events/${single.id}`)).status).toBe(404);
   });
 });
@@ -619,7 +619,7 @@ describe('birthdays', () => {
       feedId: null,
       createdBy: null,
     });
-    expect(occ.filter((o) => o.source === 'birthday').map((o) => o.title)).toEqual(["🎂 Sam's birthday", "🎂 Chris' birthday", "🎂 Sam's birthday"]);
+    expect(occ.filter((o) => o.source === 'birthday').map((o) => o.title)).toEqual(["🎂 Sam's birthday", "🎂 Chris's birthday", "🎂 Sam's birthday"]);
 
     const got = await t.api<CalendarEvent>('GET', `/api/events/birthday-${sam.body.id}`);
     expect(got.body).toMatchObject({ id: `birthday-${sam.body.id}`, source: 'birthday', start: '2018-03-14', rrule: 'FREQ=YEARLY' });
@@ -979,7 +979,7 @@ describe('.ics import', () => {
   it('creates local, editable events and is idempotent on re-import', async () => {
     published.length = 0;
     const first = await upload(FEED_ICS);
-    expect(first).toEqual({ status: 200, body: { imported: 6 } });
+    expect(first).toEqual({ status: 200, body: { imported: 6, added: 6, updated: 0 } });
     expect(published).toContain('events');
 
     const occ = await list('2026-06-01', '2026-06-30');
@@ -996,7 +996,8 @@ describe('.ics import', () => {
     expect(patched.status).toBe(200);
 
     const again = await upload(FEED_ICS.replace('SUMMARY:Summer fair', 'SUMMARY:Summer fete'));
-    expect(again.body).toEqual({ imported: 6 });
+    // A repeat import says nothing new was added (audit: it claimed "Imported 6 events" again).
+    expect(again.body).toEqual({ imported: 6, added: 0, updated: 6 });
     const all = await list('2026-01-01', '2026-12-31');
     expect(all.filter((o) => o.title === 'Summer fete')).toHaveLength(1);
     expect(all.filter((o) => o.title === 'Summer fair')).toHaveLength(0);
@@ -1124,7 +1125,7 @@ describe('ICS export', () => {
 
     // Importing our own export updates rather than duplicates.
     const reimport = await upload(res.body);
-    expect(reimport.body).toEqual({ imported: 3 });
+    expect(reimport.body).toEqual({ imported: 3, added: 0, updated: 3 });
     expect((await list('2026-07-10', '2026-07-10')).filter((o) => o.title.startsWith('Camping'))).toHaveLength(1);
   });
 
@@ -1239,7 +1240,7 @@ describe('notifications', () => {
     expect(send.mock.calls[0][0]).toMatchObject({
       kind: 'event',
       title: 'New event: Dentist',
-      url: '/calendar?date=2026-06-10',
+      url: expect.stringMatching(/^\/calendar\?date=2026-06-10&event=/),
       memberIds: [sam.member.id],
       exceptMemberId: t.admin.id,
     });
@@ -1254,7 +1255,7 @@ describe('notifications', () => {
 
     await t.api('PATCH', `/api/events/${event.id}`, { start: '2026-06-11T09:00:00.000Z', end: '2026-06-11T09:30:00.000Z' });
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][0]).toMatchObject({ kind: 'event', title: 'Event moved: Dentist (check-up)', url: '/calendar?date=2026-06-11', exceptMemberId: t.admin.id });
+    expect(send.mock.calls[1][0]).toMatchObject({ kind: 'event', title: 'Event moved: Dentist (check-up)', url: expect.stringMatching(/^\/calendar\?date=2026-06-11&event=/), exceptMemberId: t.admin.id });
 
     // Only for me: nobody else to tell.
     await create({ title: 'Run', start: '2026-06-12T06:00:00.000Z', end: '2026-06-12T07:00:00.000Z', memberIds: [t.admin.id] });
@@ -1263,7 +1264,7 @@ describe('notifications', () => {
     // Whole-family events go to everyone (no memberIds) except the author; all-day wording has no time.
     await as(sam.cookie)('POST', '/api/events', { title: 'Beach day', allDay: true, start: '2026-08-01', end: '2026-08-02' });
     expect(send).toHaveBeenCalledTimes(3);
-    expect(send.mock.calls[2][0]).toMatchObject({ title: 'New event: Beach day', exceptMemberId: sam.member.id, url: '/calendar?date=2026-08-01' });
+    expect(send.mock.calls[2][0]).toMatchObject({ title: 'New event: Beach day', exceptMemberId: sam.member.id, url: expect.stringMatching(/^\/calendar\?date=2026-08-01&event=/) });
     expect(send.mock.calls[2][0].memberIds).toBeUndefined();
     expect(send.mock.calls[2][0].body).toContain('Sat 1 Aug – Sun 2 Aug');
 
@@ -1279,7 +1280,7 @@ describe('notifications', () => {
       end: '2026-06-09T16:00:00.000Z',
     });
     expect(send).toHaveBeenCalledTimes(5);
-    expect(send.mock.calls[4][0]).toMatchObject({ title: 'Event moved: Swimming', url: '/calendar?date=2026-06-09' });
+    expect(send.mock.calls[4][0]).toMatchObject({ title: 'Event moved: Swimming', url: expect.stringMatching(/^\/calendar\?date=2026-06-09&event=/) });
   });
 
   it('carries on when notifications are unavailable or fail', async () => {

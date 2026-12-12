@@ -4,9 +4,10 @@ import { Archive, ChevronRight, Pencil, Plus, Trash2, UserPlus } from 'lucide-re
 import type { GiftIdea, OccasionPerson } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useAnyTimeGifts, useDeletePerson, useOccasions, useOccasionsSettings, usePeople, useSaveOccasionsSettings, useSavePerson } from './api';
 import { giftLine } from './ComingUpPage';
-import { countdown, dayMonth, fullDate, isDate, mediumDate, occasionTitle, onlyAboutMe, pounds, recipientKey, useRecipientNames } from './format';
+import { countdown, dayMonth, fullDate, isDate, mediumDate, useOccasionTitle, onlyAboutMe, pounds, recipientKey, useRecipientNames } from './format';
 import { GiftEditor, type GiftEditorTarget } from './GiftEditor';
 import { GiftRow } from './GiftRow';
 import { FormError, IconTile, LoadError, MoneyInput, Pill, Tabs } from './parts';
@@ -81,10 +82,10 @@ function PersonEditor({ target, onClose }: { target: PersonTarget; onClose: () =
             <TextInput value={relationship} onChange={(e) => setRelationship(e.target.value)} placeholder="Grandma, friend, teacher…" maxLength={40} />
           </Field>
         </div>
-        <Field label="Birthday" hint="Optional. With a birthday they get a countdown and reminders.">
+        <Field label="Birthday" hint="Optional.">
           <TextInput type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} />
         </Field>
-        {birthday && <Switch checked={yearKnown} onChange={setYearKnown} label="That is the right year" description="Turn off if you only know the day — Homewick then leaves their age out." />}
+        {birthday && <Switch checked={yearKnown} onChange={setYearKnown} label="That is the right year" description="Turn off if you only know the day." />}
         <Field label="Notes">
           <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Sizes, favourite things, what not to buy…" maxLength={1000} />
         </Field>
@@ -130,7 +131,7 @@ function ChildLimitSheet({ open, current, onClose }: { open: boolean; current: n
           <MoneyInput value={text} onChange={setText} autoFocus aria-label="Highest price, in pounds" />
         </Field>
         <p className="muted occ-hint">
-          This is a planning limit for the ideas children jot down. It is not permission to spend anything, and it does not touch anyone’s money.
+          A planning limit for children’s ideas. It does not touch anyone’s money.
         </p>
       </form>
     </Modal>
@@ -151,7 +152,7 @@ function MoreOptions() {
           <span className="occ-row__text">
             <span className="occ-row__title">Children’s price limit</span>
             <span className="occ-row__meta">
-              {settings.isPending ? 'Loading…' : settings.isError ? 'Couldn’t load it just now' : `Up to ${pounds(limit ?? 0)} per idea — a planning limit, not permission to spend`}
+              {settings.isPending ? 'Loading…' : settings.isError ? 'Couldn’t load it just now' : `Children can add ideas up to ${pounds(limit ?? 0)}.`}
             </span>
           </span>
           <Button size="sm" onClick={() => setOpen(true)} disabled={limit === undefined}>
@@ -179,6 +180,7 @@ function MoreOptions() {
 /** /occasions/gifts — where the presents stand for each occasion, ideas for any time, and the people outside the household. */
 export function GiftsPage() {
   const { me, isAdult } = useAuth();
+  const titleOf = useOccasionTitle(me?.id);
   const occasions = useOccasions();
   const anyTime = useAnyTimeGifts();
   const people = usePeople();
@@ -205,9 +207,13 @@ export function GiftsPage() {
       subtitle="Gift ideas, budgets and who has bought what"
       className="occ"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setGift({})}>
-          Gift idea
-        </Button>
+        <PlusLock feature="occasions.manage">
+          {(locked) => (
+            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setGift({})} disabled={locked}>
+              Gift idea {locked && <PlusBadge />}
+            </Button>
+          )}
+        </PlusLock>
       }
     >
       <Tabs />
@@ -220,7 +226,7 @@ export function GiftsPage() {
         ) : occasions.isError ? (
           <LoadError what="the occasions" onRetry={() => void occasions.refetch()} />
         ) : shopping.length === 0 ? (
-          <p className="muted occ-hint">Nothing in the next few months. Ideas you jot down in the meantime are kept below.</p>
+          <p className="muted occ-hint">Nothing in the next few months.</p>
         ) : (
           <ul className="occ-list">
             {shopping.map((o) => {
@@ -232,7 +238,7 @@ export function GiftsPage() {
                   <Link to={`/occasions/o/${o.id}`} className="occ-row">
                     <IconTile>{o.icon}</IconTile>
                     <span className="occ-row__text">
-                      <span className="occ-row__title">{occasionTitle(o, me?.id)}</span>
+                      <span className="occ-row__title">{titleOf(o)}</span>
                       <span className="occ-row__meta">
                         {o.nextDate && mediumDate(o.nextDate)} · {countdown(days)}
                       </span>
@@ -257,7 +263,7 @@ export function GiftsPage() {
         {anyTime.isPending ? (
           <LoadingBlock />
         ) : loose.length === 0 ? (
-          <p className="muted occ-hint">Spotted something perfect in June? Add it as a gift idea without an occasion and it waits here until you need it.</p>
+          <p className="muted occ-hint">Gift ideas without an occasion wait here.</p>
         ) : (
           <div className="occ-recipients">
             {loose.map(([key, group]) => (
@@ -296,7 +302,7 @@ export function GiftsPage() {
           <EmptyState
             icon="👵"
             title="Just the household so far"
-            body="Add grandparents, friends, teachers — anyone outside the house you buy for. With a birthday they get a countdown and reminders too."
+            body="Add grandparents, friends, teachers: anyone outside the house you buy for."
             action={
               isAdult ? (
                 <Button variant="primary" icon={<UserPlus size={18} />} onClick={() => setPerson({})}>

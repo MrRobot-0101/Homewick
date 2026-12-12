@@ -76,13 +76,13 @@ export function ShoppingMode({ listId, onClose }: { listId: ID; onClose(): void 
         <ShopView list={q.data} awake={awake} onClose={onClose} />
       ) : (
         <>
-          <header className="lists-shop__head">
+          <div className="lists-shop__head">
             <IconButton label="Leave shopping mode" variant="solid" onClick={onClose}>
               <X size={22} />
             </IconButton>
-          </header>
+          </div>
           {gone || q.isError ? (
-            <EmptyState icon="🍂" title={gone ? 'That list has gone' : "Couldn't load the list"} body={gone ? 'Someone may have deleted it.' : 'Check your connection and try again.'} action={<Button onClick={gone ? onClose : () => q.refetch()}>{gone ? 'Back to lists' : 'Try again'}</Button>} />
+            <EmptyState level={2} icon="🍂" title={gone ? 'That list has gone' : "Couldn't load the list"} body={gone ? 'Someone may have deleted it.' : 'Check your connection and try again.'} action={<Button onClick={gone ? onClose : () => q.refetch()}>{gone ? 'Back to lists' : 'Try again'}</Button>} />
           ) : (
             <LoadingBlock label="Fetching the list…" />
           )}
@@ -132,7 +132,7 @@ function ShopView({ list, awake, onClose }: { list: ListWithItems; awake: boolea
 
   return (
     <>
-      <header className="lists-shop__head">
+      <div className="lists-shop__head">
         <IconButton label="Leave shopping mode" variant="solid" onClick={onClose}>
           <X size={22} />
         </IconButton>
@@ -148,17 +148,18 @@ function ShopView({ list, awake, onClose }: { list: ListWithItems; awake: boolea
             Screen stays on
           </span>
         )}
-      </header>
+      </div>
       <div className="lists-progress lists-progress--thick" role="progressbar" aria-label="In the trolley" aria-valuemin={0} aria-valuemax={total} aria-valuenow={got}>
         <span style={{ width: `${total ? (got / total) * 100 : 0}%` }} />
       </div>
       <OfflineBanner large />
 
       <div className="lists-shop__body">
-        {total === 0 && <EmptyState icon="🧺" title="Nothing to buy" body="Enjoy it while it lasts." action={<Button onClick={onClose}>Back to the list</Button>} />}
+        {total === 0 && <EmptyState level={2} icon="🧺" title="Nothing to buy" body="Enjoy it while it lasts." action={<Button onClick={onClose}>Back to the list</Button>} />}
 
         {total > 0 && groups.length === 0 && (
           <EmptyState
+            level={2}
             icon="🛍️"
             title="That's the lot"
             body="Everything is in the trolley. Straight to the tills."
@@ -171,18 +172,18 @@ function ShopView({ list, awake, onClose }: { list: ListWithItems; awake: boolea
         )}
 
         {groups.map((g) => (
-          <section key={g.section || '∅'} className="lists-shop__group" aria-label={g.title ?? 'Items'}>
+          <div role="group" key={g.section || '∅'} className="lists-shop__group" aria-label={g.title ?? 'Items'}>
             {g.title && <h2 className="lists-shop__aisle">{g.title}</h2>}
             <ul className="lists-shop__rows">
               {g.items.map((item) => (
                 <ShopRow key={rowKey(item)} item={item} color={list.color} leaving={leaving.has(item.id)} onToggle={onToggle} />
               ))}
             </ul>
-          </section>
+          </div>
         ))}
 
         {done.length > 0 && (
-          <section className="lists-shop__group lists-shop__group--done" aria-label="In the trolley">
+          <div role="group" className="lists-shop__group lists-shop__group--done" aria-label="In the trolley">
             <button type="button" className="lists-done__toggle lists-shop__donetoggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
               <ChevronRight size={20} className={clsx('lists-done__chev', showDone && 'is-open')} aria-hidden />
               In the trolley ({done.length})
@@ -194,7 +195,7 @@ function ShopView({ list, awake, onClose }: { list: ListWithItems; awake: boolea
                 ))}
               </ul>
             )}
-          </section>
+          </div>
         )}
       </div>
     </>

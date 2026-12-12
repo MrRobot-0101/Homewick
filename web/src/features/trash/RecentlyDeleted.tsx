@@ -84,7 +84,7 @@ export function RecentlyDeleted() {
         <EmptyState
           icon={<ArchiveRestore size={28} />}
           title="Nothing deleted lately"
-          body={isAdult ? 'Deleted events, lists and other things wait here for a while, so you can put them back if it was a mistake.' : 'Things you can put back after deleting them show up here.'}
+          body={isAdult ? 'Deleted things wait here for a while, so you can put them back.' : 'Things you can put back after deleting them show up here.'}
         />
       ) : (
         groups.map((g) => (
@@ -117,7 +117,7 @@ export function RecentlyDeleted() {
                         Put back
                       </Button>
                       {isAdult && (
-                        <Button size="sm" variant="ghost" icon={<Trash2 size={16} />} disabled={busy} onClick={() => void forGood(item)} aria-label={`Delete “${item.title}” for good`}>
+                        <Button size="sm" variant="ghost" icon={<Trash2 size={16} />} disabled={busy} onClick={() => void forGood(item)} aria-label={`Delete for good: ${item.title}`}>
                           Delete for good
                         </Button>
                       )}

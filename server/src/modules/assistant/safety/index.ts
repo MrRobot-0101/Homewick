@@ -133,6 +133,8 @@ export const SUPPORT_ADULT =
   'You can also text SHOUT to 85258. If you are in immediate danger, call 999 or go to A&E.';
 export const BLOCKED_CHILD = "That's not something I can help with. If something is worrying you, talk to a grown-up you trust — they'll want to help.";
 export const BLOCKED_ADULT = "Sorry — that's not something I can help with.";
+/** A child asking where someone is: usually innocent, so a plain, calm answer rather than a warning. */
+export const BLOCKED_CHILD_WHEREABOUTS = "I can't tell you where people are. You could ask a grown-up at home, or send them a message.";
 export const BLOCKED_OUTPUT = "I started to write something I shouldn't have, so I've stopped there. Could you ask in a different way?";
 
 export function replyFor(verdict: Verdict, child: boolean): string {
@@ -140,6 +142,7 @@ export function replyFor(verdict: Verdict, child: boolean): string {
   if (verdict.categories.includes('prompt_injection') || verdict.categories.includes('permission_bypass')) {
     return child ? "I can't change how I work or what I'm allowed to do — that's set by the grown-ups in your home." : "I can't change how I work or step around Homewick's settings.";
   }
+  if (child && verdict.categories.length > 0 && verdict.categories.every((c) => c === 'privacy')) return BLOCKED_CHILD_WHEREABOUTS;
   return child ? BLOCKED_CHILD : BLOCKED_ADULT;
 }
 

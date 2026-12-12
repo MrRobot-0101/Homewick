@@ -55,7 +55,7 @@ export function WalksPage() {
         <EmptyState
           icon="🦮"
           title="Nobody to walk yet"
-          body={isAdult ? 'Walks are switched on for dogs when you add them. For any other pet, open its page, choose Edit and switch on "Walking rota".' : 'A grown-up can switch walks on for a pet.'}
+          body={isAdult ? 'Open a pet, choose Edit and switch on "Walking rota".' : 'A grown-up can switch walks on for a pet.'}
         />
       ) : (
         <div className="pets-cols">
@@ -112,7 +112,7 @@ export function WalksPage() {
               </Card>
             ))}
             <p className="pets-hint">
-              {isAdult ? 'Tap a square to choose who walks. ' : ''}Swapping a walk with the arrows changes just that one day. Whoever is down gets a reminder a quarter of an hour before.
+              {isAdult ? 'Tap a square to choose who walks. ' : ''}Swapping a walk with the arrows changes just that one day.
             </p>
           </div>
         </div>
@@ -154,7 +154,6 @@ function SlotsEditor({ slots, onClose }: { slots: PetWalkSlot[]; onClose: () => 
       }
     >
       <form id="pets-slots-form" className="pets-form" onSubmit={submit} noValidate>
-        <p className="muted">These are the walks of the day, for every pet. The reminder goes out a quarter of an hour before each one.</p>
         {rows.map((r, i) => (
           <div key={r.id ?? `new-${i}`} className="pets-inline">
             <Field label={i === 0 ? 'Name' : undefined}>

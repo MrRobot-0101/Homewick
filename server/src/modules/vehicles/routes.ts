@@ -18,6 +18,8 @@ import type {
   VehicleSummary,
 } from '@hearth/shared';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { pickSameBill } from '../../core/same-bill.js';
+import { SUBJECT } from './registry.js';
 import { addMonths, dayOfMonth, isClockTime, isRealDate, round2 } from './dates.js';
 import { normaliseRegistration } from './dvla.js';
 import { safeFeedUrl, SUGGESTED_FEEDS } from './fuelprices.js';
@@ -129,6 +131,8 @@ const dateDone = z.object({
   nextDate: isoDate.nullable().optional(),
   garage: text(80).optional(),
   work: text(2000).optional(),
+  /** Insurance, breakdown cover…: who it is with now, when that changed at renewal. */
+  provider: text(80).optional(),
 });
 
 const serviceFields = {
@@ -141,7 +145,15 @@ const serviceFields = {
 const serviceCreate = z.object(serviceFields).partial().extend({ date: serviceFields.date });
 const servicePatch = z.object(serviceFields).partial();
 
-const odometerCreate = z.object({ miles: z.number().int('whole miles, please').min(0).max(2_000_000), date: isoDate.optional(), note: text(200).optional() });
+const odometerCreate = z.object({
+  miles: z.number().int('whole miles, please').min(0).max(2_000_000),
+  date: isoDate.optional(),
+  note: text(200).optional(),
+  /** The family has been asked "is this right?" about a reading far above the last one, and said yes. */
+  confirmed: z.boolean().optional(),
+});
+/** More than this many miles a day since the last reading is nearly always an extra digit. */
+const MOST_MILES_A_DAY = 300;
 
 const financeBody = z.object({
   type: z.enum(FINANCE_TYPES),
@@ -182,6 +194,8 @@ const candidatePatch = z.object(candidateFields).partial();
 
 const chargeFields = {
   kwh: z.number().finite().gt(0, 'expected the kWh added').max(500),
+  /** The family has been asked "is this right?" about a charge bigger than the battery, and said yes. */
+  confirmed: z.boolean(),
   date: isoDate,
   cost: money(1000).nullable(),
   location: z.enum(['home', 'public']),
@@ -877,6 +891,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
         cost: input.cost === undefined ? current.cost : input.cost === null ? null : round2(input.cost),
         last_done_date: doneOn,
         last_done_miles: input.miles ?? (current.kind === 'service' ? null : current.last_done_miles),
+        provider: input.provider !== undefined && input.provider.trim() ? input.provider.trim() : current.provider,
         source: 'manual',
       });
       if (logged) {
@@ -894,10 +909,35 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
       if (input.miles !== undefined && input.miles !== null) recordReading(id, doneOn, input.miles, current.kind === 'mot' ? 'MOT' : current.kind === 'service' ? 'Service' : '', true);
     })();
     const view = keyDateView(id, dateId);
-    platform.record(req, 'completed', 'vehicles.date', dateId, `Marked ${view.title} as done for ${store.row(id).nickname}`, { url: `/vehicles/${id}` });
+    const nickname = store.row(id).nickname;
+    platform.record(req, 'completed', 'vehicles.date', dateId, `Marked ${view.title} as done for ${nickname}`, { url: `/vehicles/${id}` });
+    // The same bill kept in Renewals (the car insurance, the MOT) moves on to the same date, so it stops nagging.
+    if (SUBJECT[current.kind] && current.due_date && next) {
+      const cost = input.cost === undefined ? current.cost : input.cost;
+      app.services.renewals?.followRenewal?.({ subject: SUBJECT[current.kind], from: current.due_date, to: next, price: cost !== null && current.cost_period !== 'month' ? round2(cost) : null, hint: nickname });
+    }
     changed(true);
     return view;
   });
+
+  // A renewal of the same bill marked in Renewals moves the car's date on too (the other way round from above).
+  app.services.vehicles = {
+    followRenewal(e) {
+      const kinds = Object.keys(SUBJECT).filter((k) => SUBJECT[k] === e.subject);
+      if (!kinds.length) return false;
+      const rows: (DateRow & { nickname: string })[] = [];
+      for (const v of store.q.vehicles.all() as VehicleRow[]) {
+        if (v.archived) continue;
+        for (const d of store.q.dates.all(v.id) as DateRow[]) if (kinds.includes(d.kind) && d.repeat_months !== null) rows.push({ ...d, nickname: v.nickname });
+      }
+      const found = pickSameBill(rows, e, (d) => d.due_date, (d) => d.nickname);
+      if (!found) return false;
+      const { nickname: _name, ...row } = found;
+      w.updateDate.run({ ...row, due_date: e.to, cost: e.price !== null && row.cost_period !== 'month' ? round2(e.price) : row.cost, last_done_date: store.today() < e.to ? store.today() : row.last_done_date, source: 'manual' });
+      changed(true);
+      return true;
+    },
+  };
 
   /* ─────────────────────────────── Service history ────────────────────────────── */
 
@@ -965,6 +1005,19 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     const v = store.row(params(req).id);
     const input = parse(odometerCreate, req.body);
     const date = noFuture(input.date ?? store.today(), 'A reading');
+    // Lower readings are refused; a reading far above the last one is questioned the same way.
+    const before = (store.q.odometer.all(v.id) as OdometerRow[]).find((r) => r.date < date);
+    if (before && !input.confirmed) {
+      const days = Math.max(1, Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${before.date}T00:00:00Z`)) / 86_400_000));
+      const extra = input.miles - before.miles;
+      if (extra / days > MOST_MILES_A_DAY) {
+        throw httpError(
+          409,
+          'check_reading',
+          `That would mean ${miles(extra)} since ${niceDate(before.date)} — about ${Math.round(extra / days).toLocaleString('en-GB')} miles a day. Check the number on the odometer: an extra digit is easy to type.`,
+        );
+      }
+    }
     const row = recordReading(v.id, date, input.miles, input.note ?? '')!;
     changed(true);
     return store.toReading(row);
@@ -1097,9 +1150,24 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     return homeRate === null ? { cost: null, cost_estimated: 0 } : { cost: round2((kwh * homeRate) / 100), cost_estimated: 1 };
   }
 
+  /** A charge bigger than the battery can take (allowing for what is lost on the way) gets an "is this right?". */
+  function checkCharge(v: VehicleRow, kwh: number, confirmed: boolean | undefined): void {
+    if (confirmed) return;
+    const most = v.battery_kwh ? v.battery_kwh * 1.25 : 150;
+    if (kwh <= most) return;
+    throw httpError(
+      409,
+      'check_charge',
+      v.battery_kwh
+        ? `${kwh.toLocaleString('en-GB')} kWh is more than ${v.nickname}'s battery holds (${v.battery_kwh.toLocaleString('en-GB')} kWh). Check the number on the charger or the app.`
+        : `${kwh.toLocaleString('en-GB')} kWh is more than most car batteries hold. Check the number on the charger or the app.`,
+    );
+  }
+
   app.post('/api/vehicles/:id/charges', ADULT, async (req): Promise<ChargeEntry> => {
     const v = store.row(params(req).id);
     const input = parse(chargeCreate, req.body);
+    checkCharge(v, input.kwh, input.confirmed);
     const location = input.location ?? 'home';
     const row: ChargeRow = {
       id: newId(),
@@ -1122,6 +1190,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     if (!current) throw notFound('No such charge');
     const patch = parse(chargePatch, req.body);
     const kwh = patch.kwh ?? current.kwh;
+    if (patch.kwh !== undefined && patch.kwh !== current.kwh) checkCharge(store.row(id), kwh, patch.confirmed);
     const location = patch.location ?? current.location;
     // An estimated cost follows the kWh; one that was typed in stays unless it is changed.
     const cost = patch.cost !== undefined ? patch.cost : current.cost_estimated ? null : current.cost;

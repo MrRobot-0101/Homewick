@@ -29,9 +29,9 @@ import { ErrorNote, FormGroup, LinkHandover, Notice, Panel, Pill, PinField, form
 import { ROLE_LABEL, withCurrent } from './ProfileSection';
 
 const ROLE_HELP: Record<Role, string> = {
-  admin: 'Admins can do everything, including adding people and changing settings.',
-  adult: 'Grown-ups can do everything except manage the family and the settings marked "admins only".',
-  child: "Kids can use the calendar, lists, chores and photos, but can't change how chores, bins or categories are set up.",
+  admin: 'Can do everything, including adding people and changing settings.',
+  adult: 'Can do everything except manage the family and admin-only settings.',
+  child: "Can't change how chores, bins or categories are set up.",
 };
 
 function birthdayLabel(birthday: string | null): string | null {
@@ -43,7 +43,7 @@ function birthdayLabel(birthday: string | null): string | null {
   }
 }
 
-type Dialog = { kind: 'add' } | { kind: 'edit'; member: Member } | { kind: 'invite'; memberId: ID | null } | { kind: 'reset'; member: Member } | null;
+type Dialog = { kind: 'add' } | { kind: 'edit'; member: Member } | { kind: 'invite'; memberId: ID | null; parentPin?: string } | { kind: 'reset'; member: Member } | null;
 
 /** Grown-ups always need a PIN; children when the household says so. */
 const needsPin = (role: Role, childPinsRequired: boolean) => role !== 'child' || childPinsRequired;
@@ -62,7 +62,6 @@ export function FamilySection() {
     <>
       <SettingsSection
         title="People"
-        description={isAdmin ? 'Tap the pencil to change someone, or the phone to sign them in on a new device.' : 'Everyone who shares this hub.'}
         actions={
           isAdmin && (
             <Button variant="primary" icon={<UserPlus size={18} />} onClick={() => setDialog({ kind: 'add' })}>
@@ -122,7 +121,7 @@ export function FamilySection() {
         </Panel>
         {!isAdmin && !members.isLoading && !members.isError && (
           <Notice tone="neutral">
-            Only {admins.length ? formatList(admins.map((a) => a.name)) : 'a family admin'} can add or change people. Your own details are under Me.
+            Only {admins.length ? formatList(admins.map((a) => a.name)) : 'a family admin'} can add or change people.
           </Notice>
         )}
       </SettingsSection>
@@ -130,7 +129,7 @@ export function FamilySection() {
       {isAdmin && <SigningInSettings />}
 
       {isAdmin && (
-        <SettingsSection title="Invite a phone" description="Make a link or QR code that signs a phone or tablet straight in. Each one works once and lasts three days.">
+        <SettingsSection title="Invite a phone" description="Each link works once and lasts three days.">
           <Panel flush>
             <button type="button" className="set-linkrow" onClick={() => setDialog({ kind: 'invite', memberId: null })}>
               <span className="set-linkrow__icon">
@@ -150,13 +149,13 @@ export function FamilySection() {
         <MemberDialog
           members={list}
           onClose={close}
-          // A new grown-up chooses their own PIN: hand over their sign-in link straight away.
-          onAdded={(m) => setDialog(m.role !== 'child' && !m.hasPin ? { kind: 'invite', memberId: m.id } : null)}
+          // A new grown-up chooses their own PIN: hand over their sign-in link straight away, with the PIN just typed.
+          onAdded={(m, parentPin) => setDialog(m.role !== 'child' && !m.hasPin ? { kind: 'invite', memberId: m.id, parentPin } : null)}
         />
       )}
       {dialog?.kind === 'edit' && <MemberDialog member={dialog.member} members={list} onClose={close} onReset={(m) => setDialog({ kind: 'reset', member: m })} onInvite={(m) => setDialog({ kind: 'invite', memberId: m.id })} />}
       {dialog?.kind === 'reset' && <ResetPinDialog member={dialog.member} onClose={close} />}
-      {dialog?.kind === 'invite' && <InviteDialog members={list} initialMemberId={dialog.memberId} onClose={close} />}
+      {dialog?.kind === 'invite' && <InviteDialog members={list} initialMemberId={dialog.memberId} parentPin={dialog.parentPin} onClose={close} />}
     </>
   );
 }
@@ -176,7 +175,7 @@ function MemberDialog({
   member?: Member;
   members: Member[];
   onClose: () => void;
-  onAdded?: (m: Member) => void;
+  onAdded?: (m: Member, parentPin?: string) => void;
   onReset?: (m: Member) => void;
   onInvite?: (m: Member) => void;
 }) {
@@ -196,6 +195,8 @@ function MemberDialog({
   const [pinAction, setPinAction] = useState<PinAction>(editing ? 'keep' : 'set');
   const [pin, setPin] = useState('');
   const [tried, setTried] = useState(false);
+  // The PIN typed to add someone, so the sign-in link that follows doesn't ask for it again (the server checks it again).
+  const typedPin = useRef<string | undefined>(undefined);
 
   const childPinsRequired = useSettings()?.security?.childPinsRequired ?? false;
   const today = format(new Date(), 'yyyy-MM-dd');
@@ -241,17 +242,20 @@ function MemberDialog({
             ? roleChange
               ? 'Changing what someone is allowed to do needs your PIN.'
               : `Changing ${member.name}'s PIN needs your PIN.`
-            : 'Adding someone needs your PIN. It does not approve any device: each new phone or tablet is approved separately.',
+            : 'Adding someone needs your PIN. Their phones are approved separately.',
           confirmLabel: member ? 'Save' : 'Add',
         },
-        (parentPin) => (member ? api.patch<Member>(`/api/members/${member.id}`, { ...body, parentPin }) : api.post<Member>('/api/members', { ...body, parentPin })),
+        (parentPin) => {
+          typedPin.current = parentPin;
+          return member ? api.patch<Member>(`/api/members/${member.id}`, { ...body, parentPin }) : api.post<Member>('/api/members', { ...body, parentPin });
+        },
       );
     },
     onSuccess: async (saved) => {
       if (!saved) return;
       await afterChange(saved.id);
       toast(member ? `${saved.name} updated` : `${saved.name} added to the family`, 'success');
-      if (!member && onAdded) onAdded(saved);
+      if (!member && onAdded) onAdded(saved, typedPin.current);
       else onClose();
     },
     onError: toastError,
@@ -319,7 +323,7 @@ function MemberDialog({
         </Field>
         {onlyAdmin ? (
           <Notice tone="neutral" title={`${isSelf ? 'You are' : `${member!.name} is`} the only admin`}>
-            There always has to be at least one admin, so {isSelf ? 'you' : member!.name} can't be removed or given another role. Make someone else an admin first.
+            There must always be an admin. Make someone else an admin first.
           </Notice>
         ) : (
           <FormGroup label="Role" hint={ROLE_HELP[role]}>
@@ -329,7 +333,7 @@ function MemberDialog({
               options={[
                 { value: 'admin', label: 'Admin' },
                 { value: 'adult', label: 'Grown-up' },
-                { value: 'child', label: 'Kid' },
+                { value: 'child', label: 'Child' },
               ]}
             />
           </FormGroup>
@@ -357,7 +361,7 @@ function MemberDialog({
         ) : adminSetsPin && editing ? (
           <FormGroup
             label="PIN"
-            hint={member!.hasPin ? `${member!.name} has a PIN. If they've forgotten it, set a new one${childPinsRequired ? '' : ' or remove it'}.` : `${member!.name} doesn't have a PIN.`}
+            hint={member!.hasPin ? `${member!.name} has a PIN.` : `${member!.name} doesn't have a PIN.`}
             error={tried ? pinError : null}
           >
             <SegmentedControl<PinAction>
@@ -375,11 +379,11 @@ function MemberDialog({
             {pinAction === 'set' && <PinField value={pin} onChange={setPin} aria-label="New PIN" autoFocus />}
           </FormGroup>
         ) : adminSetsPin ? (
-          <Field label="PIN" hint={childPinsRequired ? '4 to 12 digits. Your household asks children to have one.' : 'Optional, 4 to 12 digits. They can change it themselves later.'} error={tried ? pinError : null}>
+          <Field label="PIN" hint={childPinsRequired ? '4 to 12 digits.' : 'Optional, 4 to 12 digits.'} error={tried ? pinError : null}>
             <PinField value={pin} onChange={setPin} />
           </Field>
         ) : editing && member!.role !== 'child' ? (
-          <FormGroup label="PIN" hint={member!.hasPin ? `Only ${member!.name} knows their PIN. If they've forgotten it, send them a reset link: it works once, for 24 hours.` : `${member!.name} hasn't chosen a PIN yet, so they can't sign in on a new device. Send them a sign-in link to choose one.`}>
+          <FormGroup label="PIN" hint={member!.hasPin ? `Only ${member!.name} knows their PIN.` : `${member!.name} hasn't chosen a PIN yet.`}>
             {member!.hasPin ? (
               <Button icon={<KeySquare size={18} />} onClick={() => onReset?.(member!)}>
                 Send a PIN reset link
@@ -393,14 +397,14 @@ function MemberDialog({
         ) : (
           <Notice tone="neutral" icon={<KeyRound size={18} />} title="They choose their own PIN">
             {editing
-              ? `As a grown-up, ${member!.name} will be asked to choose a PIN the next time they use Homewick.`
-              : "Grown-ups choose their PIN themselves. Once you've added them, you'll get a link to open on their phone."}
+              ? `${member!.name} will be asked to choose one next time they use Homewick.`
+              : "You'll get a link to open on their phone."}
           </Notice>
         )}
         {member && !onlyAdmin && (
           <div className="set-danger">
             {isSelf ? (
-              <p className="muted">You can't remove yourself. Another admin can do it from their own device.</p>
+              <p className="muted">You can't remove yourself. Another admin can.</p>
             ) : (
               <Button variant="ghost" className="set-danger__btn" icon={<Trash2 size={18} />} onClick={askRemove} loading={remove.isPending} disabled={save.isPending}>
                 Remove {member.name} from the family
@@ -415,18 +419,23 @@ function MemberDialog({
 
 /* ───────── Invite a phone ───────── */
 
-function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]; initialMemberId: ID | null; onClose: () => void }) {
+function InviteDialog({ members, initialMemberId, parentPin, onClose }: { members: Member[]; initialMemberId: ID | null; parentPin?: string; onClose: () => void }) {
   const { status } = useAuth();
   const fmtTime = useTimeFormatter();
   const [memberId, setMemberId] = useState<ID | null>(initialMemberId);
+  // "Someone new": the admin decides whether they join as a grown-up or a child. The person joining can't change it.
+  const [newRole, setNewRole] = useState<'adult' | 'child' | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
   const target = members.find((m) => m.id === (invite ? invite.memberId : memberId)) ?? null;
 
   const create = useMutation({
-    mutationFn: (forMember: ID | null) =>
-      withParentPin({ title: 'Make an invite link?', body: 'Invite links let someone join or sign in, so they need your PIN. The device they open it on still needs approving.', confirmLabel: 'Make the link' }, (parentPin) =>
-        api.post<Invite>('/api/auth/invites', { ...(forMember ? { memberId: forMember } : {}), parentPin }),
-      ),
+    mutationFn: (forMember: ID | null) => {
+      const send = (pin: string) => api.post<Invite>('/api/auth/invites', { ...(forMember ? { memberId: forMember } : { role: newRole ?? 'child' }), parentPin: pin });
+      const ask = () =>
+        withParentPin({ title: 'Make an invite link?', body: 'Invite links let someone sign in, so they need your PIN.', confirmLabel: 'Make the link' }, send);
+      // Straight after adding someone: the PIN just typed is used again (the server checks it again).
+      return parentPin ? send(parentPin).catch(ask) : ask();
+    },
     onSuccess: (r) => r && setInvite(r),
     onError: toastError,
   });
@@ -441,6 +450,7 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
   }, [initialMemberId, mutate]);
 
   const expires = invite ? new Date(invite.expiresAt) : null;
+  const joinsAs = invite?.role === 'adult' ? 'a grown-up' : 'a child';
 
   return (
     <Modal
@@ -451,7 +461,13 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
         invite ? (
           <>
             {!initialMemberId && (
-              <Button variant="ghost" onClick={() => setInvite(null)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setInvite(null);
+                  setNewRole(null);
+                }}
+              >
                 Make another
               </Button>
             )}
@@ -464,7 +480,7 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" loading={create.isPending} onClick={() => create.mutate(memberId)}>
+            <Button variant="primary" loading={create.isPending} disabled={memberId === null && newRole === null} onClick={() => create.mutate(memberId)}>
               Create invite
             </Button>
           </>
@@ -476,11 +492,11 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
           <p>
             {target
               ? target.hasPin
-                ? `Open this on ${target.name}'s phone or tablet. They'll type their PIN, then they're in.`
+                ? `Open this on ${target.name}'s phone or tablet. They type their PIN, then you approve the phone.`
                 : target.role === 'child'
-                  ? `Open this on ${target.name}'s phone or tablet. It signs them straight in.`
-                  : `Open this on ${target.name}'s phone or tablet. They'll choose their PIN, then they're in.`
-              : "Open this on the new person's phone or tablet. They'll choose their own name, avatar, colour and PIN, then they're in."}
+                  ? `Open this on ${target.name}'s phone or tablet, then you approve the phone.`
+                  : `Open this on ${target.name}'s phone or tablet. They choose a PIN, then you approve the phone.`
+              : `Open this on the new person's phone or tablet. They choose their name, avatar and PIN, then you approve the phone. They join as ${joinsAs}.`}
           </p>
           <LinkHandover
             url={invite.url}
@@ -488,11 +504,11 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
             shareTitle={`Join ${status.householdName} on Homewick`}
             shareText={target ? `${target.name}, open this to sign in to our family hub.` : 'Open this to join our family hub.'}
           >
-            <p className="set-handover__hint">Point the phone's camera at the code, or send the link.</p>
+            <p className="set-handover__hint">Scan the code or send the link, then approve the phone under Trusted devices.</p>
           </LinkHandover>
           {expires && (
             <Notice tone="info" title="Works once">
-              It stops working after it has been used, or on {format(expires, 'EEEE d MMMM')} at {fmtTime(expires).trim()}, whichever comes first.
+              Until {format(expires, 'EEEE d MMMM')} at {fmtTime(expires).trim()}.
             </Notice>
           )}
         </>
@@ -523,6 +539,18 @@ function InviteDialog({ members, initialMemberId, onClose }: { members: Member[]
               </button>
             ))}
           </div>
+          {memberId === null && (
+            <FormGroup label="Someone new joins as" hint={newRole ? ROLE_HELP[newRole] : 'You choose this, not the person joining.'}>
+              <SegmentedControl<'adult' | 'child'>
+                value={newRole ?? ('' as 'adult')}
+                onChange={setNewRole}
+                options={[
+                  { value: 'adult', label: 'Grown-up' },
+                  { value: 'child', label: 'Child' },
+                ]}
+              />
+            </FormGroup>
+          )}
         </>
       )}
     </Modal>
@@ -571,13 +599,13 @@ function ResetPinDialog({ member, onClose }: { member: Member; onClose: () => vo
           </LinkHandover>
           {expires && (
             <Notice tone="info" title="Works once">
-              It stops working once it has been used, or on {format(expires, 'EEEE d MMMM')} at {fmtTime(expires).trim()}, whichever comes first. Their current PIN keeps working until then.
+              Until {format(expires, 'EEEE d MMMM')} at {fmtTime(expires).trim()}. Their current PIN keeps working until then.
             </Notice>
           )}
         </>
       ) : (
         <p>
-          You'll get a one-time link for {member.name}. It lasts 24 hours and lets them choose a new PIN. Nobody, not even an admin, can see the PIN they choose.
+          You'll get a one-time link for {member.name} to choose a new PIN. It lasts 24 hours.
         </p>
       )}
     </Modal>
@@ -603,14 +631,14 @@ function SigningInSettings() {
   });
   const required = settings?.security?.childPinsRequired ?? false;
   return (
-    <SettingsSection title="Signing in" description="Grown-ups always need a PIN, so nobody else can sign in as them.">
+    <SettingsSection title="Signing in" description="Grown-ups always need a PIN.">
       <Panel>
         <Switch
           checked={required}
           disabled={!settings || update.isPending}
           onChange={(v) => update.mutate(v)}
           label="Children need a PIN too"
-          description="Children without one will be asked to choose one next time they use Homewick."
+          description="Children without one choose one next time they use Homewick."
         />
       </Panel>
     </SettingsSection>

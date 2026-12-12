@@ -68,9 +68,12 @@ export function RotaGrid({ petId, petName, slots, rota, editable }: { petId: ID;
                 <span className="pets-rota__none">{editable ? '+' : '–'}</span>
               );
               return editable ? (
-                <button key={s.id} type="button" role="cell" className="pets-rota__cell" aria-label={`${label}. Change`} onClick={() => open(d, s)}>
-                  {inner}
-                </button>
+                // The cell holds the button (a button cannot itself be a table cell).
+                <span key={s.id} role="cell" className="pets-rota__cellwrap">
+                  <button type="button" className="pets-rota__cell" aria-label={`${label}. Change`} onClick={() => open(d, s)}>
+                    {inner}
+                  </button>
+                </span>
               ) : (
                 <span key={s.id} role="cell" className="pets-rota__cell" aria-label={label}>
                   {inner}

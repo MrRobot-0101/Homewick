@@ -69,7 +69,6 @@ export function SchoolHolidaysSection() {
     <SectionStack>
       <SettingsSection
         title="School holidays"
-        description="Homewick uses these to spot free days, suggest days out and plan around term time."
         actions={
           isAdmin &&
           holidays.length > 0 && (
@@ -79,7 +78,7 @@ export function SchoolHolidaysSection() {
           )
         }
       >
-        {!isAdmin && settings && <ReadOnlyNote>Only the person who looks after Homewick (an admin) can change school holidays.</ReadOnlyNote>}
+        {!isAdmin && settings && <ReadOnlyNote>Only an admin can change school holidays.</ReadOnlyNote>}
 
         {settingsQ.isPending ? (
           <Panel>
@@ -92,7 +91,7 @@ export function SchoolHolidaysSection() {
             <EmptyState
               icon={<GraduationCap size={40} strokeWidth={1.5} />}
               title="No school holidays yet"
-              body={isAdmin ? "Add the term breaks from your school's website. First and last days off are both included." : 'When an admin adds the term breaks, they will show here.'}
+              body={isAdmin ? "Add the term breaks from your school's website." : 'When an admin adds the term breaks, they will show here.'}
               action={
                 isAdmin && (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing({ index: null })}>
@@ -264,7 +263,7 @@ function BankHolidays({ region, today }: { region: keyof typeof REGION_LABELS | 
   const bank = useMemo<Holiday[]>(() => (q.data ?? []).filter((h) => h.type === 'bank').sort((a, b) => a.date.localeCompare(b.date)), [q.data]);
 
   return (
-    <SettingsSection title="Bank holidays" description="Kept up to date from gov.uk — nothing to set up. Here are the ones in the next twelve months.">
+    <SettingsSection title="Bank holidays" description="The next twelve months, from gov.uk.">
       {region && (
         <p className="hs-footnote">
           <Landmark size={16} aria-hidden="true" />
@@ -281,7 +280,7 @@ function BankHolidays({ region, today }: { region: keyof typeof REGION_LABELS | 
         <QueryError error={q.error} onRetry={() => q.refetch()} what="bank holidays" />
       ) : bank.length === 0 ? (
         <Panel>
-          <p className="muted hs-quiet">No bank holidays to show yet. Homewick fetches them from gov.uk and will try again shortly.</p>
+          <p className="muted hs-quiet">No bank holidays to show yet.</p>
         </Panel>
       ) : (
         <Panel flush>

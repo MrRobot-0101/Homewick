@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, BookOpen, Search, Trash2 } from 'lucide-react';
 import type { ID, IsoDate, MealSlot, PlannedMeal } from '@hearth/shared';
-import { Button, Chip, Field, MemberPicker, Modal, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
+import { Button, Chip, confirmDialog, Field, MemberPicker, Modal, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
 import { useMembers } from '../../lib/hooks';
 import { useDeleteMeal, useMealSettings, useMoveMeal, useRecipes, useSetMeal, useSuitability } from './api';
 import { dayName, FREE_TEXT_IDEAS, niceDate, SLOT_LABEL, weekDays } from './format';
@@ -110,7 +110,17 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
     );
   };
 
-  const remove = () => existing && deleteMeal.mutate(existing.id, { onSuccess: onClose, onError: toastError });
+  const remove = async () => {
+    if (!existing) return;
+    if (!(await confirmDialog({ title: `Take ${existing.title} off the plan?`, body: 'You can get it back from Settings → Recently deleted.', confirmLabel: 'Take it off', danger: true }))) return;
+    deleteMeal.mutate(existing.id, {
+      onSuccess: () => {
+        onClose();
+        toast(`${existing.title} is off the plan`, 'success');
+      },
+      onError: toastError,
+    });
+  };
   const move = (date: IsoDate) =>
     existing &&
     moveMeal.mutate(
@@ -185,7 +195,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
           {recipes.isLoading && <p className="muted">Fetching recipes…</p>}
           {!recipes.isLoading && list.length === 0 && (
             <div className="meals-picker__empty">
-              <p className="muted">There are no recipes in the library yet. Add some, or choose “Something else” and just type what you are having.</p>
+              <p className="muted">No recipes yet. Choose “Something else” and type what you are having.</p>
               <Button icon={<BookOpen size={18} />} onClick={() => navigate('/meals/recipes')}>
                 Go to recipes
               </Button>
@@ -220,7 +230,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
               </Chip>
             ))}
           </div>
-          <Field label="What will it cost? (optional)" hint="Counts towards the week’s food spending." error={badCost ? 'Enter an amount, like 25' : undefined}>
+          <Field label="What will it cost? (optional)" error={badCost ? 'Enter an amount, like 25' : undefined}>
             <div className="meals-money">
               <span>£</span>
               <TextInput inputMode="decimal" value={draft.cost} placeholder="0.00" onChange={(e) => set({ cost: e.target.value })} />
@@ -240,7 +250,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
           </div>
           <Group
             label="Who is eating?"
-            hint={target.meal?.unassigned ? 'Nobody yet — the person it was for has left. Tick who is eating, or leave everyone unticked for the whole family.' : 'Leave everyone unticked for the whole family.'}
+            hint={target.meal?.unassigned ? 'Nobody yet — the person it was for has left. Tick who is eating. Tick no one = everyone.' : 'Tick no one = everyone.'}
           >
             <MemberPicker multiple value={draft.eaterIds} onChange={(eaterIds) => set({ eaterIds, servings: existing ? draft.servings : null })} />
           </Group>

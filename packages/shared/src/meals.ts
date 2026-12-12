@@ -51,6 +51,8 @@
  *   GET    /inventory/suggest-date?name=&place=  → StorageSuggestion | null
  *   GET    /use-it-up                        → UseItUp
  *   GET    /shopping?from&to                 → ShoppingPlan
+ *   GET    /shopping?shop=this|next          → ShoppingPlan for a shop on the shopping day (`shop` says which); 400 with no shopping day set
+ *   POST   /shopping/add                     ShoppingAddInput → ShoppingAddResult   (not wall displays; skips what is already on the list and not ticked off)
  *   GET    /prices                           → PriceEntry[]            PUT /prices (adult, PriceInput) → PriceEntry   DELETE /prices/:key (adult)
  *   GET    /today                            → MealsToday
  */
@@ -142,6 +144,11 @@ export interface MealSettings {
   tonightReminderTime: string;
   /** The list that shopping goes to by default; null = the first shopping list. */
   shoppingListId: ID | null;
+  /**
+   * The day of the week the family does the big shop, 0 = Sunday … 6 = Saturday; null = no set day.
+   * With a day set, the Shopping page covers the meals from one shopping day up to the day before the next.
+   */
+  shoppingDay: number | null;
 }
 
 /* ───────────────────────────── Recipes ───────────────────────────── */
@@ -487,6 +494,8 @@ export interface MealRequest {
   title: string;
   note: string;
   createdAt: IsoDateTime;
+  /** Allergy and diet clashes with anyone in the family ("Contains peanuts — Finn is allergic"). Never sent to wall displays. */
+  warnings?: DietWarning[];
 }
 export interface MealRequestInput {
   recipeId?: ID | null;
@@ -603,6 +612,10 @@ export interface ShoppingLine {
   /** Pounds for the amount to buy; null when no price is known. */
   estimatedPrice: number | null;
   priceRough: boolean;
+  /** Measured in spoons (spices, oil, stock): `buyText` is empty and the page says "check you have some". */
+  checkOnly?: boolean;
+  /** Meals planned before these days that use some of the same food in the house first. */
+  usedEarlier?: string[];
 }
 
 export interface ShoppingPlan {
@@ -611,12 +624,46 @@ export interface ShoppingPlan {
   mealCount: number;
   /** Meals with no recipe (nothing to buy for them). */
   freeTextMeals: string[];
+  /**
+   * Meals planned from today up to `from` that use food in the house first, so it is not counted for these
+   * days ("Fajitas" tonight uses the wraps). Empty when `from` is today.
+   */
+  earlierMeals?: string[];
   sections: { section: ShopSection; label: string; /** The matching aisle on Homewick shopping lists. */ listSection: string; lines: ShoppingLine[] }[];
   /** Pounds for the suggested lines with a known price. */
   estimatedTotal: number;
   /** Suggested lines with no price. */
   unpriced: number;
   rough: boolean;
+  /** When asked for a shop on the shopping day (`?shop=`): which shop this is. Null for a free date range. */
+  shop: ShopTrip | null;
+}
+
+/** One shop on the family's shopping day: it buys for the meals from `day` up to the day before the next shop (`to`). */
+export interface ShopTrip {
+  /** `this` = the next shop (today when today is the shopping day); `next` = the one a week after. */
+  which: 'this' | 'next';
+  /** The shopping day itself (the same as the plan's `from`). */
+  day: IsoDate;
+  /** Whether that shop is today. */
+  isToday: boolean;
+}
+
+/** What to put on a list from the Shopping page. Nothing already on the list (and not ticked off) is added twice. */
+export interface ShoppingAddInput {
+  /** Which list; default the meal settings' `shoppingListId`, else the family's first shopping list. */
+  listId?: ID | null;
+  items: { text: string; quantity?: string; section?: string; notes?: string }[];
+}
+
+export interface ShoppingAddResult {
+  listId: ID;
+  listName: string;
+  /** Things put on the list. */
+  added: number;
+  /** Things left off because they were already on the list and not ticked off. */
+  alreadyOn: number;
+  alreadyOnNames: string[];
 }
 
 /** A typical price: `price` pounds for `quantity` `unit` ("£4.50 for 1 kg", "£0.50 for 1 tin"). */

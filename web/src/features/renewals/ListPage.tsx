@@ -17,7 +17,6 @@ import { RenewedSheet } from './RenewedSheet';
 interface Group {
   key: string;
   title: string;
-  hint?: string;
   items: RenewalView[];
 }
 
@@ -26,7 +25,7 @@ function groupRenewals(active: RenewalView[], thisYear: string): Group[] {
   const later = active.filter((r) => r.stage === 'ok' && r.renewalDate.slice(0, 4) <= thisYear);
   const beyond = active.filter((r) => r.stage === 'ok' && r.renewalDate.slice(0, 4) > thisYear);
   return [
-    { key: 'attention', title: 'Needs attention', hint: 'Overdue, due soon, or at the point where looking around pays off.', items: attention },
+    { key: 'attention', title: 'Needs attention', items: attention },
     { key: 'later', title: 'Later this year', items: later },
     { key: 'beyond', title: 'Next year and beyond', items: beyond },
   ].filter((g) => g.items.length > 0);
@@ -118,7 +117,7 @@ export function ListPage() {
         <EmptyState
           icon="🗓️"
           title={archived.length ? 'Nothing coming up' : 'Nothing to renew yet'}
-          body="Add the things that come round every year — insurance, the MOT, your energy deal — and Homewick will remind you when it is the right time to look around."
+          body="Add the things that come round every year: insurance, the MOT, your energy deal."
           action={
             <div className="rnw-starters">
               {STARTERS.map((k) => (
@@ -141,7 +140,9 @@ export function ListPage() {
               {moneyOn && (
                 <>
                   {' · '}
-                  <Link to="/money/costs">See them in the household budget</Link>
+                  <Link to="/money/costs" className="rnw-summary__link">
+                    See them in the household budget
+                  </Link>
                 </>
               )}
             </p>
@@ -149,7 +150,6 @@ export function ListPage() {
           {groups.map((group) => (
             <section key={group.key} className={clsx('rnw-group', `rnw-group--${group.key}`)} aria-label={group.title}>
               <SectionTitle>{group.title}</SectionTitle>
-              {group.hint && <p className="rnw-group__hint">{group.hint}</p>}
               <div className="rnw-cards">
                 {group.items.map((r) => (
                   <RenewalCard key={r.id} renewal={r} {...cardProps} />
@@ -175,10 +175,6 @@ export function ListPage() {
           )}
         </section>
       )}
-
-      <p className="rnw-footnote rnw-footnote--page">
-        Homewick keeps track of dates and prices and points you to the right places to compare. It can’t fetch quotes or see every deal on the market.
-      </p>
 
       <RenewalEditor target={editor} onClose={() => setEditor(null)} />
       <CompareSheet renewal={comparing} onClose={() => setComparing(null)} onRenewed={setRenewing} />

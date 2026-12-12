@@ -5,11 +5,12 @@ import { Archive, ArchiveRestore, ArrowLeft, ChevronRight, ListX, MoreVertical, 
 import type { ID, ListItem, ListWithItems } from '@hearth/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { showUndoToast } from '../../lib/undoToast';
 import { useMemberMap } from '../../lib/hooks';
 import { outbox, useOutbox, waitingText } from '../../lib/outbox';
 import { Button, Chip, EmptyState, IconButton, LoadingBlock, SegmentedControl, confirmDialog, toast } from '../../ui';
 import { AddBar } from './AddBar';
-import { addOrRevive, clearDone, deleteList, isTempId, reorderItems, rowKey, toggleItem, updateList, useFrequentItems, useList } from './data';
+import { addOrRevive, clearDone, deleteList, isTempId, listsKey, reorderItems, rowKey, toggleItem, updateList, useFrequentItems, useList } from './data';
 import { ItemRow } from './ItemRow';
 import { ItemSheet } from './ItemSheet';
 import { ListFormModal } from './ListFormModal';
@@ -62,7 +63,8 @@ export function ListDetail({ listId, showBack }: { listId: ID; showBack: boolean
 
 function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }) {
   const navigate = useNavigate();
-  const meId = useAuth().me?.id ?? null;
+  const { me, isAdult } = useAuth();
+  const meId = me?.id ?? null;
   const members = useMemberMap();
   const linger = useLinger();
   const [filter, setFilter] = useState<TodoFilter>('all');
@@ -159,7 +161,7 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
     if (!done.length) return;
     const ok = await confirmDialog({
       title: done.length === 1 ? 'Clear the ticked item?' : `Clear ${done.length} ticked items?`,
-      body: 'They come off the list for everyone. Things you have bought before will still be suggested when you type.',
+      body: 'They come off the list for everyone.',
       confirmLabel: 'Clear ticked',
       danger: true,
     });
@@ -169,15 +171,16 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
   const confirmDelete = async () => {
     const ok = await confirmDialog({
       title: `Delete “${list.name}”?`,
-      body: list.itemCount ? `The list and the ${list.itemCount === 1 ? 'item' : `${list.itemCount} items`} on it will be gone for everyone. This can't be undone.` : "The list will be gone for everyone. This can't be undone.",
+      body: `${list.itemCount ? `The list and the ${list.itemCount === 1 ? 'thing' : `${list.itemCount} things`} on it come off for everyone.` : 'The list comes off for everyone.'} You can put it back from Recently deleted for a while.`,
       confirmLabel: 'Delete list',
       danger: true,
     });
     if (!ok) return;
-    if (await deleteList(listId)) {
-      toast(`Deleted “${list.name}”`);
-      navigate('/lists', { replace: true });
-    }
+    const trashId = await deleteList(listId);
+    if (trashId === false) return;
+    if (trashId) showUndoToast(`Deleted “${list.name}”`, trashId, [listsKey]);
+    else toast(`Deleted “${list.name}”`);
+    navigate('/lists', { replace: true });
   };
 
   const toggleArchive = async () => {
@@ -190,7 +193,8 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
     { label: 'Edit list', icon: <Pencil size={18} />, onSelect: () => setEditingList(true) },
     { label: 'Clear ticked items', icon: <ListX size={18} />, onSelect: confirmClear, disabled: !done.length },
     list.archived ? { label: 'Unarchive', icon: <ArchiveRestore size={18} />, onSelect: toggleArchive } : { label: 'Archive', icon: <Archive size={18} />, onSelect: toggleArchive },
-    { label: 'Delete list', icon: <Trash2 size={18} />, onSelect: confirmDelete, danger: true },
+    // Only a grown-up can delete a whole list (the server says the same).
+    ...(isAdult ? [{ label: 'Delete list', icon: <Trash2 size={18} />, onSelect: confirmDelete, danger: true }] : []),
   ];
 
   const openShown = groups.reduce((n, g) => n + g.items.length, 0);
@@ -224,12 +228,14 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
           <Heading className="lists-head__name">{list.name}</Heading>
           <span className="muted lists-head__count">{countLabel(list)}</span>
         </div>
-        {isShopping && list.itemCount > 0 && (
-          <Button size="sm" icon={<ShoppingCart size={16} />} onClick={() => navigate(`/lists/${listId}/shop`)}>
-            Shop
-          </Button>
-        )}
-        <Menu label="List options" items={menu} />
+        <div className="lists-head__actions">
+          {isShopping && list.itemCount > 0 && (
+            <Button icon={<ShoppingCart size={18} />} onClick={() => navigate(`/lists/${listId}/shop`)}>
+              Shopping mode
+            </Button>
+          )}
+          <Menu label="List options" items={menu} />
+        </div>
       </header>
 
       <div className="lists-progress" role="progressbar" aria-label="Ticked off" aria-valuemin={0} aria-valuemax={list.itemCount} aria-valuenow={doneCount}>
@@ -309,7 +315,7 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
               <ChevronRight size={18} className={clsx('lists-done__chev', showDone && 'is-open')} aria-hidden />
               Ticked off ({done.length})
             </button>
-            <Button size="sm" variant="ghost" onClick={confirmClear}>
+            <Button variant="ghost" className="lists-done__clear" onClick={confirmClear}>
               Clear ticked
             </Button>
           </div>

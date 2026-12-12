@@ -176,6 +176,15 @@ describe('energy price cap reference data', () => {
       expect(cmp.message).toContain('out of date');
     });
 
+    it('never says "no need to do anything" when all it has is an out-of-date price cap', async () => {
+      // Cheaper than the old cap: but the cap is nine months out of date, so Homewick cannot be sure.
+      await t.api('PUT', '/api/energy/tariff', { supplier: 'E.ON Next', electricityUnitRate: 15, electricityStandingCharge: 40 });
+      const cmp = (await t.api<EnergyComparison>('GET', '/api/energy/comparison')).body;
+      expect(cmp.verdict).toBe('stay');
+      expect(cmp.message).not.toContain('no need to do anything');
+      expect(cmp.message).toContain('cannot tell whether your tariff is still good value');
+    });
+
     it('lets an admin type in a new period, correct a figure, and undo it, keeping history', async () => {
       const added = await t.api<EnergyPriceCapOverview>('PUT', '/api/energy/price-cap/override', {
         periodFrom: '2026-10-01',

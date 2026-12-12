@@ -1,7 +1,7 @@
 /** Categories, events, the occurrence query and the `events` cross-module service. */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { CalendarEvent, Category, EventOccurrence, ID } from '@hearth/shared';
+import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type ID } from '@hearth/shared';
 import { MEMBER_COLORS } from '../../core/auth.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import {
@@ -325,7 +325,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
           kind === 'created'
             ? `${when}${place}${actor ? ` — added by ${actor}` : ''}`
             : `Now ${when}${place}${actor ? ` — changed by ${actor}` : ''}`,
-        url: `/calendar?date=${day}`,
+        url: `/calendar?date=${day}&event=${encodeURIComponent(e.id)}`,
         memberIds: e.memberIds.length > 0 ? e.memberIds : undefined,
         exceptMemberId: actorId,
         dedupeKey: `event-${kind}:${e.id}:${e.start}:${e.end}`,
@@ -360,9 +360,12 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     return sortOccurrences(list, household);
   }
 
+  /** The wall display never shows event notes, so it is never sent them. */
+  const forWall = <T extends { description: string }>(req: FastifyRequest, e: T): T => (req.auth?.role === 'display' && e.description ? { ...e, description: '' } : e);
+
   app.get('/api/events', async (req): Promise<EventOccurrence[]> => {
     const query = parse(rangeQuery, req.query);
-    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId });
+    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId }).map((o) => forWall(req, o));
   });
 
   app.get<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
@@ -375,7 +378,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     }
     const e = store.event(id);
     if (!e) throw notFound('No such event');
-    return present(e);
+    return forWall(req, present(e));
   });
 
   /* ─────────────────────────────── Writes ───────────────────────────── */
@@ -499,14 +502,17 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     return result;
   });
 
-  app.delete<{ Params: { id: string } }>('/api/events/:id', async (req) => {
+  app.delete<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<{ ok: true; trashId: ID | null }> => {
     const current = editable(req.params.id);
+    // Children may delete what they made or what they are on, never the grown-ups' plans or a whole-family event.
+    if (!mayDeleteEvent(current, req.auth!)) throw forbidden('Only a grown-up can delete this event');
     const scope = resolveScope(current, req.query);
     const household = tz();
     const now = nowIso();
 
     const changes: LocalEventChange[] = [];
     let removed: EventRecord[] | null = null;
+    let removedDetached: EventRecord[] = [];
     const removeAll = () => {
       removed = store.detached(current.id);
       changes.push({ kind: 'deleted', event: current }, ...removed.map((event): LocalEventChange => ({ kind: 'deleted', event })));
@@ -530,15 +536,17 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
         exdates: current.exdates.filter((x) => earlier(current.allDay, x, occ.start)),
         updatedAt: now,
       };
-      changes.push({ kind: 'saved', event: master, previous: current }, ...store.detached(current.id, occ.start).map((event): LocalEventChange => ({ kind: 'deleted', event })));
+      removedDetached = store.detached(current.id, occ.start);
+      changes.push({ kind: 'saved', event: master, previous: current }, ...removedDetached.map((event): LocalEventChange => ({ kind: 'deleted', event })));
       store.saveEvent(master, household);
       store.deleteDetached(current.id, occ.start);
     });
     hooks.emit(changes);
-    if (removed) platform.deleted(req, current, removed);
-    else if (scope.kind !== 'all') platform.removedDates(req, current, scope.kind, scope.occurrence.start);
+    let trashId: ID | null = null;
+    if (removed) trashId = platform.deleted(req, current, removed);
+    else if (scope.kind !== 'all') trashId = platform.removedDates(req, current, scope.kind, scope.occurrence.start, removedDetached);
     app.bus.publish('events');
-    return { ok: true };
+    return { ok: true, trashId };
   });
 
   /* ─────────────────────────────── Service ──────────────────────────── */

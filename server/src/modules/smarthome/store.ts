@@ -81,6 +81,18 @@ export const smarthomeMigrations: Migration[] = [
       CREATE INDEX smarthome_samples_ts ON smarthome_samples (ts);
     `,
   },
+  {
+    // Whether someone is home is shown only when that person has switched it on themselves
+    // (the same promise as Location). Nobody starts switched on — including anyone an earlier
+    // version matched by name. (The old "hidden" list is simply no longer read.)
+    id: 'smarthome-004-presence-opt-in',
+    sql: `
+      CREATE TABLE smarthome_presence_shown (
+        member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 /** Who an allow-list belongs to. */
@@ -204,9 +216,9 @@ export function createStore(db: Database.Database) {
     access: db.prepare('SELECT subject, thing_id FROM smarthome_access'),
     accessAdd: db.prepare('INSERT OR IGNORE INTO smarthome_access (subject, thing_id, created_at) VALUES (?, ?, ?)'),
     accessClear: db.prepare('DELETE FROM smarthome_access WHERE subject = ?'),
-    hidden: db.prepare('SELECT member_id FROM smarthome_presence_hidden'),
-    hide: db.prepare('INSERT OR IGNORE INTO smarthome_presence_hidden (member_id) VALUES (?)'),
-    unhide: db.prepare('DELETE FROM smarthome_presence_hidden WHERE member_id = ?'),
+    shown: db.prepare('SELECT member_id FROM smarthome_presence_shown'),
+    show: db.prepare('INSERT OR IGNORE INTO smarthome_presence_shown (member_id, created_at) VALUES (?, ?)'),
+    unshow: db.prepare('DELETE FROM smarthome_presence_shown WHERE member_id = ?'),
   };
 
   // Things and rooms are read on every state change, so keep them in memory.
@@ -442,23 +454,23 @@ export function createStore(db: Database.Database) {
       for (const { series } of q.seriesList.all() as { series: string }[]) q.pruneSeries.run(series, cutoffFor(series));
     },
 
-    /* ───── presence privacy ───── */
-    presenceHidden(): Set<ID> {
-      return new Set((q.hidden.all() as { member_id: string }[]).map((r) => r.member_id));
+    /* ───── presence privacy: off until the person switches it on themselves ───── */
+    presenceShown(): Set<ID> {
+      return new Set((q.shown.all() as { member_id: string }[]).map((r) => r.member_id));
     },
-    setPresenceHidden(memberId: ID, hidden: boolean): void {
-      if (hidden) q.hide.run(memberId);
-      else q.unhide.run(memberId);
+    setPresenceShown(memberId: ID, shown: boolean): void {
+      if (shown) q.show.run(memberId, nowIso());
+      else q.unshow.run(memberId);
     },
 
     /**
      * Someone has left the family: their Home Assistant person is no longer anyone's, their
-     * "don't show whether I'm home" choice goes, and they are taken off every recipient list.
+     * "show whether I'm home" choice goes, and they are taken off every recipient list.
      */
     forgetMember(memberId: ID): void {
       db.transaction(() => {
         db.prepare('UPDATE smarthome_things SET member_id = NULL WHERE member_id = ?').run(memberId);
-        q.unhide.run(memberId);
+        q.unshow.run(memberId);
         q.accessClear.run(`member:${memberId}`);
         const alerts = kv<Partial<SmartAlertSettings>>('alerts', () => ({}));
         if (alerts.memberIds?.includes(memberId)) setKv('alerts', { ...alerts, memberIds: alerts.memberIds.filter((id) => id !== memberId) });

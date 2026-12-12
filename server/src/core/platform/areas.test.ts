@@ -26,7 +26,7 @@ describe('calendar, lists and chores on the platform', () => {
 
   describe('calendar', () => {
     it('logs, finds, deletes and puts back an event exactly once', async () => {
-      const ev = await ok<CalendarEvent>(t, sam.cookie, 'POST', '/api/events', { title: 'Swimming lesson', location: 'Leisure centre', allDay: true, start: plus(3), end: plus(3) });
+      const ev = await ok<CalendarEvent>(t, sam.cookie, 'POST', '/api/events', { title: 'Swimming lesson', location: 'Leisure centre', allDay: true, start: plus(3), end: plus(3), memberIds: [jo.member.id] });
       await ok(t, sam.cookie, 'PATCH', `/api/events/${ev.id}`, { title: 'Swimming gala' });
       const lines = await activity(jo.cookie);
       expect(lines.map((l) => l.summary)).toEqual(['Sam changed “Swimming gala”', 'Sam added “Swimming lesson” to the calendar']);
@@ -38,7 +38,7 @@ describe('calendar, lists and chores on the platform', () => {
       expect((await search(jo.cookie, 'leisure')).map((h) => h.id)).toEqual([ev.id]);
       expect((await as(t, display, 'GET', '/api/search?q=gala')).status).toBe(403);
 
-      // A child deletes it, and may put it back (events are for the whole family).
+      // A child deletes it (it is Jo's event), and may put it back (events are for the whole family).
       await ok(t, jo.cookie, 'DELETE', `/api/events/${ev.id}`);
       expect((await activity())[0]!.summary).toBe('Jo deleted “Swimming gala” from the calendar');
       const [item] = await trash(jo.cookie);
@@ -70,10 +70,10 @@ describe('calendar, lists and chores on the platform', () => {
       expect(after.map((o) => [o.title, o.occurrenceStart])).toEqual(before.map((o) => [o.title, o.occurrenceStart]));
     });
 
-    it('removing one date of a series is logged but is not a deleted event', async () => {
+    it('removing one date of a series is logged, and that date (not the event) can be put back', async () => {
       const ev = await ok<CalendarEvent>(t, t.cookie, 'POST', '/api/events', { title: 'Piano', allDay: true, start: plus(1), end: plus(1), rrule: 'FREQ=WEEKLY;COUNT=3' });
       await ok(t, t.cookie, 'DELETE', `/api/events/${ev.id}?scope=one&occurrenceStart=${plus(8)}`);
-      expect(await trash()).toEqual([]);
+      expect((await trash()).map((d) => [d.recordType, d.title.startsWith('Piano (')])).toEqual([['calendar.dates', true]]);
       expect((await activity())[0]!.summary).toMatch(/^Alex removed .+ from “Piano”$/);
     });
   });
@@ -97,8 +97,10 @@ describe('calendar, lists and chores on the platform', () => {
       expect((await search(jo.cookie, 'cake')).map((h) => [h.type, h.title, h.subtitle, h.url])).toEqual([['item', 'Cake', 'On Party', `/lists/${list.id}`]]);
 
       // Sam leaves the family while the list is in Recently deleted.
-      await ok(t, jo.cookie, 'DELETE', `/api/lists/${list.id}`);
-      expect((await activity())[0]!.summary).toBe('Jo deleted the list “Party” (1 thing still on it)');
+      // Only a grown-up may delete a whole list (audit 0.8.5); a child can still put it back.
+      expect((await as(t, jo.cookie, 'DELETE', `/api/lists/${list.id}`)).status).toBe(403);
+      await ok(t, sam.cookie, 'DELETE', `/api/lists/${list.id}`);
+      expect((await activity())[0]!.summary).toBe('Sam deleted the list “Party” (1 thing still on it)');
       await ok(t, t.cookie, 'DELETE', `/api/members/${sam.member.id}`, { parentPin: TEST_PIN });
       const [item] = await trash(jo.cookie);
       expect(item).toMatchObject({ recordType: 'lists.list', title: 'Party' });

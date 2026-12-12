@@ -4,9 +4,10 @@ import { Lock, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { ID, OccasionNote, OccasionNoteVisibility, OccasionView } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
-import { Avatar, Button, Field, IconButton, Modal, SectionTitle, SegmentedControl, Spinner, TextArea, confirmDialog, toast, toastError } from '../../ui';
+import { Avatar, Button, Field, IconButton, Modal, SectionTitle, Spinner, TextArea, confirmDialog, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useDeleteNote, useOccasionNotes, useSaveNote } from './api';
-import { FormError } from './parts';
+import { Choice, FormError } from './parts';
 
 type Target = { note?: OccasionNote } | null;
 
@@ -79,7 +80,7 @@ function NoteSheet({ occasionId, target, onClose }: { occasionId: ID; target: Ta
           <TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Where the presents are hidden, what to cook, who is coming…" maxLength={1000} autoFocus />
         </Field>
         <Field label="Who can see it?" hint={visibility === 'everyone' ? 'Children too, and anyone it is about.' : visibility === 'adults' ? 'Not the children, and never the person this occasion is about.' : 'The grown-ups, except whoever you choose below.'}>
-          <SegmentedControl options={VISIBILITY} value={visibility} onChange={setVisibility} />
+          <Choice options={VISIBILITY} value={visibility} onChange={setVisibility} />
         </Field>
         {visibility === 'adults-except' &&
           (others.length === 0 ? (
@@ -128,9 +129,13 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
       <SectionTitle
         action={
           isAdult ? (
-            <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
-              Note
-            </Button>
+            <PlusLock feature="occasions.manage">
+              {(locked) => (
+                <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})} disabled={locked}>
+                  Note {locked && <PlusBadge />}
+                </Button>
+              )}
+            </PlusLock>
           ) : undefined
         }
       >
@@ -143,7 +148,7 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
       ) : query.isError ? (
         <p className="muted occ-hint">The notes could not be loaded. Try again in a moment.</p>
       ) : notes.length === 0 ? (
-        <p className="muted occ-hint">No notes yet. Add one for the grown-ups — where things are hidden, who is bringing what.</p>
+        <p className="muted occ-hint">No notes yet.</p>
       ) : (
         <ul className="occ-notes__list">
           {notes.map((n) => (

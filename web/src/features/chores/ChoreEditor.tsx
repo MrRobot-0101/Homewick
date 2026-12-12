@@ -30,9 +30,9 @@ const ROTATIONS: { value: Rotation; label: string }[] = [
   { value: 'anyone', label: 'Anyone' },
 ];
 const ROTATION_HELP: Record<Rotation, string> = {
-  fixed: 'The same person does it every time. Pick more than one and each of them gets their own tick.',
-  rotate: 'It passes to the next person each time it comes round, in the order you pick them.',
-  anyone: 'Up for grabs — whoever does it gets the points.',
+  fixed: 'The same person every time. Pick more than one and each gets their own tick.',
+  rotate: 'Passes to the next person each time, in the order you pick them.',
+  anyone: 'Whoever does it gets the points.',
 };
 
 const REPEATS: { value: RepeatKind; label: string }[] = [
@@ -247,7 +247,7 @@ export function ChoreEditor({ chore, today, onClose }: Props) {
           <EmojiPicker value={draft.icon} onChange={(icon) => set('icon', icon)} options={CHORE_EMOJIS.includes(draft.icon) ? CHORE_EMOJIS : [draft.icon, ...CHORE_EMOJIS]} />
         </Group>
 
-        <Group label="Points" hint="Bigger or grottier jobs deserve more.">
+        <Group label="Points">
           <div className="chore-stepper">
             <IconButton label="Fewer points" variant="solid" disabled={draft.points <= 0} onClick={() => set('points', Math.max(0, draft.points - 1))}>
               <Minus size={20} />
@@ -280,7 +280,7 @@ export function ChoreEditor({ chore, today, onClose }: Props) {
           {(kind === 'weekly' || kind === 'fortnightly') && (
             <div className="chore-form__days" role="group" aria-label={kind === 'weekly' ? 'On these days' : 'On this day'}>
               {dayOrder.map((d) => (
-                <button key={d} type="button" aria-pressed={draft.repeat.days.includes(d)} aria-label={DAY_NAMES[d]} title={DAY_NAMES[d]} className={clsx('chore-form__day', draft.repeat.days.includes(d) && 'is-selected')} onClick={() => toggleDay(d)}>
+                <button key={d} type="button" aria-pressed={draft.repeat.days.includes(d)} title={DAY_NAMES[d]} className={clsx('chore-form__day', draft.repeat.days.includes(d) && 'is-selected')} onClick={() => toggleDay(d)}>
                   {DAY_SHORT[d]}
                 </button>
               ))}

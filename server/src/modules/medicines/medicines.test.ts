@@ -170,9 +170,17 @@ describe('medicines: privacy', () => {
     expect((await settings(h.samCookie, h.sam.id, { childMayLog: true })).status).toBe(403); // not the child's to change
     expect((await settings(h.patCookie, h.sam.id, { childMayLog: true })).status).toBe(200);
     expect((await log(h.samCookie, calpol.id)).status).toBe(200);
-    // A child never overrides the limits.
+    // A child never overrides the limits, and is told plainly when, in 12-hour time.
     setClock(t, at('08:00'));
     expect((await log(h.samCookie, calpol.id, { override: true, reason: 'still hurts' })).status).toBe(403);
+    setClock(t, at('15:53'));
+    expect((await log(h.samCookie, calpol.id)).status).toBe(200);
+    setClock(t, at('16:10'));
+    const early = await log(h.samCookie, calpol.id);
+    expect(early.status).toBe(409);
+    expect(early.body.message).toBe('Not yet. You can have more at 7.53pm. Tell a grown-up if you feel poorly.');
+    // A grown-up still gets the label's reasoning.
+    expect((await log(h.jamieCookie, calpol.id)).body.message).toMatch(/^The label says 4 hours between doses\. The next dose is allowed at 19:53/);
     // Children don't change medicines.
     expect((await as(t, h.samCookie, 'PATCH', `/api/medicines/${calpol.id}`, { name: 'x' })).status).toBe(403);
     expect((await as(t, h.samCookie, 'POST', `/api/medicines/people/${h.sam.id}/medicines`, { name: 'x' })).status).toBe(403);
@@ -360,6 +368,7 @@ describe('medicines: stock and reminders', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]![0]).toMatchObject({ kind: 'medicine', title: 'A medicine is running low', memberIds: [h.jamie.id, h.pat.id] });
     expect(JSON.stringify(send.mock.calls[0]![0])).not.toContain('Inhaler');
+    expect(send.mock.calls[0]![0].body).toBe("Jamie's medicine: only 2 left. Time to get a refill. Open Medicines to see which one.");
     // A refill: "I picked up a refill: +N". Then the next time it runs low is news again (once).
     const refilled = await as<Medicine>(t, h.jamieCookie, 'POST', `/api/medicines/${med.id}/refill`, { add: 3 });
     expect(refilled.body.stock).toBe(3);
@@ -424,6 +433,8 @@ describe('medicines: stock and reminders', () => {
     await runJobs(t);
     const stored = t.app.db.prepare(`SELECT * FROM notifications WHERE kind = 'medicine'`).all() as { member_id: string; title: string; body: string }[];
     expect(stored.map((n) => n.member_id)).toEqual([h.jamie.id]);
+    // To Jamie alone, it says what the setting promises.
+    expect(stored[0]!.title).toBe('Time for your medicine');
     expect(JSON.stringify(stored)).not.toContain('Sertraline');
   });
 });

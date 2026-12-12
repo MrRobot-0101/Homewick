@@ -2,7 +2,8 @@ import { useId, useMemo, useState, type FormEvent } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { ID, IsoDate, ListItem, ListWithItems } from '@hearth/shared';
 import { Button, Chip, Field, MemberPicker, Modal, TextArea, TextInput } from '../../ui';
-import { patchItem, removeItem } from './data';
+import { showUndoToast } from '../../lib/undoToast';
+import { listsKey, patchItem, removeItem } from './data';
 import { isoPlusDays, todayIso } from './util';
 
 interface Props {
@@ -50,7 +51,9 @@ export function ItemSheet({ list, item, meId, onClose }: Props) {
 
   const remove = () => {
     onClose();
-    void removeItem(list.id, item.id);
+    void removeItem(list.id, item.id).then((trashId) => {
+      if (trashId) showUndoToast(`Took “${item.text}” off the list`, trashId, [listsKey]);
+    });
   };
 
   return (
@@ -98,7 +101,7 @@ export function ItemSheet({ list, item, meId, onClose }: Props) {
         <div className="h-field">
           <span className="h-field__label">{shopping ? 'Who is getting it' : 'Whose job is it'}</span>
           <MemberPicker value={assigneeId} onChange={setAssigneeId} allowNone />
-          <span className="h-field__hint">{assigneeId ? 'Tap again to leave it for anyone.' : 'Nobody in particular.'}</span>
+          <span className="h-field__hint">{assigneeId ? 'Tap again to leave it for anyone.' : 'Anyone can do it.'}</span>
         </div>
 
         {!shopping && (

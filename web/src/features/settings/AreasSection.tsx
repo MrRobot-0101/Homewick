@@ -57,7 +57,7 @@ export function AreasSection() {
         );
       })}
       <Notice tone="info" title="Switching an area off keeps everything in it">
-        It disappears from the menu, Today, the wall display and reminders for the whole family. Switch it back on and it is exactly as you left it. Today, Calendar, Ember and Settings are always on.
+        It is hidden for the whole family until you switch it back on. Today, Calendar, Ember and Settings are always on.
       </Notice>
     </>
   );

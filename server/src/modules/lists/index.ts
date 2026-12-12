@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ID, List, ListItem, ListItemBase, ListType, ListWithItems } from '@hearth/shared';
 import type { HearthModule } from '../../core/types.js';
 import { editConflict } from '../../core/conflicts.js';
-import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { aisleFor } from './aisles.js';
 import { createAddNotifier } from './notifier.js';
 import { MAX_QUANTITY_LENGTH, mergeQuantity, parseQuantity } from './quantity.js';
@@ -274,6 +274,10 @@ const mod: HearthModule = {
     };
 
     const changed = () => app.bus.publish('lists');
+    /** A job with someone's name and a date on it shows on Today's "Coming up": refresh that too. */
+    const agendaTouched = (...rows: (ItemRow | undefined)[]) => {
+      if (rows.some((r) => r?.assignee_id && r.due_date)) app.bus.publish('agenda');
+    };
     const platform = listsPlatform(app);
 
     const notifier = createAddNotifier(app);
@@ -283,6 +287,70 @@ const mod: HearthModule = {
     const announce = (memberId: ID | null, item: ItemRow): void => {
       if (memberId && !item.done) notifier.added(item.list_id, memberId, { id: item.id, text: item.text });
     };
+
+    /** "Kate gave you a job": tell the person a to-do was just given to (never the person who gave it). */
+    const tellAssignee = (actorId: ID | null, list: ListRow, item: ItemRow): void => {
+      const to = item.assignee_id;
+      if (!to || to === actorId || item.done || list.type === 'shopping') return;
+      try {
+        const notify = app.services.notify;
+        if (!notify) return;
+        const who = actorId ? app.listMembers().find((m) => m.id === actorId)?.name : undefined;
+        const due = item.due_date ? ` · due ${dueWords(item.due_date)}` : '';
+        const sent = notify.send({
+          kind: 'list',
+          title: `${who ?? 'Someone'} gave you a job: ${item.text}`,
+          body: `On ${list.name}${due}`,
+          url: `/lists/${list.id}`,
+          memberIds: [to],
+          dedupeKey: `list-assign:${item.id}:${to}:${item.due_date ?? ''}`,
+        });
+        Promise.resolve(sent).catch((err) => app.log.warn({ err }, 'list job notification failed'));
+      } catch (err) {
+        app.log.warn({ err }, 'list job notification failed');
+      }
+    };
+    const dueWords = (date: string): string => {
+      const today = localDate(app.settings.get().timezone);
+      const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+      if (days === 0) return 'today';
+      if (days === 1) return 'tomorrow';
+      return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+    };
+
+    /* To-dos given to someone with a due date: on Today ("Coming up") and a reminder on the day, for them. */
+    const jobsDue = db.prepare(
+      `SELECT i.id, i.text, i.due_date, i.assignee_id, l.id AS list_id, l.name AS list_name
+         FROM list_items i JOIN lists l ON l.id = i.list_id
+        WHERE i.done = 0 AND i.assignee_id IS NOT NULL AND i.due_date IS NOT NULL AND i.due_date <= ? AND l.archived = 0 AND l.type != 'shopping'
+        ORDER BY i.due_date LIMIT 200`,
+    );
+    app.registry?.agenda('lists', (from, to) => {
+      const today = localDate(app.settings.get().timezone);
+      const names = new Map(app.listMembers().map((m) => [m.id, m.name]));
+      return (jobsDue.all(to) as { id: string; text: string; due_date: string; assignee_id: string; list_id: string; list_name: string }[])
+        .filter((r) => names.has(r.assignee_id))
+        .map((r) => {
+          const late = r.due_date < today;
+          return {
+            id: `job-${r.id}`,
+            module: 'lists',
+            date: r.due_date,
+            // Still to do after its day: it stays on Today until it is ticked off.
+            endDate: late ? (today > from ? today : from) : null,
+            time: null,
+            title: r.text,
+            detail: `${names.get(r.assignee_id)}’s job${late ? ' · overdue' : ''} · ${r.list_name}`,
+            icon: '✅',
+            url: `/lists/${r.list_id}`,
+            memberIds: [r.assignee_id],
+            adultOnly: false,
+            hiddenFrom: [],
+            remindDaysBefore: [0],
+            notifyKind: 'list' as const,
+          };
+        });
+    });
 
     /* ─────────────── Lists ─────────────── */
 
@@ -331,7 +399,8 @@ const mod: HearthModule = {
       return toList(after);
     });
 
-    app.delete<{ Params: { id: string } }>('/api/lists/:id', async (req) => {
+    // A whole list is the family's: only a grown-up can delete one (it goes to Recently deleted).
+    app.delete<{ Params: { id: string } }>('/api/lists/:id', { config: { adult: true } }, async (req) => {
       const row = listRow(req.params.id);
       const snapshot = platform.snapshot(row.id);
       q.deleteList.run(row.id); // items and history go with it (ON DELETE CASCADE)
@@ -408,6 +477,8 @@ const mod: HearthModule = {
       changed();
       announce(memberId, saved);
       if (saved.created_at === now && !saved.done) platform.itemAdded(req, list, saved);
+      if (saved.created_at === now && body.assigneeId) tellAssignee(memberId, list, saved);
+      agendaTouched(saved);
       return toItem(saved);
     });
 
@@ -483,7 +554,10 @@ const mod: HearthModule = {
         })();
         changed();
         if (done !== Boolean(row.done)) platform.itemDone(req, list, { id: row.id, text }, done);
-        return toItem(itemRow(list.id, row.id));
+        const after = itemRow(list.id, row.id);
+        if (after.assignee_id && after.assignee_id !== row.assignee_id) tellAssignee(req.auth?.memberId ?? null, list, after);
+        agendaTouched(row, after);
+        return toItem(after);
       },
     );
 
@@ -492,7 +566,9 @@ const mod: HearthModule = {
       const row = itemRow(list.id, req.params.itemId);
       q.deleteItem.run(row.id);
       changed();
-      return { ok: true };
+      const trashId = platform.itemDeleted(req, list, { ...row });
+      agendaTouched(row);
+      return { ok: true, trashId };
     });
 
     app.post<{ Params: { id: string } }>('/api/lists/:id/clear-done', async (req): Promise<{ removed: number }> => {

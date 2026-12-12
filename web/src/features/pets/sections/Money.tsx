@@ -3,6 +3,7 @@ import { Pencil, Phone, Plus } from 'lucide-react';
 import type { CostFrequency, ID, PetCost, PetCostInput, PetCostKind, PetInsurance, PetInsuranceInput, PetProfile } from '@hearth/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
+import { PlusBadge, PlusLock } from '../../../lib/licence';
 import { Attachments } from '../../attachments/Attachments';
 import { petsApi, usePetsAction } from '../api';
 import { COST_KINDS, FREQUENCIES, dayLabel, monthlyAmount, numberFrom, perLabel, pounds, relativeDays, todayIso } from '../format';
@@ -24,9 +25,13 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
         <SectionTitle
           action={
             isAdult ? (
-              <Button size="sm" icon={<Plus size={16} />} onClick={() => setPolicy('new')}>
-                Add policy
-              </Button>
+              <PlusLock feature="pets.advanced">
+                {(locked) => (
+                  <Button size="sm" icon={<Plus size={16} />} onClick={() => setPolicy('new')} disabled={locked}>
+                    Add policy {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             ) : undefined
           }
         >
@@ -35,7 +40,7 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
         {insurance.length === 0 ? (
           <Card>
             <p className="pets-quiet">
-              No insurance noted for {pet.name}. {isAdult ? 'Add the policy so the number and the claims line are to hand at the vet, and Homewick reminds you before it renews.' : ''}
+              No insurance noted for {pet.name}.
             </p>
           </Card>
         ) : (
@@ -79,16 +84,20 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
         <div className="pets-col">
           <SectionTitle
             action={
-              <Button size="sm" icon={<Plus size={16} />} onClick={() => setCost('new')}>
-                Add cost
-              </Button>
+              <PlusLock feature="pets.advanced">
+                {(locked) => (
+                  <Button size="sm" icon={<Plus size={16} />} onClick={() => setCost('new')} disabled={locked}>
+                    Add cost {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             }
           >
             Regular costs
           </SectionTitle>
           {costs.length === 0 ? (
             <Card>
-              <p className="pets-quiet">Add what {pet.name} costs regularly — food, grooming, a pet health plan — and it is counted in the household budget.</p>
+              <p className="pets-quiet">Add what {pet.name} costs regularly, like food or grooming.</p>
             </Card>
           ) : (
             <Card padded={false}>
@@ -118,7 +127,7 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
           {total > 0 && (
             <p className="pets-total">
               {pet.name} costs about <strong>{pounds(Math.round(total))} a month</strong>
-              {insuranceMonthly > 0 && costsMonthly > 0 ? ', insurance included' : ''}. These figures feed the household budget.
+              {insuranceMonthly > 0 && costsMonthly > 0 ? ', insurance included' : ''}.
             </p>
           )}
         </div>
@@ -166,7 +175,7 @@ function InsuranceEditor({ petId, petName, policy: p, onClose }: { petId: ID; pe
       cover: cover.trim(),
       notes: notes.trim(),
     };
-    act.mutate(() => (p ? petsApi.updateInsurance(p.id, input) : petsApi.createInsurance(petId, input)), { onSuccess: () => (toast(p ? 'Saved' : 'Policy added — you can attach the documents to it now', 'success'), onClose()) });
+    act.mutate(() => (p ? petsApi.updateInsurance(p.id, input) : petsApi.createInsurance(petId, input)), { onSuccess: () => (toast(p ? 'Saved' : 'Policy added', 'success'), onClose()) });
   };
   const remove = async () => {
     if (!p) return;
@@ -237,7 +246,6 @@ function InsuranceEditor({ petId, petName, policy: p, onClose }: { petId: ID; pe
         <Field label="Notes">
           <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
         </Field>
-        <p className="pets-hint">Also keeping this policy in Renewals? That's fine — Homewick counts it once in the budget.</p>
       </form>
     </Modal>
   );
@@ -322,7 +330,7 @@ function CostEditor({ petId, petName, cost: c, onClose }: { petId: ID; petName: 
             </Select>
           </Field>
         </div>
-        <Field label={oneOff ? 'When is it paid?' : 'Next payment'} hint={oneOff ? 'It drops out of the budget once the day has gone' : 'Optional'} error={tried ? dateError : undefined}>
+        <Field label={oneOff ? 'When is it paid?' : 'Next payment'} hint={oneOff ? undefined : 'Optional'} error={tried ? dateError : undefined}>
           <TextInput type="date" value={nextDue} onChange={(e) => setNextDue(e.target.value)} />
         </Field>
         <Field label="Notes">

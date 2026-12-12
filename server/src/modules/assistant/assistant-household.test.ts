@@ -262,7 +262,7 @@ describe('meals', () => {
     expect(leftOut[0].why).toContain('peanuts');
     expect(leftOut[0].why).toContain('Sam');
     // Free text cannot be checked against Sam's allergy, so it is not planned for him either — and Ember says why.
-    expect(leftOut[1].why).toMatch(/checked/);
+    expect(leftOut[1].why).toMatch(/can’t check it for Sam’s allergies/);
     expect(leftOut[1].note).toContain('Meals page');
     expect(res.data.tell).toContain('left out');
     expect(res.actions).toHaveLength(1);

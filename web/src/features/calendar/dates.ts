@@ -17,6 +17,9 @@ import {
 } from 'date-fns';
 import { labelInName, type EventOccurrence } from '@hearth/shared';
 
+/** Which part of a repeating series a change applies to. */
+export type Scope = 'all' | 'one' | 'following';
+
 export type CalView = 'month' | 'week' | 'agenda';
 export type WeekStart = 0 | 1;
 export type TimeFormatter = (d: Date | string) => string;

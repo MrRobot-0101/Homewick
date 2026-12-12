@@ -6,11 +6,35 @@
  * the same ingredient is merged where the units allow (and listed twice where they do not),
  * grouped by shop section, and checked against the inventory — each thing in the house counts once
  * across all the lines, and only towards the same food (red onions are not onions). The web app then
- * sends the lines the person ticks to one of the family's ordinary lists.
+ * sends the lines the person ticks to one of the family's ordinary lists (POST /shopping/add), leaving off
+ * anything already on that list and not yet ticked off, so adding the same shop twice does not double it.
+ *
+ * With a shopping day set in the meal settings, `?shop=this|next` asks for one shop: the meals from that
+ * shopping day up to the day before the following one.
  */
-import type { FastifyInstance } from 'fastify';
-import type { CostItem, ID, InventoryItem, IsoDate, MealSuggestions, PlannedMeal, Recipe, ShoppingLine, ShoppingPlan, ShopSection, UseItUp } from '@hearth/shared';
-import { addDays, badRequest, weekday } from '../../core/util.js';
+import { z } from 'zod';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type {
+  CostItem,
+  ID,
+  InventoryItem,
+  IsoDate,
+  List,
+  ListWithItems,
+  MealSuggestions,
+  PlannedMeal,
+  Recipe,
+  ShoppingAddResult,
+  ShoppingLine,
+  ShoppingPlan,
+  ShopSection,
+  ShopTrip,
+  UseItUp,
+} from '@hearth/shared';
+import { addDays, badRequest, httpError, HttpError, keyedQueue, parse, weekday } from '../../core/util.js';
+// The list's own idea of "the same thing" (plural, case and accent insensitive), so "already on it" means what the list means.
+import { MAX_QUANTITY_LENGTH, parseQuantity } from '../lists/quantity.js';
+import { textKey, tidy } from '../lists/text.js';
 import { SECTIONS } from './data.js';
 import { detectFlags, recipeDish, unsuitable } from './flags.js';
 import { dayDiff, type InventoryStore } from './inventory.js';
@@ -64,23 +88,18 @@ interface Group {
   dietNotes: string[];
 }
 
-/** Build the shopping plan. Pure: everything it needs is passed in. `dietNoteFor` says when an ingredient clashes with someone eating. */
-export function buildShopping(input: {
-  from: IsoDate;
-  to: IsoDate;
-  meals: PlannedMeal[];
-  recipes: Map<ID, Recipe>;
-  inventory: InventoryItem[];
-  book: PriceBook;
-  dietNoteFor?: (ingredient: { name: string; note: string }, eaterIds: ID[]) => string | null;
-}): ShoppingPlan {
+/** The ingredients of some meals, scaled to each meal's servings and gathered by name. */
+function groupIngredients(
+  meals: PlannedMeal[],
+  recipes: Map<ID, Recipe>,
+  dietNoteFor?: (ingredient: { name: string; note: string }, eaterIds: ID[]) => string | null,
+  noRecipe?: (meal: PlannedMeal) => void,
+): Map<string, Group> {
   const groups = new Map<string, Group>();
-  const freeTextMeals: string[] = [];
-
-  for (const meal of input.meals) {
-    const recipe = meal.recipeId ? input.recipes.get(meal.recipeId) : undefined;
+  for (const meal of meals) {
+    const recipe = meal.recipeId ? recipes.get(meal.recipeId) : undefined;
     if (!recipe) {
-      if (!freeTextMeals.includes(meal.title)) freeTextMeals.push(meal.title);
+      noRecipe?.(meal);
       continue;
     }
     const factor = meal.servings / Math.max(1, recipe.servings);
@@ -92,10 +111,35 @@ export function buildShopping(input: {
       g.amounts.push({ quantity: scaleQuantity(ing.quantity, factor), unit: ing.unit });
       if (!g.usedIn.includes(recipe.title)) g.usedIn.push(recipe.title);
       g.optional = g.optional && ing.optional;
-      const note = input.dietNoteFor?.(ing, meal.eaterIds) ?? null;
+      const note = dietNoteFor?.(ing, meal.eaterIds) ?? null;
       if (note && !g.dietNotes.includes(note)) g.dietNotes.push(note);
     }
   }
+  return groups;
+}
+
+/** Spoonfuls of spices, oil and stock: nobody buys 1¼ tsp of cumin, so the list says "check you have some". */
+const SPOONS = new Set(['tsp', 'tbsp', 'pinch']);
+
+/** Build the shopping plan. Pure: everything it needs is passed in. `dietNoteFor` says when an ingredient clashes with someone eating. */
+export function buildShopping(input: {
+  from: IsoDate;
+  to: IsoDate;
+  meals: PlannedMeal[];
+  recipes: Map<ID, Recipe>;
+  inventory: InventoryItem[];
+  book: PriceBook;
+  dietNoteFor?: (ingredient: { name: string; note: string }, eaterIds: ID[]) => string | null;
+  /**
+   * Meals planned between today and `from` (tonight's dinner, tomorrow's lunch). Their food comes out of
+   * the cupboard first, so a later week's shop is not counting on wraps that tonight's fajitas will use.
+   */
+  earlier?: PlannedMeal[];
+}): ShoppingPlan {
+  const freeTextMeals: string[] = [];
+  const groups = groupIngredients(input.meals, input.recipes, input.dietNoteFor, (meal) => {
+    if (!freeTextMeals.includes(meal.title)) freeTextMeals.push(meal.title);
+  });
 
   // The inventory is sorted most-urgent first, so the first match is the one to use up. What is left of
   // each item is tracked across lines: three onions cannot cover two lines that need two each.
@@ -106,6 +150,57 @@ export function buildShopping(input: {
     const key = stockKey(item.name);
     stock.set(key, [...(stock.get(key) ?? []), item]);
     left.set(item.id, item.quantity === null ? null : toBase(item.quantity, item.unit));
+  }
+
+  /** Take up to `part` from the matching stock; how much was found, and whether any of it could be compared. */
+  const claim = (part: MergedAmount, owned: InventoryItem[], eachG: number | undefined) => {
+    let still = part.amount;
+    let comparable = false;
+    let unmeasurable = false;
+    let usedFrom: InventoryItem | null = null;
+    for (const item of owned) {
+      const rest = left.get(item.id);
+      if (rest === null || rest === undefined) {
+        unmeasurable = true;
+        continue;
+      }
+      const amount = inTermsOf(part, rest, eachG);
+      if (amount === null) {
+        unmeasurable = true;
+        continue;
+      }
+      comparable = true;
+      if (amount <= 1e-9 || still <= 1e-9) continue;
+      const take = Math.min(amount, still);
+      still -= take;
+      usedFrom ??= item;
+      left.set(item.id, { ...rest, amount: rest.amount * (1 - take / amount) });
+    }
+    return { still, comparable, unmeasurable, usedFrom };
+  };
+
+  // The meals before this shop eat first: what they use is not there for the meals after it.
+  const earlierTitles: string[] = [];
+  /** Stock key → the earlier meals that take some of it. */
+  const earlierBy = new Map<string, string[]>();
+  if (input.earlier?.length) {
+    const before = groupIngredients(input.earlier, input.recipes);
+    for (const [, g] of [...before].sort(([, a], [, b]) => Number(a.optional) - Number(b.optional))) {
+      const owned = stock.get(stockKey(g.name)) ?? [];
+      if (!owned.length) continue;
+      const { merged } = mergeAmounts(g.amounts);
+      const eachG = input.book.find(g.name)?.eachG;
+      for (const part of merged) {
+        const { still } = claim(part, owned, eachG);
+        if (part.amount - still <= 1e-6) continue;
+        const by = earlierBy.get(stockKey(g.name)) ?? [];
+        for (const title of g.usedIn) {
+          if (!earlierTitles.includes(title)) earlierTitles.push(title);
+          if (!by.includes(title)) by.push(title);
+        }
+        earlierBy.set(stockKey(g.name), by);
+      }
+    }
   }
 
   const lines: ShoppingLine[] = [];
@@ -133,27 +228,9 @@ export function buildShopping(input: {
         /** False when every match was already used up by other lines. */
         let anyLeft = true;
         if (part) {
-          let still = part.amount;
-          let comparable = false;
-          let unmeasurable = false;
-          for (const item of owned) {
-            const rest = left.get(item.id);
-            if (rest === null || rest === undefined) {
-              unmeasurable = true;
-              continue;
-            }
-            const amount = inTermsOf(part, rest, eachG);
-            if (amount === null) {
-              unmeasurable = true;
-              continue;
-            }
-            comparable = true;
-            if (amount <= 1e-9 || still <= 1e-9) continue;
-            const take = Math.min(amount, still);
-            still -= take;
-            usedFrom ??= item;
-            left.set(item.id, { ...rest, amount: rest.amount * (1 - take / amount) });
-          }
+          const claimed = claim(part, owned, eachG);
+          const { still, comparable, unmeasurable } = claimed;
+          usedFrom = claimed.usedFrom;
           const got = part.amount - still;
           if (comparable && still <= 1e-6) covers = 'all';
           else if (got > 1e-6) {
@@ -177,6 +254,8 @@ export function buildShopping(input: {
 
       buyQuantity = roundToBuy(buyQuantity, buyUnit);
       const price = input.book.cost(g.name, buyQuantity, buyUnit);
+      // A spoonful of something is a jar or a bottle in the shop: no amount on the list, just "check you have some".
+      const checkOnly = SPOONS.has(buyUnit);
       lines.push({
         key: `${key}#${index}`,
         name: capital(g.name),
@@ -188,7 +267,9 @@ export function buildShopping(input: {
         optional: g.optional,
         have,
         buyQuantity,
-        buyText: formatQuantity(buyQuantity, buyUnit),
+        buyText: checkOnly ? '' : formatQuantity(buyQuantity, buyUnit),
+        checkOnly,
+        usedEarlier: earlierBy.get(stockKey(g.name)) ?? [],
         // An optional extra that clashes with someone's allergy or diet is never ticked for you.
         suggested: !g.optional && (!have || have.covers !== 'all'),
         dietNote: g.dietNotes.length ? g.dietNotes.slice(0, 2).join('; ') : null,
@@ -209,8 +290,10 @@ export function buildShopping(input: {
   return {
     from: input.from,
     to: input.to,
+    shop: null,
     mealCount: input.meals.length,
     freeTextMeals,
+    earlierMeals: earlierTitles,
     sections,
     estimatedTotal: money(suggested.reduce((sum, l) => sum + (l.estimatedPrice ?? 0), 0)),
     unpriced: suggested.filter((l) => l.estimatedPrice === null && l.quantity !== null).length,
@@ -224,6 +307,42 @@ export const needsUsing = (item: InventoryItem): boolean => item.state === 'toda
 /** Monday (or Sunday) of the week a date falls in. */
 export function weekStartOf(day: IsoDate, weekStartsOn: 0 | 1): IsoDate {
   return addDays(day, -((weekday(day) - weekStartsOn + 7) % 7));
+}
+
+/**
+ * The meals one shop buys for. `this` is the next shop on the shopping day (today, when today is the
+ * shopping day); `next` is the one a week later. Each covers that shopping day up to the day before the
+ * following one. Plain calendar dates, so a clock change makes no difference.
+ */
+export function shopWindow(today: IsoDate, shoppingDay: number, which: 'this' | 'next'): { from: IsoDate; to: IsoDate; trip: ShopTrip } {
+  const wait = (shoppingDay - weekday(today) + 7) % 7;
+  const from = addDays(today, wait + (which === 'next' ? 7 : 0));
+  return { from, to: addDays(from, 6), trip: { which, day: from, isToday: from === today } };
+}
+
+const addSchema = z.object({
+  listId: z.string().min(1).max(40).nullable().optional(),
+  items: z
+    .array(
+      z.object({
+        text: z.string().trim().min(1, 'Say what to add').max(200),
+        quantity: z.string().trim().max(MAX_QUANTITY_LENGTH).optional(),
+        section: z.string().trim().max(60).optional(),
+        notes: z.string().trim().max(2000).optional(),
+      }),
+    )
+    .min(1, 'Choose something to add')
+    .max(300),
+});
+
+/** The list's key for an item about to be added, as the list itself works it out (a shopping list splits "2 eggs" into eggs, 2). */
+function itemKey(text: string, quantity: string | undefined, shoppingList: boolean): string {
+  let t = tidy(text);
+  if (shoppingList && !quantity) {
+    const parsed = parseQuantity(t);
+    if (parsed) t = parsed.text;
+  }
+  return textKey(t);
 }
 
 export interface ShoppingStore {
@@ -267,13 +386,26 @@ export function registerShopping(app: FastifyInstance, state: MealsState, deps: 
   }
 
   app.get('/api/meals/shopping', async (req): Promise<ShoppingPlan> => {
-    const query = req.query as { from?: string; to?: string };
-    const from = query.from ?? state.today();
-    const to = query.to ?? addDays(from, 6);
+    const query = req.query as { from?: string; to?: string; shop?: string };
+    let from: string;
+    let to: string;
+    let trip: ShopTrip | null = null;
+    if (query.shop !== undefined) {
+      if (query.shop !== 'this' && query.shop !== 'next') throw badRequest('shop must be "this" or "next"');
+      const day = state.settings().shoppingDay;
+      if (day === null) throw badRequest('No shopping day is set. Choose one in the meal settings, or ask for dates instead');
+      ({ from, to, trip } = shopWindow(state.today(), day, query.shop));
+    } else {
+      from = query.from ?? state.today();
+      to = query.to ?? addDays(from, 6);
+    }
     if (!isRealDate(from) || !isRealDate(to) || to < from) throw badRequest('from and to must be dates (YYYY-MM-DD), with to on or after from');
     if (dayDiff(from, to) > 31) throw badRequest('Shopping can be worked out for up to a month at a time');
     const map = new Map(recipes.all().map((r) => [r.id, r]));
-    const list = buildShopping({ from, to, meals: plan.range(from, to, map), recipes: map, inventory: inventory.all(), book: prices.book(), dietNoteFor });
+    // Meals from today up to the shop use the cupboard first (up to a month of them).
+    const today = state.today();
+    const earlier = from > today ? plan.range(from > addDays(today, 31) ? addDays(from, -31) : today, addDays(from, -1), map) : [];
+    const list = { ...buildShopping({ from, to, meals: plan.range(from, to, map), recipes: map, inventory: inventory.all(), book: prices.book(), dietNoteFor, earlier }), shop: trip };
     if (!isDisplay(req)) return list;
     // A wall display gets the list, not the prices or anyone's allergies.
     return {
@@ -283,6 +415,76 @@ export function registerShopping(app: FastifyInstance, state: MealsState, deps: 
       rough: false,
       sections: list.sections.map((sec) => ({ ...sec, lines: sec.lines.map((l) => ({ ...l, estimatedPrice: null, priceRough: false, dietNote: null })) })),
     };
+  });
+
+  /* ───────── Putting the shopping on a list ─────────
+   * Through the lists' own routes, called in-process as the person asking, so the lists' rules (who may
+   * add, Lists switched off, the list's own merging and realtime updates) all still apply. What is already
+   * on the list and not ticked off is left off. One add at a time per list, so two quick taps (or two
+   * phones) cannot both see an empty list and add everything twice. */
+
+  async function asCaller<T>(req: FastifyRequest, method: 'GET' | 'POST', url: string, payload?: object): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (typeof req.headers.cookie === 'string') headers.cookie = req.headers.cookie;
+    if (typeof req.headers.authorization === 'string') headers.authorization = req.headers.authorization;
+    const res = await app.inject({ method, url, headers, ...(payload !== undefined ? { payload } : {}) });
+    let body: any = null;
+    try {
+      body = res.json();
+    } catch {
+      /* no body */
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return body as T;
+    throw new HttpError(res.statusCode, typeof body?.error === 'string' ? body.error : 'error', typeof body?.message === 'string' ? body.message : 'The list could not be changed');
+  }
+
+  /** The list asked for, else the meal settings' list, else the family's first shopping list. */
+  async function targetList(req: FastifyRequest, listId: ID | null | undefined): Promise<ID> {
+    if (listId) return listId;
+    const lists = (await asCaller<List[]>(req, 'GET', '/api/lists')).filter((l) => !l.archived);
+    const chosen = state.settings().shoppingListId;
+    const found = lists.find((l) => l.id === chosen) ?? lists.find((l) => l.type === 'shopping');
+    if (!found) throw httpError(409, 'no_shopping_list', 'There is no shopping list yet. Make one in Lists first.');
+    return found.id;
+  }
+
+  const oneAtATime = keyedQueue();
+
+  app.post('/api/meals/shopping/add', async (req): Promise<ShoppingAddResult> => {
+    const body = parse(addSchema, req.body);
+    const id = await targetList(req, body.listId);
+    return oneAtATime(id, async () => {
+      const list = await asCaller<ListWithItems>(req, 'GET', `/api/lists/${encodeURIComponent(id)}`);
+      if (list.archived) throw badRequest(`${list.name} is archived. Choose another list`);
+      const shoppingList = list.type === 'shopping';
+      // Items on a list are stored already split from their amount, so their text is their key.
+      const onList = new Set(list.items.filter((i) => !i.done).map((i) => textKey(i.text)));
+      const already: string[] = [];
+      let added = 0;
+      for (const item of body.items) {
+        // Only what was on the list before this add counts: two lines for the same thing ("4 tins" and "200 g"
+        // of chopped tomatoes) both go on, and the list puts them together.
+        if (onList.has(itemKey(item.text, item.quantity, shoppingList))) {
+          already.push(item.text);
+          continue;
+        }
+        const payload = {
+          text: item.text,
+          ...(item.quantity ? { quantity: item.quantity } : {}),
+          ...(item.section ? { section: item.section } : {}),
+          ...(item.notes ? { notes: item.notes } : {}),
+        };
+        try {
+          await asCaller(req, 'POST', `/api/lists/${encodeURIComponent(id)}/items`, payload);
+        } catch (err) {
+          // Say how far it got rather than pretending nothing happened.
+          if (added > 0 && err instanceof HttpError) throw httpError(err.statusCode, err.code, `Only ${added} of ${body.items.length - already.length} things were added to ${list.name}: ${err.message}`);
+          throw err;
+        }
+        added++;
+      }
+      return { listId: list.id, listName: list.name, added, alreadyOn: already.length, alreadyOnNames: already };
+    });
   });
 
   /** A wall display gets the recipes without anyone's allergy, diet or favourites on them. */

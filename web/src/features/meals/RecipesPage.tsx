@@ -226,7 +226,7 @@ function ImportModal({ onClose, onFound, onWrite }: { onClose: () => void; onFou
         </>
       }
     >
-      <Field label="Address of the recipe page" hint="Works with most recipe sites. You can check and change everything before it is saved." error={error ?? undefined}>
+      <Field label="Address of the recipe page" hint="Works with most recipe sites." error={error ?? undefined}>
         <TextInput type="url" inputMode="url" value={url} placeholder="https://www.example.com/recipes/lasagne" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} autoFocus />
       </Field>
       {error && (
@@ -275,7 +275,6 @@ function StarterModal({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <p className="muted">Simple, original family recipes to get you going. Change them however you like once they are in your library.</p>
       {starters.isLoading && <LoadingBlock />}
       {starters.data && available.length === 0 && <p className="meals-note">You already have all of the starter recipes.</p>}
       <ul className="meals-starters">

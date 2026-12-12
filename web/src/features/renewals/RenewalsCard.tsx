@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Zap } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
+import { useEntitled } from '../../lib/licence';
 import { Card } from '../../ui';
 import { useEnergyComparison, useRenewals } from './api';
 import { dueLabel, pounds } from './format';
@@ -20,7 +21,9 @@ const MAX_ITEMS = 3;
 export function RenewalsCard() {
   const { isAdult } = useAuth();
   const renewals = useRenewals(isAdult);
-  const energy = useEnergyComparison(isAdult);
+  const entitled = useEntitled('renewals.advanced');
+  // Tariff checks are part of Plus: only asked for when the household has them.
+  const energy = useEnergyComparison(isAdult && entitled);
   if (!isAdult) return null;
 
   const wanting = (renewals.data ?? []).filter((r) => !r.archived && r.stage !== 'ok');
@@ -52,7 +55,7 @@ export function RenewalsCard() {
       </header>
       <ul className="rnw-today__list">
         {items.map((r) => {
-          const pill = stagePill(r.kind, r.stage);
+          const pill = stagePill(r.kind, r.stage, false, r.autoRenews);
           return (
             <li key={r.id}>
               <Link to={`/renewals/${r.id}`} className={clsx('rnw-today__item', `rnw-today__item--${r.stage}`)}>

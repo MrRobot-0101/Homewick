@@ -209,8 +209,8 @@ const incomePatchSchema = z.object(incomeFields).partial();
 const signedAmount = z
   .number({ error: (iss) => (iss.input === undefined ? undefined : 'expected an amount in pounds') })
   .finite()
-  .min(-10_000_000, 'that is too much')
-  .max(10_000_000, 'that is too much')
+  .min(-10_000_000, 'can be at most £10 million')
+  .max(10_000_000, 'can be at most £10 million')
   .refine((v) => Math.round(v * 100) !== 0, 'must be at least 1p (or a refund of at least 1p)');
 const spendFields = {
   amount: signedAmount,

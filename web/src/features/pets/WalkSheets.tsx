@@ -91,7 +91,7 @@ export function SwapSheet({ walk, onClose }: { walk: PetWalkDue; onClose: () => 
       }
     >
       <p className="muted">
-        {walk.slotName} walk {when}. This changes just this one walk — the weekly rota stays as it is.
+        {walk.slotName} walk {when}. This changes just this one walk.
       </p>
       <MemberPicker value={memberId} onChange={(id) => setMemberId(id)} allowNone={false} />
       {!allowed && <p className="pets-hint">You can pass on your own walks or take one yourself. Ask a grown-up to change this one.</p>}

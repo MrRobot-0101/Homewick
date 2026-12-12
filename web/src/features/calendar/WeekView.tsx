@@ -38,7 +38,19 @@ const offset = (minutes: number) => `calc(var(--cal-hour) * ${(minutes / 60).toF
 export function WeekView({ range, todayKey, today, now, occs, decor, fmt, hour12, onAdd, onOpen, onShowDay }: WeekViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
   const members = useMembers();
+  // How tall the sticky day header is, so an event that started above the scrolled area keeps its title in view.
+  useLayoutEffect(() => {
+    const top = topRef.current;
+    const el = scrollRef.current;
+    if (!top || !el) return;
+    const set = () => el.style.setProperty('--cal-top', `${top.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(top);
+    return () => ro.disconnect();
+  }, []);
   const keys = useMemo(() => dayKeys(range.days), [range.days]);
   const few = keys.length <= 3;
   const maxLanes = few ? 2 : 3;
@@ -109,7 +121,7 @@ export function WeekView({ range, todayKey, today, now, occs, decor, fmt, hour12
   return (
     <div className={clsx('cal-week', few && 'cal-week--few')} style={{ '--cal-cols': keys.length } as CSSProperties}>
       <div className="cal-week__scroll" ref={scrollRef}>
-        <div className="cal-week__top">
+        <div className="cal-week__top" ref={topRef}>
           <div className="cal-week__head">
             <div className="cal-week__gutter" aria-hidden="true" />
             {range.days.map((d, i) => {

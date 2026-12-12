@@ -19,7 +19,7 @@ import { WalksSection } from './sections/Walks';
 
 const TABS = ['overview', 'feeding', 'medication', 'vet', 'health', 'walks', 'money'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { overview: 'Today', feeding: 'Feeding', medication: 'Medicine', vet: 'Vet', health: 'Health', walks: 'Walks', money: 'Insurance' };
+const TAB_LABEL: Record<Tab, string> = { overview: 'Today', feeding: 'Feeding', medication: 'Medicine', vet: 'Vet', health: 'Health', walks: 'Walks', money: 'Insurance and costs' };
 
 /** /pets/:id[/:tab] — one pet: today, feeding, medicine, the vet, health, walks, insurance and costs. */
 export function ProfilePage() {

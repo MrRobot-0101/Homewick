@@ -220,8 +220,8 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
           {builtIn ? (
             <p className="muted occ-hint">
               {editing?.kind === 'birthday'
-                ? 'The date comes from the person’s date of birth. Here you can choose when Homewick reminds everyone.'
-                : 'Christmas is always 25 December. Here you can choose when Homewick reminds everyone.'}
+                ? 'The date comes from the person’s date of birth.'
+                : 'Christmas is always 25 December.'}
             </p>
           ) : (
             <>
@@ -229,7 +229,7 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
                 <TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder={repeat === 'once' ? 'Mia’s wedding' : 'Wedding anniversary'} maxLength={80} autoFocus={!editing && !title} />
               </Field>
               {dateRule === 'fixed' ? (
-                <Field label={kind === 'anniversary' ? 'The day it happened' : repeat === 'once' ? 'When is it?' : 'Date'} hint={kind === 'anniversary' ? 'With the year, so Homewick can say “12 years”.' : undefined}>
+                <Field label={kind === 'anniversary' ? 'The day it happened' : repeat === 'once' ? 'When is it?' : 'Date'} hint={kind === 'anniversary' ? 'With the year.' : undefined}>
                   <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                 </Field>
               ) : (
@@ -237,7 +237,7 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
               )}
               {kind === 'custom' && dateRule === 'fixed' && (
                 <>
-                  <Switch checked={repeat === 'yearly'} onChange={(v) => setRepeat(v ? 'yearly' : 'once')} label="Every year" description="Turn off for a one-off, like a wedding or a leaving do." />
+                  <Switch checked={repeat === 'yearly'} onChange={(v) => setRepeat(v ? 'yearly' : 'once')} label="Every year" />
                   {repeat === 'yearly' && <Switch checked={countYears} onChange={setCountYears} label="Count the years" description="Shows “7 years” — use the date it first happened." />}
                 </>
               )}
@@ -275,7 +275,7 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
             </div>
           </Group>
           {!editing && (
-            <Field label="Note" hint="Only the grown-ups can see this. You can add more notes, and choose who sees each one, on the occasion’s page.">
+            <Field label="Note" hint="Only the grown-ups can see this.">
               <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Favourite cake, what they are into at the moment…" maxLength={1000} />
             </Field>
           )}

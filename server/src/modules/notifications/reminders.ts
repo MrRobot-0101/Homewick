@@ -89,6 +89,10 @@ export function eventReminderInstant(tz: string, occ: Pick<EventOccurrence, 'all
   return Number.isFinite(start) ? new Date(start - minutes * MINUTE) : null;
 }
 
+/** Opens the event itself (on its day), as search results do. */
+const eventUrl = (day: string, occ: EventOccurrence): string =>
+  `/calendar?date=${day}&event=${encodeURIComponent(occ.id)}&occ=${encodeURIComponent(occ.occurrenceStart)}`;
+
 function eventText(
   occ: EventOccurrence,
   minutes: number,
@@ -107,7 +111,7 @@ function eventText(
     return {
       title: `${name} ${relativeDay(fireDate, day)}`,
       body: [span, location].filter(Boolean).join(' · '),
-      url: `/calendar?date=${day}`,
+      url: eventUrl(day, occ),
     };
   }
 
@@ -123,7 +127,7 @@ function eventText(
   return {
     title,
     body: [`${whenLabel} at ${at}`, location].filter(Boolean).join(' · '),
-    url: `/calendar?date=${day}`,
+    url: eventUrl(day, occ),
   };
 }
 

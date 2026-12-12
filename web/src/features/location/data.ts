@@ -35,7 +35,7 @@ export const DEFAULT_PREFS: LocationPrefs = {
   sharing: false,
   visibleToFamily: true,
   travelMode: 'drive',
-  shareWith: 'everyone',
+  shareWith: 'adults',
   shareWithMemberIds: [],
   showOnDisplay: false,
   pausedUntil: null,
