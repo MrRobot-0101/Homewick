@@ -99,12 +99,12 @@ export interface EditionLimits {
 export const FREE_LIMITS: EditionLimits = { wallDisplays: 1 };
 export const PLUS_LIMITS: EditionLimits = { wallDisplays: null };
 
-/** Editions as people see them. `available: false` = planned, never offered for activation in the app. */
+/** Editions as people see them. `available: false` = never activated inside a self-hosted app (Homewick Cloud is bought and hosted separately). */
 export const EDITIONS: Record<'free' | 'trial' | 'plus' | 'cloud', { name: string; price: string; summary: string; available: boolean }> = {
   free: { name: 'Homewick Free', price: '£0', summary: 'Everything you need for everyday organisation. Free forever, no account needed.', available: true },
   trial: { name: 'Plus trial', price: '£0 for 30 days', summary: 'Every Plus feature for 30 days on this server. No payment details. Ends automatically.', available: true },
   plus: { name: 'Homewick Plus', price: '£39.99 once', summary: 'Every current and future self-hosted feature for your household. No subscription.', available: true },
-  cloud: { name: 'Homewick Cloud', price: '£6.99 a month or £69.99 a year', summary: 'Planned: Homewick hosted for you, with updates and backups.', available: false },
+  cloud: { name: 'Homewick Cloud', price: '£6.99 a month or £69.99 a year', summary: 'Homewick hosted for you, with updates and backups.', available: false },
 };
 
 /* ─────────────────────────────── Feature comparison ─────────────────────────────── */

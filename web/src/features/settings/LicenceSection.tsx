@@ -481,7 +481,13 @@ function Comparison({ s }: { s: LicenceSummary }) {
           ))}
         </table>
       </Panel>
-      <p className="lic-help">{EDITIONS.cloud.name} (hosted for you) is planned and not available yet.</p>
+      <p className="lic-help">
+        {EDITIONS.cloud.name} is available for UK households: Homewick hosted for you, set up automatically, with encrypted
+        off-site backups. It costs {EDITIONS.cloud.price}.{' '}
+        <a href="https://homewick.app/pricing/#cloud-plan" target="_blank" rel="noopener noreferrer">
+          See Homewick Cloud
+        </a>
+      </p>
     </SettingsSection>
   );
 }
