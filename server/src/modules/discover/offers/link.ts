@@ -1,8 +1,9 @@
 /**
  * A shared offer link → a draft. Hearth reads the page only on sites whose terms were checked and allow it
- * (`LINK_POLICIES`), and then only public metadata: OpenGraph tags, schema.org JSON-LD (Offer, Product,
- * Event) and, on Wowcher deal pages, the deal's own price fields. Everything else is saved with what the
- * person types. Never signs in, never sends cookies.
+ * (`LINK_POLICIES`), and then only public metadata: OpenGraph tags and schema.org JSON-LD (Offer, Product,
+ * Event). Everything else is saved with what the person types. Never signs in, never sends cookies.
+ * No site is read at present: Wowcher was the only one allowed, and its terms allow extracts for personal,
+ * non-commercial use only, so it was withdrawn (core/providers). A site is added back only with a licence.
  */
 import type { IsoDate, OfferDraft, OfferLinkImportResult } from '@hearth/shared';
 import { parsePrice } from '../deals.js';
@@ -21,14 +22,14 @@ export interface LinkPolicy {
 
 /** Sites whose terms were read (2026-12-07). Add a line after reading a site's robots.txt and terms. */
 export const LINK_POLICIES: LinkPolicy[] = [
-  { host: 'wowcher.co.uk', allowed: true, note: 'Wowcher terms §4.2 allow extracts for personal, non-commercial use; robots.txt allows deal pages (read 2026-12-07).' },
+  { host: 'wowcher.co.uk', allowed: false, note: 'Withdrawn 2026-12-12: Wowcher’s terms (§4.2) allow extracts for personal, non-commercial use only, and Homewick has no licence for its pages.' },
   { host: 'travelzoo.com', allowed: false, note: 'Travelzoo’s terms exclude "data mining, robots or similar data gathering and extraction methods".' },
   { host: 'groupon.co.uk', allowed: false, note: 'Groupon’s terms forbid robots, spiders and scrapers, and the site answers automated requests with a challenge.' },
   { host: 'groupon.com', allowed: false, note: 'Groupon’s terms forbid robots, spiders and scrapers.' },
 ];
 
 /** Plain names for the sites links are read from, when the page does not name itself. */
-const SITE_NAMES: Record<string, string> = { 'wowcher.co.uk': 'Wowcher' };
+const SITE_NAMES: Record<string, string> = {};
 
 export function linkPolicy(url: URL): LinkPolicy | null {
   const host = url.hostname.toLowerCase().replace(/^www\./, '');
@@ -90,7 +91,7 @@ interface PageFacts {
   read: string[];
 }
 
-/** Public facts from a page: schema.org first, then OpenGraph, then Wowcher's own deal data. */
+/** Public facts from a page: schema.org first, then OpenGraph. */
 export function pageFacts(html: string, url: URL): PageFacts {
   const f: PageFacts = {
     title: meta(html, 'og:title') ?? (/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ? htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)![1]!) : null),
@@ -123,25 +124,6 @@ export function pageFacts(html: string, url: URL): PageFacts {
       if (p !== null && f.price === null) f.price = p;
       f.validThrough = isoDay(o.validThrough) ?? isoDay(o.priceValidUntil) ?? f.validThrough;
       if (p !== null) f.read.push('schema.org offer');
-    }
-  }
-  // Wowcher deal pages: the deal's own price fields (their "was" price is their figure, not a checked one).
-  if (/(^|\.)wowcher\.co\.uk$/i.test(url.hostname)) {
-    const data = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i.exec(html)?.[1];
-    if (data) {
-      try {
-        const deal = (JSON.parse(data) as { props?: { pageProps?: { initialState?: { deals?: { mainDeal?: Json } } } } }).props?.pageProps?.initialState?.deals?.mainDeal;
-        if (deal) {
-          f.title = (typeof deal.headline === 'string' && deal.headline) || f.title;
-          f.price = num(deal.price) ?? f.price;
-          f.wasPrice = num(deal.originalPrice);
-          const closing = typeof deal.closingDate === 'number' ? new Date(deal.closingDate).toISOString().slice(0, 10) : null;
-          f.validThrough = closing ?? f.validThrough;
-          f.read.push("Wowcher's deal data");
-        }
-      } catch {
-        /* ignore */
-      }
     }
   }
   return f;

@@ -6,6 +6,8 @@ import { expandBinDates, normaliseBinRule } from './bins.js';
 import { GEOCODE_RATE_LIMIT } from './geocode.js';
 import { parseBankHolidays } from './holidays.js';
 import { createWeatherService, describeWeatherCode, outdoorScore, parseOpenMeteo } from './weather.js';
+import { describeMetSymbol, feelsLikeC, parseMetNorway, sunTimes } from './metno.js';
+import { providerConfig } from '../../core/config.js';
 
 /* ───────────────────────────── fetch stubbing ───────────────────────────── */
 
@@ -266,11 +268,14 @@ const DAY = 24 * 60 * MINUTE;
 
 let t: TestApp;
 
-async function setUp(now = NOW) {
+async function setUp(now = NOW, env: Record<string, string> = {}, cloud = false) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(now));
-  t = await createTestApp();
+  t = await createTestApp(Object.keys(env).length || cloud ? { config: { providers: providerConfig(env, cloud) } } : {});
 }
+
+/** A server whose operator holds an Open-Meteo commercial subscription (recorded approval + key). */
+const OPEN_METEO_LICENSED = { HOMEWICK_PROVIDER_APPROVALS: 'open-meteo-forecast=OM-TEST,open-meteo-geocoding=OM-TEST', HOMEWICK_OPEN_METEO_API_KEY: 'om-test-key' };
 
 const advance = (ms: number) => vi.setSystemTime(new Date(Date.now() + ms));
 
@@ -291,11 +296,11 @@ afterEach(async () => {
 
 /* ──────────────────────────────── Weather ──────────────────────────────── */
 
-describe('home: weather', () => {
-  beforeEach(() => setUp());
+describe('home: weather (Open-Meteo, where the operator holds the commercial subscription)', () => {
+  beforeEach(() => setUp(NOW, OPEN_METEO_LICENSED));
 
   it('maps an Open-Meteo forecast to the contract', async () => {
-    const fetchMock = stubFetch({ 'api.open-meteo.com': () => json(winterForecast()) });
+    const fetchMock = stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast()) });
     const res = await t.api<WeatherForecast>('GET', '/api/weather');
     expect(res.status).toBe(200);
     const w = res.body;
@@ -358,7 +363,7 @@ describe('home: weather', () => {
     expect(w.daily[2].outdoorScore).toBeGreaterThan(w.daily[7].outdoorScore + 30);
 
     const [url] = urlsOf(fetchMock);
-    expect(url.origin + url.pathname).toBe('https://api.open-meteo.com/v1/forecast');
+    expect(url.origin + url.pathname).toBe('https://customer-api.open-meteo.com/v1/forecast');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       latitude: '51.4545',
       longitude: '-2.5879',
@@ -368,13 +373,15 @@ describe('home: weather', () => {
       daily:
         'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max',
       forecast_days: '10',
+      apikey: 'om-test-key',
     });
+    expect(w.attribution).toMatchObject({ text: 'Weather data by Open-Meteo.com', url: expect.stringContaining('open-meteo.com') });
   });
 
   it('converts provider-local times to UTC across a DST offset', async () => {
     vi.setSystemTime(new Date('2026-07-01T10:20:00.000Z')); // 11:20 BST
     const summer = { startDate: '2026-07-01', currentTime: '2026-07-01T11:15', sun: ['04:55', '21:30'] as [string, string] };
-    stubFetch({ 'api.open-meteo.com': () => json(openMeteoFixture({ ...summer, utcOffsetSeconds: 3600 })) });
+    stubFetch({ 'customer-api.open-meteo.com': () => json(openMeteoFixture({ ...summer, utcOffsetSeconds: 3600 })) });
 
     const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
     expect(w.current?.time).toBe('2026-07-01T10:15:00.000Z');
@@ -397,7 +404,7 @@ describe('home: weather', () => {
 
   it('asks for imperial units and scores them on the same scale', async () => {
     await t.api('PATCH', '/api/settings', { units: 'imperial' });
-    const fetchMock = stubFetch({ 'api.open-meteo.com': () => json(winterForecast({ imperial: true })) });
+    const fetchMock = stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast({ imperial: true })) });
 
     const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
     const [url] = urlsOf(fetchMock);
@@ -467,7 +474,7 @@ describe('home: weather', () => {
 
   it('caches for 30 minutes and serves the stale forecast when the provider fails', async () => {
     let handler: Handler = () => json(winterForecast());
-    const fetchMock = stubFetch({ 'api.open-meteo.com': (u) => handler(u) });
+    const fetchMock = stubFetch({ 'customer-api.open-meteo.com': (u) => handler(u) });
 
     const first = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
     advance(29 * MINUTE);
@@ -512,7 +519,7 @@ describe('home: weather', () => {
   });
 
   it('drops days that have passed from a stale forecast and survives a restart via the DB', async () => {
-    stubFetch({ 'api.open-meteo.com': () => json(winterForecast()) });
+    stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast()) });
     await t.api('GET', '/api/weather');
 
     vi.stubGlobal('fetch', vi.fn(offline));
@@ -532,10 +539,10 @@ describe('home: weather', () => {
   });
 
   it('is unavailable, not an error, with no location or nothing cached', async () => {
-    const fetchMock = stubFetch({ 'api.open-meteo.com': offline });
+    const fetchMock = stubFetch({ 'customer-api.open-meteo.com': offline });
     const down = await t.api<WeatherForecast>('GET', '/api/weather');
     expect(down.status).toBe(200);
-    expect(down.body).toEqual({ available: false, locationName: 'Bristol', units: 'metric', fetchedAt: null, current: null, hourly: [], daily: [] });
+    expect(down.body).toEqual({ available: false, locationName: 'Bristol', units: 'metric', fetchedAt: null, current: null, hourly: [], daily: [], attribution: null });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await t.api('PATCH', '/api/settings', { latitude: null, longitude: null, locationName: '' });
@@ -547,7 +554,7 @@ describe('home: weather', () => {
   });
 
   it('keys the cache by location and units, and exposes the service', async () => {
-    const fetchMock = stubFetch({ 'api.open-meteo.com': () => json(winterForecast()) });
+    const fetchMock = stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast()) });
     await t.api('GET', '/api/weather');
     await t.api('PATCH', '/api/settings', { locationName: 'Edinburgh', latitude: 55.9533, longitude: -3.1883 });
     const moved = await t.app.services.weather!.forecast();
@@ -1010,5 +1017,170 @@ describe('home: holidays', () => {
     expect(rows.some((r) => r.title === 'Not a division')).toBe(false);
     expect(() => parseBankHolidays({})).toThrow();
     expect(() => parseBankHolidays('<html>')).toThrow();
+  });
+});
+
+/* ───────────────────────── MET Norway (the default) ───────────────────────── */
+
+/**
+ * SYNTHETIC answer in MET Norway's documented Locationforecast 2.0 "complete" shape (UTC times, °C, m/s):
+ * hourly for 60 hours from 14:00 UTC on 6 December 2026, then every six hours to day 10. Made-up values.
+ */
+function metFixture(opts: { start?: string; temp?: (h: number) => number } = {}): unknown {
+  const start = Date.parse(opts.start ?? '2026-12-06T14:00:00Z');
+  const temp = opts.temp ?? ((h: number) => 6 + 3 * Math.sin((h / 24) * Math.PI * 2));
+  const timeseries: unknown[] = [];
+  for (let h = 0; h <= 230; h += h < 60 ? 1 : 6) {
+    const time = new Date(start + h * 3_600_000).toISOString().replace('.000Z', 'Z');
+    const symbol = h < 12 ? 'lightrain' : h < 36 ? 'cloudy' : h < 60 ? 'clearsky' : 'heavyrainandthunder';
+    const sfx = (new Date(start + h * 3_600_000).getUTCHours() + 24) % 24 >= 8 && (new Date(start + h * 3_600_000).getUTCHours()) < 16 ? '_day' : '_night';
+    const data: Record<string, unknown> = {
+      instant: { details: { air_temperature: Math.round(temp(h) * 10) / 10, relative_humidity: 81, wind_speed: 4.8, ultraviolet_index_clear_sky: 0.4 } },
+    };
+    if (h < 60) data.next_1_hours = { summary: { symbol_code: `${symbol}${symbol === 'cloudy' ? '' : sfx}` }, details: { precipitation_amount: symbol === 'lightrain' ? 0.3 : 0, probability_of_precipitation: symbol === 'lightrain' ? 70 : 5 } };
+    data.next_6_hours = { summary: { symbol_code: symbol }, details: { precipitation_amount: symbol === 'heavyrainandthunder' ? 6 : 0.1, probability_of_precipitation: symbol === 'heavyrainandthunder' ? 90 : 10 } };
+    if (h % 6 === 0) data.next_12_hours = { summary: { symbol_code: symbol }, details: { probability_of_precipitation: 20 } };
+    timeseries.push({ time, data });
+  }
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [-2.5879, 51.4545, 20] }, properties: { meta: { updated_at: '2026-12-06T13:50:00Z', units: { air_temperature: 'celsius', wind_speed: 'm/s' } }, timeseries } };
+}
+
+const metResponse = (headers: Record<string, string> = {}, status = 200) =>
+  new Response(JSON.stringify(metFixture()), { status, headers: { 'content-type': 'application/json', expires: new Date(Date.now() + 45 * MINUTE).toUTCString(), 'last-modified': 'Sun, 06 Dec 2026 13:50:00 GMT', ...headers } });
+
+describe('home: weather (MET Norway, the default provider)', () => {
+  beforeEach(() => setUp());
+
+  it('asks MET Norway, identified, with at most 4 decimals, and maps the answer to the same contract', async () => {
+    const fetchMock = stubFetch({ 'api.met.no': () => metResponse() });
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    const [url] = urlsOf(fetchMock);
+    expect(url.href).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=51.4545&lon=-2.5879');
+    const init = (fetchMock.mock.calls[0] as unknown[])[1] as { headers: Record<string, string> };
+    expect(init.headers['user-agent']).toMatch(/^Homewick\/\S+ \(\+https:\/\/homewick\.app\/; /);
+    expect(fetchMock.mock.calls.every((c) => !String(c[0]).includes('open-meteo'))).toBe(true);
+
+    expect(w).toMatchObject({ available: true, units: 'metric', fetchedAt: NOW });
+    expect(w.attribution).toMatchObject({ text: 'Weather data from MET Norway', url: 'https://www.met.no/en' });
+    expect(w.current).toMatchObject({ time: '2026-12-06T14:00:00.000Z', condition: 'rain', summary: 'Light rain', windSpeed: 17.3, humidity: 81, isDay: true });
+    expect(w.current!.feelsLike).toBeLessThan(w.current!.temperature); // wind chill on a cold, breezy day
+    expect(w.hourly).toHaveLength(24);
+    expect(w.hourly[0]).toMatchObject({ time: '2026-12-06T14:00:00.000Z', precipitationChance: 70 });
+    expect(w.daily.length).toBeGreaterThanOrEqual(9);
+    expect(w.daily[0].date).toBe('2026-12-06');
+    // Days 4+ come from the six-hourly part: thunder, and rain summed without double counting.
+    expect(w.daily[4]).toMatchObject({ condition: 'thunder', precipitationMm: 24, precipitationChance: 90 });
+    // Sunrise and sunset worked out locally for Bristol (≈ 08:00 and 16:03 UTC on 6 December).
+    expect(Math.abs(Date.parse(w.daily[0].sunrise) - Date.parse('2026-12-06T08:00:00Z'))).toBeLessThan(6 * MINUTE);
+    expect(Math.abs(Date.parse(w.daily[0].sunset) - Date.parse('2026-12-06T16:03:00Z'))).toBeLessThan(6 * MINUTE);
+  });
+
+  it('never asks again before the answer expires, then asks conditionally', async () => {
+    let handler: Handler = () => metResponse();
+    const fetchMock = stubFetch({ 'api.met.no': (u) => handler(u) });
+    await t.api('GET', '/api/weather');
+    advance(40 * MINUTE); // past Homewick's own 30 minutes, inside MET's Expires (45)
+    await t.api('GET', '/api/weather');
+    expect(await t.app.services.weather!.forecast()).toMatchObject({ available: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    advance(10 * MINUTE);
+    handler = () => new Response(null, { status: 304, headers: { expires: new Date(Date.now() + 30 * MINUTE).toUTCString() } });
+    const again = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const init = (fetchMock.mock.calls[1] as unknown[])[1] as { headers: Record<string, string> };
+    expect(init.headers['if-modified-since']).toBe('Sun, 06 Dec 2026 13:50:00 GMT');
+    expect(again).toMatchObject({ available: true, fetchedAt: new Date(Date.now()).toISOString() });
+    expect(again.daily.length).toBeGreaterThanOrEqual(9);
+  });
+
+  it('backs off for 15 minutes when throttled, serving the last forecast', async () => {
+    let handler: Handler = () => metResponse({ expires: new Date(Date.now() + MINUTE).toUTCString() });
+    const fetchMock = stubFetch({ 'api.met.no': (u) => handler(u) });
+    await t.api('GET', '/api/weather');
+    advance(31 * MINUTE);
+    handler = () => new Response('slow down', { status: 429 });
+    const stale = await t.api<WeatherForecast>('GET', '/api/weather');
+    expect(stale.body).toMatchObject({ available: true, fetchedAt: NOW });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    advance(10 * MINUTE);
+    await t.api('GET', '/api/weather');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    advance(6 * MINUTE);
+    handler = () => metResponse();
+    await t.api('GET', '/api/weather');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('converts to imperial units', async () => {
+    await t.api('PATCH', '/api/settings', { units: 'imperial' });
+    stubFetch({ 'api.met.no': () => metResponse() });
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(w.units).toBe('imperial');
+    expect(w.current!.windSpeed).toBe(10.7); // 4.8 m/s
+    expect(w.current!.temperature).toBeGreaterThan(40);
+  });
+
+  it('is unavailable, with no request at all, when an admin switches MET Norway off', async () => {
+    const fetchMock = stubFetch({ 'api.met.no': () => metResponse() });
+    expect((await t.api('PATCH', '/api/admin/providers/met-norway', { enabled: false })).status).toBe(200);
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(w).toMatchObject({ available: false, attribution: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+    // A forecast cached from another provider is never served under MET's name (cache keys name the provider).
+    expect((await t.api('PATCH', '/api/admin/providers/met-norway', { enabled: true })).status).toBe(200);
+  });
+
+  it('on Homewick Cloud without an Open-Meteo subscription, uses MET Norway and never the free Open-Meteo endpoint', async () => {
+    await t.close();
+    await setUp(NOW, {}, true);
+    const fetchMock = stubFetch({ 'api.met.no': () => metResponse(), 'api.open-meteo.com': () => json(winterForecast()) });
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(w.available).toBe(true);
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.met.no']);
+  });
+
+  it('maps MET symbols and works out the sun and feels-like temperature', () => {
+    expect(describeMetSymbol('clearsky_night', false)).toEqual({ condition: 'clear', summary: 'Clear' });
+    expect(describeMetSymbol('heavyrainshowers_day')).toEqual({ condition: 'heavy-rain', summary: 'Heavy showers' });
+    expect(describeMetSymbol('lightssleetshowersandthunder_day').condition).toBe('thunder');
+    expect(describeMetSymbol('snow')).toEqual({ condition: 'snow', summary: 'Snow' });
+    expect(describeMetSymbol('nonsense')).toEqual({ condition: 'cloudy', summary: 'Cloudy' });
+    expect(sunTimes('2026-12-21', 78.2, 15.6)).toBeNull(); // Svalbard in polar night
+    const june = sunTimes('2026-06-21', 51.4545, -2.5879)!;
+    expect(june.sunrise.toISOString().slice(11, 16)).toMatch(/^03:(5|4)/);
+    expect(feelsLikeC(20, 10, 50)).toBe(20);
+    expect(feelsLikeC(0, 30, 80)).toBeLessThan(-4);
+    expect(feelsLikeC(32, 5, 70)).toBeGreaterThan(35);
+    expect(() => parseMetNorway({ properties: {} }, { latitude: 0, longitude: 0 }, 'UTC', 'metric', NOW)).toThrow();
+  });
+});
+
+describe('home: geocoding licences', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('never sends a Northern Ireland postcode anywhere without the NI licence', async () => {
+    await setUp();
+    const fetchMock = stubFetch({ 'api.postcodes.io': () => json({ status: 200, result: { postcode: 'BT1 1AA', latitude: 54.6, longitude: -5.93 } }), 'geocoding-api.open-meteo.com': () => json({ results: [] }) });
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=BT1%201AA')).body).toEqual([]);
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=BT7')).body).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await t.close();
+  });
+
+  it('on Homewick Cloud: postcodes via Postcodes.io; place names only with the Open-Meteo subscription', async () => {
+    await setUp(NOW, {}, true);
+    let fetchMock = stubFetch({ 'api.postcodes.io': () => json({ status: 200, result: { postcode: 'BS1 4DJ', latitude: 51.45, longitude: -2.59, admin_district: 'Bristol, City of' } }), 'geocoding-api.open-meteo.com': () => json({ results: [] }) });
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=BS1%204DJ')).body[0]).toMatchObject({ name: 'BS1 4DJ, Bristol' });
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Larkmoor')).body).toEqual([]);
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io']);
+    await t.close();
+
+    await setUp(NOW, OPEN_METEO_LICENSED, true);
+    fetchMock = stubFetch({ 'customer-geocoding-api.open-meteo.com': () => json({ results: [{ name: 'Larkmoor', latitude: 52.2, longitude: -1.2, country: 'United Kingdom', country_code: 'GB' }] }) });
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Larkmoor')).body).toHaveLength(1);
+    const [url] = urlsOf(fetchMock);
+    expect(url.searchParams.get('apikey')).toBe('om-test-key');
+    await t.close();
   });
 });

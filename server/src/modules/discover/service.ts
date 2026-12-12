@@ -80,6 +80,9 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   /* ───────────────────────────── Nearby events ─────────────────────────── */
 
   function eventProvider(s: HouseholdSettings): { apiKey: string; latitude: number; longitude: number; fingerprint: string } | null {
+    // Licence first (core/providers): never on Homewick Cloud or a commercial server until Ticketmaster approves
+    // commercial use. While it is not active, no request is made and the stored windows are not shown.
+    if (!app.providers.permits('ticketmaster')) return null;
     const apiKey = (s.integrations.ticketmasterApiKey ?? '').trim();
     if (!apiKey || typeof s.latitude !== 'number' || typeof s.longitude !== 'number') return null;
     if (!Number.isFinite(s.latitude) || !Number.isFinite(s.longitude)) return null;

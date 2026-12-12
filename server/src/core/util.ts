@@ -72,6 +72,27 @@ function dtf(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
+let knownZones: Set<string> | null = null;
+
+/**
+ * True for an IANA time zone name this server knows: one Intl lists, or an alias it accepts but does not list
+ * (Asia/Kolkata, UTC). An offset such as "+01:00" is not a zone name.
+ */
+export function isTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(tz)) return false;
+  knownZones ??= new Set(Intl.supportedValuesOf('timeZone'));
+  if (knownZones.has(tz)) return true;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What a time zone field says when it is given something else. */
+export const TIME_ZONE_MESSAGE = 'expected a time zone like Europe/London';
+
 export interface LocalParts {
   year: number;
   month: number; // 1-12
@@ -134,3 +155,22 @@ export function weekday(date: string): number {
 }
 
 export const isIsoDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+/**
+ * Work on the same key takes turns, in the order it arrived (one failing does not stop the next).
+ * Use it around anything that reads a record, waits on another route, then writes the record back —
+ * two taps at once (or two people at once) then see each other's result instead of both acting.
+ */
+export function keyedQueue(): <T>(key: string, work: () => Promise<T>) => Promise<T> {
+  const queues = new Map<string, Promise<unknown>>();
+  return <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const before = queues.get(key) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(work);
+    const tail = mine.catch(() => undefined);
+    queues.set(key, tail);
+    void tail.then(() => {
+      if (queues.get(key) === tail) queues.delete(key);
+    });
+    return mine;
+  };
+}

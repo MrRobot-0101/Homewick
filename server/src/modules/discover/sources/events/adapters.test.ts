@@ -1,13 +1,15 @@
 /**
- * Event source adapters. Ticketmaster and Skiddle need keys Hearth does not have, so no real answer could be recorded for them:
- * their tests check the request each adapter builds and the mapping of the documented response fields
- * (marked as such below), never invented event listings.
+ * Event and offer feed adapters. Ticketmaster needs a key, and the Skiddle affiliate and Awin feeds an agreement,
+ * that Homewick does not yet have, so no real answer could be recorded for them: their tests check the request
+ * each adapter builds and the mapping of documented or SYNTHETIC fields (marked as such), never a recorded listing.
  */
 import { describe, expect, it } from 'vitest';
 import { buildFeed } from '../../feeds/ics.js';
 import { fixtureFetch, testContext } from '../testing.js';
 import { icsFeeds, icsToEvents } from './icsfeeds.js';
-import { buildSkiddleUrl, mapSkiddleEvent, skiddle } from './skiddle.js';
+import { parseSkiddleFeed, skiddleFeed } from './skiddle-feed.js';
+import { awin, buildAwinUrl, offersFromCsv, parseCsv } from '../offers/awin.js';
+import { EVENT_SOURCES } from '../registry.js';
 import { buildTmUrl, mapTmEvent, ticketmaster } from './ticketmaster.js';
 
 describe('Ticketmaster Discovery API (needs a key: request shape and documented fields only)', () => {
@@ -37,16 +39,90 @@ describe('Ticketmaster Discovery API (needs a key: request shape and documented 
   });
 });
 
-describe('Skiddle API (needs a key: request shape and documented fields only)', () => {
-  it('searches by latitude/longitude with the radius in miles and the window dates', () => {
-    const url = new URL(buildSkiddleUrl(testContext({ key: 'k' }), 100));
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({ latitude: '52.2000', longitude: '-1.2000', radius: '25', minDate: '2026-12-07', maxDate: '2027-12-07', limit: '100', offset: '100' });
+describe('Skiddle affiliate XML feeds (SYNTHETIC feed: the real format is behind the affiliate sign-in)', () => {
+  const FEED = `<?xml version="1.0" encoding="UTF-8"?>
+<events>
+  <event>
+    <id>9001</id>
+    <eventname>Example &amp; Co Live</eventname>
+    <link>https://www.skiddle.com/whats-on/Larkmoor/Example-Co/9001/?sktag=12345</link>
+    <startdate>2027-02-12T20:00:00+00:00</startdate>
+    <cancelled>0</cancelled>
+    <entryprice>£12.50</entryprice>
+    <imageurl>https://images.example/x.jpg</imageurl>
+    <venue><name>The Hall</name><town>Larkmoor</town><postcode>LM1 1AA</postcode><latitude>52.21</latitude><longitude>-1.21</longitude></venue>
+  </event>
+  <event>
+    <id>9002</id>
+    <eventname>Cancelled Night</eventname>
+    <link>https://www.skiddle.com/whats-on/Larkmoor/x/9002/?sktag=12345</link>
+    <startdate>2027-03-01</startdate>
+    <cancelled>1</cancelled>
+  </event>
+  <event><id>9003</id><eventname>No link</eventname><startdate>2027-03-01</startdate></event>
+</events>`;
+
+  it('replaces the withdrawn Skiddle API adapter', () => {
+    expect(EVENT_SOURCES.map((a) => a.id)).toEqual(['ticketmaster', 'skiddle-feed', 'icsfeeds']);
+    expect(skiddleFeed.needsKey).toBeUndefined();
+    expect(skiddleFeed.configSpec).toBeUndefined(); // set by the operator, never on the household admin page
+    expect(skiddleFeed.verified).toBe(false);
   });
 
-  it('maps the documented fields (documented response shape, not a recorded listing)', () => {
-    const e = mapSkiddleEvent({ id: '1', eventname: 'Example &amp; Co', link: 'https://www.skiddle.com/e/1', startdate: '2027-02-12T20:00:00+00:00', cancelled: '1', entryprice: '£12.50', EventCode: 'LIVE', venue: { name: 'V', town: 'Larkmoor', latitude: '52.21', longitude: '-1.21' } })!;
-    expect(e).toMatchObject({ title: 'Example & Co', status: 'cancelled', priceMin: 12.5, town: 'Larkmoor', tags: ['Live music'] });
-    expect(skiddle.verified).toBe(false);
+  it('keeps the affiliate link exactly, copies no image, and reads cancellations', () => {
+    const [a, b, ...rest] = parseSkiddleFeed(FEED);
+    expect(rest).toHaveLength(0);
+    expect(a).toMatchObject({ sourceEventId: '9001', title: 'Example & Co Live', town: 'Larkmoor', postcode: 'LM1 1AA', priceMin: 12.5, imageUrl: null, status: 'scheduled' });
+    expect(a!.url).toBe('https://www.skiddle.com/whats-on/Larkmoor/Example-Co/9001/?sktag=12345');
+    expect(a!.bookingUrl).toBe(a!.url);
+    expect(b).toMatchObject({ allDay: true, start: '2027-03-01', status: 'cancelled' });
+  });
+
+  it('reads only the operator’s feed addresses', async () => {
+    const seen: { url: string }[] = [];
+    const url = 'https://www.skiddle.com/affiliates/feed/abc.xml';
+    const out = await skiddleFeed.fetch(testContext({ config: [url], fetch: fixtureFetch({ [url]: FEED }, seen) }));
+    expect(seen.map((s) => s.url)).toEqual([url]);
+    expect(out.items).toHaveLength(2);
+    await expect(skiddleFeed.fetch(testContext())).rejects.toThrow(/No Skiddle feed addresses/);
+  });
+
+  it('finds no events in something that is not an event feed', () => {
+    expect(parseSkiddleFeed('not xml at all')).toEqual([]);
+  });
+});
+
+describe('Awin product feeds (SYNTHETIC CSV: columns as documented by Awin Create-a-Feed)', () => {
+  const CSV = [
+    'aw_deep_link,product_name,aw_product_id,merchant_name,merchant_id,search_price,rrp_price,store_price,currency,description,merchant_category,category_name,valid_from,valid_to,in_stock,is_for_sale',
+    '"https://www.awin1.com/pclick.php?p=111&a=999&m=42",Spa Day for Two,111,Example Spas,42,79.00,120.00,,GBP,"Day pass, lunch, ""treatment""",Spa,Experiences,2026-12-01,2027-01-31,1,1',
+    'https://www.awin1.com/pclick.php?p=112&a=999&m=42,Sold out thing,112,Example Spas,42,10,,,GBP,,,,,,0,1',
+    'http://insecure.example/x,Plain HTTP,113,Example,42,10,,,GBP,,,,,,1,1',
+  ].join('\r\n');
+
+  it('builds the documented download address with the key and an approved feed id', () => {
+    const u = buildAwinUrl('KEY123', '4567');
+    expect(u.startsWith('https://productdata.awin.com/datafeed/download/apikey/KEY123/')).toBe(true);
+    expect(u).toContain('/fid/4567/');
+    expect(u).toContain('/format/csv/');
+  });
+
+  it('parses quoted CSV and keeps the tracked deep link exactly', () => {
+    expect(parseCsv('a,"b,c","d ""e"""\n1,2,3')).toEqual([['a', 'b,c', 'd "e"'], ['1', '2', '3']]);
+    const offers = offersFromCsv(CSV);
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({ sourceOfferId: '111', provider: 'Example Spas', discountedPrice: 79, standardPrice: 120, expiresOn: '2027-01-31', imageUrl: null, kinds: ['spa'] });
+    expect(offers[0]!.url).toBe('https://www.awin1.com/pclick.php?p=111&a=999&m=42');
+  });
+
+  it('is set by the operator only and never leaks the key in an error', async () => {
+    expect(awin.configSpec).toBeUndefined();
+    expect(awin.needsKey).toBeUndefined();
+    const failing = async (): Promise<never> => {
+      throw new Error('connect ECONNREFUSED https://productdata.awin.com/datafeed/download/apikey/SECRETKEY/fid/1/');
+    };
+    const err = await awin.fetch(testContext({ key: 'SECRETKEY', config: ['1'], fetch: failing })).catch((e: Error) => e);
+    expect(String((err as Error).message)).not.toContain('SECRETKEY');
   });
 });
 

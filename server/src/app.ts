@@ -4,11 +4,13 @@ import { createRegistry, registerRegistry } from './core/registry.js';
 import { healthMigrations, registerHealth } from './core/health.js';
 import { backupDirFor, backupMigrations, registerBackup } from './core/backup.js';
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
+import { applyPendingRestore, finishRestore, revertRestore } from './core/restore.js';
 import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
 import { createPlatform, platformMigrations, registerPlatform } from './core/platform/index.js';
 import { idempotencyMigrations, registerIdempotency } from './core/idempotency.js';
 import { jobAllowed, licensingMigrations, registerLicensing } from './core/licensing/index.js';
+import { providerMigrations, registerProviders } from './core/providers/service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -78,8 +80,17 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // Every background job by name (recorded even when jobs are disabled), for the same audit.
   app.decorate('jobTable', jobTable as readonly string[]);
 
+  const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...licensingMigrations, ...providerMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
+  // Homewick Cloud: a restore an admin asked for is carried out now, before the database opens (core/restore.ts).
+  const restoring = config.cloud
+    ? await applyPendingRestore({ dataDir: config.dataDir, dbFile: config.dbFile, backupDir: backupDirFor(config.dataDir), knownMigrations: migrations.map((m) => m.id), log: app.log })
+    : null;
+  const giveUpRestore = async (err: unknown) => {
+    if (!restoring) return;
+    app.log.error({ err }, `The restored backup ${restoring.backupName} could not be opened; putting the previous data back`);
+    await revertRestore(restoring, (err as Error)?.message ?? String(err));
+  };
   const db = openDb(config);
-  const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...licensingMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
   // Before any migration: back up first if an older version last ran on this data, and never open data a newer
   // version has updated (core/upgrade.ts). A refusal leaves the database exactly as it was.
   let startup: PreparedStartup | null = null;
@@ -88,6 +99,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
       startup = await prepareStartup({ db, dataDir: config.dataDir, backupDir: backupDirFor(config.dataDir), migrations, log: app.log, allowDowngrade: config.allowDowngrade });
     } catch (err) {
       db.close();
+      await giveUpRestore(err);
       throw err;
     }
   }
@@ -96,9 +108,20 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   } catch (err) {
     if (startup?.backup) app.log.error(`A database update failed. The backup made just before it is ${startup.backup.manifest.name}: see "Going back to the previous version" in docs/INSTALL.md.`);
     db.close();
+    await giveUpRestore(err);
     throw err;
   }
   if (startup) recordStartup(db, startup);
+  if (restoring) {
+    try {
+      finishRestore(db, restoring);
+      app.log.warn(`Restored ${restoring.backupName} for ${restoring.requestedBy.name}; everyone was signed out`);
+    } catch (err) {
+      db.close();
+      await giveUpRestore(err);
+      throw err;
+    }
+  }
 
   const bus = createBus();
   const timers: NodeJS.Timeout[] = [];
@@ -128,7 +151,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   app.decorate('proxyTrust', proxyTrust);
   app.decorate('db', db);
   app.decorate('bus', bus);
-  app.decorate('settings', createSettingsStore(db, config));
+  app.decorate('settings', createSettingsStore(db, config, (message) => app.log.warn(message)));
   app.decorate('scheduler', scheduler);
   app.decorate('services', {});
   app.decorate('registry', createRegistry(app));
@@ -159,6 +182,8 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // Editions and Plus capabilities: after the sign-in guard, before a replayed offline change is answered
   // from the idempotency cache, so a replay is checked like a new request (core/licensing).
   registerLicensing(app);
+  // Third-party data providers: decided before any module can reach one (core/providers).
+  registerProviders(app);
   // Request ids for the offline outbox: after sign-in checks, before any route (core/idempotency.ts).
   registerIdempotency(app);
   bus.attach(app);

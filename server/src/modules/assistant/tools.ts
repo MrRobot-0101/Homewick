@@ -1109,6 +1109,10 @@ const TOOL_DEFS: ToolDef[] = [
     },
     async run(input: { from: string; to: string; category?: string }, ctx) {
       const { from, to } = requireRange(input, 190);
+      // These come from Ticketmaster, whose terms do not allow AI use (core/providers): never fetched for the model.
+      if (!ctx.app.providers.sourceAllowsAi('ticketmaster')) {
+        return { data: { count: 0, events: [], note: 'Nearby events from this provider cannot be used by Ember under its licence; the family can see them on the Discover page.' } };
+      }
       const data = need(await call<NearbyEvent[]>(ctx, 'GET', '/api/discover/events', { query: { from, to, category: input.category } }), 'nearby events');
       const events = Array.isArray(data) ? data : [];
       const LIMIT = 15;
@@ -1173,7 +1177,9 @@ const TOOL_DEFS: ToolDef[] = [
     },
     async run(input: { audience?: string }, ctx) {
       const data = need(await call<Suggestion[]>(ctx, 'GET', '/api/discover/suggestions', { query: { audience: input.audience } }), 'suggestions');
-      const suggestions = Array.isArray(data) ? data : [];
+      // A suggestion built round a nearby (Ticketmaster) event carries that listing: left out unless its licence allows AI use.
+      const nearbyOk = ctx.app.providers.sourceAllowsAi('ticketmaster');
+      const suggestions = (Array.isArray(data) ? data : []).filter((s) => nearbyOk || !s.nearbyEventId);
       return {
         data: {
           suggestions: suggestions.slice(0, 8).map((s) => ({

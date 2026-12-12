@@ -159,7 +159,7 @@ export interface SafeFetchResult {
 }
 
 /** How Hearth introduces itself to every site and API it reads. */
-export const USER_AGENT = 'Hearth/1.0 (+self-hosted family calendar)';
+export const USER_AGENT = 'Homewick/1.0 (+https://homewick.app/)';
 
 function pickCharset(contentType: string, head: Uint8Array): string {
   const fromHeader = /charset\s*=\s*"?([\w-]+)"?/i.exec(contentType)?.[1];
@@ -211,6 +211,8 @@ async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> 
 export interface SafeRequestOptions extends SafeFetchOptions {
   /** Extra request headers (an API key header, `if-none-match`, `if-modified-since`). Never logged. */
   headers?: Record<string, string>;
+  /** Identifies Homewick and its operator to the provider (core/providers `userAgent()`). */
+  userAgent?: string;
 }
 
 export interface SafeResponse extends SafeFetchResult {
@@ -261,7 +263,7 @@ export async function safeRequest(rawUrl: string, opts: SafeRequestOptions): Pro
         method: 'GET',
         redirect: 'manual',
         signal: controller.signal,
-        headers: { accept: opts.accept ?? '*/*', ...(opts.headers ?? {}), 'user-agent': USER_AGENT },
+        headers: { accept: opts.accept ?? '*/*', ...(opts.headers ?? {}), 'user-agent': opts.userAgent ?? USER_AGENT },
       });
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');

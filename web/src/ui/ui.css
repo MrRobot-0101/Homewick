@@ -127,3 +127,7 @@
 .h-toast--success { background: var(--success); color: var(--text-on-status); }
 .h-toast--error { background: var(--danger); color: var(--text-on-status); }
 @media (min-width: 900px) { .h-toasts { bottom: var(--space-6); } }
+
+/* Forecast attribution (the provider's licence asks for it wherever the forecast is shown). */
+.weather-credit { display: block; font-size: var(--text-xs); color: var(--text-2); line-height: 1.3; }
+.weather-credit a { color: inherit; text-decoration: underline; text-decoration-thickness: from-font; text-underline-offset: 2px; }

@@ -21,6 +21,17 @@ it.
 - [Moving to a new machine](#moving-to-a-new-machine)
 - [What is not in the data folder](#what-is-not-in-the-data-folder)
 
+**On Homewick Cloud** none of this is needed: Homewick Cloud backs your
+household up every night and keeps each backup for 7 days. Where Homewick
+Cloud has switched it on, an admin can restore one from **Settings → Backups**
+(choose a backup, press **Restore**, confirm with your PIN); otherwise ask
+Homewick Cloud support. The household goes back to how it was then, Homewick
+restarts and everyone signs in again; PINs, trusted devices, wall displays and
+the subscription stay as they are now. Up to three restores a day. What a
+restore replaces is kept for 7 days, so support can put it back. Everything
+below is for households that run Homewick themselves, where backups and
+restores work exactly as described.
+
 ## Homewick's built-in backups
 
 Homewick backs itself up every night, checks each copy, and shows how it is

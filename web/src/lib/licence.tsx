@@ -24,6 +24,15 @@ export function useFeature(feature: FeatureId): { access: FeatureAccess; canMana
   return { access: q.data?.features[feature] ?? 'full', canManage: q.data?.canManage ?? false, loading: q.isLoading };
 }
 
+/**
+ * Whether to ask the server for a Plus capability's data: only once the licence says it is fully available,
+ * so a household without it never makes a request the server would refuse (the server still checks).
+ */
+export function useEntitled(feature: FeatureId): boolean {
+  const { access, loading } = useFeature(feature);
+  return !loading && access === 'full';
+}
+
 /** Did the server refuse this because it needs Plus? */
 export function isPlusRequired(err: unknown): err is ApiRequestError {
   return err instanceof ApiRequestError && err.status === 403 && err.code === 'plus_required';

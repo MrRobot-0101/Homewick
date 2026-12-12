@@ -1295,6 +1295,37 @@ describe('pets: vet visits on the calendar', () => {
     for (const id of ids) expect((await event(id)).status).toBe(404);
     expect((await event(party.id)).status).toBe(200);
   });
+
+  const binned = async () => (await t.api<{ recordType: string }[]>('GET', '/api/trash')).body.filter((d) => d.recordType === 'calendar.event');
+  const visitEvents = async () => (await t.api<Ev[]>('GET', '/api/events?from=2027-06-01&to=2027-06-30')).body;
+
+  it('a date change while the visit is going on the calendar moves the one event, with nothing left in Recently deleted', async () => {
+    const pet = await addPet(t);
+    const appt = (await t.api<PetAppointment>('POST', `/api/pets/${pet.id}/appointments`, { date: '2027-06-10', reason: 'Booster' })).body;
+    const [added, moved] = await Promise.all([
+      t.api<PetAppointment>('POST', `/api/pets/appointments/${appt.id}/calendar`),
+      t.api<PetAppointment>('PATCH', `/api/pets/appointments/${appt.id}`, { date: '2027-06-12' }),
+    ]);
+    expect([added.status, moved.status]).toEqual([200, 200]);
+    const eventId = added.body.eventId!;
+    expect((await visitEvents()).map((e) => [e.id, e.start])).toEqual([[eventId, '2027-06-12']]);
+    expect((await apptOf(pet.id, appt.id)).eventId).toBe(eventId);
+    expect(await binned()).toEqual([]);
+  });
+
+  it('two adds at once make one event, with nothing left in Recently deleted', async () => {
+    const pet = await addPet(t);
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const appt = (await t.api<PetAppointment>('POST', `/api/pets/${pet.id}/appointments`, { date: '2027-06-10', reason: 'Booster' })).body;
+    const [mine, theirs] = await Promise.all([
+      t.api<PetAppointment>('POST', `/api/pets/appointments/${appt.id}/calendar`),
+      as<PetAppointment>(t, jo.cookie, 'POST', `/api/pets/appointments/${appt.id}/calendar`),
+    ]);
+    expect([mine.status, theirs.status]).toEqual([200, 200]);
+    expect(theirs.body.eventId).toBe(mine.body.eventId);
+    expect((await visitEvents()).map((e) => e.id)).toEqual([mine.body.eventId]);
+    expect(await binned()).toEqual([]);
+  });
 });
 
 describe('pets: pets no longer with the family', () => {

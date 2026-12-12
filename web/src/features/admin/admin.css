@@ -29,3 +29,7 @@
 .adm-update__main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: var(--tap); justify-content: center; }
 .adm-update__main .muted { font-size: var(--text-sm); overflow-wrap: anywhere; }
 .adm-update__main a { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Homewick Cloud: the restore confirmation's explanation, one paragraph under another. */
+.adm-restore-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.adm-restore-body p { margin: 0; }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { CalendarDays, CheckSquare, ChevronLeft, FolderInput, Heart, HeartOff, ImageIcon, ImagePlus, Images, ListChecks, Lock, Pencil, Trash2, UploadCloud, X } from 'lucide-react';
 import type { Album, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@hearth/shared';
-import { api, ApiRequestError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { Button, EmptyState, IconButton, LoadingBlock, Page, confirmDialog, toast, toastError } from '../../ui';
 import { AlbumForm } from './AlbumForm';
 import { AlbumPicker } from './AlbumPicker';
@@ -12,7 +12,7 @@ import { Lightbox } from './Lightbox';
 import { Menu } from './Menu';
 import { PhotoGrid } from './PhotoGrid';
 import { UploadPanel } from './UploadPanel';
-import { bulkFailureMessage, useAlbum, useBulkFavourite, useDeleteAlbum, useDeletePhotos, useMovePhotos, useUpdateAlbum } from './data';
+import { bulkFailureMessage, forgetAlbum, isAccessDenied, useAlbum, useBulkFavourite, useDeleteAlbum, useDeletePhotos, useMovePhotos, useUpdateAlbum } from './data';
 import { albumDateLong, photoCountLabel, plural } from './format';
 import { enqueueUploads } from './uploads';
 
@@ -178,8 +178,15 @@ export function AlbumPage() {
   const location = useLocation();
   const match = useMatch('/photos/:albumId/p/:photoId');
   const photoId = match?.params.photoId;
-  const q = useAlbum(albumId);
-  const album = q.data;
+  const qc = useQueryClient();
+  // The album this page lost access to while it was open (made private on another screen, or deleted).
+  const [lostId, setLostId] = useState<ID | null>(null);
+  const q = useAlbum(lostId === albumId ? undefined : albumId);
+  // A refetch that is refused keeps the last answer in the query: never show it.
+  const denied = isAccessDenied(q.error);
+  const album = denied ? undefined : q.data;
+  const revoked = denied ? q.data : undefined;
+  const lostAccess = lostId === albumId || Boolean(revoked);
   const deleteAlbum = useDeleteAlbum();
 
   const [editing, setEditing] = useState(false);
@@ -244,6 +251,7 @@ export function AlbumPage() {
 
   // A different album starts with a clean slate.
   useEffect(() => stopSelecting(), [albumId, stopSelecting]);
+  useEffect(() => setLostId(null), [albumId]);
 
   // Drop anything from the selection that has since been deleted or moved elsewhere.
   useEffect(() => {
@@ -274,8 +282,17 @@ export function AlbumPage() {
 
   const photoMissing = Boolean(photoId && album && !photos.some((p) => p.id === photoId));
   useEffect(() => {
-    if (photoMissing) navigate(albumPath, { replace: true });
-  }, [photoMissing, navigate, albumPath]);
+    if (photoMissing || (lostAccess && photoId)) navigate(albumPath, { replace: true });
+  }, [photoMissing, lostAccess, photoId, navigate, albumPath]);
+
+  // Access was lost while the album was open: forget everything this screen (and this device) had of it.
+  useEffect(() => {
+    if (!revoked) return;
+    setLostId(albumId);
+    stopSelecting();
+    setEditing(false);
+    forgetAlbum(qc, revoked);
+  }, [revoked, albumId, qc, stopSelecting]);
 
   /* ───────── Album actions ───────── */
 
@@ -306,6 +323,19 @@ export function AlbumPage() {
     </Link>
   );
 
+  if (lostAccess) {
+    return (
+      <Page>
+        {back}
+        <EmptyState
+          icon={<Images size={40} />}
+          title="This album isn't available any more"
+          body="It may have been deleted, or made private."
+          action={<Button onClick={() => navigate('/photos')}>Back to albums</Button>}
+        />
+      </Page>
+    );
+  }
   if (q.isLoading) {
     return (
       <Page>
@@ -315,7 +345,7 @@ export function AlbumPage() {
     );
   }
   if (!album) {
-    const gone = q.error instanceof ApiRequestError && q.error.status === 404;
+    const gone = denied;
     return (
       <Page>
         {back}

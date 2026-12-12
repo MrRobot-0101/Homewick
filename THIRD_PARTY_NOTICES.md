@@ -14,10 +14,27 @@ dependencies.
   contributors, MIT licence. Not included in Homewick's source: it is downloaded only when the optional
   council helper is switched on (`COUNCIL_BINS=1`, or the `-council` image). The list of councils
   (`server/src/modules/home/council/councils.json`) is generated from its test data.
-- Weather and place search: Open-Meteo (https://open-meteo.com, CC BY 4.0 data). UK postcodes:
-  postcodes.io (Ideal Postcodes; contains OS data © Crown copyright and database right, Royal Mail
-  data © Royal Mail copyright and database right, ONS data © Crown copyright). Bank holidays: GOV.UK
-  (Open Government Licence v3.0).
+
+### Data sources
+
+Data is not part of the software: these services supply it at run time, under their own licences, and
+Homewick shows the attribution each one asks for. Which of them a server uses is decided by the provider
+registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
+
+- **Weather (default):** MET Norway Locationforecast (https://api.met.no/). Data from The Norwegian
+  Meteorological Institute (MET Norway), licensed under the Norwegian Licence for Open Government Data
+  (NLOD) 2.0 and Creative Commons Attribution 4.0 (CC BY 4.0). Shown as "Weather data from MET Norway".
+- **Weather and place search (only where licensed):** Open-Meteo (https://open-meteo.com), data under
+  CC BY 4.0; place names from GeoNames (https://www.geonames.org, CC BY 4.0). The free API is used only for
+  non-commercial use; commercial use needs an Open-Meteo subscription.
+- **Great Britain postcodes:** postcodes.io (Ideal Postcodes). Contains OS data © Crown copyright and
+  database right; contains Royal Mail data © Royal Mail copyright and database right; source: Office for
+  National Statistics, licensed under the Open Government Licence v3.0.
+- **Northern Ireland postcodes:** not looked up.
+- **Bank holidays:** GOV.UK, © Crown copyright, Open Government Licence v3.0.
+- **Event listings:** Ticketmaster Discovery API, with your own key, under Ticketmaster's terms of use;
+  Skiddle (https://www.skiddle.com) only through affiliate feeds supplied under an operator's Skiddle
+  affiliate agreement. Listings remain their owners' and link back to them.
 
 ## Licences that need care
 

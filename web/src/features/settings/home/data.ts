@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Bin, BinCollection, BinOverride, CouncilBinsStatus, CouncilInfo, Holiday, HouseholdSettings, IsoDate, SettingsPatch } from '@hearth/shared';
 import { api, qs } from '../../../lib/api';
+import { useEntitled } from '../../../lib/licence';
 import { useUpdateSettings } from '../../../lib/hooks';
 import { toastError } from '../../../ui';
 
@@ -17,7 +18,11 @@ export const useBinOverrides = () => useQuery({ queryKey: OVERRIDES_KEY, queryFn
 /* Bin days from the council. Both keys start with the `bins` topic: a fetch on the server refreshes them like any other bin change. */
 export const COUNCIL_KEY = ['bins', 'council', 'status'] as const;
 export const COUNCIL_LIST_KEY = ['bins', 'council', 'list'] as const;
-export const useCouncilStatus = () => useQuery({ queryKey: COUNCIL_KEY, queryFn: () => api.get<CouncilBinsStatus>('/api/bins/council') });
+/** Council look-ups are part of Plus: the status is only asked for when the household has them. */
+export function useCouncilStatus() {
+  const enabled = useEntitled('bins.councilIntegration');
+  return useQuery({ queryKey: COUNCIL_KEY, queryFn: () => api.get<CouncilBinsStatus>('/api/bins/council'), enabled });
+}
 /** The councils for the picker (a few hundred entries): only fetched while the set-up screen is open. */
 export const useCouncilList = (enabled: boolean) => useQuery({ queryKey: COUNCIL_LIST_KEY, queryFn: () => api.get<CouncilInfo[]>('/api/bins/council/councils'), enabled, staleTime: 60 * 60_000 });
 

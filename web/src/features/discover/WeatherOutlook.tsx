@@ -10,6 +10,7 @@ import { Card, Spinner } from '../../ui';
 import { useFreeDays, useWeather } from './data';
 import { toIso } from './format';
 import { WeatherIcon } from './WeatherIcon';
+import { WeatherCredit } from '../../ui/WeatherCredit';
 
 const OUTLOOK_DAYS = 7;
 const FREE_LOOKAHEAD_DAYS = 27;
@@ -134,6 +135,7 @@ export function WeatherOutlook({ onPickDay }: { onPickDay: (date: IsoDate) => vo
               </span>
               More dots, better for being outdoors
             </p>
+            <WeatherCredit forecast={weather.data} className="dsc-outlook__credit" />
           </div>
         </>
       ) : (

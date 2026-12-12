@@ -3,7 +3,9 @@ import type { GeocodeResult } from '@hearth/shared';
 import { httpError } from '../../core/util.js';
 import { failureReason, fetchJson, isRecord, ProviderError, queryString, reportHealth, warn } from './common.js';
 
+/** Open-Meteo place search: the free endpoint (non-commercial use) and the commercial one (an API key). */
 export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+export const COMMERCIAL_PLACE_SEARCH_URL = 'https://customer-geocoding-api.open-meteo.com/v1/search';
 export const POSTCODES_URL = 'https://api.postcodes.io';
 
 const CACHE_TTL_MS = 24 * 3_600_000;
@@ -18,6 +20,11 @@ const RATE_WINDOW_MS = 60_000;
 const FULL_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/i;
 /** Just the outward half: "BS1", "SW1A". */
 const OUTCODE = /^[A-Z]{1,2}\d[A-Z\d]?$/i;
+/**
+ * Northern Ireland (BT). Its postcode locations come from Land & Property Services under a licence that does
+ * not cover commercial use, so a BT postcode is only looked up where 'postcodes-io-ni' is active (core/providers).
+ */
+const NORTHERN_IRELAND = /^BT/i;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -46,9 +53,9 @@ function postcodeResult(label: string, result: unknown): GeocodeResult[] {
 }
 
 /** A 404 from postcodes.io means "no such postcode", which is an answer rather than a failure. */
-async function postcodesIo(path: string): Promise<unknown> {
+async function postcodesIo(path: string, ua: string): Promise<unknown> {
   try {
-    const body = await fetchJson(`${POSTCODES_URL}${path}`);
+    const body = await fetchJson(`${POSTCODES_URL}${path}`, 8_000, { userAgent: ua });
     return isRecord(body) ? body.result : null;
   } catch (err) {
     if (err instanceof ProviderError && err.status === 404) return null;
@@ -56,21 +63,22 @@ async function postcodesIo(path: string): Promise<unknown> {
   }
 }
 
-async function lookupPostcode(outward: string, inward: string): Promise<GeocodeResult[]> {
-  const result = await postcodesIo(`/postcodes/${encodeURIComponent(outward + inward)}`);
+async function lookupPostcode(outward: string, inward: string, ua: string): Promise<GeocodeResult[]> {
+  const result = await postcodesIo(`/postcodes/${encodeURIComponent(outward + inward)}`, ua);
   const label = isRecord(result) && text(result.postcode) ? text(result.postcode) : `${outward} ${inward}`;
   return postcodeResult(label, result);
 }
 
-async function lookupOutcode(outcode: string): Promise<GeocodeResult[]> {
-  const result = await postcodesIo(`/outcodes/${encodeURIComponent(outcode)}`);
+async function lookupOutcode(outcode: string, ua: string): Promise<GeocodeResult[]> {
+  const result = await postcodesIo(`/outcodes/${encodeURIComponent(outcode)}`, ua);
   const label = isRecord(result) && text(result.outcode) ? text(result.outcode) : outcode;
   return postcodeResult(label, result);
 }
 
-async function searchPlaces(query: string, preferCountry: string): Promise<GeocodeResult[]> {
+async function searchPlaces(query: string, preferCountry: string, endpoint: { url: string; apiKey?: string }, ua: string): Promise<GeocodeResult[]> {
   const params = new URLSearchParams({ name: query, count: '6', language: 'en' });
-  const body = await fetchJson(`${PLACE_SEARCH_URL}?${params.toString()}`);
+  if (endpoint.apiKey) params.set('apikey', endpoint.apiKey);
+  const body = await fetchJson(`${endpoint.url}?${params.toString()}`, 8_000, { userAgent: ua });
   if (!isRecord(body)) throw new Error('Unexpected geocoding response');
   if (body.error) throw new Error(`Geocoding provider error: ${String(body.reason ?? 'unknown')}`);
   // No matches: Open-Meteo omits `results` altogether.
@@ -134,18 +142,36 @@ export function createGeocoder(app: FastifyInstance): Geocoder {
     return hit.results;
   }
 
+  /** Open-Meteo place search as this server may use it (core/providers), or null when it may not. */
+  function placeSearchEndpoint(): { url: string; apiKey?: string } | null {
+    if (!app.providers.permits('open-meteo-geocoding')) return null;
+    // A commercial server reaches it only through the commercial subscription.
+    return app.providers.commercial ? { url: COMMERCIAL_PLACE_SEARCH_URL, apiKey: app.config.providers.openMeteoApiKey } : { url: PLACE_SEARCH_URL };
+  }
+
   /** Throws only when no provider could give an answer at all. */
   async function lookup(q: string): Promise<GeocodeResult[]> {
+    const ua = app.providers.userAgent();
     const full = FULL_POSTCODE.exec(q);
-    if (full || OUTCODE.test(q)) {
+    const postcodeLike = Boolean(full) || OUTCODE.test(q);
+    if (postcodeLike && NORTHERN_IRELAND.test(q)) {
+      // Not sent anywhere unless the Northern Ireland licence is in place; never passed on to place search either.
+      if (!app.providers.permits('postcodes-io-ni')) return [];
+    } else if (postcodeLike && !app.providers.permits('postcodes-io')) {
+      return [];
+    }
+    if (postcodeLike) {
       try {
-        const found = full ? await lookupPostcode(full[1].toUpperCase(), full[2].toUpperCase()) : await lookupOutcode(q.toUpperCase());
+        const found = full ? await lookupPostcode(full[1].toUpperCase(), full[2].toUpperCase(), ua) : await lookupOutcode(q.toUpperCase(), ua);
         if (found.length) return found;
       } catch (err) {
         warn(app, 'geocode: postcode lookup failed, trying place search', err);
       }
+      if (NORTHERN_IRELAND.test(q)) return [];
     }
-    return searchPlaces(q, app.settings.get().country ?? '');
+    const endpoint = placeSearchEndpoint();
+    if (!endpoint) return [];
+    return searchPlaces(q, app.settings.get().country ?? '', endpoint, ua);
   }
 
   return {

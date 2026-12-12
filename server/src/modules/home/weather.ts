@@ -10,7 +10,9 @@ import type {
 } from '@hearth/shared';
 import type { Migration } from '../../core/types.js';
 import { localDate, nowIso, zonedToUtc } from '../../core/util.js';
-import { failureReason, fetchJson, isRealDate, isRecord, reportHealth, safeTimezone, warn } from './common.js';
+import { providerDefinition } from '../../core/providers/registry.js';
+import { failureReason, fetchJson, isRealDate, isRecord, ProviderError, reportHealth, safeTimezone, warn } from './common.js';
+import { buildMetUrl, parseMetNorway } from './metno.js';
 
 export const weatherMigrations: Migration[] = [
   {
@@ -23,7 +25,12 @@ export const weatherMigrations: Migration[] = [
   },
 ];
 
+/** Open-Meteo's free endpoint: non-commercial use only. Kept for the demo's simulated forecast; never called live. */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+/** Open-Meteo's commercial endpoint (an API key from a paid subscription; core/providers 'open-meteo-forecast'). */
+export const COMMERCIAL_FORECAST_URL = 'https://customer-api.open-meteo.com/v1/forecast';
+/** After HTTP 429 (throttled), leave the provider alone this long. */
+export const WEATHER_THROTTLED_MS = 15 * 60_000;
 /** How long a fetched forecast is served without asking the provider again. */
 export const WEATHER_TTL_MS = 30 * 60_000;
 /** After a failed fetch, wait this long before trying again (stale data is served meanwhile). */
@@ -130,9 +137,17 @@ export interface StoredWeather {
   /** Every forecast hour returned (≈ 10 days), ascending. */
   hours: WeatherHour[];
   days: WeatherDay[];
+  /** Which provider answered (attribution is shown with the forecast). Absent in rows written before 0.8.2. */
+  provider?: WeatherProviderId;
+  /** The provider's `Expires`: not asked again before this (MET Norway's terms). */
+  expiresAt?: IsoDateTime | null;
+  /** The provider's `Last-Modified`, sent back as `If-Modified-Since`. */
+  lastModified?: string | null;
 }
 
-export function buildForecastUrl(latitude: number, longitude: number, timezone: string, units: Units): string {
+export type WeatherProviderId = 'met-norway' | 'open-meteo-forecast';
+
+export function buildForecastUrl(latitude: number, longitude: number, timezone: string, units: Units, base = FORECAST_URL, apiKey?: string): string {
   const params = new URLSearchParams({
     latitude: latitude.toFixed(4),
     longitude: longitude.toFixed(4),
@@ -147,7 +162,8 @@ export function buildForecastUrl(latitude: number, longitude: number, timezone: 
     params.set('temperature_unit', 'fahrenheit');
     params.set('wind_speed_unit', 'mph');
   }
-  return `${FORECAST_URL}?${params.toString()}`;
+  if (apiKey) params.set('apikey', apiKey);
+  return `${base}?${params.toString()}`;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -271,15 +287,33 @@ interface Location {
   timezone: string;
   units: Units;
   key: string;
+  provider: WeatherProviderId;
 }
 
-function locationOf(s: HouseholdSettings): Location | null {
+/**
+ * The forecast provider this server may use (core/providers): Open-Meteo where the operator has its commercial
+ * subscription, otherwise MET Norway. Null when neither is active (then no forecast request is made at all).
+ */
+function weatherProvider(app: FastifyInstance): WeatherProviderId | null {
+  if (app.providers.permits('open-meteo-forecast')) return 'open-meteo-forecast';
+  if (app.providers.permits('met-norway')) return 'met-norway';
+  return null;
+}
+
+function attributionOf(provider: WeatherProviderId | undefined): WeatherForecast['attribution'] {
+  if (!provider) return null;
+  const a = providerDefinition(provider).attribution;
+  return a ? { text: a.text, url: a.url, ...(a.licence ? { licence: a.licence } : {}) } : null;
+}
+
+function locationOf(s: HouseholdSettings, provider: WeatherProviderId): Location | null {
   const { latitude, longitude } = s;
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
   const timezone = safeTimezone(s.timezone);
   const units: Units = s.units === 'imperial' ? 'imperial' : 'metric';
-  return { latitude, longitude, timezone, units, key: `v1|${latitude.toFixed(3)},${longitude.toFixed(3)}|${units}|${timezone}` };
+  // v2 keys name the provider, so a forecast from a provider that is no longer used is never served.
+  return { latitude, longitude, timezone, units, provider, key: `v2|${provider}|${latitude.toFixed(3)},${longitude.toFixed(3)}|${units}|${timezone}` };
 }
 
 function isStoredWeather(v: unknown): v is StoredWeather {
@@ -297,6 +331,7 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
   const memory = new Map<string, StoredWeather>();
   const inflight = new Map<string, Promise<StoredWeather | null>>();
   const failedAt = new Map<string, number>();
+  let throttledUntil = 0;
 
   const selectRow = app.db.prepare('SELECT payload FROM home_weather_cache WHERE cache_key = ?');
   const upsertRow = app.db.prepare(
@@ -328,15 +363,19 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
   }
 
   function fetchFresh(loc: Location): Promise<StoredWeather | null> {
+    // Throttled (HTTP 429): no request at all until the back-off is over; the last forecast is served meanwhile.
+    if (Date.now() < throttledUntil) {
+      failedAt.set(loc.key, Date.now());
+      return Promise.resolve(null);
+    }
     let pending = inflight.get(loc.key);
     if (!pending) {
       pending = (async () => {
         try {
-          const raw = await fetchJson(buildForecastUrl(loc.latitude, loc.longitude, loc.timezone, loc.units));
-          const data = parseOpenMeteo(raw, loc.timezone, loc.units);
+          const data = loc.provider === 'met-norway' ? await fetchMet(loc) : await fetchOpenMeteo(loc);
           remember(loc.key, data);
           failedAt.delete(loc.key);
-          reportHealth(app, 'weather', true, 'Forecast updated');
+          reportHealth(app, 'weather', true, `Forecast updated (${providerDefinition(loc.provider).label})`);
           try {
             upsertRow.run(loc.key, data.fetchedAt, JSON.stringify(data));
             pruneRows.run(new Date(Date.now() - 14 * 24 * HOUR_MS).toISOString());
@@ -346,6 +385,7 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
           return data;
         } catch (err) {
           failedAt.set(loc.key, Date.now());
+          if (err instanceof ProviderError && err.status === 429) throttledUntil = Date.now() + WEATHER_THROTTLED_MS;
           warn(app, 'weather: forecast fetch failed', err);
           reportHealth(app, 'weather', false, `The forecast couldn't be fetched: ${failureReason(err)}. The last forecast is shown meanwhile.`);
           return null;
@@ -358,6 +398,43 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
     return pending;
   }
 
+  async function fetchOpenMeteo(loc: Location): Promise<StoredWeather> {
+    const key = app.config.providers.openMeteoApiKey;
+    const raw = await fetchJson(buildForecastUrl(loc.latitude, loc.longitude, loc.timezone, loc.units, COMMERCIAL_FORECAST_URL, key), 8_000, { userAgent: app.providers.userAgent() });
+    return { ...parseOpenMeteo(raw, loc.timezone, loc.units), provider: 'open-meteo-forecast', expiresAt: null, lastModified: null };
+  }
+
+  /** MET Norway, as its terms ask: identified, conditional, and never before the last answer expires. */
+  async function fetchMet(loc: Location): Promise<StoredWeather> {
+    const url = buildMetUrl(loc.latitude, loc.longitude);
+    const previous = cached(loc.key);
+    const headers: Record<string, string> = { accept: 'application/json', 'user-agent': app.providers.userAgent() };
+    if (previous?.lastModified) headers['if-modified-since'] = previous.lastModified;
+    const res = await globalThis.fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    const fetchedAt = nowIso();
+    const expiresHeader = res.headers.get('expires');
+    const expires = expiresHeader && Number.isFinite(Date.parse(expiresHeader)) ? new Date(Date.parse(expiresHeader)).toISOString() : null;
+    const lastModified = res.headers.get('last-modified');
+    if (res.status === 304 && previous) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ...previous, fetchedAt, expiresAt: expires ?? previous.expiresAt ?? null, lastModified: lastModified ?? previous.lastModified ?? null };
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new ProviderError(res.status, url);
+    }
+    // 203: the product is deprecated (MET's way of warning). Still a forecast; the operator should hear of it.
+    if (res.status === 203) app.log.warn('weather: MET Norway says this forecast product is deprecated; check its documentation');
+    const raw = (await res.json()) as unknown;
+    const data = parseMetNorway(raw, { latitude: loc.latitude, longitude: loc.longitude }, loc.timezone, loc.units, fetchedAt);
+    return { ...data, provider: 'met-norway', expiresAt: expires, lastModified };
+  }
+
+  const fresh = (data: StoredWeather, now: number): boolean => {
+    if (data.expiresAt && now < Date.parse(data.expiresAt)) return true;
+    return now - Date.parse(data.fetchedAt) < WEATHER_TTL_MS;
+  };
+
   function unavailable(s: HouseholdSettings): WeatherForecast {
     return {
       available: false,
@@ -367,6 +444,7 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
       current: null,
       hourly: [],
       daily: [],
+      attribution: null,
     };
   }
 
@@ -384,6 +462,7 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
       current: data.current,
       hourly,
       daily,
+      attribution: attributionOf(data.provider ?? loc.provider),
     };
   }
 
@@ -391,13 +470,17 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
     async forecast() {
       const s = app.settings.get();
       try {
-        const loc = locationOf(s);
+        const provider = weatherProvider(app);
+        if (!provider) {
+          reportHealth(app, 'weather', false, 'No forecast provider is licensed for this server (Settings → Integrations → Data providers).');
+          return unavailable(s);
+        }
+        const loc = locationOf(s, provider);
         if (!loc) return unavailable(s);
         const now = Date.now();
         let data = cached(loc.key);
-        const age = data ? now - Date.parse(data.fetchedAt) : Infinity;
         const recentlyFailed = now - (failedAt.get(loc.key) ?? -Infinity) < WEATHER_RETRY_MS;
-        if (!(age < WEATHER_TTL_MS) && !recentlyFailed) data = (await fetchFresh(loc)) ?? data;
+        if (!(data && fresh(data, now)) && !recentlyFailed) data = (await fetchFresh(loc)) ?? data;
         return data ? shape(data, s, loc, Date.now()) : unavailable(s);
       } catch (err) {
         warn(app, 'weather: forecast failed', err);
@@ -405,10 +488,14 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
       }
     },
     async refresh(maxAgeMs = 0) {
-      const loc = locationOf(app.settings.get());
+      const provider = weatherProvider(app);
+      if (!provider) return false;
+      const loc = locationOf(app.settings.get(), provider);
       if (!loc) return false;
-      const data = maxAgeMs > 0 ? cached(loc.key) : null;
-      if (data && Date.now() - Date.parse(data.fetchedAt) < maxAgeMs) return false;
+      const data = cached(loc.key);
+      if (data && maxAgeMs > 0 && Date.now() - Date.parse(data.fetchedAt) < maxAgeMs) return false;
+      // MET Norway's terms: not again before the last answer expires, whoever asks.
+      if (data?.expiresAt && Date.now() < Date.parse(data.expiresAt)) return false;
       return (await fetchFresh(loc)) !== null;
     },
   };

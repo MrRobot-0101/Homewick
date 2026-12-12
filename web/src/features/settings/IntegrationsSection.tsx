@@ -4,14 +4,17 @@ import type { HouseholdSettings, IntegrationSettings } from '@hearth/shared';
 import { useUpdateSettings } from '../../lib/hooks';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
-import { ErrorNote, Panel, Pill, SecretInput } from './components';
+import { ErrorNote, Notice, Panel, Pill, SecretInput } from './components';
 import { useSettingsQuery } from './HouseholdSection';
 import { GoogleCalendarSetup } from './home/GoogleCalendarSetup';
 import { IntegrationHealthList } from '../admin/IntegrationHealthList';
+import { ProvidersPanel, useProviders } from './ProvidersPanel';
 
-/** Outside services: Ticketmaster, Anthropic, Google Calendar and deal feeds. Admins only (the shell enforces that). */
+/** Outside services: data providers, Ticketmaster, Anthropic, Google Calendar and deal feeds. Admins only (the shell enforces that). */
 export function IntegrationsSection() {
   const settings = useSettingsQuery();
+  const providers = useProviders();
+  const ticketmaster = providers.data?.providers.find((p) => p.id === 'ticketmaster');
   if (settings.isLoading) return <LoadingBlock />;
   if (settings.isError || !settings.data) return <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />;
   const s = settings.data;
@@ -21,8 +24,10 @@ export function IntegrationsSection() {
         All of these are optional. Homewick works without them — each one just adds something extra. Keys are stored on your own Homewick server and are only ever shown to admins.
       </p>
       <IntegrationHealthList />
+      <ProvidersPanel />
       <KeyPanel
         title="Ticketmaster"
+        notice={ticketmaster && ticketmaster.state !== 'active' && ticketmaster.state !== 'needs-setup' ? ticketmaster.stateMessage : null}
         field="ticketmasterApiKey"
         configured={s.integrationStatus.ticketmaster}
         current={s.integrations.ticketmasterApiKey}
@@ -71,7 +76,9 @@ function KeyPanel({
   unlocks,
   how,
   placeholder,
+  notice,
 }: {
+  notice?: string | null;
   title: string;
   field: keyof Pick<IntegrationSettings, 'ticketmasterApiKey' | 'anthropicApiKey'>;
   configured: boolean;
@@ -134,6 +141,11 @@ function KeyPanel({
       }
     >
       <Panel>
+        {notice && (
+          <Notice tone="warning" title="Not running on this server">
+            {notice}
+          </Notice>
+        )}
         <form className="set-form" onSubmit={submit} noValidate>
           <Field label="API key" hint={how} error={error}>
             <SecretInput value={value} onChange={setValue} placeholder={placeholder} />

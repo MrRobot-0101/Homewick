@@ -434,7 +434,7 @@ function DisplayShell() {
         className={clsx('wd', `wd--${mode}`, night && 'wd--night', preview && 'wd--preview', settings?.timeFormat === '12h' && 'wd--12h')}
       >
         {preview && (
-          <div className="wd-preview">
+          <header className="wd-preview">
             <span className="wd-preview__label">
               <MonitorSmartphone aria-hidden size={18} />
               <span>{layoutName ? `Preview of the wall display: ${layoutName}` : 'Preview of the wall display'}</span>
@@ -443,9 +443,15 @@ function DisplayShell() {
               <X aria-hidden size={16} />
               Exit
             </Link>
-          </div>
+          </header>
         )}
-        <main className="wd-stage" ref={stageRef}>
+        {/* Compact (a phone): the board is one scrolling column, so keyboard users need to be able to focus it to scroll. */}
+        <main
+          className="wd-stage"
+          ref={stageRef}
+          tabIndex={mode === 'compact' ? 0 : undefined}
+          aria-label={mode === 'compact' ? (preview ? 'Wall display preview' : 'Wall display') : undefined}
+        >
           <h1 className="sr-only">{status.householdName}: wall display</h1>
           <Board settings={settings} settled={settled && (layout !== null || !display?.layout)} mode={mode} layout={layout} />
         </main>

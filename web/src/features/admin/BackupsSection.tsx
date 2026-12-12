@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, CircleAlert, CircleCheck, CircleMinus, FolderOpen, HardDrive, RotateCcw, ShieldCheck } from 'lucide-react';
-import type { BackupOverview, BackupSettingsInput } from '@hearth/shared';
+import { Archive, CircleAlert, CircleCheck, CircleMinus, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
+import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { Button, Field, LoadingBlock, Select, Switch, TextInput, toast, toastError } from '../../ui';
+import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
 import { ago, bytes, whenText } from './format';
@@ -39,7 +40,7 @@ export function BackupsSection() {
     }
   };
   useEffect(() => {
-    if (wasRunning && !running && q.data) announce(wasRunning, q.data);
+    if (wasRunning && wasRunning !== 'restore' && !running && q.data) announce(wasRunning, q.data);
     setWasRunning(running);
   }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -53,10 +54,14 @@ export function BackupsSection() {
     onError: toastError,
   });
 
+  // Restoring: the server goes away and comes back with everyone signed out, so this stays up whatever the list query says.
+  if (running === 'restore') return <Restoring />;
   if (q.isLoading) return <LoadingBlock />;
   if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const o = q.data;
   const h = HEALTH[o.health];
+  const m = o.managed;
+  const manualLeft = m ? Math.max(0, m.manualPerDay - m.manualUsed) : null;
 
   return (
     <>
@@ -83,13 +88,26 @@ export function BackupsSection() {
                 {o.kept.length === 1 ? '1 backup' : `${o.kept.length} backups`} · {bytes(o.totalBytes)} on disk
               </dd>
             </div>
-            <div className="set-facts__row">
-              <dt>Other backups</dt>
-              <dd>Not visible to Homewick</dd>
-            </div>
+            {m ? (
+              <div className="set-facts__row">
+                <dt>Backup allowance</dt>
+                <dd>{m.quotaBytes ? `${bytes(o.totalBytes)} used of ${bytes(m.quotaBytes)}` : 'Included with Homewick Cloud'}</dd>
+              </div>
+            ) : (
+              <div className="set-facts__row">
+                <dt>Other backups</dt>
+                <dd>Not visible to Homewick</dd>
+              </div>
+            )}
           </dl>
           <div className="set-buttons adm-buttons">
-            <Button variant="primary" icon={<Archive size={18} />} loading={running === 'backup' || (start.isPending && start.variables === 'run')} disabled={Boolean(running)} onClick={() => start.mutate('run')}>
+            <Button
+              variant="primary"
+              icon={<Archive size={18} />}
+              loading={running === 'backup' || (start.isPending && start.variables === 'run')}
+              disabled={Boolean(running) || manualLeft === 0}
+              onClick={() => start.mutate('run')}
+            >
               {running === 'backup' ? 'Backing up…' : 'Back up now'}
             </Button>
             <Button
@@ -101,6 +119,7 @@ export function BackupsSection() {
               {running === 'restore-test' ? 'Testing…' : 'Test a restore'}
             </Button>
           </div>
+          {m && <p className="adm-help">{manualLeft === 0 ? `You've made ${m.manualPerDay} backups by hand today. Homewick Cloud still makes one every night.` : `You can make ${manualLeft} more ${manualLeft === 1 ? 'backup' : 'backups'} by hand today.`}</p>}
           {o.lastRestoreTest?.message && <p className="adm-help">{o.lastRestoreTest.message}</p>}
           {o.lastAttempt?.state === 'failed' && o.lastAttempt.message && (
             <p className="adm-help adm-bad">
@@ -110,7 +129,9 @@ export function BackupsSection() {
         </Panel>
       </SettingsSection>
 
-      {o.sameDiskAsData && (
+      {m?.lastRestore && <LastRestore r={m.lastRestore} />}
+
+      {!m && o.sameDiskAsData && (
         <Notice tone="warning" icon={<HardDrive size={18} />} title="Backups are on the same disk as Homewick">
           They protect against mistakes and a damaged database, but not against the disk failing. Point BACKUP_DIR at another disk or a separate Docker volume, and copy them somewhere else now and then (docs/BACKUP.md).
         </Notice>
@@ -135,20 +156,34 @@ export function BackupsSection() {
               </li>
             ))}
           </ul>
-          <p className="adm-help">Not included: your .env file and compose.yaml. Keep your own copy of those.</p>
+          <p className="adm-help">
+            {m
+              ? 'Your Homewick Cloud subscription, sign-in security, trusted devices and wall displays are kept as they are when a backup is restored.'
+              : 'Not included: your .env file and compose.yaml. Keep your own copy of those.'}
+          </p>
         </Panel>
       </SettingsSection>
 
       <KeptList o={o} />
-      <ScheduleSettings o={o} />
+      {m ? <ManagedSchedule keepDays={m.keepDays} time={o.settings.time} /> : <ScheduleSettings o={o} />}
     </>
   );
 }
 
 function KeptList({ o }: { o: BackupOverview }) {
   if (o.kept.length === 0) return null;
+  const m = o.managed;
   return (
-    <SettingsSection title="Backups kept" description="Newest first. Older ones are removed by the rules below.">
+    <SettingsSection
+      title="Backups kept"
+      description={
+        !m
+          ? 'Newest first. Older ones are removed by the rules below.'
+          : m.restoreAvailable
+            ? `Newest first. Each is kept for ${m.keepDays} days. Restoring one puts the household back as it was then.`
+            : `Newest first. Each is kept for ${m.keepDays} days. To restore one, contact Homewick Cloud support.`
+      }
+    >
       <Panel>
         <ul className="set-rows">
           {o.kept.map((b) => (
@@ -171,9 +206,118 @@ function KeptList({ o }: { o: BackupOverview }) {
                   </span>
                 </div>
               </div>
+              {m?.restoreAvailable && b.state === 'verified' && b.name && <RestoreButton b={b} o={o} />}
             </li>
           ))}
         </ul>
+      </Panel>
+    </SettingsSection>
+  );
+}
+
+/** Homewick Cloud: restore one of the backups above, confirmed with the admin's PIN. */
+function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
+  const qc = useQueryClient();
+  const m = o.managed!;
+  const left = Math.max(0, m.restoresPerDay - m.restoresUsed);
+  const restore = useMutation({
+    mutationFn: () =>
+      withParentPin(
+        {
+          title: `Restore the backup from ${whenText(b.startedAt)}?`,
+          danger: true,
+          confirmLabel: 'Restore',
+          body: (
+            <div className="adm-restore-body">
+              <p>The household goes back to how it was then. Anything added or changed since will be replaced, including photos and documents.</p>
+              <p>Homewick restarts, which takes a minute, and everyone signs in again. PINs, trusted devices, wall displays and your Homewick Cloud subscription stay as they are now.</p>
+              <p>
+                What it replaces is kept for 7 days: Homewick Cloud support can put it back. {left === 1 ? 'This is the last restore you can start today.' : `You can restore ${left} times today.`}
+              </p>
+            </div>
+          ),
+        },
+        (parentPin) => api.post<{ restore: BackupRestore }>('/api/admin/backups/restore', { name: b.name, parentPin }),
+      ),
+    onSuccess: (done) => {
+      if (done === null) return;
+      toast('Restoring. Homewick is restarting…', 'success');
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
+    onError: toastError,
+  });
+  return (
+    <Button size="sm" icon={<History size={16} />} disabled={Boolean(o.running) || left === 0} loading={restore.isPending} onClick={() => restore.mutate()}>
+      Restore
+    </Button>
+  );
+}
+
+/** While Homewick restarts to restore: wait for it to answer again, then reload (everyone signs in again). */
+function Restoring() {
+  useEffect(() => {
+    let stopped = false;
+    let wentAway = false;
+    const check = async () => {
+      if (stopped) return;
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (res.ok && wentAway) {
+          window.location.reload();
+          return;
+        }
+        if (!res.ok) wentAway = true;
+      } catch {
+        wentAway = true;
+      }
+      setTimeout(check, 2_000);
+    };
+    // Give the server a moment to stop before the first check.
+    const t = setTimeout(check, 2_000);
+    // If the restart was too quick to notice, reload anyway after a while.
+    const fallback = setTimeout(() => window.location.reload(), 90_000);
+    return () => {
+      stopped = true;
+      clearTimeout(t);
+      clearTimeout(fallback);
+    };
+  }, []);
+  return (
+    <SettingsSection title="Restoring">
+      <Notice tone="info" icon={<History size={18} />} title="Homewick is restarting to restore a backup">
+        This takes a minute or two. The page reloads by itself when it's done, and everyone signs in again.
+      </Notice>
+    </SettingsSection>
+  );
+}
+
+function LastRestore({ r }: { r: BackupRestore }) {
+  const when = whenText(r.finishedAt ?? r.requestedAt);
+  if (r.state === 'restored') {
+    return (
+      <Notice tone="success" icon={<History size={18} />} title={`Restored ${when}`}>
+        {r.requestedBy} restored the backup {r.backupName}. {r.message}
+      </Notice>
+    );
+  }
+  if (r.state === 'failed') {
+    return (
+      <Notice tone="warning" icon={<CircleAlert size={18} />} title={`A restore didn't happen (${when})`}>
+        {r.message}
+      </Notice>
+    );
+  }
+  return null;
+}
+
+/** Homewick Cloud runs the backups: nothing to choose. */
+function ManagedSchedule({ keepDays, time }: { keepDays: number; time: string }) {
+  return (
+    <SettingsSection title="Daily backups">
+      <Panel>
+        <p className="adm-help">
+          Homewick Cloud backs up your household every night (after {time}) and keeps each backup for {keepDays} days. Each one is checked before it counts.
+        </p>
       </Panel>
     </SettingsSection>
   );

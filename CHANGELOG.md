@@ -1,5 +1,23 @@
 # What's new in Homewick
 
+## 0.8.3
+
+- Private or deleted albums disappear at once from screens that had them open.
+- Adding a trip, Discover event or vet visit to the calendar twice makes one event, and changes stay in step.
+- A date-night reschedule the calendar refuses keeps the original date.
+- A misspelt time zone is refused; one already saved is read as Europe/London.
+- Free households no longer see a "Try again" for Plus council bins.
+- Settings fits narrow phones and larger text; the wall display preview scrolls with the keyboard.
+
+## 0.8.2
+
+- Admins can see and switch each outside data provider under Settings → Integrations → Data providers.
+- Weather now comes from MET Norway. Open-Meteo still works with a commercial subscription key.
+- Ticketmaster stays available with your own key. Wowcher pages are no longer read.
+- Northern Ireland postcodes are not looked up (type your town instead).
+- Event listings are never sent to an AI model or read aloud.
+- Today offers to install Homewick, then to turn on notifications.
+
 ## 0.8.1
 
 - Improved wall display reliability and automatic recovery.

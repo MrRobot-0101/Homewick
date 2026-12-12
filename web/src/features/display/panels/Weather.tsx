@@ -6,6 +6,7 @@ import { useTimeFormatter } from '../../../lib/hooks';
 import { useClock, useToday } from '../time';
 import { WeatherIcon, WET } from '../WeatherIcon';
 import { SimulatedTag } from '../../demo';
+import { WeatherCredit } from '../../../ui/WeatherCredit';
 
 const deg = (n: number): string => `${Math.round(n)}°`;
 
@@ -54,6 +55,7 @@ export function WeatherNow({ forecast, className }: { forecast: WeatherForecast;
             <span>{rain.text}</span>
           </p>
         )}
+        <WeatherCredit forecast={forecast} link={false} className="wd-now__credit" />
       </div>
     </section>
   );

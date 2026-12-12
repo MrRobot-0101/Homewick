@@ -1,6 +1,6 @@
 import type { SourceAdapter } from './types.js';
 import { icsFeeds } from './events/icsfeeds.js';
-import { skiddle } from './events/skiddle.js';
+import { skiddleFeed } from './events/skiddle-feed.js';
 import { ticketmaster } from './events/ticketmaster.js';
 import { OFFER_SOURCES } from './offers/index.js';
 
@@ -8,7 +8,11 @@ import { OFFER_SOURCES } from './offers/index.js';
  * Every Discover source, in the order they run. Adding a source = one file + one line here
  * (events) or in `offers/index.ts` (offers). See `types.ts`.
  */
-export const EVENT_SOURCES: SourceAdapter[] = [ticketmaster, skiddle, icsFeeds] as SourceAdapter[];
+/*
+ * Withdrawn 2026-12-12 and removed: the Skiddle Events API adapter ('skiddle'; replaced by the affiliate feeds)
+ * and the Wowcher website reader ('wowcher'). Their stored listings stay in the database, hidden (core/providers).
+ */
+export const EVENT_SOURCES: SourceAdapter[] = [ticketmaster, skiddleFeed, icsFeeds] as SourceAdapter[];
 
 export function allSources(): SourceAdapter[] {
   return [...EVENT_SOURCES, ...OFFER_SOURCES];

@@ -262,10 +262,15 @@ describe('Cloud configuration', () => {
     // Without the managed AI gateway a Cloud household does not start, so Ember can never fall back to a household's own key.
     expect(() => cloudConfig(base, '/data')).toThrow(/HOMEWICK_AI_GATEWAY/);
     expect(() => cloudConfig({ ...base, HOMEWICK_AI_GATEWAY_URL: 'http://tenant-bridge-gateway:18391' }, '/data')).toThrow(/HOMEWICK_AI_GATEWAY/);
-    expect(cloudConfig({ ...base, HOMEWICK_AI_GATEWAY_URL: 'http://tenant-bridge-gateway:18391', HOMEWICK_AI_GATEWAY_TOKEN: 'x'.repeat(40) }, '/data')).toEqual({
+    const gateway = { HOMEWICK_AI_GATEWAY_URL: 'http://tenant-bridge-gateway:18391', HOMEWICK_AI_GATEWAY_TOKEN: 'x'.repeat(40) };
+    expect(cloudConfig({ ...base, ...gateway }, '/data')).toEqual({
       installationId: HOUSE,
       licenceFile: '/data/cloud/licence',
       statusFile: '/data/cloud/status.json',
+      restore: false,
     });
+    // Restoring from Settings restarts Homewick: only once the host says it restarts it.
+    expect(cloudConfig({ ...base, ...gateway, HOMEWICK_CLOUD_RESTORE: '1' }, '/data')?.restore).toBe(true);
+    expect(cloudConfig({ ...base, ...gateway, HOMEWICK_CLOUD_RESTORE: 'yes' }, '/data')?.restore).toBe(false);
   });
 });

@@ -25,7 +25,7 @@ import type {
   PetWeight,
   PetsToday,
 } from '@hearth/shared';
-import { addDays, badRequest, forbidden, httpError, localDate, localTime, newId, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
 import { SPECIES, SPECIES_EMOJI, TIME_RE, isRealDate, limitProblem, money, nextAllowedAt, quantityText, shortDay, stepBack, stepDate, waitText, walksByDefault } from './logic.js';
 import { requireStepUp } from '../../core/auth.js';
 import { TRASH, recordActivity, whoIs, type PetsPlatform } from './platform.js';
@@ -1004,7 +1004,13 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     return store.appointment(id, viewerOf(req));
   });
 
-  app.patch('/api/pets/appointments/:apptId', { config: { adult: true } }, async (req): Promise<PetAppointment> => {
+  // Changing a visit, deleting it, and putting it on or taking it off the calendar take turns per visit,
+  // so each sees the one before's event (an add and a move at once leave one event, on the new date).
+  const oneAtATime = keyedQueue();
+
+  app.patch('/api/pets/appointments/:apptId', { config: { adult: true } }, (req) => oneAtATime(idOf(req, 'apptId'), () => editAppointment(req)));
+
+  async function editAppointment(req: FastifyRequest): Promise<PetAppointment> {
     const row = store.appointmentRow(idOf(req, 'apptId'));
     const p = parse(appointmentPatch, req.body);
     update(
@@ -1045,9 +1051,11 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       });
     }
     return store.appointment(row.id, viewerOf(req));
-  });
+  }
 
-  app.delete('/api/pets/appointments/:apptId', { config: { adult: true } }, async (req): Promise<{ ok: true }> => {
+  app.delete('/api/pets/appointments/:apptId', { config: { adult: true } }, (req) => oneAtATime(idOf(req, 'apptId'), () => deleteAppointment(req)));
+
+  async function deleteAppointment(req: FastifyRequest): Promise<{ ok: true }> {
     const row = store.appointmentRow(idOf(req, 'apptId'));
     const pet = store.petRow(row.pet_id);
     remove('pets_appointments', row.id);
@@ -1059,7 +1067,7 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     changed(true);
     recordActivity(app, req, { action: 'deleted', recordType: 'appointment', recordId: row.id, summary: `${whoIs(store, req)} deleted ${pet.name}'s vet visit on ${shortDay(row.date)}`, url: `/pets/${pet.id}/vet` });
     return { ok: true };
-  });
+  }
 
   /* ─────────────────────── The calendar event for a visit ──────────────────── */
   // The calendar's own routes are called in-process as the person asking, so its rules
@@ -1109,7 +1117,9 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
   }
 
   /** "Add to calendar": the server makes the event (once) and keeps the link. */
-  app.post('/api/pets/appointments/:apptId/calendar', { config: { adult: true } }, async (req): Promise<PetAppointment> => {
+  app.post('/api/pets/appointments/:apptId/calendar', { config: { adult: true } }, (req) => oneAtATime(idOf(req, 'apptId'), () => putOnCalendar(req)));
+
+  async function putOnCalendar(req: FastifyRequest): Promise<PetAppointment> {
     const row = store.appointmentRow(idOf(req, 'apptId'));
     const viewer = viewerOf(req);
     if (row.event_id && !eventGone(row.event_id)) return store.appointment(row.id, viewer);
@@ -1121,20 +1131,21 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     if (res.status >= 300 || typeof res.body?.id !== 'string') {
       throw httpError(res.status >= 400 ? res.status : 502, res.body?.error ?? 'calendar', res.body?.message ?? 'The calendar could not take this visit just now');
     }
-    // Two taps at once: keep the first event and take the second straight off again.
-    const now = store.q.appointment.get(row.id) as AppointmentRow | undefined;
-    if (!now) {
+    // Two taps at once wait their turn above, so the link is still empty here. The pet itself may have
+    // been deleted meanwhile (that takes all its visits at once, outside this queue): then the event goes too.
+    if (!store.q.appointment.get(row.id)) {
       await dropEvent(req, res.body.id);
       throw httpError(404, 'not_found', 'No such appointment');
     }
-    if (now.event_id && !eventGone(now.event_id)) await dropEvent(req, res.body.id);
-    else update('pets_appointments', row.id, { event_id: res.body.id });
+    update('pets_appointments', row.id, { event_id: res.body.id });
     changed(true);
     return store.appointment(row.id, viewer);
-  });
+  }
 
   /** "Take off the calendar". */
-  app.delete('/api/pets/appointments/:apptId/calendar', { config: { adult: true } }, async (req): Promise<PetAppointment> => {
+  app.delete('/api/pets/appointments/:apptId/calendar', { config: { adult: true } }, (req) => oneAtATime(idOf(req, 'apptId'), () => takeOffCalendar(req)));
+
+  async function takeOffCalendar(req: FastifyRequest): Promise<PetAppointment> {
     const row = store.appointmentRow(idOf(req, 'apptId'));
     if (row.event_id) {
       if (!(await dropEvent(req, row.event_id))) throw httpError(502, 'calendar', 'The calendar would not let that event go — try deleting it from the calendar');
@@ -1142,7 +1153,7 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       changed(true);
     }
     return store.appointment(row.id, viewerOf(req));
-  });
+  }
 
   /* ─────────────────────── Vaccinations & treatments record ────────────────── */
 

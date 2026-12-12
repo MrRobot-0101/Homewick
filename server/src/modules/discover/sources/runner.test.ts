@@ -185,20 +185,27 @@ describe('admin source routes', () => {
     expect(res.body.aiCalls).toBe(0);
     expect(res.body.syncIntervalMinutes).toBe(360);
     const ids = res.body.sources.map((s: { id: string }) => s.id);
-    expect(ids).toEqual(expect.arrayContaining(['ticketmaster', 'skiddle', 'icsfeeds', 'wowcher']));
-    expect(res.body.sources.find((s: { id: string }) => s.id === 'wowcher')).toMatchObject({ verified: true, needsKey: false, enabled: true, ready: false });
-    expect(res.body.sources.find((s: { id: string }) => s.id === 'skiddle')).toMatchObject({ verified: false, needsKey: true, ready: false });
+    expect(ids).toEqual(['ticketmaster', 'skiddle-feed', 'icsfeeds', 'awin']);
+    // Withdrawn: the Skiddle Events API and the Wowcher website reader are gone from the list.
+    expect(ids).not.toContain('skiddle');
+    expect(ids).not.toContain('wowcher');
+    // Licensed feeds stay off until the operator records the agreement; the admin page says why.
+    const skiddle = res.body.sources.find((s: { id: string }) => s.id === 'skiddle-feed');
+    expect(skiddle).toMatchObject({ licensed: false, enabled: false, ready: false, providerId: 'skiddle-affiliate', status: 'off' });
+    expect(skiddle.message).toMatch(/agreement/);
+    expect(res.body.sources.find((s: { id: string }) => s.id === 'awin')).toMatchObject({ licensed: false, enabled: false });
+    expect(res.body.sources.find((s: { id: string }) => s.id === 'icsfeeds')).toMatchObject({ licensed: true });
   });
 
-  it('keys go in, never come out; config lines must be public web addresses', async () => {
-    const key = 'abcdefghijklmnop1234';
-    const res = await t.api('PATCH', '/api/discover/admin/sources/skiddle', { key });
-    expect(res.status).toBe(200);
-    expect(JSON.stringify(res.body)).not.toContain(key);
-    expect(res.body.keyMask).toMatch(/1234$/);
-    expect(JSON.stringify((await t.api('GET', '/api/discover/admin/sources')).body)).not.toContain(key);
-    // Sending the mask back keeps the key.
-    expect((await t.api('PATCH', '/api/discover/admin/sources/skiddle', { key: res.body.keyMask })).body.keyMask).toBe(res.body.keyMask);
+  it('an admin cannot switch on a source whose provider is not licensed here', async () => {
+    const res = await t.api('PATCH', '/api/discover/admin/sources/awin', { enabled: true });
+    expect(res.status).toBe(409);
+    expect((await t.api('POST', '/api/discover/admin/sources/awin/sync')).body).toMatchObject({ licensed: false, apiCallsToday: 0 });
+  });
+
+  it('keys live in Settings or on the server; config lines must be public web addresses', async () => {
+    expect((await t.api('PATCH', '/api/discover/admin/sources/ticketmaster', { key: 'abcdefghijklmnop1234' })).status).toBe(400);
+    expect((await t.api('PATCH', '/api/discover/admin/sources/awin', { key: 'abcdefghijklmnop1234' })).status).toBe(400);
 
     expect((await t.api('PATCH', '/api/discover/admin/sources/icsfeeds', { config: ['http://127.0.0.1/x.ics'] })).status).toBe(400);
     const ok = await t.api('PATCH', '/api/discover/admin/sources/icsfeeds', { config: ['https://example.org/events.ics'] });
@@ -209,8 +216,8 @@ describe('admin source routes', () => {
     const sam = await t.addMember({ name: 'Sam' });
     for (const [method, url] of [
       ['GET', '/api/discover/admin/sources'],
-      ['PATCH', '/api/discover/admin/sources/skiddle'],
-      ['POST', '/api/discover/admin/sources/skiddle/sync'],
+      ['PATCH', '/api/discover/admin/sources/skiddle-feed'],
+      ['POST', '/api/discover/admin/sources/skiddle-feed/sync'],
       ['POST', '/api/discover/admin/sync'],
     ] as const) {
       const r = await t.app.inject({ method, url, headers: { cookie: sam.cookie }, payload: method === 'GET' ? undefined : {} });

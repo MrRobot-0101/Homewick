@@ -939,6 +939,8 @@ export interface WeatherForecast {
   hourly: WeatherHour[];
   /** Today + up to 9 days. */
   daily: WeatherDay[];
+  /** Who the forecast came from, to be shown with it (the provider's licence asks for this). Null when unavailable. */
+  attribution?: { text: string; url: string; licence?: string } | null;
 }
 
 export interface Bin {
@@ -1779,6 +1781,7 @@ export * from './house.js';
 export * from './moving.js';
 export * from './money.js';
 export * from './vehicles.js';
+export * from './providers.js';
 export * from './meals.js';
 export * from './smarthome.js';
 export * from './discover.js';

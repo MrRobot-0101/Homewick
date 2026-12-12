@@ -198,3 +198,4 @@
 .dsc-toast__action:hover { background: color-mix(in srgb, var(--bg) 26%, transparent); }
 @keyframes dsc-rise { from { transform: translateY(24px); opacity: 0; } }
 @media (min-width: 900px) { .dsc-toasts { bottom: var(--space-6); } }
+.dsc-outlook__credit { margin-top: var(--space-1); }

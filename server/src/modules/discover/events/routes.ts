@@ -13,7 +13,7 @@ import type {
   LocalEventCategory,
   LocalEventPage,
 } from '@hearth/shared';
-import { addDays, badRequest, forbidden, httpError, isIsoDate, notFound, nowIso, originOf, parse } from '../../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, isIsoDate, keyedQueue, notFound, nowIso, originOf, parse } from '../../../core/util.js';
 import { entitled } from '../../../core/licensing/index.js';
 import { plusRequired } from '../../../core/licensing/service.js';
 import { buildFeed, type FeedItem } from '../feeds/ics.js';
@@ -154,7 +154,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
       const memberId = memberOnly(req);
       const { id } = parse(idParams, req.params);
       const { on } = parse(markBody, req.body ?? {});
-      if (!svc.store.get(id)) throw notFound('That event is no longer listed');
+      if (!svc.visibleGet(id)) throw notFound('That event is no longer listed');
       svc.store.setMark(id, memberId, mark, on, nowIso());
       app.bus.publish('discover');
       return svc.get(id, viewerOf(req))!;
@@ -163,17 +163,21 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   /* ── Add to the household calendar (always an explicit action) ── */
 
-  app.post('/api/discover/local/:id/calendar', async (req): Promise<LocalEvent> => {
+  // Two adds at once take turns, so the second sees the first one's entry rather than making another.
+  const oneAtATime = keyedQueue();
+  app.post('/api/discover/local/:id/calendar', (req) => oneAtATime((req.params as { id: string }).id, () => addToCalendar(req)));
+
+  async function addToCalendar(req: FastifyRequest): Promise<LocalEvent> {
     const memberId = memberOnly(req);
     const { id } = parse(idParams, req.params);
     const input = parse(calendarBody, req.body ?? {});
-    const e = svc.store.get(id);
+    const e = svc.visibleGet(id);
     if (!e) throw notFound('That event is no longer listed');
     if (e.status === 'cancelled') throw badRequest('That event has been cancelled');
     if (!app.services.calendar) throw httpError(503, 'calendar_unavailable', 'The calendar is not available right now');
     const existing = svc.liveCalendarLinks().get(id);
     if (existing) throw httpError(409, 'already_added', 'That event is already on the calendar');
-    const sources = svc.store.links(id).map((l) => ({ label: l.label, url: l.data.url }));
+    const sources = svc.visibleLinks(id).map((l) => ({ label: l.label, url: l.data.url }));
     const allDay = input.allDay ?? e.allDay;
     const timedEnd = e.endUtc ?? new Date(Date.parse(e.startUtc) + 3_600_000).toISOString();
     const payload = {
@@ -209,7 +213,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     });
     app.bus.publish('discover');
     return svc.get(id, viewerOf(req))!;
-  });
+  }
 
   app.services.calendar?.onEventDeleted((calendarEventId) => {
     svc.store.removeCalendarLink(calendarEventId);
@@ -379,7 +383,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     const tz = svc.tz();
     const from = addDays(svc.today(), -7);
     const to = addDays(svc.today(), 400);
-    const links = (e: EventRow) => [...new Map(svc.store.links(e.id).map((l) => [l.sourceId, { label: l.label, url: l.data.url }])).values()];
+    const links = (e: EventRow) => [...new Map(svc.visibleLinks(e.id).map((l) => [l.sourceId, { label: l.label, url: l.data.url }])).values()];
     const items = (rows: EventRow[]) => rows.slice(0, 3000).map((e) => toFeedItem(e, links(e)));
     if (tok.kind === 'member') {
       if (key !== 'me' || !tok.memberId) throw notFound('Not found');

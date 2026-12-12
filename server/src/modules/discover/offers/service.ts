@@ -22,6 +22,7 @@ export const isGrownUp = (v: Viewer) => v.role === 'admin' || v.role === 'adult'
 
 const SOURCE_LABELS: Record<string, string> = {
   wowcher: 'Wowcher',
+  awin: 'Awin',
   email: 'Imported email',
   link: 'Shared link',
   manual: 'Added by hand',
@@ -48,7 +49,15 @@ export interface OffersContext {
   codes: Set<ID>;
   names: Map<ID, string>;
   dayLabel: (iso: string) => string;
+  /**
+   * May this stored offer be shown here? A feed-collected offer ('source') only while its provider is active
+   * (core/providers); the family's own offers (email, link, typed in) always. Hidden offers stay in the database.
+   */
+  shown?: (row: OfferRow) => boolean;
 }
+
+/** Whether a stored offer may be shown (see `OffersContext.shown`). */
+export const offerShown = (ctx: Pick<OffersContext, 'shown'>, row: OfferRow): boolean => (ctx.shown ? ctx.shown(row) : true);
 
 export function offersContext(app: FastifyInstance, store: OffersStore): OffersContext {
   const s = app.settings.get();
@@ -68,6 +77,7 @@ export function offersContext(app: FastifyInstance, store: OffersStore): OffersC
   }
   return {
     store,
+    shown: (row) => row.origin !== 'source' || app.providers.sourceVisible(row.sourceId),
     tz,
     today,
     home: typeof s.latitude === 'number' && typeof s.longitude === 'number' ? { latitude: s.latitude, longitude: s.longitude } : null,
@@ -185,6 +195,7 @@ export function listOffers(ctx: OffersContext, viewer: Viewer, q: OfferQuery): {
   const people = q.people ?? 2;
   const out: Offer[] = [];
   for (const row of rows) {
+    if (!offerShown(ctx, row)) continue;
     const o = toView(row, ctx, viewer, marks);
     if (!q.includeHidden && o.hidden) continue;
     if (q.saved && !o.saved) continue;
@@ -238,6 +249,7 @@ export function calendarEntries(ctx: OffersContext, from: IsoDate, to: IsoDate, 
   const within = (a: IsoDate, b: IsoDate) => b >= from && a <= to;
   const rows = opts.withdrawn ? ctx.store.offers("status IN ('active', 'withdrawn')") : ctx.store.offers("status = 'active'");
   for (const o of rows) {
+    if (!offerShown(ctx, o)) continue;
     const eligible = !o.membershipKey || ctx.held.has(o.membershipKey);
     const push = (item: OfferCalendarItem) => out.push({ item, row: o });
     if (want.memberEvents && o.eventStart && o.kinds.includes('member-event')) {

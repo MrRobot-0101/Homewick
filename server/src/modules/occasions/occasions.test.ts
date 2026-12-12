@@ -5,6 +5,7 @@ import type {
   BucketListItem,
   CostItem,
   DateIdea,
+  DeletedItem,
   FormerMemberArchive,
   DateNightPlan,
   EventOccurrence,
@@ -1655,6 +1656,48 @@ describe('date nights, wishlists and the bucket list: fixes after review', () =>
     expect((await t.api('DELETE', `/api/events/${again.calendarEventId}`)).status).toBe(200);
     expect((await t.api<DateIdea[]>('GET', '/api/occasions/date-ideas')).body[0]).toMatchObject({ calendarEventId: null, calendarDate: null });
     expect(t.app.db.prepare('SELECT event_id FROM occasions_date_ideas WHERE id = ?').get(idea.id)).toEqual({ event_id: null });
+  });
+
+  it('a move the calendar refuses leaves the original entry where it was, still linked', async () => {
+    const f = await family(t);
+    const idea = (await t.api<DateIdea>('POST', '/api/occasions/date-ideas', { title: 'Tapas' })).body;
+    const both = [f.alex.member.id, f.jo.member.id];
+    const evening = (date: string) => ({ date, start: `${date}T19:00:00.000Z`, end: `${date}T22:00:00.000Z` });
+    const eventId = (await t.api<DateIdea>('POST', `/api/occasions/date-ideas/${idea.id}/calendar`, { ...evening('2026-12-09'), memberIds: both })).body.calendarEventId!;
+    expect(eventId).toBeTruthy();
+    const tapas = async () => (await t.api<EventOccurrence[]>('GET', '/api/events?from=2026-12-01&to=2026-12-31')).body.filter((e) => e.title === 'Tapas');
+    const binned = async () => (await t.api<DeletedItem[]>('GET', '/api/trash')).body.filter((d) => d.recordId === eventId);
+
+    // Jo leaves; moving it with the old list of people is refused...
+    expect((await t.api('DELETE', `/api/members/${f.jo.member.id}`, { parentPin: TEST_PIN })).status).toBe(200);
+    const refused = await t.api('POST', `/api/occasions/date-ideas/${idea.id}/calendar`, { ...evening('2026-12-10'), memberIds: both });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.status).toBeLessThan(500);
+    // ...and nothing has changed: the entry is still on the 9th, not in Recently deleted, and the idea still points at it.
+    expect(await binned()).toEqual([]);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${eventId}`)).body).toMatchObject({ id: eventId, start: '2026-12-09T19:00:00.000Z' });
+    expect((await tapas()).map((e) => e.id)).toEqual([eventId]);
+    expect((await t.api<DateIdea[]>('GET', '/api/occasions/date-ideas')).body[0]).toMatchObject({ calendarEventId: eventId, calendarDate: '2026-12-09' });
+
+    // A move that works leaves exactly one entry, on the new evening, linked.
+    const moved = await t.api<DateIdea>('POST', `/api/occasions/date-ideas/${idea.id}/calendar`, { ...evening('2026-12-10'), memberIds: [f.alex.member.id] });
+    expect(moved.status).toBe(200);
+    expect(moved.body).toMatchObject({ calendarDate: '2026-12-10' });
+    expect((await tapas()).map((e) => [e.id, e.start])).toEqual([[moved.body.calendarEventId, '2026-12-10T19:00:00.000Z']]);
+  });
+
+  it('two adds at once on the same idea make one entry', async () => {
+    const f = await family(t);
+    const idea = (await t.api<DateIdea>('POST', '/api/occasions/date-ideas', { title: 'Bowling' })).body;
+    const body = { date: '2026-12-09', start: '2026-12-09T19:00:00.000Z', end: '2026-12-09T22:00:00.000Z', memberIds: [f.alex.member.id, f.jo.member.id] };
+    const [a, b] = await Promise.all([
+      t.api<DateIdea>('POST', `/api/occasions/date-ideas/${idea.id}/calendar`, body),
+      as<DateIdea>(t, f.jo.cookie, 'POST', `/api/occasions/date-ideas/${idea.id}/calendar`, body),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const live = (await t.api<EventOccurrence[]>('GET', '/api/events?from=2026-12-01&to=2026-12-31')).body.filter((e) => e.title === 'Bowling');
+    expect(live).toHaveLength(1);
+    expect((await t.api<DateIdea[]>('GET', '/api/occasions/date-ideas')).body.find((i) => i.id === idea.id)!.calendarEventId).toBe(live[0].id);
   });
 
   it('tells the people getting a wishlist item when it changes or goes — never the owner', async () => {

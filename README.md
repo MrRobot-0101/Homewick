@@ -18,7 +18,7 @@ Self-hosted Free requires no account or subscription. Plus is an optional £39.9
 > [!WARNING]
 > **Early release.** Homewick is in active development. It runs a real household every day, but things are
 > likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
-> pin a release (`HOMEWICK_TAG=0.8.1`) if you would rather update when you choose.
+> pin a release (`HOMEWICK_TAG=0.8.3`) if you would rather update when you choose.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -142,7 +142,7 @@ to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 docker compose pull && docker compose up -d
 ```
 
-`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.8.1` in
+`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.8.3` in
 `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).
@@ -160,7 +160,7 @@ services; they have not yet been verified against every real service.
 
 | Integration | Needs | Notes |
 | --- | --- | --- |
-| Weather (Open-Meteo) | Nothing | Your home coordinates are sent |
+| Weather (MET Norway) | Nothing | Your home coordinates, rounded, are sent. Shown as "Weather data from MET Norway" |
 | Bank holidays (gov.uk) | Nothing | Public list, nothing about you is sent |
 | Subscribed calendars | Calendar addresses | Any `.ics` calendar |
 | Google Calendar two-way sync | **Google client ID and secret**, `https://` | Each adult connects their own account |
@@ -204,7 +204,7 @@ switched off. Homewick's core functionality does not require an AI provider.
 ## Other notices
 
 - **Not affiliated.** Homewick is not affiliated with or endorsed by any AI provider, Google, Home Assistant,
-  Ticketmaster, Skiddle, Wowcher, Octopus Energy, Open-Meteo, the DVLA, any council, or any other service it
+  Ticketmaster, Skiddle, Awin, Octopus Energy, MET Norway, Open-Meteo, the DVLA, any council, or any other service it
   can connect to. Their names are trademarks of their owners.
 - **Not for emergencies.** The emergency page in Our home and Homewick's reminders do not replace calling the
   emergency services. Reminders and notifications can arrive late or not at all.
