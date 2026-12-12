@@ -1,5 +1,9 @@
 # What's new in Homewick
 
+## 0.8.5
+
+- The Licence page now says Homewick Cloud is available for UK households, with a link to see the plan.
+
 ## 0.8.4
 
 - New Medicines area: doses due today, "when needed" limits, stock and refills, and reminders.
