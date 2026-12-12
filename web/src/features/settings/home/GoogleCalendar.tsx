@@ -18,14 +18,14 @@ import { PlusNotice } from '../../../lib/licence';
 
 /** What to say when Google sends someone back without a connection. */
 const PROBLEMS: Record<string, string> = {
-  expired: 'That took too long, or the page had already been used. Nothing was connected — please try again.',
-  denied: 'You chose not to give Homewick access, so nothing was connected.',
-  permission: "Homewick wasn't given permission to see and change your calendars. Try again, and on Google's screen leave the calendar box ticked.",
-  no_refresh: "Google didn't give Homewick lasting access. Please try again.",
-  not_configured: "Google Calendar hasn't been set up on this Homewick yet.",
-  unreachable: "Homewick couldn't reach Google. Check the internet connection and try again.",
-  exchange: "Google turned down this Homewick's details. Whoever runs Homewick should check the client ID and client secret in Settings → Integrations.",
-  google: 'Google reported a problem and nothing was connected. Please try again.',
+  expired: 'That took too long. Please try again.',
+  denied: "Access wasn't given, so nothing was connected.",
+  permission: "Calendar permission wasn't given. Try again and leave the calendar box ticked.",
+  no_refresh: "Google didn't grant lasting access. Please try again.",
+  not_configured: "Google Calendar isn't set up yet.",
+  unreachable: "Couldn't reach Google. Please try again.",
+  exchange: "Google rejected the client ID or secret in Settings → Integrations.",
+  google: 'Google reported a problem. Please try again.',
 };
 
 const formatNames = (names: string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
@@ -99,7 +99,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
   const blocked = s ? redirectProblem(s.redirectUri) : null;
 
   return (
-    <SettingsSection title="Google Calendar" description="Brings your Google calendars into Homewick and keeps them up to date.">
+    <SettingsSection title="Google Calendar">
       <PlusNotice feature="calendar.googleSync" compact />
       {problem && (
         <Callout
@@ -130,14 +130,8 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
               <Settings2 size={22} />
             </span>
             <div className="hs-gintro__text">
-              <strong>Not set up on this Homewick yet</strong>
-              {isAdmin ? (
-                <span className="muted">It's free and takes about ten minutes, once.</span>
-              ) : (
-                <span className="muted">
-                  Ask {admins.length ? formatNames(admins) : 'whoever runs Homewick'} to set up Google Calendar in Settings → Integrations.
-                </span>
-              )}
+              <strong>Not set up yet</strong>
+              {!isAdmin && <span className="muted">Ask {admins.length ? formatNames(admins) : 'an admin'} to set it up.</span>}
             </div>
             {isAdmin && !inGuide && (
               <Link className="h-btn h-btn--primary h-btn--md hs-gintro__action" to="/settings/integrations">
@@ -149,7 +143,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
         </Panel>
       ) : !s.canConnect || !isAdult ? (
         <Callout tone="neutral" icon={<Lock size={16} />}>
-          Adults can each connect their own Google Calendar here.
+          Adults only.
         </Callout>
       ) : (
         <>
@@ -160,7 +154,6 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
               </span>
               <div className="hs-gintro__text">
                 <strong>Connect your own Google account</strong>
-                <span className="muted">Sign in with Google and choose which calendars to bring in.</span>
               </div>
               <Button className="hs-gintro__action" variant="primary" onClick={() => connect.mutate()} loading={connect.isPending} disabled={waiting}>
                 Connect Google Calendar

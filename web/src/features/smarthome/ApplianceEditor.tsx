@@ -147,7 +147,7 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
       {form.mode === 'state' && sensorStates.length > 0 && (
         <fieldset className="sh-statepicks">
           <legend>Which of these mean it is running?</legend>
-          <p className="muted">Leave them all unticked to use the usual words (“running”, “rinse”, “drying”…).</p>
+          <p className="muted">Leave unticked for the usual words.</p>
           <div className="sh-statepicks__list">
             {sensorStates.map((state) => (
               <Checkbox key={state} checked={form.runningStates.includes(state)} onChange={(on) => toggleState(state, on)} label={state.replace(/_/g, ' ')} />

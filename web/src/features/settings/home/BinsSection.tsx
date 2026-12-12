@@ -92,7 +92,6 @@ export function BinsSection() {
 
       <SettingsSection
         title="Your bins"
-        description={councilName ? `Bins marked “From the council” get their dates from ${councilName}.` : undefined}
         actions={
           isAdult &&
           bins.length > 0 && (

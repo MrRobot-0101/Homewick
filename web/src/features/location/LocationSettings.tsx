@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
-import { BellRing, Clock, EyeOff, LocateFixed, MapPin, Pause, Play, Radio, Smartphone, Trash2, Users } from 'lucide-react';
+import { BellRing, EyeOff, LocateFixed, Pause, Play, Radio, Smartphone } from 'lucide-react';
 import clsx from 'clsx';
 import type { LocationPrefsInput, LocationRecipient, LocationShareWith, LocationSharingState, TravelMode } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
@@ -142,7 +142,7 @@ function RetentionPanel() {
           ) : settings.isError ? (
             <LoadProblem what="this setting" onRetry={() => settings.refetch()} />
           ) : (
-            <Field label="Keep each person's latest position for at most" hint="Older positions are deleted automatically. This applies to everyone in the family.">
+            <Field label="Keep each person's latest position for at most" hint="Applies to everyone.">
               <Select
                 value={current}
                 disabled={save.isPending}
@@ -168,11 +168,11 @@ function RetentionPanel() {
 }
 
 const BLOCKED_HELP = isNativeShell()
-  ? "Location is switched off for Homewick on this phone. Open your phone's Settings, find Homewick under Apps, allow Location, then try again."
-  : "This browser has been told not to give Homewick your location. Tap the padlock (or site settings) next to the address bar, set Location to Allow, then try again.";
+  ? "Allow Location for Homewick in your phone's Settings."
+  : "Allow Location in this browser's site settings.";
 
 const UNSUPPORTED_HELP =
-  "This device can't give Homewick its location. Browsers only allow it over a secure (https) connection — open Homewick on your phone through its https address, or use the Homewick app.";
+  "Needs an https address or the Homewick app.";
 
 function SharingPanel() {
   const { me } = useAuth();
@@ -272,7 +272,6 @@ function SharingPanel() {
   const state = prefs.state ?? (prefs.sharing ? 'on' : 'off');
   const shareWith: LocationShareWith = prefs.shareWith ?? (prefs.visibleToFamily ? 'everyone' : 'nobody');
   const recipients = prefs.recipients ?? [];
-  const keptFor = hoursText(prefs.keptForHours ?? 24);
   const others = members.filter((m) => m.id !== me?.id);
   const chosen = prefs.shareWithMemberIds ?? [];
 
@@ -359,12 +358,12 @@ function SharingPanel() {
         )}
         {state === 'on' && !blocked && !unsupported && permission === 'prompt' && (
           <LocNote tone="info" icon={<Smartphone size={18} />} title="This device isn't sending your location yet">
-            Sharing is on for you, but this device hasn't been allowed to use its location. Tap “Use this device” if you'd like it to report too.
+            Tap “Use this device” to report from it.
           </LocNote>
         )}
         {prefs.sharing && problem === 'unavailable' && (
           <LocNote tone="info" title="Couldn't find you just now">
-            The device didn't come back with a position. It usually works better near a window or outside.
+            Try near a window or outside.
           </LocNote>
         )}
 
@@ -396,7 +395,7 @@ function SharingPanel() {
           disabled={shareWith !== 'everyone' || save.isPending}
           onChange={(showOnDisplay) => setPref({ showOnDisplay })}
           label="Show “At home” or “Out” on the wall display"
-          description={shareWith === 'everyone' ? 'Just those words — never the place or where you are.' : 'Only when everyone can see where you are, as anyone can read the wall display.'}
+          description={shareWith === 'everyone' ? 'Never the place itself.' : 'Needs sharing with everyone.'}
         />
 
         <div className="loc-field">
@@ -415,38 +414,6 @@ function SharingPanel() {
           </span>
         </p>
       </div>
-
-      {/* The switch comes first; how it works follows for anyone who wants to read it. */}
-      <ul className="loc-facts">
-        <li>
-          <BellRing size={18} aria-hidden />
-          <span>
-            Homewick uses where you are for two things: a nudge when it's <strong>time to leave</strong> for something in the calendar, and reminders when you <strong>arrive at or leave</strong> a saved place.
-          </span>
-        </li>
-        <li>
-          <MapPin size={18} aria-hidden />
-          <span>It's off until you switch it on, and only you can switch it on — nobody else, not even whoever runs Homewick.</span>
-        </li>
-        <li>
-          <Clock size={18} aria-hidden />
-          <span>
-            Only your latest position is kept — never a trail of where you've been — and for no more than <strong>{keptFor}</strong>.
-          </span>
-        </li>
-        <li>
-          <Users size={18} aria-hidden />
-          <span>You choose who sees it. Grown-ups you share with see where you are; children only ever see the place, such as “At School”. It never appears in the activity log or search.</span>
-        </li>
-        <li>
-          <Smartphone size={18} aria-hidden />
-          <span>Your phone only sends its location while Homewick is open on it.</span>
-        </li>
-        <li>
-          <Trash2 size={18} aria-hidden />
-          <span>Switch it off or pause it and your position is deleted straight away.</span>
-        </li>
-      </ul>
     </section>
   );
 }

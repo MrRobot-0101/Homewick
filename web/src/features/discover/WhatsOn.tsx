@@ -99,8 +99,8 @@ export function WhatsOn({ onAdd }: { onAdd: (draft: CalendarDraft) => void }) {
             title="Shows and gigs near you"
             body={
               isAdmin
-                ? `Add a free Ticketmaster API key to list shows and gigs near ${settings?.locationName || 'home'}.`
-                : `Ask a family admin to add a free Ticketmaster key in Settings to list shows and gigs near ${settings?.locationName || 'home'}.`
+                ? 'Add a Ticketmaster key to see local shows.'
+                : 'Ask a family admin to add a Ticketmaster key.'
             }
             action={
               isAdmin ? (

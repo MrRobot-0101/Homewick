@@ -68,13 +68,13 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
     const ok = on
       ? await confirmDialog({
           title: 'Send Homewick changes to Google?',
-          body: 'Events you add, change or delete in Homewick will change in Google too, on calendars set to “Both ways”.',
+          body: 'On calendars set to “Both ways”.',
           confirmLabel: 'Turn on',
         })
       : status.pendingChanges === 0 ||
         (await confirmDialog({
           title: 'Stop sending to Google?',
-          body: `${plural(status.pendingChanges, 'change')} not sent yet will stay in Homewick only. Events from Google become read-only in Homewick again.`,
+          body: `${plural(status.pendingChanges, 'unsent change')} will stay in Homewick only.`,
           confirmLabel: 'Stop sending',
           danger: true,
         }));
@@ -150,7 +150,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
     save.mutate({
       links: [...current(), { googleCalendarId: row.id, ...(takeNew ? { pushTarget: true } : {}) }],
       busy: row.id,
-      done: takeNew ? `${row.name} is in step — new Homewick events for you go there too` : `${row.name} now shows in Homewick`,
+      done: takeNew ? `${row.name} synced` : `${row.name} synced`,
     });
   };
 
@@ -158,7 +158,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
     const count = row.link?.eventCount ?? 0;
     const ok = await confirmDialog({
       title: `Stop syncing ${row.name}?`,
-      body: `${count ? `Its ${plural(count, 'event')} will disappear from Homewick.` : 'Homewick will stop showing this calendar.'} Nothing changes in Google Calendar.`,
+      body: count ? `${plural(count, 'event')} will be removed from Homewick.` : undefined,
       confirmLabel: 'Stop syncing',
       danger: true,
     });
@@ -191,7 +191,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
             </Button>
           }
         >
-          This happens if access was removed in your Google account, or after a long time unused. Nothing has been lost.
+          Nothing has been lost.
         </Callout>
       )}
 
@@ -254,7 +254,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
 
       {working && calendars.isSuccess && status.links.length === 0 && rows.length > 0 && (
         <p className="hs-quiet muted">
-          Tick the calendars you want. Events from {monthsText(range.pastMonths, 'back').toLowerCase()} to {monthsText(range.futureMonths, 'ahead')} are imported.
+          Tick the calendars you want.
         </p>
       )}
 
@@ -266,11 +266,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
           disabled={!working || options.isPending}
           onChange={setSending}
           label="Also send Homewick changes to Google"
-          description={
-            sending
-              ? 'On calendars set to “Both ways”.'
-              : 'Off: Homewick only reads your Google calendars.'
-          }
+          description={sending ? 'On calendars set to “Both ways”.' : undefined}
         />
       </Panel>
       {noTarget && (
@@ -308,18 +304,9 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
                 Import again
               </Button>
             </div>
-            <p className="muted">Importing again never doubles events.</p>
           </div>
         </details>
       )}
-
-      <details className="hs-details">
-        <summary>What gets synced, and how?</summary>
-        <div className="hs-details__body">
-          <p>Homewick checks Google every five minutes. If an event is changed in both places, the latest change wins.</p>
-          <p>If one of these calendars is also under "Subscribe to a calendar link" below, remove it there, or its events will show twice.</p>
-        </div>
-      </details>
 
       {editingRow?.link && <OptionsModal row={editingRow} link={editingRow.link} sending={sending} categories={categories} myName={me?.name ?? 'you'} saving={save.isPending} onClose={() => setEditing(null)} onSave={(changes) => saveOptions(editingRow, changes)} />}
       {disconnecting && <DisconnectModal status={status} onClose={() => setDisconnecting(false)} />}
@@ -375,7 +362,7 @@ function CalendarRow({ row, sending, category, busy, locked, onTick, onUntick, o
           {row.missing && (
             <p className="hs-feed__error" role="status">
               <AlertTriangle size={15} aria-hidden="true" />
-              <span>This calendar is no longer on your Google account. Untick it to remove its events from Homewick.</span>
+              <span>No longer in your Google account.</span>
             </p>
           )}
           {link.lastError && !row.missing && (
@@ -443,7 +430,7 @@ function OptionsModal({ row, link, sending, categories, myName, saving, onClose,
             />
           </Group>
         ) : (
-          <Callout tone="neutral">Google only lets you view this calendar, so its events are read-only here.</Callout>
+          <Callout tone="neutral">Read-only in Google.</Callout>
         )}
         <Field label="Category">
           <Select value={categoryId ?? ''} onChange={(e) => setCategoryId(e.target.value || null)}>
@@ -460,7 +447,7 @@ function OptionsModal({ row, link, sending, categories, myName, saving, onClose,
         </Group>
         {row.writable && sending && (
           <div className="hs-gcal__switches">
-            <Switch checked={twoWay && pushTarget} onChange={setPushTarget} disabled={!twoWay} label="New Homewick events go here" description={`Events that include ${myName}. Only one calendar can do this.`} />
+            <Switch checked={twoWay && pushTarget} onChange={setPushTarget} disabled={!twoWay} label="New Homewick events go here" description={`Events that include ${myName}.`} />
             <Switch checked={twoWay && pushTarget && pushFamilyEvents} onChange={setPushFamilyEvents} disabled={!twoWay || !pushTarget} label="Whole-family events too" description="Events with nobody picked." />
           </div>
         )}
@@ -501,11 +488,8 @@ function DisconnectModal({ status, onClose }: { status: GoogleSyncStatus; onClos
         </>
       }
     >
-      <p>
-        Homewick will stop syncing with {status.email || 'your Google account'} and forget its access. Nothing is deleted from Google Calendar.
-      </p>
-      <p className="muted">Events already in Homewick stay, unless you choose otherwise:</p>
-      <Checkbox checked={removeEvents} onChange={setRemoveEvents} label="Also remove from Homewick the events that came from Google" />
+      <p>Nothing is deleted from Google Calendar.</p>
+      <Checkbox checked={removeEvents} onChange={setRemoveEvents} label="Also remove Google events from Homewick" />
     </Modal>
   );
 }
@@ -523,7 +507,7 @@ function ConflictList({ conflicts, busy, onDismiss }: { conflicts: GoogleSyncCon
         </Button>
       }
     >
-      <p className="gc-conflicts__lead">The most recent change was kept. Check these look right:</p>
+      <p className="gc-conflicts__lead">The latest change was kept:</p>
       <ul className="gc-conflicts">
         {conflicts.slice(0, 8).map((c) => (
           <li key={c.id}>

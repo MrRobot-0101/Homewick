@@ -139,12 +139,12 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
 
         {bin?.fromCouncil && (
           <Callout tone="info" title={`Dates come from ${councilName ?? 'your council'}`}>
-            Homewick fetches this bin’s collection days{bin.datesUntil ? `, up to ${fmtDay(bin.datesUntil)}` : ''}. You don’t need to set a schedule.
+            {bin.datesUntil ? `Known up to ${fmtDay(bin.datesUntil)}.` : null}
           </Callout>
         )}
         {bin && !bin.fromCouncil && bin.rrule === '' && (
           <Callout tone="warning" title="This bin has no repeat">
-            {bin.datesUntil ? `Its dates came from the council and stop after ${fmtDay(bin.datesUntil)}.` : 'It has no collection dates left.'} Switch on a repeat to keep it going.
+            {bin.datesUntil ? `Dates stop after ${fmtDay(bin.datesUntil)}.` : 'No dates left.'}
           </Callout>
         )}
         {repeatOptional && <Switch checked={useRepeat} onChange={setUseRepeat} label={bin?.fromCouncil ? 'Back-up repeat' : 'Repeat'} description={bin?.fromCouncil ? 'Used if the council’s dates run out.' : 'Used once the known dates run out.'} />}

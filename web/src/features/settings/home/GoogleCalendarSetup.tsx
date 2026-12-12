@@ -34,10 +34,10 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
   const nextSecret = secret.trim();
   const configured = Boolean(clientId && clientSecret);
   const dirty = nextId !== clientId || nextSecret !== clientSecret;
-  const idError = /\s/.test(nextId) ? "A client ID doesn't contain spaces — check it was copied whole." : null;
-  const secretError = /\s/.test(nextSecret) ? "A client secret doesn't contain spaces — check it was copied whole." : null;
+  const idError = /\s/.test(nextId) ? "Client IDs don't contain spaces." : null;
+  const secretError = /\s/.test(nextSecret) ? "Client secrets don't contain spaces." : null;
   const incomplete = Boolean(nextId) !== Boolean(nextSecret);
-  const idHint = nextId && !idError && !nextId.endsWith('.apps.googleusercontent.com') ? 'A client ID normally ends in .apps.googleusercontent.com' : 'From your Google Cloud project — the steps are below.';
+  const idHint = nextId && !idError && !nextId.endsWith('.apps.googleusercontent.com') ? 'Usually ends in .apps.googleusercontent.com' : undefined;
 
   const redirectUri = status.data?.redirectUri ?? '';
   const blocked = redirectUri ? redirectProblem(redirectUri) : null;
@@ -67,7 +67,7 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
   async function remove() {
     const ok = await confirmDialog({
       title: 'Remove the Google Calendar details?',
-      body: "Everyone's Google Calendar will stop syncing with Homewick until the details are entered again. Events already in Homewick stay.",
+      body: 'Google Calendar sync stops for everyone.',
       confirmLabel: 'Remove',
       danger: true,
     });
@@ -77,7 +77,7 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
   return (
     <SettingsSection
       title="Google Calendar"
-      description="Set up once here. Each adult then connects under Settings → Calendars."
+      description="Each adult then connects in Settings → Calendars."
       actions={
         configured ? (
           <Pill tone="success" icon={<CircleCheck size={14} />}>
@@ -93,15 +93,15 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
           <Field label="Client ID" hint={idHint} error={idError}>
             <TextInput value={id} onChange={(e) => setId(e.target.value)} placeholder="1234567890-abc….apps.googleusercontent.com" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
           </Field>
-          <Field label="Client secret" error={secretError ?? (incomplete ? 'Google issues the client ID and the client secret together — both are needed.' : null)}>
+          <Field label="Client secret" error={secretError ?? (incomplete ? 'Both are needed.' : null)}>
             <SecretInput value={secret} onChange={setSecret} placeholder="GOCSPX-…" />
           </Field>
-          <FormGroup label="Authorised redirect URI" hint="Paste this into Google exactly as it is.">
-            {redirectUri ? <CopyLink url={redirectUri} label="Authorised redirect URI" /> : <span className="muted">{status.isError ? "Couldn't work out the address — reload the page." : 'Working it out…'}</span>}
+          <FormGroup label="Authorised redirect URI" hint="Add this in Google exactly as shown.">
+            {redirectUri ? <CopyLink url={redirectUri} label="Authorised redirect URI" /> : <span className="muted">{status.isError ? "Couldn't load — reload the page." : 'Loading…'}</span>}
           </FormGroup>
           {blocked && (
             <Notice tone="warning" title="Google won't accept this address">
-              {REDIRECT_PROBLEM_TEXT[blocked]} If Homewick has an internet address, set PUBLIC_URL on the server to it so the right address shows here.
+              {REDIRECT_PROBLEM_TEXT[blocked]} Set PUBLIC_URL on the server.
             </Notice>
           )}
           <div className="set-buttons set-buttons--end">
@@ -116,33 +116,12 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
           </div>
         </form>
       </Panel>
-      <details className="hs-details">
-        <summary>How to get these from Google</summary>
-        <div className="hs-details__body">
-          <ol className="hs-steps">
-            <li>
-              Open the{' '}
-              <a href={GOOGLE_CONSOLE} target="_blank" rel="noreferrer noopener">
-                Google Cloud console <ExternalLink size={13} aria-hidden />
-              </a>{' '}
-              with any Google account and create a project. It's free.
-            </li>
-            <li>
-              In that project, switch on the <strong>Google Calendar API</strong>.
-            </li>
-            <li>
-              Fill in the <strong>consent screen</strong>: choose "External", then publish it ("In production") so connections don't lapse after a week.
-            </li>
-            <li>
-              Create credentials → <strong>OAuth client ID</strong> → "Web application", and add the redirect URI above.
-            </li>
-            <li>Copy the client ID and client secret Google shows you into the boxes here, and save.</li>
-          </ol>
-          <p>
-            The full walk-through is in <code>docs/INTEGRATIONS.md</code> under "Google Calendar (two-way sync)".
-          </p>
-        </div>
-      </details>
+      <p className="muted">
+        <a href={GOOGLE_CONSOLE} target="_blank" rel="noreferrer noopener">
+          Google Cloud console <ExternalLink size={13} aria-hidden />
+        </a>{' '}
+        · Web application OAuth client, Calendar API on, consent screen published. Full steps in <code>docs/INTEGRATIONS.md</code>.
+      </p>
     </SettingsSection>
   );
 }

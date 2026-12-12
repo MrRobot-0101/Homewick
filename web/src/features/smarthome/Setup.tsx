@@ -82,7 +82,7 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
   const fail = (err: unknown) => setResult({ ok: false, message: err instanceof ApiRequestError ? err.message : 'Something went wrong' });
 
   const doDisconnect = async () => {
-    if (!(await confirmDialog({ title: 'Disconnect Home Assistant?', body: 'Homewick will forget the access token and stop talking to Home Assistant. Your choices here are kept in case you reconnect.', confirmLabel: 'Disconnect', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Disconnect Home Assistant?', body: 'Your choices here are kept in case you reconnect.', confirmLabel: 'Disconnect', danger: true }))) return;
     disconnect.mutate(false, {
       onSuccess: () => {
         setToken('');
@@ -93,7 +93,7 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
   };
 
   return (
-    <div className="sh-setup__cols">
+    <div className="sh-setup__narrow">
       <Card className="sh-card">
         <h2>Connect to Home Assistant</h2>
         {status.configured && (
@@ -118,17 +118,17 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
             });
           }}
         >
-          <Field label="Home Assistant’s address" hint="What you type in a browser at home to open Home Assistant.">
+          <Field label="Home Assistant address" hint="Use the machine’s network address, not “localhost”.">
             <TextInput value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} name="ha-address" />
           </Field>
           <Field
-            label="Long-lived access token (a long password you make in Home Assistant)"
+            label="Long-lived access token"
             hint={
               status.configured
                 ? sameAddress
-                  ? 'Leave empty to keep using the token Homewick already has.'
-                  : 'A new address needs the token typed again.'
-                : undefined
+                  ? 'Leave empty to keep the saved token.'
+                  : 'A new address needs the token again.'
+                : 'Home Assistant → Profile → Security → Long-lived access tokens.'
             }
           >
             <TextInput value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" placeholder={sameAddress ? '••••••••  (saved)' : 'Paste the token here'} spellCheck={false} name="ha-token" />
@@ -163,26 +163,6 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
         )}
       </Card>
 
-      <Card className="sh-card sh-help">
-        <h3>Making an access token</h3>
-        <ol>
-          <li>Open Home Assistant and choose your name at the bottom of the menu (your profile).</li>
-          <li>
-            Open the <strong>Security</strong> tab.
-          </li>
-          <li>
-            Scroll down to <strong>Long-lived access tokens</strong> and choose <strong>Create token</strong>. Call it “Homewick”.
-          </li>
-          <li>Copy the token straight away — Home Assistant only shows it once — and paste it here.</li>
-        </ol>
-        <p className="muted">
-          Homewick’s server must be able to reach this address. In Docker, use the machine’s network address (for example http://192.168.1.20:8123), not “localhost”.
-        </p>
-        <p className="muted">
-          Homewick only ever shows and controls the things you choose in the next step. Homewick itself never operates locks, alarms, garage doors, blinds or cameras — they can only be looked at. But a scene or routine
-          you include can change them inside Home Assistant, which is why those are for grown-ups only.
-        </p>
-      </Card>
     </div>
   );
 }
@@ -375,7 +355,7 @@ function RoomReview({ room, things, allRooms }: { room: SmartSetupRoom | null; t
 const ROLE_GROUPS: { title: string; hint: string; roles: { role: SmartEnergyRole; label: string }[] }[] = [
   {
     title: 'Electricity and gas',
-    hint: 'Pick the sensors for the whole house — from a smart meter or an energy monitor.',
+    hint: 'Whole-house sensors.',
     roles: [
       { role: 'electricityPower', label: 'Electricity being used right now' },
       { role: 'electricityToday', label: 'Electricity used today' },
@@ -386,7 +366,7 @@ const ROLE_GROUPS: { title: string; hint: string; roles: { role: SmartEnergyRole
   },
   {
     title: 'Solar and battery',
-    hint: 'Leave these as “None” if you have no panels or battery.',
+    hint: 'Optional.',
     roles: [
       { role: 'solarPower', label: 'Solar panels: power right now' },
       { role: 'solarToday', label: 'Solar generated today' },
@@ -441,7 +421,7 @@ function EnergyPicks({ setup }: { setup: SmartHomeSetup }) {
                   checked={energy.batteryPositiveIsDischarging}
                   onChange={(v) => save.mutate({ roles: {} as never, batteryPositiveIsDischarging: v })}
                   label="The battery reads the other way round"
-                  description="Turn on if Homewick says “charging” while the battery is powering the house."
+                  description="If charging and discharging look backwards."
                 />
               )}
               {energy.roles.gridPower && (
@@ -449,7 +429,7 @@ function EnergyPicks({ setup }: { setup: SmartHomeSetup }) {
                   checked={energy.gridPositiveIsExport}
                   onChange={(v) => save.mutate({ roles: {} as never, gridPositiveIsExport: v })}
                   label="The grid reads the other way round"
-                  description="Turn on if Homewick says power is “coming in” while you are sending it out."
+                  description="If import and export look backwards."
                 />
               )}
             </div>
@@ -465,19 +445,19 @@ function ReviewStep({ setup }: { setup: SmartHomeSetup }) {
   const total = setup.rooms.reduce((n, r) => n + r.things.length, 0) + setup.unassigned.length;
   const hasRoutines = [...setup.rooms.flatMap((r) => r.things), ...setup.unassigned].some((t) => t.kind === 'script');
   if (!setup.status.connected && total === 0) {
-    return <EmptyState icon="🔌" title="Home Assistant is not answering" body={setup.status.problem ?? 'Homewick will show what it finds as soon as it can reach Home Assistant.'} />;
+    return <EmptyState icon="🔌" title="Home Assistant is not answering" body={setup.status.problem ?? 'Waiting for Home Assistant.'} />;
   }
   return (
     <div className="sh-stack">
       <div className="sh-intro">
         <p>
-          Here is what Homewick found in {setup.status.houseName ? `“${setup.status.houseName}”` : 'your house'}. Tick the things the family should see.
+          Tick what the family should see.
         </p>
         <Button
           size="sm"
           icon={<RefreshCw size={16} />}
           loading={rescan.isPending}
-          onClick={() => rescan.mutate(undefined, { onSuccess: (r) => toast(r.added ? `Found ${r.added} new ${r.added === 1 ? 'thing' : 'things'} — they are unticked until you include them` : 'Nothing new found', 'success') })}
+          onClick={() => rescan.mutate(undefined, { onSuccess: (r) => toast(r.added ? `Found ${r.added} new ${r.added === 1 ? 'thing' : 'things'}` : 'Nothing new found', 'success') })}
         >
           Look again
         </Button>
@@ -487,13 +467,13 @@ function ReviewStep({ setup }: { setup: SmartHomeSetup }) {
           <ShieldAlert size={18} aria-hidden />
           <div>
             <p>
-              <strong>What children and the wall display can use:</strong> lights, lamps on plugs, and scenes that only change lights. Plugs, routines, and scenes that change anything else are for grown-ups only.
+              Children and wall displays can only use lights and light-only scenes.
             </p>
-            {hasRoutines && <p>Homewick cannot see what a routine does. Only include routines you would be happy for any grown-up to run from here.</p>}
+            {hasRoutines && <p>Only include routines any grown-up may run.</p>}
           </div>
         </div>
       )}
-      {total === 0 && <EmptyState icon="🔎" title="Nothing found yet" body="If Home Assistant has only just started, choose “Look again” in a minute." />}
+      {total === 0 && <EmptyState icon="🔎" title="Nothing found yet" body="Try “Look again” in a minute." />}
       <div className="sh-reviewgrid">
         {setup.rooms.map((r) => (
           <RoomReview key={r.id} room={r} things={r.things} allRooms={setup.rooms} />
@@ -518,9 +498,6 @@ function PeopleCard({ setup }: { setup: SmartHomeSetup }) {
   return (
     <Card className="sh-card">
       <h3>People</h3>
-      <p className="muted">
-        Choose who each Home Assistant person is. Each person decides for themselves whether the grown-ups may see if they are home.
-      </p>
       <ul className="sh-peoplelist">
         {setup.people.map((p) => (
           <li key={p.id} className="sh-personrow">
@@ -533,7 +510,7 @@ function PeopleCard({ setup }: { setup: SmartHomeSetup }) {
                 </option>
               ))}
             </Select>
-            {p.memberId && !p.shared && <p className="sh-personrow__note muted">Not shown until they switch on “Show whether I’m home”.</p>}
+            {p.memberId && !p.shared && <p className="sh-personrow__note muted">Hidden until they share whether they’re home.</p>}
           </li>
         ))}
       </ul>
@@ -548,8 +525,7 @@ function AppliancesCard({ setup }: { setup: SmartHomeSetup }) {
   return (
     <Card className="sh-card">
       <h3>Appliances</h3>
-      <p className="muted">Get told when the washing machine, tumble dryer or dishwasher has finished.</p>
-      {setup.appliances.length === 0 && <p className="sh-note muted">{canAdd ? 'None yet. Add one that is plugged into a smart plug, or that reports its own state.' : 'Home Assistant has no power or state sensors Homewick could watch.'}</p>}
+      {setup.appliances.length === 0 && <p className="sh-note muted">{canAdd ? 'None yet.' : 'No suitable sensors found.'}</p>}
       <ul className="sh-setuplist">
         {setup.appliances.map((a) => (
           <li key={a.id}>
@@ -596,7 +572,7 @@ function AlertsCard({ setup }: { setup: SmartHomeSetup }) {
     <Card className="sh-card">
       <h3>Door and window alerts</h3>
       <div className="sh-stack">
-        <Switch checked={form.leftOpenMinutes !== null} onChange={(on) => update({ leftOpenMinutes: on ? 20 : null })} label="Something has been left open" description="A door, window or the garage, open for longer than you choose." />
+        <Switch checked={form.leftOpenMinutes !== null} onChange={(on) => update({ leftOpenMinutes: on ? 20 : null })} label="Something has been left open" description="A door, window or garage." />
         {form.leftOpenMinutes !== null && (
           <Field label="Tell us after">
             <Select value={String(form.leftOpenMinutes)} onChange={(e) => update({ leftOpenMinutes: Number(e.target.value) })}>
@@ -613,16 +589,16 @@ function AlertsCard({ setup }: { setup: SmartHomeSetup }) {
           onChange={(everyoneLeft) => update({ everyoneLeft })}
           disabled={!setup.people.some((p) => p.included)}
           label="Everyone has gone out and something is open"
-          description={setup.people.some((p) => p.included) ? 'Uses the people above. Anyone who hides whether they are home is left out.' : 'Needs Home Assistant to know where people are.'}
+          description={setup.people.some((p) => p.included) ? undefined : 'Needs people in Home Assistant.'}
         />
-        <Switch checked={form.bedtimeCheck} onChange={(bedtimeCheck) => update({ bedtimeCheck })} label="Bedtime check" description="One message if anything is still open or unlocked at bedtime." />
+        <Switch checked={form.bedtimeCheck} onChange={(bedtimeCheck) => update({ bedtimeCheck })} label="Bedtime check" description="Anything still open or unlocked." />
         {form.bedtimeCheck && (
           <Field label="Bedtime">
             <TextInput type="time" value={form.bedtimeTime} onChange={(e) => e.target.value && update({ bedtimeTime: e.target.value })} />
           </Field>
         )}
         {any && (
-          <Field label="Who gets these?" hint="Only grown-ups. Nobody picked means all of them.">
+          <Field label="Who gets these?" hint="Blank means all grown-ups.">
             <MemberPicker multiple grownUpsOnly value={form.memberIds} onChange={(memberIds) => update({ memberIds })} />
           </Field>
         )}
@@ -638,7 +614,6 @@ function PermissionsCard({ setup }: { setup: SmartHomeSetup }) {
   return (
     <Card className="sh-card">
       <h3>Who can control things</h3>
-      <p className="muted">Grown-ups can always control everything you have included. Everyone can look, except at locks, alarms and who is home, which only grown-ups see. Children and wall displays only ever control the things a grown-up picks for each of them. Plugs, routines and scenes that change more than lights are only ever for grown-ups.</p>
       <div className="sh-stack">
         <Field label="Children may control">
           <Select value={p.children} onChange={(e) => save.mutate({ ...p, children: e.target.value as typeof p.children })}>
@@ -647,7 +622,7 @@ function PermissionsCard({ setup }: { setup: SmartHomeSetup }) {
             <option value="lights_heating">Lights, lamps, light-only scenes and heating</option>
           </Select>
         </Field>
-        <Field label="Wall displays may" hint="Anyone standing at a display can use it, visitors included.">
+        <Field label="Wall displays may" hint="Visitors can use it too.">
           <Select value={p.display} onChange={(e) => save.mutate({ ...p, display: e.target.value as typeof p.display })}>
             <option value="view">Only show things</option>
             <option value="lights_scenes">Control lights, lamps and light-only scenes</option>
@@ -673,7 +648,6 @@ function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
   return (
     <Card className="sh-card">
       <h3>How long readings are kept</h3>
-      <p className="muted">Homewick keeps recent readings for the little charts, then deletes them. Doors, windows, locks, alarms and who is home are never kept for longer than this.</p>
       <div className="sh-stack">
         <Field label="Keep readings for">
           <Select
@@ -697,7 +671,7 @@ function HistoryCard({ setup }: { setup: SmartHomeSetup }) {
           </Button>
         ) : (
           <>
-            <Field label="Keep these for longer" hint="Temperatures, humidity, power, energy and heating only.">
+            <Field label="Keep these for longer" hint="Temperature, humidity, power, energy and heating.">
               <Select
                 value={String(saved.longerDays)}
                 onChange={async (e) => {
@@ -765,7 +739,7 @@ export function Setup() {
   if (!isAdmin) {
     return (
       <Page title="Smart home set-up" className="sh" actions={back}>
-        <EmptyState icon="🔧" title="This bit is for a family admin" body="An admin chooses what appears in the smart home and who can control it." />
+        <EmptyState icon="🔧" title="This bit is for a family admin" body="Ask an admin." />
       </Page>
     );
   }

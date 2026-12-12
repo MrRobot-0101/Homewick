@@ -322,15 +322,13 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
             {showSensors && !isAdmin && (
               <p className="veh-footnote">
                 {vehicle && (vehicle.sensors.battery || vehicle.sensors.charging)
-                  ? 'This car’s battery is read from Home Assistant. Only an admin can change the sensors.'
+                  ? 'Set up by an admin.'
                   : 'An admin can set this up.'}
               </p>
             )}
             {showSensors && isAdmin && (
               <>
-                <p className="veh-footnote">
-                  The Home Assistant sensor names for the car or charger. Leave empty to type the battery level in by hand.
-                </p>
+                <p className="veh-footnote">Leave empty to enter by hand.</p>
                 <div className="veh-form__row">
                   <Field label="Battery level">
                     <TextInput value={d.sensorBattery} onChange={(e) => set({ sensorBattery: e.target.value })} placeholder="sensor.polestar_battery_charge_level" autoCapitalize="none" spellCheck={false} />

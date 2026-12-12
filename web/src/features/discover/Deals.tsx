@@ -71,8 +71,8 @@ export function Deals() {
             body={
               noFeeds
                 ? isAdmin
-                  ? 'Add a deal feed (RSS) in Settings → Integrations.'
-                  : 'A family admin can add deal feeds in Settings → Integrations.'
+                  ? 'Add a deal feed in Settings → Integrations.'
+                  : 'Ask a family admin to add a deal feed.'
                 : "Nothing new in your deal feeds just now."
             }
             action={

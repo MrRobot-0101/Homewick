@@ -89,7 +89,7 @@ export function CalendarFeeds() {
   const askRemove = async (feed: CalendarFeed) => {
     const ok = await confirmDialog({
       title: `Remove ${feed.name}?`,
-      body: feed.eventCount ? `Its ${plural(feed.eventCount, 'event')} will disappear from Homewick. The original calendar isn't touched.` : "Homewick will stop showing this calendar. The original calendar isn't touched.",
+      body: feed.eventCount ? `${plural(feed.eventCount, 'event')} will be removed from Homewick.` : undefined,
       confirmLabel: 'Remove',
       danger: true,
     });
@@ -101,7 +101,7 @@ export function CalendarFeeds() {
   return (
     <SettingsSection
       title="Subscribe to a calendar link"
-      description="Read-only, like a school's term dates or a club's fixtures."
+      description="Read-only iCal links."
       actions={
         isAdult &&
         feeds.length > 0 && (
@@ -111,7 +111,7 @@ export function CalendarFeeds() {
         )
       }
     >
-      {!isAdult && <ReadOnlyNote>Only adults can add or change subscribed calendars.</ReadOnlyNote>}
+      {!isAdult && <ReadOnlyNote>Adults only.</ReadOnlyNote>}
 
       {q.isPending ? (
         <Panel>
@@ -124,7 +124,7 @@ export function CalendarFeeds() {
           <EmptyState
             icon={<CalendarDays size={40} strokeWidth={1.5} />}
             title="No other calendars yet"
-            body={isAdult ? 'Add a calendar link to show its events here.' : 'An adult can add one.'}
+            body={isAdult ? undefined : 'An adult can add one.'}
             action={
               isAdult && (
                 <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
@@ -143,18 +143,6 @@ export function CalendarFeeds() {
           </ul>
         </Panel>
       )}
-
-      <details className="hs-details">
-        <summary>Where do I find a calendar's link?</summary>
-        <div className="hs-details__body">
-          <p>
-            <strong>Google Calendar.</strong> In its settings on a computer, under "Integrate calendar", copy the <strong>Secret address in iCal format</strong>.
-          </p>
-          <p>
-            <strong>School or club.</strong> Look on their website for "Subscribe" or "iCal feed".
-          </p>
-        </div>
-      </details>
 
       {editing && <FeedModal feed={editing === 'new' ? null : editing} categories={categories} onClose={() => setEditing(null)} onSaved={refreshAll} />}
     </SettingsSection>
@@ -219,7 +207,7 @@ function FeedModal({ feed, categories, onClose, onSaved }: { feed: CalendarFeed 
 
   const cleanUrl = normaliseFeedUrl(url);
   const nameError = !name.trim() ? 'Give the calendar a name' : null;
-  const urlError = !url.trim() ? 'Paste the calendar link' : !cleanUrl ? "That doesn't look like a calendar link — it should start with https:// or webcal://" : null;
+  const urlError = !url.trim() ? 'Paste the calendar link' : !cleanUrl ? "Should start with https:// or webcal://" : null;
 
   const save = useMutation({
     mutationFn: (input: CalendarFeedInput) => (feed ? api.patch<CalendarFeed>(`/api/calendar/feeds/${feed.id}`, input) : api.post<CalendarFeed>('/api/calendar/feeds', input)),
@@ -275,7 +263,7 @@ function FeedModal({ feed, categories, onClose, onSaved }: { feed: CalendarFeed 
             ))}
           </Select>
         </Field>
-        <Group label="Who is it for?" hint="Leave everyone unselected if it's for the whole family">
+        <Group label="Who is it for?" hint="Leave empty for the whole family">
           <MemberPicker multiple value={memberIds} onChange={setMemberIds} />
         </Group>
       </form>

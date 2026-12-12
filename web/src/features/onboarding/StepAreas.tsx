@@ -36,7 +36,7 @@ function AreaOff({ module, name, children }: { module: ModuleKey; name: string; 
   if (!enabled(module)) {
     return (
       <Card className="onb-area">
-        <p className="muted">{name} is switched off for your household. Switch it on in step 2, “Which parts to use”, if you want it.</p>
+        <p className="muted">{name} is switched off in step 2.</p>
       </Card>
     );
   }
@@ -197,7 +197,7 @@ function HomeAssistantConnect() {
   return (
     <div className="sh sh-setup">
       <ConnectStep status={q.data.status} onConnected={() => void q.refetch()} />
-      {q.data.status.configured && <p className="muted onb-small">Connected. Choose what the family sees later under Smart home → Set-up.</p>}
+      {q.data.status.configured && <p className="muted onb-small">Connected. Finish in Smart home → Set-up.</p>}
     </div>
   );
 }

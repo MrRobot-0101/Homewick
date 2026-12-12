@@ -5,13 +5,12 @@ import type { CalendarExportInfo } from '@hearth/shared';
 import { api, apiRequest } from '../../../lib/api';
 import { withParentPin } from '../../auth/ParentPin';
 import { useAuth } from '../../../lib/auth';
-import { Button, LoadingBlock, SegmentedControl, toast, toastError } from '../../../ui';
+import { Button, LoadingBlock, toast, toastError } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { Callout, Panel, QueryError } from './parts';
 import { QrCode } from './QrCode';
 import { copyText, isPrivateUrl } from './util';
 
-type Guide = 'google' | 'apple' | 'other';
 const EXPORT_KEY = ['feeds', 'export'] as const;
 const GOOGLE_ADD_BY_URL = 'https://calendar.google.com/calendar/u/0/r/settings/addbyurl';
 
@@ -19,7 +18,6 @@ const GOOGLE_ADD_BY_URL = 'https://calendar.google.com/calendar/u/0/r/settings/a
 export function CalendarExport() {
   const { isAdmin } = useAuth();
   const qc = useQueryClient();
-  const [guide, setGuide] = useState<Guide>('google');
   const [copied, setCopied] = useState(false);
 
   // The link is a credential: the server only gives it to admins, so nobody else asks.
@@ -30,10 +28,10 @@ export function CalendarExport() {
     mutationFn: (turnOn: boolean) =>
       withParentPin(
         turnOn
-          ? { title: 'Make a calendar link?', body: 'A new link for calendar apps to subscribe with. Keep it private.', confirmLabel: 'Make the link' }
+          ? { title: 'Make a calendar link?', body: 'Keep it private.', confirmLabel: 'Make the link' }
           : {
               title: 'Reset the calendar link?',
-              body: 'The current link stops working straight away. Calendar apps using it will need the new link.',
+              body: 'The current link stops working.',
               confirmLabel: 'Reset link',
               danger: true,
             },
@@ -42,7 +40,7 @@ export function CalendarExport() {
     onSuccess: (data) => {
       if (!data) return;
       qc.setQueryData(EXPORT_KEY, data);
-      toast('New link ready — any old one no longer works', 'success');
+      toast('New link ready', 'success');
     },
     onError: toastError,
   });
@@ -50,7 +48,7 @@ export function CalendarExport() {
   const switchOff = useMutation({
     mutationFn: () =>
       withParentPin(
-        { title: 'Switch the calendar link off?', body: 'The link stops working straight away and calendar apps stop updating.', confirmLabel: 'Switch off', danger: true },
+        { title: 'Switch the calendar link off?', body: 'The link stops working.', confirmLabel: 'Switch off', danger: true },
         (parentPin) => apiRequest<CalendarExportInfo>('DELETE', '/api/calendar/export', { parentPin }),
       ),
     onSuccess: (data) => {
@@ -67,7 +65,7 @@ export function CalendarExport() {
       toast('Link copied', 'success');
       window.setTimeout(() => setCopied(false), 2000);
     } else {
-      toast("Couldn't copy — press and hold the link to copy it instead", 'error');
+      toast("Couldn't copy", 'error');
     }
   };
 
@@ -77,14 +75,14 @@ export function CalendarExport() {
     return (
       <SettingsSection title="Show Homewick in another calendar app">
         <Panel>
-          <p className="muted">Only a family admin can see or share the calendar link. Ask one to add it to your calendar app.</p>
+          <p className="muted">Ask a family admin for the calendar link.</p>
         </Panel>
       </SettingsSection>
     );
   }
 
   return (
-    <SettingsSection title="Show Homewick in another calendar app" description="Read-only. Subscribe from any calendar app.">
+    <SettingsSection title="Show Homewick in another calendar app" description="Read-only.">
       {q.isPending ? (
         <Panel>
           <LoadingBlock label="Fetching your calendar link…" />
@@ -93,7 +91,7 @@ export function CalendarExport() {
         <QueryError error={q.error} onRetry={() => q.refetch()} what="the calendar link" />
       ) : !info.icsUrl || !info.webcalUrl ? (
         <Panel>
-          <p className="muted">{isAdmin ? 'The calendar link is switched off.' : 'The calendar link has been switched off by a family admin.'}</p>
+          <p className="muted">The calendar link is off.</p>
           {isAdmin && (
             <Button variant="primary" icon={<Link2 size={18} />} onClick={() => rotate.mutate(true)} loading={rotate.isPending}>
               Make a new link
@@ -120,6 +118,10 @@ export function CalendarExport() {
                   <CalendarPlus size={18} />
                   <span>Open in calendar app</span>
                 </a>
+                <a className="h-btn h-btn--secondary h-btn--md" href={GOOGLE_ADD_BY_URL} target="_blank" rel="noreferrer noopener">
+                  <ExternalLink size={18} />
+                  <span>Add to Google Calendar</span>
+                </a>
                 {isAdmin && (
                   <>
                     <Button variant="ghost" icon={<RotateCcw size={18} />} onClick={() => rotate.mutate(false)} loading={rotate.isPending}>
@@ -132,11 +134,11 @@ export function CalendarExport() {
                 )}
               </div>
               <Callout tone="warning" icon={<ShieldAlert size={18} />} title="Keep this link private">
-                Anyone who has it can read the whole family calendar. {isAdmin ? 'If it is shared by mistake, reset it or switch it off.' : 'If it is shared by mistake, ask a family admin to reset it.'}
+                Anyone with it can read the family calendar.
               </Callout>
               {isPrivateUrl(info.icsUrl) && (
                 <Callout tone="info" title="This address only works at home">
-                  Google can't reach a home-network address like this one. For Google Calendar, copy the link from Homewick's internet address.
+                  For Google Calendar, copy it from Homewick's internet address.
                 </Callout>
               )}
             </div>
@@ -146,69 +148,6 @@ export function CalendarExport() {
             </figure>
           </Panel>
 
-          <Panel flush className="hs-guide">
-            <div className="hs-guide__tabs">
-              <SegmentedControl<Guide>
-                size="sm"
-                value={guide}
-                onChange={setGuide}
-                options={[
-                  { value: 'google', label: 'Android' },
-                  { value: 'apple', label: 'iPhone' },
-                  { value: 'other', label: 'Other apps' },
-                ]}
-              />
-            </div>
-            {guide === 'google' && (
-              <>
-                <p className="hs-guide__lead">This needs a computer, once.</p>
-                <ol className="hs-steps">
-                  <li>Copy the link above.</li>
-                  <li>
-                    On a computer, open{' '}
-                    <a href={GOOGLE_ADD_BY_URL} target="_blank" rel="noreferrer noopener">
-                      Google Calendar <ExternalLink size={13} aria-hidden="true" />
-                    </a>{' '}
-                    signed in to the same Google account as your Android phone.
-                  </li>
-                  <li>
-                    Next to <strong>Other calendars</strong> press <strong>+</strong>, then choose <strong>From URL</strong>.
-                  </li>
-                  <li>
-                    Paste the link and press <strong>Add calendar</strong>.
-                  </li>
-                  <li>
-                    On your phone, open the Google Calendar app, go to <strong>Settings</strong>, tap the new calendar and switch on <strong>Sync</strong>.
-                  </li>
-                </ol>
-                <p className="hs-guide__note">Google only refreshes subscribed calendars every few hours.</p>
-              </>
-            )}
-            {guide === 'apple' && (
-              <>
-                <ol className="hs-steps">
-                  <li>
-                    Scan the QR code, or tap <strong>Open in calendar app</strong> on the device itself.
-                  </li>
-                  <li>
-                    Tap <strong>Subscribe</strong>, then <strong>Add</strong>.
-                  </li>
-                </ol>
-              </>
-            )}
-            {guide === 'other' && (
-              <>
-                <ol className="hs-steps">
-                  <li>Copy the link above.</li>
-                  <li>
-                    In your calendar app, look for <strong>Subscribe to calendar</strong>, <strong>Add calendar from internet</strong> or <strong>From URL</strong>.
-                  </li>
-                  <li>Paste the link and choose subscribe, not import.</li>
-                </ol>
-                <p className="hs-guide__note">Works with Outlook and most other calendar apps.</p>
-              </>
-            )}
-          </Panel>
         </>
       )}
     </SettingsSection>

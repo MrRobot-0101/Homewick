@@ -74,6 +74,6 @@ export function redirectProblem(redirectUri: string): 'not-https' | 'not-public'
 }
 
 export const REDIRECT_PROBLEM_TEXT: Record<'not-https' | 'not-public', string> = {
-  'not-https': 'Google only sends people back to addresses that start with https://. Open Homewick through its secure internet address and connect from there.',
-  'not-public': "Google only sends people back to a proper internet address such as https://homewick.example.com — not a home-network address like this one. Open Homewick through its internet address and connect from there.",
+  'not-https': 'Google needs an https:// address. Open Homewick through its secure address.',
+  'not-public': 'Google needs a public internet address. Open Homewick through its internet address.',
 };

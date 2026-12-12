@@ -224,7 +224,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
             <>
               {spec.empty}
               {filtersOn ? ' Try fewer filters.' : ''}
-              {!filtersOn && section !== 'saved' && isAdmin ? ' Check Event sources to see what Homewick collects.' : ''}
+              
             </>
           }
           action={

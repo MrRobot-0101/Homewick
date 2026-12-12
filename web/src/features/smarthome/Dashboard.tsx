@@ -67,8 +67,8 @@ function PresenceSection({ view }: { view: SmartHomeView }) {
               label="Show whether I’m home"
               description={
                 view.me.presenceShown
-                  ? 'On. The grown-ups in the family can see whether you are in or out.'
-                  : 'Off. Nobody can see whether you are in or out. Only you can switch this on.'
+                  ? 'Grown-ups can see if you’re in.'
+                  : 'Hidden from everyone.'
               }
             />
           </div>
@@ -137,7 +137,7 @@ function EnergySection({ view }: { view: SmartHomeView }) {
         </dl>
         {(e.costToday !== null || partial) && (
           <p className="sh-note muted">
-            {e.costToday !== null && (e.costSource === 'tariff' ? 'Cost from your tariff, without the standing charge.' : 'Cost as Home Assistant reports it.')}
+            {e.costToday !== null && (e.costSource === 'tariff' ? 'Excludes standing charge.' : 'Cost as Home Assistant reports it.')}
             {partial && ' Today’s figures started part-way through the day.'}
           </p>
         )}
@@ -676,7 +676,7 @@ export function Dashboard() {
     return (
       <Page title="Smart home" className="sh">
         {q.isError && isPlusRequired(q.error) ? (
-          <EmptyState icon="🔒" title="Part of Homewick Plus" body="With Plus, see the rooms, lights, heating and energy from Home Assistant here." />
+          <EmptyState icon="🔒" title="Part of Homewick Plus" body="Lights, heating and energy from Home Assistant." />
         ) : q.isError ? (
           <EmptyState icon="🔌" title="Could not load the smart home" body="Homewick could not be reached just now." action={<Button onClick={() => q.refetch()}>Try again</Button>} />
         ) : (
@@ -695,8 +695,8 @@ export function Dashboard() {
           title={isAdmin ? 'Connect your Home Assistant' : 'Not connected yet'}
           body={
             isAdmin
-              ? 'Connect Home Assistant to see and control the lights, heating and energy here.'
-              : 'Once a family admin connects Home Assistant, you will be able to see and control things in the house from here.'
+              ? 'See and control lights, heating and energy.'
+              : 'Ask a family admin to connect Home Assistant.'
           }
           action={
             isAdmin ? (
@@ -715,7 +715,7 @@ export function Dashboard() {
         <EmptyState
           icon="🧰"
           title={isAdmin ? 'Nearly there' : 'Being set up'}
-          body={isAdmin ? 'Check what Homewick found, then switch it on for the family.' : 'A family admin is choosing what appears here. Check back soon.'}
+          body={isAdmin ? 'Review what was found.' : 'Check back soon.'}
           action={
             isAdmin ? (
               <Button variant="primary" onClick={() => navigate('/smarthome/setup')}>
@@ -741,7 +741,7 @@ export function Dashboard() {
           <CircleAlert size={18} aria-hidden />
           <span>
             {status.problem}
-            {status.state === 'unreachable' && ' What you see below is the last Homewick heard.'}
+            {status.state === 'unreachable' && ' Showing last known state.'}
           </span>
         </p>
       )}
@@ -750,7 +750,7 @@ export function Dashboard() {
         <EmptyState
           icon="🕯️"
           title="Nothing chosen yet"
-          body={isAdmin ? 'Open set-up and tick the things the family should see.' : 'A family admin has not chosen anything to show here yet.'}
+          body={isAdmin ? 'Pick what to show in set-up.' : 'Nothing to show yet.'}
           action={isAdmin ? <Button onClick={() => navigate('/smarthome/setup')}>Open set-up</Button> : undefined}
         />
       )}

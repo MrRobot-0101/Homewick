@@ -25,7 +25,7 @@ export function EventSources() {
   const q = useSources(isAdmin);
   const actions = useSourceActions();
 
-  if (!isAdmin) return <EmptyState title="For admins" body="Only a family admin can manage event sources." />;
+  if (!isAdmin) return <EmptyState title="For admins" body="Family admins only." />;
   if (q.isPending) return <LoadingBlock label="Loading sources…" />;
   if (q.isError) return <QueryError title="Couldn't load the sources" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} />;
   const o = q.data;
@@ -111,7 +111,7 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
         <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : unlicensed ? 'Off: needs setting up' : STATUS_TEXT[s.status]}</span>
       </div>
       {s.message && <p className="lev-src__msg">{s.message}</p>}
-      {unlicensed && <p className="lev-src__msg muted">It needs a key or an agreement with the provider first. See Settings → Integrations → Data providers.</p>}
+      {unlicensed && <p className="lev-src__msg muted">See Settings → Integrations → Data providers.</p>}
       {s.lastError && s.status !== 'ok' && <p className="lev-src__err">Last error: {s.lastError}</p>}
       <dl className="lev-src__facts">
         <div>

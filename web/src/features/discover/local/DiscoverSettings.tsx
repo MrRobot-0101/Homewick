@@ -171,7 +171,7 @@ function MyPrefs() {
             ))}
           </Select>
         </Field>
-        <Field label="Most you'd pay per ticket (£)" hint="Leave empty for any price. Events with no listed price are left out when this is set.">
+        <Field label="Most you'd pay per ticket (£)" hint="Leave empty for any price.">
           <TextInput
             type="number"
             inputMode="decimal"

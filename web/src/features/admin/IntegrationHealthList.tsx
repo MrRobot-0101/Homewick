@@ -19,33 +19,33 @@ const STATUS: Record<IntegrationStatus, { label: string; tone: Tone; Icon: typeo
 
 /** What to check, in plain words, for each integration. */
 const WHERE: Record<string, string> = {
-  homeassistant: "check Home Assistant is running and the address and token in Settings → Smart home are right",
-  gcal: 'open Settings → Calendars and reconnect Google if it asks',
-  anthropic: 'check the Anthropic key below and that the account has credit',
-  weather: "the forecast service may be having a break; Homewick shows the last forecast meanwhile. Check the server can reach the internet",
-  'bank-holidays': 'check the server can reach the internet; the saved dates are still used',
-  geocode: 'check the server can reach the internet',
-  'council-bins': "open Settings → Bin days to see what the council said; councils change their websites now and then",
-  push: "check the server can reach the internet. Phones that have been reset need notifications switching on again",
+  homeassistant: 'check the address and token in Settings → Smart home',
+  gcal: 'reconnect in Settings → Calendars',
+  anthropic: 'check the key and account credit',
+  weather: 'check the server’s internet connection',
+  'bank-holidays': 'check the server’s internet connection',
+  geocode: 'check the server’s internet connection',
+  'council-bins': 'see Settings → Bin days',
+  push: 'check the server’s internet connection',
   dvla: 'check the DVLA key in Settings → Vehicles',
-  'fuel-prices': 'fuel prices come from the retailers’ own feeds; one may be down for a while',
-  'energy-reference': 'reference prices are fetched now and then; the last ones are still used',
+  'fuel-prices': 'a retailer feed may be down',
+  'energy-reference': 'last prices still used',
   octopus: 'check the Octopus details in Renewals → Energy',
-  ticketmaster: 'check the Ticketmaster key in Settings → Integrations; the events already found are still shown',
-  'deal-feeds': 'a deals site may be down or have moved its feed; check the feed addresses in Settings → Integrations',
-  pangolin: 'check the Pangolin resource points at Homewick and that PUBLIC_URL in .env matches the address you use',
+  ticketmaster: 'check the Ticketmaster key',
+  'deal-feeds': 'check the feed addresses',
+  pangolin: 'check the Pangolin resource and PUBLIC_URL',
 };
 
 /** The one-line explanation shown under an integration: what happened, since when, and what to check. */
 export function troubleshooting(h: IntegrationHealth): string | null {
   const where = WHERE[h.name];
   if (h.status === 'error' || h.status === 'warning') {
-    const since = h.lastSuccessAt ? `${h.label} hasn't answered properly since ${whenText(h.lastSuccessAt)}` : null;
+    const since = h.lastSuccessAt ? `Failing since ${whenText(h.lastSuccessAt)}` : null;
     if (since && where) return `${since} — ${where}.`;
     if (since) return `${since}.`;
-    return where ? `What to check: ${where}.` : null;
+    return where ? `${where[0].toUpperCase()}${where.slice(1)}.` : null;
   }
-  if (h.status === 'unknown' && h.name === 'pangolin') return 'No request has come through the remote-access address yet. Open Homewick through it once and look again.';
+  if (h.status === 'unknown' && h.name === 'pangolin') return 'Not used yet. Open Homewick through it once.';
   return null;
 }
 
@@ -65,8 +65,7 @@ export function IntegrationHealthList() {
 
   return (
     <SettingsSection
-      title="How they're doing"
-      description="When each outside service last worked."
+      title="Status"
       actions={problems ? <Pill tone="danger">{problems === 1 ? '1 problem' : `${problems} problems`}</Pill> : on.length ? <Pill tone="success">All fine</Pill> : undefined}
     >
       <Panel>

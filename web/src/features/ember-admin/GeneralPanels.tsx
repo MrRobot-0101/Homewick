@@ -17,26 +17,25 @@ export function GeneralPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection title="General" description="Ember can make mistakes, so check anything important.">
       <PlusNotice feature="ember.aiChat" compact>
-        On Free, Ember answers everyday questions from your household's own information. AI chat needs Plus.
+        AI chat needs Plus.
       </PlusNotice>
       <Panel>
         <Switch
           checked={c.enabled}
           onChange={(v) => set((x) => ({ ...x, enabled: v }))}
           label="Ember for this household"
-          description="Off: Ember, its briefings and its nudges stop for everyone."
         />
         <Switch
           checked={c.access.adultsByDefault}
           onChange={(v) => set((x) => ({ ...x, access: { adultsByDefault: v } }))}
           label="Grown-ups can use Ember"
-          description="Each child needs approving under Household access."
+          description="Children are approved separately."
         />
         <Switch
           checked={c.briefings.aiWritten}
           onChange={(v) => set((x) => ({ ...x, briefings: { aiWritten: v } }))}
           label="Let the AI write briefings"
-          description="Uses the everyday model and counts towards limits."
+          description="Counts towards limits."
         />
         {!state.managed && (
           <FormGroup label="Currency for prices and limits">
@@ -78,10 +77,10 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
     <SettingsSection title="Models and routing">
       <Panel>
         {options.length === 0 && <Notice tone="info" title="Add a provider first">Then pick its models here.</Notice>}
-        <FormGroup label="Everyday model" hint="A small, inexpensive model is usually right.">
+        <FormGroup label="Everyday model">
           <ModelSelect label="Everyday model" state={state} value={c.routing.economy} onChange={(r) => set((x) => ({ ...x, economy: r }))} />
         </FormGroup>
-        <FormGroup label="Advanced model" hint="For planning and longer requests. Optional.">
+        <FormGroup label="Advanced model" hint="Optional.">
           <ModelSelect label="Advanced model" state={state} value={c.routing.advanced} onChange={(r) => set((x) => ({ ...x, advanced: r }))} />
         </FormGroup>
         <Switch
@@ -104,7 +103,7 @@ export function RoutingPanel({ state }: { state: EmberAdminState }) {
           </FormGroup>
           <FormGroup
             label="If a model fails, try"
-            hint={primaryLocal ? 'Your chosen model is local, so only local models are tried after it.' : 'Tried in this order.'}
+            hint={primaryLocal ? 'Local models only.' : 'In this order.'}
           >
             <div className="emb-list">
               {c.routing.fallbacks.map((f, i) => (
@@ -159,11 +158,11 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
   const set = (patch: Partial<EmberLimits>) => save.mutate((x) => ({ ...x, limits: { ...x.limits, ...patch } }));
   const unpriced = modelOptions(state).filter((o) => !o.priced);
   return (
-    <SettingsSection title="Spending and limits" description="When a limit is reached, Ember stops using AI. Costs are estimates.">
+    <SettingsSection title="Spending and limits" description="Costs are estimates.">
       <Panel>
         {state.managed && (
           <Notice tone="info" title="Homewick Cloud sets the allowance">
-            These limits can only make Ember stricter for this household.
+            Limits here can only be stricter.
           </Notice>
         )}
         <div className="set-grid2">
@@ -174,7 +173,7 @@ export function LimitsPanel({ state }: { state: EmberAdminState }) {
         </div>
         {!state.managed && (l.monthlySpend !== null || l.dailySpend !== null) && unpriced.length > 0 && (
           <Notice tone="warning" title="Some cloud models have no price">
-            With a spending limit set, these can't be used: {unpriced.map((o) => o.label).join(', ')}. Add prices under AI providers.
+            Unavailable with a spending limit: {unpriced.map((o) => o.label).join(', ')}.
           </Notice>
         )}
         <Advanced>
@@ -207,23 +206,23 @@ export function PrivacyPanel({ state }: { state: EmberAdminState }) {
   const set = (patch: Partial<EmberConfig['privacy']>) => save.mutate((x) => ({ ...x, privacy: { ...x.privacy, ...patch } }));
   return (
     <>
-      <SettingsSection title="Privacy and memory" description="A provider receives the question, a short summary of the household and what Ember's tools look up.">
+      <SettingsSection title="Privacy and memory" description="Providers receive the question, a household summary and tool results.">
         <Panel>
           <Switch
             checked={p.allowCloud}
             onChange={(v) => set({ allowCloud: v })}
             label="Allow cloud AI providers"
-            description="Off: only providers on your own network are used."
+            description="Off: local providers only."
           />
           <Switch
             checked={p.memory}
             onChange={(v) => set({ memory: v })}
             label="Ember's memory"
-            description="Each person can see and delete their own. Ember never saves passwords, health details or locations."
+            description="Never saves passwords, health details or locations."
           />
         </Panel>
       </SettingsSection>
-      <SettingsSection title="Conversation retention" description="Conversations are private to the person who had them. Admins can't read them.">
+      <SettingsSection title="Conversation retention" description="Private to each person.">
         <Panel>
           <FormGroup label="Keep conversations for">
             <SegmentedControl

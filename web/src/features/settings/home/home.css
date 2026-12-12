@@ -128,17 +128,6 @@ a.hs-gintro__action:hover { text-decoration: none; }
   .hs-export { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-5); }
 }
 
-.hs-guide { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
-.hs-guide__tabs { display: flex; overflow-x: auto; scrollbar-width: none; }
-.hs-guide__tabs::-webkit-scrollbar { display: none; }
-.hs-guide__tabs .h-segmented button { min-height: 38px; white-space: nowrap; }
-.hs-guide__lead { font-size: var(--text-sm); color: var(--text-2); }
-.hs-guide__note { padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: var(--text-sm); color: var(--text-2); }
-.hs-steps { display: flex; flex-direction: column; gap: var(--space-3); counter-reset: hs-step; }
-.hs-steps li { position: relative; min-height: 28px; padding: 2px 0 0 40px; line-height: 1.5; counter-increment: hs-step; }
-.hs-steps li::before { content: counter(hs-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: var(--text-sm); font-weight: 700; }
-.hs-steps a { font-weight: 600; white-space: nowrap; }
-.hs-steps a svg { display: inline; vertical-align: -1px; }
 
 /* ───────── Calendars: feeds ───────── */
 .hs-feed { flex-wrap: wrap; align-items: flex-start; }

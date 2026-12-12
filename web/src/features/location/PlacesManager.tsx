@@ -187,10 +187,10 @@ function PlaceEditor({ place, onClose }: { place: Place | null; onClose: () => v
       const reason = err instanceof PositionError ? err.reason : 'unavailable';
       setFindProblem(
         reason === 'denied'
-          ? 'Location is blocked for Homewick on this device. Allow it in your browser or phone settings, or search for the address instead.'
+          ? 'Location is blocked. Search for the address instead.'
           : reason === 'unsupported'
-            ? "This device can't share its location here (it needs an https connection). Search for the address instead."
-            : "Couldn't find where you are just now. Try again, or search for the address instead.",
+            ? "Location needs https. Search for the address instead."
+            : "Couldn't find you. Try again or search.",
       );
     } finally {
       setLocating(false);

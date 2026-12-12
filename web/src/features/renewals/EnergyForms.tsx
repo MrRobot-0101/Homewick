@@ -337,8 +337,8 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
       <form id="rnw-quote-form" className="rnw-form" onSubmit={submit} noValidate>
         <p className="rnw-help">
           {draft.isPriceCap
-            ? 'Copy the Direct Debit rates for your region from Ofgem’s site.'
-            : 'Enter the quote’s rates in pence, including VAT.'}
+            ? 'Direct Debit rates for your region, in pence.'
+            : 'Pence, including VAT.'}
         </p>
         <Field label="Name" error={showErrors ? errors.name : null}>
           <TextInput value={draft.name} onChange={(ev) => set({ name: ev.target.value })} placeholder={draft.isPriceCap ? 'e.g. Ofgem price cap (Jan–Mar 2027)' : 'e.g. EDF Simply Fixed 12 months'} maxLength={80} autoComplete="off" />

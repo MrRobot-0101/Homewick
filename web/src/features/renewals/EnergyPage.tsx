@@ -317,9 +317,6 @@ export function EnergyPage() {
         <Header subtitle="See how your gas and electricity tariff compares" />
         <Card className="rnw-energy__setup">
           <h2>Start with your tariff</h2>
-          <p className="muted">
-            Compare what your tariff costs over a year with the Ofgem price cap and one supplier’s published prices.
-          </p>
           <TariffForm tariff={tariff} formId="rnw-tariff-form" onBusy={setSaving} />
           <div className="rnw-energy__save">
             <Button variant="primary" type="submit" form="rnw-tariff-form" loading={saving}>
@@ -339,7 +336,7 @@ export function EnergyPage() {
   const capStale = cap?.id === 'price-cap' && Boolean(cap.stale);
 
   const remove = async (ref: EnergyReference) => {
-    const ok = await confirmDialog({ title: `Remove ${ref.name}?`, body: 'It comes out of the comparison. You can add another whenever you like.', confirmLabel: 'Remove', danger: true });
+    const ok = await confirmDialog({ title: `Remove ${ref.name}?`, confirmLabel: 'Remove', danger: true });
     if (ok) removeManual.mutate();
   };
 
@@ -347,7 +344,7 @@ export function EnergyPage() {
     refresh.mutate(undefined, {
       onSuccess: (fresh) => {
         const got = fresh.references.some((r) => r.source === 'supplier');
-        toast(got ? 'Prices are up to date' : 'Couldn’t reach the supplier’s price list just now — showing what Homewick already has', got ? 'success' : 'info');
+        toast(got ? 'Prices are up to date' : 'Couldn’t reach the supplier — showing saved prices', got ? 'success' : 'info');
       },
     });
 
@@ -422,7 +419,7 @@ export function EnergyPage() {
 
           <p className="rnw-footnote">
             {hasSupplier && comparison.checkedAt
-              ? `Supplier prices checked ${formatDistanceToNow(parseISO(comparison.checkedAt), { addSuffix: true })}, for the region of the postcode in Settings (London if there isn’t one).`
+              ? `Supplier prices checked ${formatDistanceToNow(parseISO(comparison.checkedAt), { addSuffix: true })}.`
               : cap
                 ? 'Supplier prices aren’t available right now.'
                 : null}
@@ -439,7 +436,7 @@ export function EnergyPage() {
       {priceCap.data && <PriceCapPanel cap={priceCap.data} />}
 
       <p className="rnw-footnote rnw-footnote--page">
-        Estimates, including VAT, for paying by Direct Debit. Check the real figures on a comparison site before you switch.
+        Estimates, including VAT, by Direct Debit.
       </p>
 
       <Modal

@@ -176,7 +176,7 @@ function OverrideSheet({ target, onClose }: { target: OverrideTarget | null; onC
       }
     >
       <form id="rnw-cap-form" className="rnw-form" onSubmit={(e) => void submit(e)}>
-        <p className="rnw-quiet">Copy the figures from Ofgem’s price cap page, in pence including VAT. {rate ? 'Clear a figure to go back to the one Homewick had.' : ''}</p>
+        <p className="rnw-quiet">Pence, including VAT. {rate ? 'Clear a figure to reset it.' : ''}</p>
         {!rate && (
           <div className="rnw-cap__pair">
             <Field label="From">
@@ -241,7 +241,7 @@ function FeedOptions({ cap }: { cap: EnergyPriceCapOverview }) {
   const check = async () => {
     try {
       const after = await fetchNow.mutateAsync(undefined);
-      if (after.feed.lastError) toast(`Couldn’t update: ${after.feed.lastError}. Homewick is still using the figures it has.`, 'error');
+      if (after.feed.lastError) toast(`Couldn’t update: ${after.feed.lastError}`, 'error');
       else toast(`Updated: read ${after.feed.lastCount ?? 0} price cap figures`, 'success');
     } catch {
       /* toasted */
@@ -251,7 +251,7 @@ function FeedOptions({ cap }: { cap: EnergyPriceCapOverview }) {
   return (
     <div className="rnw-form">
       <p className="rnw-quiet">
-        Fetches price cap figures once a day from a web address you trust (format: <code>hearth-energy-price-cap</code>, version 1).
+        Format: <code>hearth-energy-price-cap</code> v1.
       </p>
       <Field label="Price cap file address">
         <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/price-cap.json" autoComplete="off" spellCheck={false} />
@@ -298,7 +298,7 @@ export function PriceCapPanel({ cap }: { cap: EnergyPriceCapOverview }) {
   const history = allHistory ? cap.history : cap.history.slice(0, 5);
 
   const undoRow = async (r: EnergyPriceCapRate) => {
-    const ok = await confirmDialog({ title: `Undo the typed-in figures for ${r.label}?`, body: 'Homewick goes back to the built-in or fetched figures. The change is kept in the history.', confirmLabel: 'Undo them' });
+    const ok = await confirmDialog({ title: `Undo the typed-in figures for ${r.label}?`, body: 'Built-in or fetched figures are used again.', confirmLabel: 'Undo them' });
     if (ok) undo.mutate(r);
   };
 
@@ -306,7 +306,7 @@ export function PriceCapPanel({ cap }: { cap: EnergyPriceCapOverview }) {
     return (
       <Card className="rnw-cap" padded>
         <SectionTitle>Price cap</SectionTitle>
-        <p className="rnw-quiet">The Ofgem price cap applies in England, Scotland and Wales only, so it isn’t used for your home.</p>
+        <p className="rnw-quiet">Doesn’t apply in your area.</p>
       </Card>
     );
   }
