@@ -19,8 +19,6 @@ export function LocNote({ tone = 'info', icon, title, children, action }: { tone
 /** Inline "couldn't load" with a retry, for each block on this page. */
 export function LoadProblem({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
-    <LocNote tone="warning" title={`Couldn't load ${what}`} action={<Button size="sm" onClick={onRetry}>Try again</Button>}>
-      Check your connection and have another go.
-    </LocNote>
+    <LocNote tone="warning" title={`Couldn't load ${what}`} action={<Button size="sm" onClick={onRetry}>Try again</Button>} />
   );
 }

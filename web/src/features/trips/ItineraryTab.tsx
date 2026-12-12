@@ -186,13 +186,7 @@ export function ItineraryTab({ trip }: { trip: TripDetail }) {
       <EmptyState
         icon="🗺️"
         title="No plan yet"
-        body={
-          trip.startDate
-            ? 'Add bookings and they will appear on their days, or add things to do by hand.'
-            : isAdult
-              ? 'Add the trip’s dates to lay out each day.'
-              : 'Once a grown-up adds the dates, each day of the trip will be laid out here.'
-        }
+        body={trip.startDate || !isAdult ? undefined : 'Add dates to lay out each day.'}
         action={
           isAdult && (
             <PlusLock feature="trips.manage">
@@ -212,7 +206,7 @@ export function ItineraryTab({ trip }: { trip: TripDetail }) {
     <div className="trips-plan">
       {isAdult && (
         <div className="trips-tabbar">
-          <p className="muted">Flights, check-ins and other bookings appear on their days by themselves.</p>
+          <p className="muted">Bookings appear on their days.</p>
           <PlusLock feature="trips.manage">
             {(locked) => (
               <Button variant="primary" icon={<Plus size={18} />} onClick={() => setTarget({ date: trip.phase === 'now' ? today : undefined })} disabled={locked}>

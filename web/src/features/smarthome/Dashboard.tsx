@@ -313,7 +313,7 @@ function LightsSection({ view, onRoom }: { view: SmartHomeView; onRoom: (id: ID)
       }
     >
       <SceneButtons scenes={view.scenes} can={view.can} offline={offline} />
-      {lights.length > 0 && !lights.some((l) => mayControl(l, view.can)) && <p className="sh-note muted">{isAdult ? 'You can see the lights here, but not change them.' : 'You can look, but not change them. Ask a grown-up.'}</p>}
+      {lights.length > 0 && !lights.some((l) => mayControl(l, view.can)) && <p className="sh-note muted">{isAdult ? 'View only.' : 'View only. Ask a grown-up.'}</p>}
       <div className="sh-lightgroups">
         {ordered.map((roomId) => {
           const room = roomId ? roomName.get(roomId) : null;
@@ -424,7 +424,7 @@ function HeatingSection({ view }: { view: SmartHomeView }) {
   if (!view.heating.length && !view.hotWater.length) return null;
   return (
     <Section title="Heating" id="sh-heating">
-      {![...view.heating, ...view.hotWater].some((z) => z.canControl ?? view.can.heating) && <p className="sh-note muted">You can see the heating here, but not change it.</p>}
+      {![...view.heating, ...view.hotWater].some((z) => z.canControl ?? view.can.heating) && <p className="sh-note muted">View only.</p>}
       <div className="sh-zones">
         {view.heating.map((z) => (
           <ZoneCard key={z.id} zone={z} canControl={z.canControl ?? view.can.heating} offline={!view.status.connected} />
@@ -494,7 +494,7 @@ function RoomSheet({ view, roomId, onClose }: { view: SmartHomeView; roomId: ID 
     >
       {facts.length > 0 && <p className="sh-lead tabular">{facts.join(' · ')}</p>}
       {old && <p className="sh-note sh-stale">{old}</p>}
-      {nothing && <p className="muted">Nothing to control in here — just the readings above.</p>}
+      {nothing && <p className="muted">Nothing to control here.</p>}
       {scenes.length > 0 && <SceneButtons scenes={scenes} can={view.can} offline={offline} />}
       {zones.map((z) => (
         <ZoneCard key={z.id} zone={z} canControl={z.canControl ?? view.can.heating} offline={offline} compact />

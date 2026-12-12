@@ -58,7 +58,6 @@ export function PlaceRemindersManager() {
       <header className="loc-block__head">
         <div className="loc-block__titles">
           <h2>Place reminders</h2>
-          <p className="muted">A nudge when someone arrives at or leaves a saved place.</p>
         </div>
         {hasPlaces && (
           <Button size="sm" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
@@ -75,7 +74,7 @@ export function PlaceRemindersManager() {
         <EmptyState
           icon={<BellRing size={28} />}
           title="No place reminders yet"
-          body={hasPlaces ? 'They only work for people who share their location.' : 'Add a saved place first, then you can hang reminders on it.'}
+          body={hasPlaces ? 'Only for people sharing their location.' : 'Add a saved place first.'}
           action={
             hasPlaces ? (
               <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
@@ -196,7 +195,7 @@ function ReminderEditor({ reminder, places, onClose }: { reminder: PlaceReminder
         {isAdult ? (
           <Field
             label="Who is it for?"
-            hint={who === ANYONE ? 'Goes to whoever gets there first.' : whoMember && whoMember.id !== me?.id ? `${whoMember.name} needs to be sharing their location for this to work.` : undefined}
+            hint={who === ANYONE ? 'Goes to whoever gets there first.' : whoMember && whoMember.id !== me?.id ? `${whoMember.name} must be sharing their location.` : undefined}
           >
             <Select value={who} onChange={(e) => setWho(e.target.value)}>
               {me && <option value={me.id}>Me</option>}
@@ -244,7 +243,7 @@ function ReminderEditor({ reminder, places, onClose }: { reminder: PlaceReminder
           <TextInput value={text} maxLength={200} placeholder={trigger === 'arrive' ? 'Buy stamps' : 'Have you got your PE kit?'} onChange={(e) => setText(e.target.value)} autoFocus={!reminder} />
         </Field>
 
-        <Field label="Open a list (optional)" hint="Tapping the reminder opens this list.">
+        <Field label="Open a list (optional)">
           <Select value={listGone ? '' : listId} onChange={(e) => setListId(e.target.value)}>
             <option value="">Don't open a list</option>
             {listOptions.map((l) => (

@@ -77,7 +77,7 @@ export function HistorySheet({ open, onClose, activeId, onOpen, onNew, onDeleted
           }
         />
       ) : conversations.length === 0 ? (
-        <EmptyState icon={<Ember size={72} mood="idle" />} title="Nothing here yet" body="Your chats with Ember show here." />
+        <EmptyState icon={<Ember size={72} mood="idle" />} title="Nothing here yet" />
       ) : (
         <ul className="ember-history">
           {conversations.map((c) => (

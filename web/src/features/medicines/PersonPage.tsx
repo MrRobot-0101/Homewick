@@ -64,11 +64,7 @@ export function PersonPage() {
           <EmptyState
             icon="💊"
             title="No medicines yet"
-            body={
-              person.canManage
-                ? 'Add a medicine with the dose and times from the label or the prescription. Homewick never suggests a dose.'
-                : 'Ask a grown-up to add the medicines you take.'
-            }
+            body={person.canManage ? undefined : 'Ask a grown-up to add them.'}
           />
         </Card>
       ) : (
@@ -91,7 +87,7 @@ export function PersonPage() {
       <Card className="meds-export">
         <div>
           <strong>Keep a copy</strong>
-          <p className="pets-hint">Download {whose(memberId)} medicines and every log, to keep or to show a pharmacist.</p>
+          <p className="pets-hint">Every medicine and log.</p>
         </div>
         <a className="h-btn h-btn--secondary h-btn--md" href={medicinesApi.exportUrl(memberId)} download>
           <Download size={18} aria-hidden /> Download
@@ -133,7 +129,7 @@ function MedicineCard({ med, person, whose, onEdit }: { med: Medicine; person: M
       {med.instructions && <p className="pets-prose">{med.instructions}</p>}
       {med.schedule === 'as-needed' && (
         <p className={limits ? 'pets-limits' : 'pets-limits pets-limits--none'}>
-          <ShieldCheck size={16} aria-hidden /> <span>{limits ?? 'No limits typed in from the label. Homewick still stops the same dose being logged twice by accident.'}</span>
+          <ShieldCheck size={16} aria-hidden /> <span>{limits ?? 'No limits set. Logging the same dose twice is still blocked.'}</span>
         </p>
       )}
       <div className="pets-med__facts">
@@ -204,7 +200,7 @@ function RefillSheet({ med, onClose }: { med: Medicine; onClose: () => void }) {
   const [text, setText] = useState('');
   const [tried, setTried] = useState(false);
   const n = numberFrom(text);
-  const error = n === null || !Number.isInteger(n) || n < 1 || n > 10000 ? 'How many doses, as a whole number' : null;
+  const error = n === null || !Number.isInteger(n) || n < 1 || n > 10000 ? 'A whole number' : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);

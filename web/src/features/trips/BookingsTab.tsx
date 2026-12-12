@@ -27,7 +27,7 @@ async function copyText(text: string) {
     await navigator.clipboard.writeText(text);
     toast('Copied', 'success');
   } catch {
-    toast('Could not copy — press and hold to select it instead');
+    toast('Could not copy');
   }
 }
 
@@ -81,7 +81,7 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
   const route = routeLine(booking);
 
   const del = async () => {
-    if (!(await confirmDialog({ title: `Delete ${booking.title}?`, body: 'Its confirmation files go with it. A grown-up can put it back from Recently deleted for a while.', confirmLabel: 'Delete booking', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete ${booking.title}?`, body: 'Its files go too. It can be restored from Recently deleted for a while.', confirmLabel: 'Delete booking', danger: true }))) return;
     remove.mutate({ tripId: trip.id, id: booking.id }, { onSuccess: () => (toast('Booking deleted'), onClose()), onError: toastError });
   };
 
@@ -171,7 +171,7 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
         title="Confirmations"
         labels={['Confirmation', 'Ticket', 'Voucher']}
         readOnly={!isAdult}
-        emptyHint={isAdult ? 'Add the confirmation email, tickets or vouchers.' : 'No files yet.'}
+        emptyHint="No files yet."
       />
     </Modal>
   );
@@ -203,11 +203,6 @@ export function BookingsTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon="🎫"
           title="No bookings yet"
-          body={
-            isAdult
-              ? 'Add flights, somewhere to stay, car hire, tickets and insurance.'
-              : 'When a grown-up adds the flights and where you are staying, they will show up here.'
-          }
           action={
             isAdult && (
               <PlusLock feature="trips.manage">

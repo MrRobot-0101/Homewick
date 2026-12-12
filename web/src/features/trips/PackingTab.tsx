@@ -14,7 +14,6 @@ type Who = 'all' | 'shared' | ID;
 
 /** Start a list from a built-in template or from a trip you have packed for before. */
 function StartSheet({ trip, open, onClose }: { trip: TripDetail; open: boolean; onClose: () => void }) {
-  const { isAdult } = useAuth();
   const templates = usePackingTemplates(open);
   const others = (useTrips().data ?? []).filter((t) => t.id !== trip.id && t.packing.total > 0);
   const apply = useApplyPacking();
@@ -34,11 +33,6 @@ function StartSheet({ trip, open, onClose }: { trip: TripDetail; open: boolean; 
 
   return (
     <Modal open={open} onClose={onClose} title="Start from a list">
-      <p className="muted">
-        {isAdult
-          ? 'Nothing already on the list is added twice.'
-          : 'Nothing already on your list is added twice.'}
-      </p>
       {templates.isPending ? (
         <Spinner />
       ) : (
@@ -270,7 +264,6 @@ export function PackingTab({ trip }: { trip: TripDetail }) {
         <EmptyState
           icon="🎒"
           title="Start your packing list"
-          body="Begin with a ready-made list, or copy one from another trip."
           action={
             <PlusLock feature="trips.manage">
               {(locked) => (
@@ -302,7 +295,7 @@ export function PackingTab({ trip }: { trip: TripDetail }) {
           </div>
 
           {visible.length === 0 ? (
-            <p className="trips-quiet">Nothing on this list yet. Add something above, or start from a ready-made list.</p>
+            <p className="trips-quiet">Nothing on this list yet.</p>
           ) : (
             <div className="trips-packlists">
               {visible.map((owner) => (

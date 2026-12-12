@@ -118,7 +118,7 @@ function SelectionBar({
   const onDelete = async () => {
     const ok = await confirmDialog({
       title: n === 1 ? 'Delete this photo?' : `Delete ${n} photos?`,
-      body: n === 1 ? "It'll be removed from the album for everyone. You can put it back from Recently deleted." : "They'll be removed from the album for everyone. You can put them back from Recently deleted.",
+      body: n === 1 ? 'Removed for everyone. It can be restored from Recently deleted.' : 'Removed for everyone. They can be restored from Recently deleted.',
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -305,7 +305,7 @@ export function AlbumPage() {
     if (!album) return;
     const ok = await confirmDialog({
       title: `Delete “${album.title}”?`,
-      body: album.photoCount > 0 ? `The album and its ${plural(album.photoCount, 'photo')} will be deleted for everyone. You can put it back from Recently deleted.` : 'The album will be deleted for everyone. You can put it back from Recently deleted.',
+      body: album.photoCount > 0 ? `Deleted for everyone, with its ${plural(album.photoCount, 'photo')}. It can be restored from Recently deleted.` : 'Deleted for everyone. It can be restored from Recently deleted.',
       confirmLabel: 'Delete album',
       danger: true,
     });
@@ -428,7 +428,7 @@ export function AlbumPage() {
         <EmptyState
           icon={<ImagePlus size={40} />}
           title="No photos in here yet"
-          body={album.private ? 'Add photos. Only you will see them.' : 'Everyone in the family will see them.'}
+          body={album.private ? 'Only you will see them.' : 'Everyone in the family will see them.'}
           action={
             <Button variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
               Add photos

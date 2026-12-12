@@ -80,7 +80,7 @@ function BriefingPanel() {
         <div className="ember-briefing__titles">
           <Title>
             {TITLES[b.kind] ?? 'From Ember'}
-            <SimulatedTag title="Simulated briefing: written on this demo server from the demo household's own data, without an AI service." />
+            <SimulatedTag title="Simulated: this demo has no real AI service." />
           </Title>
           <span>{refresh.isPending ? 'Having a fresh look…' : timeAgo(b.createdAt, now)}</span>
         </div>

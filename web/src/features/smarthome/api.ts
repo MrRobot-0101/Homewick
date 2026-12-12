@@ -40,7 +40,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function followCommand(result: SmartCommandResult | undefined | null, label: string): Promise<SmartConfirmation | null> {
   if (!result || result.outcome !== 'pending' || !result.commandId) return result?.outcome === 'confirmed' || result?.confirmed ? 'confirmed' : null;
-  toast(`${label}: confirmation pending. Homewick is checking whether it worked.`);
+  toast(`${label}: waiting for confirmation`);
   const id = result.commandId;
   const until = Date.now() + 90_000;
   while (Date.now() < until) {
@@ -52,11 +52,11 @@ export async function followCommand(result: SmartCommandResult | undefined | nul
       break;
     }
     if (status.outcome === 'pending') continue;
-    if (status.outcome === 'confirmed') toast(`${label}: confirmed.`, 'success');
+    if (status.outcome === 'confirmed') toast(`${label}: confirmed`, 'success');
     else toast(status.message, 'error');
     return status.outcome;
   }
-  toast(`${label}: Homewick could not confirm whether it worked. Check it before trying again.`, 'error');
+  toast(`${label}: not confirmed. Check it before trying again.`, 'error');
   return 'unknown';
 }
 
@@ -122,7 +122,7 @@ function useOptimisticView<V>(
         setTimeout(() => {
           void qc.fetchQuery({ queryKey: VIEW, queryFn: () => api.get<SmartHomeView>('/api/smarthome'), staleTime: 0 }).then((view) => {
             if (latestTap.get(check.id(vars)) !== ctx?.tap || check.done(view, vars)) return;
-            toast(`${label} didn’t change. Home Assistant took the instruction, but the device did not do it. Try again, or check it in Home Assistant.`, 'error');
+            toast(`${label} didn’t change. The device ignored the instruction.`, 'error');
           }, () => undefined);
         }, DIDNT_CHANGE_MS);
       });

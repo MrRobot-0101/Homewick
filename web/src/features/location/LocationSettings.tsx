@@ -83,13 +83,12 @@ function SharingBanner({ state, shareWith, recipients, pausedUntil, onResume, bu
       </div>
     );
   }
-  const who = recipients.length === 0 ? 'Only you can see it — it is used for your own reminders.' : `Shared with ${AUDIENCE_WORDS[shareWith]} (${recipients.length} ${recipients.length === 1 ? 'person' : 'people'}).`;
+  const who = recipients.length === 0 ? 'Only you can see it.' : `Shared with ${AUDIENCE_WORDS[shareWith]} (${recipients.length} ${recipients.length === 1 ? 'person' : 'people'}).`;
   return (
     <div className="loc-banner loc-banner--on" role="status">
       <Radio size={20} aria-hidden />
       <span>
         <strong>You're sharing your location.</strong> {who}
-        {recipients.length > 0 && ' They see it on their Today page, in “Where everyone is”.'}
       </span>
     </div>
   );
@@ -106,7 +105,7 @@ function Recipients({ recipients, state, shareWith }: { recipients: LocationReci
     );
   }
   if (recipients.length === 0) {
-    return <span className="loc-field__hint">{state === 'on' ? 'Nobody else can see where you are yet.' : 'When sharing is on, the people you choose here will see it.'}</span>;
+    return <span className="loc-field__hint">Nobody else can see where you are.</span>;
   }
   return (
     <ul className="loc-recipients" aria-label="Who can see where you are">
@@ -232,7 +231,7 @@ function SharingPanel() {
         qc.invalidateQueries({ queryKey: ['locations'] });
         toast('Location sharing is on', 'success');
       } else {
-        toast("Sharing is on — we couldn't find you just now, but we'll keep trying");
+        toast("Sharing is on. Couldn't find you yet.");
       }
     } catch (err) {
       toastError(err);
@@ -246,7 +245,7 @@ function SharingPanel() {
     try {
       await save.mutateAsync({ sharing: false });
       setProblem(null);
-      toast('Sharing is off and your last location has been deleted', 'success');
+      toast('Sharing off. Last location deleted', 'success');
     } catch (err) {
       toastError(err);
     } finally {
@@ -259,7 +258,7 @@ function SharingPanel() {
     try {
       const result = await reportOnce();
       if (result === 'sent') toast('Location updated', 'success');
-      else if (result === 'unavailable') toast("Couldn't find you just now — try again by a window or outside");
+      else if (result === 'unavailable') toast("Couldn't find you just now");
     } catch (err) {
       toastError(err);
     } finally {
@@ -279,7 +278,7 @@ function SharingPanel() {
     save.mutate(
       { pauseMinutes: minutes },
       {
-        onSuccess: (next) => toast(next.pausedUntil ? `Paused until ${format(parseISO(next.pausedUntil), 'EEE d MMM, HH:mm')} — your last position has been deleted` : 'Sharing again', 'success'),
+        onSuccess: (next) => toast(next.pausedUntil ? `Paused until ${format(parseISO(next.pausedUntil), 'EEE d MMM, HH:mm')}. Last position deleted` : 'Sharing again', 'success'),
         onError: toastError,
       },
     );
@@ -297,7 +296,7 @@ function SharingPanel() {
           disabled={busy}
           onChange={(on) => (on ? turnOn() : turnOff())}
           label="Share my location"
-          description={state === 'on' ? 'On — Homewick knows roughly where you are' : state === 'paused' ? 'Paused — nothing is sent or stored' : 'Off — nothing is sent or stored'}
+          description={state === 'on' ? 'Sending roughly where you are' : 'Nothing is sent or stored'}
         />
 
         {!prefs.sharing && blocked && (

@@ -36,7 +36,7 @@ function ToSort({ trip, adult }: { trip: TripDetail; adult: boolean }) {
   if (!rows.length) {
     return trip.phase === 'past' ? null : (
       <Card className="trips-allsorted">
-        <span aria-hidden>🎉</span> All sorted — nothing needs doing right now.
+        <span aria-hidden>🎉</span> All sorted.
       </Card>
     );
   }
@@ -72,7 +72,7 @@ function TodayCard({ trip }: { trip: TripDetail }) {
         {day && day.entries.length > 0 ? (
           day.entries.map((entry) => <DayEntry key={entry.key} entry={entry} />)
         ) : (
-          <p className="muted">Nothing planned for today. A lazy day, or have a look at the ideas.</p>
+          <p className="muted">Nothing planned for today.</p>
         )}
       </Card>
     </section>
@@ -117,7 +117,7 @@ function Passports({ trip, adult, onEdit }: { trip: TripDetail; adult: boolean; 
         )}
         {report.rule !== 'home' && report.rulesReviewed && (
           <p className="muted trips-passports__reviewed">
-            Checked against GOV.UK on {dateLabel(report.rulesReviewed)}. Always check GOV.UK before you go.
+            Checked against GOV.UK on {dateLabel(report.rulesReviewed)}.
           </p>
         )}
       </Card>
@@ -138,7 +138,7 @@ export function OverviewTab({ trip, onEdit }: { trip: TripDetail; onEdit: () => 
   const deleteTrip = async () => {
     const ok = await confirmDialog({
       title: `Delete ${trip.name}?`,
-      body: 'Its bookings, files, plan, ideas, packing lists and budget go with it. A grown-up can put it all back from Recently deleted for a while (it comes off the family calendar, though).',
+      body: 'Everything in it goes too, and it comes off the calendar. It can be restored from Recently deleted for a while.',
       confirmLabel: 'Delete trip',
       danger: true,
     });
@@ -179,8 +179,7 @@ export function OverviewTab({ trip, onEdit }: { trip: TripDetail; onEdit: () => 
                 No dates yet.{' '}
                 <button type="button" className="trips-linkbtn" onClick={onEdit}>
                   Add them
-                </button>{' '}
-                to start the countdown.
+                </button>
               </p>
             )}
             {isAdult && trip.startDate && (
