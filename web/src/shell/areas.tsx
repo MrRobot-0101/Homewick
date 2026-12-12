@@ -5,7 +5,7 @@
  */
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Car, Compass, Gift, Home, Images, Lightbulb, ListChecks, PawPrint, PiggyBank, Plane, ReceiptText, Settings, Sparkles, SprayCan, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Car, Compass, Gift, Home, Images, Lightbulb, ListChecks, PawPrint, PiggyBank, Pill, Plane, ReceiptText, Settings, Sparkles, SprayCan, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import type { MemberPrefs, ModuleKey } from '@hearth/shared';
 import { api } from '../lib/api';
 import { useAssistantStatus } from '../features/assistant/data';
@@ -30,6 +30,8 @@ export interface Area {
   module?: ModuleKey;
   /** Hidden from children (the server refuses them too). */
   adultOnly?: boolean;
+  /** Never on a wall display, whatever it is set to show (the server refuses it too). */
+  neverOnDisplay?: boolean;
   end?: boolean;
 }
 
@@ -50,6 +52,7 @@ export const AREAS: Area[] = [
   { to: '/occasions', label: 'Occasions', description: 'Birthdays, presents, wishlists and date nights', icon: Gift, group: 'family', module: 'occasions' },
   { to: '/trips', label: 'Trips', description: 'Holidays, bookings and packing lists', icon: Plane, group: 'family', module: 'trips' },
   { to: '/pets', label: 'Pets', description: 'Feeding, walks, vets and medication', icon: PawPrint, group: 'family', module: 'pets' },
+  { to: '/medicines', label: 'Medicines', description: 'Who takes what, when, and a log of every dose', icon: Pill, group: 'family', module: 'medicines', neverOnDisplay: true },
   { to: '/photos', label: 'Photos', description: 'Family albums', icon: Images, group: 'family', module: 'photos' },
   { to: '/discover', label: 'Discover', description: 'Things to do nearby', icon: Compass, group: 'family', module: 'discover' },
   // Not adults-only: children get one page here (who to ring in an emergency); the feature sends them
@@ -135,14 +138,14 @@ export function useAreas(): VisibleAreas {
   // Ember leaves the menu while it is off for this person (household switch, or a child not yet approved).
   const emberOff = useAssistantStatus(Boolean(me) && !isDisplay).data?.available === false;
   return useMemo(() => {
-    const all = AREAS.filter((a) => (!a.module || enabled(a.module)) && (!a.adultOnly || isAdult) && !(emberOff && a.to === '/assistant'));
+    const all = AREAS.filter((a) => (!a.module || enabled(a.module)) && (!a.adultOnly || isAdult) && !(a.neverOnDisplay && isDisplay) && !(emberOff && a.to === '/assistant'));
     const byModule = new Map(all.filter((a) => a.module).map((a) => [a.module as ModuleKey, a]));
     const favourites = prefs.favourites.map((k) => byModule.get(k)).filter((a): a is Area => Boolean(a));
     const fixed = all.filter((a) => a.to === '/' || a.to === '/calendar');
     const tabs = [...fixed, ...favourites.slice(0, 2)];
     const group = (list: Area[]) => AREA_GROUPS.map((g) => ({ ...g, areas: list.filter((a) => a.group === g.id) })).filter((g) => g.areas.length);
     return { all, groups: group(all), tabs, moreGroups: group(all.filter((a) => !tabs.includes(a))), favourites };
-  }, [enabled, isAdult, prefs.favourites, emberOff]);
+  }, [enabled, isAdult, isDisplay, prefs.favourites, emberOff]);
 }
 
 /**
@@ -150,11 +153,12 @@ export function useAreas(): VisibleAreas {
  * a friendly "This isn't available to you" page (with a way home) and nothing of the area is loaded.
  */
 export function AreaGate({ module, children }: { module: ModuleKey; children: ReactNode }) {
-  const { isAdult } = useAuth();
+  const { isAdult, isDisplay } = useAuth();
   const settings = useSettings();
   const area = SWITCHABLE_AREAS.find((a) => a.module === module);
   if (!settings) return <LoadingBlock />;
   if (settings.disabledModules.includes(module)) return <NotAvailable reason="off" what={area?.label} />;
   if (area?.adultOnly && !isAdult) return <NotAvailable reason="restricted" what={area.label} />;
+  if (area?.neverOnDisplay && isDisplay) return <NotAvailable reason="restricted" what={area.label} />;
   return <>{children}</>;
 }

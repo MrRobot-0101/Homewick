@@ -27,6 +27,7 @@ const prefsSchema = z
     renewalReminders: z.boolean(),
     occasionReminders: z.boolean(),
     petReminders: z.boolean(),
+    medicineReminders: z.boolean(),
     tripReminders: z.boolean(),
     houseReminders: z.boolean(),
     moneyReminders: z.boolean(),

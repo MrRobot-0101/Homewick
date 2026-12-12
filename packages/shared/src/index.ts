@@ -484,6 +484,7 @@ export type ModuleKey =
   | 'occasions'
   | 'trips'
   | 'pets'
+  | 'medicines'
   | 'house'
   | 'smarthome'
   | 'vehicles'
@@ -1120,6 +1121,8 @@ export interface NotificationPrefs {
   occasionReminders: boolean;
   /** Feeding, medication, vet visits and vaccinations. */
   petReminders: boolean;
+  /** People's medicines: a scheduled dose, one "not logged yet" follow-up, running low. */
+  medicineReminders: boolean;
   /** Trips coming up, payment deadlines and passports to check. */
   tripReminders: boolean;
   /** Servicing, warranties, the mortgage deal and other upkeep of the house. */
@@ -1146,6 +1149,7 @@ export interface AppNotification {
     | 'renewal'
     | 'occasion'
     | 'pet'
+    | 'medicine'
     | 'trip'
     | 'house'
     | 'money'
@@ -1199,6 +1203,7 @@ export type Topic =
   | 'renewals'
   | 'occasions'
   | 'pets'
+  | 'medicines'
   | 'trips'
   | 'house'
   | 'money'
@@ -1776,6 +1781,7 @@ export * from './admin.js';
 export * from './attachments.js';
 export * from './occasions.js';
 export * from './pets.js';
+export * from './medicines.js';
 export * from './trips.js';
 export * from './house.js';
 export * from './moving.js';

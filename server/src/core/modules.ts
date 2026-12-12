@@ -13,7 +13,7 @@ import { cleanCardSizes, isPaletteId, isSchemeChoice, type AppearanceChoice, typ
 import type { Migration } from './types.js';
 import { HttpError } from './util.js';
 
-export const MODULE_KEYS: readonly ModuleKey[] = ['lists', 'chores', 'meals', 'photos', 'discover', 'occasions', 'trips', 'pets', 'house', 'smarthome', 'vehicles', 'money', 'renewals'];
+export const MODULE_KEYS: readonly ModuleKey[] = ['lists', 'chores', 'meals', 'photos', 'discover', 'occasions', 'trips', 'pets', 'medicines', 'house', 'smarthome', 'vehicles', 'money', 'renewals'];
 
 /** API path prefixes owned by each switchable area. */
 const ROUTES: Record<ModuleKey, string[]> = {
@@ -25,6 +25,7 @@ const ROUTES: Record<ModuleKey, string[]> = {
   occasions: ['/api/occasions'],
   trips: ['/api/trips'],
   pets: ['/api/pets'],
+  medicines: ['/api/medicines'],
   house: ['/api/house'],
   smarthome: ['/api/smarthome'],
   vehicles: ['/api/vehicles'],
@@ -38,6 +39,7 @@ const KIND_MODULE: Partial<Record<AppNotification['kind'], ModuleKey>> = {
   renewal: 'renewals',
   occasion: 'occasions',
   pet: 'pets',
+  medicine: 'medicines',
   trip: 'trips',
   house: 'house',
   money: 'money',

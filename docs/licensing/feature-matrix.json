@@ -232,6 +232,13 @@
       "plus": true
     },
     {
+      "id": "medicines",
+      "group": "Everyday",
+      "label": "Medicine tracking for the family, with reminders",
+      "free": true,
+      "plus": true
+    },
+    {
       "id": "calendars",
       "group": "Calendar",
       "label": "Shared and personal calendars",

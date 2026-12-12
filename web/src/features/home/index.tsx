@@ -22,6 +22,7 @@ import { MoneyCard } from './MoneyCard';
 import { MyChores } from './MyChores';
 import { Safe } from './parts';
 import { PetsCard } from './PetsCard';
+import { MedicinesCard } from './MedicinesCard';
 import { PhotoMemory } from './PhotoMemory';
 import { QuickActions } from './QuickActions';
 import { ShoppingQuickAdd } from './ShoppingQuickAdd';
@@ -98,6 +99,7 @@ export default function HomePage() {
     locations: () => <FamilyLocations variant="card" />,
     photo: () => <PhotoMemory now={now} />,
     ideas: () => <IdeaTeaser />,
+    medicines: () => <MedicinesCard />,
   };
 
   const place = (c: TodayCardDef): TodayPlace => placeOf(cardSize(c, prefs));

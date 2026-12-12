@@ -58,7 +58,8 @@ Every Plus capability is checked on the server. The web app's locks are explanat
 
 Calendar, lists, chores, meal planning and recipes, shopping, basic pets, photos, renewal reminders, Discover
 suggestions, member offers and memberships entered by hand, saved places and location sharing, house emergency
-information, medication and safety reminders, notifications, backups, export, themes, dashboard layouts, unlimited
+information, medication and safety reminders, people's medicines (`/api/medicines`, and the `medicines-reminders` job),
+notifications, backups, export, themes, dashboard layouts, unlimited
 members, one wall display, Ember built-in answers and the rules-based briefing.
 
 Safety-critical information is never behind Plus: emergency details, medication reminders, critical reminders and

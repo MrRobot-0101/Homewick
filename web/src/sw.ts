@@ -61,8 +61,11 @@ const okOnly = {
   cacheWillUpdate: async ({ response }: { response: Response }) => (response.status === 200 ? response : null),
 };
 
-/** Live streams, anything about who is signed in, chat, and attached files (large, and often private paperwork) are never cached. */
-const API_NEVER_CACHED = [/^\/api\/stream(\/|$)/, /^\/api\/auth\//, /^\/api\/assistant\/chat(\/|$)/, /^\/api\/push\//, /^\/api\/health$/, /^\/api\/attachments\/[^/]+\/(file|thumb)$/];
+/**
+ * Live streams, anything about who is signed in, chat, attached files (large, and often private paperwork) and
+ * a person's medicines download (their whole history, asked for once) are never cached.
+ */
+const API_NEVER_CACHED = [/^\/api\/stream(\/|$)/, /^\/api\/auth\//, /^\/api\/assistant\/chat(\/|$)/, /^\/api\/push\//, /^\/api\/health$/, /^\/api\/attachments\/[^/]+\/(file|thumb)$/, /^\/api\/medicines\/export$/];
 
 registerRoute(
   ({ url, request, sameOrigin }) =>

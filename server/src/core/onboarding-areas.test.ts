@@ -27,6 +27,7 @@ const PROBE: Record<ModuleKey, string> = {
   occasions: '/api/occasions',
   trips: '/api/trips',
   pets: '/api/pets',
+  medicines: '/api/medicines',
   house: '/api/house/items',
   smarthome: '/api/smarthome/status',
   vehicles: '/api/vehicles',

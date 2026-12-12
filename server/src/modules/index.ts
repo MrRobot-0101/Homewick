@@ -13,6 +13,7 @@ import gcal from './gcal/index.js';
 import attachments from './attachments/index.js';
 import occasions from './occasions/index.js';
 import pets from './pets/index.js';
+import medicines from './medicines/index.js';
 import trips from './trips/index.js';
 import house from './house/index.js';
 import money from './money/index.js';
@@ -21,4 +22,4 @@ import meals from './meals/index.js';
 import smarthome from './smarthome/index.js';
 
 /** Registration order matters only for migrations; services are resolved lazily. */
-export const modules: HearthModule[] = [calendar, lists, chores, photos, home, discover, notifications, location, assistant, renewals, gcal, attachments, occasions, pets, trips, house, money, vehicles, meals, smarthome];
+export const modules: HearthModule[] = [calendar, lists, chores, photos, home, discover, notifications, location, assistant, renewals, gcal, attachments, occasions, pets, medicines, trips, house, money, vehicles, meals, smarthome];

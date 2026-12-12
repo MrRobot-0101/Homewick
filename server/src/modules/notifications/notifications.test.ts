@@ -402,6 +402,7 @@ describe('preferences', () => {
     renewalReminders: true,
     occasionReminders: true,
     petReminders: true,
+    medicineReminders: true,
     tripReminders: true,
     houseReminders: true,
     moneyReminders: true,

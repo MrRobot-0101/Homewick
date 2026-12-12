@@ -45,6 +45,7 @@ export const FREE_JOBS: Readonly<Record<string, string>> = {
   'agenda-reminders': 'event and to-do reminders (essential)',
   'notifications-reminders': 'reminder delivery (essential)',
   'pets-nudges': 'feeding, walk and medicine reminders (essential)',
+  'medicines-reminders': "people's medicine reminders: due, one follow-up, running low (essential)",
   'vehicles-reminders': 'MOT, tax, insurance and service dates already recorded (essential, kept after a downgrade)',
   'renewals-daily': 'renewal reminders; tariff checks are checked inside (renewals.advanced)',
   'meals-nudges': 'meal plan nudges; pantry use-by nudges are checked inside (meals.pantry)',

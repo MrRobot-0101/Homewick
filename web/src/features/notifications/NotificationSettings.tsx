@@ -290,6 +290,7 @@ const PREF_GROUPS: { title: string; rows: PrefRow[] }[] = [
       { key: 'occasionReminders', label: 'Occasions and presents', description: 'Birthdays and anniversaries coming up, and presents still to buy.' },
       { key: 'tripReminders', label: 'Trips', description: 'Holidays coming up, payments due and passports to check.' },
       { key: 'petReminders', label: 'Pets', description: 'Feeding, medication, vet visits and vaccinations.' },
+      { key: 'medicineReminders', label: 'Medicines', description: 'A dose that is due, one reminder if it hasn\u2019t been logged, and running low. Medicine names stay out unless the person chooses.' },
       { key: 'mealReminders', label: 'Meals and food', description: 'Tonight\u2019s meal, and food that is about to go off.' },
     ],
   },

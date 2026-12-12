@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict, isSameYear } from 'date-fns';
-import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChecks, PawPrint, PiggyBank, Plane, ReceiptText, Settings, ShieldCheck, SprayCan, Sunrise, Trash2, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
+import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChecks, PawPrint, Pill, PiggyBank, Plane, ReceiptText, Settings, ShieldCheck, SprayCan, Sunrise, Trash2, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { AppNotification, ID } from '@hearth/shared';
 import { api } from '../../lib/api';
@@ -21,6 +21,7 @@ const KIND_ICON: Record<AppNotification['kind'], LucideIcon> = {
   renewal: ReceiptText,
   occasion: Gift,
   pet: PawPrint,
+  medicine: Pill,
   trip: Plane,
   house: Wrench,
   money: PiggyBank,

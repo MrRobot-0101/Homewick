@@ -1,5 +1,11 @@
 # What's new in Homewick
 
+## 0.8.4
+
+- New Medicines area: doses due today, "when needed" limits, stock and refills, and reminders.
+- A grown-up's medicines are private to them and the carers they choose; never on the wall display or sent to Ember.
+- The "Medicines due" card on Today is off until switched on.
+
 ## 0.8.3
 
 - Private or deleted albums disappear at once from screens that had them open.

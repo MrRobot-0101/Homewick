@@ -230,6 +230,15 @@ export const WIDGETS: readonly WidgetDef[] = [
     display: { panel: 'suggestions', label: 'Ideas', description: 'Things to do, picked for the weather and your free days' },
   },
   {
+    // Health information: Today only, for the doses this person may see. Never a wall-display panel.
+    id: 'medicines',
+    module: 'medicines',
+    adultOnly: false,
+    sizes: ALL,
+    dataRoute: '/api/medicines/today',
+    today: { card: 'medicines', label: 'Medicines due', description: 'Doses due today for you and the people you look after, to log with one tap', defaultSize: 'medium', optIn: true },
+  },
+  {
     id: 'nearby',
     module: 'discover',
     adultOnly: false,

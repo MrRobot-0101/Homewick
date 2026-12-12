@@ -1584,6 +1584,7 @@ export const AREA_LABELS: Record<ModuleKey, string> = {
   occasions: 'Occasions and gifts',
   trips: 'Trips',
   pets: 'Pets',
+  medicines: 'Medicines',
   house: 'Our home',
   smarthome: 'Smart home',
   vehicles: 'Vehicles',

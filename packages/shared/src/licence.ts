@@ -138,6 +138,7 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Everyday', 'members', 'Household members', undefined, 'Unlimited', 'Unlimited'),
   row('Everyday', 'search', 'Household search'),
   row('Everyday', 'offline', 'Supported offline functionality'),
+  row('Everyday', 'medicines', 'Medicine tracking for the family, with reminders'),
   row('Calendar', 'calendars', 'Shared and personal calendars'),
   row('Calendar', 'recurring-events', 'Recurring events'),
   row('Calendar', 'ics', 'ICS imports and subscriptions'),
