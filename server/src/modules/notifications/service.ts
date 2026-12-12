@@ -18,6 +18,7 @@ const PREF_BY_KIND: Record<AppNotification['kind'], keyof NotificationPrefs | nu
   renewal: 'renewalReminders',
   occasion: 'occasionReminders',
   pet: 'petReminders',
+  medicine: 'medicineReminders',
   trip: 'tripReminders',
   house: 'houseReminders',
   money: 'moneyReminders',

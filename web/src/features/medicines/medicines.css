@@ -1,0 +1,63 @@
+/* Medicines. Builds on the pets area's look (pets.css: forms, pills, the medicine card and its log). */
+.meds { display: flex; flex-direction: column; gap: var(--space-4); }
+.meds .h-page__header { flex-wrap: wrap; }
+
+.meds-note { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--info-soft); color: var(--text); font-size: var(--text-sm); line-height: 1.45; }
+.meds-note > svg { flex: none; margin-top: 2px; color: var(--info); }
+
+.meds-person { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.meds-person .h-section-title, .meds .h-section-title { flex-wrap: wrap; row-gap: var(--space-1); }
+.meds-person__name { display: inline-flex; align-items: center; gap: var(--space-2); }
+.meds-more { display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); font-size: var(--text-sm); font-weight: 650; color: var(--text-2); overflow-wrap: anywhere; }
+.meds-more:hover { color: var(--accent); text-decoration: none; }
+
+/* A dose: time, what it is, and one big "Taken". The buttons drop below the words when there is no room. */
+.meds-doses { display: flex; flex-direction: column; }
+.meds-dose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.meds-dose:first-child { padding-top: 0; }
+.meds-dose:last-child { border-bottom: 0; padding-bottom: 0; }
+.meds-dose__time { flex: none; min-width: 3.2em; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); align-self: flex-start; padding-top: 1px; }
+.meds-dose__time--prn { font-size: var(--text-xs); font-weight: 650; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.02em; max-width: 4.5em; line-height: 1.25; }
+.meds-dose__text { flex: 1 1 11rem; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.meds-dose__text > strong { font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.meds-dose__strength { font-weight: 500; color: var(--text-2); }
+.meds-dose__text > span { font-size: var(--text-sm); color: var(--text-2); line-height: 1.4; overflow-wrap: anywhere; }
+.meds-dose__state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: 2px; }
+.meds-dose__state .pets-pill { white-space: normal; }
+.meds-dose__actions { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; max-width: 100%; }
+.meds-dose.is-taken .meds-dose__time, .meds-dose.is-skipped .meds-dose__time { color: var(--text-3); }
+.meds-take.h-btn { min-height: 48px; min-width: 7.5rem; padding-inline: var(--space-4); font-size: var(--text-md); font-weight: 700; }
+.meds-locked { font-size: var(--text-sm); color: var(--text-3); }
+
+.meds-people { display: flex; flex-direction: column; }
+.meds-people li + li { border-top: 1px solid var(--border); }
+.meds-people a { text-decoration: none; display: flex; align-items: center; gap: var(--space-3); min-height: 60px; padding: var(--space-2) var(--space-4); color: var(--text); }
+.meds-people a:hover { text-decoration: none; background: var(--surface-2); }
+.meds-people__text { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.meds-people__text strong { font-weight: 650; overflow-wrap: anywhere; }
+.meds-people__text span { font-size: var(--text-sm); color: var(--text-2); }
+
+.meds-med__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.meds-med__actions:empty { display: none; }
+.meds-days { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.meds-days .h-chip { min-height: var(--tap); min-width: 3.2em; justify-content: center; }
+
+.meds-settings { display: flex; flex-direction: column; gap: var(--space-4); }
+.meds-settings__title { margin: 0; font-size: var(--text-lg); }
+.meds-carer { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+.meds-export { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.meds-export > div { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.meds-export .h-btn { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+/* The "Medicines due" card on Today. */
+.home-meds__person { display: flex; flex-direction: column; gap: var(--space-2); }
+.home-meds__person + .home-meds__person { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.home-meds__who { margin: 0; font-size: var(--text-sm); font-weight: 700; color: var(--text-2); }
+
+/* Narrow phones with large text: the card's title keeps whole words (its pill and edit button move down),
+   and a dialog's buttons wrap instead of running off the edge. */
+.meds-med .pets-med__head { flex-wrap: wrap; }
+.meds-med .pets-med__titles { flex: 1 1 9rem; }
+.meds-med .pets-med__titles strong { overflow-wrap: break-word; }
+.h-modal:has(#meds-editor-form, #meds-log-form, #meds-override-form, #meds-refill-form) .h-modal__footer { flex-wrap: wrap; row-gap: var(--space-2); }

@@ -170,6 +170,12 @@ const EXCLUDED_TABLES = new Set([
   'ember_memory',
   'ember_cache',
   'ember_pending',
+  // Medicines are health records, private to each person and the carers they choose (an admin is not one
+  // by default), so an admin's household export never carries them. Each person downloads their own from
+  // Medicines (GET /api/medicines/export); backups keep everything.
+  'medicines',
+  'medicines_doses',
+  'medicines_people',
 ]);
 
 /** Columns that hold credentials, wherever they appear. */
@@ -345,7 +351,8 @@ Passwords, PINs, sign-ins, invite codes, wall-display keys, notification keys, G
 API keys, Home Assistant's token, the private address of Homewick's calendar link and the full addresses
 of calendar feeds (they can contain private keys). Deleted things waiting in Recently deleted, live
 locations, and caches are not included either, nor are Ember conversations and memories, which
-are private to each person. A backup (Settings → Backups) is the way to keep a
+are private to each person, or medicines, which are private to each person and the carers they
+choose (each person can download their own from Medicines). A backup (Settings → Backups) is the way to keep a
 complete copy that Homewick can be restored from; this export is for keeping and reading your data.
 ${skipped.length ? `\nFiles left out because they couldn't be read or cleaned:\n${skipped.map((s) => `  ${s}`).join('\n')}\n` : ''}`;
 

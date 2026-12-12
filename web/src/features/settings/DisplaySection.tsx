@@ -289,7 +289,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   const [allowTicks, setAllowTicks] = useState(start.allowTicks);
   const [allowStepUp, setAllowStepUp] = useState(start.allowStepUp);
   const [more, setMore] = useState(Boolean(start.areas) || !start.allowStepUp);
-  const onAreas = SWITCHABLE_AREAS.filter((a) => enabled(a.module));
+  const onAreas = SWITCHABLE_AREAS.filter((a) => enabled(a.module) && !a.neverOnDisplay);
 
   const save = useMutation({
     mutationFn: () =>

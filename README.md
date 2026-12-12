@@ -18,7 +18,7 @@ Self-hosted Free requires no account or subscription. Plus is an optional £39.9
 > [!WARNING]
 > **Early release.** Homewick is in active development. It runs a real household every day, but things are
 > likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
-> pin a release (`HOMEWICK_TAG=0.8.3`) if you would rather update when you choose.
+> pin a release (`HOMEWICK_TAG=0.8.4`) if you would rather update when you choose.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -53,6 +53,9 @@ This overview includes Free and Plus features. New installations start on Free; 
   person's allergies and dislikes checked against every meal. The allergy check is an aid, not a guarantee.
 - **Trips:** bookings, a day-by-day plan, packing lists, a budget, ideas to vote on and passport checks.
 - **Pets:** feeding and walk rotas, medicines, vet visits, vaccinations and costs.
+- **Medicines:** doses due today with a one-tap "Taken", reminders, "when needed" limits from the label, stock
+  running low and a log of who gave what. Private to each grown-up and the carers they choose; never on the wall
+  display or sent to Ember. Homewick keeps track; it doesn't give medical advice.
 - **Photos:** family albums, favourites on the wall display and "on this day".
 - **Discover:** ideas for things to do from the weather, your free days and your interests, plus local events
   and deal feeds you choose.
@@ -142,7 +145,7 @@ to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 docker compose pull && docker compose up -d
 ```
 
-`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.8.3` in
+`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.8.4` in
 `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).

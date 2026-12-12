@@ -207,6 +207,41 @@ you don't type the same bill in twice.
 - **On the wall display**, giving a medicine asks you to pick yourself and
   enter your PIN.
 
+## Medicines
+
+Homewick keeps track; it doesn't give medical advice. Follow the label and
+your pharmacist or doctor.
+
+- **Who sees them:** your medicines are seen only by you and the grown-ups you
+  pick under **Who sees these, and reminders** on your Medicines page. Admins
+  don't see them unless you pick them. A child's medicines are seen by the
+  child and every grown-up. Medicines never show on the wall display, in Ember
+  or in anyone else's search.
+- **Logging a dose:** tap **Taken** next to it on the Medicines page (or on the
+  **Medicines due** card, which you can add to Today under **Settings →
+  Shortcuts and Today**). Tap **⋯** to log it for earlier today, mark it
+  skipped, or add a note. If two people tap at once, only one dose is
+  recorded and the other is told who got there first.
+- **Undo:** the most recent log can be undone for 10 minutes. It stays in the
+  history, marked undone, and any dose taken from the stock goes back.
+- **When needed:** type in the limits from the label (hours between doses,
+  most in 24 hours). Homewick shows when the next dose is allowed and says no
+  before then. You, or a grown-up who looks after you, can still log one with
+  a reason, which is kept with the dose. Children can't.
+- **Children** can log their own doses only if a grown-up switches on
+  **can log their own doses** on the child's Medicines page.
+- **Reminders** go to the person and the grown-ups who look after them when a
+  dose is due, and once more if it hasn't been logged after 30 minutes (you
+  can change this). Then Homewick stops asking. They say "Time for Sam's
+  medicine" unless **Show medicine names in notifications** is on. Switch
+  them off under **Settings → Notifications → Medicines**.
+- **Stock:** enter how many doses are left and when to say it's running low.
+  You're told once; **Refill** adds what you picked up.
+- **Keep a copy:** **Download** on a person's Medicines page saves their
+  medicines and every log. Household backups include medicines; the admin's
+  household export doesn't. A deleted medicine can be put back from
+  **Recently deleted**.
+
 ## Meals and allergies
 
 - **Who eats what** (in Meals) holds each person's diets, allergies and

@@ -48,7 +48,7 @@ describe('the widget contract', () => {
     const cards = WIDGETS.flatMap((w) => (w.today ? [w.today.card] : []));
     expect(new Set(cards).size).toBe(cards.length);
     // Today's cards, in the order they have always come in (ids are stored in people's prefs: never renamed).
-    expect(cards).toEqual(['briefing', 'agenda', 'dinner', 'chores', 'pets', 'coming-up', 'bins', 'trip', 'smarthome', 'renewals', 'money', 'car', 'house', 'shopping', 'locations', 'photo', 'ideas']);
+    expect(cards).toEqual(['briefing', 'agenda', 'dinner', 'chores', 'pets', 'coming-up', 'bins', 'trip', 'smarthome', 'renewals', 'money', 'car', 'house', 'shopping', 'locations', 'photo', 'ideas', 'medicines']);
     // Every panel the display has ever had, and the layout engine knows each one.
     expect([...DISPLAY_PANELS].sort()).toEqual([...ALL_PANELS].sort());
     for (const w of WIDGETS) {

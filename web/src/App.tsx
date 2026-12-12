@@ -19,6 +19,7 @@ const Assistant = lazy(() => import('./features/assistant'));
 const Renewals = lazy(() => import('./features/renewals'));
 const Occasions = lazy(() => import('./features/occasions'));
 const Pets = lazy(() => import('./features/pets'));
+const Medicines = lazy(() => import('./features/medicines'));
 const Trips = lazy(() => import('./features/trips'));
 const House = lazy(() => import('./features/house'));
 const Money = lazy(() => import('./features/money'));
@@ -66,6 +67,7 @@ export function App() {
             <Route path="renewals/*" element={<AreaGate module="renewals"><Renewals /></AreaGate>} />
             <Route path="occasions/*" element={<AreaGate module="occasions"><Occasions /></AreaGate>} />
             <Route path="pets/*" element={<AreaGate module="pets"><Pets /></AreaGate>} />
+            <Route path="medicines/*" element={<AreaGate module="medicines"><Medicines /></AreaGate>} />
             <Route path="trips/*" element={<AreaGate module="trips"><Trips /></AreaGate>} />
             <Route path="house/*" element={<AreaGate module="house"><House /></AreaGate>} />
             <Route path="money/*" element={<AreaGate module="money"><Money /></AreaGate>} />
