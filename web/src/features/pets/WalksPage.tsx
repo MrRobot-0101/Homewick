@@ -40,7 +40,6 @@ export function WalksPage() {
       <header className="h-page__header">
         <div className="h-page__titles">
           <h1>Walking rota</h1>
-          <p className="muted">Who is walking whom, and what has been done.</p>
         </div>
         {isAdult && week.pets.length > 0 && (
           <div className="h-page__actions">
@@ -55,7 +54,7 @@ export function WalksPage() {
         <EmptyState
           icon="🦮"
           title="Nobody to walk yet"
-          body={isAdult ? 'Open a pet, choose Edit and switch on "Walking rota".' : 'A grown-up can switch walks on for a pet.'}
+          body={isAdult ? 'Turn on “Walking rota” when editing a pet.' : undefined}
         />
       ) : (
         <div className="pets-cols">
@@ -111,9 +110,6 @@ export function WalksPage() {
                 <RotaGrid petId={p.id} petName={p.name} slots={week.slots} rota={week.rota} editable={isAdult} />
               </Card>
             ))}
-            <p className="pets-hint">
-              {isAdult ? 'Tap a square to choose who walks. ' : ''}Swapping a walk with the arrows changes just that one day.
-            </p>
           </div>
         </div>
       )}
@@ -168,7 +164,7 @@ function SlotsEditor({ slots, onClose }: { slots: PetWalkSlot[]; onClose: () => 
           </div>
         ))}
         {tried && bad && <span className="h-field__error">Each walk needs a name and a time.</span>}
-        {removed.length > 0 && <p className="pets-hint">Removing {removed.map((s) => s.name).join(' and ')} also clears it from the usual week. Walks already done are kept.</p>}
+        {removed.length > 0 && <p className="pets-hint">{removed.map((s) => s.name).join(' and ')} also comes off the usual week. Done walks are kept.</p>}
         {rows.length < 6 && (
           <Button variant="ghost" icon={<Plus size={16} />} onClick={() => setRows([...rows, { name: '', time: '15:30' }])}>
             Another walk time

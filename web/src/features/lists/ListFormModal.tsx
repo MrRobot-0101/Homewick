@@ -13,9 +13,9 @@ interface Props {
 }
 
 const TYPE_HINT: Record<ListType, string> = {
-  shopping: 'Sorted by aisle, with quantities and a shopping mode for the supermarket.',
-  todo: 'Jobs you can give to someone, with due dates.',
-  custom: 'Anything else: packing, presents, films to watch.',
+  shopping: 'Sorted by aisle, with a shopping mode.',
+  todo: 'Jobs with owners and due dates.',
+  custom: 'Anything else.',
 };
 
 const NAME_HINT: Record<ListType, string> = { shopping: 'Big shop', todo: 'Weekend jobs', custom: 'Holiday packing' };

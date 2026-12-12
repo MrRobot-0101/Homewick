@@ -59,7 +59,7 @@ const SECTIONS: Record<LocalSection, SectionSpec> = {
   'days-out': { chips: DAYS_OUT, fixed: {}, empty: 'No days out listed for these dates.', noun: ['day out', 'days out'] },
   'food-drink': { chips: null, fixed: { category: 'food-drink' }, empty: 'No food and drink events listed for these dates.', noun: ['food & drink event', 'food & drink events'] },
   'date-nights': { chips: null, fixed: { category: 'date-night' }, empty: 'No date-night ideas listed for these dates.', noun: ['date-night idea', 'date-night ideas'] },
-  saved: { chips: null, fixed: { saved: true, includeCancelled: true }, empty: 'Nothing saved yet. Tap the heart on an event to keep it here.', noun: ['saved event', 'saved events'] },
+  saved: { chips: null, fixed: { saved: true, includeCancelled: true }, empty: 'Nothing saved yet.', noun: ['saved event', 'saved events'] },
 };
 
 const DISTANCES = ['', '5', '10', '25', '50'] as const;
@@ -183,7 +183,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
 
         {showMore && (
           <div className="lev-more">
-            <Field label="Distance from home" hint={!homeKnown ? 'Set your home in Discover settings to filter by distance.' : undefined}>
+            <Field label="Distance from home" hint={!homeKnown ? 'Set your home in Discover settings.' : undefined}>
               <Select value={near} disabled={!homeKnown} onChange={(e) => setParams({ near: e.target.value || null })}>
                 <option value="">Anywhere in our area</option>
                 {DISTANCES.filter(Boolean).map((d) => (
@@ -194,7 +194,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
               </Select>
             </Field>
             <div className="lev-budget">
-              <Field label="Total budget (£)" hint="For everyone going. Events with no listed price are left out.">
+              <Field label="Total budget (£)" hint="For everyone going. Unpriced events are hidden.">
                 <TextInput type="number" inputMode="decimal" min={0} step={5} placeholder="Any" value={budget ?? ''} onChange={(e) => setParams({ budget: Number(e.target.value) > 0 ? String(Number(e.target.value)) : null })} />
               </Field>
               <Field label="People">
@@ -224,7 +224,6 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
             <>
               {spec.empty}
               {filtersOn ? ' Try fewer filters.' : ''}
-              
             </>
           }
           action={

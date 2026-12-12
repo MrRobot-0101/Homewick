@@ -146,14 +146,11 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
       {!canChangeHealth && (
         <p className="meals-note">
           {canChangeDiet
-            ? 'Only a grown-up can change allergies and notes. You can change your diet and what you are not keen on.'
-            : 'Only a grown-up can change allergies, diets and notes. You can change what you are not keen on.'}
+            ? 'Only a grown-up can change allergies and notes.'
+            : 'Only a grown-up can change allergies, diets and notes.'}
         </p>
       )}
-      <Group
-        label="Allergies"
-        hint="Homewick warns about meals that mention these, but it can miss things, so always check the label."
-      >
+      <Group label="Allergies" hint="Warnings can miss things, so check labels.">
         <div className="meals-chips meals-chips--danger">
           {canChangeHealth
             ? ALLERGENS.map((a) => (
@@ -177,7 +174,7 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
       ) : (
         other.length > 0 && <p className="muted">Also allergic to {other.join(', ')}</p>
       )}
-      <Group label="Diet" hint={canChangeDiet ? 'Leave empty for someone who eats anything.' : undefined}>
+      <Group label="Diet">
         <div className="meals-chips">
           {canChangeDiet
             ? DIETS.map((d) => (
@@ -249,11 +246,11 @@ function SettingsCard() {
   return (
     <Card className="meals-settings">
       <h2 className="meals-settings__title">How we plan</h2>
-      <p className="muted">Dinner is always planned. Changes are saved straight away.</p>
+      <p className="muted">Dinner is always planned.</p>
       <Switch checked={s.slots.includes('breakfast')} onChange={(on) => setSlot('breakfast', on)} label="Plan breakfasts too" />
       <Switch checked={s.slots.includes('lunch')} onChange={(on) => setSlot('lunch', on)} label="Plan lunches too" />
 
-      <Field label="Weekly food budget" hint="Leave empty for no budget.">
+      <Field label="Weekly food budget">
         <div className="meals-money">
           <span>£</span>
           <TextInput inputMode="decimal" value={budget} placeholder="No budget" onChange={(e) => setBudget(e.target.value)} onBlur={saveBudget} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
@@ -271,20 +268,20 @@ function SettingsCard() {
         </Select>
       </Field>
 
-      <Switch checked={s.defrostNudge} onChange={(defrostNudge) => change({ defrostNudge })} label="Morning reminder to defrost" description="When tonight’s meal needs something from the freezer" />
+      <Switch checked={s.defrostNudge} onChange={(defrostNudge) => change({ defrostNudge })} label="Morning reminder to defrost" description="When tonight’s meal is in the freezer" />
       {s.defrostNudge && (
         <Field label="Remind at">
           <TextInput type="time" value={s.defrostTime} onChange={(e) => e.target.value && change({ defrostTime: e.target.value })} />
         </Field>
       )}
-      <Switch checked={s.tonightReminder} onChange={(tonightReminder) => change({ tonightReminder })} label="“Tonight is…” reminder" description="Tells whoever is cooking what is planned" />
+      <Switch checked={s.tonightReminder} onChange={(tonightReminder) => change({ tonightReminder })} label="“Tonight is…” reminder" />
       {s.tonightReminder && (
         <Field label="Remind at">
           <TextInput type="time" value={s.tonightReminderTime} onChange={(e) => e.target.value && change({ tonightReminderTime: e.target.value })} />
         </Field>
       )}
 
-      <Field label="Shopping day" hint="The day you do the big shop.">
+      <Field label="Shopping day">
         <Select value={s.shoppingDay === null ? '' : String(s.shoppingDay)} onChange={(e) => change({ shoppingDay: e.target.value === '' ? null : Number(e.target.value) })}>
           <option value="">No set day</option>
           {days.map((d) => (

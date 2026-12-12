@@ -90,8 +90,8 @@ export const DIETS: { value: Diet; label: string; hint?: string }[] = [
   { value: 'vegetarian', label: 'Vegetarian' },
   { value: 'vegan', label: 'Vegan' },
   { value: 'pescatarian', label: 'Pescatarian' },
-  { value: 'halal', label: 'Halal', hint: 'Homewick can spot pork and alcohol, but cannot tell whether meat is halal.' },
-  { value: 'kosher', label: 'Kosher', hint: 'Homewick can spot pork and shellfish, but cannot check the rest.' },
+  { value: 'halal', label: 'Halal', hint: 'Only pork and alcohol are flagged, not whether meat is halal.' },
+  { value: 'kosher', label: 'Kosher', hint: 'Only pork and shellfish are flagged.' },
   { value: 'gluten-free', label: 'Gluten-free' },
   { value: 'dairy-free', label: 'Dairy-free' },
 ];

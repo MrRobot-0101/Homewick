@@ -73,7 +73,7 @@ export function RecipesPage() {
         <EmptyState
           icon="📖"
           title="No recipes yet"
-          body={isAdult ? 'Start with a dozen everyday family meals, bring one in from a website, or write your own in.' : 'Ask a grown-up to add some recipes.'}
+          body={isAdult ? undefined : 'Ask a grown-up to add some.'}
           action={
             isAdult ? (
               <div className="meals-hint__actions">
@@ -143,21 +143,18 @@ export function RecipesPage() {
             <PenLine size={20} aria-hidden />
             <span>
               <strong>Write one in</strong>
-              <span className="muted">Type the ingredients and method</span>
             </span>
           </button>
           <button type="button" onClick={() => { setMenu(false); setImporting(true); }}>
             <Globe size={20} aria-hidden />
             <span>
               <strong>Bring one in from a website</strong>
-              <span className="muted">Paste the address of a recipe page</span>
             </span>
           </button>
           <button type="button" onClick={() => { setMenu(false); setStarters(true); }}>
             <Sparkles size={20} aria-hidden />
             <span>
               <strong>Starter recipes</strong>
-              <span className="muted">Everyday family meals, ready to use</span>
             </span>
           </button>
         </div>
@@ -226,7 +223,7 @@ function ImportModal({ onClose, onFound, onWrite }: { onClose: () => void; onFou
         </>
       }
     >
-      <Field label="Address of the recipe page" hint="Works with most recipe sites." error={error ?? undefined}>
+      <Field label="Address of the recipe page" error={error ?? undefined}>
         <TextInput type="url" inputMode="url" value={url} placeholder="https://www.example.com/recipes/lasagne" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} autoFocus />
       </Field>
       {error && (
@@ -276,7 +273,7 @@ function StarterModal({ onClose }: { onClose: () => void }) {
       }
     >
       {starters.isLoading && <LoadingBlock />}
-      {starters.data && available.length === 0 && <p className="meals-note">You already have all of the starter recipes.</p>}
+      {starters.data && available.length === 0 && <p className="meals-note">You have them all.</p>}
       <ul className="meals-starters">
         {(starters.data ?? []).map((s) => (
           <li key={s.key} className={s.added ? 'is-added' : undefined}>

@@ -162,7 +162,7 @@ function Sheet({ draft, onClose }: { draft: CalendarDraft; onClose: () => void }
           <div className="h-field" role="group" aria-label="Who's going">
             <span className="h-field__label">Who's going</span>
             <MemberPicker multiple value={memberIds} onChange={setMemberChoice} />
-            <span className="h-field__hint">{memberIds.length === 0 ? 'Nobody picked — it goes in for the whole family.' : 'Tap again to remove someone.'}</span>
+            {memberIds.length === 0 && <span className="h-field__hint">Nobody picked = whole family.</span>}
           </div>
         )}
 

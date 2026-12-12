@@ -112,7 +112,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
 
   const remove = async () => {
     if (!existing) return;
-    if (!(await confirmDialog({ title: `Take ${existing.title} off the plan?`, body: 'You can get it back from Settings → Recently deleted.', confirmLabel: 'Take it off', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Take ${existing.title} off the plan?`, body: 'You can restore it from Recently deleted.', confirmLabel: 'Take it off', danger: true }))) return;
     deleteMeal.mutate(existing.id, {
       onSuccess: () => {
         onClose();
@@ -195,7 +195,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
           {recipes.isLoading && <p className="muted">Fetching recipes…</p>}
           {!recipes.isLoading && list.length === 0 && (
             <div className="meals-picker__empty">
-              <p className="muted">No recipes yet. Choose “Something else” and type what you are having.</p>
+              <p className="muted">No recipes yet.</p>
               <Button icon={<BookOpen size={18} />} onClick={() => navigate('/meals/recipes')}>
                 Go to recipes
               </Button>
@@ -250,7 +250,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
           </div>
           <Group
             label="Who is eating?"
-            hint={target.meal?.unassigned ? 'Nobody yet — the person it was for has left. Tick who is eating. Tick no one = everyone.' : 'Tick no one = everyone.'}
+            hint={target.meal?.unassigned ? 'The person it was for has left. None ticked = everyone.' : 'None ticked = everyone.'}
           >
             <MemberPicker multiple value={draft.eaterIds} onChange={(eaterIds) => set({ eaterIds, servings: existing ? draft.servings : null })} />
           </Group>
@@ -264,7 +264,7 @@ export function MealSheet({ target, weekStart, onClose }: { target: MealTarget |
       )}
 
       {existing && (
-        <Field label="Move it to another day" hint="If that day already has a meal, the two swap.">
+        <Field label="Move it to another day" hint="Swaps if that day has a meal.">
           <div className="meals-move">
             <ArrowLeftRight size={18} aria-hidden />
             <Select value="" onChange={(e) => e.target.value && move(e.target.value)} aria-label="Move to another day" disabled={moveMeal.isPending}>

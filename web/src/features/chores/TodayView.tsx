@@ -94,7 +94,7 @@ export function TodayView({ today }: { today: IsoDate }) {
         <EmptyState
           icon="🧹"
           title="No chores yet"
-          body={isAdult ? 'Add a few jobs to share out.' : 'Ask a grown-up to add some chores, then come back to earn points.'}
+          body={isAdult ? undefined : 'Ask a grown-up to add some.'}
           action={
             isAdult ? (
               <Button variant="primary" onClick={() => navigate('/chores/manage?quick=1')}>
@@ -105,7 +105,7 @@ export function TodayView({ today }: { today: IsoDate }) {
         />
       );
     }
-    return <EmptyState icon="🛋️" title="Nothing on the rota today" body="No chores are due. Put the kettle on." />;
+    return <EmptyState icon="🛋️" title="Nothing on the rota today" />;
   }
 
   const total = todays.length;
@@ -157,7 +157,7 @@ export function TodayView({ today }: { today: IsoDate }) {
     if (mine.length && mineDone === mine.length && myLeftFromEarlier) detail = `Today’s are done — ${leftFromEarlier.toLowerCase()}`;
     else if (mine.length && mineDone === mine.length) detail = earned > 0 ? `Yours are all ticked off — ${points(earned)} earned.` : 'Yours are all ticked off.';
     else if (mine.length) detail = `You have ${mine.length - mineDone} left${earned > 0 ? ` · ${points(earned)} earned so far` : ''}.`;
-    else if (grabs.some((o) => !o.done)) detail = 'Nothing has your name on it — grab one for bonus points.';
+    else if (grabs.some((o) => !o.done)) detail = 'Nothing has your name on it. Grab one for bonus points.';
     else detail = 'Nothing has your name on it today.';
   }
 

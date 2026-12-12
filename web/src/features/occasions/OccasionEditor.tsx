@@ -31,9 +31,9 @@ const PRESETS: Preset[] = [
 
 const ICONS = ['🎉', '💍', '🥂', '💐', '👔', '🐣', '💘', '🎓', '👶', '🏡', '🎃', '🎆', '⛪', '🕎', '🌙', '⭐'];
 const MOVING: Record<Exclude<OccasionDateRule, 'fixed'>, string> = {
-  'mothers-day-uk': 'Mothering Sunday moves each year — Homewick works out the date.',
-  'fathers-day': 'The third Sunday in June — Homewick works out the date each year.',
-  easter: 'Easter Sunday moves each year — Homewick works out the date.',
+  'mothers-day-uk': 'Worked out each year.',
+  'fathers-day': 'The third Sunday in June.',
+  easter: 'Worked out each year.',
 };
 
 export type OccasionEditorTarget = { occasion?: OccasionView } | null;
@@ -146,7 +146,7 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
 
   const hideChristmas = async () => {
     if (!editing) return;
-    const ok = await confirmDialog({ title: 'Hide Christmas?', body: 'It will disappear from Occasions and its reminders will stop. Your gift ideas are kept, and you can bring it back from “Add”.', confirmLabel: 'Hide it' });
+    const ok = await confirmDialog({ title: 'Hide Christmas?', body: 'Its reminders stop. Gift ideas are kept. Bring it back from “Add”.', confirmLabel: 'Hide it' });
     if (!ok) return;
     // Awaited here rather than through mutate's callbacks: those are dropped if this sheet goes away while the page behind it refreshes.
     try {
@@ -213,15 +213,15 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
           </div>
         </Group>
       )}
-      {!editing && !preset && <p className="muted occ-hint">Birthdays appear by themselves for everyone with a date of birth — add grandparents and friends under Gifts.</p>}
+      {!editing && !preset && <p className="muted occ-hint">Family birthdays are added automatically.</p>}
 
       {showForm && (
         <form id="occ-occasion-form" className="occ-form" onSubmit={submit}>
           {builtIn ? (
             <p className="muted occ-hint">
               {editing?.kind === 'birthday'
-                ? 'The date comes from the person’s date of birth.'
-                : 'Christmas is always 25 December.'}
+                ? 'From their date of birth.'
+                : 'Always 25 December.'}
             </p>
           ) : (
             <>
@@ -238,10 +238,10 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
               {kind === 'custom' && dateRule === 'fixed' && (
                 <>
                   <Switch checked={repeat === 'yearly'} onChange={(v) => setRepeat(v ? 'yearly' : 'once')} label="Every year" />
-                  {repeat === 'yearly' && <Switch checked={countYears} onChange={setCountYears} label="Count the years" description="Shows “7 years” — use the date it first happened." />}
+                  {repeat === 'yearly' && <Switch checked={countYears} onChange={setCountYears} label="Count the years" description="Use the date it first happened." />}
                 </>
               )}
-              <Group label="Who is it about?" hint="Leave everyone unticked if it is for the whole family.">
+              <Group label="Who is it about?" hint="None ticked = whole family.">
                 <MemberPicker multiple value={memberIds} onChange={setMemberIds} />
                 {people.length > 0 && (
                   <div className="occ-chips">
@@ -275,7 +275,7 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
             </div>
           </Group>
           {!editing && (
-            <Field label="Note" hint="Only the grown-ups can see this.">
+            <Field label="Note" hint="Grown-ups only.">
               <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Favourite cake, what they are into at the moment…" maxLength={1000} />
             </Field>
           )}

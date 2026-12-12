@@ -30,8 +30,8 @@ const ROTATIONS: { value: Rotation; label: string }[] = [
   { value: 'anyone', label: 'Anyone' },
 ];
 const ROTATION_HELP: Record<Rotation, string> = {
-  fixed: 'The same person every time. Pick more than one and each gets their own tick.',
-  rotate: 'Passes to the next person each time, in the order you pick them.',
+  fixed: 'Pick more than one and each gets their own tick.',
+  rotate: 'Takes turns in the order picked.',
   anyone: 'Whoever does it gets the points.',
 };
 
@@ -300,7 +300,7 @@ export function ChoreEditor({ chore, today, onClose }: Props) {
               <span>of each month</span>
             </div>
           )}
-          {kind === 'custom' && <span className="chore-form__hint">{describeRepeat(draft.repeat.custom, draft.startDate)}. This repeat was set up elsewhere — pick another option to replace it.</span>}
+          {kind === 'custom' && <span className="chore-form__hint">{describeRepeat(draft.repeat.custom, draft.startDate)}. Set up elsewhere.</span>}
         </Group>
 
         <div className="chore-form__group">

@@ -58,7 +58,7 @@ function HouseholdPrefs() {
     <section className="lev-section">
       <SectionTitle>Our area</SectionTitle>
       <Card className="lev-form">
-        <Field label="Measure distances from" hint={p.home.fromHousehold && p.home.latitude === null ? towns.length ? 'The household has no location yet: add one in Settings → Household, or pick a town here.' : 'The household has no location yet: add one in Settings → Household.' : undefined}>
+        <Field label="Measure distances from" hint={p.home.fromHousehold && p.home.latitude === null ? towns.length ? 'No household location. Set one in Settings → Household, or pick a town.' : 'No household location. Set one in Settings → Household.' : undefined}>
           <Select
             value={homeValue}
             onChange={(e) => {
@@ -94,7 +94,7 @@ function HouseholdPrefs() {
         {towns.length > 0 && (
           <div className="h-field" role="group" aria-label="Preferred areas">
             <span className="h-field__label">Preferred areas</span>
-            <span className="h-field__hint">{p.areas.length ? 'Only events in these places are shown.' : 'None picked: everything within the distance above.'}</span>
+            <span className="h-field__hint">{p.areas.length ? 'Only these places.' : 'None picked: anywhere in range.'}</span>
             <div className="lev-chipwrap">
               {groups.map((g) => (
                 <Chip key={g} selected={p.areas.includes(g)} onClick={() => save.mutate({ areas: toggle(p.areas, g) })}>

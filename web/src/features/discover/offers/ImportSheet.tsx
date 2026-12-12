@@ -185,7 +185,7 @@ function DraftForm({ initial, onSaved, onBack }: { initial: OfferDraft; onSaved:
         <TextInput value={d.code ?? ''} onChange={(e) => set({ code: e.target.value })} maxLength={60} autoComplete="off" spellCheck={false} />
       </Field>
       <Checkbox checked={confirmed} onChange={setConfirmed} label="I’ve checked these details against the offer itself" />
-      <p className="muted ofr-small">Left unticked, the offer is saved as “Needs checking”. Nothing goes on the family calendar.</p>
+      <p className="muted ofr-small">If unticked, it’s saved as “Needs checking” and kept off the calendar.</p>
       <div className="ofr-form__actions">
         {onBack && (
           <Button variant="ghost" onClick={onBack}>
@@ -259,9 +259,6 @@ export function ImportSheet({ open, onClose, defaults }: { open: boolean; onClos
           <SegmentedControl options={MODES} value={mode} onChange={setMode} size="sm" />
           {mode === 'email' && (
             <form className="ofr-form" onSubmit={readEmail}>
-              <p className="muted ofr-small">
-                Paste a promotional email or open a saved .eml file.
-              </p>
               <Field label="The email">
                 <TextArea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the whole email here" />
               </Field>
@@ -280,8 +277,8 @@ export function ImportSheet({ open, onClose, defaults }: { open: boolean; onClos
             <form className="ofr-form" onSubmit={readLink}>
               <p className="muted ofr-small">
                 {demo
-                  ? 'Share a link to an offer. In the demo nothing is fetched, so type in the details.'
-                  : 'Share a link to an offer. Homewick reads the page only from sites that allow it; for others, type in the details.'}
+                  ? 'The demo doesn’t fetch links. Type in the details.'
+                  : 'Some sites can’t be read. Type in the details instead.'}
               </p>
               <Field label="Link">
                 <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.wowcher.co.uk/deal/…" required />

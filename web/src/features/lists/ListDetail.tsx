@@ -33,7 +33,7 @@ export function ListDetail({ listId, showBack }: { listId: ID; showBack: boolean
       <EmptyState
         icon="🍂"
         title="That list has gone"
-        body="Someone may have deleted it, or the link is out of date."
+       
         action={
           <Link to="/lists" className="h-btn h-btn--secondary h-btn--md">
             <span>Back to lists</span>
@@ -171,7 +171,7 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
   const confirmDelete = async () => {
     const ok = await confirmDialog({
       title: `Delete “${list.name}”?`,
-      body: `${list.itemCount ? `The list and the ${list.itemCount === 1 ? 'thing' : `${list.itemCount} things`} on it come off for everyone.` : 'The list comes off for everyone.'} You can put it back from Recently deleted for a while.`,
+      body: `${list.itemCount ? `The list and the ${list.itemCount === 1 ? 'thing' : `${list.itemCount} things`} on it come off for everyone.` : 'The list comes off for everyone.'} You can restore it from Recently deleted.`,
       confirmLabel: 'Delete list',
       danger: true,
     });
@@ -205,11 +205,11 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
   const Heading = showBack ? 'h1' : 'h2';
   const progress = list.itemCount ? (doneCount / list.itemCount) * 100 : 0;
 
-  let empty: { icon: string; title: string; body: string } | null = null;
+  let empty: { icon: string; title: string } | null = null;
   if (list.itemCount === 0) empty = emptyCopy(list.type);
   else if (openShown === 0) {
-    if (activeFilter === 'mine') empty = { icon: '🙌', title: 'Nothing with your name on it', body: 'Either you are on top of things or nobody has noticed you yet.' };
-    else if (activeFilter === 'soon') empty = { icon: '🌤️', title: 'Nothing due this week', body: 'A clear run. Lovely.' };
+    if (activeFilter === 'mine') empty = { icon: '🙌', title: 'Nothing with your name on it' };
+    else if (activeFilter === 'soon') empty = { icon: '🌤️', title: 'Nothing due this week' };
     else empty = allDoneCopy(list.type);
   }
 
@@ -262,7 +262,7 @@ function ListView({ list, showBack }: { list: ListWithItems; showBack: boolean }
         </div>
       )}
 
-      {empty && <EmptyState icon={empty.icon} title={empty.title} body={empty.body} />}
+      {empty && <EmptyState icon={empty.icon} title={empty.title} />}
 
       {usual.length > 0 && (
         <div className="lists-usual">

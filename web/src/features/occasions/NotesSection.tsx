@@ -79,12 +79,12 @@ function NoteSheet({ occasionId, target, onClose }: { occasionId: ID; target: Ta
         <Field label="Note">
           <TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Where the presents are hidden, what to cook, who is coming…" maxLength={1000} autoFocus />
         </Field>
-        <Field label="Who can see it?" hint={visibility === 'everyone' ? 'Children too, and anyone it is about.' : visibility === 'adults' ? 'Not the children, and never the person this occasion is about.' : 'The grown-ups, except whoever you choose below.'}>
+        <Field label="Who can see it?" hint={visibility === 'everyone' ? 'Including children and anyone it’s about.' : visibility === 'adults' ? 'Not children, and never the person it’s about.' : 'Grown-ups, except those chosen below.'}>
           <Choice options={VISIBILITY} value={visibility} onChange={setVisibility} />
         </Field>
         {visibility === 'adults-except' &&
           (others.length === 0 ? (
-            <p className="muted occ-hint">There are no other grown-ups to keep it from.</p>
+            <p className="muted occ-hint">No other grown-ups to hide it from.</p>
           ) : (
             <Field label="Keep it from">
               <div className="occ-chips">
@@ -146,7 +146,7 @@ export function NotesSection({ occasion, aboutMe }: { occasion: OccasionView; ab
           <Spinner size={18} /> <span className="muted">Loading notes…</span>
         </div>
       ) : query.isError ? (
-        <p className="muted occ-hint">The notes could not be loaded. Try again in a moment.</p>
+        <p className="muted occ-hint">Couldn’t load the notes.</p>
       ) : notes.length === 0 ? (
         <p className="muted occ-hint">No notes yet.</p>
       ) : (

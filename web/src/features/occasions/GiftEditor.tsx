@@ -78,7 +78,7 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
     if (!recipient) return setError('Choose who it is for.');
     if (!name.trim()) return setError('Say what the present is.');
     const amount = parseMoney(price);
-    if (amount === undefined) return setError('The price should be a number, like 24.99.');
+    if (amount === undefined) return setError('Enter a number, like 24.99.');
     const input: GiftIdeaInput = {
       recipient,
       name: name.trim(),
@@ -108,7 +108,7 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
 
   const del = async () => {
     if (!editing) return;
-    const body = isAdult ? 'It stays in Recently deleted for a while, in case you change your mind.' : 'A grown-up can put it back from Recently deleted.';
+    const body = isAdult ? 'You can restore it from Recently deleted.' : 'A grown-up can restore it from Recently deleted.';
     if (!(await confirmDialog({ title: `Delete “${editing.name}”?`, body, confirmLabel: 'Delete', danger: true }))) return;
     remove.mutate(editing.id, { onSuccess: () => { toast('Deleted'); onClose(); }, onError: toastError });
   };
@@ -139,7 +139,7 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
       }
     >
       <form id="occ-gift-form" className="occ-form" onSubmit={submit}>
-        {!canChange && <p className="muted occ-hint">Someone else added this one, so only they or a grown-up can change it.</p>}
+        {!canChange && <p className="muted occ-hint">Only whoever added it or a grown-up can change it.</p>}
         <fieldset className="occ-fieldset" disabled={!canChange}>
           <Group label="Who is it for?" hint={recipient ? `${nameOf(recipient)} will never see this.` : 'They will never see it.'}>
             <RecipientPicker value={recipient} onChange={setRecipient} people={people} exclude={me?.id} />
@@ -187,7 +187,7 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
             <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Size, colour, where you saw it…" maxLength={2000} />
           </Field>
           <Group label="Keep it secret from" hint="As well as the person it is for.">
-            {isAdult && hasChildren && <Switch checked={hideFromChildren} onChange={setHideFromChildren} label="All the children" description="Handy for Christmas." />}
+            {isAdult && hasChildren && <Switch checked={hideFromChildren} onChange={setHideFromChildren} label="All the children" />}
             <MemberChips label="Also hide from" value={hiddenFrom} onChange={setHiddenFrom} exclude={[me?.id, recipientMemberId, ...(hideFromChildren ? members.filter((m) => m.role === 'child').map((m) => m.id) : [])]} />
           </Group>
         </fieldset>

@@ -131,7 +131,7 @@ function ChildLimitSheet({ open, current, onClose }: { open: boolean; current: n
           <MoneyInput value={text} onChange={setText} autoFocus aria-label="Highest price, in pounds" />
         </Field>
         <p className="muted occ-hint">
-          A planning limit for children’s ideas. It does not touch anyone’s money.
+          For planning only. It doesn’t touch anyone’s money.
         </p>
       </form>
     </Modal>
@@ -204,7 +204,6 @@ export function GiftsPage() {
   return (
     <Page
       title="Occasions"
-      subtitle="Gift ideas, budgets and who has bought what"
       className="occ"
       actions={
         <PlusLock feature="occasions.manage">
@@ -217,7 +216,7 @@ export function GiftsPage() {
       }
     >
       <Tabs />
-      <p className="occ-secret-note">🤫 Nobody ever sees presents that are for them — not the ideas, not the totals.</p>
+      <p className="occ-secret-note">🤫 Nobody sees presents meant for them, or their totals.</p>
 
       <section aria-label="Presents to sort out">
         <SectionTitle>Presents to sort out</SectionTitle>
@@ -263,7 +262,7 @@ export function GiftsPage() {
         {anyTime.isPending ? (
           <LoadingBlock />
         ) : loose.length === 0 ? (
-          <p className="muted occ-hint">Gift ideas without an occasion wait here.</p>
+          <p className="muted occ-hint">None yet.</p>
         ) : (
           <div className="occ-recipients">
             {loose.map(([key, group]) => (
@@ -302,7 +301,7 @@ export function GiftsPage() {
           <EmptyState
             icon="👵"
             title="Just the household so far"
-            body="Add grandparents, friends, teachers: anyone outside the house you buy for."
+            body="Add anyone outside the house you buy for."
             action={
               isAdult ? (
                 <Button variant="primary" icon={<UserPlus size={18} />} onClick={() => setPerson({})}>

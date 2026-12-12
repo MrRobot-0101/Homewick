@@ -27,18 +27,14 @@ export function FeedingSection({ profile }: { profile: PetProfile }) {
         <EmptyState
           icon="🥣"
           title={`No meals set up for ${pet.name}`}
-          body={
-            isAdult
-              ? 'Add each meal with its time.'
-              : 'Ask a grown-up to add their meals. Then you can tick "Fed" here.'
-          }
+          body={isAdult ? undefined : 'Ask a grown-up to add their meals.'}
           action={
             isAdult ? (
               <div className="pets-starters">
                 <Button
                   variant="primary"
                   loading={act.isPending}
-                  onClick={() => act.mutate(() => Promise.all(STARTERS.map((m) => petsApi.createMeal(pet.id, m))), { onSuccess: () => toast('Breakfast and tea added — change the times to suit', 'success') })}
+                  onClick={() => act.mutate(() => Promise.all(STARTERS.map((m) => petsApi.createMeal(pet.id, m))), { onSuccess: () => toast('Breakfast and tea added', 'success') })}
                 >
                   Breakfast and tea
                 </Button>
@@ -66,7 +62,7 @@ export function FeedingSection({ profile }: { profile: PetProfile }) {
               ))}
             </ul>
           ) : (
-            <p className="pets-quiet">{pet.archived ? 'Nothing to tick off.' : 'Every meal is paused at the moment.'}</p>
+            <p className="pets-quiet">{pet.archived ? 'Nothing to tick off.' : 'All meals paused.'}</p>
           )}
         </Card>
       </div>
@@ -135,7 +131,7 @@ function MealEditor({ petId, petName, meal, onClose }: { petId: string; petName:
   };
   const remove = async () => {
     if (!meal) return;
-    if (!(await confirmDialog({ title: `Remove ${meal.name}?`, body: 'Its feeding history goes too. To stop it for a while, pause it instead.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove ${meal.name}?`, body: 'Its feeding history goes too. To keep it, pause it instead.', confirmLabel: 'Remove', danger: true }))) return;
     act.mutate(() => petsApi.deleteMeal(meal.id), { onSuccess: onClose });
   };
 
@@ -177,7 +173,7 @@ function MealEditor({ petId, petName, meal, onClose }: { petId: string; petName:
             <TextInput value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1 scoop" maxLength={60} />
           </Field>
         </div>
-        {meal && <Switch checked={active} onChange={setActive} label="Ask for this meal every day" description="Switch off to pause it without losing it" />}
+        {meal && <Switch checked={active} onChange={setActive} label="Ask for this meal every day" />}
       </form>
     </Modal>
   );

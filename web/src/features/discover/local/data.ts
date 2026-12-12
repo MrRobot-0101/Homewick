@@ -136,7 +136,7 @@ export function useFeedActions() {
     // Feed addresses are credentials (admins only); making, replacing or switching one off takes the admin's PIN.
     createPersonal: useMutation({
       mutationFn: () =>
-        withParentPin({ title: 'Make your calendar link?', body: 'A private link for your calendar app. The old one, if any, stops working.', confirmLabel: 'Make the link' }, (parentPin) =>
+        withParentPin({ title: 'Make your calendar link?', body: 'Any old link stops working.', confirmLabel: 'Make the link' }, (parentPin) =>
           api.post<DiscoverFeedsInfo>('/api/discover/feeds/personal', { parentPin }),
         ),
       onSuccess: done,
@@ -154,7 +154,7 @@ export function useFeedActions() {
     rotateHousehold: useMutation({
       mutationFn: () =>
         withParentPin(
-          { title: 'Make new household links?', body: 'Every household and category link stops working straight away. Anyone subscribed will need a new link. Personal links are not affected.', confirmLabel: 'Make new links', danger: true },
+          { title: 'Make new household links?', body: 'All household and category links stop working. Personal links are unaffected.', confirmLabel: 'Make new links', danger: true },
           (parentPin) => api.post<DiscoverFeedsInfo>('/api/discover/feeds/household/rotate', { parentPin }),
         ),
       onSuccess: done,
@@ -163,7 +163,7 @@ export function useFeedActions() {
     revokeHousehold: useMutation({
       mutationFn: () =>
         withParentPin(
-          { title: 'Switch the household links off?', body: 'Every household and category link stops working straight away, until you make new ones. Personal links are not affected.', confirmLabel: 'Switch off', danger: true },
+          { title: 'Switch the household links off?', body: 'All household and category links stop working. Personal links are unaffected.', confirmLabel: 'Switch off', danger: true },
           (parentPin) => apiRequest<DiscoverFeedsInfo>('DELETE', '/api/discover/feeds/household', { parentPin }),
         ),
       onSuccess: done,
@@ -190,7 +190,7 @@ export function useSourceActions() {
         const at = s.lastAttemptAt ?? '';
         if (s.lastSuccessAt && s.lastSuccessAt >= at) toast(`${s.label} is up to date`, 'success');
         else if (s.lastErrorAt && s.lastErrorAt >= at) toast(`${s.label}: ${s.lastError ?? 'it failed'}`, 'error');
-        else toast(`${s.label} is still collecting; it carries on in the background`, 'info');
+        else toast(`${s.label} is still collecting`, 'info');
       },
       onError: (err) => {
         void refresh();
@@ -203,7 +203,7 @@ export function useSourceActions() {
       onSuccess: (o) => {
         qc.setQueryData(K.sources, o);
         void qc.invalidateQueries({ queryKey: ['discover', 'local'] });
-        toast(o.running.length ? 'Collecting; slower sources carry on in the background' : 'All sources checked', 'success');
+        toast(o.running.length ? 'Some sources are still collecting' : 'All sources checked', 'success');
       },
       onError: (err) => {
         void refresh();

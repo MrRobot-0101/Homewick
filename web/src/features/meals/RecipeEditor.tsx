@@ -143,7 +143,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
     title: draft.title.trim() === '' ? 'Give the recipe a name' : undefined,
     time: prep === undefined || cook === undefined ? 'Use whole minutes, like 25' : undefined,
     cost: badCost ? 'Enter an amount, like 8.50' : undefined,
-    rows: badRows ? 'Amounts need to be numbers — put words like “a pinch” in the name' : undefined,
+    rows: badRows ? 'Amounts must be numbers. Put “a pinch” in the name.' : undefined,
   };
   const valid = !errors.title && !errors.time && !errors.cost && !errors.rows;
 
@@ -315,7 +315,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
           </ul>
         )}
         {tried && errors.rows && <p className="meals-editor__error">{errors.rows}</p>}
-        <Field label={draft.rows.length ? 'Add more' : undefined} hint="One on each line, like “2 onions” or “400g tin chopped tomatoes”.">
+        <Field label={draft.rows.length ? 'Add more' : undefined} hint="One per line.">
           <TextArea rows={draft.rows.length ? 2 : 5} value={lines} placeholder={'500g beef mince\n2 onions, chopped\n400g tin chopped tomatoes'} onChange={(e) => setLines(e.target.value)} />
         </Field>
         <Button icon={<Plus size={18} />} onClick={addLines} disabled={!lines.trim()} loading={adding}>
@@ -325,23 +325,22 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
 
       <section className="meals-editor__section">
         <h3>Method</h3>
-        <Field hint="One step on each line.">
+        <Field hint="One step per line.">
           <TextArea rows={6} value={draft.steps} placeholder={'Fry the onions until soft.\nAdd the mince and brown it.\nStir in the tomatoes and simmer for 20 minutes.'} onChange={(e) => set({ steps: e.target.value })} />
         </Field>
       </section>
 
       <section className="meals-editor__section">
         <h3>What it contains</h3>
-        <p className="muted meals-small">Homewick warns about allergies and diets from what it reads here.</p>
         {detected.data && !checked && (
           <p className="meals-warning meals-warning--unchecked" role="status">
             <AlertTriangle size={16} aria-hidden />
-            <span>Not checked for allergies — {flagsInput.ingredients.length ? 'the ingredients are too vague to read' : 'there are no ingredients yet'}. Homewick will not plan it for anyone with an allergy until it can read them.</span>
+            <span>Not checked for allergies — {flagsInput.ingredients.length ? 'ingredients too vague' : 'no ingredients yet'}. It won’t be planned for anyone with an allergy.</span>
           </p>
         )}
         <div className="meals-chips" aria-live="polite">
           {flags.length === 0 ? (
-            <span className="muted">{checked ? 'Nothing that Homewick looks out for was found.' : 'Nothing found so far.'}</span>
+            <span className="muted">{checked ? 'Nothing flagged.' : 'Nothing found so far.'}</span>
           ) : (
             flags.map((f) => (
               <Pill key={f} tone={draft.added.includes(f) ? 'warning' : 'muted'}>
@@ -357,16 +356,13 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
           {fixing ? 'Done correcting' : 'Something wrong? Correct it'}
         </Button>
         {fixing && (
-          <>
-            <div className="meals-chips">
-              {FLAG_ORDER.map((f) => (
-                <Chip key={f} selected={flags.includes(f)} onClick={() => toggle(f)}>
-                  {FLAG_LABEL[f]}
-                </Chip>
-              ))}
-            </div>
-            <p className="muted meals-small">Anything you add to the recipe later is still checked.</p>
-          </>
+          <div className="meals-chips">
+            {FLAG_ORDER.map((f) => (
+              <Chip key={f} selected={flags.includes(f)} onClick={() => toggle(f)}>
+                {FLAG_LABEL[f]}
+              </Chip>
+            ))}
+          </div>
         )}
         <p className="muted meals-small">{LABEL_CAVEAT}</p>
       </section>
@@ -392,7 +388,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
           <Stars value={draft.rating} onChange={(rating) => set({ rating })} />
         </div>
         <Switch checked={draft.favourite} onChange={(favourite) => set({ favourite })} label="A family favourite" />
-        <Field label="What it costs to make (optional)" hint="Leave empty to add it up from ingredient prices." error={tried ? errors.cost : undefined}>
+        <Field label="What it costs to make (optional)" hint="Leave empty to use ingredient prices." error={tried ? errors.cost : undefined}>
           <div className="meals-money">
             <span>£</span>
             <TextInput inputMode="decimal" value={draft.cost} placeholder="0.00" onChange={(e) => set({ cost: e.target.value })} />

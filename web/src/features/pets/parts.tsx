@@ -51,7 +51,7 @@ export function LoadError({ what, error, onRetry }: { what: string; error: unkno
     <EmptyState
       icon="🐾"
       title={`Couldn't load ${what}`}
-      body={offline ? "Homewick can't be reached just now. Check your connection and try again." : error instanceof Error ? error.message : 'Something went wrong.'}
+      body={offline ? "Can't reach Homewick. Check your connection." : error instanceof Error ? error.message : 'Something went wrong.'}
       action={<Button onClick={onRetry}>Try again</Button>}
     />
   );

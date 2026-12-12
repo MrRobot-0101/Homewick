@@ -84,7 +84,7 @@ export function ItemSheet({ list, item, meId, onClose }: Props) {
           <Field label="Quantity">
             <TextInput value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder={shopping ? '2, 500g, a bunch' : 'Optional'} maxLength={40} autoComplete="off" />
           </Field>
-          <Field label={shopping ? 'Aisle' : 'Section'} hint={shopping && !section.trim() ? 'Blank lets Homewick pick' : undefined}>
+          <Field label={shopping ? 'Aisle' : 'Section'} hint={shopping && !section.trim() ? 'Blank = automatic' : undefined}>
             <TextInput value={section} onChange={(e) => setSection(e.target.value)} placeholder={shopping ? 'Dairy, Bakery…' : 'Optional'} maxLength={60} list={sectionsId} autoComplete="off" />
           </Field>
           <datalist id={sectionsId}>
@@ -101,7 +101,7 @@ export function ItemSheet({ list, item, meId, onClose }: Props) {
         <div className="h-field">
           <span className="h-field__label">{shopping ? 'Who is getting it' : 'Whose job is it'}</span>
           <MemberPicker value={assigneeId} onChange={setAssigneeId} allowNone />
-          <span className="h-field__hint">{assigneeId ? 'Tap again to leave it for anyone.' : 'Anyone can do it.'}</span>
+          {!assigneeId && <span className="h-field__hint">Anyone can do it.</span>}
         </div>
 
         {!shopping && (

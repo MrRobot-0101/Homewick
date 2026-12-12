@@ -38,7 +38,7 @@ export function ProfilePage() {
         {query.isPending ? (
           <LoadingBlock />
         ) : missing ? (
-          <EmptyState icon="🐾" title="That pet isn't here any more" body="They may have been removed." action={<Button onClick={() => navigate('/pets')}>Back to pets</Button>} />
+          <EmptyState icon="🐾" title="That pet isn't here any more" action={<Button onClick={() => navigate('/pets')}>Back to pets</Button>} />
         ) : (
           <LoadError what="this pet" error={query.error} onRetry={() => void query.refetch()} />
         )}

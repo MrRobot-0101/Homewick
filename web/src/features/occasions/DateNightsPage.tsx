@@ -44,7 +44,7 @@ function IdeaEditor({ target, onClose }: { target: IdeaTarget; onClose: () => vo
     e.preventDefault();
     if (!title.trim()) return setError('Give the idea a name.');
     const amount = parseMoney(cost);
-    if (amount === undefined) return setError('The cost should be a number, like 40.');
+    if (amount === undefined) return setError('Enter a number, like 40.');
     save.mutate(
       { id: editing?.id, input: { title: title.trim(), setting, suits, roughCost: amount, notes: notes.trim() } },
       { onSuccess: () => { toast(editing ? 'Saved' : 'Idea added', 'success'); onClose(); }, onError: toastError },
@@ -87,7 +87,7 @@ function IdeaEditor({ target, onClose }: { target: IdeaTarget; onClose: () => vo
         <Group label="When does it work?">
           <Choice size="sm" value={suits} onChange={setSuits} options={[{ value: 'either', label: 'Any time' }, { value: 'evening', label: 'Evenings' }, { value: 'day', label: 'Daytime' }]} />
         </Group>
-        <Field label="Roughly how much?" hint="For the two of you together. 0 for free.">
+        <Field label="Roughly how much?" hint="For the two of you. 0 for free.">
           <MoneyInput value={cost} onChange={setCost} placeholder="" />
         </Field>
         <Field label="Notes">
@@ -172,7 +172,6 @@ function SlotCard({ slot, memberIds, ideas }: { slot: DateSlot; memberIds: ID[];
         <li>
           <span className="occ-slot__idea">
             <span>💫 {slot.suggestions.length ? 'Something else' : 'Keep it free for the two of you'}</span>
-            <span className="muted">Pencil it in and decide later</span>
           </span>
           <Button size="sm" variant="ghost" icon={added === 'plain' ? <Check size={16} /> : <CalendarPlus size={16} />} disabled={busy || added !== null} onClick={() => book('plain', slot.kind === 'evening' ? 'Date night' : 'Day out together', '')}>
             {added === 'plain' ? 'Added' : 'Add to calendar'}
@@ -208,7 +207,6 @@ export function DateNightsPage() {
   return (
     <Page
       title="Occasions"
-      subtitle="Time for the two of you"
       className="occ"
       actions={
         <PlusLock feature="occasions.dateNights">
@@ -222,7 +220,7 @@ export function DateNightsPage() {
     >
       <Tabs />
       <Card className="occ-who">
-        <Group label="Who is going?" hint={memberIds.length < 2 ? 'Pick at least two people to find when you are all free.' : undefined}>
+        <Group label="Who is going?" hint={memberIds.length < 2 ? 'Pick at least two people.' : undefined}>
           <MemberChips label="Who is going" value={memberIds} onChange={setWho} />
         </Group>
         <Group label="Look ahead">
@@ -239,10 +237,10 @@ export function DateNightsPage() {
         ) : plan.isError || !plan.data ? (
           <LoadError what="your free evenings" onRetry={() => void plan.refetch()} />
         ) : plan.data.slots.length === 0 ? (
-          <EmptyState icon="🗓️" title="No free evenings in that time" body="Everyone is busy. Try looking further ahead — or move something." action={days !== '56' ? <Button onClick={() => setDays('56')}>Look 8 weeks ahead</Button> : undefined} />
+          <EmptyState icon="🗓️" title="No free evenings in that time" action={days !== '56' ? <Button onClick={() => setDays('56')}>Look 8 weeks ahead</Button> : undefined} />
         ) : (
           <>
-            {!plan.data.calendarAvailable && <p className="occ-tip"><span aria-hidden>⚠️</span><span>Homewick could not read the calendar just now, so these are simply the next evenings — check them yourself.</span></p>}
+            {!plan.data.calendarAvailable && <p className="occ-tip"><span aria-hidden>⚠️</span><span>Couldn’t read the calendar. Check these evenings yourself.</span></p>}
             <div className="occ-slots">
               {(showAll ? plan.data.slots : plan.data.slots.slice(0, FIRST_SLOTS)).map((slot) => (
                 <SlotCard key={`${slot.date}-${slot.kind}`} slot={slot} memberIds={memberIds} ideas={ideaMap} />
@@ -269,7 +267,6 @@ export function DateNightsPage() {
           <EmptyState
             icon="💡"
             title="No date ideas yet"
-            body="Keep a list of things you would both enjoy: a walk and a pub lunch, a film at home, that restaurant."
             action={
               <PlusLock feature="occasions.dateNights">
                 {(locked) => (

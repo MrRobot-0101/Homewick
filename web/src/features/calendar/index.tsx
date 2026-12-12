@@ -261,7 +261,7 @@ export default function CalendarFeature() {
     setConfirming(true);
     const ok = await confirmDialog({
       title: 'Delete this event?',
-      body: `“${occ.title}” comes off everyone’s calendar. You can put it back from Recently deleted for a while.`,
+      body: `“${occ.title}” comes off everyone’s calendar. You can restore it from Recently deleted.`,
       confirmLabel: 'Delete',
       danger: true,
     });

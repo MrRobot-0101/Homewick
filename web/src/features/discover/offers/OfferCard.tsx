@@ -20,7 +20,7 @@ export function VerificationBadge({ offer: o }: { offer: Offer }) {
     );
   }
   return (
-    <span className="ofr-badge ofr-badge--check" title="Not yet confirmed: check the details with the provider before relying on it">
+    <span className="ofr-badge ofr-badge--check" title="Not confirmed with the provider">
       <CircleHelp size={14} aria-hidden="true" />
       Needs checking
     </span>
@@ -73,7 +73,7 @@ export function OfferCard({ offer: o, onOpen }: { offer: Offer; onOpen: (o: Offe
           <span className="dsc-kicker">
             {lead ? `${KIND_EMOJI[lead] ?? ''} ${KIND_LABELS[lead]}`.trim() : 'Offer'}
             {o.provider && <span className="dsc-kicker__source"> · {o.provider}</span>}
-            <SimulatedTag label="Sample (demo)" title="Sample (demo): a made-up offer for the demo household, not a real deal." />
+            <SimulatedTag label="Sample (demo)" title="Made-up demo offer, not a real deal" />
           </span>
           {canMark && (
             <IconButton

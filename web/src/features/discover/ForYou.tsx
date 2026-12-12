@@ -145,13 +145,7 @@ export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => 
         <EmptyState
           icon={<Lightbulb size={40} strokeWidth={1.5} />}
           title={total > 0 ? "That's everything for now" : filter === 'all' ? 'No ideas just yet' : `Nothing for ${AUDIENCE_LABEL[filter].toLowerCase()} right now`}
-          body={
-            total > 0
-              ? 'New ideas turn up as the forecast and the calendar change.'
-              : filter === 'all'
-                ? 'Ideas appear once there is a forecast. Check back later.'
-                : 'Try Everyone to see all of the ideas.'
-          }
+          body={total === 0 && filter === 'all' ? 'Check back later.' : undefined}
           action={filter !== 'all' && total === 0 ? <Button onClick={() => setParams({ audience: null })}>Show everyone</Button> : undefined}
         />
       ) : (

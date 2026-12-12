@@ -118,7 +118,7 @@ export default function DiscoverFeature() {
     mutationFn: () => api.post<{ ok: true }>('/api/discover/refresh'),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['discover'] });
-      toast('Ideas, listings and deals refreshed', 'success');
+      toast('Refreshed', 'success');
     },
     onError: toastError,
   });
@@ -130,7 +130,6 @@ export default function DiscoverFeature() {
     <Page
       className="dsc"
       title="Discover"
-      subtitle="What's on, days out and offers near home"
       actions={
         <span className="lev-actions">
           {isAdult && daysOut && (

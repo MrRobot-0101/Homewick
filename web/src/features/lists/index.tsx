@@ -89,7 +89,7 @@ function ListsScreen() {
           }
         />
       ) : active.length === 0 ? (
-        <EmptyState icon="🗒️" title="No lists yet" body="Start one for the big shop, the weekend jobs or the holiday packing." action={newButton} />
+        <EmptyState icon="🗒️" title="No lists yet" action={newButton} />
       ) : (
         <div className="lists-cards">
           {active.map((l) => (

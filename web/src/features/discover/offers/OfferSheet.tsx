@@ -45,9 +45,6 @@ function PriceCheckForm({ offer: o, onDone }: { offer: Offer; onDone: () => void
   };
   return (
     <form className="ofr-form ofr-pricecheck" onSubmit={submit}>
-      <p className="muted ofr-small">
-        Look up the normal price on the venue’s own site.
-      </p>
       <Field label="What the price is for">
         <TextInput value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} required />
       </Field>
@@ -55,7 +52,7 @@ function PriceCheckForm({ offer: o, onDone }: { offer: Offer; onDone: () => void
         <Field label="Standard price per person (£)">
           <TextInput inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="25.00" required />
         </Field>
-        <Field label="Words that name it" hint="Comma-separated; all must appear in an offer’s title or venue">
+        <Field label="Words that name it" hint="Comma-separated. All must match.">
           <TextInput value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="sandcastle" />
         </Field>
       </div>
@@ -207,7 +204,7 @@ export function OfferSheet({ offer: o, onClose }: { offer: Offer | null; onClose
           <div className="ofr-code" aria-label="Member code">
             <KeyRound size={18} aria-hidden="true" />
             <div>
-              <span className="ofr-code__label">Member code (only grown-ups see this; never in calendar feeds)</span>
+              <span className="ofr-code__label">Member code (grown-ups only, never in feeds)</span>
               <code className="ofr-code__value">{o.code}</code>
             </div>
             <Button size="sm" variant="ghost" icon={<Copy size={16} />} onClick={copyCode}>
@@ -220,12 +217,12 @@ export function OfferSheet({ offer: o, onClose }: { offer: Offer | null; onClose
           {o.origin === 'source'
             ? `From ${o.sourceLabel}${o.lastVerifiedAt ? `, last read ${checkedLabel(o.lastVerifiedAt)}` : ''}.`
             : `${o.sourceLabel}${o.verifiedByName ? `, checked by ${o.verifiedByName}` : ''}.`}{' '}
-          Homewick only suggests: book directly with the provider.
+          Book directly with the provider.
         </p>
 
         {isAdult && o.verification === 'needs-checking' && (
           <div className="ofr-confirm">
-            <p className="ofr-small">Checked the details against the offer itself (in your account, the email or the provider’s page)?</p>
+            <p className="ofr-small">Checked the details against the offer itself?</p>
             <Button variant="primary" size="sm" loading={actions.confirm.isPending} onClick={() => actions.confirm.mutate(o.id, { onSuccess: () => toast('Marked as checked', 'success') })}>
               Mark as checked
             </Button>

@@ -44,7 +44,7 @@ export function PlanPage() {
   const planRequest = usePlanRequest();
 
   const decline = async (r: MealRequest, who: string) => {
-    if (!(await confirmDialog({ title: `Not this time?`, body: `${r.title} comes off the requests and ${who} gets a kind note. The plan stays as it is.`, confirmLabel: 'Not this time' }))) return;
+    if (!(await confirmDialog({ title: `Not this time?`, body: `${r.title} comes off the requests and ${who} is told.`, confirmLabel: 'Not this time' }))) return;
     declineRequest.mutate({ id: r.id }, { onSuccess: () => toast(`Let ${who} know`, 'success'), onError: toastError });
   };
 
@@ -194,11 +194,6 @@ export function PlanPage() {
               </span>
               <div>
                 <strong>Nothing planned for this week yet</strong>
-                <p className="muted">
-                  {noRecipes
-                    ? 'Add a few recipes, then let Homewick plan the week.'
-                    : 'Tap a day to add a meal, or let Homewick plan the week.'}
-                </p>
                 <div className="meals-hint__actions">
                   {noRecipes ? (
                     <Button variant="primary" icon={<ChefHat size={18} />} onClick={() => navigate('/meals/recipes')}>
@@ -310,7 +305,7 @@ export function PlanPage() {
             <Copy size={20} aria-hidden />
             <span>
               <strong>Copy last week</strong>
-              <span className="muted">Fills the empty days with what you had last week</span>
+              <span className="muted">Fills empty days only</span>
             </span>
           </button>
           <button
@@ -323,21 +318,18 @@ export function PlanPage() {
             <ShoppingBasket size={20} aria-hidden />
             <span>
               <strong>Shopping list for this week</strong>
-              <span className="muted">Everything the planned meals need</span>
             </span>
           </button>
           <button type="button" onClick={() => { setMore(false); setAsking(true); }}>
             <MessageCircleHeart size={20} aria-hidden />
             <span>
               <strong>Ask for a meal</strong>
-              <span className="muted">Leave a request for whoever plans the week</span>
             </span>
           </button>
           <button type="button" className="is-danger" onClick={clear}>
             <Trash2 size={20} aria-hidden />
             <span>
               <strong>Clear this week</strong>
-              <span className="muted">Remove every planned meal</span>
             </span>
           </button>
         </div>
@@ -405,7 +397,7 @@ function CostBar({ week }: { week: MealWeek }) {
       )}
       {over && <p className="meals-cost__over">About {roughPounds(cost.estimated - budget!)} over the budget.</p>}
       {/* The same weekly figure the Money page counts, so the two never disagree. */}
-      {money && money.estimated && <p className="muted meals-cost__money">Money counts about {roughPounds(money.amount)} a week for food, from your recent meal plans.</p>}
+      {money && money.estimated && <p className="muted meals-cost__money">Money counts about {roughPounds(money.amount)} a week for food.</p>}
     </div>
   );
 }

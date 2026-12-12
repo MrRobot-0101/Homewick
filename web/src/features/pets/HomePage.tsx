@@ -72,11 +72,7 @@ export function HomePage() {
         <EmptyState
           icon="🐾"
           title="No pets here yet"
-          body={
-            isAdult
-              ? 'Add your dog, cat, rabbit or goldfish.'
-              : 'Ask a grown-up to add your pet. Then you can tick off feeding and walks here.'
-          }
+          body={isAdult ? undefined : 'Ask a grown-up to add your pet.'}
           action={
             isAdult ? (
               <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
@@ -102,7 +98,7 @@ export function HomePage() {
                 <TodayBoard feeds={t.feeds} doses={t.doses} walks={t.walks} showPet={list.length > 1} />
               ) : (
                 <p className="pets-quiet">
-                  Nothing to tick off today. {isAdult ? 'Open a pet to set up their meals, medicine or walks.' : 'A grown-up can set up meals and walks for each pet.'}
+                  Nothing to tick off today.
                 </p>
               )}
             </Card>

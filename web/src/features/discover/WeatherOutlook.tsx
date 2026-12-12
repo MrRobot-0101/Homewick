@@ -144,10 +144,10 @@ export function WeatherOutlook({ onPickDay }: { onPickDay: (date: IsoDate) => vo
             "The forecast isn't available right now."
           ) : isAdmin ? (
             <>
-              No forecast yet. <Link to="/settings">Set your location in Settings</Link> and ideas will follow the weather.
+              No forecast yet. <Link to="/settings">Set your location</Link>.
             </>
           ) : (
-            'No forecast yet. Ask a family admin to set your location in Settings and ideas will follow the weather.'
+            'No forecast yet. Ask a family admin to set your location.'
           )}
         </p>
       )}
