@@ -78,9 +78,12 @@ function resetTime(iso: string, timeZone: string): string {
  * the data resets. A real install never sends `demoGuide`, so this renders nothing there.
  */
 function DemoGuideNote({ guide }: { guide: DemoGuide }) {
+  const sample = guide.people.some(p => p.name === 'Kate' && p.role === 'admin')
+    && guide.people.some(p => p.name === 'Maya' && p.role === 'child');
   return (
     <section className="auth__demo" aria-labelledby="auth-demo-title">
-      <h2 id="auth-demo-title">Demo household: who’s who</h2>
+      <h2 id="auth-demo-title">{sample ? 'Meet the Robinsons' : 'Demo household: who’s who'}</h2>
+      {sample && <p>Start with Kate to see what’s for dinner and tick off the shopping. Choose Maya to see a child’s view.</p>}
       {guide.people.length > 0 ? (
         <ul className="auth__demo-people">
           {guide.people.map((p) => (
@@ -101,11 +104,12 @@ function DemoGuideNote({ guide }: { guide: DemoGuide }) {
         <p>To see the wall display, sign in as the admin and open Settings → Wall display.</p>
       )}
       <p>
-        Everything here is made up and every outside service is simulated.{' '}
+        This is a shared demo. The family and its data are fictional. Outside services are simulated. Please leave out personal details.{' '}
         {guide.resetEveryHours && guide.nextResetAt
           ? `Your changes are wiped and the sample family comes back every ${guide.resetEveryHours === 1 ? 'hour' : `${guide.resetEveryHours} hours`}: next at ${resetTime(guide.nextResetAt, guide.timezone)}.`
           : 'Changes you make stay until whoever runs this demo resets it.'}
       </p>
+      <a href="https://homewick.app/pricing/">Back to plans</a>
     </section>
   );
 }
