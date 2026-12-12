@@ -511,7 +511,7 @@ To see that it worked: **Settings → About** shows the version, and **Settings 
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.8.4`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.8.5`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 ### Going back to the previous version
@@ -578,7 +578,7 @@ data again.
 ```sh
 cd /opt/hearth
 sudo -u hearth -H git fetch --tags origin
-sudo -u hearth -H git checkout --detach v0.8.4      # the release you want
+sudo -u hearth -H git checkout --detach v0.8.5      # the release you want
 sudo -u hearth -H npm ci
 sudo -u hearth -H npm run build
 sudo systemctl restart hearth
