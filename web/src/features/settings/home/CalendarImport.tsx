@@ -56,7 +56,7 @@ export function CalendarImport() {
   };
 
   return (
-    <SettingsSection title="Import a calendar file (.ics)" description="A one-off copy. Later changes to the original don't follow.">
+    <SettingsSection title="Import a calendar file (.ics)" description="A one-off copy.">
       <div
         className={clsx('hs-drop', dragging && 'is-dragging')}
         onDragOver={(e) => {

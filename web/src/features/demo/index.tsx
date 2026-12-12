@@ -82,7 +82,7 @@ export function DemoBadge({ inline = false, flow = false }: { inline?: boolean; 
 export function SimulatedTag({ label = 'Simulated', title }: { label?: string; title?: string }) {
   if (!useDemo()) return null;
   return (
-    <span className="demo-tag" title={title ?? `${label}: made-up data for the demo household. Nothing is fetched from outside.`}>
+    <span className="demo-tag" title={title ?? `${label}: made-up data for the demo.`}>
       {label}
     </span>
   );

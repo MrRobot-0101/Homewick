@@ -15,7 +15,7 @@ const byOrder = (a: Category, b: Category) => a.sortOrder - b.sortOrder || a.nam
 const confirmDeleteCategory = (c: Category) =>
   confirmDialog({
     title: `Delete "${c.name}"?`,
-    body: 'Events in this category are kept — they just go back to having no category.',
+    body: 'Its events are kept, with no category.',
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -201,7 +201,6 @@ function CategoryDialog({ category, nextOrder, existing, onClose, onDelete }: { 
           </span>
           <div className="set-identity__text">
             <strong>{trimmed || 'New category'}</strong>
-            <span className="muted">How it looks on the calendar</span>
           </div>
         </div>
         <Field label="Name" error={tried ? nameError : null}>

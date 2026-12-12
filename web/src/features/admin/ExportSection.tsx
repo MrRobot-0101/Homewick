@@ -28,7 +28,7 @@ export function ExportSection() {
   async function download() {
     const ok = await confirmDialog({
       title: 'Download everything?',
-      body: 'It holds all of your household’s information. Keep the file somewhere safe.',
+      body: 'Keep the file somewhere safe.',
       confirmLabel: 'Download',
     });
     if (!ok) return;
@@ -44,7 +44,7 @@ export function ExportSection() {
   return (
     <>
       <Notice tone="warning" icon={<EyeOff size={18} />} title="This contains everything">
-        Including surprise presents, private notes and adults-only records. Passwords, PINs and service keys are never included.
+        Including surprises, private notes and adults-only records. Never passwords, PINs or service keys.
       </Notice>
 
       <SettingsSection title="What you'll get" description="A .tar.gz file, with a README.">
@@ -60,7 +60,7 @@ export function ExportSection() {
                 </div>
                 <div className="set-row__meta">
                   <span className="set-meta">
-                    {records.toLocaleString('en-GB')} {records === 1 ? 'record' : 'records'} so far, with one spreadsheet for each kind of thing ({s.tables.length}, many still empty). Ids are kept so links between them survive.
+                    {records.toLocaleString('en-GB')} {records === 1 ? 'record' : 'records'} in {s.tables.length} spreadsheets.
                   </span>
                 </div>
               </div>
@@ -100,7 +100,7 @@ export function ExportSection() {
               {photos === 'none'
                 ? `${s.photos.count.toLocaleString('en-GB')} photos are left out.`
                 : photos === 'display'
-                  ? `${s.photos.count.toLocaleString('en-GB')} photos, about 1920 pixels across. Smaller and quicker.`
+                  ? `${s.photos.count.toLocaleString('en-GB')} photos, about 1920 pixels across.`
                   : `${s.photos.count.toLocaleString('en-GB')} photos as they were uploaded, about ${bytes(s.photos.bytes)}.`}
             </p>
             <Checkbox checked={documents} onChange={setDocuments} label={`Attached documents (${s.documents.count.toLocaleString('en-GB')}, ${bytes(s.documents.bytes)})`} />

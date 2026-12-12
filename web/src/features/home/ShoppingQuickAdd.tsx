@@ -55,7 +55,7 @@ export function ShoppingQuickAdd() {
     },
     onSuccess: (done, temp) => {
       const texts = temp.map((t) => t.text).join(', ');
-      setAnnounce(done.some((d) => d === null) ? `Saved on this device: ${texts}. It will be added when you're back online.` : `Added ${texts}`);
+      setAnnounce(done.some((d) => d === null) ? `Saved offline: ${texts}. It will be added when you're back online.` : `Added ${texts}`);
     },
     onError: (err, temp, ctx) => {
       const texts = temp.map((t) => t.text);

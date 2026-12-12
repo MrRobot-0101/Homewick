@@ -219,7 +219,7 @@ export async function replay(io: ReplayIO): Promise<ReplaySummary> {
     if (temp) {
       const add = io.read().find((e) => e.effect.type === 'list.add' && e.effect.item.id === temp);
       if (add && (add.state === 'waiting' || add.state === 'sending')) return summary;
-      const failed: OutboxEntry = { ...next, state: 'failed', message: 'This was a change to something added on this device that could not be saved.' };
+      const failed: OutboxEntry = { ...next, state: 'failed', message: 'It depended on an earlier change that wasn’t saved.' };
       await io.save(failed);
       summary.problems++;
       io.problem?.(failed);
@@ -334,11 +334,11 @@ export function problemText(n: number): string {
 
 /** Why a problem happened, in plain words. */
 export function problemReason(e: OutboxEntry): string {
-  if (e.state === 'conflict') return 'Someone else changed this before your change arrived, so their version was kept.';
+  if (e.state === 'conflict') return 'Someone else changed it first. Their version was kept.';
   if (e.state === 'gone') {
     return e.effect.type === 'list.add'
-      ? 'That list has been removed, so this could not be added.'
-      : 'Someone removed this before your change arrived.';
+      ? 'That list was removed.'
+      : 'Someone else removed it first.';
   }
-  return e.message || 'Homewick could not save this change.';
+  return e.message || 'Couldn’t save this change.';
 }

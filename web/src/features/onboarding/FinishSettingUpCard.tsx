@@ -28,7 +28,7 @@ export function FinishSettingUpCard() {
         </span>
       </Link>
       <ArrowRight size={18} className="onb-card__arrow" aria-hidden />
-      <IconButton label="Hide this" size="sm" onClick={() => update.mutate({ dismissed: true }, { onSuccess: () => toast('Hidden. You can finish setting up any time in Settings.') })}>
+      <IconButton label="Hide this" size="sm" onClick={() => update.mutate({ dismissed: true }, { onSuccess: () => toast('Hidden. Finish any time in Settings.') })}>
         <X size={18} />
       </IconButton>
     </Card>

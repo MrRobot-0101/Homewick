@@ -99,7 +99,7 @@ export default function SearchPage() {
       </form>
 
       {!term ? (
-        <EmptyState icon={<SearchIcon size={28} />} title="Find anything in Homewick" body="Events, lists, chores and more." />
+        <EmptyState icon={<SearchIcon size={28} />} title="Find anything in Homewick" />
       ) : q.isLoading && !q.data ? (
         <div className="srch-loading">
           <Spinner />
@@ -107,7 +107,7 @@ export default function SearchPage() {
       ) : q.isError && !q.data ? (
         <EmptyState icon={<SearchIcon size={28} />} title="Search isn’t working just now" body="Check your connection and try again." />
       ) : groups.length === 0 && !waiting ? (
-        <EmptyState icon={<SearchIcon size={28} />} title={`Nothing found for “${term}”`} body="Try fewer letters, or another word for it." />
+        <EmptyState icon={<SearchIcon size={28} />} title={`Nothing found for “${term}”`} body="Try another word." />
       ) : (
         <div className="srch-results" aria-live="polite">
           {groups.map((g) => (

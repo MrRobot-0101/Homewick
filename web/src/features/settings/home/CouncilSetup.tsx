@@ -402,7 +402,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
             )}
             {council.fields.houseNumber && council.fields.uprn && <p className="hs-council__either">Fill in one of the next two.</p>}
             {council.fields.houseNumber && (
-              <Field label="House name or number" error={fieldErrors.houseNumber} hint="For example 12 or Rose Cottage.">
+              <Field label="House name or number" error={fieldErrors.houseNumber}>
                 <TextInput value={form.houseNumber} onChange={(e) => set('houseNumber', e.target.value)} autoComplete="off" maxLength={100} />
               </Field>
             )}

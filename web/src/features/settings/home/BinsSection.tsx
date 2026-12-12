@@ -74,7 +74,7 @@ export function BinsSection() {
     const ok = await confirmDialog({
       title: `Delete ${bin.name}?`,
       body: bin.fromCouncil
-        ? 'Its collection days and reminders will stop. You can bring it back under “Bin days from your council”.'
+        ? 'Its collection days and reminders will stop. Bring it back under “Bin days from your council”.'
         : 'Its collection days and reminders will stop.',
       confirmLabel: 'Delete bin',
       danger: true,
@@ -114,13 +114,7 @@ export function BinsSection() {
             <EmptyState
               icon={<Trash2 size={40} strokeWidth={1.5} />}
               title="No bins set up yet"
-              body={
-                !isAdult
-                  ? 'Once an adult adds your bins, collection days will show here.'
-                  : councilAvailable
-                    ? 'Set up your council above, or add each bin by hand.'
-                    : 'Add each bin with the day it goes out.'
-              }
+              body={isAdult && councilAvailable ? 'Set up your council above, or add bins by hand.' : undefined}
               action={
                 isAdult && (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
@@ -192,7 +186,7 @@ export function BinsSection() {
             <QueryError error={overridesQ.error} onRetry={() => overridesQ.refetch()} what="one-off changes" />
           ) : overrides.length === 0 ? (
             <Panel>
-              <p className="muted hs-quiet">No changes recorded — every bin is on its usual day.</p>
+              <p className="muted hs-quiet">No changes recorded.</p>
             </Panel>
           ) : (
             <OverrideList overrides={overrides} bins={bins} holidays={bankHolidays} canEdit={isAdult} />

@@ -156,7 +156,7 @@ export function NotificationBell() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState icon={<Bell size={40} />} title="Nothing yet" body="Reminders will collect here." />
+          <EmptyState icon={<Bell size={40} />} title="Nothing yet" body="Reminders show up here." />
         ) : (
           <ul className="notif-list">
             {rows.map((n) => {

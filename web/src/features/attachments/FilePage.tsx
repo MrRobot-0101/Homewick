@@ -30,9 +30,9 @@ export default function FilePage() {
     return (
       <Page title="File">
         {status === 403 ? (
-          <EmptyState icon={<Lock size={28} />} title="Only grown-ups can see this file" body="Ask a grown-up if you need it." />
+          <EmptyState icon={<Lock size={28} />} title="Only grown-ups can see this file" />
         ) : status === 404 ? (
-          <EmptyState icon={<FileQuestion size={28} />} title="This file isn’t here any more" body="It may have been deleted, or it belongs to something you can’t open." />
+          <EmptyState icon={<FileQuestion size={28} />} title="This file isn’t here any more" body="It may have been deleted." />
         ) : (
           <EmptyState icon={<FileQuestion size={28} />} title="The file couldn’t be loaded" body="Check your connection and try again." />
         )}

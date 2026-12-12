@@ -72,7 +72,7 @@ function DetailsForm({ me }: { me: Member }) {
   }
 
   return (
-    <SettingsSection title="About you" description="How you appear to the rest of the family.">
+    <SettingsSection title="About you">
       <Panel>
         <form className="set-form" onSubmit={submit} noValidate>
           <div className="set-identity">
@@ -166,16 +166,13 @@ function PinPanel({ me }: { me: Member }) {
           </span>
           <div className="set-statusline__text">
             <strong>{me.hasPin ? 'You have a PIN' : "You don't have a PIN"}</strong>
-            <span className="muted">
-              {me.hasPin ? 'Asked for when you sign in.' : 'Signing in only takes a tap on your face.'}
-            </span>
           </div>
           <Pill tone={me.hasPin ? 'success' : 'neutral'}>{me.hasPin ? 'On' : 'Off'}</Pill>
         </div>
         {removing ? (
           <form className="set-form" onSubmit={remove} noValidate>
             <Notice tone="warning" title="Remove your PIN?">
-              Anyone at home will be able to sign in as you by tapping your face.
+              Anyone at home could sign in as you.
             </Notice>
             <Field label="Your PIN now" hint="Forgotten it? Ask a family admin.">
               <PinField value={current} onChange={setCurrent} autoFocus placeholder="Your PIN now" />
@@ -197,7 +194,7 @@ function PinPanel({ me }: { me: Member }) {
               </Field>
             )}
             <div className="set-grid2">
-              <Field label={me.hasPin ? 'New PIN' : 'PIN'} hint={me.role === 'child' ? '4 to 12 digits' : '6 to 12 digits. Not an easy one like 123456, and not a birthday.'}>
+              <Field label={me.hasPin ? 'New PIN' : 'PIN'} hint={me.role === 'child' ? '4 to 12 digits' : '6 to 12 digits, not easy to guess.'}>
                 <PinField value={pin} onChange={setPin} autoFocus={!me.hasPin} />
               </Field>
               <Field label="Same again" error={problem}>
@@ -234,11 +231,10 @@ function SignOutPanel({ me }: { me: Member }) {
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
-    const again = me.hasPin ? "You'll need your PIN to sign back in." : 'You can sign back in by tapping your face.';
     const ok = await confirmDialog({
       title: 'Sign out on this device?',
       // Changes made offline belong to whoever made them: signing out lets them go.
-      body: waiting ? `${waitingText(waiting)} from this device. If you sign out now they will be lost. ${again}` : again,
+      body: waiting ? `${waitingText(waiting)} from this device. Signing out loses them.` : undefined,
       confirmLabel: 'Sign out',
     });
     if (!ok) return;

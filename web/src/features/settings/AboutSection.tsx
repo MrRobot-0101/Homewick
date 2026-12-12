@@ -51,7 +51,6 @@ function ThisApp() {
           </span>
           <span className="set-linkrow__text">
             <strong>Change server or access header</strong>
-            <span className="muted">Opens the app's address screen</span>
           </span>
           <ChevronRight size={18} aria-hidden />
         </button>
@@ -75,7 +74,6 @@ export function AboutSection() {
           </h2>
           <p className="set-about__tagline">{PRODUCT.tagline}</p>
           <p className="muted">
-            Your family's hub, running on your own server.{' '}
             <a href={PRODUCT.url} target="_blank" rel="noreferrer">
               {PRODUCT.domain}
             </a>
@@ -126,7 +124,6 @@ export function AboutSection() {
             </span>
             <span className="set-linkrow__text">
               <strong>How to install it on a phone</strong>
-              <span className="muted">Steps for Android, iPhone and iPad</span>
             </span>
             <ChevronRight size={18} aria-hidden />
           </Link>
@@ -137,12 +134,12 @@ export function AboutSection() {
         <Panel>
           <div className="set-prose">
             <p>
-              Homewick backs everything up every night, on the computer that runs it.{isAdmin && <> See them in <Link to="/settings/backups">Settings → Backups</Link>.</>}
+              Backed up every night on the server.{isAdmin && <> See <Link to="/settings/backups">Backups</Link>.</>}
             </p>
           </div>
         </Panel>
         <Notice tone="info" icon={<HardDrive size={18} />} title="For whoever runs the server">
-          Copy the backups to another disk now and then, in case that computer's disk fails.
+          Copy the backups to another disk now and then.
         </Notice>
       </SettingsSection>
     </>
@@ -169,28 +166,18 @@ const GUIDES: { platform: Platform; title: string; intro?: string; steps: string
   {
     platform: 'android',
     title: 'Android',
-    steps: [
-      'Open Homewick in Chrome, using the address above, and sign in.',
-      'Tap the ⋮ menu at the top right.',
-      'Tap "Add to Home screen", then "Install".',
-      'Open Homewick from its new icon and allow notifications.',
-    ],
+    steps: ['In Chrome, open the address above and sign in.', 'Menu ⋮ → "Add to Home screen" → "Install".'],
   },
   {
     platform: 'ios',
     title: 'iPhone and iPad',
-    intro: "Use Safari — other browsers on iPhone can't install apps.",
-    steps: [
-      'Open Homewick in Safari, using the address above, and sign in.',
-      'Tap the Share button (the square with an arrow pointing up).',
-      'Scroll down and tap "Add to Home Screen", then "Add".',
-      'Open Homewick from its new icon. Notifications only work when it is opened this way.',
-    ],
+    intro: 'Safari only.',
+    steps: ['In Safari, open the address above and sign in.', 'Share → "Add to Home Screen" → "Add".', 'Open it from the new icon to get notifications.'],
   },
   {
     platform: 'other',
     title: 'Computer',
-    steps: ['Open Homewick in Chrome or Edge.', 'Click the install icon at the right-hand end of the address bar, or choose "Install Homewick" from the browser menu.'],
+    steps: ['In Chrome or Edge, click the install icon in the address bar.'],
   },
 ];
 
@@ -205,12 +192,10 @@ export function InstallHelp() {
   return (
     <>
       {installed && (
-        <Notice tone="success" icon={<CircleCheck size={18} />} title="Already installed here">
-          The steps below are for setting up another device.
-        </Notice>
+        <Notice tone="success" icon={<CircleCheck size={18} />} title="Already installed here" />
       )}
 
-      <SettingsSection title="Homewick's address" description="Type this into the phone's browser, on the home Wi-Fi.">
+      <SettingsSection title="Homewick's address" description="Open it in the phone's browser, on the home Wi-Fi.">
         <Panel>
           <CopyLink url={window.location.origin} label="Homewick's address" />
           <p className="set-hint">
@@ -239,7 +224,7 @@ export function InstallHelp() {
 
       {!secure && (
         <Notice tone="warning" title="This address isn't secure (https)">
-          Over plain http, phones can't install Homewick as a full app and notifications won't work.
+          Over http, phones can't install Homewick and notifications won't work.
         </Notice>
       )}
     </>

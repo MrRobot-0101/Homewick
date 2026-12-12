@@ -138,7 +138,6 @@ export function Agenda({ now }: { now: Date }) {
         <EmptyState
           icon={<Sunrise size={36} strokeWidth={1.5} aria-hidden />}
           title="Nothing on today"
-          body="A clear day. Enjoy it, or plan something."
           action={
             <Button variant="primary" icon={<CalendarPlus size={18} />} onClick={() => navigate('/calendar?new=1')}>
               Add event

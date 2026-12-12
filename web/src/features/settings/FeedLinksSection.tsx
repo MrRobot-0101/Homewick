@@ -28,7 +28,7 @@ export function FeedLinksSection() {
   return (
     <SectionStack>
       <Callout tone="warning" title="These links are keys">
-        Anyone with one can read part of the family's calendar without signing in. If one is shared by mistake, replace it or switch it off.
+        Anyone with one can read part of the family's calendar. If one leaks, replace it.
       </Callout>
       <CalendarExport />
       <DiscoverLinks />
@@ -49,8 +49,8 @@ function DiscoverLinks() {
     mutationFn: (turnOn: boolean) =>
       withParentPin(
         turnOn
-          ? { title: 'Make household links?', body: 'New links for the household’s Discover calendars. Keep them private.', confirmLabel: 'Make links' }
-          : { title: 'Replace the household links?', body: 'Every household and category link stops working straight away. Anyone subscribed will need the new link.', confirmLabel: 'Replace', danger: true },
+          ? { title: 'Make household links?', body: 'Keep them private.', confirmLabel: 'Make links' }
+          : { title: 'Replace the household links?', body: 'Every household and category link stops working. Subscribers will need the new link.', confirmLabel: 'Replace', danger: true },
         (parentPin) => api.post('/api/discover/feeds/household/rotate', { parentPin }),
       ),
     onSuccess: (r) => done(r, 'New household links ready — the old ones no longer work'),
@@ -59,7 +59,7 @@ function DiscoverLinks() {
   const offHousehold = useMutation({
     mutationFn: () =>
       withParentPin(
-        { title: 'Switch the household links off?', body: 'Every household and category link stops working straight away.', confirmLabel: 'Switch off', danger: true },
+        { title: 'Switch the household links off?', body: 'Every household and category link stops working.', confirmLabel: 'Switch off', danger: true },
         (parentPin) => apiRequest('DELETE', '/api/discover/feeds/household', { parentPin }),
       ),
     onSuccess: (r) => done(r, 'Household links switched off'),
@@ -68,7 +68,7 @@ function DiscoverLinks() {
   const replaceMine = useMutation({
     mutationFn: () =>
       withParentPin(
-        { title: 'Replace your link?', body: 'Your current link stops working straight away. Calendars using it will need the new one.', confirmLabel: 'Replace', danger: true },
+        { title: 'Replace your link?', body: 'Your current link stops working.', confirmLabel: 'Replace', danger: true },
         (parentPin) => api.post('/api/discover/feeds/personal', { parentPin }),
       ),
     onSuccess: (r) => done(r, 'New link ready — the old one no longer works'),
@@ -77,7 +77,7 @@ function DiscoverLinks() {
   const offPersonal = useMutation({
     mutationFn: ({ memberId, name, mine }: { memberId: string; name: string; mine: boolean }) =>
       withParentPin(
-        { title: mine ? 'Switch your link off?' : `Switch off ${name}’s link?`, body: 'It stops working straight away.', confirmLabel: 'Switch off', danger: true },
+        { title: mine ? 'Switch your link off?' : `Switch off ${name}’s link?`, body: 'It stops working.', confirmLabel: 'Switch off', danger: true },
         (parentPin) => (mine ? apiRequest('DELETE', '/api/discover/feeds/personal', { parentPin }) : apiRequest('DELETE', `/api/discover/feeds/personal/${encodeURIComponent(memberId)}`, { parentPin })),
       ),
     onSuccess: (r) => done(r, 'Link switched off'),
@@ -99,7 +99,7 @@ function DiscoverLinks() {
           {v.household.on ? (
             <>
               <p className="muted">
-                {v.household.links.length} links (all local events, one per category, and offers) {since(v.household.createdAt)}.
+                {v.household.links.length} links {since(v.household.createdAt)}.
               </p>
               <div className="set-inline">
                 {v.household.links[0] && (
@@ -123,7 +123,7 @@ function DiscoverLinks() {
                   Make household links
                 </Button>
               ) : (
-                <p className="muted">Making new Discover links is part of Homewick Plus.</p>
+                <p className="muted">New Discover links need Plus.</p>
               )}
             </>
           )}

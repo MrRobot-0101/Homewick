@@ -80,7 +80,7 @@ export function PlusNotice({ feature, children, compact }: { feature: FeatureId;
         </strong>
         <span>
           {children ??
-            (readOnly ? 'Everything saved here stays visible. Adding and changing it needs Plus.' : info.summary)}
+            (readOnly ? 'Still visible. Changes need Plus.' : info.summary)}
         </span>
         {canManage ? (
           <Link to="/settings/licence" className="lic-notice__link">

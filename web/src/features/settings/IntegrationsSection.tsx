@@ -96,7 +96,7 @@ function KeyPanel({
         onSuccess: (saved) => {
           setValue(saved.integrations[field]);
           // The server falls back to a key from its own environment when none is saved here.
-          if (!next && saved.integrations[field]) toast(`Homewick is still using the ${title} key set on the server itself`, 'info');
+          if (!next && saved.integrations[field]) toast(`Still using the ${title} key set on the server`, 'info');
           else toast(message, 'success');
         },
         onError: toastError,

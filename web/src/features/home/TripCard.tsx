@@ -69,7 +69,7 @@ export function TripCard() {
             {more > 0 && <li className="home-trip__more">and {more} more today</li>}
           </ul>
         ) : (
-          <p className="home-trip__free">Nothing planned for today — a free day.</p>
+          <p className="home-trip__free">Nothing planned for today.</p>
         )}
       </Card>
     );

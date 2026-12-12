@@ -258,7 +258,7 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
 
       <div className="set-savebar">
         <SaveRow dirty={draft.dirty} saving={update.isPending} disabled={invalid} onDiscard={draft.reset} label="Save changes">
-          <span className="muted">{draft.dirty ? 'You have unsaved changes.' : 'These settings apply to the whole family.'}</span>
+          <span className="muted">{draft.dirty ? 'You have unsaved changes.' : 'For the whole family.'}</span>
         </SaveRow>
       </div>
     </form>
@@ -310,7 +310,7 @@ function LocationPicker({
         </span>
         <div className="set-place__text">
           <strong>{locationName || 'No home location yet'}</strong>
-          <span className="muted tabular">{position ?? (locationName ? 'No map position — search below to pin it down.' : 'Search below to set it.')}</span>
+          <span className="muted tabular">{position ?? (locationName ? 'No map position yet.' : 'Search below to set it.')}</span>
         </div>
         {(locationName || position) && (
           <IconButton label="Clear home location" onClick={onClear}>
@@ -329,8 +329,8 @@ function LocationPicker({
           )}
         </span>
       </Field>
-      {active && !search.isFetching && search.isError && <p className="set-search__note">Place search isn't available just now. Try again later.</p>}
-      {active && !search.isFetching && search.data && search.data.length === 0 && <p className="set-search__note">No places found for "{term}". Try a nearby town or the full postcode.</p>}
+      {active && !search.isFetching && search.isError && <p className="set-search__note">Place search isn't available just now.</p>}
+      {active && !search.isFetching && search.data && search.data.length === 0 && <p className="set-search__note">No places found for "{term}".</p>}
       {active && search.data && search.data.length > 0 && (
         <ul className="set-results" aria-label="Places found">
           {search.data.slice(0, 6).map((r) => (
@@ -344,7 +344,7 @@ function LocationPicker({
               >
                 <MapPin size={16} aria-hidden />
                 <span>{r.name}</span>
-                {r.simulated && <SimulatedTag title="A made-up place: demo mode searches a few fictional places instead of going online." />}
+                {r.simulated && <SimulatedTag title="A made-up place for the demo." />}
               </button>
             </li>
           ))}

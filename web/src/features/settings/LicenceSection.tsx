@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, FileUp, KeyRound, LifeBuoy, Minus, ShieldCheck, Sparkles, Tv } from 'lucide-react';
+import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, FileUp, KeyRound, LifeBuoy, Minus, ShieldCheck, Sparkles } from 'lucide-react';
 import { EDITIONS, FEATURE_MATRIX, type DisplayLink, type LicenceImportResult, type LicenceSummary, type MatrixGroup, type MatrixRow } from '@hearth/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { LICENCE_KEY, useLicence } from '../../lib/licence';
@@ -29,7 +29,7 @@ export function LicenceSection() {
   if (!s.canManage || !s.admin) {
     return (
       <Notice tone="neutral" title="Admins only">
-        Only a family admin can see and change Homewick's licence.
+        Only a family admin can manage the licence.
       </Notice>
     );
   }
@@ -78,9 +78,9 @@ function CloudLicence({ s }: { s: LicenceSummary }) {
               <p className="lic-status__name">{EDITIONS.cloud.name}</p>
               <p className="muted lic-status__line">
                 {c.status === 'active' && 'Hosted for you, with every Plus feature.'}
-                {c.status === 'grace' && c.graceEndsAt && `The latest renewal hasn't arrived. Every feature keeps working until ${dateText(c.graceEndsAt)}; check your billing details.`}
-                {c.status === 'lapsed' && 'The subscription has ended, so Homewick is on Free. Nothing your family added is deleted.'}
-                {c.status === 'missing' && 'Homewick Cloud is setting up this household\'s licence. Until it arrives, Homewick works as Free.'}
+                {c.status === 'grace' && c.graceEndsAt && `Renewal late. Everything keeps working until ${dateText(c.graceEndsAt)}; check your billing details.`}
+                {c.status === 'lapsed' && 'Subscription ended, so you’re on Free. Nothing is deleted.'}
+                {c.status === 'missing' && 'Setting up your licence. Works as Free until then.'}
               </p>
             </div>
           </div>
@@ -110,7 +110,7 @@ function CloudLicence({ s }: { s: LicenceSummary }) {
         </Panel>
         {c.lastFile && !c.lastFile.ok && c.lastFile.problem !== 'missing' && (
           <Notice tone="warning" title="The latest licence from Homewick Cloud was not applied">
-            {c.lastFile.message} Your household keeps its current licence. If this lasts more than a day, contact support.
+            {c.lastFile.message} Your current licence still applies. Contact support if this lasts over a day.
           </Notice>
         )}
       </SettingsSection>
@@ -150,7 +150,7 @@ function StatusPanel({ s }: { s: LicenceSummary }) {
             <p className="lic-status__name">{name}</p>
             <p className="muted lic-status__line">
               {s.edition === 'plus' && 'Permanent, with every self-hosted feature.'}
-              {s.edition === 'trial' && s.trial && `${s.trial.daysLeft === 1 ? '1 day' : `${s.trial.daysLeft} days`} left · ends ${dateText(s.trial.expiresAt)}. Then Homewick goes back to Free; nothing is deleted.`}
+              {s.edition === 'trial' && s.trial && `${s.trial.daysLeft === 1 ? '1 day' : `${s.trial.daysLeft} days`} left · ends ${dateText(s.trial.expiresAt)}. Then back to Free; nothing is deleted.`}
               {s.edition === 'free' && 'Free forever.'}
               {s.edition === 'demo' && 'Every feature, with made-up data. The demo cannot hold a licence.'}
               {s.edition === 'transition' &&
@@ -190,13 +190,13 @@ function StatusPanel({ s }: { s: LicenceSummary }) {
         </dl>
         {s.edition === 'transition' && (
           <p className="lic-help">
-            This household qualifies for a free permanent Plus licence. You will be told how to ask for it well before anything changes.
+            This household qualifies for a free permanent Plus licence. You’ll be told how to claim it before anything changes.
           </p>
         )}
       </Panel>
       {a.lapsed && (
         <Notice tone="warning" title={a.lapsed.problem === 'expired' ? 'The free trial has ended' : 'The saved licence no longer applies'}>
-          {PROBLEM_TEXT[a.lapsed.problem] ?? ''} Homewick is back on Free. Nothing you added is deleted.
+          {PROBLEM_TEXT[a.lapsed.problem] ?? ''} Back on Free; nothing is deleted.
         </Notice>
       )}
     </SettingsSection>
@@ -218,11 +218,6 @@ function GetPlusPanel({ s }: { s: LicenceSummary }) {
   return (
     <SettingsSection title="Homewick Plus" description={`${EDITIONS.plus.price}. ${EDITIONS.plus.summary}`}>
       <Panel>
-        <ol className="lic-steps">
-          <li>Open the licence portal and sign in with your email.</li>
-          <li>{trialUsed ? 'Buy Plus there.' : 'Start the free 30-day trial, or buy Plus.'}</li>
-          <li>Download the licence file, or copy its text, and add it below.</li>
-        </ol>
         <div className="set-buttons">
           {!trialUsed && (
             <a className="h-btn h-btn--primary h-btn--md" href={a.portal.trial} target="_blank" rel="noopener noreferrer">
@@ -233,7 +228,7 @@ function GetPlusPanel({ s }: { s: LicenceSummary }) {
             <Sparkles size={18} aria-hidden /> Get Plus <ExternalLink size={14} aria-hidden />
           </a>
         </div>
-        <p className="lic-help">The trial needs no payment details and is for this server only.</p>
+        <p className="lic-help">{trialUsed ? 'Then add the licence below.' : '30 days, no payment details, this server only. Then add the licence below.'}</p>
       </Panel>
     </SettingsSection>
   );
@@ -325,12 +320,12 @@ function KeepLicencePanel({ s }: { s: LicenceSummary }) {
   const copy = async () => {
     const text = licenceText;
     if (text && (await copyText(text))) toast('Licence text copied', 'success');
-    else toast(native ? 'Could not copy the licence text. Try again in a moment.' : 'Could not copy the licence text. Use Download instead.', 'error');
+    else toast(native ? 'Couldn’t copy. Try again.' : 'Couldn’t copy. Use Download instead.', 'error');
   };
   const ask = async () => {
     const ok = await confirmDialog({
       title: 'Remove the licence from this server?',
-      body: 'Do this when moving Plus to another server. Nothing your family added is deleted. Keep a copy of the licence file first.',
+      body: 'Keep a copy of the licence file first. Nothing your family added is deleted.',
       confirmLabel: 'Remove licence',
       danger: true,
     });
@@ -353,7 +348,7 @@ function KeepLicencePanel({ s }: { s: LicenceSummary }) {
           </a>
         </div>
         <p className="lic-help">
-          <strong>Moving to a new server:</strong> add the same licence there (or restore a backup), then remove it from here. Trials stay with their server.
+          <strong>Moving server:</strong> add the licence there, then remove it here. Trials can’t move.
         </p>
         <div className="set-buttons">
           <Button variant="ghost" onClick={ask} loading={remove.isPending}>
@@ -381,7 +376,7 @@ function PrimaryDisplayPanel({ s }: { s: LicenceSummary }) {
   const list = links.data ?? [];
   if (list.length < 2) return null;
   return (
-    <SettingsSection title="Wall displays" description={`Free includes ${s.limits.wallDisplays === 1 ? 'one wall display' : `${s.limits.wallDisplays} wall displays`}. The others are paused until you have Plus.`}>
+    <SettingsSection title="Wall displays" description={`Free includes ${s.limits.wallDisplays === 1 ? 'one wall display' : `${s.limits.wallDisplays} wall displays`}. The others are paused, showing a short message.`}>
       <Panel>
         <Field label="The display that stays on">
           <Select value={s.admin!.primaryDisplayId ?? ''} onChange={(e) => choose.mutate(e.target.value)} disabled={choose.isPending}>
@@ -392,9 +387,6 @@ function PrimaryDisplayPanel({ s }: { s: LicenceSummary }) {
             ))}
           </Select>
         </Field>
-        <p className="lic-help">
-          <Tv size={14} aria-hidden /> Paused displays show a short message instead.
-        </p>
       </Panel>
     </SettingsSection>
   );
@@ -428,7 +420,7 @@ function Comparison({ s }: { s: LicenceSummary }) {
   return (
     <SettingsSection
       title="Free and Plus"
-      description={all ? 'Everything in Homewick, and which edition includes it.' : 'What Plus adds. Everything else is in Free.'}
+      description={all ? undefined : 'What Plus adds. Everything else is in Free.'}
       actions={
         <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>
           {all ? 'Show what Plus adds' : 'Show everything'}

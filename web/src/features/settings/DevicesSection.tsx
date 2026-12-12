@@ -94,10 +94,10 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
       title: `Sign out ${what}?`,
       body:
         d.kind === 'display'
-          ? 'It restarts straight away. To remove it for good, use Trusted devices.'
+          ? 'It restarts. To remove it, use Trusted devices.'
           : d.current
             ? "You'll go back to the sign-in screen."
-            : 'It goes back to the sign-in screen, and needs a PIN to sign in again.',
+            : 'It will need a PIN to sign in again.',
       confirmLabel: 'Sign out',
       danger: !d.current,
     });
@@ -125,7 +125,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
             icon={<LogOut size={18} />}
             loading={signOutOthers.isPending}
             onClick={async () => {
-              const ok = await confirmDialog({ title: 'Sign out your other devices?', body: 'Every other phone and browser signed in as you will need your PIN again.', confirmLabel: 'Sign out others' });
+              const ok = await confirmDialog({ title: 'Sign out your other devices?', body: 'They will need your PIN again.', confirmLabel: 'Sign out others' });
               if (ok) signOutOthers.mutate();
             }}
           >
@@ -140,7 +140,7 @@ export function DevicesSection({ mine = false }: { mine?: boolean }) {
         ) : q.isError ? (
           <ErrorNote message={q.error instanceof Error ? q.error.message : undefined} onRetry={() => q.refetch()} />
         ) : list.length === 0 ? (
-          <EmptyState icon={<Smartphone size={28} />} title="No devices" body="Nothing is signed in right now." />
+          <EmptyState icon={<Smartphone size={28} />} title="No devices" />
         ) : mine || !isAdmin ? (
           <ul className="set-rows">
             {list.map((d) => (

@@ -16,7 +16,7 @@ export function NotAvailable({ reason = 'restricted', what }: { reason?: 'restri
         title="This isn't available to you"
         body={
           reason === 'off'
-            ? `${what ?? 'This part of Homewick'} is switched off for your household. A family admin can switch it back on in Settings → Areas of Homewick.`
+            ? `${what ?? 'This part of Homewick'} is switched off. A family admin can turn it on in Settings → Areas of Homewick.`
             : `${what ?? 'This part of Homewick'} is just for grown-ups.`
         }
         action={

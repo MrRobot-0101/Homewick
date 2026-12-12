@@ -85,7 +85,7 @@ export function DiscoverPrefsSection() {
   if (settingsQ.isPending) {
     return (
       <SectionStack>
-        <SettingsSection title="Interests" description="What your family enjoys doing.">
+        <SettingsSection title="Interests">
           <Panel>
             <LoadingBlock label="Loading your preferences…" />
           </Panel>
@@ -96,7 +96,7 @@ export function DiscoverPrefsSection() {
   if (settingsQ.isError || !settings) {
     return (
       <SectionStack>
-        <SettingsSection title="Interests" description="What your family enjoys doing.">
+        <SettingsSection title="Interests">
           <QueryError error={settingsQ.error} onRetry={() => settingsQ.refetch()} what="your Discover preferences" />
         </SettingsSection>
       </SectionStack>
@@ -105,12 +105,12 @@ export function DiscoverPrefsSection() {
 
   return (
     <SectionStack>
-      <SettingsSection title="Interests" description="What your family enjoys doing.">
+      <SettingsSection title="Interests">
         {!isAdmin && <ReadOnlyNote>Only an admin can change these.</ReadOnlyNote>}
 
         <Panel flush className="hs-interests">
           {interests.length === 0 ? (
-            <p className="muted hs-quiet">{isAdmin ? 'Nothing chosen yet — pick a few below, or add your own.' : 'No interests have been chosen yet.'}</p>
+            <p className="muted hs-quiet">{isAdmin ? 'Pick a few below, or add your own.' : 'None chosen yet.'}</p>
           ) : (
             <ul className="hs-tags" aria-label="Chosen interests">
               {interests.map((interest) => (
@@ -184,7 +184,6 @@ export function DiscoverPrefsSection() {
               </div>
             </>
           ) : null}
-          <p className="muted hs-radius__hint">{radius <= 15 ? 'Close to home: local events and short trips only.' : radius <= 60 ? 'A comfortable drive: nearby towns and day trips.' : 'Further afield: bigger days out and nights away.'}</p>
         </Panel>
 
       </SettingsSection>

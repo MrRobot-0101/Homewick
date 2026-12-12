@@ -197,7 +197,7 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
         <Field label="Notes">
           <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Lid closed, no glass" maxLength={300} rows={2} />
         </Field>
-        <Switch checked={active} onChange={setActive} label="Collections are running" description="Switch off to pause it, for example garden waste over winter." />
+        <Switch checked={active} onChange={setActive} label="Collections are running" description="Off to pause it, e.g. garden waste in winter." />
       </form>
     </Modal>
   );

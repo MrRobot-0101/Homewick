@@ -188,7 +188,7 @@ export function FileSheet({ file, labels, onClose }: { file: Attachment; labels:
             {ext && <span className="attachments-edit__ext">{ext}</span>}
           </span>
         </Field>
-        <Field label="Label (optional)" hint={labels.length ? undefined : 'A word or two, like “Receipt” or “Manual”.'}>
+        <Field label="Label (optional)">
           <TextInput value={label} maxLength={MAX_LABEL_LENGTH} autoComplete="off" placeholder="e.g. Receipt" enterKeyHint="done" onChange={(e) => setLabel(e.target.value)} />
         </Field>
         {labels.length > 0 && <LabelChips labels={labels} value={label} onChange={setLabel} />}
@@ -229,7 +229,7 @@ function MoreOptions({ file }: { file: Attachment }) {
     if (on) {
       const ok = await confirmDialog({
         title: 'Let the children see this file?',
-        body: `“${file.name}” will show for the children on this record. Check it has no prices or private details first.`,
+        body: 'Check it has no prices or private details first.',
         confirmLabel: 'Let them see it',
       });
       if (!ok) return;
@@ -247,7 +247,6 @@ function MoreOptions({ file }: { file: Attachment }) {
             disabled={update.isPending}
             onChange={(on) => void share(on)}
             label="Children can see this"
-            description="For a safe file, like a boarding pass."
           />
         )}
         {canKeep && (
@@ -344,7 +343,7 @@ export function PreviewModal({
     >
       <div className="attachments-preview">
         {failed ? (
-          <p className="attachments__note">This picture could not be shown. Try downloading it instead.</p>
+          <p className="attachments__note">Couldn’t show this picture. Try downloading it.</p>
         ) : (
           <>
             {!loaded && (

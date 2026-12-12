@@ -126,7 +126,7 @@ export function SetupGuide() {
             </h2>
           </div>
         </div>
-        <p className="onb-step__intro">{def.intro}</p>
+        {def.intro && <p className="onb-step__intro">{def.intro}</p>}
         {step.hasData && def.hasDataNote && (
           <p className="onb-step__has">
             <CircleCheck size={16} aria-hidden /> {def.hasDataNote}
@@ -136,7 +136,7 @@ export function SetupGuide() {
 
       {needsPlus(step.id) && (
         <PlusNotice feature={STEP_FEATURE[step.id]!} compact>
-          Adding things here needs Plus. You can skip this step.
+          Needs Plus. You can skip this step.
         </PlusNotice>
       )}
 
@@ -177,7 +177,7 @@ function StepBody({ id }: { id: OnboardingStepId }) {
 
 const ROLES: { who: string; can: string }[] = [
   { who: 'Admin', can: 'Everything, including Settings, adding people and backups.' },
-  { who: 'Grown-up', can: 'Everything for the family, including money and presents (except surprises for them).' },
+  { who: 'Grown-up', can: 'Everything for the family, except surprises for them.' },
   { who: 'Child', can: 'The calendar, lists, chores and plans. No money, private documents or surprises.' },
   { who: 'Wall display', can: 'Shows the day. Sees nothing private and changes no settings.' },
 ];

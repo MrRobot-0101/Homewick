@@ -64,11 +64,11 @@ export function TrustedDevicesSection() {
           title: approve ? `Approve ${d.device}?` : `Turn down ${d.device}?`,
           body: approve
             ? d.joining && d.requestedBy
-              ? `${d.requestedBy.name} is joining the family as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'} and asked for this ${d.type}. Approve it only if you know who this is.`
-              : `${d.requestedBy ? `${d.requestedBy.name} asked for it. ` : ''}Approve it only if you recognise it. ${d.requestedBy ? `${d.requestedBy.name} can sign in on it` : 'It can be used to sign in'}. It can't change family settings.`
+              ? `${d.requestedBy.name} is joining as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'}. Approve only if you know who this is.`
+              : `${d.requestedBy ? `${d.requestedBy.name} asked for it. ` : ''}Approve only if you recognise it. It can't change family settings.`
             : d.joining && d.requestedBy
-              ? `${d.requestedBy.name} joined with an invite on this ${d.type}. Turning it down also removes ${d.requestedBy.name} from the family.`
-              : 'It will not be able to sign in or see anything. They can ask again.',
+              ? `This also removes ${d.requestedBy.name} from the family.`
+              : 'It won’t be able to sign in. They can ask again.',
           confirmLabel: approve ? 'Approve' : 'Turn down',
           danger: !approve,
         },
@@ -90,7 +90,7 @@ export function TrustedDevicesSection() {
       withParentPin(
         {
           title: `Remove ${d.name}?`,
-          body: `${d.kind === 'display' ? 'The display goes blank' : 'Anyone signed in on it is signed out'} straight away, and it must be approved again to be used. Nobody's information is deleted.`,
+          body: `${d.kind === 'display' ? 'The display goes blank' : 'It is signed out'} and must be approved again. No data is deleted.`,
           confirmLabel: 'Remove',
           danger: true,
         },
@@ -109,7 +109,7 @@ export function TrustedDevicesSection() {
       withParentPin(
         {
           title: 'Remove every other device?',
-          body: 'Every phone, tablet and computer except this one is signed out and must be approved again. Wall displays stay paired.',
+          body: 'Every other phone, tablet and computer is signed out and must be approved again. Wall displays stay paired.',
           confirmLabel: 'Remove all others',
           danger: true,
         },
@@ -132,7 +132,6 @@ export function TrustedDevicesSection() {
     <>
       <SettingsSection
         title="Trusted devices"
-        description="Only approved devices can sign in or show anything from Homewick."
         actions={
           <>
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setPairing('member')}>
@@ -162,7 +161,7 @@ export function TrustedDevicesSection() {
             )}
             <Panel>
               {trusted.length === 0 ? (
-                <EmptyState icon={<ShieldCheck size={28} />} title="No trusted devices" body="Add one to let it sign in." />
+                <EmptyState icon={<ShieldCheck size={28} />} title="No trusted devices" />
               ) : (
                 <ul className="set-rows">
                   {trusted.map((d) => (
@@ -334,7 +333,7 @@ function RenameDialog({ d, onClose }: { d: TrustedDevice; onClose: () => void })
           if (name.trim()) save.mutate();
         }}
       >
-        <Field label="Name" hint="For example “Kitchen iPad”.">
+        <Field label="Name">
           <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus />
         </Field>
       </form>
@@ -364,7 +363,7 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
       withParentPin(
         {
           title: display ? 'Pair this wall display?' : 'Approve this device?',
-          body: display ? 'It will show the family dashboard only: nobody can sign in on it or change settings from it.' : 'It can then be used to sign in. It gets no parent permissions.',
+          body: display ? 'It shows the family dashboard only.' : 'It gets no parent permissions.',
           confirmLabel: display ? 'Pair' : 'Approve',
         },
         (parentPin) =>
@@ -407,23 +406,19 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
       }
     >
       {atLimit ? (
-        <PlusNotice feature="displays.multiple">Homewick Free includes one wall display. With Plus you can add as many as you like.</PlusNotice>
+        <PlusNotice feature="displays.multiple">Free includes one wall display. Plus allows more.</PlusNotice>
       ) : (
       <form id={formId} className="set-form" onSubmit={submit} noValidate>
-        <ol className="set-steps">
-          <li>Open Homewick on the {display ? 'screen' : 'new phone, tablet or computer'}.</li>
-          <li>Choose “{display ? 'Set up as a wall display' : 'Show a code for a parent'}”. It shows a code like ABCD-EFGH.</li>
-          <li>Type the code here and confirm with your PIN.</li>
-        </ol>
+        <p className="muted">On the {display ? 'screen' : 'device'}, choose “{display ? 'Set up as a wall display' : 'Show a code for a parent'}”.</p>
         <Field label="Code">
           <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={12} placeholder="ABCD-EFGH" autoFocus />
         </Field>
         {!displayLink && (
-          <Field label={display ? 'What should we call it?' : 'Name (optional)'} hint={display ? 'For example where it lives.' : 'For example “Maya’s tablet”.'}>
-            <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder={display ? 'Kitchen display' : ''} />
+          <Field label={display ? 'What should we call it?' : 'Name (optional)'}>
+            <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder={display ? 'Kitchen display' : 'Maya’s tablet'} />
           </Field>
         )}
-        <Notice tone="info">Only enter a code from a device you can see in front of you. Codes work once and run out after ten minutes.</Notice>
+        <Notice tone="info">Only enter a code from a device you can see. Codes work once, for ten minutes.</Notice>
       </form>
       )}
     </Modal>

@@ -91,7 +91,6 @@ export function SchoolHolidaysSection() {
             <EmptyState
               icon={<GraduationCap size={40} strokeWidth={1.5} />}
               title="No school holidays yet"
-              body={isAdmin ? "Add the term breaks from your school's website." : 'When an admin adds the term breaks, they will show here.'}
               action={
                 isAdmin && (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing({ index: null })}>
@@ -109,7 +108,7 @@ export function SchoolHolidaysSection() {
               </Panel>
             ) : (
               <Panel>
-                <p className="muted hs-quiet">Nothing coming up — every holiday on the list has finished.</p>
+                <p className="muted hs-quiet">Nothing coming up.</p>
               </Panel>
             )}
             {finished.length > 0 && (
@@ -268,7 +267,7 @@ function BankHolidays({ region, today }: { region: keyof typeof REGION_LABELS | 
         <p className="hs-footnote">
           <Landmark size={16} aria-hidden="true" />
           <span>
-            Showing bank holidays for <strong>{REGION_LABELS[region] ?? region}</strong>. Live somewhere else? Change the region in <Link to="/settings/household">Household</Link>.
+            Region: <strong>{REGION_LABELS[region] ?? region}</strong>. Change it in <Link to="/settings/household">Household</Link>.
           </span>
         </p>
       )}

@@ -414,15 +414,15 @@ export async function getPushStatus(): Promise<PushStatus> {
  */
 export async function subscribeToPush(): Promise<void> {
   const support = pushSupport();
-  if (!support.supported) throw new PushError('unsupported', 'This browser cannot receive notifications from Homewick.');
+  if (!support.supported) throw new PushError('unsupported', 'This browser can’t show notifications.');
 
   let permission = Notification.permission;
   if (permission === 'default') permission = await Notification.requestPermission();
-  if (permission === 'denied') throw new PushError('denied', 'Notifications are blocked for Homewick in this browser.');
-  if (permission !== 'granted') throw new PushError('dismissed', 'Notifications were not allowed, so nothing has changed.');
+  if (permission === 'denied') throw new PushError('denied', 'Notifications are blocked in this browser.');
+  if (permission !== 'granted') throw new PushError('dismissed', 'Notifications weren’t allowed.');
 
   const reg = await activeRegistration();
-  if (!reg) throw new PushError('not-ready', 'Homewick is still getting ready on this device. Give it a moment and try again.');
+  if (!reg) throw new PushError('not-ready', 'Still getting ready. Try again in a moment.');
 
   try {
     const key = await serverKey();
@@ -437,7 +437,7 @@ export async function subscribeToPush(): Promise<void> {
   } catch (err) {
     if (err instanceof PushError) throw err;
     const offline = err instanceof Error && 'status' in err && (err as { status: number }).status === 0;
-    throw new PushError('failed', offline ? "Can't reach Homewick — check your connection and try again." : 'Could not turn notifications on. Please try again.');
+    throw new PushError('failed', offline ? "Can't reach Homewick — check your connection" : 'Couldn’t turn notifications on. Try again.');
   }
 }
 

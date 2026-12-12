@@ -91,7 +91,7 @@ export default function SettingsFeature() {
             <Route
               path="about/install"
               element={
-                <SectionPage slug="about" title="Put Homewick on your phone" description="Add it to your home screen so it opens like any other app." back={{ to: '/settings/about', label: 'About Homewick' }}>
+                <SectionPage slug="about" title="Put Homewick on your phone" description="Add it to your home screen." back={{ to: '/settings/about', label: 'About Homewick' }}>
                   <InstallHelp />
                 </SectionPage>
               }

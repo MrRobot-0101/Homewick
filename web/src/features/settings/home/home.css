@@ -274,7 +274,6 @@ button.hs-tag--on:hover { background: var(--accent-soft); border-color: var(--ac
 .hs-radius__value { display: flex; align-items: baseline; gap: var(--space-2); }
 .hs-radius__value svg { align-self: center; color: var(--accent); }
 .hs-radius__value strong { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 600; line-height: 1.1; }
-.hs-radius__hint { font-size: var(--text-sm); }
 .hs-range { --fill: 50%; appearance: none; -webkit-appearance: none; width: 100%; height: var(--tap); margin: 0; background: transparent; cursor: pointer; }
 .hs-range::-webkit-slider-runnable-track { height: 8px; border-radius: var(--radius-full); background: linear-gradient(to right, var(--accent) var(--fill), var(--surface-3) var(--fill)); }
 .hs-range::-moz-range-track { height: 8px; border-radius: var(--radius-full); background: var(--surface-3); }

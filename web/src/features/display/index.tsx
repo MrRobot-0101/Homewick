@@ -390,8 +390,8 @@ function PausedDisplay() {
       <div className="wd-paused__card">
         <PauseCircle size={56} aria-hidden />
         <h1>This display is paused</h1>
-        <p>Homewick Free includes one wall display. The others come back with Plus.</p>
-        <p className="wd-paused__muted">A family admin can choose which display stays on in Settings → Licence.</p>
+        <p>Free includes one wall display. Plus turns the others back on.</p>
+        <p className="wd-paused__muted">Choose which one stays on in Settings → Licence.</p>
       </div>
     </div>
   );

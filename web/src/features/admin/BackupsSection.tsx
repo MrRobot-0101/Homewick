@@ -119,7 +119,7 @@ export function BackupsSection() {
               {running === 'restore-test' ? 'Testing…' : 'Test a restore'}
             </Button>
           </div>
-          {m && <p className="adm-help">{manualLeft === 0 ? `You've made ${m.manualPerDay} backups by hand today. Homewick Cloud still makes one every night.` : `You can make ${manualLeft} more ${manualLeft === 1 ? 'backup' : 'backups'} by hand today.`}</p>}
+          {m && <p className="adm-help">{manualLeft === 0 ? `No more manual backups today (${m.manualPerDay} a day). Nightly backups still run.` : `${manualLeft} more manual ${manualLeft === 1 ? 'backup' : 'backups'} today.`}</p>}
           {o.lastRestoreTest?.message && (
             <p className="adm-help">
               Last restoration test ({whenText(o.lastRestoreTest.startedAt)}): {o.lastRestoreTest.message}
@@ -137,7 +137,7 @@ export function BackupsSection() {
 
       {!m && o.sameDiskAsData && (
         <Notice tone="warning" icon={<HardDrive size={18} />} title="Backups are on the same disk as Homewick">
-          They won't help if that disk fails. Point BACKUP_DIR at another disk, or copy them somewhere else now and then.
+          They won't help if that disk fails. Set BACKUP_DIR to another disk, or copy them elsewhere.
         </Notice>
       )}
 
@@ -162,8 +162,8 @@ export function BackupsSection() {
           </ul>
           <p className="adm-help">
             {m
-              ? 'Restoring a backup doesn’t change your subscription, sign-in security, trusted devices or wall displays.'
-              : 'Not included: your .env file and compose.yaml. Keep your own copy of those.'}
+              ? 'Restoring doesn’t change your subscription, sign-in security, trusted devices or wall displays.'
+              : 'Not included: .env and compose.yaml. Keep your own copy.'}
           </p>
         </Panel>
       </SettingsSection>
@@ -182,10 +182,10 @@ function KeptList({ o }: { o: BackupOverview }) {
       title="Backups kept"
       description={
         !m
-          ? 'Newest first.'
+          ? undefined
           : m.restoreAvailable
-            ? `Newest first. Each is kept for ${m.keepDays} days.`
-            : `Newest first. Each is kept for ${m.keepDays} days. To restore one, contact Homewick Cloud support.`
+            ? `Each is kept for ${m.keepDays} days.`
+            : `Each is kept for ${m.keepDays} days. Contact support to restore one.`
       }
     >
       <Panel>
@@ -233,10 +233,10 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
           confirmLabel: 'Restore',
           body: (
             <div className="adm-restore-body">
-              <p>The household goes back to how it was then. Anything added or changed since will be replaced, including photos and documents.</p>
-              <p>Homewick restarts and everyone signs in again. PINs, trusted devices, wall displays and your subscription stay as they are now.</p>
+              <p>Anything added or changed since will be replaced, including photos and documents.</p>
+              <p>Everyone signs in again. PINs, trusted devices, wall displays and your subscription are unchanged.</p>
               <p>
-                What it replaces is kept for 7 days: Homewick Cloud support can put it back. {left === 1 ? 'This is the last restore you can start today.' : `You can restore ${left} times today.`}
+                Support can undo it for 7 days. {left === 1 ? 'This is your last restore today.' : `${left} restores left today.`}
               </p>
             </div>
           ),
@@ -289,7 +289,7 @@ function Restoring() {
   return (
     <SettingsSection title="Restoring">
       <Notice tone="info" icon={<History size={18} />} title="Homewick is restarting to restore a backup">
-        This takes a minute or two. Everyone signs in again afterwards.
+        A minute or two. Everyone signs in again afterwards.
       </Notice>
     </SettingsSection>
   );
@@ -320,7 +320,7 @@ function ManagedSchedule({ keepDays, time }: { keepDays: number; time: string })
     <SettingsSection title="Daily backups">
       <Panel>
         <p className="adm-help">
-          Homewick Cloud backs up your household every night (after {time}) and keeps each backup for {keepDays} days.
+          Every night after {time}, kept for {keepDays} days.
         </p>
       </Panel>
     </SettingsSection>
@@ -389,7 +389,7 @@ function ScheduleSettings({ o }: { o: BackupOverview }) {
               <FolderOpen size={16} aria-hidden />
               <span>
                 Saved in <code>{o.folder}</code>
-                {o.freeBytes !== null && ` · ${bytes(o.freeBytes)} free`}. Change it with BACKUP_DIR on the server.
+                {o.freeBytes !== null && ` · ${bytes(o.freeBytes)} free`}. Change it with BACKUP_DIR.
               </span>
             </div>
           </div>
