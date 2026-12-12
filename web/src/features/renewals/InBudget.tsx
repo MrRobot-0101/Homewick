@@ -33,11 +33,11 @@ export function InBudget({ renewal }: { renewal: RenewalView }) {
       {!counted ? (
         <p className="rnw-quiet">
           {renewal.archived
-            ? 'Archived renewals are not counted in Money.'
-            : 'Add what this costs to count it in the budget.'}
+            ? 'Archived, so not counted.'
+            : 'Add a price to count it in the budget.'}
         </p>
       ) : !c ? (
-        <p className="rnw-quiet">{query.isPending ? 'Checking the budget…' : 'Homewick could not check the budget just now.'}</p>
+        <p className="rnw-quiet">{query.isPending ? 'Checking the budget…' : 'Couldn’t check the budget.'}</p>
       ) : (
         <>
           <Link to={costPath(c.paidBy ? c.paidBy.ref : c.ref)} className="rnw-inline-link">
@@ -46,17 +46,17 @@ export function InBudget({ renewal }: { renewal: RenewalView }) {
               {c.paidBy ? (
                 <>
                   <strong>Paid by “{c.paidBy.label}”</strong>
-                  <span>Counted once in Money, as that payment — a price change goes on that payment</span>
+                  <span>Counted once, as that payment</span>
                 </>
               ) : c.duplicateOf ? (
                 <>
-                  <strong>Counted once — also in {c.duplicateOf.sourceLabel}</strong>
-                  <span>The same bill as “{c.duplicateOf.label}”, which is the one counted</span>
+                  <strong>Counted once, also in {c.duplicateOf.sourceLabel}</strong>
+                  <span>Same bill as “{c.duplicateOf.label}”, which is counted</span>
                 </>
               ) : c.ignored ? (
                 <>
                   <strong>Not counted in the budget</strong>
-                  <span>You asked Money to leave this one out</span>
+                  <span>Left out in Money</span>
                 </>
               ) : (
                 <>
@@ -78,7 +78,7 @@ export function InBudget({ renewal }: { renewal: RenewalView }) {
                 Price changes to {gbp(rise.newAmount)} {c.priceUnit}
               </strong>{' '}
               on {longDate(rise.effectiveDate)}
-              {rise.difference ? ` — ${rise.difference > 0 ? 'up' : 'down'} ${gbp(Math.abs(rise.difference))}` : ''}.
+              {rise.difference ? `, ${rise.difference > 0 ? 'up' : 'down'} ${gbp(Math.abs(rise.difference))}` : ''}.
             </p>
           ))}
           <div className="rnw-hero__actions">

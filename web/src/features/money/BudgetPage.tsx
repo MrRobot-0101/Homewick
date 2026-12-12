@@ -95,15 +95,15 @@ function CategoryRow({ c, max, readOnly, onBudget, onSpend }: { c: MoneyBudgetCa
               ))}
             </ul>
           )}
-          {c.items.length === 0 && c.spent === 0 && <p className="money-quiet">Nothing regular in here, and nothing logged yet this month.</p>}
+          {c.items.length === 0 && c.spent === 0 && <p className="money-quiet">Nothing here this month.</p>}
           {c.spent > 0 && c.expected > c.spent && (
             <p className="money-quiet">
-              {c.allowance > 0 ? 'Budget' : 'Estimate'}: {gbp(c.expected)}. Logged so far: {gbp(c.spent)}. Homewick counts whichever is bigger.
+              {c.allowance > 0 ? 'Budget' : 'Estimate'}: {gbp(c.expected)}. Logged so far: {gbp(c.spent)}. The bigger one counts.
             </p>
           )}
           {c.spent > 0 && c.expected > 0 && c.spent >= c.expected && (
             <p className="money-quiet">
-              {gbp(c.spent)} logged — more than the {c.allowance > 0 ? 'budget' : 'estimate'} of {gbp(c.expected)}, so what was spent is what counts.
+              {gbp(c.spent)} logged, over the {c.allowance > 0 ? 'budget' : 'estimate'} of {gbp(c.expected)}, so that counts.
             </p>
           )}
           {!readOnly && (
@@ -183,7 +183,6 @@ export function BudgetPage() {
 
   return (
     <MoneyPage
-      subtitle="What comes in, what goes out, and what is left"
       actions={
         canChange ? (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSpend({})}>
@@ -243,7 +242,7 @@ export function BudgetPage() {
                     <Card>
                       <p className="money-quiet">
                         {b.isCurrent
-                          ? 'Nothing here yet. Add a regular payment, a budget or some spending.'
+                          ? 'Nothing here yet.'
                           : 'Nothing was recorded for this month.'}
                       </p>
                     </Card>
@@ -286,7 +285,7 @@ export function BudgetPage() {
                   </SectionTitle>
                   <Card padded={b.income.length === 0}>
                     {b.income.length === 0 ? (
-                      <p className="money-quiet">{readOnly ? 'No income was recorded.' : 'Add the take-home pay for each grown-up, and anything else that comes in regularly.'}</p>
+                      <p className="money-quiet">{readOnly ? 'No income was recorded.' : 'Add take-home pay and other regular income.'}</p>
                     ) : (
                       <ul className="money-rows money-rows--padded">
                         {b.income.map((i) => {
@@ -353,7 +352,7 @@ export function BudgetPage() {
                                       <span className="money-row__main">
                                         <strong>Presents</strong>
                                         <span>
-                                          <Lock size={12} aria-hidden /> Kept private by whoever logged {s.combined === 1 ? 'it' : 'them'} · {s.combined} {s.combined === 1 ? 'entry' : 'entries'} this month
+                                          <Lock size={12} aria-hidden /> Private · {s.combined} {s.combined === 1 ? 'entry' : 'entries'} this month
                                         </span>
                                       </span>
                                       <strong className="tabular">{gbp(s.amount)}</strong>

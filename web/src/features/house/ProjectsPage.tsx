@@ -69,7 +69,7 @@ function ProjectSheet({ target, onClose, onDeleted }: { target: { project?: Hous
           <SelectField label="Where?" value={f.room} onChange={set('room')} options={roomOptions} />
           <SelectField label="How far along?" value={f.status} onChange={set('status')} options={PROJECT_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
         </FieldRow>
-        <MoneyField label="Budget" value={f.budget} onChange={(v) => (setError(''), set('budget')(v))} error={error} placeholder="6,000" hint="A rough figure is fine." />
+        <MoneyField label="Budget" value={f.budget} onChange={(v) => (setError(''), set('budget')(v))} error={error} placeholder="6,000" />
         <FieldRow>
           <DateField label="Starts" value={f.startDate} onChange={set('startDate')} />
           <DateField label="Aiming to finish" value={f.targetDate} onChange={set('targetDate')} min={f.startDate || undefined} />
@@ -98,7 +98,7 @@ function ProjectCard({ p }: { p: HouseProject }) {
             </span>
             {chosen ? <Pill tone="good">Chosen</Pill> : <Pill>{p.quotes.length === 1 ? '1 quote' : `${p.quotes.length} quotes`}</Pill>}
           </span>
-          <span className="house-row__sub">{[p.moveId ? 'For the move' : null, line].filter(Boolean).join(' · ') || 'Add the quotes as they arrive'}</span>
+          <span className="house-row__sub">{[p.moveId ? 'For the move' : null, line].filter(Boolean).join(' · ') || 'No quotes yet'}</span>
         </Link>
       </li>
     );
@@ -111,7 +111,7 @@ function ProjectCard({ p }: { p: HouseProject }) {
           <Pill tone={status.tone}>{status.label}</Pill>
         </span>
         <span className="house-row__sub">
-          {[p.room, p.targetDate && p.status !== 'done' ? `aiming for ${shortDate(p.targetDate)}` : null, p.tasks.length ? `${done} of ${p.tasks.length} tasks done` : null, p.quotes.length ? `${p.quotes.length} ${p.quotes.length === 1 ? 'quote' : 'quotes'}` : null].filter(Boolean).join(' · ') || p.description.slice(0, 100) || 'Tap to plan it'}
+          {[p.room, p.targetDate && p.status !== 'done' ? `aiming for ${shortDate(p.targetDate)}` : null, p.tasks.length ? `${done} of ${p.tasks.length} tasks done` : null, p.quotes.length ? `${p.quotes.length} ${p.quotes.length === 1 ? 'quote' : 'quotes'}` : null].filter(Boolean).join(' · ') || p.description.slice(0, 100) || null}
         </span>
         {p.budget !== null && (
           <span className="house-project__money">
@@ -141,7 +141,6 @@ export function ProjectsPage() {
   return (
     <HousePage
       title="Projects"
-      subtitle="Improvements and renovations, from idea to done"
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
           New project
@@ -156,7 +155,6 @@ export function ProjectsPage() {
         <EmptyState
           icon="🛠️"
           title="No projects yet"
-          body="Jot down the things you would like to do to the house, even the someday ones."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Start a project
@@ -284,7 +282,7 @@ function QuoteSheet({ project, target, contacts, onClose }: { project: HouseProj
             onChange={(v) => (clear(), set('amount')(v))}
             error={error?.field === 'amount' ? error.text : undefined}
             placeholder={regularJob ? '0' : '5,200'}
-            hint={project.jobKind && !regularJob ? 'The whole price, including VAT and fees.' : undefined}
+            hint={project.jobKind && !regularJob ? 'Including VAT and fees.' : undefined}
           />
           <DateField label="Quoted on" value={f.date} onChange={set('date')} />
         </FieldRow>
@@ -299,7 +297,7 @@ function QuoteSheet({ project, target, contacts, onClose }: { project: HouseProj
         <NotesField value={f.notes} onChange={set('notes')} rows={2} placeholder="What it includes, when they could start, anything left out…" />
         <Switch checked={f.accepted} onChange={set('accepted')} label="We have gone with this one" />
       </form>
-      {quote && <Attachments ownerType="house.quote" ownerId={quote.id} title="The quote itself" labels={['Quote']} compact emptyHint="Attach the PDF or a photo of the quote." />}
+      {quote && <Attachments ownerType="house.quote" ownerId={quote.id} title="The quote itself" labels={['Quote']} compact />}
     </Modal>
   );
 }
@@ -446,7 +444,7 @@ function Tasks({ project }: { project: HouseProject }) {
         </ul>
       )}
       <form className="house-inline-add" onSubmit={add}>
-        <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder={project.tasks.length ? 'Add another…' : 'First thing to do — get three quotes?'} aria-label="Add a task" maxLength={200} />
+        <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder={project.tasks.length ? 'Add another…' : 'Add a task…'} aria-label="Add a task" maxLength={200} />
         <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
           Add
         </Button>
@@ -518,7 +516,7 @@ export function ProjectPage() {
       {(!p.jobKind || p.budget !== null || p.spent > 0) && (
       <Card className="house-budget">
         <div className="house-stats house-stats--inner">
-          <Stat label="Budget" value={p.budget !== null ? pounds(p.budget) : '—'} note={p.budget === null ? 'Tap Edit to set one' : undefined} />
+          <Stat label="Budget" value={p.budget !== null ? pounds(p.budget) : '—'} />
           <Stat label="Spent so far" value={money(p.spent)} note={p.quoted > 0 ? `${pounds(p.quoted)} agreed in quotes` : undefined} />
           <Stat label={over ? 'Over budget by' : 'Left'} value={p.remaining !== null ? money(Math.abs(p.remaining)) : '—'} tone={over ? 'danger' : undefined} note={p.targetDate && p.status !== 'done' ? `Target ${inDays(daysUntil(p.targetDate))}` : undefined} />
         </div>

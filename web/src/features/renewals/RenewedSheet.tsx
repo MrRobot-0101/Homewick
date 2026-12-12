@@ -54,7 +54,7 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
         onSuccess: (updated) => {
           const saved = updated.history[0] ? savingLine(updated.history[0].saving, updated.currency, since) : null;
           const next = updated.archived ? 'Finished and archived.' : `Next due ${longDate(updated.renewalDate)}.`;
-          toast(saved ? `${saved.text}${saved.tone === 'good' ? ' — nicely done' : ''}. ${next}` : `Saved. ${next}`, 'success');
+          toast(saved ? `${saved.text}. ${next}` : `Saved. ${next}`, 'success');
           onClose();
         },
         onError: toastError,
@@ -81,13 +81,13 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
       <form id="rnw-renewed-form" className="rnw-form" onSubmit={submit}>
         {renewal.stage === 'ok' && renewal.daysLeft > 60 && (
           <p className="rnw-change rnw-change--same" role="note">
-            This is not due until {longDate(renewal.renewalDate)}. Only save if it really has been renewed early: it moves on to the date below.
+            Not due until {longDate(renewal.renewalDate)}. Saving moves it on to the date below.
           </p>
         )}
         <Field label="Who it's with now">
           <TextInput value={provider} onChange={(e) => setProvider(e.target.value)} placeholder={meta.providerHint} maxLength={80} autoComplete="off" />
         </Field>
-        <Field label={`New price${period ? ` (${period})` : ''}`} error={priceError} hint={renewal.price !== null ? `${since[0].toUpperCase()}${since.slice(1)}: ${money(renewal.price, renewal.currency)}${period ? ` ${period}` : ''}` : 'Leave empty if you don’t know yet'}>
+        <Field label={`New price${period ? ` (${period})` : ''}`} error={priceError} hint={renewal.price !== null ? `${since[0].toUpperCase()}${since.slice(1)}: ${money(renewal.price, renewal.currency)}${period ? ` ${period}` : ''}` : 'Optional.'}>
           <span className="rnw-money">
             <span aria-hidden>£</span>
             <TextInput value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="0.00" autoComplete="off" aria-label="New price in pounds" />
@@ -101,7 +101,7 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
         <Field
           label="Next renewal date"
           error={dateError}
-          hint={oneOff ? 'This was a one-off. Leave the date empty to finish and archive it, or set one to keep it going.' : 'Worked out from how often it repeats.'}
+          hint={oneOff ? 'One-off: leave empty to finish and archive it.' : undefined}
         >
           <TextInput type="date" value={nextDate} min={renewal.renewalDate} onChange={(e) => setNextDate(e.target.value)} />
         </Field>

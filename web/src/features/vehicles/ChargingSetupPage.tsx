@@ -13,8 +13,7 @@ const MODES: { value: ChargingTariffMode; label: string }[] = [
   { value: 'overnight', label: 'Overnight rate' },
   { value: 'agile', label: 'Half-hourly' },
 ];
-const MODE_HELP: Record<ChargingTariffMode, string> = {
-  standard: 'The same price whenever you charge.',
+const MODE_HELP: Partial<Record<ChargingTariffMode, string>> = {
   overnight: 'Such as Economy 7 or Octopus Go.',
   agile: 'Octopus Agile.',
 };
@@ -95,7 +94,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
   const needsStandard = !useHousehold && setup.householdRate === null && d.mode !== 'agile';
   const ownNeeded = setup.householdRate !== null && d.rateSource === 'own' && d.mode !== 'agile';
   const errors = {
-    standardRate: badRate(n.standardRate) ? 'Pence a unit, such as 24.5' : (needsStandard || ownNeeded) && n.standardRate === null ? 'It is on your bill as the unit rate, in pence per kWh' : null,
+    standardRate: badRate(n.standardRate) ? 'Pence a unit, such as 24.5' : (needsStandard || ownNeeded) && n.standardRate === null ? 'The unit rate, in pence per kWh' : null,
     peakRate: d.mode === 'overnight' && badRate(n.peakRate) ? 'Pence a unit, such as 38' : null,
     peakEnd: d.mode === 'overnight' && n.peakRate !== null && !Number.isNaN(n.peakRate) && (!isClock(d.peakStart) || !isClock(d.peakEnd) || d.peakStart === d.peakEnd) ? 'Two different times' : null,
     homeChargerKw: Number.isNaN(n.homeChargerKw) || n.homeChargerKw === null || n.homeChargerKw < 1 || n.homeChargerKw > 50 ? 'kW, such as 7.4' : null,
@@ -157,7 +156,7 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
             <div className="veh-tabs">
               <SegmentedControl options={MODES} value={d.mode} onChange={(mode) => set({ mode })} />
             </div>
-            <p className="veh-footnote">{MODE_HELP[d.mode]}</p>
+            {MODE_HELP[d.mode] && <p className="veh-footnote">{MODE_HELP[d.mode]}</p>}
           </div>
 
           {d.mode !== 'agile' && setup.householdRate !== null && (
@@ -395,7 +394,7 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
   const store = (enabled: boolean) =>
     save.mutate(
       { enabled, urls: list, radiusMiles: radiusBad ? feed.radiusMiles : radiusNum! },
-      { onSuccess: () => toast(enabled ? 'Saved. Fetching prices in the background.' : 'Forecourt prices are off', 'success'), onError: toastError },
+      { onSuccess: () => toast(enabled ? 'Saved. Fetching prices.' : 'Forecourt prices are off', 'success'), onError: toastError },
     );
   const fetched = ago(feed.fetchedAt);
   const avg = feed.averages;
@@ -446,7 +445,7 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
 export function ChargingSetupPage() {
   const query = useChargingSetup();
   return (
-    <Page title="Electricity for charging" subtitle="One set-up for the whole household." className="veh">
+    <Page title="Electricity for charging" className="veh">
       <BackLink />
       {query.isPending ? <LoadingBlock /> : query.isError ? <LoadError what="the electricity set-up" error={query.error} onRetry={() => void query.refetch()} /> : <SetupForm setup={query.data} />}
     </Page>

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
@@ -71,7 +71,7 @@ function GettingSettled({ dismissed }: { dismissed: boolean }) {
   const dismiss = async () => {
     const ok = await confirmDialog({
       title: 'Put the checklist away?',
-      body: todo.length ? `There ${todo.length === 1 ? 'is 1 thing' : `are ${todo.length} things`} left on it. You can bring it back from the bottom of this page.` : 'All done — nice work. You can bring it back from the bottom of this page.',
+      body: `${todo.length ? `${todo.length} left. ` : ''}Bring it back from the bottom of this page.`,
       confirmLabel: 'Put it away',
     });
     if (ok) void run(() => houseApi.patchSettings({ checklistDismissed: true }));
@@ -113,7 +113,7 @@ function GettingSettled({ dismissed }: { dismissed: boolean }) {
           {done.length} of {items.length} done
         </span>
       </div>
-      {todo.length === 0 ? <p className="house-settled__alldone">Everything is ticked off. You are properly moved in.</p> : <ul className="house-checks">{todo.map(row)}</ul>}
+      {todo.length === 0 ? <p className="house-settled__alldone">All done.</p> : <ul className="house-checks">{todo.map(row)}</ul>}
       <form className="house-inline-add" onSubmit={add}>
         <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add your own…" aria-label="Add your own checklist line" maxLength={160} />
         <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
@@ -155,7 +155,7 @@ function KeyFacts({ s }: { s: HouseSummary }) {
           }
         />
       ) : (
-        <Stat to="/house/mortgage" label="Mortgage" value="Not added yet" note="Add it to be reminded before your fixed rate ends" />
+        <Stat to="/house/mortgage" label="Mortgage" value="Not added yet" />
       )}
       {next ? (
         <Stat
@@ -170,19 +170,19 @@ function KeyFacts({ s }: { s: HouseSummary }) {
           note={next.daysLeft < 0 ? `Was due ${inDays(next.daysLeft)}` : `Due ${inDays(next.daysLeft)} · ${shortDate(next.nextDue)}`}
         />
       ) : (
-        <Stat to="/house/maintenance" label="Maintenance" value="Nothing set up" note="Switch on the boiler service and other reminders" />
+        <Stat to="/house/maintenance" label="Maintenance" value="Nothing set up" />
       )}
       <Stat
         to="/house/utilities"
         label="Bills"
         value={s.monthlyBills > 0 ? `${pounds(s.monthlyBills)} a month` : s.counts.utilities ? `${s.counts.utilities} providers` : 'None added yet'}
-        note={s.counts.utilities ? `${s.counts.utilities} ${s.counts.utilities === 1 ? 'provider' : 'providers'} · ${s.counts.meters} ${s.counts.meters === 1 ? 'meter' : 'meters'}` : 'Energy, water, broadband, council tax'}
+        note={s.counts.utilities ? `${s.counts.utilities} ${s.counts.utilities === 1 ? 'provider' : 'providers'} · ${s.counts.meters} ${s.counts.meters === 1 ? 'meter' : 'meters'}` : undefined}
       />
       <Stat
         to="/house/inventory"
         label="Inventory"
         value={s.counts.items ? (s.counts.inventoryValue > 0 ? pounds(s.counts.inventoryValue) : `${s.counts.items} things`) : 'Empty'}
-        note={s.counts.items ? `${s.counts.items} ${s.counts.items === 1 ? 'thing' : 'things'} noted — handy for contents insurance` : 'Appliances, serial numbers, receipts'}
+        note={s.counts.items ? `${s.counts.items} ${s.counts.items === 1 ? 'thing' : 'things'} noted` : undefined}
       />
     </div>
   );
@@ -190,14 +190,14 @@ function KeyFacts({ s }: { s: HouseSummary }) {
 
 function SectionLinks({ s }: { s: HouseSummary }) {
   const c = s.counts;
-  const links = [
-    { to: '/house/inventory', icon: <Package size={22} />, title: 'Inventory', line: c.items ? `${c.items} things, with receipts and manuals` : 'Appliances, serial numbers, receipts and manuals' },
-    { to: '/house/maintenance', icon: <Wrench size={22} />, title: 'Maintenance', line: c.jobs ? `${c.jobs} jobs${c.jobsOverdue ? ` · ${c.jobsOverdue} overdue` : ''}${s.yearlyMaintenance ? ` · about ${pounds(s.yearlyMaintenance)} a year` : ''}` : 'Boiler service, gutters, alarms' },
-    { to: '/house/mortgage', icon: <Landmark size={22} />, title: 'Mortgage', line: s.mortgage?.ltv != null ? `Loan-to-value ${s.mortgage.ltv}%` : 'Balance, rate and when the fix ends' },
-    { to: '/house/utilities', icon: <Zap size={22} />, title: 'Bills and meters', line: c.utilities || c.meters ? `${c.utilities} providers · ${c.meters} meters` : 'Suppliers, account numbers, readings' },
-    { to: '/house/contacts', icon: <Users size={22} />, title: 'Trusted tradespeople', line: c.contacts ? `${c.contacts} saved` : 'The plumber you would ring again' },
-    { to: '/house/projects', icon: <Hammer size={22} />, title: 'Projects', line: c.projectsActive ? `${c.projectsActive} on the go` : 'Improvements, quotes and budgets' },
-    { to: '/house/emergency', icon: <Siren size={22} />, title: 'Emergency', line: 'Who to ring, and where the stopcock is' },
+  const links: { to: string; icon: ReactNode; title: string; line?: string }[] = [
+    { to: '/house/inventory', icon: <Package size={22} />, title: 'Inventory', line: c.items ? `${c.items} things` : undefined },
+    { to: '/house/maintenance', icon: <Wrench size={22} />, title: 'Maintenance', line: c.jobs ? `${c.jobs} jobs${c.jobsOverdue ? ` · ${c.jobsOverdue} overdue` : ''}${s.yearlyMaintenance ? ` · about ${pounds(s.yearlyMaintenance)} a year` : ''}` : undefined },
+    { to: '/house/mortgage', icon: <Landmark size={22} />, title: 'Mortgage', line: s.mortgage?.ltv != null ? `Loan-to-value ${s.mortgage.ltv}%` : undefined },
+    { to: '/house/utilities', icon: <Zap size={22} />, title: 'Bills and meters', line: c.utilities || c.meters ? `${c.utilities} providers · ${c.meters} meters` : undefined },
+    { to: '/house/contacts', icon: <Users size={22} />, title: 'Trusted tradespeople', line: c.contacts ? `${c.contacts} saved` : undefined },
+    { to: '/house/projects', icon: <Hammer size={22} />, title: 'Projects', line: c.projectsActive ? `${c.projectsActive} on the go` : undefined },
+    { to: '/house/emergency', icon: <Siren size={22} />, title: 'Emergency', line: undefined },
   ];
   return (
     <div className="house-links">
@@ -206,7 +206,7 @@ function SectionLinks({ s }: { s: HouseSummary }) {
           <span className="house-linkcard__icon">{l.icon}</span>
           <span className="house-linkcard__text">
             <strong>{l.title}</strong>
-            <span>{l.line}</span>
+            {l.line && <span>{l.line}</span>}
           </span>
           <ChevronRight size={20} aria-hidden className="house-chevron" />
         </Link>
@@ -222,7 +222,7 @@ export function OverviewPage() {
   const s = query.data;
 
   return (
-    <HousePage title="Our home" subtitle="The house, what is in it and what it needs">
+    <HousePage title="Our home">
       {query.isPending ? (
         <LoadingBlock label="Loading your home…" />
       ) : query.isError || !s ? (

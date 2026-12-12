@@ -58,7 +58,7 @@ function PlanEditor({ v, open, onClose }: { v: VehicleDetail; open: boolean; onC
       }
     >
       <form id="veh-replace" className="veh-form" onSubmit={submit} noValidate>
-        <Field label="Replace it around" error={err('date')} hint={v.finance ? `Leave empty to follow the end of the ${FINANCE_LABEL[v.finance.type]} (${longDate(v.finance.endDate)}).` : 'A rough date is fine.'}>
+        <Field label="Replace it around" error={err('date')} hint={v.finance ? `Leave empty for the end of the ${FINANCE_LABEL[v.finance.type]} (${longDate(v.finance.endDate)}).` : undefined}>
           <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <div className="veh-form__row">
@@ -227,7 +227,7 @@ function CandidateEditor({ v, target, onClose }: { v: VehicleDetail; target: Can
           <NumField label="Road tax" value={d.taxPerYear} onChange={(taxPerYear) => set({ taxPerYear })} before="£" after="a year" error={err('taxPerYear')} />
           <NumField label="Insurance quote" value={d.insurancePerYear} onChange={(insurancePerYear) => set({ insurancePerYear })} before="£" after="a year" error={err('insurancePerYear')} />
         </div>
-        <Field label="Link" error={err('link')} hint="The advert or the maker's page">
+        <Field label="Link" error={err('link')}>
           <TextInput type="url" inputMode="url" value={d.link} onChange={(e) => set({ link: e.target.value })} maxLength={500} placeholder="https://" />
         </Field>
         <div className="veh-form__row">
@@ -328,14 +328,14 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
           </div>
           {!hasPlan ? (
             <p className="veh-quiet">
-              Set a rough date and a budget to see what to put aside each month.{' '}
+              No plan yet.{' '}
               {!v.finance && (
                 <>
-                  If it is on finance,{' '}
+                  On finance?{' '}
                   <button type="button" className="veh-linkbtn" onClick={() => goTo('finance')}>
-                    add the details
+                    Add the details
                   </button>{' '}
-                  and the date follows the end of the agreement.
+                  to use its end date.
                 </>
               )}
             </p>
@@ -353,7 +353,7 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
               </div>
               {v.finance?.type === 'pcp' && v.finance.equity !== null && v.finance.equity > 0 && (
                 <p className="veh-note veh-note--good">
-                  On today’s valuation there could be about <strong>{pounds(v.finance.equity)}</strong> left in {v.nickname} after the final payment, which would count towards this.
+                  On today’s valuation, about <strong>{pounds(v.finance.equity)}</strong> could be left after the final payment to put towards this.
                 </p>
               )}
               {r.notes && <p className="veh-notes">{r.notes}</p>}
@@ -369,7 +369,7 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
           <CostLines r={r.current} fuel={v.fuel} />
           <p className="veh-footnote">
             Based on {miles(r.current.annualMiles)} a year ({v.assumptions.annualMiles.label.toLowerCase()}). Anything not known is left out of the total.
-            {v.spending.entries > 0 ? ` What was actually spent in the last 12 months (${pounds(v.spending.total)} logged) is under Miles & costs.` : ''}
+            {v.spending.entries > 0 ? ` Logged in the last 12 months: ${pounds(v.spending.total)}, under Miles & costs.` : ''}
           </p>
         </Card>
       </div>

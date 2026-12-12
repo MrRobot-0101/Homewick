@@ -133,7 +133,7 @@ function PartSheet({ target, count, onClose }: { target: { part?: HouseMortgageV
         </FieldRow>
         {(part || count > 0) && <TextField label="What do you call this part?" value={f.name} onChange={set('name')} placeholder={count > 0 && !part ? `Mortgage part ${count + 1}` : 'Mortgage'} maxLength={80} />}
         <FieldRow>
-          {!part && <MoneyField label="Balance today" value={f.balance} onChange={set('balance')} error={err('balance')} placeholder="197,950" hint="What you still owe." />}
+          {!part && <MoneyField label="Balance today" value={f.balance} onChange={set('balance')} error={err('balance')} placeholder="197,950" />}
           <MoneyField label="Monthly payment" value={f.monthlyPayment} onChange={set('monthlyPayment')} error={err('monthlyPayment')} placeholder="1,169.18" />
           {part && <NumberField label="Paid on" value={f.paymentDay} onChange={set('paymentDay')} error={err('paymentDay', 'A day from 1 to 31')} placeholder="1" suffix="of the month" inputMode="numeric" />}
         </FieldRow>
@@ -151,7 +151,7 @@ function PartSheet({ target, count, onClose }: { target: { part?: HouseMortgageV
         </Field>
         <FieldRow>
           <NumberField label="Interest rate" value={f.interestRate} onChange={set('interestRate')} error={err('interestRate')} placeholder="4.79" suffix="%" />
-          {f.rateType !== 'variable' && <DateField label={`When the ${dealWord} ends`} value={f.fixedEnds} onChange={set('fixedEnds')} hint="Homewick reminds you from 6 months before." />}
+          {f.rateType !== 'variable' && <DateField label={`When the ${dealWord} ends`} value={f.fixedEnds} onChange={set('fixedEnds')} hint="Reminder 6 months before." />}
         </FieldRow>
         <FieldRow>
           <DateField label="Term ends" value={f.termEnds} onChange={set('termEnds')} />
@@ -173,7 +173,7 @@ function PartSheet({ target, count, onClose }: { target: { part?: HouseMortgageV
             ]}
           />
           <FieldRow>
-            <NumberField label="Overpayment allowance" value={f.overpaymentAllowancePct} onChange={set('overpaymentAllowancePct')} error={err('overpaymentAllowancePct')} suffix="% a year" hint="Most fixed deals allow 10% a year without a charge." />
+            <NumberField label="Overpayment allowance" value={f.overpaymentAllowancePct} onChange={set('overpaymentAllowancePct')} error={err('overpaymentAllowancePct')} suffix="% a year" hint="Often 10%." />
             <SelectField
               label="The allowance starts again"
               value={f.allowanceYear}
@@ -218,7 +218,6 @@ function PropertySheet({ open, property, onClose }: { open: boolean; property: H
   return (
     <Modal open={open} onClose={onClose} title="What the home is worth" footer={<SheetFooter formId="house-property-form" saving={busy} onCancel={onClose} />}>
       <form id="house-property-form" className="house-form" onSubmit={(e) => void submit(e)}>
-        <p className="house-help">Your own estimate is fine.</p>
         <FieldRow>
           <MoneyField label="Worth about" value={f.value} onChange={set('value')} error={bad === 'value' ? 'Enter a number' : undefined} placeholder="250,000" autoFocus />
           <DateField label="As of" value={f.valuedOn} onChange={set('valuedOn')} max={today} />
@@ -251,7 +250,6 @@ function BalanceSheet({ part, onClose }: { part: HouseMortgageView | null; onClo
   return (
     <Modal open={Boolean(part)} onClose={onClose} title="Balance from the lender" footer={<SheetFooter formId="house-balance-form" saving={busy} onCancel={onClose} />}>
       <form id="house-balance-form" className="house-form" onSubmit={(e) => void submit(e)}>
-        <p className="house-help">Copy it from your lender’s app or latest statement.</p>
         <FieldRow>
           <MoneyField label="You owe" value={f.balance} onChange={(v) => (setError(''), set('balance')(v))} error={error} placeholder={part?.balance != null ? String(part.balance) : ''} autoFocus />
           <DateField label="Statement date" value={f.date} onChange={set('date')} max={today} />
@@ -282,7 +280,7 @@ function OverpaymentSheet({ part, onClose }: { part: HouseMortgageView | null; o
     if (over) {
       const sure = await confirmDialog({
         title: 'Over this year’s allowance?',
-        body: `${money(amount)} is more than the ${money(left!)} left of this year’s overpayment allowance. Going over usually means an early repayment charge. Record it anyway?`,
+        body: `${money(amount)} is more than the ${money(left!)} left. Going over usually means an early repayment charge, so check with your lender.`,
         confirmLabel: 'Record it',
       });
       if (!sure) return;
@@ -295,7 +293,7 @@ function OverpaymentSheet({ part, onClose }: { part: HouseMortgageView | null; o
         try {
           await api.post('/api/money/spends', { amount, category: 'housing', date: f.date || today, note: `Mortgage overpayment (${name})` });
         } catch {
-          toast('Overpayment recorded, but it could not be added to Money’s spending — add it there by hand.', 'error');
+          toast('Overpayment recorded, but not added to Money. Add it there by hand.', 'error');
         }
       }
       return after;
@@ -311,7 +309,7 @@ function OverpaymentSheet({ part, onClose }: { part: HouseMortgageView | null; o
         </FieldRow>
         {over && part ? (
           <p className="house-tip house-tip--warning">
-            That is more than the {money(left!)} left of this year’s allowance. Going over usually means an early repayment charge — check with your lender first.
+            More than the {money(left!)} left this year. Going over usually means an early repayment charge, so check with your lender.
           </p>
         ) : (
           part?.allowance.warning && <p className="house-tip house-tip--warning">{part.allowance.warning}</p>
@@ -368,9 +366,7 @@ function WhatIf({ part }: { part: HouseMortgageView }) {
                 )}
                 .<span className="house-whatif__basis"> From {shortDate(c.from)}, on about {pounds(c.balanceThen)} over {monthsText(c.monthsLeftThen)}.</span>
               </p>
-            ) : (
-              <p className="house-help">Type a rate to see what the payment could become.</p>
-            )}
+            ) : null}
           </div>
           {part.repaymentType === 'repayment' && (
             <div className="house-whatif__box">
@@ -384,13 +380,13 @@ function WhatIf({ part }: { part: HouseMortgageView }) {
                   {o.overAllowanceBy !== null && o.overAllowanceBy > 0 && <p className="house-tip house-tip--warning">That is {pounds(o.overAllowanceBy)} a year over your overpayment allowance.</p>}
                 </>
               ) : (
-                <p className="house-help">{data?.missing ?? 'Type an amount to see what it would save.'}</p>
+                data?.missing && <p className="house-help">{data.missing}</p>
               )}
             </div>
           )}
         </div>
       )}
-      <p className="house-footnote">Estimates only. Your lender’s figures will differ a little.</p>
+      <p className="house-footnote">Estimates only.</p>
     </section>
   );
 }
@@ -403,10 +399,10 @@ function FixBanner({ part }: { part: HouseMortgageView }) {
   const days = part.fixDaysLeft;
   const tip =
     part.fixStage === 'ended'
-      ? `You are probably on the lender’s standard rate${part.followOnRate ? ` (${part.followOnRate}%)` : ''} now, which usually costs more. Time to look at new deals.`
+      ? `Probably on the standard rate${part.followOnRate ? ` (${part.followOnRate}%)` : ''} now. Look at new deals.`
       : part.fixStage === 'soon' || part.fixStage === 'window'
-        ? `Time to look at new deals.${part.brokerName ? ` ${part.brokerName} can do the comparing for you.` : ''}`
-        : 'Homewick will remind you 6 months before.';
+        ? `Time to look at new deals.${part.brokerName ? ` ${part.brokerName} can help.` : ''}`
+        : null;
   return (
     <div className={`house-fix house-fix--${part.fixStage}`}>
       <div className="house-fix__head">
@@ -416,7 +412,7 @@ function FixBanner({ part }: { part: HouseMortgageView }) {
         </span>
         <Pill tone={FIX_TONE[part.fixStage]}>{part.fixStage === 'ended' ? 'Ended' : part.fixStage === 'ok' ? 'All fine' : 'Look at deals'}</Pill>
       </div>
-      <p>{tip}</p>
+      {tip && <p>{tip}</p>}
     </div>
   );
 }
@@ -432,8 +428,7 @@ function TermEndedBanner({ part }: { part: HouseMortgageView }) {
       </div>
       <p>
         {part.balance !== null ? `${pounds(part.balance)} is still owed. ` : 'There is still money owed. '}
-        Your lender will want to agree what happens next — paying it off, a new mortgage, or more time.
-        {part.brokerName ? ` ${part.brokerName} can help.` : ''}
+        {part.brokerName ? `${part.brokerName} can help.` : ''}
       </p>
     </div>
   );
@@ -456,8 +451,8 @@ function Payments({ part }: { part: HouseMortgageView }) {
   const month = today.slice(0, 7);
   const paidThisMonth = part.payments.some((p) => p.date.slice(0, 7) === month);
   const tick = async () => {
-    if (part.monthlyPayment === null) return toast('Add the monthly payment to the mortgage first (Edit).', 'info');
-    await run(() => houseApi.addPayment(part.id, { date }), `Ticked off: ${money(part.monthlyPayment)} paid`);
+    if (part.monthlyPayment === null) return toast('Add the monthly payment first.', 'info');
+    await run(() => houseApi.addPayment(part.id, { date }), `${money(part.monthlyPayment)} paid`);
   };
   return (
     <section className="house-section" aria-label="Monthly payments">
@@ -528,7 +523,7 @@ function PartCard({ part, solo, onEdit, onBalance, onOverpay }: { part: HouseMor
           value={part.balance !== null ? pounds(part.balance) : '—'}
           note={part.balanceDate ? `${part.balances.some((b) => b.source === 'statement') ? 'statement' : 'the loan'} on ${shortDate(part.balanceDate)}` : 'Add one from a statement'}
         />
-        <Stat label="Homewick’s estimate" value={part.estimatedBalance !== null ? pounds(part.estimatedBalance) : '—'} note={part.estimatedBalanceDate ? `for ${shortDate(part.estimatedBalanceDate)} · not the lender’s figure` : 'Not enough to work it out yet'} />
+        <Stat label="Homewick’s estimate" value={part.estimatedBalance !== null ? pounds(part.estimatedBalance) : '—'} note={part.estimatedBalanceDate ? `for ${shortDate(part.estimatedBalanceDate)} · not the lender’s figure` : 'Not enough data yet'} />
         <Stat label="Each month" value={part.monthlyPayment !== null ? money(part.monthlyPayment) : '—'} note={part.paymentDay ? `on the ${ordinal(part.paymentDay)}` : undefined} />
         <Stat
           label={part.repaymentType === 'interest-only' || part.termEnded ? 'Term ends' : 'Paid off'}
@@ -593,7 +588,7 @@ function PartCard({ part, solo, onEdit, onBalance, onOverpay }: { part: HouseMor
         ) : (
           <p className="house-help">
             {a.used > 0 ? `${money(a.used)} overpaid since ${shortDate(a.yearStart)}. ` : ''}
-            {a.warning ?? 'Add your overpayment allowance and a balance to see how much room is left.'}
+            {a.warning ?? 'Add an allowance and a balance to track this.'}
           </p>
         )}
         {part.overpayments.length > 0 && (
@@ -634,7 +629,7 @@ function PartCard({ part, solo, onEdit, onBalance, onOverpay }: { part: HouseMor
                 <li key={b.id}>
                   <span className="house-log__main">
                     <strong>{shortDate(b.date)}</strong>
-                    <span className="muted">{[b.source === 'estimate' ? 'Homewick’s old estimate, not from the lender' : null, b.note, prev ? `${b.balance <= prev.balance ? 'down' : 'up'} ${pounds(Math.abs(prev.balance - b.balance))}` : null].filter(Boolean).join(' · ')}</span>
+                    <span className="muted">{[b.source === 'estimate' ? 'Old estimate, not the lender’s' : null, b.note, prev ? `${b.balance <= prev.balance ? 'down' : 'up'} ${pounds(Math.abs(prev.balance - b.balance))}` : null].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className="tabular">{money(b.balance)}</span>
                   <IconButton label={`Remove the balance of ${shortDate(b.date)}`} size="sm" onClick={() => void (async () => { if (await confirmDialog({ title: 'Remove this balance?', body: `${money(b.balance)} on ${shortDate(b.date)}.`, confirmLabel: 'Remove', danger: true })) await run(() => houseApi.deleteBalance(part.id, b.id), 'Removed'); })()}>
@@ -684,11 +679,13 @@ function Headline({ data, onProperty }: { data: HouseMortgageOverview; onPropert
         value={t.ltv !== null ? `${t.ltv}%` : '—'}
         note={
           t.ltv !== null
-            ? `You owe ${Math.round(t.ltv)}% of what the home is worth. ${nextBand(t.ltv) === null ? 'That gets the best rates.' : `${nextBand(t.ltv)}% or less usually gets cheaper deals.`}`
-            : 'What you owe as a share of the home’s value'
+            ? nextBand(t.ltv) === null
+              ? 'In the best rate band'
+              : `${nextBand(t.ltv)}% or less usually gets cheaper deals`
+            : undefined
         }
       />
-      <Stat label="Yours so far" value={t.equity !== null ? pounds(t.equity) : '—'} note="The home’s value less what you owe" />
+      <Stat label="Yours so far" value={t.equity !== null ? pounds(t.equity) : '—'} note="Value less what you owe" />
     </div>
   );
 }
@@ -705,7 +702,6 @@ export function MortgagePage() {
   return (
     <HousePage
       title="Mortgage"
-      subtitle="What you owe, your deal, and when to look for the next one"
       actions={
         data && data.parts.length > 0 ? (
           <Button icon={<Plus size={18} />} onClick={() => setSheet({})}>
@@ -722,7 +718,6 @@ export function MortgagePage() {
         <EmptyState
           icon="🏡"
           title="Add your mortgage"
-          body="Add when your fixed rate ends and Homewick reminds you six months ahead."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Add mortgage details

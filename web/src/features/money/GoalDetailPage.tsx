@@ -49,7 +49,7 @@ export function GoalDetailPage() {
 
   const status = GOAL_STATUS[g.status];
   const del = async () => {
-    if (!(await confirmDialog({ title: `Delete ${g.name}?`, body: 'The goal and its record of what went in are removed. The money itself is wherever you keep it.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete ${g.name}?`, body: 'Its history goes too. Your actual savings are not touched.', confirmLabel: 'Delete', danger: true }))) return;
     remove.mutate(g.id, { onSuccess: () => toast('Deleted'), onError: toastError });
     navigate('/money/goals', { replace: true });
   };

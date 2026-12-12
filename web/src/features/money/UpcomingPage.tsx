@@ -48,7 +48,7 @@ export function UpcomingPage() {
   const category = useMemo(() => new Map((categories ?? []).map((c) => [c.id, c])), [categories]);
 
   return (
-    <MoneyPage subtitle="What is about to leave the account">
+    <MoneyPage>
       <div className="money-toolbar">
         <SegmentedControl
           value={range}
@@ -70,11 +70,7 @@ export function UpcomingPage() {
                 <EmptyState
                   icon="🗓️"
                   title={`Nothing with a date in the next ${u.days} days`}
-                  body={
-                    u.undated.count > 0
-                      ? `${u.undated.count} regular ${u.undated.count === 1 ? 'cost has' : 'costs have'} no payment day yet (about ${gbp0(u.undated.monthly)} a month). Give them a day of the month and they appear here.`
-                      : 'Add your direct debits and subscriptions with the day they go out.'
-                  }
+                  body={u.undated.count > 0 ? `${u.undated.count} regular ${u.undated.count === 1 ? 'cost has' : 'costs have'} no payment day yet (about ${gbp0(u.undated.monthly)} a month).` : undefined}
                   action={
                     <Link to="/money/costs" className="h-btn h-btn--primary">
                       See running costs
@@ -177,7 +173,7 @@ export function UpcomingPage() {
                 {u.undated.count > 0 && (
                   <Card>
                     <p className="money-quiet">
-                      <strong>Not shown:</strong> {u.undated.count} regular {u.undated.count === 1 ? 'cost' : 'costs'} with no payment day (about {gbp0(u.undated.monthly)} a month). They are still counted in the budget.{' '}
+                      <strong>Not shown:</strong> {u.undated.count} regular {u.undated.count === 1 ? 'cost' : 'costs'} with no payment day (about {gbp0(u.undated.monthly)} a month), still counted in the budget.{' '}
                       <Link to="/money/costs">See running costs</Link>
                     </p>
                   </Card>

@@ -80,8 +80,8 @@ function MoveSheet({ open, move, onClose }: { open: boolean; move?: MoveView; on
           </Field>
         )}
         <FieldRow>
-          <DateField label={buying ? 'Offer accepted' : 'Tenancy agreed'} value={f.offerDate} onChange={set('offerDate')} hint="Leave blank if it has not happened yet." />
-          <DateField label={buying ? 'Completion and moving day' : 'Moving day'} value={f.movingDay} onChange={set('movingDay')} min={f.offerDate || undefined} hint="A best guess is fine." />
+          <DateField label={buying ? 'Offer accepted' : 'Tenancy agreed'} value={f.offerDate} onChange={set('offerDate')} />
+          <DateField label={buying ? 'Completion and moving day' : 'Moving day'} value={f.movingDay} onChange={set('movingDay')} min={f.offerDate || undefined} />
         </FieldRow>
         {buying && (
           <DateField
@@ -90,7 +90,6 @@ function MoveSheet({ open, move, onClose }: { open: boolean; move?: MoveView; on
             onChange={set('exchangeDate')}
             min={f.offerDate || undefined}
             max={f.movingDay || undefined}
-            hint="Leave blank until your solicitor gives you a date."
           />
         )}
         <NotesField label="The new address" value={f.newAddress} onChange={set('newAddress')} rows={2} hint="Only the grown-ups see this." />
@@ -98,7 +97,7 @@ function MoveSheet({ open, move, onClose }: { open: boolean; move?: MoveView; on
           checked={f.shareWithFamily}
           onChange={set('shareWithFamily')}
           label="Share moving day with the family"
-          description="The children and the wall display see the countdown and the jobs everyone can help with. Never the address, prices or who you are using."
+          description="Children and the wall display see the countdown and family jobs. Never the address, prices or firms."
         />
         <NotesField value={f.notes} onChange={set('notes')} rows={2} placeholder="Estate agent, chain, anything worth remembering…" />
       </form>
@@ -137,12 +136,12 @@ function StepSheet({ move, target, onClose }: { move: MoveView; target: { step?:
   };
   const dateHint =
     step?.key === 'moving-day'
-      ? 'Changing this moves moving day, and every step worked out from it.'
+      ? 'Steps worked out from it move too.'
       : step?.key === 'exchange'
-        ? 'Changing this sets the exchange date, and the steps worked out from it move too.'
+        ? 'Steps worked out from it move too.'
         : step && !step.custom
           ? step.dateFixed
-            ? 'Set by hand. Clear it to go back to the date worked out from the move.'
+            ? 'Set by hand. Clear it to use the worked-out date.'
             : 'Worked out from the move’s dates.'
           : undefined;
 
@@ -152,7 +151,7 @@ function StepSheet({ move, target, onClose }: { move: MoveView; target: { step?:
         {step?.hint && <p className="house-tip">{step.hint}</p>}
         <TextField label="What needs doing?" value={f.title} onChange={set('title')} required maxLength={160} autoFocus={!step} placeholder="Book the van for the piano" />
         <DateField label="When?" value={f.dueDate} onChange={set('dueDate')} hint={dateHint} />
-        <Switch checked={f.family} onChange={set('family')} label="One for the whole family" description={move.shareWithFamily ? 'Shown to the children and on the wall display.' : 'Shown to the children and on the wall display once you share the move.'} />
+        <Switch checked={f.family} onChange={set('family')} label="One for the whole family" description={move.shareWithFamily ? 'Children and the wall display see it.' : 'Children and the wall display see it once the move is shared.'} />
         <NotesField value={f.notes} onChange={set('notes')} rows={2} placeholder="Reference numbers, who you spoke to…" />
       </form>
     </Modal>
@@ -309,7 +308,7 @@ function Steps({ move, onEdit, onCompare }: { move: MoveView; onEdit: (step?: Mo
           </Card>
         );
       })}
-      {done.length === move.steps.length && move.steps.length > 0 && <p className="house-settled__alldone">Every step is ticked off. When the keys are in your hand, tap “We have moved in”.</p>}
+      {done.length === move.steps.length && move.steps.length > 0 && <p className="house-settled__alldone">All steps done.</p>}
       {done.length > 0 && (
         <>
           <button type="button" className="house-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
@@ -374,7 +373,7 @@ function Addresses({ move }: { move: MoveView }) {
     <section className="house-section" id="addresses" aria-label="Who to tell about the new address">
       <SectionTitle action={move.addresses.length > 0 && <span className="muted tabular">{handled.length} of {move.addresses.length} sorted</span>}>Who to tell about the new address</SectionTitle>
       <Card className="house-settled">
-        {todo.length > 0 ? <ul className="house-checks">{todo.map(row)}</ul> : <p className="house-settled__alldone">Everyone on the list knows about the move.</p>}
+        {todo.length > 0 ? <ul className="house-checks">{todo.map(row)}</ul> : <p className="house-settled__alldone">Everyone told.</p>}
         <form className="house-inline-add" onSubmit={add}>
           <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add someone else: the vet, the gym…" aria-label="Add someone to tell" maxLength={120} />
           <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
@@ -427,7 +426,7 @@ function Countdown({ move }: { move: MoveView }) {
         <Stat
           label={move.kind === 'buying' ? 'Completion' : 'Moving day'}
           value={move.movingDay ? shortDate(move.movingDay) : 'Not set yet'}
-          note={move.movingDay && days !== null ? (days > 0 ? `${timeLeft(days)} to go` : days === 0 ? 'Today' : `${inDays(days).replace(' ago', '')} ago`) : 'Add it when you have a date'}
+          note={move.movingDay && days !== null ? (days > 0 ? `${timeLeft(days)} to go` : days === 0 ? 'Today' : `${inDays(days).replace(' ago', '')} ago`) : undefined}
           tone={days !== null && days >= 0 && days <= 7 ? 'warning' : undefined}
         />
         {move.kind === 'buying' && <Stat label="Exchange" value={move.exchangeDate ? shortDate(move.exchangeDate) : 'Not set yet'} note={move.exchangeDate ? undefined : 'Planned for two weeks before'} />}
@@ -456,18 +455,18 @@ export function MovingPage() {
     const left = move.steps.filter((s) => !s.done).length;
     const ok = await confirmDialog({
       title: 'Have you moved in?',
-      body: `${left ? `${left === 1 ? 'One step is' : `${left} steps are`} not ticked yet. ` : ''}The plan is put away and “Getting settled” starts on Our home.`,
+      body: `${left ? `${left === 1 ? 'One step is' : `${left} steps are`} not ticked yet. ` : ''}The plan is put away and “Getting settled” starts.`,
       confirmLabel: 'We have moved in',
     });
     if (!ok) return;
     if (await run(() => houseApi.finishMove(move.id))) {
-      toast('Welcome home. “Getting settled” is waiting on Our home.', 'success');
+      toast('Welcome home', 'success');
       navigate('/house');
     }
   };
   const remove = async () => {
     if (!move) return;
-    const ok = await confirmDialog({ title: 'Delete the moving plan?', body: 'Every step, tick and paperwork file goes. Quote comparisons stay in Projects. Recently deleted can bring it back for a while.', confirmLabel: 'Delete', danger: true });
+    const ok = await confirmDialog({ title: 'Delete the moving plan?', body: 'Steps and paperwork go. Quotes stay in Projects. Recently deleted can restore it for a while.', confirmLabel: 'Delete', danger: true });
     if (ok) await run(() => houseApi.deleteMove(move.id), 'Moving plan deleted');
   };
   const openStep = stepSheet?.step ? (move?.steps.find((s) => s.id === stepSheet.step!.id) ?? stepSheet.step) : undefined;
@@ -475,7 +474,7 @@ export function MovingPage() {
   return (
     <HousePage
       title="Moving house"
-      subtitle={move ? `${kindLabel(move.kind)}${move.movingDay ? ` · moving ${longDate(move.movingDay)}` : ''}` : 'From the offer to the first week in the new place'}
+      subtitle={move ? `${kindLabel(move.kind)}${move.movingDay ? ` · moving ${longDate(move.movingDay)}` : ''}` : undefined}
       actions={
         move && (
           <Button icon={<Pencil size={16} />} onClick={() => setEditing(true)}>
@@ -493,7 +492,6 @@ export function MovingPage() {
           <EmptyState
             icon="📦"
             title="Moving house?"
-            body="A dated plan from the offer to the first week, with reminders and a list of who to tell about the new address."
             action={
               <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
                 Start the plan
@@ -507,7 +505,7 @@ export function MovingPage() {
           {paused && (
             <div className="house-reopen" role="status">
               <span>
-                <strong>Moving house mode is off.</strong> The plan is kept, but nothing goes on the calendar and there are no reminders.
+                <strong>Moving house mode is off.</strong> No reminders or calendar entries.
               </span>
               <Button variant="primary" icon={<Power size={16} />} onClick={() => switchMode(true)}>
                 Switch it back on
@@ -519,7 +517,7 @@ export function MovingPage() {
 
           {move.shareWithFamily && (
             <p className="house-elsewhere">
-              Shared with the family: the children and the wall display see moving day and the steps marked “Whole family”. <Link to="/house/moving/family">See what they see</Link>
+              Shared with the family. <Link to="/house/moving/family">See what they see</Link>
             </p>
           )}
 
@@ -527,7 +525,7 @@ export function MovingPage() {
           <Jobs move={move} onCompare={(preset) => setJobSheet({ preset })} />
           <Addresses move={move} />
 
-          <Attachments ownerType="house.move" ownerId={move.id} title="Paperwork" labels={['Contract', 'Survey', 'Mortgage offer', 'Tenancy', 'Inventory']} emptyHint="Keep the survey, mortgage offer and contracts here, with the move." />
+          <Attachments ownerType="house.move" ownerId={move.id} title="Paperwork" labels={['Contract', 'Survey', 'Mortgage offer', 'Tenancy', 'Inventory']} />
 
           <section className="house-section" aria-label="Finish or switch off">
             <SectionTitle>When you are in</SectionTitle>
@@ -568,7 +566,7 @@ export function MovingFamilyPage() {
       {query.isPending ? (
         <LoadingBlock label="Loading…" />
       ) : !v ? (
-        <EmptyState icon="🏠" title="Nothing to show yet" body={isAdult ? 'Share the move with the family from Moving house, and the children will see the countdown and their jobs here.' : 'When the grown-ups share the move, the countdown and the jobs for everyone show up here.'} />
+        <EmptyState icon="🏠" title="Nothing to show yet" body={isAdult ? 'Share the move from Moving house first.' : undefined} />
       ) : (
         <>
           <Card className="house-family">
@@ -614,7 +612,6 @@ export function MovingCard({ moving }: { moving: { id: string; active: boolean; 
         </span>
         <span className="house-linkcard__text">
           <strong>Moving house?</strong>
-          <span>A dated plan from the offer to settled in, with quotes side by side</span>
         </span>
         <ChevronRight size={20} aria-hidden className="house-chevron" />
       </Link>

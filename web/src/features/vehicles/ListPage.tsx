@@ -46,8 +46,6 @@ function VehicleCard({ v }: { v: VehicleSummary }) {
         </ul>
       )}
 
-      {!v.archived && v.nextDates.length === 0 && <p className="veh-card__hint">Add its MOT, tax and insurance dates.</p>}
-
       <div className="veh-card__foot">
         <span>
           {v.archived
@@ -121,7 +119,6 @@ export function ListPage() {
         <EmptyState
           icon="🚗"
           title="Add your first car"
-          body="MOT, tax, insurance and servicing dates."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
               Add a vehicle

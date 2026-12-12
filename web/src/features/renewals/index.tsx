@@ -20,7 +20,6 @@ export default function RenewalsFeature() {
         <EmptyState
           icon="🧾"
           title="This bit is for the grown-ups"
-          body="Insurance, bills and renewals live here — the boring-but-important stuff. Nothing you need to worry about!"
           action={
             <Button variant="primary" onClick={() => navigate('/')}>
               Back to Today

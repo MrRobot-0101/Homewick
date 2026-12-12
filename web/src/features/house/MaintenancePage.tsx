@@ -108,7 +108,7 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
     if (!job) return;
     const ok = await confirmDialog({
       title: `Remove ${shortDate(h.date)} from the history?`,
-      body: job.intervalMonths === null ? 'If this is what finished the job, it comes back to the list.' : 'If this was the last time it was done, the next date goes back to what it was before.',
+      body: job.intervalMonths === null ? 'If it finished the job, the job comes back.' : 'If it was the latest, the next date reverts.',
       confirmLabel: 'Remove',
       danger: true,
     });
@@ -118,7 +118,7 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
     // Keep the open form in step, so pressing Save does not put the old dates back.
     setAll((v) => ({ ...v, lastDone: after.lastDone ?? '', nextDue: after.nextDue ?? '' }));
     if (after.nextDue !== job.nextDue || after.archived !== job.archived) {
-      toast(after.archived ? 'Removed' : after.nextDue ? `Removed. Next due ${shortDate(after.nextDue)} again` : 'Removed — back on the list', 'success');
+      toast(after.archived ? 'Removed' : after.nextDue ? `Removed. Next due ${shortDate(after.nextDue)}` : 'Removed — back on the list', 'success');
     }
   };
 
@@ -148,12 +148,12 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
           <MoneyField label="Usual cost" value={f.typicalCost} onChange={(v) => (setCostError(''), set('typicalCost')(v))} error={costError} hint="Each time." placeholder="90" />
         </FieldRow>
         <FieldRow>
-          <DateField label="Last done" value={f.lastDone} onChange={set('lastDone')} hint={job ? undefined : 'Not sure? Leave it blank.'} />
+          <DateField label="Last done" value={f.lastDone} onChange={set('lastDone')} />
           <DateField
             label="Next due"
             value={f.nextDue}
             onChange={set('nextDue')}
-            hint={job ? undefined : f.lastDone ? 'Leave blank to work it out from when it was last done.' : template ? 'Leave blank and Homewick pencils it in.' : 'Leave blank if there is no date yet.'}
+            hint={!job && (f.lastDone || template) ? 'Leave blank to work it out.' : undefined}
           />
         </FieldRow>
         <Field label="Who does it?">
@@ -171,7 +171,7 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
             label="Who usually?"
             value={f.contactId}
             onChange={set('contactId')}
-            hint={contacts.length ? undefined : 'Add your trusted tradespeople under Contacts and pick one here.'}
+            hint={contacts.length ? undefined : 'Add them in Contacts.'}
             options={[{ value: '', label: 'Nobody in particular' }, ...contacts.map((c) => ({ value: c.id, label: c.trade ? `${c.name} (${c.trade})` : c.name }))]}
           />
         )}
@@ -191,14 +191,14 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
           checked={f.inBudget}
           onChange={set('inBudget')}
           label="Count the cost in the household budget"
-          description="Turn this off if it is already paid for elsewhere, such as a cover plan in Renewals."
+          description="Turn off if paid elsewhere, such as a cover plan."
         />
         <NotesField value={f.notes} onChange={set('notes')} placeholder="Where the filter is, what to ask for, the make and model…" />
       </form>
 
       {job?.archived && (
         <div className="house-reopen">
-          <p className="house-help">This one-off is finished and put away.</p>
+          <p className="house-help">Finished.</p>
           <Button icon={<RotateCcw size={18} />} onClick={() => void reopen()} disabled={busy}>
             Reopen it
           </Button>
@@ -258,7 +258,7 @@ function DoneSheet({ job, contacts, onClose }: { job: HouseJob | null; contacts:
     if (!saved) return;
     onClose();
     // Say what happens next, so the roll-forward is not a surprise.
-    toast(saved.nextDue ? `Done. Next due ${shortDate(saved.nextDue)}` : 'Done — ticked off', 'success');
+    toast(saved.nextDue ? `Done. Next due ${shortDate(saved.nextDue)}` : 'Done', 'success');
   };
 
   return (
@@ -283,11 +283,6 @@ function DoneSheet({ job, contacts, onClose }: { job: HouseJob | null; contacts:
         ) : null}
         {!f.contactId && <TextField label={job?.doneBy === 'tradesperson' ? 'Their name' : 'Who? (if you like)'} value={f.who} onChange={set('who')} maxLength={80} placeholder={job?.doneBy === 'tradesperson' ? 'British Gas engineer' : 'Sam'} />}
         <NotesField value={f.notes} onChange={set('notes')} placeholder="Anything worth remembering next time" rows={2} />
-        {job && (
-          <p className="house-help">
-            {job.intervalMonths === null ? 'This is a one-off, so it will be put away once done.' : `${intervalText(job.intervalMonths)}, so Homewick will set the next date for you.`}
-          </p>
-        )}
       </form>
     </Modal>
   );
@@ -331,7 +326,6 @@ function Starters({ templates, onPick }: { templates: HouseJobTemplate[]; onPick
               {intervalText(t.intervalMonths)}
               {t.typicalCost ? ` · about ${money(t.typicalCost)}` : ''}
             </span>
-            <span className="house-starter__why">{t.why}</span>
           </span>
           {t.active ? (
             <Pill tone="good">On</Pill>
@@ -385,7 +379,6 @@ export function MaintenancePage() {
   return (
     <HousePage
       title="Maintenance"
-      subtitle="The boiler service, the gutters and everything else that comes round"
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
           Add a job
@@ -399,11 +392,7 @@ export function MaintenancePage() {
       ) : (
         <>
           {active.length === 0 && (
-            <EmptyState
-              icon="🧰"
-              title="No jobs set up yet"
-              body="Switch on the usual ones below, or add your own."
-            />
+            <EmptyState icon="🧰" title="No jobs set up yet" />
           )}
 
           {yearly > 0 && (
@@ -445,7 +434,7 @@ export function MaintenancePage() {
               {active.length > 0 && !showStarters ? (
                 <button type="button" className="house-toggle" aria-expanded={false} onClick={() => setShowStarters(true)}>
                   <ChevronRight size={18} aria-hidden />
-                  {offStarters.length ? `${offStarters.length} more ready-made jobs you can switch on` : 'Show the ready-made jobs'}
+                  {offStarters.length ? `${offStarters.length} more starter jobs` : 'Show starter jobs'}
                 </button>
               ) : (
                 <>

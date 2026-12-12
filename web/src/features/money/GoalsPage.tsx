@@ -21,9 +21,9 @@ export const GOAL_STATUS: Record<SavingsGoal['status'], { label: string; tone: T
 /** The one line that says what to do next. */
 export function goalLine(g: SavingsGoal): string {
   if (g.status === 'reached') return g.reachedAt ? `Reached on ${longDate(g.reachedAt)}. Well done.` : 'Reached. Well done.';
-  if (g.status === 'overdue') return `${gbp(g.remaining)} still to go, and the date has passed.`;
+  if (g.status === 'overdue') return `${gbp(g.remaining)} to go. Date passed.`;
   if (g.targetDate && daysUntil(g.targetDate) <= 45) return `${gbp(g.remaining)} to go by ${longDate(g.targetDate)}.`;
-  if (g.neededPerMonth !== null && g.targetDate) return `You need ${gbp(g.neededPerMonth)} a month to get there by ${longDate(g.targetDate)}.`;
+  if (g.neededPerMonth !== null && g.targetDate) return `${gbp(g.neededPerMonth)} a month needed to reach it by ${longDate(g.targetDate)}.`;
   return `${gbp(g.remaining)} to go.`;
 }
 
@@ -84,7 +84,6 @@ export function GoalsPage() {
 
   return (
     <MoneyPage
-      subtitle="What you are saving for, and how it is going"
       actions={
         <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setEditor(true)}>
           New goal
@@ -103,7 +102,6 @@ export function GoalsPage() {
               <EmptyState
                 icon="🐷"
                 title="Nothing to save for yet"
-                body="A holiday, a new sofa, a rainy-day pot."
                 action={
                   <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setEditor(true)}>
                     Add your first goal

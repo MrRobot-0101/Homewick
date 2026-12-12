@@ -6,10 +6,10 @@ import type { MoneyCommitment, RunningCosts } from '@hearth/shared';
 type NotCounted = RunningCosts['notCounted'][number];
 /** Why a cost is left out, in words. */
 function leftOutWords(n: NotCounted): string {
-  if (n.reason === 'duplicate') return n.countedAs ? `Counted once — also in ${n.countedAs.sourceLabel} (${n.countedAs.label})` : 'Counted once, elsewhere';
+  if (n.reason === 'duplicate') return n.countedAs ? `Counted once, also in ${n.countedAs.sourceLabel} (${n.countedAs.label})` : 'Counted once, elsewhere';
   if (n.reason === 'part') return n.countedAs ? `Part of ${n.countedAs.label}, which is counted` : 'Part of another cost';
   if (n.reason === 'linked') return n.countedAs ? `Paid by ${n.countedAs.label}, which is counted` : 'Already counted as one of your payments';
-  return 'You asked for this not to be counted';
+  return 'Set not to count';
 }
 import { Button, Card, EmptyState, SectionTitle, SegmentedControl } from '../../ui';
 import { useRunningCosts } from './api';
@@ -32,7 +32,7 @@ export function CostRow({ c, emoji, showMonthly = true }: { c: MoneyCommitment; 
           {c.nextDue ? ` · next ${dayLabel(c.nextDue)}` : ''}
         </span>
         {c.parts.length > 0 && <span>of which {c.parts.map((p) => `${p.label.toLowerCase()} about ${gbp0(p.monthly || p.amount)}`).join(', ')}</span>}
-        {c.alsoIn.length > 0 && <span>Counted once — also in {c.alsoIn.map((a) => a.sourceLabel).join(' and ')}</span>}
+        {c.alsoIn.length > 0 && <span>Counted once, also in {c.alsoIn.map((a) => a.sourceLabel).join(' and ')}</span>}
         {(c.costKind !== 'committed' || c.overdue || c.lookalike || !c.essential || c.rises.length > 0 || c.endsOn) && (
           <span className="money-row__tags">
             <KindPill kind={c.costKind} overdue={c.overdue} />
@@ -128,7 +128,6 @@ export function CostsPage() {
 
   return (
     <MoneyPage
-      subtitle="What it costs to run the household"
       actions={
         <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setPayment({})}>
           Add a payment
@@ -142,7 +141,6 @@ export function CostsPage() {
               <EmptyState
                 icon="🧾"
                 title="No regular costs yet"
-                body="Add your direct debits, standing orders and subscriptions."
                 action={
                   <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setPayment({})}>
                     Add a payment
@@ -179,7 +177,7 @@ export function CostsPage() {
                     ]}
                   />
                 </Card>
-                {r.items.length > 0 ? <Lists r={r} /> : <p className="money-quiet">Nothing regular yet — only the one-off costs below.</p>}
+                {r.items.length > 0 ? <Lists r={r} /> : <p className="money-quiet">Nothing regular yet.</p>}
               </div>
 
               <div className="money-col">
@@ -210,7 +208,7 @@ export function CostsPage() {
                         ))}
                       </ul>
                     </Card>
-                    <p className="money-quiet">Give them a date to see them in the budget and the forecast.</p>
+                    <p className="money-quiet">Not in the budget or forecast until dated.</p>
                   </section>
                 )}
                 {r.notCounted.length > 0 && (
@@ -252,7 +250,7 @@ export function CostsPage() {
                 <SameBillHistory />
                 <Card>
                   <p className="money-quiet">
-                    Yearly and quarterly costs are spread evenly across the months. The <Link to="/money/forecast">forecast</Link> shows when they are paid.
+                    Yearly and quarterly costs are spread evenly. The <Link to="/money/forecast">forecast</Link> shows when they are paid.
                   </p>
                 </Card>
                 <NoBankNote />

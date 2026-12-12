@@ -111,7 +111,7 @@ export function UtilitySheet({ target, onClose }: { target: { utility?: HouseUti
         </FieldRow>
         {elsewhere && (
           <p className="house-elsewhere" role="note">
-            This looks like it is already in {elsewhere} — Homewick will count it once.
+            Looks like it is already in {elsewhere}, so it counts once.
           </p>
         )}
         <FieldRow>
@@ -218,7 +218,7 @@ function Providers({ onAdd, onOpen }: { onAdd: (kind?: HouseUtilityKind) => void
   return (
     <>
       {list.length === 0 ? (
-        <EmptyState icon="🧾" title="No providers yet" body="Note who supplies the house and the account numbers." />
+        <EmptyState icon="🧾" title="No providers yet" />
       ) : (
         <>
           {monthly > 0 && (
@@ -235,7 +235,7 @@ function Providers({ onAdd, onOpen }: { onAdd: (kind?: HouseUtilityKind) => void
       )}
       {missing.length > 0 && (
         <section className="house-section" aria-label="Add a provider">
-          <p className="house-help">{list.length ? 'Still to add:' : 'Start with:'}</p>
+          <p className="house-help">Quick add:</p>
           <div className="house-quickadd">
             {missing.map((k) => (
               <Button key={k.value} onClick={() => onAdd(k.value)}>
@@ -295,7 +295,7 @@ function MeterSheet({ target, onClose }: { target: { meter?: HouseMeter; kind?: 
         </FieldRow>
         <TextField label="Where is it?" value={f.location} onChange={set('location')} placeholder="Cupboard under the stairs" maxLength={200} />
         <FieldRow>
-          <TextField label="Serial number" value={f.serial} onChange={set('serial')} hint="Printed on the meter itself." maxLength={60} />
+          <TextField label="Serial number" value={f.serial} onChange={set('serial')} maxLength={60} />
           <TextField label={meta.numberLabel} value={f.supplyNumber} onChange={set('supplyNumber')} hint="On your bill." maxLength={60} />
         </FieldRow>
         <TextField label="Name (only if you have two)" value={f.name} onChange={set('name')} placeholder="Garage" maxLength={60} />
@@ -371,7 +371,7 @@ function ReadingsSheet({ open, meters, only, onClose }: { open: boolean; meters:
       if (before && entry.value < before.value) {
         const newMeter = await confirmDialog({
           title: `${label(entry.meter)}: lower than last time?`,
-          body: `${num(entry.value)} is less than the ${num(before.value)} read on ${when(before)}. Check the number first. If the meter has been replaced, save it as a new meter. If the last reading was wrong, cancel and tap that reading to correct it.`,
+          body: `${num(entry.value)} is less than ${num(before.value)} on ${when(before)}. If the meter was replaced, save it as a new meter. If the last reading was wrong, cancel and correct it.`,
           confirmLabel: 'It’s a new meter',
         });
         if (!newMeter) return;
@@ -386,7 +386,7 @@ function ReadingsSheet({ open, meters, only, onClose }: { open: boolean; meters:
         const days = Math.round(high.days);
         const ok = await confirmDialog({
           title: `${label(entry.meter)}: much higher than usual?`,
-          body: `${num(entry.value)} would mean ${num(high.used)}${unit} used since ${when(high.before)}${days > 1 ? ` (${days} days)` : ''}${high.usualPerDay !== null ? `, when it is usually about ${num(high.usualPerDay)}${unit} a day` : ''}. Check the number on the meter — an extra digit is easy to type.`,
+          body: `${num(entry.value)} would mean ${num(high.used)}${unit} used since ${when(high.before)}${days > 1 ? ` (${days} days)` : ''}${high.usualPerDay !== null ? `, when it is usually about ${num(high.usualPerDay)}${unit} a day` : ''}. Check for an extra digit.`,
           confirmLabel: 'The number is right',
           cancelLabel: 'Check it',
         });
@@ -407,7 +407,7 @@ function ReadingsSheet({ open, meters, only, onClose }: { open: boolean; meters:
       const reading = after.readings.filter((r) => r.value === entry.value && r.date === on).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       if (reading) done.push({ meter: after, reading });
     }
-    if (repeats) toast(repeats === 1 && entries.length === 1 ? 'Already saved — that reading was saved a moment ago.' : `${repeats === entries.length ? 'All' : repeats} of those were already saved a moment ago.`, 'info');
+    if (repeats) toast(repeats === 1 && entries.length === 1 ? 'Already saved' : `${repeats === entries.length ? 'All' : repeats} already saved`, 'info');
     if (done.length) setSaved(done);
     else if (repeats) onClose();
   };
@@ -439,7 +439,7 @@ function ReadingsSheet({ open, meters, only, onClose }: { open: boolean; meters:
                 </strong>
                 <span className="muted"> · {usageWords(reading, meter.unit)}</span>
               </p>
-              <Attachments ownerType="house.reading" ownerId={reading.id} title="Photo of the meter" labels={['Meter photo']} accept="image/*" compact emptyHint="Add a photo as proof of the reading." />
+              <Attachments ownerType="house.reading" ownerId={reading.id} title="Photo of the meter" labels={['Meter photo']} accept="image/*" compact />
             </div>
           ))}
         </div>
@@ -498,7 +498,7 @@ function ReadingSheet({ target, onClose }: { target: { meter: HouseMeter; readin
     const n = toNumber(value);
     if (n === undefined || n === null) return setError('Just the numbers, like 12640');
     if (n === reading.value) return setError('That is the same number');
-    const after = await run(() => houseApi.correctReading(meter.id, reading.id, { value: n, ...(note.trim() ? { note: note.trim() } : {}) }), 'Corrected — the old reading is kept in the history');
+    const after = await run(() => houseApi.correctReading(meter.id, reading.id, { value: n, ...(note.trim() ? { note: note.trim() } : {}) }), 'Corrected');
     if (after) onClose();
   };
   return (
@@ -530,7 +530,7 @@ function ReadingSheet({ target, onClose }: { target: { meter: HouseMeter; readin
     >
       {isCorrected && (
         <p className="house-note house-warn" role="status">
-          Corrected by {who(reading.correctedBy)} on {shortDate(reading.correctedAt!.slice(0, 10))}. It is kept here for the record but no longer counts.
+          Corrected by {who(reading.correctedBy)} on {shortDate(reading.correctedAt!.slice(0, 10))}. Kept for the record but no longer counts.
         </p>
       )}
       {fixing ? (
@@ -553,7 +553,7 @@ function ReadingSheet({ target, onClose }: { target: { meter: HouseMeter; readin
             <Fact label="Saved by">{reading.createdBy ? who(reading.createdBy) : null}</Fact>
             <Fact label="Note">{reading.note}</Fact>
           </dl>
-          <Attachments ownerType="house.reading" ownerId={reading.id} title="Photo of the meter" labels={['Meter photo']} accept="image/*" emptyHint="Add a photo as proof of the reading." />
+          <Attachments ownerType="house.reading" ownerId={reading.id} title="Photo of the meter" labels={['Meter photo']} accept="image/*" />
         </>
       )}
     </Modal>
@@ -576,7 +576,7 @@ function MeterCard({ meter, onRead, onEdit, onReading }: { meter: HouseMeter; on
             {meta.label}
             {meter.name && ` · ${meter.name}`}
           </h2>
-          <span className="house-row__sub">{[meter.location, meter.serial && `S/N ${meter.serial}`, meter.supplyNumber && `${meter.kind === 'electricity' ? 'Supply number (MPAN)' : meter.kind === 'gas' ? 'Supply number (MPRN)' : 'Supply number'} ${meter.supplyNumber}`].filter(Boolean).join(' · ') || 'Tap the pencil to note where it is and its serial number'}</span>
+          <span className="house-row__sub">{[meter.location, meter.serial && `S/N ${meter.serial}`, meter.supplyNumber && `${meter.kind === 'electricity' ? 'Supply number (MPAN)' : meter.kind === 'gas' ? 'Supply number (MPRN)' : 'Supply number'} ${meter.supplyNumber}`].filter(Boolean).join(' · ')}</span>
         </div>
         <Button size="sm" variant="ghost" icon={<Pencil size={16} />} onClick={onEdit} aria-label={`Edit the ${meta.label.toLowerCase()} meter`} />
       </header>
@@ -598,7 +598,7 @@ function MeterCard({ meter, onRead, onEdit, onReading }: { meter: HouseMeter; on
               <span className="house-meter__value tabular">
                 {num(meter.averagePerDay, 1)} <small>{meter.unit} a day</small>
               </span>
-              {meter.estimatedCostPerDay !== null && <span className="house-stat__note">about {money(meter.estimatedCostPerDay)} a day at your tariff, before standing charges</span>}
+              {meter.estimatedCostPerDay !== null && <span className="house-stat__note">about {money(meter.estimatedCostPerDay)} a day, excluding standing charges</span>}
             </div>
           )}
         </div>
@@ -689,11 +689,7 @@ function Meters() {
   return (
     <>
       {meters.length === 0 ? (
-        <EmptyState
-          icon="🔢"
-          title="No meters yet"
-          body="Add your electricity, gas and water meters, then take a reading each month."
-        />
+        <EmptyState icon="🔢" title="No meters yet" />
       ) : (
         <>
           {meters.length > 1 && (
@@ -711,7 +707,7 @@ function Meters() {
 
       {missing.length > 0 && (
         <section className="house-section" aria-label="Add a meter">
-          <p className="house-help">{meters.length ? 'Add another meter:' : 'Add your meters:'}</p>
+          <p className="house-help">Quick add:</p>
           <div className="house-quickadd">
             {missing.map((k) => (
               <Button key={k.value} onClick={() => setSheet({ kind: k.value })}>
@@ -776,7 +772,6 @@ export function UtilitiesPage() {
   return (
     <HousePage
       title="Bills and meters"
-      subtitle="Who supplies the house, what it costs, and the meter readings"
       actions={
         tab === 'providers' ? (
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>

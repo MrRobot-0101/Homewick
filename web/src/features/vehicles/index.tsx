@@ -20,7 +20,6 @@ export default function VehiclesFeature() {
         <EmptyState
           icon="🚗"
           title="This bit is for the grown-ups"
-          body="The car's MOT, insurance and payments live here. Nothing you need to worry about."
           action={
             <Button variant="primary" onClick={() => navigate('/')}>
               Back to Today

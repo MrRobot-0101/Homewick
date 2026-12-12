@@ -97,7 +97,7 @@ function ServiceEditor({ v, target, onClose }: { v: VehicleDetail; target: Servi
         <Field label="What was done?">
           <TextArea value={work} onChange={(e) => setWork(e.target.value)} maxLength={2000} placeholder="Annual service, two front tyres, brake pads…" />
         </Field>
-        {entry ? <Attachments ownerType="vehicles.service" ownerId={entry.id} title="Invoice" labels={['Invoice', 'Receipt', 'MOT certificate']} compact /> : <p className="veh-footnote">Save it first, then open it again to attach the invoice.</p>}
+        {entry ? <Attachments ownerType="vehicles.service" ownerId={entry.id} title="Invoice" labels={['Invoice', 'Receipt', 'MOT certificate']} compact /> : <p className="veh-footnote">Save first to attach an invoice.</p>}
       </form>
     </Modal>
   );
@@ -185,12 +185,12 @@ export function OverviewTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'chargi
   const remove = useRemoveVehicle({ onSuccess: () => toast('Deleted'), onError: toastError });
 
   const setArchived = (archived: boolean) =>
-    update.mutate({ id: v.id, patch: { archived } }, { onSuccess: () => toast(archived ? 'Moved to cars you no longer have — no more reminders' : 'Back with your current cars', 'success'), onError: toastError });
+    update.mutate({ id: v.id, patch: { archived } }, { onSuccess: () => toast(archived ? 'Moved to cars you no longer have' : 'Back with your current cars', 'success'), onError: toastError });
 
   const del = async () => {
     const ok = await confirmDialog({
       title: `Delete ${v.nickname}?`,
-      body: 'Its dates, service history, mileage, finance details and files all go for good. If you have sold it and just want it out of the way, choose “We no longer have it” instead.',
+      body: 'Its dates, history, mileage, finance and files go for good. If you sold it, choose “We no longer have it” instead.',
       confirmLabel: 'Delete',
       danger: true,
     });

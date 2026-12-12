@@ -188,7 +188,6 @@ export function ContactsPage() {
   return (
     <HousePage
       title="Contacts"
-      subtitle="Trusted tradespeople — the ones you would ring again"
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
           Add
@@ -201,7 +200,6 @@ export function ContactsPage() {
         </span>
         <span className="house-linkcard__text">
           <strong>Emergency numbers and where things are</strong>
-          <span>Gas leak, power cut, the stopcock and the fuse box</span>
         </span>
         <ChevronRight size={20} aria-hidden className="house-chevron" />
       </Link>
@@ -213,11 +211,7 @@ export function ContactsPage() {
       ) : (
         <>
           {contacts.length === 0 && (
-            <EmptyState
-              icon="🧑‍🔧"
-              title="No tradespeople saved yet"
-              body="Save the plumbers and electricians you would ring again."
-            />
+            <EmptyState icon="🧑‍🔧" title="No tradespeople saved yet" />
           )}
           {groups.map(([trade, list]) => (
             <section key={trade} className="house-section" aria-label={trade}>
@@ -234,7 +228,7 @@ export function ContactsPage() {
           ))}
           {suggestions.length > 0 && (
             <section className="house-section" aria-label="Add a tradesperson">
-              <p className="house-help">{contacts.length ? 'Worth having before you need them:' : 'Start with the ones you would need in a hurry:'}</p>
+              <p className="house-help">Quick add:</p>
               <div className="house-quickadd">
                 {suggestions.map((t) => (
                   <Button key={t} onClick={() => setSheet({ trade: t })}>

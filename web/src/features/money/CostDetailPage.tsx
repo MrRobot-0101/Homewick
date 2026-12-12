@@ -80,17 +80,17 @@ function PrefsCard({ c }: { c: MoneyCommitmentDetail }) {
         checked={!c.ignored}
         onChange={(v) => change({ ignored: !v })}
         label="Count this in the budget"
-        description="Switch off if it is already counted somewhere else."
+        description="Switch off if counted elsewhere."
       />
       {(c.kind === 'renewal' || c.subscription) && (
         <div className="money-form">
           <div className="money-form__row">
             {c.kind === 'renewal' && (
-              <Field label="Notice period" hint="Days of notice needed before it ends">
+              <Field label="Notice period" hint="In days">
                 <TextInput inputMode="numeric" value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="30" />
               </Field>
             )}
-            <Field label="Where to cancel" hint="A link to the cancel or account page">
+            <Field label="Where to cancel">
               <TextInput type="url" value={cancel} onChange={(e) => setCancel(e.target.value)} placeholder="https://" />
             </Field>
           </div>
@@ -120,15 +120,15 @@ function CountingNotes({ c }: { c: MoneyCommitmentDetail }) {
       {c.duplicateOf && (
         <div className="money-callout">
           <p>
-            <strong>Counted once — also in {c.duplicateOf.sourceLabel}.</strong> This looks like the same bill as{' '}
-            <Link to={costPath(c.duplicateOf.ref)}>“{c.duplicateOf.label}”</Link>, which is counted, so this one is left out of every total.
+            <strong>Counted once, also in {c.duplicateOf.sourceLabel}.</strong> Same bill as{' '}
+            <Link to={costPath(c.duplicateOf.ref)}>“{c.duplicateOf.label}”</Link>, so this one is left out of every total.
           </p>
           <Switch checked={false} onChange={(v) => v && change({ separate: true, sameAs: null }, 'Both are counted now')} label="These are two different bills" description="Count both." />
         </div>
       )}
       {!c.duplicateOf && c.separate && (
         <div className="money-callout">
-          <Switch checked onChange={(v) => !v && change({ separate: false }, 'Homewick will count them once if they match')} label="These are two different bills" description="Both are counted." />
+          <Switch checked onChange={(v) => !v && change({ separate: false }, 'Counted once if they match')} label="These are two different bills" description="Both are counted." />
         </div>
       )}
       {c.alsoIn.length > 0 && (
@@ -140,13 +140,13 @@ function CountingNotes({ c }: { c: MoneyCommitmentDetail }) {
               {a.sourceLabel} (<Link to={costPath(a.ref)}>{a.label}</Link>)
             </span>
           ))}
-          ; it is left out there so it is not added twice.
+          , left out there.
         </p>
       )}
       {c.lookalike && (
         <div className="money-callout money-callout--warning">
           <p>
-            <strong>This looks like the same cost as “{c.lookalike.label}” in {c.lookalike.sourceLabel}.</strong> Both are counted at the moment. If they are one bill, count it once.
+            <strong>This looks like the same cost as “{c.lookalike.label}” in {c.lookalike.sourceLabel}.</strong> Both are counted now.
           </p>
           <div className="money-actions">
             <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => change({ sameAs: c.lookalike!.ref }, 'Counted once')}>
@@ -161,7 +161,7 @@ function CountingNotes({ c }: { c: MoneyCommitmentDetail }) {
       {c.partOf && (
         <Link to={costPath(c.partOf.ref)} className="money-callout money-callout--link">
           <span>
-            <strong>Part of “{c.partOf.label}”.</strong> It is already inside that figure, so it is shown there as a breakdown and not counted by itself.
+            <strong>Part of “{c.partOf.label}”.</strong> Included in that figure, not counted separately.
           </span>
           <ChevronRight size={18} aria-hidden />
         </Link>
@@ -175,17 +175,17 @@ function CountingNotes({ c }: { c: MoneyCommitmentDetail }) {
               <Link to={costPath(p.ref)}>{p.label.toLowerCase()}</Link> about {p.frequency === 'one-off' ? gbp(p.amount) : `${gbp(p.monthly)} a month`}
             </span>
           ))}
-          . Already included above, so not added on top.
+          . Included above, not added on top.
         </p>
       )}
       {c.overdue && c.nextDue && (
         <p className="money-callout money-callout--warning">
-          <strong>Its date has passed</strong> ({longDate(c.nextDue)}) and it is still to pay, so it is counted as due now.
+          <strong>Overdue</strong> ({longDate(c.nextDue)}), so counted as due now.
         </p>
       )}
       {c.startsOn && (
         <p className="money-callout">
-          <strong>Starts on {longDate(c.startsOn)}.</strong> Nothing is counted or reminded before the first payment.
+          <strong>Starts on {longDate(c.startsOn)}.</strong> Not counted or reminded until then.
         </p>
       )}
     </>
@@ -217,7 +217,7 @@ export function CostDetailPage() {
         {query.isPending ? (
           <LoadingBlock />
         ) : missing ? (
-          <EmptyState icon="🧾" title="That cost isn't here any more" body="It may have been deleted, or the part of Homewick it came from has been switched off." action={<Button onClick={() => navigate('/money/costs')}>Back to running costs</Button>} />
+          <EmptyState icon="🧾" title="That cost isn't here any more" body="It was deleted, or its area is switched off." action={<Button onClick={() => navigate('/money/costs')}>Back to running costs</Button>} />
         ) : (
           <LoadError what="this cost" error={query.error} onRetry={() => void query.refetch()} />
         )}
@@ -230,12 +230,12 @@ export function CostDetailPage() {
   const elsewhere = !isPayment && c.kind !== 'goal';
   const del = async () => {
     if (!c.sourceId) return;
-    if (!(await confirmDialog({ title: `Delete ${c.label}?`, body: 'It is taken out of the budget, the forecast and the list of upcoming payments. This does not cancel anything with the company.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete ${c.label}?`, body: 'It leaves the budget and forecast. This does not cancel it with the company.', confirmLabel: 'Delete', danger: true }))) return;
     removePayment.mutate(c.sourceId, { onSuccess: () => toast('Deleted'), onError: toastError });
     navigate('/money/costs', { replace: true });
   };
   const dropChange = async (change: MoneyPriceChange) => {
-    if (!(await confirmDialog({ title: 'Remove this price change?', body: change.upcoming ? 'The price stays as it is now.' : 'Only the note in the history is removed; the price now stays as it is.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirmDialog({ title: 'Remove this price change?', body: change.upcoming ? 'The price stays as it is now.' : 'Only the history entry goes; the current price stays.', confirmLabel: 'Remove', danger: true }))) return;
     removeChange.mutate(change.id, { onError: toastError });
   };
 
@@ -274,9 +274,9 @@ export function CostDetailPage() {
             <Stat label="Each year" value={gbp(c.yearly)} note={c.rises.length > 0 && c.yearlyAfterRises !== c.yearly ? `${gbp(c.yearlyAfterRises)} after the price change` : undefined} />
           )}
         </div>
-        {c.costKind === 'estimated' && <p className="money-quiet">Homewick’s best guess. Spending you log in the same category takes its place.</p>}
-        {c.costKind === 'allowance' && <p className="money-quiet">A spending limit you set, not a bill. What you log in the same category counts instead.</p>}
-        {c.costKind === 'planned' && <p className="money-quiet">Planned, not a bill yet. It counts in the month it is due.</p>}
+        {c.costKind === 'estimated' && <p className="money-quiet">An estimate. Spending you log in this category takes its place.</p>}
+        {c.costKind === 'allowance' && <p className="money-quiet">A spending limit, not a bill. Spending you log in this category counts instead.</p>}
+        {c.costKind === 'planned' && <p className="money-quiet">Planned, not a bill yet. Counts in the month it is due.</p>}
         <div className="money-actions">
           {isPayment && (
             <Button variant="primary" icon={<Pencil size={18} />} disabled={!payment.data} onClick={() => payment.data && setEditor({ payment: payment.data })}>
@@ -294,7 +294,7 @@ export function CostDetailPage() {
             </Button>
           )}
           {c.subscription && (
-            <Button icon={<ThumbsUp size={18} />} loading={reviewed.isPending} onClick={() => reviewed.mutate(c.ref, { onSuccess: () => toast('Noted — Homewick will ask again in a year', 'success'), onError: toastError })}>
+            <Button icon={<ThumbsUp size={18} />} loading={reviewed.isPending} onClick={() => reviewed.mutate(c.ref, { onSuccess: () => toast('Noted. Asking again in a year', 'success'), onError: toastError })}>
               Still worth it
             </Button>
           )}
@@ -309,7 +309,7 @@ export function CostDetailPage() {
       {c.paidBy && (
         <Link to={costPath(c.paidBy.ref)} className="money-callout money-callout--link">
           <span>
-            <strong>Counted once.</strong> Your payment “{c.paidBy.label}” ({priceEach(c.paidBy.amount, c.paidBy.frequency)}) pays for this, so only that payment is in the totals.
+            <strong>Counted once.</strong> Paid by “{c.paidBy.label}” ({priceEach(c.paidBy.amount, c.paidBy.frequency)}), so only that payment is in the totals.
           </span>
           <ChevronRight size={18} aria-hidden />
         </Link>
@@ -317,14 +317,14 @@ export function CostDetailPage() {
       {c.linkedTo && !c.linkedTo.missing && (
         <Link to={c.linkedTo.url} className="money-callout money-callout--link">
           <span>
-            <strong>This pays for “{c.linkedTo.label}”.</strong> The two are counted once, as this payment.
+            <strong>This pays for “{c.linkedTo.label}”.</strong> Counted once, as this payment.
           </span>
           <ChevronRight size={18} aria-hidden />
         </Link>
       )}
       {c.linkedTo?.missing && (
         <p className="money-callout">
-          <strong>This paid for something that is not there any more</strong> — it was deleted, or that part of Homewick is switched off. This payment is counted by itself.
+          <strong>What this paid for is gone.</strong> This payment is counted by itself.
         </p>
       )}
       <CountingNotes c={c} />
@@ -377,10 +377,10 @@ export function CostDetailPage() {
               <Card>
                 <p className="money-quiet">
                   {c.paidBy
-                    ? `Your payment “${c.paidBy.label}” is what leaves the account for this, so price changes are tracked on that payment.`
+                    ? `Tracked on “${c.paidBy.label}”.`
                     : c.trackable
                     ? 'None on record.'
-                    : 'This figure comes from another part of Homewick.'}
+                    : `Set in ${c.sourceLabel}.`}
                 </p>
               </Card>
             ) : (

@@ -278,12 +278,12 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
 
         <button type="button" className="money-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
           <ChevronDown size={18} aria-hidden className={clsx(more && 'is-open')} />
-          {more ? 'Fewer details' : 'More: contract, free trial, cancel link, notes'}
+          {more ? 'Fewer details' : 'More details'}
         </button>
         {more && (
           <>
             <div className="money-form__row">
-              <Field label="Contract ends" hint="The end of the minimum term.">
+              <Field label="Contract ends">
                 <TextInput type="date" value={contractEnd} onChange={(e) => setContractEnd(e.target.value)} />
               </Field>
               <Field label="Notice needed (days)" error={errors.notice}>
@@ -291,7 +291,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
               </Field>
             </div>
             {monthly && (
-              <Field label="First payment" hint="Only for a payment that has not started yet.">
+              <Field label="First payment" hint="If it has not started yet.">
                 <TextInput type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
               </Field>
             )}
@@ -299,7 +299,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
               <Field label="Free trial ends" hint="Nothing is counted until then.">
                 <TextInput type="date" value={trialEnds} onChange={(e) => setTrialEnds(e.target.value)} />
               </Field>
-              <Field label="Last payment" hint="For payments that stop, like a loan.">
+              <Field label="Last payment">
                 <TextInput type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
               </Field>
             </div>
@@ -307,10 +307,10 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
               <TextInput inputMode="url" value={cancelUrl} onChange={(e) => setCancelUrl(e.target.value)} placeholder="https://…" />
             </Field>
             {(linkable.length > 0 || linked) && (
-              <Field label="Is this the same as something Homewick already counts?" hint="Linking them means it is only counted once.">
+              <Field label="Same as something already counted?" hint="Linked, it counts once.">
                 <Select value={linked} onChange={(e) => setLinked(e.target.value)}>
                   <option value="">No — count it on its own</option>
-                  {linkGone && <option value={linked}>Something that is not there any more (deleted, or its area is switched off)</option>}
+                  {linkGone && <option value={linked}>Something no longer there</option>}
                   {linkable.map((c) => (
                     <option key={c.ref} value={c.ref}>
                       {c.label} · {c.sourceLabel} · {priceEach(c.amount, c.frequency)}

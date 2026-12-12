@@ -106,7 +106,7 @@ export function GoalEditor({ target, onClose, onSaved }: { target: { goal?: Savi
           </Field>
         </div>
         <div className="money-form__row">
-          <Field label="Put aside each month" hint="Optional — it then counts as a cost in the budget." error={errors.monthly}>
+          <Field label="Put aside each month" hint="Optional. Counts as a cost in the budget." error={errors.monthly}>
             <AmountInput value={monthly} onChange={setMonthly} placeholder="0" />
           </Field>
           {!editing && (

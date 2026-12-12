@@ -43,7 +43,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
         <div className="veh-cardhead">
           <h2>Charging plan</h2>
         </div>
-        <p className="veh-quiet">Add the battery size in the car’s details to plan charging.</p>
+        <p className="veh-quiet">Add the battery size in the car’s details.</p>
       </Card>
     );
   }
@@ -67,8 +67,8 @@ function PlanCard({ v }: { v: VehicleDetail }) {
             <Zap size={20} aria-hidden />
           </span>
           <span className="veh-entry__text">
-            <strong>{onlyDaytimeMissing ? 'Add your daytime price too' : 'Tell Homewick what you pay for electricity'}</strong>
-            <span>{onlyDaytimeMissing ? `Homewick has your overnight rate (${rate(setup!.offPeakRate!)} a unit).` : 'Then it can cost a charge and find the cheapest time'}</span>
+            <strong>{onlyDaytimeMissing ? 'Add your daytime price too' : 'Add what you pay for electricity'}</strong>
+            {onlyDaytimeMissing && <span>Overnight rate: {rate(setup!.offPeakRate!)} a unit</span>}
           </span>
           <ChevronRight size={18} aria-hidden className="veh-card__go" />
         </Link>
@@ -86,7 +86,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
           {!plan.flatRate && plan.saving !== null && plan.costNow !== null && plan.saving >= 0.01 && <Stat value={pence2(plan.saving)} label="less than charging now" hint={`${pence2(plan.costNow)} if you started now`} />}
         </div>
       )}
-      {plan.finishesLate && <p className="veh-note veh-note--warning">Even starting now it will not quite be done by {readyBy} — it will carry on a little past that.</p>}
+      {plan.finishesLate && <p className="veh-note veh-note--warning">Even starting now, it will not be done by {readyBy}.</p>}
       {plan.pricesEstimated && <p className="veh-footnote">Part of this uses today’s prices until tomorrow’s are out.</p>}
 
       <form className="veh-whatif" onSubmit={(e) => e.preventDefault()} noValidate>
@@ -126,9 +126,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
           </Button>
         )}
       </div>
-      <p className="veh-footnote">
-        {plan.status === 'typical' && from === '' ? 'The battery level is not known, so this is a typical top-up from 30%.' : 'Change the numbers to try something different.'}
-      </p>
+      {plan.status === 'typical' && from === '' && <p className="veh-footnote">Battery level unknown, so this assumes a top-up from 30%.</p>}
     </Card>
   );
 }
@@ -238,7 +236,7 @@ function ChargeEditor({ v, target, onClose }: { v: VehicleDetail; target: Charge
             onChange={setCost}
             before="£"
             error={err('cost')}
-            hint={location === 'home' ? (homeRate !== null ? `Leave empty and Homewick uses your home rate (${rate(homeRate)} a unit).` : 'Optional') : 'What the charger took'}
+            hint={location === 'home' ? (homeRate !== null ? `Leave empty to use your home rate (${rate(homeRate)} a unit).` : 'Optional') : 'What the charger took'}
           />
         </div>
         <div className="veh-form__row">
@@ -347,8 +345,8 @@ export function ChargingTab({ v }: { v: VehicleDetail }) {
             </div>
             <PriceChart slots={prices} window={window} />
             <p className="veh-footnote">
-              The next 24 hours, half hour by half hour{window ? '. The coloured bars are tonight’s planned charge' : ''}.
-              {prices.some((p) => p.estimated) ? ' Paler bars are stand-ins until the real prices are published.' : ''}
+              Next 24 hours.{window ? ' Coloured bars: tonight’s charge.' : ''}
+              {prices.some((p) => p.estimated) ? ' Paler bars are estimates.' : ''}
             </p>
           </Card>
         )}
@@ -375,7 +373,6 @@ export function ChargingTab({ v }: { v: VehicleDetail }) {
           </span>
           <span className="veh-entry__text">
             <strong>Electricity for charging</strong>
-            <span>What you pay, cheaper overnight hours, and the evening reminder</span>
           </span>
           <ChevronRight size={18} aria-hidden className="veh-card__go" />
         </Link>

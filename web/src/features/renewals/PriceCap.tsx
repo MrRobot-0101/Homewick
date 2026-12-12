@@ -85,7 +85,7 @@ export function CapStaleNote({ cap, onEnterQuote }: { cap: EnergyPriceCapOvervie
       <TriangleAlert size={20} aria-hidden />
       <div>
         <p>
-          <strong>Homewick’s price cap figures are out of date.</strong> {cap.staleMessage}
+          <strong>Price cap figures out of date.</strong> {cap.staleMessage}
         </p>
         <div className="rnw-stale__actions">
           <Button onClick={onEnterQuote}>Enter the current cap for us</Button>
@@ -417,7 +417,7 @@ export function PriceCapPanel({ cap }: { cap: EnergyPriceCapOverview }) {
 
             <h3 className="rnw-cap__sub">History</h3>
             {cap.history.length === 0 ? (
-              <p className="rnw-quiet">No changes yet: Homewick is using the figures it came with.</p>
+              <p className="rnw-quiet">No changes yet.</p>
             ) : (
               <>
                 <ul className="rnw-cap__history">

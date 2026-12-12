@@ -33,22 +33,22 @@ function groupRenewals(active: RenewalView[], thisYear: string): Group[] {
 
 /** The entry card for the Energy check page, with the current verdict when there is one. */
 function EnergyEntry({ comparison }: { comparison: EnergyComparison | undefined }) {
-  let line = 'See how your gas and electricity tariff compares with the price cap.';
+  let line = 'Compare your tariff with the price cap.';
   let pill: { tone: 'accent' | 'warning' | 'good'; label: string } | null = null;
   if (comparison?.available && comparison.currentAnnualCost !== null) {
     const cost = `About ${pounds(comparison.currentAnnualCost)} a year`;
     if (comparison.verdict === 'switch') {
       pill = { tone: 'accent', label: 'You could save' };
-      line = `${cost}. One of the reference tariffs looks clearly cheaper.`;
+      line = cost;
     } else if (comparison.verdict === 'check') {
       pill = { tone: 'warning', label: 'Worth checking' };
-      line = `${cost}. It is worth a look at what else is on offer.`;
+      line = cost;
     } else {
       pill = { tone: 'good', label: 'Looks fine' };
-      line = `${cost}. Nothing Homewick can see clearly beats it.`;
+      line = cost;
     }
   } else if (comparison && !comparison.available) {
-    line = 'Add your tariff from a bill to see how it compares with the price cap.';
+    line = 'Add your tariff to compare.';
   }
   return (
     <Link to="/renewals/energy" className={clsx('rnw-energy-entry', pill && `rnw-energy-entry--${pill.tone}`)}>
@@ -99,7 +99,6 @@ export function ListPage() {
   return (
     <Page
       title="Renewals"
-      subtitle="Insurance, bills and anything else that comes round"
       className="rnw"
       actions={
         <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
@@ -117,7 +116,6 @@ export function ListPage() {
         <EmptyState
           icon="🗓️"
           title={archived.length ? 'Nothing coming up' : 'Nothing to renew yet'}
-          body="Add the things that come round every year: insurance, the MOT, your energy deal."
           action={
             <div className="rnw-starters">
               {STARTERS.map((k) => (
@@ -141,7 +139,7 @@ export function ListPage() {
                 <>
                   {' · '}
                   <Link to="/money/costs" className="rnw-summary__link">
-                    See them in the household budget
+                    See them in the budget
                   </Link>
                 </>
               )}
