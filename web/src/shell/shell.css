@@ -2,16 +2,24 @@
 .shell__sidebar { display: none; }
 .shell__topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(56px + var(--safe-top)); padding: var(--safe-top) calc(var(--space-4) + var(--safe-right)) 0 calc(var(--space-4) + var(--safe-left)); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); }
 .shell__topbrand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); }
-/* A long household name shortens rather than wrapping onto a second line under the actions. */
-.shell__topbrand { min-width: 0; }
-.shell__topbrand strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.12; }
+/* The name takes the room the actions leave, wrapping between words. It never shrinks below its longest word
+   (no letter-by-letter column); when even that doesn't fit (a narrow phone with large text), the actions move
+   onto a second row instead. */
+.shell__topbar { flex-wrap: wrap; row-gap: 0; }
+.shell__topbrand { flex: 1 1 0; min-width: auto; min-height: var(--tap); }
+.shell__topbrand strong { overflow-wrap: break-word; line-height: 1.12; }
 /* Never cut the household's name off: longer names step down a size and wrap (householdNameSize in AppShell.tsx). */
 .shell__topbrand strong.is-name-md { font-size: var(--text-md); }
 .shell__topbrand strong.is-name-sm { font-size: var(--text-sm); }
 .shell__topbrand strong.is-name-xs { font-size: var(--text-xs); line-height: 1.1; }
 .shell__topbrand strong.is-name-xxs { font-size: 0.6875rem; line-height: 1.08; }
 .shell__topbrand:hover { text-decoration: none; }
-.shell__topactions { display: flex; align-items: center; gap: var(--space-2); }
+.shell__topactions { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-left: auto; }
+@media (max-width: 359px) {
+  /* Every pixel counts on the narrowest phones: the name alone links home, and the 44px buttons space themselves. */
+  .shell__topbrand .logo { display: none; }
+  .shell__topactions { gap: 0; }
+}
 .shell__main { flex: 1; min-width: 0; padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); padding-left: var(--safe-left); padding-right: var(--safe-right); }
 
 .shell__bottomnav { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; height: calc(var(--nav-height) + var(--safe-bottom)); padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--border); }

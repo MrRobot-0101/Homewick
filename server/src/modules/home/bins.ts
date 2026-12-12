@@ -2,8 +2,9 @@ import vm from 'node:vm';
 import * as rruleNs from 'rrule';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { Bin, BinCollection, BinOverride, ID, IsoDate } from '@hearth/shared';
-import type { Migration } from '../../core/types.js';
+import type { Bin, BinCollection, BinOverride, ID, IsoDate, SearchHit } from '@hearth/shared';
+import type { Actor, Migration } from '../../core/types.js';
+import { whoDid } from '../../core/platform/names.js';
 import { addDays, badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { isRealDate, queryString, safeTimezone, warn } from './common.js';
 
@@ -453,6 +454,35 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     return upcoming(days);
   });
 
+  /** "Tue 15 Dec". */
+  const shortDay = (date: IsoDate): string =>
+    new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+
+  /** Bin day changes go in the Activity log, like changes everywhere else. */
+  const logChange = (actor: Actor, summary: string, recordId: string) =>
+    app.services.activity?.record({ module: 'bins', action: 'updated', recordType: 'bins.collection', recordId, summary, url: '/settings/bins', actor });
+
+  /* Search: "bin", "bins", "recycling" or a bin's own name finds the bins and their next collection. */
+  const BIN_WORDS = /^(bins?|bin days?|bin night|collections?|rubbish|refuse|waste|dustbins?|wheelie bins?)$/i;
+  app.services.search?.provider('bins', (query) => {
+    const q2 = query.trim().toLowerCase();
+    const bins = (q.active.all() as BinRow[]).filter((b) => BIN_WORDS.test(q2) || b.name.toLowerCase().includes(q2));
+    if (!bins.length) return [];
+    const next = upcoming(60);
+    return bins.map((b): SearchHit => {
+      const due = next.find((c) => c.bins.some((x) => x.id === b.id));
+      return {
+        module: 'bins',
+        type: 'bin',
+        id: b.id,
+        title: `${b.name} bin`.replace(/\bbin bin$/i, 'bin'),
+        subtitle: due ? `Next out ${shortDay(due.date)}` : 'Bin day',
+        url: '/settings/bins',
+        date: due?.date ?? null,
+      };
+    });
+  });
+
   app.get('/api/bins/overrides', async (): Promise<BinOverride[]> => (q.overrides.all() as OverrideRow[]).map(toOverride));
 
   app.post('/api/bins/overrides', { config: { adult: true } }, async (req): Promise<BinOverride> => {
@@ -477,6 +507,11 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     // Overrides for collections long gone are of no further use.
     q.pruneOverrides.run({ cutoff: addDays(today(), -90) });
     app.bus.publish('bins');
+    logChange(
+      req,
+      input.newDate ? `${whoDid(app, req)} moved the ${bin.name} collection from ${shortDay(input.originalDate)} to ${shortDay(input.newDate)}` : `${whoDid(app, req)} marked the ${bin.name} collection on ${shortDay(input.originalDate)} as not happening`,
+      row.id,
+    );
     return toOverride(row);
   });
 
@@ -485,6 +520,8 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     if (!row) throw notFound('No such change to a collection');
     q.removeOverride.run(row.id);
     app.bus.publish('bins');
+    const bin = q.get.get(row.bin_id) as BinRow | undefined;
+    if (bin) logChange(req, `${whoDid(app, req)} put the ${bin.name} collection on ${shortDay(row.original_date)} back to its usual day`, row.id);
     return { ok: true };
   });
 

@@ -200,8 +200,10 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
-      // Hand focus back to whatever opened the dialog.
-      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+      // Hand focus back to whatever opened the dialog. A dialog opened by a link from another page (Today's
+      // "Add event") has no opener left: start from the page's own content rather than the top of the menus.
+      if (opener && opener !== document.body && document.contains(opener)) opener.focus({ preventScroll: true });
+      else document.getElementById('main')?.focus({ preventScroll: true });
     };
   }, [open]);
   if (!open) return null;
@@ -232,7 +234,11 @@ export function Field({ label, hint, error, children }: { label?: ReactNode; hin
     <label className="h-field">
       {label && <span className="h-field__label">{label}</span>}
       {children}
-      {error ? <span className="h-field__error">{error}</span> : hint ? <span className="h-field__hint">{hint}</span> : null}
+      {!error && hint ? <span className="h-field__hint">{hint}</span> : null}
+      {/* Always there, so a screen reader hears an error as soon as it appears. */}
+      <span className="h-field__live" aria-live="polite">
+        {error ? <span className="h-field__error">{error}</span> : null}
+      </span>
     </label>
   );
 }
@@ -297,11 +303,32 @@ export function Chip({ children, selected, color, onClick, icon }: { children: R
 }
 
 export const SWATCHES = ['#D9603B', '#C2912B', '#3E8E5A', '#2F7F86', '#4A6FC4', '#8A5CB8', '#C74B7A', '#7A6A58', '#1E2430', '#6B8E23'];
+/** What a screen reader says for each colour, instead of a hex code. */
+const SWATCH_NAMES: Record<string, string> = {
+  '#d9603b': 'Orange',
+  '#c2912b': 'Gold',
+  '#3e8e5a': 'Green',
+  '#2f7f86': 'Teal',
+  '#4a6fc4': 'Blue',
+  '#8a5cb8': 'Purple',
+  '#c74b7a': 'Pink',
+  '#7a6a58': 'Brown',
+  '#1e2430': 'Charcoal',
+  '#6b8e23': 'Olive',
+  // Bin colours (Settings → Bins).
+  '#2b2f36': 'Black',
+  '#6b7280': 'Grey',
+  '#2f6fb5': 'Blue',
+  '#7a5230': 'Brown',
+  '#c23b3b': 'Red',
+  '#e0a21a': 'Yellow',
+};
+export const colourName = (c: string) => SWATCH_NAMES[c.toLowerCase()] ?? 'Custom colour';
 export function ColorPicker({ value, onChange, colors = SWATCHES }: { value: string; onChange: (c: string) => void; colors?: string[] }) {
   return (
     <div className="h-swatches" role="radiogroup" aria-label="Colour">
       {colors.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={c.toLowerCase() === value?.toLowerCase()} aria-label={c} className="h-swatch" style={{ background: c }} onClick={() => onChange(c)}>
+        <button key={c} type="button" role="radio" aria-checked={c.toLowerCase() === value?.toLowerCase()} aria-label={colourName(c)} title={colourName(c)} className="h-swatch" style={{ background: c }} onClick={() => onChange(c)}>
           {c.toLowerCase() === value?.toLowerCase() && <Check size={16} color="#fff" strokeWidth={3} />}
         </button>
       ))}
@@ -345,9 +372,12 @@ export function AvatarStack({ memberIds, size = 24, max = 4 }: { memberIds: ID[]
   );
 }
 
-/** Pick one or several family members. With `multiple`, an empty selection means "everyone". */
-export function MemberPicker(props: { multiple: true; value: ID[]; onChange: (ids: ID[]) => void; allowNone?: never } | { multiple?: false; value: ID | null; onChange: (id: ID | null) => void; allowNone?: boolean }) {
-  const members = useMembers();
+/** Pick one or several family members. With `multiple`, an empty selection means "everyone". `grownUpsOnly` offers only the grown-ups. */
+export function MemberPicker(
+  props: ({ multiple: true; value: ID[]; onChange: (ids: ID[]) => void; allowNone?: never } | { multiple?: false; value: ID | null; onChange: (id: ID | null) => void; allowNone?: boolean }) & { grownUpsOnly?: boolean },
+) {
+  const all = useMembers();
+  const members = props.grownUpsOnly ? all.filter((m) => m.role !== 'child') : all;
   const selected = props.multiple ? props.value : props.value ? [props.value] : [];
   const toggle = (id: ID) => {
     if (props.multiple) props.onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);

@@ -7,7 +7,7 @@ import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
 import { Avatar, IconButton, confirmDialog, toast, toastError } from '../../ui';
 import { AlbumPicker } from './AlbumPicker';
 import { Menu } from './Menu';
-import { bulkFailureMessage, useDeletePhotos, useMovePhotos, useUpdateAlbum, useUpdatePhoto } from './data';
+import { bulkFailureMessage, useDeletePhotos, useMovePhotos, useRemoveRights, useUpdateAlbum, useUpdatePhoto } from './data';
 import { aspectOf, photoDay } from './format';
 
 const MAX_ZOOM = 4;
@@ -88,6 +88,7 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
   const updatePhoto = useUpdatePhoto();
   const updateAlbum = useUpdateAlbum();
   const deletePhotos = useDeletePhotos();
+  const rights = useRemoveRights();
   const movePhotos = useMovePhotos();
 
   const [chrome, setChrome] = useState(true);
@@ -492,14 +493,16 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
         <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={`${photo.originalUrl}${photo.originalUrl.includes('?') ? '&' : '?'}download=1`} download aria-label="Download original" title="Download original">
           <Download size={21} />
         </a>
-        <IconButton label="Delete photo" onClick={remove}>
-          <Trash2 size={21} />
-        </IconButton>
+        {rights.photo(photo) && (
+          <IconButton label="Delete photo" onClick={remove}>
+            <Trash2 size={21} />
+          </IconButton>
+        )}
         <Menu
           label="More"
           items={[
             { label: isCover ? 'This is the album cover' : 'Set as album cover', icon: <ImageIcon size={18} />, onSelect: setAsCover, disabled: isCover },
-            { label: 'Move to another album', icon: <FolderInput size={18} />, onSelect: () => setMoving(true) },
+            ...(rights.photo(photo) ? [{ label: 'Move to another album', icon: <FolderInput size={18} />, onSelect: () => setMoving(true) }] : []),
           ]}
         />
       </header>
@@ -516,7 +519,7 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
               </span>
             )}
           </div>
-          <button type="button" className={clsx('ph-lb__fav', photo.favorite && 'is-on')} aria-pressed={photo.favorite} onClick={toggleFavourite}>
+          <button type="button" className={clsx('ph-lb__fav', photo.favorite && 'is-on')} aria-pressed={photo.favorite} title="Favourites show on the wall display" onClick={toggleFavourite}>
             <Heart size={18} fill={photo.favorite ? 'currentColor' : 'none'} />
             <span>{photo.favorite ? 'On the wall display' : 'Show on the wall display'}</span>
           </button>

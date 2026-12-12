@@ -76,7 +76,7 @@ function Sheet({ event: e, onClose }: { event: LocalEvent; onClose: () => void }
             <span>{[e.venue, e.town].filter(Boolean).join(', ')}</span>
           </p>
         )}
-        {!e.allDay && <Switch checked={allDay} onChange={setAllDay} label="Put it in as all day" description="Handy for a show you might go to on any night of its run." />}
+        {!e.allDay && <Switch checked={allDay} onChange={setAllDay} label="Put it in as all day" />}
 
         {members.length > 1 && (
           <div className="h-field" role="group" aria-label="Who's going">

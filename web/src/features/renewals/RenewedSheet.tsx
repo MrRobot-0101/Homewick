@@ -79,7 +79,11 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
       }
     >
       <form id="rnw-renewed-form" className="rnw-form" onSubmit={submit}>
-        <p className="muted">Keep a note of what you ended up with, so next year you can see how the price has moved.</p>
+        {renewal.stage === 'ok' && renewal.daysLeft > 60 && (
+          <p className="rnw-change rnw-change--same" role="note">
+            This is not due until {longDate(renewal.renewalDate)}. Only save if it really has been renewed early: it moves on to the date below.
+          </p>
+        )}
         <Field label="Who it's with now">
           <TextInput value={provider} onChange={(e) => setProvider(e.target.value)} placeholder={meta.providerHint} maxLength={80} autoComplete="off" />
         </Field>
@@ -97,7 +101,7 @@ export function RenewedSheet({ renewal, onClose }: { renewal: RenewalView | null
         <Field
           label="Next renewal date"
           error={dateError}
-          hint={oneOff ? 'This was a one-off. Leave the date empty to finish and archive it, or set one to keep it going.' : 'Worked out from how often it repeats — change it if the new deal runs differently.'}
+          hint={oneOff ? 'This was a one-off. Leave the date empty to finish and archive it, or set one to keep it going.' : 'Worked out from how often it repeats.'}
         >
           <TextInput type="date" value={nextDate} min={renewal.renewalDate} onChange={(e) => setNextDate(e.target.value)} />
         </Field>

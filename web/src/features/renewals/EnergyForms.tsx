@@ -59,7 +59,7 @@ function RateFields({ draft, set, showErrors }: { draft: RateDraft; set: (patch:
         </div>
       </fieldset>
 
-      <Switch checked={draft.hasGas} onChange={(hasGas) => set({ hasGas })} label="We have gas too" description="Turn off for an all-electric home." />
+      <Switch checked={draft.hasGas} onChange={(hasGas) => set({ hasGas })} label="We have gas too" />
 
       {draft.hasGas && (
         <fieldset className="rnw-fuel">
@@ -183,8 +183,7 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
   return (
     <form id={formId} className="rnw-form" onSubmit={submit} noValidate>
       <p className="rnw-help">
-        You will find these on a recent bill or statement, or in your supplier’s app under “tariff details”. Enter them in <strong>pence, including VAT</strong> — a unit rate looks like
-        27.03p and a standing charge like 53.80p.
+        From a recent bill or your supplier’s app. Enter them in <strong>pence, including VAT</strong>.
       </p>
 
       <div className="rnw-form__row">
@@ -213,10 +212,10 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
 
       {draft.type === 'fixed' && (
         <div className="rnw-form__row">
-          <Field label="Fixed until" error={e(errors.fixedUntil)} hint="The end date of the deal.">
+          <Field label="Fixed until" error={e(errors.fixedUntil)}>
             <TextInput type="date" value={draft.fixedUntil} onChange={(ev) => set({ fixedUntil: ev.target.value })} />
           </Field>
-          <Field label="Exit fees" error={e(errors.exitFee)} hint="Total for leaving early, both fuels. Often £25–£75 each.">
+          <Field label="Exit fees" error={e(errors.exitFee)} hint="Total for leaving early, both fuels.">
             <span className="rnw-money">
               <span aria-hidden>£</span>
               <TextInput value={draft.exitFee} onChange={(ev) => set({ exitFee: ev.target.value })} inputMode="decimal" placeholder="0" autoComplete="off" aria-label="Exit fees in pounds" />
@@ -240,7 +239,7 @@ export function TariffForm({ tariff, formId, onSaved, onBusy }: { tariff: Energy
           )}
         </div>
         <span className="h-field__hint">
-          Bills show this as “annual consumption”. Leave empty and Homewick uses a typical home: 2,700 kWh of electricity{draft.hasGas ? ' and 11,500 kWh of gas' : ''} a year.
+          Bills show this as “annual consumption”. Leave empty to use a typical home.
         </span>
       </fieldset>
     </form>
@@ -338,8 +337,8 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
       <form id="rnw-quote-form" className="rnw-form" onSubmit={submit} noValidate>
         <p className="rnw-help">
           {draft.isPriceCap
-            ? 'Ofgem publishes new price cap rates every three months. Copy the Direct Debit unit rates and standing charges for your region from its site and Homewick will use them instead of its built-in figures.'
-            : 'Had a quote from a supplier or a comparison site? Enter its rates — in pence, including VAT — and Homewick will work out what it would cost you over a year.'}
+            ? 'Copy the Direct Debit rates for your region from Ofgem’s site.'
+            : 'Enter the quote’s rates in pence, including VAT.'}
         </p>
         <Field label="Name" error={showErrors ? errors.name : null}>
           <TextInput value={draft.name} onChange={(ev) => set({ name: ev.target.value })} placeholder={draft.isPriceCap ? 'e.g. Ofgem price cap (Jan–Mar 2027)' : 'e.g. EDF Simply Fixed 12 months'} maxLength={80} autoComplete="off" />
@@ -354,9 +353,8 @@ export function QuoteSheet({ target, onClose }: { target: QuoteTarget | null; on
           checked={draft.isPriceCap}
           onChange={(isPriceCap) => set({ isPriceCap })}
           label="These are the Ofgem price cap rates"
-          description="Homewick then treats them as the cap rather than as a deal you could switch to."
         />
-        <p className="rnw-footnote">Homewick keeps one hand-entered reference at a time; saving replaces the previous one.</p>
+        <p className="rnw-footnote">Saving replaces the previous one.</p>
       </form>
     </Modal>
   );

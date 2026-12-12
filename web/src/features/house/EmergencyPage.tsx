@@ -26,7 +26,7 @@ function GrownUpsSwitch({ isNew, label, value, onChange, description }: { isNew:
         onChange(v);
       }}
       label="Only grown-ups can see this"
-      description={auto ? 'Switched on because this sounds private — children and the wall display will not see it. Switch off to show everyone.' : description}
+      description={auto ? 'This sounds private, so children and the wall display will not see it.' : description}
     />
   );
 }
@@ -83,8 +83,8 @@ function PlaceSheet({ target, onClose }: { target: { place?: HousePlace } | null
     <Modal open={Boolean(target)} onClose={onClose} title={p ? p.label : 'Add something to find'} footer={<SheetFooter formId="house-place-form" saving={busy} onCancel={onClose} onDelete={p ? () => void remove() : undefined} />}>
       <form id="house-place-form" className="house-form" onSubmit={(e) => void submit(e)}>
         <TextField label="What is it?" value={f.label} onChange={set('label')} placeholder="Outside tap shut-off" required maxLength={80} autoFocus={!p} />
-        <NotesField label="Where is it?" value={f.where} onChange={set('where')} rows={2} placeholder="Under the kitchen sink, behind the bin" hint={p?.hint || 'Write it so a babysitter could find it.'} />
-        <GrownUpsSwitch key={target ? (p?.id ?? 'new') : 'closed'} isNew={!p} label={f.label} value={f.adultsOnly} onChange={set('adultsOnly')} description="Hidden from children and the wall display — for spare keys and the like." />
+        <NotesField label="Where is it?" value={f.where} onChange={set('where')} rows={2} placeholder="Under the kitchen sink, behind the bin" hint={p?.hint} />
+        <GrownUpsSwitch key={target ? (p?.id ?? 'new') : 'closed'} isNew={!p} label={f.label} value={f.adultsOnly} onChange={set('adultsOnly')} description="Hidden from children and the wall display." />
       </form>
     </Modal>
   );
@@ -121,14 +121,14 @@ function AddressSheet({ open, address, onClose }: { open: boolean; address: stri
   return (
     <Modal open={open} onClose={onClose} title="Our address" footer={<SheetFooter formId="house-address-form" saving={busy} onCancel={onClose} />}>
       <form id="house-address-form" className="house-form" onSubmit={(e) => void submit(e)}>
-        <NotesField label="Address and postcode" value={value} onChange={setValue} rows={3} placeholder={PLACEHOLDERS.address} hint="The first thing the emergency services ask for. Shown at the top of this page for everyone signed in at home, children too." />
+        <NotesField label="Address and postcode" value={value} onChange={setValue} rows={3} placeholder={PLACEHOLDERS.address} hint="Everyone signed in at home can see it, children too." />
         <MoreDetails label="More options" open={onWall !== 'hidden'}>
           <SelectField
             label="On the wall display, show"
             value={onWall}
             onChange={(v) => setOnWall(v as HouseDisplayAddress)}
             options={DISPLAY_ADDRESS_OPTIONS}
-            hint="Anyone who walks past a wall display can read it, so the address is hidden there unless you choose otherwise."
+            hint="Anyone walking past the wall display can read it."
           />
         </MoreDetails>
       </form>
@@ -261,7 +261,7 @@ export function EmergencyPage() {
             )}
           </section>
 
-          {isAdult && <p className="house-footnote">Everyone at home can read this page, including children and the wall display — except lines with a padlock, which only grown-ups see. The wall display leaves the address out unless you choose otherwise. Lines you have not filled in yet are only shown to you.</p>}
+          {isAdult && <p className="house-footnote">Everyone at home can read this page, children and the wall display too. Lines with a padlock are for grown-ups only.</p>}
         </>
       )}
 

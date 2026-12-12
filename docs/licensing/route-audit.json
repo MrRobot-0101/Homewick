@@ -529,6 +529,7 @@
     "POST /api/meals/requests": "Free",
     "POST /api/meals/requests/:id/decline": "Free",
     "POST /api/meals/requests/:id/plan": "Free",
+    "POST /api/meals/shopping/add": "Free",
     "POST /api/meals/starter-recipes/add": "Free",
     "POST /api/medicines/:id/log": "Free",
     "POST /api/medicines/:id/refill": "Free",

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { HouseChecklistItem, HouseSettings } from '@hearth/shared';
 import type { Migration } from '../../core/types.js';
 import { badRequest, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
-import { ADULT, idParam, zDate, zName, type HouseCtx } from './common.js';
+import { ADULT, addMonths, idParam, zDate, zName, type HouseCtx } from './common.js';
 import { changesOf, keepDeleted, logActivity, text, yesNo } from './platform.js';
 
 export const settingsMigrations: Migration[] = [
@@ -42,6 +42,9 @@ export const DEFAULT_ROOMS = [
   'Shed',
 ];
 
+/** Set once the family has put "Getting settled" away or brought it back themselves. */
+const CHECKLIST_CHOSEN = 'checklist-chosen';
+
 const DEFAULTS: HouseSettings = { rooms: DEFAULT_ROOMS, movedInOn: null, meterReminder: true, meterReminderDay: 1, checklistDismissed: false, displayAddress: 'hidden' };
 export const DISPLAY_ADDRESS = ['hidden', 'street', 'postcode', 'full'] as const;
 const DISPLAY_ADDRESS_WORDS: Record<HouseSettings['displayAddress'], string> = { hidden: 'hidden', street: 'street only', postcode: 'postcode only', full: 'full address' };
@@ -63,7 +66,7 @@ export const CHECKLIST: { id: string; title: string; hint: string; url: string |
   { id: 'address', title: 'Update your address', hint: 'Bank, work, GP and dentist, DVLA (licence and V5C), the electoral roll, HMRC.', url: null },
   { id: 'boiler', title: 'Find out when the boiler was last serviced', hint: 'Then switch on the yearly service reminder.', url: '/house/maintenance' },
   { id: 'appliances', title: 'Register your appliances', hint: 'Add them to the inventory with their serial numbers, and register with the maker for the full warranty.', url: '/house/inventory' },
-  { id: 'mortgage', title: 'Add your mortgage details', hint: 'Above all the date the fixed rate ends — Homewick will remind you in good time.', url: '/house/mortgage' },
+  { id: 'mortgage', title: 'Add your mortgage details', hint: 'Above all the date the fixed rate ends.', url: '/house/mortgage' },
   { id: 'bins', title: 'Note the bin days', hint: 'Add them in Settings so everyone knows what goes out when.', url: '/settings' },
   { id: 'spare-keys', title: 'Decide where the spare keys live', hint: 'And who else has a set.', url: '/house/emergency' },
   { id: 'neighbours', title: 'Say hello to the neighbours', hint: 'They know which day the bins really go, and who the good plumber is.', url: null },
@@ -113,7 +116,16 @@ export function registerSettings(ctx: HouseCtx): SettingsStore {
   const get = (): HouseSettings => {
     const stored = ctx.kvGet<Partial<HouseSettings>>('settings') ?? {};
     const displayAddress = (DISPLAY_ADDRESS as readonly string[]).includes(stored.displayAddress ?? '') ? stored.displayAddress! : DEFAULTS.displayAddress;
-    return { ...DEFAULTS, ...stored, rooms: Array.isArray(stored.rooms) ? stored.rooms : DEFAULT_ROOMS, displayAddress };
+    // "Getting settled" is for a new home: a family that moved in more than six months ago, and never put the checklist
+    // away or brought it back themselves, does not get it at the top of Our home.
+    const settledLongAgo = !stored.checklistDismissed && !ctx.kvGet<boolean>(CHECKLIST_CHOSEN) && !!stored.movedInOn && stored.movedInOn < addMonths(ctx.today(), -6);
+    return {
+      ...DEFAULTS,
+      ...stored,
+      rooms: Array.isArray(stored.rooms) ? stored.rooms : DEFAULT_ROOMS,
+      displayAddress,
+      ...(settledLongAgo ? { checklistDismissed: true } : {}),
+    };
   };
 
   function checklist(): HouseChecklistItem[] {
@@ -137,6 +149,7 @@ export function registerSettings(ctx: HouseCtx): SettingsStore {
     const next = { ...before, ...patch };
     next.rooms = uniqueRooms(next.rooms);
     ctx.kvSet('settings', next);
+    if (patch.checklistDismissed !== undefined) ctx.kvSet(CHECKLIST_CHOSEN, true);
     // A room taken off the list can be put back from Recently deleted, in the same place.
     if (patch.rooms) {
       const kept = new Set(next.rooms.map((r) => r.toLowerCase()));

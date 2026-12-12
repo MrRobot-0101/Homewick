@@ -1030,7 +1030,7 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       }),
     );
     const next = store.appointmentRow(row.id);
-    if (next.event_id && (next.date !== row.date || next.time !== row.time || next.reason !== row.reason || next.vet !== row.vet)) {
+    if (next.event_id && (next.date !== row.date || next.time !== row.time || next.reason !== row.reason || next.vet !== row.vet || next.notes !== row.notes)) {
       await moveEvent(req, next);
     }
     changed(true);
@@ -1086,23 +1086,28 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     return { status: res.statusCode, body: body as any };
   }
 
-  /** Title, place and time of the event, worked out here in the household's time zone (all day without a time). */
-  function eventTiming(a: AppointmentRow): { title: string; location: string; allDay: boolean; start: string; end: string } {
+  /**
+   * Title, place, time and notes of the event, worked out here in the household's time zone (all day
+   * without a time). The visit's notes go on the event (the calendar keeps event notes off the wall
+   * display); the outcome and the bill do not.
+   */
+  function eventFields(a: AppointmentRow): { title: string; description: string; location: string; allDay: boolean; start: string; end: string } {
     const pet = store.petRow(a.pet_id);
     const title = `${pet.name} at the vet${a.reason ? ` — ${a.reason}` : ''}`;
-    if (!a.time) return { title, location: a.vet, allDay: true, start: a.date, end: a.date };
+    const description = a.notes;
+    if (!a.time) return { title, description, location: a.vet, allDay: true, start: a.date, end: a.date };
     const start = zonedToUtc(store.tz(), a.date, a.time);
-    return { title, location: a.vet, allDay: false, start: start.toISOString(), end: new Date(start.getTime() + APPOINTMENT_MINUTES * 60_000).toISOString() };
+    return { title, description, location: a.vet, allDay: false, start: start.toISOString(), end: new Date(start.getTime() + APPOINTMENT_MINUTES * 60_000).toISOString() };
   }
 
   const eventGone = (id: ID): boolean => app.services.calendar !== undefined && !app.services.calendar.eventExists(id);
   const unlink = (apptId: ID): void => void db.prepare('UPDATE pets_appointments SET event_id = NULL WHERE id = ?').run(apptId);
 
-  /** Keep the event in step after the visit moved; a link to an event that has gone is dropped. */
+  /** Keep the event in step after the visit changed; a link to an event that has gone is dropped. */
   async function moveEvent(req: FastifyRequest, a: AppointmentRow): Promise<void> {
     if (!a.event_id) return;
     if (eventGone(a.event_id)) return unlink(a.id);
-    const res = await asCaller(req, 'PATCH', `/api/events/${encodeURIComponent(a.event_id)}`, eventTiming(a));
+    const res = await asCaller(req, 'PATCH', `/api/events/${encodeURIComponent(a.event_id)}`, eventFields(a));
     if (res.status === 404) unlink(a.id);
     else if (res.status >= 400) app.log.warn({ status: res.status, body: res.body }, 'pets: could not move the calendar event of a vet visit');
   }
@@ -1127,7 +1132,7 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     const categories = await asCaller(req, 'GET', '/api/categories');
     const list = Array.isArray(categories.body) ? (categories.body as { id: string; name: string }[]) : [];
     const category = list.find((c) => /pet/i.test(c.name)) ?? list.find((c) => /health|vet/i.test(c.name));
-    const res = await asCaller(req, 'POST', '/api/events', { ...eventTiming(row), description: '', categoryId: category?.id ?? null, memberIds: [], reminders: [] });
+    const res = await asCaller(req, 'POST', '/api/events', { ...eventFields(row), categoryId: category?.id ?? null, memberIds: [], reminders: [] });
     if (res.status >= 300 || typeof res.body?.id !== 'string') {
       throw httpError(res.status >= 400 ? res.status : 502, res.body?.error ?? 'calendar', res.body?.message ?? 'The calendar could not take this visit just now');
     }

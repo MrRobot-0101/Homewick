@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, SlidersHorizontal, Star } from 'lucide-react';
 import clsx from 'clsx';
@@ -26,6 +26,15 @@ export function householdNameSize(name: string): string | undefined {
   return undefined;
 }
 
+/** Moves keyboard focus past the menus, so the next Tab lands inside the page (the URL hash is left alone). */
+function skipToMain(e: MouseEvent<HTMLAnchorElement>) {
+  const main = document.getElementById('main');
+  if (!main) return;
+  e.preventDefault();
+  main.focus();
+  main.scrollIntoView();
+}
+
 export function AppShell() {
   const { me, status, isDisplay } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -42,6 +51,9 @@ export function AppShell() {
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#main" onClick={skipToMain}>
+        Skip to main content
+      </a>
       <aside className="shell__sidebar">
         <div className="shell__brand">
           <Logo variant="full" size={30} />
@@ -94,7 +106,7 @@ export function AppShell() {
         </div>
       </header>
 
-      <main className="shell__main" id="main">
+      <main className="shell__main" id="main" tabIndex={-1}>
         <OutboxStatus />
         <PlusPageNote />
         <Outlet />

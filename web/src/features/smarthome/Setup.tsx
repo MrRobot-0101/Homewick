@@ -122,13 +122,13 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
             <TextInput value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} name="ha-address" />
           </Field>
           <Field
-            label="Long-lived access token"
+            label="Long-lived access token (a long password you make in Home Assistant)"
             hint={
               status.configured
                 ? sameAddress
                   ? 'Leave empty to keep using the token Homewick already has.'
-                  : 'A new address needs the token typed again — Homewick never sends the saved one anywhere else.'
-                : 'Homewick keeps this on the server and never shows it again.'
+                  : 'A new address needs the token typed again.'
+                : undefined
             }
           >
             <TextInput value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" placeholder={sameAddress ? '••••••••  (saved)' : 'Paste the token here'} spellCheck={false} name="ha-token" />
@@ -176,8 +176,7 @@ export function ConnectStep({ status, onConnected }: { status: SmartHomeStatus; 
           <li>Copy the token straight away — Home Assistant only shows it once — and paste it here.</li>
         </ol>
         <p className="muted">
-          Homewick’s own server makes the connection, not your phone, so it has to be able to reach that address: both on the same home network is ideal. If Homewick and Home Assistant run in Docker on the same machine, use that machine’s network address (for example
-          http://192.168.1.20:8123) rather than “localhost”.
+          Homewick’s server must be able to reach this address. In Docker, use the machine’s network address (for example http://192.168.1.20:8123), not “localhost”.
         </p>
         <p className="muted">
           Homewick only ever shows and controls the things you choose in the next step. Homewick itself never operates locks, alarms, garage doors, blinds or cameras — they can only be looked at. But a scene or routine
@@ -472,7 +471,7 @@ function ReviewStep({ setup }: { setup: SmartHomeSetup }) {
     <div className="sh-stack">
       <div className="sh-intro">
         <p>
-          Here is what Homewick found in {setup.status.houseName ? `“${setup.status.houseName}”` : 'your house'}. Tick the things the family should see; untick anything they should not. You can rename things so they make sense to everyone.
+          Here is what Homewick found in {setup.status.houseName ? `“${setup.status.houseName}”` : 'your house'}. Tick the things the family should see.
         </p>
         <Button
           size="sm"
@@ -494,7 +493,7 @@ function ReviewStep({ setup }: { setup: SmartHomeSetup }) {
           </div>
         </div>
       )}
-      {total === 0 && <EmptyState icon="🔎" title="Nothing found yet" body="Homewick did not find any lights, heating, sensors or scenes. If Home Assistant has only just started, choose “Look again” in a minute." />}
+      {total === 0 && <EmptyState icon="🔎" title="Nothing found yet" body="If Home Assistant has only just started, choose “Look again” in a minute." />}
       <div className="sh-reviewgrid">
         {setup.rooms.map((r) => (
           <RoomReview key={r.id} room={r} things={r.things} allRooms={setup.rooms} />
@@ -520,13 +519,13 @@ function PeopleCard({ setup }: { setup: SmartHomeSetup }) {
     <Card className="sh-card">
       <h3>People</h3>
       <p className="muted">
-        Match the people Home Assistant knows about to your family, so Homewick can show who is home. Only people matched to someone in the family are ever shown. Anyone can hide themselves later from the Smart home page.
+        Choose who each Home Assistant person is. Each person decides for themselves whether the grown-ups may see if they are home.
       </p>
       <ul className="sh-peoplelist">
         {setup.people.map((p) => (
           <li key={p.id} className="sh-personrow">
             <Checkbox checked={p.included} onChange={(included) => change(p.id, { included })} label={<strong>{p.name}</strong>} />
-            <Select aria-label={`Who is ${p.name}?`} value={p.memberId ?? ''} disabled={!p.included || p.locked} onChange={(e) => change(p.id, { memberId: e.target.value || null })}>
+            <Select aria-label={`Who is ${p.name}?`} value={p.memberId ?? ''} disabled={!p.included} onChange={(e) => change(p.id, { memberId: e.target.value || null })}>
               <option value="">Not one of the family</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -534,7 +533,7 @@ function PeopleCard({ setup }: { setup: SmartHomeSetup }) {
                 </option>
               ))}
             </Select>
-            {p.locked && <p className="sh-personrow__note muted">They have chosen not to show whether they are home, so this match stays until they switch that back on.</p>}
+            {p.memberId && !p.shared && <p className="sh-personrow__note muted">Not shown until they switch on “Show whether I’m home”.</p>}
           </li>
         ))}
       </ul>
@@ -549,7 +548,7 @@ function AppliancesCard({ setup }: { setup: SmartHomeSetup }) {
   return (
     <Card className="sh-card">
       <h3>Appliances</h3>
-      <p className="muted">Homewick can tell the family when the washing machine, tumble dryer or dishwasher has finished.</p>
+      <p className="muted">Get told when the washing machine, tumble dryer or dishwasher has finished.</p>
       {setup.appliances.length === 0 && <p className="sh-note muted">{canAdd ? 'None yet. Add one that is plugged into a smart plug, or that reports its own state.' : 'Home Assistant has no power or state sensors Homewick could watch.'}</p>}
       <ul className="sh-setuplist">
         {setup.appliances.map((a) => (
@@ -616,15 +615,15 @@ function AlertsCard({ setup }: { setup: SmartHomeSetup }) {
           label="Everyone has gone out and something is open"
           description={setup.people.some((p) => p.included) ? 'Uses the people above. Anyone who hides whether they are home is left out.' : 'Needs Home Assistant to know where people are.'}
         />
-        <Switch checked={form.bedtimeCheck} onChange={(bedtimeCheck) => update({ bedtimeCheck })} label="Bedtime check" description="One message if anything is still open or unlocked at bedtime. Nothing if all is well." />
+        <Switch checked={form.bedtimeCheck} onChange={(bedtimeCheck) => update({ bedtimeCheck })} label="Bedtime check" description="One message if anything is still open or unlocked at bedtime." />
         {form.bedtimeCheck && (
           <Field label="Bedtime">
             <TextInput type="time" value={form.bedtimeTime} onChange={(e) => e.target.value && update({ bedtimeTime: e.target.value })} />
           </Field>
         )}
         {any && (
-          <Field label="Who gets these?" hint="Nobody picked means all the grown-ups. Wall displays never get these.">
-            <MemberPicker multiple value={form.memberIds} onChange={(memberIds) => update({ memberIds })} />
+          <Field label="Who gets these?" hint="Only grown-ups. Nobody picked means all of them.">
+            <MemberPicker multiple grownUpsOnly value={form.memberIds} onChange={(memberIds) => update({ memberIds })} />
           </Field>
         )}
       </div>
@@ -639,7 +638,7 @@ function PermissionsCard({ setup }: { setup: SmartHomeSetup }) {
   return (
     <Card className="sh-card">
       <h3>Who can control things</h3>
-      <p className="muted">Grown-ups can always control everything you have included. Everyone can look. Children and wall displays only ever control the things a grown-up picks for each of them. Plugs, routines and scenes that change more than lights are only ever for grown-ups.</p>
+      <p className="muted">Grown-ups can always control everything you have included. Everyone can look, except at locks, alarms and who is home, which only grown-ups see. Children and wall displays only ever control the things a grown-up picks for each of them. Plugs, routines and scenes that change more than lights are only ever for grown-ups.</p>
       <div className="sh-stack">
         <Field label="Children may control">
           <Select value={p.children} onChange={(e) => save.mutate({ ...p, children: e.target.value as typeof p.children })}>
@@ -792,7 +791,7 @@ export function Setup() {
   };
 
   return (
-    <Page title="Smart home set-up" subtitle="You can come back and change any of this whenever you like." className="sh sh-setup" actions={back}>
+    <Page title="Smart home set-up" className="sh sh-setup" actions={back}>
       <ol className="sh-steps" aria-label="Set-up steps">
         {STEPS.map((s) => (
           <li key={s.step}>

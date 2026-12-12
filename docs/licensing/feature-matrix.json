@@ -23,7 +23,7 @@
     "cloud": {
       "name": "Homewick Cloud",
       "price": "£6.99 a month or £69.99 a year",
-      "summary": "Planned: Homewick hosted for you, with updates and backups.",
+      "summary": "Homewick hosted for you, with updates and backups.",
       "available": false
     }
   },

@@ -47,8 +47,10 @@ export const kindMeta = (kind: RenewalKind): KindMeta => BY_KIND.get(kind) ?? KI
 export type StageTone = 'danger' | 'warning' | 'accent' | 'quiet';
 
 /** The words and colour of the stage pill. */
-export function stagePill(kind: RenewalKind, stage: RenewalStage, archived = false): { label: string; tone: StageTone } {
+export function stagePill(kind: RenewalKind, stage: RenewalStage, archived = false, autoRenews = false): { label: string; tone: StageTone } {
   if (archived) return { label: 'Archived', tone: 'quiet' };
+  // Past its date, something that renews by itself has most likely renewed: it needs its new date, not alarm.
+  if (stage === 'overdue' && autoRenews && kind !== 'mot' && kind !== 'passport') return { label: 'Check it renewed', tone: 'warning' };
   if (stage === 'overdue') return { label: 'Overdue', tone: 'danger' };
   if (stage === 'due-soon') return { label: 'Due soon', tone: 'warning' };
   if (stage === 'shop-around') return { label: kindMeta(kind).actNow, tone: 'accent' };
@@ -61,7 +63,7 @@ const OFFICIAL: ReadonlySet<RenewalKind> = new Set(['mot', 'car-tax', 'tv-licenc
 export const isOfficialKind = (kind: RenewalKind): boolean => OFFICIAL.has(kind);
 
 /** The label of the "where to go" action for a kind. */
-export const compareLabel = (kind: RenewalKind): string => (isOfficialKind(kind) ? 'Useful links' : 'Compare');
+export const compareLabel = (kind: RenewalKind): string => (isOfficialKind(kind) ? 'Useful links' : 'Compare prices');
 
 /** Reminder choices offered as chips, in days before the date. */
 export const REMINDER_CHOICES = [56, 28, 14, 7, 3, 1];

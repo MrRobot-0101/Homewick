@@ -81,7 +81,7 @@ export function BinsCard({ now }: { now: Date }) {
         </span>
         <span className="home-nudge__text">
           <strong>No bin days coming up</strong>
-          <span>Add your collections in Settings for a nudge the night before.</span>
+          <span>Add your bins in Settings.</span>
         </span>
       </Link>
     );

@@ -1,9 +1,8 @@
 /** The event editor's form model: defaults, conversion to and from the API shapes, validation and reminders. */
 import { addDays, addMinutes, differenceInCalendarDays, differenceInMinutes, isValid } from 'date-fns';
 import type { EventInput, EventOccurrence, ID } from '@hearth/shared';
-import { atTime, dayKey, isDayString, isTimeString, parseDay, timeKey, type TimeFormatter } from './dates';
-import type { Scope } from './data';
-import type { QuickAddResult } from './quickAdd';
+import { atTime, dayKey, isDayString, isTimeString, parseDay, timeKey, type Scope, type TimeFormatter } from './dates';
+import type { QuickAddResult, QuickRepeat } from './quickAdd';
 import { buildRRule, noRepeat, parseRepeat, rruleWeekday, type RepeatState } from './recurrence';
 
 export interface Draft {
@@ -194,7 +193,15 @@ export function withQuickAdd(d: Draft, parsed: QuickAddResult, fallback: Draft):
     next = { ...next, allDay: false, startDate: date, startTime, endDate: end.date, endTime: end.time };
   }
   if (next.allDay !== d.allDay && d.reminders.length) next.reminders = next.allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS];
+  next.repeat = parsed.repeat ? quickRepeat(parsed.repeat, next.startDate, fallback.repeat) : fallback.repeat;
   return next;
+}
+
+/** The editor's repeat for what quick add understood ("every Monday" → weekly on Monday). */
+function quickRepeat(r: QuickRepeat, startDate: string, base: RepeatState): RepeatState {
+  const day = r.weekday ?? (isDayString(startDate) ? rruleWeekday(parseDay(startDate)) : 0);
+  const weekdays = r.freq === 'weekdays' ? [0, 1, 2, 3, 4] : r.freq === 'weekly' || r.freq === 'fortnightly' ? [day] : [];
+  return { ...noRepeat(), ends: base.ends, until: base.until, count: base.count, freq: r.freq, weekdays };
 }
 
 /* ───────── Validation & conversion ───────── */

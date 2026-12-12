@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { useFeature } from '../../lib/licence';
+import { EmptyState, Page } from '../../ui';
 import { Access } from './Access';
 import { Dashboard } from './Dashboard';
 import { Setup } from './Setup';
@@ -10,6 +12,9 @@ import './smarthome.css';
  * set-up is for a family admin, and "who can use what" for grown-ups; the server refuses everyone else anyway.
  */
 export default function SmarthomeFeature() {
+  const { access, loading } = useFeature('integrations.homeAssistant');
+  // On Free there is nothing to load: a plain lock (the Plus note above the page has the link), never "could not be reached".
+  if (!loading && access !== 'full') return <SmartHomeLocked />;
   return (
     <Routes>
       <Route index element={<Dashboard />} />
@@ -19,3 +24,12 @@ export default function SmarthomeFeature() {
     </Routes>
   );
 }
+
+export function SmartHomeLocked() {
+  return (
+    <Page title="Smart home" className="sh">
+      <EmptyState icon="🔒" title="Part of Homewick Plus" body="With Plus, see the rooms, lights, heating and energy from Home Assistant here." />
+    </Page>
+  );
+}
+

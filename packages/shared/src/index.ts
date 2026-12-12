@@ -147,6 +147,8 @@ export interface Invite {
   url: string;
   /** If set, the invite logs in as this existing member; else creates one. */
   memberId: ID | null;
+  /** "Someone new": the role the admin chose for them (the person joining cannot change it). Null for a link to an existing member. */
+  role?: 'adult' | 'child' | null;
   expiresAt: IsoDateTime;
 }
 
@@ -234,6 +236,11 @@ export interface TrustedDevice {
   signedIn: Pick<Member, 'id' | 'name'>[];
   /** The device asking. */
   current: boolean;
+  /**
+   * A request made by joining with a "someone new" invite: the role the admin chose for that person.
+   * Turning the request down also removes them from the family.
+   */
+  joining?: { role: Role };
 }
 
 /** GET /api/security/devices (admins). */
@@ -565,6 +572,16 @@ export interface CalendarEvent {
   createdBy: ID | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
+}
+
+/**
+ * Who may delete a calendar event: grown-ups always; a child only an event they made or one they are named on
+ * (so a child can't remove the grown-ups' plans or a whole-family event). The server enforces the same rule.
+ */
+export function mayDeleteEvent(e: Pick<CalendarEvent, 'createdBy' | 'memberIds'>, viewer: { role: SessionRole; memberId: ID | null }): boolean {
+  if (viewer.role === 'admin' || viewer.role === 'adult') return true;
+  if (viewer.role !== 'child' || !viewer.memberId) return false;
+  return e.createdBy === viewer.memberId || e.memberIds.includes(viewer.memberId);
 }
 
 /** One concrete occurrence of an event within a queried range. */

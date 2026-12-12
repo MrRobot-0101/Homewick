@@ -532,6 +532,8 @@ describe('pets: medication', () => {
     const pet = await addPet(t);
     const med = (await t.api<PetMedication>('POST', `/api/pets/${pet.id}/medications`, { name: 'Antibiotics', times: ['08:00'], startDate: plusDays(-3), endDate: plusDays(2) })).body;
     expect(agenda(t, TODAY, plusDays(10))).toMatchObject([{ id: `course-end:${med.id}`, date: plusDays(2), title: 'Biscuit: last day of Antibiotics', remindDaysBefore: [0] }]);
+    // Never "finishes today" beside "in 2 days".
+    expect(agenda(t, TODAY, plusDays(10))[0].detail).toBe('The last dose of the course');
 
     setClock(t, at('10:00', plusDays(3)));
     expect((await profile(t, pet.id)).medications[0]).toMatchObject({ status: 'finished', nextDue: null });
@@ -1893,18 +1895,46 @@ describe('pets: search and the activity log', () => {
 });
 
 describe('pets: vet notes stay private', () => {
-  it('keeps every kind of note off the wall display, the calendar event and the agenda', async () => {
+  it('keeps every kind of note off the wall display; the calendar event has the visit notes only', async () => {
     const display = await displayCookie(t);
     const pet = await addPet(t, { notes: 'Bites the postman' });
     const visit = (await t.api<PetAppointment>('POST', `/api/pets/${pet.id}/appointments`, { date: TODAY, time: '15:00', reason: 'Check-up', notes: 'Suspected tumour' })).body;
     await t.api('PATCH', `/api/pets/appointments/${visit.id}`, { outcome: 'Biopsy booked' });
     const eventId = (await t.api<PetAppointment>('POST', `/api/pets/appointments/${visit.id}/calendar`)).body.eventId!;
     const event = (await t.api<{ description: string; title: string }>('GET', `/api/events/${eventId}`)).body;
-    expect(JSON.stringify(event)).not.toMatch(/tumour|Biopsy|postman/);
-    for (const url of ['/api/pets/today', `/api/pets/${pet.id}`, '/api/pets/appointments', `/api/agenda?from=${TODAY}&to=${plusDays(7)}`, '/api/pets']) {
-      const body = JSON.stringify((await as(t, display, 'GET', url)).body);
-      expect(body, url).not.toMatch(/tumour|Biopsy|postman/);
+    expect(event.description).toBe('Suspected tumour');
+    expect(JSON.stringify(event)).not.toMatch(/Biopsy|postman/);
+    for (const url of [
+      '/api/pets/today',
+      `/api/pets/${pet.id}`,
+      '/api/pets/appointments',
+      `/api/agenda?from=${TODAY}&to=${plusDays(7)}`,
+      '/api/pets',
+      `/api/events?from=${TODAY}&to=${plusDays(7)}`,
+      `/api/events/${eventId}`,
+    ]) {
+      const res = await as(t, display, 'GET', url);
+      expect(res.status, url).toBe(200);
+      expect(JSON.stringify(res.body), url).not.toMatch(/tumour|Biopsy|postman/);
     }
+  });
+
+  it('puts the visit notes on its calendar event and keeps them in step when the visit changes', async () => {
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    const pet = await addPet(t);
+    const visit = (await t.api<PetAppointment>('POST', `/api/pets/${pet.id}/appointments`, { date: plusDays(3), reason: 'Jabs', notes: 'Bring the vaccination card' })).body;
+    const eventId = (await t.api<PetAppointment>('POST', `/api/pets/appointments/${visit.id}/calendar`)).body.eventId!;
+    const description = async (cookie = t.cookie) => (await as<{ description: string }>(t, cookie, 'GET', `/api/events/${eventId}`)).body.description;
+    expect(await description()).toBe('Bring the vaccination card');
+
+    // Only the notes changed: the event follows.
+    expect((await t.api('PATCH', `/api/pets/appointments/${visit.id}`, { notes: 'Bring the card and a muzzle' })).status).toBe(200);
+    expect(await description()).toBe('Bring the card and a muzzle');
+    // The family sees them on the calendar, as they do on the visit.
+    expect(await description(mia.cookie)).toBe('Bring the card and a muzzle');
+    // Cleared on the visit, cleared on the event.
+    await t.api('PATCH', `/api/pets/appointments/${visit.id}`, { notes: '' });
+    expect(await description()).toBe('');
   });
 });
 

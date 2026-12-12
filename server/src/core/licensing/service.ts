@@ -170,9 +170,10 @@ function householdInitialised(db: Database.Database): boolean {
 export function plusRequired(feature: FeatureId, readOnly: boolean): HttpError {
   const info = FEATURE_INFO[feature];
   const details: PlusRequiredDetails = { feature, featureName: info.name, readOnly };
+  // "Name: part of Homewick Plus." reads right whether the name is one thing or several ("Local events and offers").
   const message = readOnly
-    ? `${info.name} is part of Homewick Plus. Your existing records are kept and you can still view and export them.`
-    : `${info.name} is part of Homewick Plus.`;
+    ? `${info.name}: part of Homewick Plus. Your existing records are kept and you can still view and export them.`
+    : `${info.name}: part of Homewick Plus.`;
   return new HttpError(403, 'plus_required', message, details as unknown as Record<string, unknown>);
 }
 

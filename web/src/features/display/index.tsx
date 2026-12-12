@@ -12,7 +12,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useLicence } from '../../lib/licence';
+import { useEntitled, useLicence } from '../../lib/licence';
 import { Cake, GraduationCap, Maximize, Minimize, MonitorSmartphone, PauseCircle, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
@@ -161,7 +161,9 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
   const nearby = useDisplayNearby(today, on('nearby'));
   const agenda = useDisplayAgenda(today, on('upcoming'));
   const dinner = useDisplayDinner(on('dinner'));
-  const smartHome = useDisplaySmartHome(on('home'));
+  // Home Assistant is part of Plus: on Free there is nothing to ask for.
+  const homeAssistant = useEntitled('integrations.homeAssistant');
+  const smartHome = useDisplaySmartHome(on('home') && homeAssistant);
   const pets = useDisplayPets(on('pets'));
 
   const forecast = usableForecast(weather.data);
@@ -388,7 +390,7 @@ function PausedDisplay() {
       <div className="wd-paused__card">
         <PauseCircle size={56} aria-hidden />
         <h1>This display is paused</h1>
-        <p>Homewick Free includes one wall display. Your other displays keep their settings and come back as they were with Homewick Plus.</p>
+        <p>Homewick Free includes one wall display. The others come back with Plus.</p>
         <p className="wd-paused__muted">A family admin can choose which display stays on in Settings → Licence.</p>
       </div>
     </div>

@@ -1,7 +1,8 @@
 /**
  * Lists' part in the household platform: activity lines, Recently deleted for whole lists, and search.
- * Lists are for the whole family (children and the wall display use them too), so nothing is restricted,
- * and whoever could delete a list may put it back.
+ * Lists are for the whole family (children and the wall display use them too), so nothing is hidden. Only a
+ * grown-up can delete a whole list; anyone can take a thing off one. Whoever can see a deleted list or thing may
+ * put it back.
  *
  * Shopping lists change all day long, so only list-level changes are logged for them; on to-do and other
  * lists, adding and ticking off things is logged too.
@@ -13,6 +14,7 @@ import { whoDid } from '../../core/platform/names.js';
 import { httpError } from '../../core/util.js';
 
 export const LIST_TRASH_TYPE = 'lists.list';
+export const ITEM_TRASH_TYPE = 'lists.item';
 
 type Row = Record<string, unknown> & { id: string };
 interface ListSnapshot {
@@ -52,6 +54,24 @@ export function listsPlatform(app: FastifyInstance) {
            ON CONFLICT (list_id, text_key) DO NOTHING`,
         ).run(h);
       }
+      app.bus.publish('lists');
+    },
+  });
+
+  /* One thing taken off a list comes back where it was (its list must still be there). */
+  app.services.trash?.handler(ITEM_TRASH_TYPE, {
+    module: 'lists',
+    restore(snapshot) {
+      const s = snapshot as { item: Row & { text: string; list_id: string }; listName: string };
+      if (!s?.item?.id) throw httpError(409, 'broken', 'This can’t be put back');
+      if (!db.prepare('SELECT 1 FROM lists WHERE id = ?').get(s.item.list_id)) {
+        throw httpError(409, 'list_gone', `The list “${s.listName}” has been deleted. Put the list back first.`);
+      }
+      if (db.prepare('SELECT 1 FROM list_items WHERE id = ?').get(s.item.id)) throw httpError(409, 'already_exists', `“${s.item.text}” is already back`);
+      const members = new Set(app.listMembers().map((m) => m.id));
+      const clean: Row = { ...s.item };
+      for (const c of MEMBER_COLUMNS) if (typeof clean[c] === 'string' && !members.has(clean[c] as string)) clean[c] = null;
+      db.prepare(insertSql('list_items', clean)).run(clean);
       app.bus.publish('lists');
     },
   });
@@ -126,6 +146,12 @@ export function listsPlatform(app: FastifyInstance) {
         done ? `${whoDid(app, actor)} ticked off “${item.text}” on ${list.name}` : `${whoDid(app, actor)} unticked “${item.text}” on ${list.name}`,
         `/lists/${list.id}`,
       );
+    },
+    /** Every list: a thing taken off goes to Recently deleted and the Activity log. Returns the trash id, for Undo. */
+    itemDeleted(actor: Actor, list: { id: string; name: string }, item: Row & { text: string }): string | null {
+      const trashId = app.services.trash?.put({ recordType: ITEM_TRASH_TYPE, recordId: item.id, title: `${item.text} (from ${list.name})`, snapshot: { item, listName: list.name }, actor, childrenMayRestore: true }) ?? null;
+      record(actor, 'deleted', ITEM_TRASH_TYPE, item.id, `${whoDid(app, actor)} took “${item.text}” off ${list.name}`, `/lists/${list.id}`);
+      return trashId;
     },
     cleared(actor: Actor, list: { id: string; name: string }, removed: number) {
       if (!removed) return;

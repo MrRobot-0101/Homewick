@@ -48,7 +48,7 @@ export function TodayPage() {
           <EmptyState
             icon="💊"
             title="Nothing to take today"
-            body="Add the medicines someone takes, with the times from the label. Homewick reminds them (and the grown-ups they choose) when a dose is due, and keeps a log of what was taken."
+            body="Add the medicines someone takes, with the times from the label."
           />
         </Card>
       ) : (

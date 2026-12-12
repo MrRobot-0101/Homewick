@@ -57,8 +57,8 @@ export function PlaceRemindersManager() {
       <PlusNotice feature="location.reminders" compact />
       <header className="loc-block__head">
         <div className="loc-block__titles">
-          <h3>Place reminders</h3>
-          <p className="muted">A nudge when someone arrives at or leaves a saved place — “buy stamps” at the shops, “PE kit” on leaving school.</p>
+          <h2>Place reminders</h2>
+          <p className="muted">A nudge when someone arrives at or leaves a saved place.</p>
         </div>
         {hasPlaces && (
           <Button size="sm" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
@@ -244,7 +244,7 @@ function ReminderEditor({ reminder, places, onClose }: { reminder: PlaceReminder
           <TextInput value={text} maxLength={200} placeholder={trigger === 'arrive' ? 'Buy stamps' : 'Have you got your PE kit?'} onChange={(e) => setText(e.target.value)} autoFocus={!reminder} />
         </Field>
 
-        <Field label="Open a list (optional)" hint="Tapping the reminder opens this list — handy for the shopping list at the supermarket.">
+        <Field label="Open a list (optional)" hint="Tapping the reminder opens this list.">
           <Select value={listGone ? '' : listId} onChange={(e) => setListId(e.target.value)}>
             <option value="">Don't open a list</option>
             {listOptions.map((l) => (
@@ -259,7 +259,7 @@ function ReminderEditor({ reminder, places, onClose }: { reminder: PlaceReminder
           checked={repeat}
           onChange={setRepeat}
           label="Remind every time"
-          description={repeat ? 'At most once every six hours, so popping in and out stays quiet' : 'Reminds once, then switches itself off'}
+          description={repeat ? 'At most once every six hours' : 'Reminds once, then switches itself off'}
         />
 
         <p className="loc-preview">

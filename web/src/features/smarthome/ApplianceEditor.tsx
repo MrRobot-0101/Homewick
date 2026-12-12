@@ -147,7 +147,7 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
       {form.mode === 'state' && sensorStates.length > 0 && (
         <fieldset className="sh-statepicks">
           <legend>Which of these mean it is running?</legend>
-          <p className="muted">Leave them all unticked and Homewick goes by the usual words (“running”, “rinse”, “drying”…). Anything Homewick does not recognise then neither starts nor ends a wash.</p>
+          <p className="muted">Leave them all unticked to use the usual words (“running”, “rinse”, “drying”…).</p>
           <div className="sh-statepicks__list">
             {sensorStates.map((state) => (
               <Checkbox key={state} checked={form.runningStates.includes(state)} onChange={(on) => toggleState(state, on)} label={state.replace(/_/g, ' ')} />
@@ -163,7 +163,7 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
           </button>
           {advanced && (
             <div className="sh-finetune">
-              <p className="muted">The defaults suit most machines. If Homewick says “finished” during a pause, make the second wait longer.</p>
+              <p className="muted">The defaults suit most machines.</p>
               <div className="sh-grid2">
                 <Field label="Running above (watts)">
                   <TextInput type="number" inputMode="decimal" min={0.5} step="any" value={form.startWatts} onChange={(e) => set('startWatts', num(e.target.value, form.startWatts))} />
@@ -191,7 +191,7 @@ export function ApplianceEditor({ setup, appliance, onClose }: { setup: SmartHom
       )}
       {form.notify && setup.applianceSensors.doors.length > 0 && (
         <>
-          <Field label="Door sensor on the machine (optional)" hint="With one, Homewick can nudge again if nobody has emptied it.">
+          <Field label="Door sensor on the machine (optional)">
             <Select value={form.doorId ?? ''} onChange={(e) => setForm((f) => ({ ...f, doorId: e.target.value || null, nudgeMinutes: e.target.value ? (f.nudgeMinutes ?? 30) : null }))}>
               <option value="">None</option>
               {setup.applianceSensors.doors.map((d) => (

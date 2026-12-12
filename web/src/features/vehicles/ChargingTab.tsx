@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useFeature } from '../../lib/licence';
+import { ApiRequestError } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Plus, Zap } from 'lucide-react';
 import type { ChargeEntry, ChargePlan, VehicleDetail } from '@hearth/shared';
@@ -31,7 +32,10 @@ function PlanCard({ v }: { v: VehicleDetail }) {
   const ev = useFeature('vehicles.evCharging').access === 'full';
   const query = usePlan(v.id, { current: fromN, target: toN, readyBy }, ev && valid && changed);
   const plan: ChargePlan | null = valid && changed ? (query.data ?? v.tonight) : v.tonight;
+  const setup = useChargingSetup(plan?.status === 'no-prices').data;
   if (!plan) return null;
+  // The overnight rate is in but not the daytime one: ask only for what is missing.
+  const onlyDaytimeMissing = plan.status === 'no-prices' && setup?.mode === 'overnight' && setup.offPeakRate !== null && setup.effectiveStandardRate === null;
 
   if (plan.status === 'not-plug-in') {
     return (
@@ -39,7 +43,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
         <div className="veh-cardhead">
           <h2>Charging plan</h2>
         </div>
-        <p className="veh-quiet">Add the battery size in the car’s details (the Edit button at the top) and Homewick will work out how long a charge takes, what it costs and the cheapest time to do it.</p>
+        <p className="veh-quiet">Add the battery size in the car’s details to plan charging.</p>
       </Card>
     );
   }
@@ -53,7 +57,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
         <h2>{from === '' ? 'Tonight' : 'What if'}</h2>
       </div>
       <p className="veh-plan__headline">{plan.headline}</p>
-      {plan.detail && <p className="veh-meta">{plan.detail}</p>}
+      {plan.detail && !onlyDaytimeMissing && <p className="veh-meta">{plan.detail}</p>}
       {/* Advice is only as good as the battery level it starts from. */}
       {plan.readingNote && <p className={plan.reading === 'stale' || plan.reading === 'missing' ? 'veh-note veh-note--warning' : 'veh-footnote'}>{plan.readingNote}</p>}
 
@@ -63,8 +67,8 @@ function PlanCard({ v }: { v: VehicleDetail }) {
             <Zap size={20} aria-hidden />
           </span>
           <span className="veh-entry__text">
-            <strong>Tell Homewick what you pay for electricity</strong>
-            <span>Then it can cost a charge and find the cheapest time</span>
+            <strong>{onlyDaytimeMissing ? 'Add your daytime price too' : 'Tell Homewick what you pay for electricity'}</strong>
+            <span>{onlyDaytimeMissing ? `Homewick has your overnight rate (${rate(setup!.offPeakRate!)} a unit).` : 'Then it can cost a charge and find the cheapest time'}</span>
           </span>
           <ChevronRight size={18} aria-hidden className="veh-card__go" />
         </Link>
@@ -83,7 +87,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
         </div>
       )}
       {plan.finishesLate && <p className="veh-note veh-note--warning">Even starting now it will not quite be done by {readyBy} — it will carry on a little past that.</p>}
-      {plan.pricesEstimated && <p className="veh-footnote">Tomorrow’s half-hourly prices come out after 4pm, so part of this uses today’s prices as a stand-in. Homewick works it out again when the real ones arrive.</p>}
+      {plan.pricesEstimated && <p className="veh-footnote">Part of this uses today’s prices until tomorrow’s are out.</p>}
 
       <form className="veh-whatif" onSubmit={(e) => e.preventDefault()} noValidate>
         <NumField
@@ -123,7 +127,7 @@ function PlanCard({ v }: { v: VehicleDetail }) {
         )}
       </div>
       <p className="veh-footnote">
-        Change the numbers to try something different — a long trip tomorrow, say. {plan.status === 'typical' && from === '' ? 'The battery level is not known, so this is a typical top-up from 30%.' : ''}
+        {plan.status === 'typical' && from === '' ? 'The battery level is not known, so this is a typical top-up from 30%.' : 'Change the numbers to try something different.'}
       </p>
     </Card>
   );
@@ -168,10 +172,23 @@ function ChargeEditor({ v, target, onClose }: { v: VehicleDetail; target: Charge
     e.preventDefault();
     setShowErrors(true);
     if (Object.values(errors).some(Boolean)) return;
-    const input = { kwh: kwhN!, cost: costN, location, date, note };
-    const done = { onSuccess: () => (toast('Saved', 'success'), onClose()), onError: toastError };
-    if (entry) update.mutate({ id: v.id, chargeId: entry.id, patch: input }, done);
-    else add.mutate({ id: v.id, input }, done);
+    const send = (confirmed: boolean) => {
+      const input = { kwh: kwhN!, cost: costN, location, date, note, ...(confirmed ? { confirmed } : {}) };
+      const done = {
+        onSuccess: () => (toast('Saved', 'success'), onClose()),
+        onError: async (err: unknown) => {
+          // More than the battery holds: ask "is this right?" rather than saving it quietly.
+          if (err instanceof ApiRequestError && err.code === 'check_charge') {
+            if (await confirmDialog({ title: 'Is this right?', body: err.message, confirmLabel: 'The number is right', cancelLabel: 'Check it' })) send(true);
+            return;
+          }
+          toastError(err);
+        },
+      };
+      if (entry) update.mutate({ id: v.id, chargeId: entry.id, patch: input }, done);
+      else add.mutate({ id: v.id, input }, done);
+    };
+    send(false);
   };
   const del = async () => {
     if (!entry) return;
@@ -254,7 +271,7 @@ function ChargeLog({ v }: { v: VehicleDetail }) {
         Charging log
       </SectionTitle>
       {v.charges.length === 0 ? (
-        <p className="veh-quiet">Nothing logged yet. Note each charge — the units that went in, and what a public charger cost — and Homewick adds up what the car really costs to run each month.</p>
+        <p className="veh-quiet">Nothing logged yet.</p>
       ) : (
         <>
           {months.length > 0 && (
@@ -349,7 +366,6 @@ export function ChargingTab({ v }: { v: VehicleDetail }) {
               {c.weeklyCost !== null && <Stat value={pence2(c.weeklyCost)} label="a typical week" hint={`${num(c.weeklyMiles)} miles`} />}
               {c.averageMonthlyHomeCost !== null && <Stat value={pence2(c.averageMonthlyHomeCost)} label="a month at home" hint={c.averageFromLog ? 'averaged from your charging log' : 'estimated from your mileage'} />}
             </div>
-            <p className="veh-footnote">The monthly figure goes into the household budget as an estimate, under transport.</p>
           </Card>
         )}
         <ChargeLog v={v} />

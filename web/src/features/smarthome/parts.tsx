@@ -125,7 +125,7 @@ export function Sparkline({ points, label, formatTime, tone = 'accent' }: { poin
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   if (points.length < 2) {
-    return <p className="sh-spark__empty muted">{label}: Homewick has just started watching — the line will fill in over the next few hours.</p>;
+    return <p className="sh-spark__empty muted">{label}: not enough readings yet.</p>;
   }
   const W = 300;
   const H = 56;

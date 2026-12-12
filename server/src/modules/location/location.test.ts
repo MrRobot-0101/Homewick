@@ -423,9 +423,9 @@ describe('GET /api/location/family privacy', () => {
     const display = await displayCookie();
     await t.api('POST', '/api/places', { name: 'School', kind: 'school', ...north(2_000) });
 
-    await optIn(t.cookie, { showOnDisplay: true }); // Alex: visible, and on the wall display
+    await optIn(t.cookie, { shareWith: 'everyone', showOnDisplay: true }); // Alex: visible, and on the wall display
     await optIn(blake.cookie, { visibleToFamily: false }); // Blake: sharing, but private
-    await optIn(sam.cookie, { showOnDisplay: true }); // Sam: visible, and on the wall display
+    await optIn(sam.cookie, { shareWith: 'everyone', showOnDisplay: true }); // Sam: visible, and on the wall display
     // Kit never opted in.
     await report(t.cookie, north(20));
     await report(blake.cookie, north(700));
@@ -809,7 +809,7 @@ describe('who receives it', () => {
     const blake = await t.addMember({ name: 'Blake', role: 'adult' });
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const kit = await t.addMember({ name: 'Kit', role: 'child' });
-    await optIn(t.cookie);
+    await optIn(t.cookie, { shareWith: 'everyone' });
     await report(t.cookie, north(5_000));
     const sees = async (cookie: string) => (await family(cookie)).body.find((l) => l.memberId === t.admin.id) ?? null;
 
@@ -879,6 +879,43 @@ describe('who receives it', () => {
     expect((await t.api<LocationPrefs>('GET', '/api/location/prefs')).body.shareWithMemberIds).toEqual([sam.member.id]);
     expect(storedPositions()).toBe(0); // Blake's own position went with them
     expect((t.app.db.prepare('SELECT share_with_member_ids AS ids FROM location_prefs WHERE member_id = ?').get(t.admin.id) as { ids: string }).ids).toBe(JSON.stringify([sam.member.id]));
+  });
+});
+
+describe('who receives it, for someone who has not chosen', () => {
+  it('is the grown-ups only: a child never sees it, nor does the wall display', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const display = await displayCookie();
+    // Before switching on, the choice already says grown-ups.
+    expect((await t.api<LocationPrefs>('GET', '/api/location/prefs')).body).toMatchObject({ sharing: false, shareWith: 'adults' });
+    const prefs = (await optIn(t.cookie, { showOnDisplay: true })).body;
+    expect(prefs).toMatchObject({ shareWith: 'adults', recipients: [{ memberId: blake.member.id, sees: 'map' }] });
+    await report(t.cookie, north(5_000));
+    expect((await family(blake.cookie)).body.map((l) => l.memberId)).toEqual([t.admin.id]);
+    expect((await family(sam.cookie)).body).toEqual([]);
+    expect((await family(display)).body).toEqual([]);
+    // A child starting to share is seen by the grown-ups only too.
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    expect((await optIn(kit.cookie)).body.recipients!.map((r) => r.memberId).sort()).toEqual([t.admin.id, blake.member.id].sort());
+  });
+
+  it('leaves everyone who already chose (sharing now or not) exactly as they were', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    // Saved by an earlier version, when "everyone" was the starting choice: Alex shares, Blake used to.
+    const save = t.app.db.prepare(
+      `INSERT INTO location_prefs (member_id, sharing, visible_to_family, travel_mode, share_with, share_with_member_ids, show_on_display, paused_until, updated_at)
+       VALUES (?, ?, 1, 'drive', 'everyone', '[]', ?, NULL, ?)`,
+    );
+    save.run(t.admin.id, 1, 1, T0.toISOString());
+    save.run(blake.member.id, 0, 0, T0.toISOString());
+    expect((await t.api<LocationPrefs>('GET', '/api/location/prefs')).body).toMatchObject({ sharing: true, shareWith: 'everyone', showOnDisplay: true });
+    await report(t.cookie, north(20));
+    expect((await family(sam.cookie)).body).toMatchObject([{ memberId: t.admin.id, label: 'At Home', latitude: null }]);
+    expect((await family(await displayCookie())).body).toMatchObject([{ memberId: t.admin.id, label: 'At home' }]);
+    // Blake switches back on: still everyone, as he left it.
+    expect((await optIn(blake.cookie)).body.shareWith).toBe('everyone');
   });
 });
 

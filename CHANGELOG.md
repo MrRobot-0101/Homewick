@@ -2,7 +2,15 @@
 
 ## 0.8.5
 
-- The Licence page now says Homewick Cloud is available for UK households, with a link to see the plan.
+- Tick off shopping items on Today, and set a shopping day so meal plans fill the shopping list in one tap.
+- Invite links can no longer be used to make yourself a grown-up; Home Assistant presence is opt-in.
+- Children need their PIN to remove it, and can't delete grown-ups' events, lists or photos.
+- Calendar quick add understands "every Monday" and all-day dates; "12,50" means £12.50.
+- Locks, alarms and "Nobody is home" are for grown-ups only; new location sharing defaults to grown-ups.
+- Vet visit notes go on the calendar event (never on the wall display).
+- Plus features are marked before you start; bigger buttons, plainer and much shorter wording throughout.
+- New Settings → Help and support, with the help guides and a way to contact support.
+- The Licence page says Homewick Cloud is available for UK households, with a link to the plan.
 
 ## 0.8.4
 

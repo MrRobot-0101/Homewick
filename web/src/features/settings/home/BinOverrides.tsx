@@ -28,7 +28,7 @@ export function BankHolidayNotice({ holidays, upcoming, canEdit }: { holidays: H
           );
         })}
       </ul>
-      Councils often shift collections by a day or two around bank holidays.{canEdit ? " Check your council's revised dates and record them here so the reminders stay right." : ' An adult can record the revised dates here so the reminders stay right.'}
+      Councils often move collections around bank holidays.{canEdit ? ' Record any changes here.' : ''}
     </Callout>
   );
 }
@@ -102,17 +102,25 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
   const activeBins = useMemo(() => bins.filter((b) => b.active), [bins]);
   const holidayNames = useMemo(() => new Map(holidays.map((h) => [h.date, h.name])), [holidays]);
 
-  const [binId, setBinId] = useState<ID>(activeBins[0]?.id ?? '');
-  const bin = activeBins.find((b) => b.id === binId);
+  // "All bins that day" covers a whole bank-holiday week in one go instead of one form per bin.
+  const ALL = '*';
+  const [binId, setBinId] = useState<ID>(activeBins.length > 1 ? ALL : (activeBins[0]?.id ?? ''));
+  const all = binId === ALL;
+  const bin = all ? activeBins[0] : activeBins.find((b) => b.id === binId);
+  const chosen = useMemo(() => (all ? activeBins : bin ? [bin] : []), [all, activeBins, bin]);
 
-  /** This bin's usual dates, leaving out ones that already have a change recorded. */
-  const dates = useMemo<IsoDate[]>(() => {
-    if (!bin) return [];
-    const taken = new Set(overrides.filter((o) => o.binId === bin.id).map((o) => o.originalDate));
-    return collectionDates(bin, today, 12)
-      .filter((d) => !taken.has(d))
-      .slice(0, 8);
-  }, [bin, overrides, today]);
+  /** Each chosen bin's usual dates that have no change recorded yet: bin id → dates. */
+  const open = useMemo(() => {
+    const out = new Map<ID, Set<IsoDate>>();
+    for (const b of chosen) {
+      const taken = new Set(overrides.filter((o) => o.binId === b.id).map((o) => o.originalDate));
+      out.set(b.id, new Set(collectionDates(b, today, 12).filter((d) => !taken.has(d))));
+    }
+    return out;
+  }, [chosen, overrides, today]);
+  const dates = useMemo<IsoDate[]>(() => [...new Set([...open.values()].flatMap((s) => [...s]))].sort().slice(0, 8), [open]);
+  /** The bins out on the chosen day. */
+  const binsThatDay = (date: IsoDate) => chosen.filter((b) => open.get(b.id)?.has(date));
 
   const [originalDate, setOriginalDate] = useState<IsoDate>('');
   const [mode, setMode] = useState<Mode>('moved');
@@ -135,22 +143,26 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
   const newDateError = mode !== 'moved' ? null : !isIsoDate(newDate) ? 'Choose the new collection day' : newDate === originalDate ? "That's the usual day — pick a different one" : newDate < today ? 'Choose today or a later date' : null;
 
   const save = useMutation({
-    mutationFn: (body: { binId: ID; originalDate: IsoDate; newDate: IsoDate | null }) => api.post<BinOverride>('/api/bins/overrides', body),
+    mutationFn: async (body: { binIds: ID[]; originalDate: IsoDate; newDate: IsoDate | null }) => {
+      for (const id of body.binIds) await api.post<BinOverride>('/api/bins/overrides', { binId: id, originalDate: body.originalDate, newDate: body.newDate });
+    },
     onSuccess: (_d, body) => {
-      qc.invalidateQueries({ queryKey: ['bins'] });
-      toast(body.newDate ? `${bin?.name ?? 'Collection'} moved to ${fmtDay(body.newDate)}` : `${bin?.name ?? 'Collection'} on ${fmtDay(body.originalDate)} cancelled`, 'success');
+      const names = listNames(activeBins.filter((b) => body.binIds.includes(b.id)).map((b) => b.name)) || 'Collection';
+      toast(body.newDate ? `${names} moved to ${fmtDay(body.newDate)}` : `${names} on ${fmtDay(body.originalDate)} cancelled`, 'success');
       onClose();
     },
     onError: toastError,
+    onSettled: () => qc.invalidateQueries({ queryKey: ['bins'] }),
   });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!bin || dateError || newDateError) {
+    const binIds = binsThatDay(originalDate).map((b) => b.id);
+    if (!binIds.length || dateError || newDateError) {
       setShowErrors(true);
       return;
     }
-    save.mutate({ binId: bin.id, originalDate, newDate: mode === 'moved' ? newDate : null });
+    save.mutate({ binIds, originalDate, newDate: mode === 'moved' ? newDate : null });
   };
 
   const formId = 'hs-override-form';
@@ -174,6 +186,7 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
         <p className="muted">For a one-off change, like a bank holiday week. The usual schedule carries on afterwards.</p>
         <Field label="Which bin?">
           <Select value={binId} onChange={(e) => setBinId(e.target.value)}>
+            {activeBins.length > 1 && <option value={ALL}>All bins out that day</option>}
             {activeBins.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.icon} {b.name}
@@ -181,11 +194,16 @@ export function OverrideModal({ bins, overrides, holidays, onClose }: { bins: Bi
             ))}
           </Select>
         </Field>
-        <Field label="Which collection?" error={showErrors && dateError} hint={dates.length ? undefined : 'Every coming collection for this bin already has a change recorded.'}>
+        <Field
+          label="Which collection?"
+          error={showErrors && dateError}
+          hint={!dates.length ? 'Every coming collection already has a change recorded.' : all && originalDate ? `Changes ${listNames(binsThatDay(originalDate).map((b) => b.name))}.` : undefined}
+        >
           <Select value={originalDate} onChange={(e) => setOriginalDate(e.target.value)} disabled={!dates.length}>
             {dates.map((d) => (
               <option key={d} value={d}>
                 {fmtLongDay(d)}
+                {all ? ` — ${listNames(binsThatDay(d).map((b) => b.name))}` : ''}
                 {holidayNames.has(d) ? ` — ${holidayNames.get(d)}` : ''}
               </option>
             ))}

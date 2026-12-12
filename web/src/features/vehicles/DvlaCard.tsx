@@ -77,13 +77,13 @@ export function DvlaCard() {
               </a>{' '}
               and choose “Register for an API key”. It is free.
             </li>
-            <li>Fill in the short form (your name, email and what it is for — “personal use, checking my own vehicles” is fine).</li>
-            <li>DVLA emails you the key, usually within a day or so. It is a long string of letters and numbers.</li>
+            <li>Fill in the short form.</li>
+            <li>DVLA emails you the key, usually within a day.</li>
             <li>{isAdmin ? 'Paste it in below.' : 'Ask whoever runs Homewick in your house to paste it in here.'}</li>
           </ol>
           {isAdmin ? (
             <form className="veh-dvla__form" onSubmit={submit}>
-              <Field label="DVLA key" hint="Kept on your Homewick server and only ever sent to DVLA.">
+              <Field label="DVLA key" hint="Only sent to DVLA.">
                 <TextInput value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the key from DVLA's email" />
               </Field>
               <div className="veh-row-actions">
@@ -102,7 +102,6 @@ export function DvlaCard() {
               </Button>
             </div>
           )}
-          <p className="veh-footnote">Without a key everything still works — you just type the dates in yourself.</p>
         </div>
       )}
     </Card>

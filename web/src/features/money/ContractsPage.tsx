@@ -77,7 +77,7 @@ export function ContractsPage() {
                 <EmptyState
                   icon="📈"
                   title="Nothing to track yet"
-                  body="Once you have regular payments or renewals, this is where you note a price rise from a letter, see what it adds up to over a year, and keep an eye on contract end dates."
+                  body="Add regular payments or renewals to track price rises and contract end dates."
                   action={
                     <Link to="/money/costs" className="h-btn h-btn--primary">
                       Add a payment
@@ -113,7 +113,7 @@ export function ContractsPage() {
                   <SectionTitle>On the way</SectionTitle>
                   {v.rises.length === 0 ? (
                     <Card>
-                      <p className="money-quiet">No price changes on record. When a letter or email says a price is going up, add it here — Homewick reminds you a week before and uses the new price in the forecast from that date.</p>
+                      <p className="money-quiet">No price changes on record.</p>
                     </Card>
                   ) : (
                     <Card padded={false}>
@@ -147,7 +147,6 @@ export function ContractsPage() {
                         ))}
                       </ul>
                     </Card>
-                    <p className="money-quiet">Homewick reminds the grown-ups before each of these.</p>
                   </section>
                 )}
               </div>

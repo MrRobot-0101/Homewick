@@ -80,7 +80,7 @@ export function DetailPage() {
         </div>
 
         <div className="rnw-hero__when">
-          <StagePill kind={r.kind} stage={r.stage} archived={r.archived} />
+          <StagePill kind={r.kind} stage={r.stage} archived={r.archived} autoRenews={r.autoRenews} />
           <strong>
             <time dateTime={r.renewalDate}>{dateLabel(r.renewalDate)}</time>
           </strong>
@@ -150,7 +150,7 @@ export function DetailPage() {
           <section aria-label="Price history">
             <SectionTitle>Price history</SectionTitle>
             {r.history.length === 0 ? (
-              <p className="rnw-quiet">Nothing yet. Each time you mark it as renewed, Homewick keeps what you paid so you can see how the price moves.</p>
+              <p className="rnw-quiet">Nothing yet.</p>
             ) : (
               <Card padded={false}>
                 <ol className="rnw-history">
@@ -191,7 +191,7 @@ export function DetailPage() {
                 </Link>
               )}
               <LinkList links={r.compareLinks} />
-              {!isOfficialKind(r.kind) && <p className="rnw-footnote">These open in a new tab. Homewick can’t fetch quotes itself.</p>}
+              {!isOfficialKind(r.kind) && <p className="rnw-footnote">These open in a new tab.</p>}
             </section>
           )}
 

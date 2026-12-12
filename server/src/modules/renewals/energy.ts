@@ -220,6 +220,10 @@ export function compareEnergy({ tariff, sources, today, checkedAt, capApplies = 
         ? `Leaving now would cost ${gbp(exitFee)} in exit fees, so weigh that up before asking your supplier or a comparison site for something better.`
         : 'It is worth asking your supplier, or looking at a comparison site, for something better.',
     );
+  } else if (capStale && !best) {
+    // Only an out-of-date cap to go by: never sound sure.
+    sentences.push(`Homewick’s price cap figures are for ${stalePeriod}, which has ended, so it cannot tell whether your tariff is still good value.`);
+    sentences.push('Check the current cap on Ofgem’s site or a comparison site (an admin can update Homewick’s figures on this page).');
   } else if (references.length) {
     sentences.push('Nothing Homewick can see clearly beats your current tariff, so there is no need to do anything.');
     sentences.push(NOT_WHOLE_MARKET);
@@ -227,7 +231,7 @@ export function compareEnergy({ tariff, sources, today, checkedAt, capApplies = 
     sentences.push('Homewick has nothing to compare your tariff with at the moment — a comparison site will show what is on offer.');
   }
 
-  if (stalePeriod) {
+  if (stalePeriod && !(verdict === 'stay' && !best)) {
     sentences.push(`The price cap figures Homewick has are for ${stalePeriod} and are out of date — check the current cap on Ofgem’s site (an admin can update Homewick’s figures on this page).`);
   } else if (!capApplies) {
     sentences.push('The Ofgem price cap covers Great Britain only, so it is not shown.');

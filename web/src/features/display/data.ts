@@ -30,7 +30,7 @@ import type {
 import { api, qs } from '../../lib/api';
 import { outbox } from '../../lib/outbox';
 import { choreTickChange } from '../chores/api';
-import { listItemPatchChange } from '../lists/data';
+import { useListItemToggle as useListItemToggleIn } from '../lists/data';
 import { fedChange, petsApi } from '../pets/api';
 import { addDaysIso } from './time';
 
@@ -291,31 +291,7 @@ export function useDisplayLists(pinnedIds: ID[], enabled: boolean): { lists: Lis
 }
 
 /** Tick a list item (or un-tick it), optimistically. */
-export function useListItemToggle() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { listId: ID; itemId: ID; done: boolean }) => {
-      const list = qc.getQueryData<ListWithItems>(listKey(v.listId));
-      const item = list?.items.find((i) => i.id === v.itemId);
-      // Kept on the display and sent later if the connection drops (lib/outbox).
-      if (!list || !item) return api.patch<ListItem>(`/api/lists/${encodeURIComponent(v.listId)}/items/${encodeURIComponent(v.itemId)}`, { done: v.done });
-      return outbox.send<ListItem>(listItemPatchChange(list, item, { done: v.done }, null));
-    },
-    onMutate: async (v) => {
-      const key = listKey(v.listId);
-      await qc.cancelQueries({ queryKey: key });
-      const previous = qc.getQueryData<ListWithItems>(key);
-      qc.setQueryData<ListWithItems>(key, (old) =>
-        old ? { ...old, items: old.items.map((i) => (i.id === v.itemId ? { ...i, done: v.done, doneAt: v.done ? new Date().toISOString() : null } : i)) } : old,
-      );
-      return { previous };
-    },
-    onError: (_err, v, ctx) => {
-      if (ctx?.previous) qc.setQueryData(listKey(v.listId), ctx.previous);
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: ['lists'] }),
-  });
-}
+export const useListItemToggle = () => useListItemToggleIn(listKey);
 
 /* ───────── Photos ───────── */
 

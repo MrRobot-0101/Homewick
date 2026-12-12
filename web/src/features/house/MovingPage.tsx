@@ -80,8 +80,8 @@ function MoveSheet({ open, move, onClose }: { open: boolean; move?: MoveView; on
           </Field>
         )}
         <FieldRow>
-          <DateField label={buying ? 'Offer accepted' : 'Tenancy agreed'} value={f.offerDate} onChange={set('offerDate')} hint="The early steps are dated from this. Leave it blank if it has not happened yet." />
-          <DateField label={buying ? 'Completion and moving day' : 'Moving day'} value={f.movingDay} onChange={set('movingDay')} min={f.offerDate || undefined} hint="A best guess is fine. You can change it whenever it moves." />
+          <DateField label={buying ? 'Offer accepted' : 'Tenancy agreed'} value={f.offerDate} onChange={set('offerDate')} hint="Leave blank if it has not happened yet." />
+          <DateField label={buying ? 'Completion and moving day' : 'Moving day'} value={f.movingDay} onChange={set('movingDay')} min={f.offerDate || undefined} hint="A best guess is fine." />
         </FieldRow>
         {buying && (
           <DateField
@@ -90,7 +90,7 @@ function MoveSheet({ open, move, onClose }: { open: boolean; move?: MoveView; on
             onChange={set('exchangeDate')}
             min={f.offerDate || undefined}
             max={f.movingDay || undefined}
-            hint="Leave it blank until your solicitor gives you a date. Until then Homewick plans for two weeks before moving day."
+            hint="Leave blank until your solicitor gives you a date."
           />
         )}
         <NotesField label="The new address" value={f.newAddress} onChange={set('newAddress')} rows={2} hint="Only the grown-ups see this." />
@@ -132,7 +132,7 @@ function StepSheet({ move, target, onClose }: { move: MoveView; target: { step?:
   };
   const remove = async () => {
     if (!step) return;
-    const ok = await confirmDialog({ title: `Take “${step.title}” off the plan?`, body: step.custom ? undefined : 'It is one of the usual steps. Leave it out if it does not apply to your move.', confirmLabel: 'Take it off', danger: true });
+    const ok = await confirmDialog({ title: `Take “${step.title}” off the plan?`, confirmLabel: 'Take it off', danger: true });
     if (ok && (await run(() => houseApi.deleteStep(move.id, step.id), 'Taken off the plan'))) onClose();
   };
   const dateHint =
@@ -143,7 +143,7 @@ function StepSheet({ move, target, onClose }: { move: MoveView; target: { step?:
         : step && !step.custom
           ? step.dateFixed
             ? 'Set by hand. Clear it to go back to the date worked out from the move.'
-            : 'Worked out from the move’s dates. Set your own if it needs to be different.'
+            : 'Worked out from the move’s dates.'
           : undefined;
 
   return (
@@ -187,7 +187,6 @@ function JobSheet({ move, open, preset, onClose }: { move: MoveView; open: boole
       <form id="house-job-form" className="house-form" onSubmit={(e) => void submit(e)}>
         <SelectField label="What for?" value={f.job} onChange={pick} options={QUOTE_JOBS.map((j) => ({ value: j.value, label: j.label }))} />
         <TextField label="Call it" value={f.name} onChange={set('name')} required maxLength={120} placeholder="Storage for a fortnight" />
-        <p className="house-help">Type in each quote as it arrives. Homewick lines them up side by side and adds up the whole contract, so a cheap first month does not hide a dear second year.</p>
       </form>
     </Modal>
   );
@@ -206,7 +205,7 @@ function Jobs({ move, onCompare }: { move: MoveView; onCompare: (job: HouseQuote
         Quotes
       </SectionTitle>
       {move.jobs.length === 0 ? (
-        <p className="house-help">Removals, the solicitor, broadband for the new place: add the quotes you are given and compare them side by side, with the total over each contract.</p>
+        <p className="house-help">No quotes yet.</p>
       ) : (
         <ul className="house-rows">
           {move.jobs.map((j) => {
@@ -375,7 +374,6 @@ function Addresses({ move }: { move: MoveView }) {
     <section className="house-section" id="addresses" aria-label="Who to tell about the new address">
       <SectionTitle action={move.addresses.length > 0 && <span className="muted tabular">{handled.length} of {move.addresses.length} sorted</span>}>Who to tell about the new address</SectionTitle>
       <Card className="house-settled">
-        <p className="house-help">Built from the providers already in Renewals, Money and Our home, plus the people most families forget. Tick each one off as you tell them.</p>
         {todo.length > 0 ? <ul className="house-checks">{todo.map(row)}</ul> : <p className="house-settled__alldone">Everyone on the list knows about the move.</p>}
         <form className="house-inline-add" onSubmit={add}>
           <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add someone else: the vet, the gym…" aria-label="Add someone to tell" maxLength={120} />
@@ -458,7 +456,7 @@ export function MovingPage() {
     const left = move.steps.filter((s) => !s.done).length;
     const ok = await confirmDialog({
       title: 'Have you moved in?',
-      body: `${left ? `${left === 1 ? 'One step is' : `${left} steps are`} not ticked yet. ` : ''}The plan is put away and the “Getting settled” checklist on Our home takes over for the first few weeks.`,
+      body: `${left ? `${left === 1 ? 'One step is' : `${left} steps are`} not ticked yet. ` : ''}The plan is put away and “Getting settled” starts on Our home.`,
       confirmLabel: 'We have moved in',
     });
     if (!ok) return;
@@ -495,7 +493,7 @@ export function MovingPage() {
           <EmptyState
             icon="📦"
             title="Moving house?"
-            body="Switch on moving house mode for a dated plan from the offer to the first week: the solicitor, survey, mortgage offer, exchange, removals, meter readings on the day and council tax. Every step goes on the calendar with a reminder, and Homewick builds the list of who to tell about the new address from what you have already recorded."
+            body="A dated plan from the offer to the first week, with reminders and a list of who to tell about the new address."
             action={
               <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
                 Start the plan
@@ -546,7 +544,6 @@ export function MovingPage() {
                 Delete the plan
               </Button>
             </div>
-            <p className="house-help">Moving in puts the plan away and brings up “Getting settled” on Our home, with anything you already ticked here ticked there too.</p>
           </section>
 
           <PastMoves moves={state.finished} />

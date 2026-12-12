@@ -99,7 +99,8 @@ export function occurrencesOf(e: EventRecord, range: Range, householdTz: string)
 export const BIRTHDAY_PREFIX = 'birthday-';
 export const isBirthdayId = (id: string): boolean => id.startsWith(BIRTHDAY_PREFIX);
 
-const possessive = (name: string): string => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
+/** "Sam's", "Chris's": the same as Occasions and Trips. */
+const possessive = (name: string): string => `${name}'s`;
 
 /** A real calendar day of any year (birth years may be long ago, or a placeholder). */
 function isRealDay(s: string): boolean {

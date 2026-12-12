@@ -338,13 +338,13 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
               </Button>
             }
           >
-            Homewick can look up {plural(status.builtinCouncils, 'council')} by itself, and {council.name} isn’t one of them yet. Every other council uses an extra helper, and that isn’t switched on on this server.
+            {council.name} needs the council helper, which isn’t switched on on this server.
             <ServerHelp reason="not_installed" isAdmin={isAdmin} />
           </Callout>
         )}
         {blocker === 'needs_browser' && (
           <Callout tone="warning" title={`${council.name} needs the browser helper`}>
-            {council.name}’s website only works in a full web browser, so Homewick needs its browser helper to read it — and that isn’t set up on this server.
+            {council.name}’s website needs the browser helper, which isn’t set up on this server.
             <ServerHelp reason="needs_browser" isAdmin={isAdmin} />
           </Callout>
         )}
@@ -402,9 +402,9 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
                 <TextInput value={form.postcode} onChange={(e) => set('postcode', e.target.value.toUpperCase())} placeholder={PLACEHOLDERS.postcode} autoComplete="postal-code" autoCapitalize="characters" spellCheck={false} maxLength={12} />
               </Field>
             )}
-            {council.fields.houseNumber && council.fields.uprn && <p className="hs-council__either">Fill in either one of the next two — you don’t need both.</p>}
+            {council.fields.houseNumber && council.fields.uprn && <p className="hs-council__either">Fill in one of the next two.</p>}
             {council.fields.houseNumber && (
-              <Field label="House name or number" error={fieldErrors.houseNumber} hint="As it appears on your post, for example 12 or Rose Cottage.">
+              <Field label="House name or number" error={fieldErrors.houseNumber} hint="For example 12 or Rose Cottage.">
                 <TextInput value={form.houseNumber} onChange={(e) => set('houseNumber', e.target.value)} autoComplete="off" maxLength={100} />
               </Field>
             )}
@@ -471,7 +471,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
     body = (
       <div className="hs-form">
         <p className="hs-council__lead">
-          {council.name} lists {plural(groups.length, 'bin')} for {form.addressLabel || 'your address'}. Say what each one is in Homewick — you can change colours and icons afterwards.
+          {council.name} lists {plural(groups.length, 'bin')} for {form.addressLabel || 'your address'}. Say what each one is.
         </p>
         <ul className="hs-council__maps">
           {(found?.suggestions ?? []).map((s) => {
@@ -577,7 +577,7 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
   const builtin = councils.filter((c) => c.provider === 'builtin').length;
   return (
     <div className="hs-form">
-      <Field label="Which council collects your bins?" hint={`${councils.length} councils across the UK. Start typing the name of yours.`}>
+      <Field label="Which council collects your bins?" hint={`${councils.length} councils across the UK.`}>
         <span className="hs-council__search">
           <Search size={18} aria-hidden="true" />
           <TextInput
@@ -623,7 +623,7 @@ function CouncilPicker({ councils, helper, current, onPick }: { councils: Counci
         ))}
         {shown.length === 0 && (
           <p className="hs-council__none">
-            No council matches “{query.trim()}”. Try the name of your district, borough or city council — the one on your council tax bill.
+            No council matches “{query.trim()}”. Try the name on your council tax bill.
           </p>
         )}
       </div>

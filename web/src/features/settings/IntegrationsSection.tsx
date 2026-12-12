@@ -20,9 +20,7 @@ export function IntegrationsSection() {
   const s = settings.data;
   return (
     <>
-      <p className="set-lead">
-        All of these are optional. Homewick works without them — each one just adds something extra. Keys are stored on your own Homewick server and are only ever shown to admins.
-      </p>
+      <p className="set-lead">All of these are optional.</p>
       <IntegrationHealthList />
       <ProvidersPanel />
       <KeyPanel
@@ -31,7 +29,7 @@ export function IntegrationsSection() {
         field="ticketmasterApiKey"
         configured={s.integrationStatus.ticketmaster}
         current={s.integrations.ticketmasterApiKey}
-        unlocks="Adds concerts, shows, sport and family events near home to Discover and to the ideas Homewick suggests."
+        unlocks="Concerts, shows, sport and family events near home, in Discover."
         how={
           <>
             Free: create an account at{' '}
@@ -48,14 +46,14 @@ export function IntegrationsSection() {
         field="anthropicApiKey"
         configured={s.integrationStatus.ai}
         current={s.integrations.anthropicApiKey}
-        unlocks="The original way to connect Ember to Anthropic. Other providers, local models, routing and spending limits are in Settings → Ember AI."
+        unlocks="Other AI providers and spending limits are in Settings → Ember AI."
         how={
           <>
             Create a key at{' '}
             <a href="https://console.anthropic.com" target="_blank" rel="noreferrer noopener">
               console.anthropic.com <ExternalLink size={13} aria-hidden />
             </a>
-            . Anthropic charges for use, a little per message. When this is on, what Ember needs to answer — such as upcoming events and lists — is sent to Anthropic.
+            . Anthropic charges a little per message, and receives what Ember needs to answer, such as events and lists.
           </>
         }
         placeholder="sk-ant-…"
@@ -122,7 +120,7 @@ function KeyPanel({
   }
 
   async function remove() {
-    const ok = await confirmDialog({ title: `Remove the ${title} key?`, body: 'What it adds will switch off until a key is entered again.', confirmLabel: 'Remove key', danger: true });
+    const ok = await confirmDialog({ title: `Remove the ${title} key?`, body: 'What it adds will switch off.', confirmLabel: 'Remove key', danger: true });
     if (ok) save('', `${title} key removed`);
   }
 
@@ -232,12 +230,12 @@ function DealFeedsPanel({ settings }: { settings: HouseholdSettings }) {
   return (
     <SettingsSection
       title="Deal feeds"
-      description="Homewick reads these RSS or Atom feeds and picks out offers on days out, meals, theatre and nights away for Discover."
+      description="Offers from RSS or Atom feeds, shown in Discover."
       actions={feeds.length > 0 ? <Pill tone="success">{feeds.length === 1 ? '1 feed' : `${feeds.length} feeds`}</Pill> : <Pill>None yet</Pill>}
     >
       <Panel>
         {feeds.length === 0 ? (
-          <EmptyState icon={<Rss size={36} />} title="No feeds yet" body="Many deal and voucher sites publish a feed — look for an RSS link or the orange feed icon, and paste its address below." />
+          <EmptyState icon={<Rss size={36} />} title="No feeds yet" body="Paste a deal site's feed address below." />
         ) : (
           <ul className="set-rows">
             {feeds.map((url) => (
@@ -263,7 +261,7 @@ function DealFeedsPanel({ settings }: { settings: HouseholdSettings }) {
           </ul>
         )}
         <form className="set-form" onSubmit={add} noValidate>
-          <Field label="Add a feed" error={error} hint="The address of an RSS or Atom feed, starting with https://">
+          <Field label="Add a feed" error={error}>
             <span className="set-inline set-inline--grow">
               <TextInput type="url" inputMode="url" value={input} onChange={(e) => setInput(e.target.value)} placeholder="https://example.com/deals/feed" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
               <Button type="submit" variant="primary" icon={<Plus size={18} />} loading={update.isPending} disabled={!input.trim()}>

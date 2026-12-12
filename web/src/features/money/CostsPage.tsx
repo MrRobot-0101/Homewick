@@ -16,7 +16,7 @@ import { useRunningCosts } from './api';
 import { costPath, dayLabel, gbp, gbp0, priceEach } from './format';
 import { PaymentEditor, type PaymentTarget } from './PaymentEditor';
 import { SameBillHistory } from './SameBillHistory';
-import { BarRow, KindPill, Loaded, type Segment, MoneyPage, NoBankNote, Pill, SplitBar, Stat, Tile } from './parts';
+import { BarRow, KindPill, Loaded, type Segment, MoneyPage, NoBankNote, Pill, SplitBar, Stat, Tile, ChangeButton } from './parts';
 
 /** One regular cost in a list: what it is, where it comes from, what it costs a month. */
 export function CostRow({ c, emoji, showMonthly = true }: { c: MoneyCommitment; emoji?: string; showMonthly?: boolean }) {
@@ -130,9 +130,9 @@ export function CostsPage() {
     <MoneyPage
       subtitle="What it costs to run the household"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setPayment({})}>
+        <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setPayment({})}>
           Add a payment
-        </Button>
+        </ChangeButton>
       }
     >
       <Loaded query={query} what="your running costs">
@@ -142,11 +142,11 @@ export function CostsPage() {
               <EmptyState
                 icon="🧾"
                 title="No regular costs yet"
-                body="Add your direct debits, standing orders and subscriptions. Renewals, the energy tariff and costs from other parts of Homewick — the house, cars, pets — are added for you."
+                body="Add your direct debits, standing orders and subscriptions."
                 action={
-                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setPayment({})}>
+                  <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setPayment({})}>
                     Add a payment
-                  </Button>
+                  </ChangeButton>
                 }
               />
               <NoBankNote />
@@ -195,7 +195,7 @@ export function CostsPage() {
                         ))}
                       </ul>
                     </Card>
-                    <p className="money-quiet">Not part of the monthly figure; they land in their month in the forecast{r.oneOffs.some((c) => c.overdue) ? ' (an overdue one in this month)' : ''}.</p>
+                    <p className="money-quiet">Not part of the monthly figure.</p>
                   </section>
                 )}
                 {r.undated.length > 0 && (
@@ -210,7 +210,7 @@ export function CostsPage() {
                         ))}
                       </ul>
                     </Card>
-                    <p className="money-quiet">Still to pay, but with no date Homewick cannot put them in a month. Give them a date where they live to see them in the budget and the forecast.</p>
+                    <p className="money-quiet">Give them a date to see them in the budget and the forecast.</p>
                   </section>
                 )}
                 {r.notCounted.length > 0 && (
@@ -246,13 +246,13 @@ export function CostsPage() {
                         ))}
                       </ul>
                     </Card>
-                    <p className="money-quiet">Not counted as spending yet. If kept, each one joins the forecast from the day its trial ends.</p>
+                    <p className="money-quiet">Not counted as spending until the trial ends.</p>
                   </section>
                 )}
                 <SameBillHistory />
                 <Card>
                   <p className="money-quiet">
-                    Yearly and quarterly costs are spread evenly here, so a £480 insurance counts as £40 a month. The <Link to="/money/forecast">forecast</Link> shows the months they really fall in.
+                    Yearly and quarterly costs are spread evenly across the months. The <Link to="/money/forecast">forecast</Link> shows when they are paid.
                   </p>
                 </Card>
                 <NoBankNote />

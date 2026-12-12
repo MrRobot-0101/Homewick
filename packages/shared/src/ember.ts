@@ -205,6 +205,8 @@ export interface EmberMemberAccessInput {
   dailyMessages?: number | null;
   groups?: EmberToolGroup[] | null;
   localOnly?: boolean;
+  /** Turning Ember on for a child: the admin's own PIN, typed now. */
+  parentPin?: string;
 }
 
 /** What the signed-in member gets: GET /api/assistant/status */

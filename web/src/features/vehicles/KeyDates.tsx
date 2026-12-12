@@ -250,6 +250,8 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
   if (!date) return null;
   const info = kindInfo(date.kind);
   const logged = date.kind === 'service' || date.kind === 'mot';
+  // Insurance and breakdown cover can move to someone new at renewal, as in Renewals' "Who it's with now".
+  const withProvider = date.kind === 'insurance' || date.kind === 'breakdown';
   const costN = parseNum(cost);
   const milesN = parseNum(milesText);
   const errors = {
@@ -267,10 +269,23 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
     if (invalid) return;
     done.mutate(
       // The due date on screen goes too: if someone else has marked it done meanwhile, the server says so (409) rather than rolling it on twice.
-      { id: v.id, dateId: date.id, input: { dueDate: date.dueDate, doneOn, cost: costN, miles: logged ? milesN : undefined, garage: logged ? garage : undefined, work: logged ? work : undefined, nextDate: nextDate || undefined } },
+      {
+        id: v.id,
+        dateId: date.id,
+        input: {
+          dueDate: date.dueDate,
+          doneOn,
+          cost: costN,
+          miles: logged ? milesN : undefined,
+          garage: logged ? garage : undefined,
+          work: logged ? work : undefined,
+          provider: withProvider ? garage : undefined,
+          nextDate: nextDate || undefined,
+        },
+      },
       {
         onSuccess: (next) => {
-          toast(next.dueDate ? `Done — next due ${dateLabel(next.dueDate)}` : 'Done', 'success');
+          toast(next.dueDate ? `Saved. Next due ${dateLabel(next.dueDate)}.` : 'Saved.', 'success');
           onClose();
         },
         onError: (e) => {
@@ -297,7 +312,7 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
             Cancel
           </Button>
           <Button variant="primary" type="submit" form="veh-done" loading={done.isPending} icon={<Check size={18} />}>
-            Done
+            Save
           </Button>
         </>
       }
@@ -309,6 +324,11 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
           </Field>
           {info.cost && <NumField label="What did it cost?" value={cost} onChange={setCost} before="£" error={err('cost')} hint="Optional" />}
         </div>
+        {withProvider && (
+          <Field label="Who it's with now">
+            <TextInput value={garage} onChange={(e) => setGarage(e.target.value)} maxLength={80} autoComplete="off" />
+          </Field>
+        )}
         {logged && (
           <>
             <div className="veh-form__row">
@@ -346,7 +366,6 @@ function MotRule({ v }: { v: VehicleDetail }) {
         {mot.basisLabel ? <Basis>Date: {mot.basisLabel.charAt(0).toLowerCase() + mot.basisLabel.slice(1)}</Basis> : null}
       </p>
       <p>{mot.rule}</p>
-      {mot.basis === 'calculated' && <p className="veh-footnote">A worked-out date is replaced as soon as DVLA has the real one (or you type it in).</p>}
       <p className="veh-links">
         {mot.guidance.map((g) => (
           <a key={g.url} href={g.url} target="_blank" rel="noopener noreferrer">
@@ -386,7 +405,7 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
       </SectionTitle>
 
       {v.keyDates.length === 0 ? (
-        <p className="veh-quiet">Nothing yet. Add the MOT, tax and insurance dates and Homewick will remind the grown-ups in good time.</p>
+        <p className="veh-quiet">Nothing yet. Add the MOT, tax and insurance dates.</p>
       ) : (
         <Card padded={false}>
           <ul className="veh-rows">

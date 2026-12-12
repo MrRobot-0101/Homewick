@@ -9,7 +9,8 @@ import { useCategories, useMemberMap } from '../../lib/hooks';
 import { dayKey, isDayString, parseDay, type ViewRange } from './dates';
 import { expandEvent } from './recurrence';
 
-export type Scope = 'all' | 'one' | 'following';
+import type { Scope } from './dates';
+export type { Scope };
 
 /* ───────── Events ───────── */
 
@@ -306,7 +307,7 @@ export function useEventMutations(meId: ID | null) {
   });
 
   const remove = useMutation({
-    mutationFn: ({ occ, scope }: DeleteVars) => api.delete(`/api/events/${encodeURIComponent(occ.id)}${scopeQuery(occ, scope)}`),
+    mutationFn: ({ occ, scope }: DeleteVars) => api.delete<{ ok: true; trashId?: string | null }>(`/api/events/${encodeURIComponent(occ.id)}${scopeQuery(occ, scope)}`),
     onMutate: async ({ occ, scope }) => {
       await qc.cancelQueries({ queryKey: ['events'] });
       const whole = !occ.isRecurring || scope === 'all';

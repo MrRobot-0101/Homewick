@@ -452,7 +452,7 @@ describe('dueReminders', () => {
       pref: 'eventReminders',
       title: 'Dentist in 30 minutes',
       body: 'Today at 15:30 · High Street Dental', // 14:30Z is 15:30 in London in June
-      url: '/calendar?date=2026-06-10',
+      url: '/calendar?date=2026-06-10&event=e1&occ=2026-06-10T14%3A30%3A00.000Z',
       fireAt: '2026-06-10T14:00:00.000Z',
     });
 
@@ -482,7 +482,7 @@ describe('dueReminders', () => {
       ['event:a1:2026-03-30:900', '2026-03-29T17:00:00.000Z'], // 18:00 BST the evening before
       ['event:a1:2026-03-30:0', '2026-03-30T08:00:00.000Z'], // 09:00 BST on the day
     ]);
-    expect(due[0]).toMatchObject({ title: 'Grandma visits tomorrow', body: 'Until Tue 31 Mar', url: '/calendar?date=2026-03-29' });
+    expect(due[0]).toMatchObject({ title: 'Grandma visits tomorrow', body: 'Until Tue 31 Mar', url: expect.stringMatching(/^\/calendar\?date=2026-03-29&event=/) });
     expect(due[1]).toMatchObject({ title: 'Sports day tomorrow', body: 'All day' });
     expect(due[2]).toMatchObject({ title: 'Sports day today', body: 'All day' });
 

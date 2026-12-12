@@ -139,7 +139,7 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
 
         {bin?.fromCouncil && (
           <Callout tone="info" title={`Dates come from ${councilName ?? 'your council'}`}>
-            Homewick fetches this bin’s collection days{bin.datesUntil ? ` — it has them up to ${fmtDay(bin.datesUntil)}` : ''}. You don’t need to set a schedule. A repeat is only a back-up, used if the council’s dates ever run out.
+            Homewick fetches this bin’s collection days{bin.datesUntil ? `, up to ${fmtDay(bin.datesUntil)}` : ''}. You don’t need to set a schedule.
           </Callout>
         )}
         {bin && !bin.fromCouncil && bin.rrule === '' && (
@@ -147,7 +147,7 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
             {bin.datesUntil ? `Its dates came from the council and stop after ${fmtDay(bin.datesUntil)}.` : 'It has no collection dates left.'} Switch on a repeat to keep it going.
           </Callout>
         )}
-        {repeatOptional && <Switch checked={useRepeat} onChange={setUseRepeat} label={bin?.fromCouncil ? 'Back-up repeat' : 'Repeat'} description={bin?.fromCouncil ? 'Carry on with a regular pattern if the council’s dates run out. Those dates are marked as estimated.' : 'Collect on a regular pattern once the known dates run out.'} />}
+        {repeatOptional && <Switch checked={useRepeat} onChange={setUseRepeat} label={bin?.fromCouncil ? 'Back-up repeat' : 'Repeat'} description={bin?.fromCouncil ? 'Used if the council’s dates run out.' : 'Used once the known dates run out.'} />}
 
         {!useRepeat ? null : custom && bin ? (
           <Callout
@@ -165,7 +165,7 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
               </Button>
             }
           >
-            {describeSchedule(bin)}. Keep it as it is, or change it to a simple weekly pattern.
+            {describeSchedule(bin)}.
           </Callout>
         ) : (
           <fieldset className="hs-schedule">
@@ -176,7 +176,7 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
             <Group label="On which day" error={showErrors && weekdayError}>
               <ChoiceGroup<WeekdayCode> label="Collection day" columns={7} value={weekday} onChange={pickWeekday} options={WEEKDAYS.map((w) => ({ value: w.code, label: w.short, title: w.label }))} />
             </Group>
-            <Field label="Next collection is on" error={showErrors && dateError} hint={interval > 1 ? `Pick the ${weekday ? WEEKDAYS.find((w) => w.code === weekday)?.label : 'day'} this bin next goes out — that keeps the every-${interval}-weeks pattern in step.` : undefined}>
+            <Field label="Next collection is on" error={showErrors && dateError}>
               <TextInput type="date" value={nextDate} min={today} onChange={(e) => pickDate(e.target.value)} />
             </Field>
             {preview && (
@@ -194,10 +194,10 @@ export function BinModal({ bin, councilName, onClose, onDelete }: { bin: Bin | n
         <Group label="Icon">
           <EmojiPicker value={icon} onChange={setIcon} options={withCurrent(BIN_ICONS, icon)} />
         </Group>
-        <Field label="Notes" hint="What goes in and what doesn't — handy when someone else puts the bins out">
+        <Field label="Notes">
           <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Lid closed, no glass" maxLength={300} rows={2} />
         </Field>
-        <Switch checked={active} onChange={setActive} label="Collections are running" description="Switch off to pause this bin and its reminders, for example garden waste over winter." />
+        <Switch checked={active} onChange={setActive} label="Collections are running" description="Switch off to pause it, for example garden waste over winter." />
       </form>
     </Modal>
   );

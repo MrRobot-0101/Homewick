@@ -22,19 +22,14 @@ function ThisApp() {
   const change = async () => {
     const ok = await confirmDialog({
       title: 'Change server or access header?',
-      body: (
-        <>
-          The app goes back to its address screen, where you can enter a different Homewick address{headerNames.length > 0 ? ' or correct the access header' : ' or add an access header'}. Reminders
-          already scheduled on this phone are cancelled until you connect again. Nothing on the server changes.
-        </>
-      ),
+      body: 'Reminders on this phone stop until you connect again.',
       confirmLabel: 'Go to the address screen',
     });
     if (ok) await native.changeServer();
   };
 
   return (
-    <SettingsSection title="This app" description="The Homewick app on this phone, and the server it opens.">
+    <SettingsSection title="This app">
       <Panel>
         <dl className="set-facts">
           <div className="set-facts__row">
@@ -67,7 +62,7 @@ function ThisApp() {
 
 /** App name and version, a pointer to the phone install help, and how backups work. */
 export function AboutSection() {
-  const { me, status } = useAuth();
+  const { me, status, isAdmin } = useAuth();
   // Not tied to a realtime topic: this only asks "is the server answering?".
   const health = useQuery({ queryKey: ['settings', 'health'], queryFn: () => api.get<{ ok: boolean }>('/api/health'), retry: false, staleTime: 30_000 });
 
@@ -85,7 +80,7 @@ export function AboutSection() {
               {PRODUCT.domain}
             </a>
           </p>
-          <p className="muted set-about__formerly">Formerly {PRODUCT.formerName}. Only the name and look have changed: your family's information, sign-ins, calendar links and devices carry on as before.</p>
+          <p className="muted set-about__formerly">Formerly {PRODUCT.formerName}.</p>
           <div className="set-about__pills">
             <Pill tone="accent">Version {APP_VERSION}</Pill>
             {health.isSuccess && (
@@ -123,7 +118,7 @@ export function AboutSection() {
 
       <ThisApp />
 
-      <SettingsSection title="On your phone" description="Homewick can sit on your home screen and open full-screen, like any other app.">
+      <SettingsSection title="On your phone">
         <Panel flush>
           <Link to="/settings/about/install" className="set-linkrow">
             <span className="set-linkrow__icon">
@@ -138,23 +133,16 @@ export function AboutSection() {
         </Panel>
       </SettingsSection>
 
-      <SettingsSection title="Backups" description="Homewick keeps everything at home, so looking after a copy is up to you.">
+      <SettingsSection title="Backups">
         <Panel>
           <div className="set-prose">
             <p>
-              Everything — events, lists, chores, settings and every photo — lives in one folder on the computer that runs Homewick: its <strong>data folder</strong>. Unless it was moved
-              when Homewick was installed (the <code>DATA_DIR</code> setting), it is the folder called <code>data</code> inside the Homewick folder. It holds the database, <code>hearth.db</code>,
-              and a <code>photos</code> folder.
+              Homewick backs everything up every night, on the computer that runs it.{isAdmin && <> See them in <Link to="/settings/backups">Settings → Backups</Link>.</>}
             </p>
-            <ul className="set-bullets">
-              <li>To back up, copy the whole data folder somewhere safe — another disk, or a cloud drive you trust.</li>
-              <li>For a clean copy, stop Homewick first, or copy at a quiet time when nobody is using it.</li>
-              <li>To restore, put the folder back where it was and start Homewick again.</li>
-            </ul>
           </div>
         </Panel>
-        <Notice tone="warning" icon={<HardDrive size={18} />} title="There is no cloud copy">
-          If that computer is lost or its disk fails and there's no backup, the family's calendar and photos go with it. A copy once a week is plenty for most families.
+        <Notice tone="info" icon={<HardDrive size={18} />} title="For whoever runs the server">
+          Copy the backups to another disk now and then, in case that computer's disk fails.
         </Notice>
       </SettingsSection>
     </>
@@ -177,16 +165,15 @@ function isInstalled(): boolean {
   return window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-const GUIDES: { platform: Platform; title: string; intro: string; steps: string[] }[] = [
+const GUIDES: { platform: Platform; title: string; intro?: string; steps: string[] }[] = [
   {
     platform: 'android',
     title: 'Android',
-    intro: 'Use Chrome.',
     steps: [
       'Open Homewick in Chrome, using the address above, and sign in.',
       'Tap the ⋮ menu at the top right.',
       'Tap "Add to Home screen", then "Install".',
-      'Open Homewick from its new icon. When it asks, allow notifications so reminders can reach you.',
+      'Open Homewick from its new icon and allow notifications.',
     ],
   },
   {
@@ -203,7 +190,6 @@ const GUIDES: { platform: Platform; title: string; intro: string; steps: string[
   {
     platform: 'other',
     title: 'Computer',
-    intro: 'Chrome and Edge can install Homewick as its own window.',
     steps: ['Open Homewick in Chrome or Edge.', 'Click the install icon at the right-hand end of the address bar, or choose "Install Homewick" from the browser menu.'],
   },
 ];
@@ -220,20 +206,20 @@ export function InstallHelp() {
     <>
       {installed && (
         <Notice tone="success" icon={<CircleCheck size={18} />} title="Already installed here">
-          You're using the installed app on this device. The steps below are for setting up another one.
+          The steps below are for setting up another device.
         </Notice>
       )}
 
-      <SettingsSection title="Homewick's address" description="Type this into the phone's browser. The phone needs to be able to reach your Homewick server — usually that means being on the home Wi-Fi.">
+      <SettingsSection title="Homewick's address" description="Type this into the phone's browser, on the home Wi-Fi.">
         <Panel>
           <CopyLink url={window.location.origin} label="Homewick's address" />
           <p className="set-hint">
             {isAdmin ? (
               <>
-                Quicker still: make an invite in <Link to="/settings/family">Family</Link> and scan its QR code with the phone. That opens Homewick and signs the person in, all in one go.
+                Quicker: scan an invite QR code from <Link to="/settings/family">Family</Link>.
               </>
             ) : (
-              'Quicker still: ask a family admin for an invite link or QR code. It opens Homewick and signs you in, all in one go.'
+              'Quicker: ask a family admin for an invite QR code.'
             )}
           </p>
         </Panel>
@@ -253,7 +239,7 @@ export function InstallHelp() {
 
       {!secure && (
         <Notice tone="warning" title="This address isn't secure (https)">
-          Over plain http, phones can still add a home-screen shortcut, but they won't treat Homewick as a full app and notifications won't work. Putting Homewick behind an https address fixes both.
+          Over plain http, phones can't install Homewick as a full app and notifications won't work.
         </Notice>
       )}
     </>

@@ -17,6 +17,15 @@ import { petsApi, usePetsAction } from './api';
 import { dayLabel, numberFrom, quantityText } from './format';
 import { Pill, Who } from './parts';
 
+/** Minutes from now until "HH:mm" today (negative once it has passed). */
+function minutesUntil(time: string): number {
+  const [h, m] = time.split(':').map(Number);
+  const now = new Date();
+  return h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+}
+/** "2 hours", "1½ hours", "75 minutes". */
+const earlyText = (mins: number): string => (mins < 90 ? `${mins} minutes` : `${Math.round(mins / 30) / 2} hours`.replace('.5', '½'));
+
 /** What the "Given" button needs to know about the dose. */
 export interface GiveTarget {
   medicationId: ID;
@@ -24,6 +33,8 @@ export interface GiveTarget {
   petName: string;
   /** The slot of a daily medicine. */
   time?: string | null;
+  /** The day of that slot: an early tick is only queried for today's. */
+  date?: string;
   unit: string;
   doseQuantity: number | null;
   /** The vet set a most-per-dose but no usual amount: ask how much. */
@@ -36,7 +47,7 @@ export interface GiveTarget {
  * `give(target)` records a dose. On the wall display it asks who is giving it (PIN); when the dose has
  * already been given it says by whom, and a grown-up may knowingly record another (still within the limits).
  */
-export function useGiveDose(): { give: (target: GiveTarget) => void; busy: boolean; ui: ReactNode } {
+export function useGiveDose(): { give: (target: GiveTarget) => void | Promise<void>; busy: boolean; ui: ReactNode } {
   const { isAdult, isDisplay } = useAuth();
   const qc = useQueryClient();
   const stepUp = useStepUp();
@@ -84,7 +95,18 @@ export function useGiveDose(): { give: (target: GiveTarget) => void; busy: boole
   );
 
   const give = useCallback(
-    (target: GiveTarget) => {
+    async (target: GiveTarget) => {
+      // No limits from the vet to stop it, but an hour or more before the time is worth a gentle word.
+      const early = target.time && target.date === format(new Date(), 'yyyy-MM-dd') ? minutesUntil(target.time) : 0;
+      if (early >= 60) {
+        const ok = await confirmDialog({
+          title: `That's ${earlyText(early)} early`,
+          body: `${target.petName}'s ${target.name} is due at ${target.time}. Give it now anyway?`,
+          confirmLabel: 'Give it now',
+          cancelLabel: 'Wait',
+        });
+        if (!ok) return;
+      }
       if (target.askQuantity) setAsking(target);
       else void send(target);
     },

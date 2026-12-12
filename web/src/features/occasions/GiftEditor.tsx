@@ -3,11 +3,11 @@ import { Trash2 } from 'lucide-react';
 import type { GiftIdea, GiftIdeaInput, GiftRecipient, GiftStatus, ID } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
-import { Button, Field, Modal, SegmentedControl, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { Button, Field, Modal, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { Attachments } from '../attachments/Attachments';
 import { useDeleteGift, useOccasions, useOccasionsSettings, usePeople, useSaveGift } from './api';
-import { STATUS, STATUS_ORDER, mediumDate, occasionTitle, parseMoney, pounds, useRecipientNames } from './format';
-import { FormError, Group, MemberChips, MoneyInput, RecipientPicker } from './parts';
+import { STATUS, STATUS_ORDER, mediumDate, useOccasionTitle, parseMoney, pounds, useRecipientNames } from './format';
+import { Choice, FormError, Group, MemberChips, MoneyInput, RecipientPicker } from './parts';
 
 export type GiftEditorTarget = {
   gift?: GiftIdea;
@@ -20,6 +20,7 @@ export type GiftEditorTarget = {
 /** Add a gift idea or change one: what, for whom, how much, who is buying, and who must not see it. */
 export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onClose: () => void }) {
   const { me, isAdult } = useAuth();
+  const titleOf = useOccasionTitle(me?.id);
   // Children's ideas are checked against the household's planning limit (a grown-up sets it).
   const childLimit = useOccasionsSettings().data?.childPriceLimit ?? 500;
   const members = useMembers();
@@ -148,7 +149,7 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
             <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="Lego space station" maxLength={120} autoFocus={!editing} />
           </Field>
           <div className="occ-form__row">
-            <Field label="Price" hint={isAdult ? undefined : `Up to ${pounds(childLimit)} — a limit for planning ideas, not money to spend.`}>
+            <Field label="Price" hint={isAdult ? undefined : `Ideas can cost up to ${pounds(childLimit)}.`}>
               <MoneyInput value={price} onChange={setPrice} />
             </Field>
             <Field label="Shop">
@@ -163,14 +164,14 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
               <option value="">Any time — just an idea</option>
               {choices.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {occasionTitle(o, me?.id)}
+                  {titleOf(o)}
                   {o.nextDate ? ` · ${mediumDate(o.nextDate)}` : ''}
                 </option>
               ))}
             </Select>
           </Field>
           <Group label="How far along?">
-            <SegmentedControl size="sm" value={status} onChange={setStatus} options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS[s].label }))} />
+            <Choice size="sm" value={status} onChange={setStatus} options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS[s].label }))} />
           </Group>
           <Field label="Who is buying it?">
             <Select value={buyerId} onChange={(e) => setBuyerId(e.target.value)}>
@@ -190,7 +191,7 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
             <MemberChips label="Also hide from" value={hiddenFrom} onChange={setHiddenFrom} exclude={[me?.id, recipientMemberId, ...(hideFromChildren ? members.filter((m) => m.role === 'child').map((m) => m.id) : [])]} />
           </Group>
         </fieldset>
-        {editing && <Attachments ownerType="occasions.gift" ownerId={editing.id} readOnly={!canChange} childrenMayChange={!isAdult && editing.createdBy === me?.id} title="Receipt" labels={['Receipt', 'Order confirmation', 'Gift receipt']} compact emptyHint="Keep the receipt here in case it needs to go back." />}
+        {editing && <Attachments ownerType="occasions.gift" ownerId={editing.id} readOnly={!canChange} childrenMayChange={!isAdult && editing.createdBy === me?.id} title="Receipt" labels={['Receipt', 'Order confirmation', 'Gift receipt']} compact />}
         <FormError message={recipient ? error : null} />
       </form>
     </Modal>

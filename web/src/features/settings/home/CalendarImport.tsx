@@ -22,11 +22,13 @@ export function CalendarImport() {
     mutationFn: (file: File) => {
       const form = new FormData();
       form.append('file', file, file.name);
-      return api.upload<{ imported: number }>('/api/calendar/import', form);
+      return api.upload<{ imported: number; added?: number; updated?: number }>('/api/calendar/import', form);
     },
-    onSuccess: ({ imported }) => {
+    onSuccess: ({ imported, added = imported }) => {
       qc.invalidateQueries({ queryKey: ['events'] });
-      if (imported > 0) toast(`Imported ${plural(imported, 'event')} into the family calendar`, 'success');
+      if (imported > 0 && added === 0) toast('Already imported. Nothing new.', 'info');
+      else if (imported > added) toast(`Added ${plural(added, 'new event')}. The rest were already here.`, 'success');
+      else if (imported > 0) toast(`Imported ${plural(imported, 'event')} into the family calendar`, 'success');
       else toast('No events found in that file', 'info');
     },
     onError: toastError,
@@ -54,7 +56,7 @@ export function CalendarImport() {
   };
 
   return (
-    <SettingsSection title="Import a calendar file (.ics)" description="A one-off copy. The events in an exported calendar, a fixture list or an invitation become ordinary Homewick events; later changes to the original don't follow.">
+    <SettingsSection title="Import a calendar file (.ics)" description="A one-off copy. Later changes to the original don't follow.">
       <div
         className={clsx('hs-drop', dragging && 'is-dragging')}
         onDragOver={(e) => {
@@ -69,7 +71,7 @@ export function CalendarImport() {
         </span>
         <div className="hs-drop__text">
           <strong>{upload.isPending ? `Importing ${fileName ?? 'file'}…` : 'Choose an .ics file'}</strong>
-          <span className="muted">Imported events become ordinary Homewick events you can edit. They won't update if the original changes — for that, add the calendar's link above instead.</span>
+          <span className="muted">Or drop it here.</span>
         </div>
         <Button icon={<FileUp size={18} />} onClick={() => inputRef.current?.click()} loading={upload.isPending}>
           Choose file

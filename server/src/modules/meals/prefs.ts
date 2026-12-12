@@ -1,10 +1,10 @@
 /**
  * Who eats what: each member's diets, allergies, dislikes and favourites, plus the family's meal
- * settings (which meals are planned, the weekly budget, the reminder times).
+ * settings (which meals are planned, the weekly budget, the reminder times, the shopping day).
  *
- * Adults edit anyone's preferences. Children change their own dislikes and favourites; their allergies,
- * diets and notes are for an adult to change, so a child cannot quietly clear an allergy. Wall
- * displays never see any of it.
+ * Adults edit anyone's preferences. Children change their own dislikes and favourites, and from 12 their
+ * own diet (a teenager going vegetarian); their allergies and notes are for an adult to change, so a child
+ * cannot quietly clear an allergy. Wall displays never see any of it.
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -89,6 +89,8 @@ const settingsSchema = z.object({
   tonightReminder: z.boolean().optional(),
   tonightReminderTime: time.optional(),
   shoppingListId: z.string().min(1).max(40).nullable().optional(),
+  /** 0 = Sunday … 6 = Saturday; null = no set day. */
+  shoppingDay: z.number().int('expected a day of the week, 0 (Sunday) to 6 (Saturday)').min(0).max(6).nullable().optional(),
 });
 
 export interface PrefsStore {
@@ -106,6 +108,17 @@ export interface PrefsStore {
 }
 
 export const isAdult = (req: FastifyRequest): boolean => req.auth?.role === 'admin' || req.auth?.role === 'adult';
+
+/** From this age a child chooses their own diet (vegetarian, vegan…). Allergies stay with the grown-ups. */
+export const OWN_DIET_AGE = 12;
+
+/** Whole years from a birthday to a day; null without a birthday. */
+export function ageOn(birthday: string | null | undefined, today: string): number | null {
+  if (!birthday || !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) return null;
+  let age = Number(today.slice(0, 4)) - Number(birthday.slice(0, 4));
+  if (today.slice(5) < birthday.slice(5)) age -= 1;
+  return age;
+}
 export const isDisplay = (req: FastifyRequest): boolean => req.auth?.role === 'display';
 
 /*
@@ -206,12 +219,13 @@ export function registerPrefs(app: FastifyInstance, state: MealsState): PrefsSto
     const before = one(member.id);
     if (!isAdult(req)) {
       const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.some((y) => y.toLowerCase() === x.toLowerCase()));
+      const ownDiet = (ageOn(member.birthday, state.today()) ?? 0) >= OWN_DIET_AGE;
       const health =
-        (body.diets && !same(body.diets, before.diets)) ||
+        (!ownDiet && body.diets && !same(body.diets, before.diets)) ||
         (body.allergies && !same(body.allergies, before.allergies)) ||
         (body.otherAllergies && !same(body.otherAllergies, before.otherAllergies)) ||
         (body.notes !== undefined && body.notes !== before.notes);
-      if (health) throw forbidden('Allergies, diets and notes are changed by a grown-up — ask one of them. You can change your dislikes and favourites.');
+      if (health) throw forbidden(ownDiet ? 'Allergies and notes are changed by a grown-up — ask one of them. You can change your diet, dislikes and favourites.' : 'Allergies, diets and notes are changed by a grown-up — ask one of them. You can change your dislikes and favourites.');
     }
     const saved = save({
       ...before,
@@ -240,6 +254,7 @@ export function registerPrefs(app: FastifyInstance, state: MealsState): PrefsSto
     if (body.tonightReminder !== undefined) next.tonightReminder = body.tonightReminder;
     if (body.tonightReminderTime) next.tonightReminderTime = body.tonightReminderTime;
     if (body.shoppingListId !== undefined) next.shoppingListId = body.shoppingListId;
+    if (body.shoppingDay !== undefined) next.shoppingDay = body.shoppingDay;
     state.saveSettings(next);
     app.bus.publish('meals');
     return next;

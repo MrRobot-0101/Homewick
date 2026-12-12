@@ -5,10 +5,11 @@ import type { BucketCategory, BucketListInput, BucketListItem, BucketSeason, ID 
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, AvatarStack, Button, Card, EmptyState, Field, IconButton, LoadingBlock, MemberPicker, Modal, Page, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { Attachments } from '../attachments/Attachments';
 import { useBucket, useBucketDone, useDeleteBucket, useSaveBucket, useVoteBucket } from './api';
 import { BUCKET_CATEGORIES, SEASONS, bucketCategory, bucketTarget, fullDate, isDate, useToday } from './format';
-import { FormError, Group, LoadError, Tabs } from './parts';
+import { Choice, FormError, Group, LoadError, Tabs } from './parts';
 
 type BucketTarget = { item?: BucketListItem } | null;
 type When = 'none' | 'season' | 'date';
@@ -99,7 +100,7 @@ function BucketEditor({ target, onClose }: { target: BucketTarget; onClose: () =
           </div>
         </Group>
         <Group label="When?">
-          <SegmentedControl size="sm" value={when} onChange={setWhen} options={[{ value: 'none', label: 'One day' }, { value: 'season', label: 'A season' }, { value: 'date', label: 'A date' }]} />
+          <Choice size="sm" value={when} onChange={setWhen} options={[{ value: 'none', label: 'One day' }, { value: 'season', label: 'A season' }, { value: 'date', label: 'A date' }]} />
         </Group>
         {when === 'season' && (
           <div className="occ-form__row">
@@ -125,7 +126,7 @@ function BucketEditor({ target, onClose }: { target: BucketTarget; onClose: () =
           </div>
         )}
         {when === 'date' && (
-          <Field label="Aim for" hint={isAdult ? 'It shows up on Today as the day gets near.' : 'It shows up on Today as the day gets near. A grown-up will agree the date.'}>
+          <Field label="Aim for" hint={isAdult ? undefined : 'A grown-up will agree the date.'}>
             <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
         )}
@@ -185,7 +186,7 @@ function DoneSheet({ item, onClose, onDone }: { item: BucketListItem | null; onC
         <Field label="When?" error={!valid ? 'Pick a day that has already happened.' : undefined}>
           <TextInput type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
         </Field>
-        <Field label="How was it?" hint="Optional — one line to remember it by.">
+        <Field label="How was it?" hint="Optional">
           <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Freezing, hilarious, would do again" maxLength={1000} />
         </Field>
       </form>
@@ -310,9 +311,13 @@ export function BucketPage() {
       subtitle="Things we want to do together"
       className="occ"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-          Add an idea
-        </Button>
+        <PlusLock feature="occasions.manage">
+          {(locked) => (
+            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+              Add an idea {locked && <PlusBadge />}
+            </Button>
+          )}
+        </PlusLock>
       }
     >
       <Tabs />
@@ -326,11 +331,15 @@ export function BucketPage() {
           <EmptyState
             icon="⭐"
             title={done.length ? 'Everything is ticked off' : 'The bucket list is empty'}
-            body="What would you all love to do one day? See the northern lights, camp in the garden, learn to surf. Everyone can add ideas and give hearts to their favourites."
+            body="What would you all love to do one day?"
             action={
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-                Add the first idea
-              </Button>
+              <PlusLock feature="occasions.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                    Add the first idea {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             }
           />
         ) : (
@@ -341,7 +350,7 @@ export function BucketPage() {
           </div>
         )
       ) : done.length === 0 ? (
-        <EmptyState icon="🏆" title="Nothing done yet" body="When you have done something from the list, tap “We did it” and it moves here with the date and your photos." />
+        <EmptyState icon="🏆" title="Nothing done yet" body="Tap “We did it” on something from the list." />
       ) : (
         <div className="occ-bucket-grid">
           {done.map((b) => (

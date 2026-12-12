@@ -74,8 +74,8 @@ export function BinsSection() {
     const ok = await confirmDialog({
       title: `Delete ${bin.name}?`,
       body: bin.fromCouncil
-        ? 'Its collection days and reminders will stop, and Homewick will no longer show this bin from the council. You can bring it back with Change, under “Bin days from your council”.'
-        : 'Its collection days and reminders will stop. You can add it again at any time.',
+        ? 'Its collection days and reminders will stop. You can bring it back under “Bin days from your council”.'
+        : 'Its collection days and reminders will stop.',
       confirmLabel: 'Delete bin',
       danger: true,
     });
@@ -92,7 +92,7 @@ export function BinsSection() {
 
       <SettingsSection
         title="Your bins"
-        description={councilName ? `Bins marked “From the council” get their dates from ${councilName}. Any others can be added by hand.` : 'Tell Homewick when each bin is collected and it will remind everyone to put it out.'}
+        description={councilName ? `Bins marked “From the council” get their dates from ${councilName}.` : undefined}
         actions={
           isAdult &&
           bins.length > 0 && (
@@ -119,8 +119,8 @@ export function BinsSection() {
                 !isAdult
                   ? 'Once an adult adds your bins, collection days will show here.'
                   : councilAvailable
-                    ? 'Set up your council above and your bins appear here by themselves. Or add each bin by hand with the day it goes out — it only takes a minute.'
-                    : 'Add each bin by hand with the day it goes out — it only takes a minute.'
+                    ? 'Set up your council above, or add each bin by hand.'
+                    : 'Add each bin with the day it goes out.'
               }
               action={
                 isAdult && (
@@ -144,13 +144,13 @@ export function BinsSection() {
         <p className="hs-footnote">
           <BellRing size={16} aria-hidden="true" />
           <span>
-            Reminders go out the evening before each collection. Everyone can choose the time, or switch them off, in <Link to="/settings/notifications">Notifications</Link>.
+            Reminders go out the evening before. Change them in <Link to="/settings/notifications">Notifications</Link>.
           </span>
         </p>
       </SettingsSection>
 
       {bins.length > 0 && (
-        <SettingsSection title="Next collections" description="What goes out when, with any one-off changes already applied.">
+        <SettingsSection title="Next collections">
           {upcomingQ.isPending ? (
             <Panel>
               <LoadingBlock label="Working out the next collections…" />
@@ -175,8 +175,7 @@ export function BinsSection() {
 
       {bins.length > 0 && (
         <SettingsSection
-          title="Changes this time"
-          description="When a bank holiday pushes a collection to another day — or it's skipped altogether — record it here and the reminder follows."
+          title="One-off changes (like bank holidays)"
           actions={
             isAdult && (
               <Button icon={<CalendarCog size={18} />} onClick={() => setChanging(true)} disabled={!hasActiveBins}>
@@ -261,7 +260,8 @@ function BinRow({ bin, councilName, next, nextLoading, today, onEdit }: { bin: B
   return (
     <li className={clsx(!bin.active && 'is-paused')}>
       {onEdit ? (
-        <button type="button" className="hs-row hs-row--button" onClick={onEdit} aria-label={`Edit ${bin.name}`}>
+        <button type="button" className="hs-row hs-row--button" onClick={onEdit}>
+          <span className="sr-only">Edit </span>
           {body}
         </button>
       ) : (

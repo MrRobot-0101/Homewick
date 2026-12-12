@@ -7,7 +7,7 @@ import { Button, Card, EmptyState } from '../../ui';
 import { useGoals } from './api';
 import { daysUntil, gbp, gbp0, longDate } from './format';
 import { ContributionSheet, GoalEditor } from './GoalSheets';
-import { Loaded, MoneyPage, Pill, Ring, Stat, type Tone } from './parts';
+import { Loaded, MoneyPage, Pill, Ring, Stat, type Tone, ChangeButton } from './parts';
 
 export const GOAL_STATUS: Record<SavingsGoal['status'], { label: string; tone: Tone }> = {
   reached: { label: 'Reached', tone: 'good' },
@@ -49,9 +49,9 @@ export function GoalCard({ goal, onAdd }: { goal: SavingsGoal; onAdd: (g: Saving
         <ChevronRight size={18} aria-hidden className="money-goal__go" />
       </Link>
       {!goal.archived && goal.status !== 'reached' && (
-        <Button icon={<Plus size={18} />} onClick={() => onAdd(goal)}>
+        <ChangeButton icon={<Plus size={18} />} onClick={() => onAdd(goal)}>
           Add money
-        </Button>
+        </ChangeButton>
       )}
     </Card>
   );
@@ -86,9 +86,9 @@ export function GoalsPage() {
     <MoneyPage
       subtitle="What you are saving for, and how it is going"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor(true)}>
+        <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setEditor(true)}>
           New goal
-        </Button>
+        </ChangeButton>
       }
     >
       <Loaded query={query} what="your savings goals">
@@ -103,11 +103,11 @@ export function GoalsPage() {
               <EmptyState
                 icon="🐷"
                 title="Nothing to save for yet"
-                body="Add a goal — a holiday, a new sofa, a rainy-day pot — and Homewick shows how far along you are and what it takes each month to get there."
+                body="A holiday, a new sofa, a rainy-day pot."
                 action={
-                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor(true)}>
+                  <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setEditor(true)}>
                     Add your first goal
-                  </Button>
+                  </ChangeButton>
                 }
               />
             );

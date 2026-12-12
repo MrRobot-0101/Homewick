@@ -49,6 +49,7 @@ function Group({ label, hint, error, children }: { label: string; hint?: ReactNo
 const REPEAT_OPTIONS: { value: RepeatFreq; label: string }[] = [
   { value: 'none', label: 'Does not repeat' },
   { value: 'daily', label: 'Every day' },
+  { value: 'weekdays', label: 'Every weekday (Mon–Fri)' },
   { value: 'weekly', label: 'Every week' },
   { value: 'fortnightly', label: 'Every 2 weeks' },
   { value: 'monthly', label: 'Every month' },
@@ -94,14 +95,17 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
     update((d) => withQuickAdd(d, parseQuickAdd(text, new Date(), weekStartsOn), initial));
   };
   const quickParsed = quick.trim() ? parseQuickAdd(quick, new Date(), weekStartsOn) : null;
-  const quickHint = quickParsed && (quickParsed.date || quickParsed.time || quickParsed.allDay)
+  const quickHint = quickParsed && (quickParsed.date || quickParsed.time || quickParsed.allDay || quickParsed.repeat)
     ? [
         quickParsed.date ? format(parseDay(quickParsed.date), 'EEE d MMM') : null,
         quickParsed.allDay ? 'all day' : quickParsed.time ? `${fmt(atTime(draft.startDate, quickParsed.time))}${quickParsed.endTime ? ` – ${fmt(atTime(draft.startDate, quickParsed.endTime))}` : ''}` : null,
+        quickParsed.repeat && startValid ? describeRRule(buildRRule(draft.repeat, draft.startDate), draft.allDay ? parseDay(draft.startDate) : atTime(draft.startDate, draft.startTime)).replace(/^E/, 'e') : null,
       ]
         .filter(Boolean)
         .join(' · ')
     : null;
+  // A new event that has already happened is almost always a slip ("Saturday" typed on Saturday evening).
+  const inPast = mode === 'new' && startValid && (draft.allDay ? draft.startDate < format(new Date(), 'yyyy-MM-dd') : atTime(draft.startDate, draft.startTime).getTime() < Date.now() - 60_000);
 
   const changeFreq = (freq: RepeatFreq) => {
     update((d) => {
@@ -178,6 +182,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
                 Got it: <strong>{quickHint}</strong>
               </p>
             )}
+            {inPast && <p className="cal-quick__hint cal-quick__hint--warn">This is in the past. Check the date before adding it.</p>}
           </div>
         )}
 
@@ -205,7 +210,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         {singleOccurrence ? (
           <p className="cal-form__note">
             <Repeat size={16} aria-hidden="true" />
-            <span>You are changing just this one. The rest of the series stays as it is.</span>
+            <span>You are changing just this one.</span>
           </p>
         ) : (
           <div className="cal-form__repeat">
@@ -226,7 +231,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
                   {weekdayOrder.map((n) => {
                     const on = draft.repeat.weekdays.includes(n);
                     return (
-                      <button key={n} type="button" className={clsx('cal-weekdays__day', on && 'is-on')} aria-pressed={on} aria-label={WEEKDAY_NAMES[n]} onClick={() => toggleWeekday(n)}>
+                      <button key={n} type="button" className={clsx('cal-weekdays__day', on && 'is-on')} aria-pressed={on} title={WEEKDAY_NAMES[n]} onClick={() => toggleWeekday(n)}>
                         {WEEKDAY_SHORT[n]}
                       </button>
                     );
@@ -283,7 +288,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         )}
 
         {members.length > 0 && (
-          <Group label="Who" hint={draft.memberIds.length ? 'Just the people picked.' : 'Everyone — tap a face to make it for particular people.'}>
+          <Group label="Who" hint={draft.memberIds.length ? 'Just the people picked.' : 'Everyone, unless you pick people.'}>
             <MemberPicker multiple value={draft.memberIds} onChange={toggleMembers} />
           </Group>
         )}
@@ -308,6 +313,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         <Field label="Notes">
           <TextArea value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Anything worth remembering — what to bring, who is driving…" maxLength={4000} />
         </Field>
+        <p className="cal-form__note">Everyone at home and the wall display can see this event.</p>
       </form>
     </Modal>
   );

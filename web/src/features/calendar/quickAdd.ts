@@ -1,6 +1,7 @@
 /**
  * Quick add: a small, forgiving parser for lines like "Dentist Tue 3pm",
- * "Swimming tomorrow 16:30-17:15", "Gran's birthday 12 Jan" or "Parents' evening next Thursday at 6".
+ * "Swimming tomorrow 16:30-17:15", "Gran's birthday 12 Jan", "Parents' evening next Thursday at 6"
+ * or "Football every Saturday 10am".
  * It never guesses wildly — anything it does not recognise stays in the title.
  */
 import { addDays, startOfDay, startOfWeek } from 'date-fns';
@@ -14,8 +15,16 @@ export interface QuickAddResult {
   /** "HH:mm", or null when no time was mentioned. */
   time: string | null;
   endTime: string | null;
-  /** True when the text says "all day". */
+  /** True when the text says "all day", or names a day but no time ("Nan's birthday 4 March"). */
   allDay: boolean;
+  /** "every Monday", "weekly", "every weekday"… — null when it happens once. */
+  repeat: QuickRepeat | null;
+}
+
+/** A repeat quick add understood. `weekday` (rrule numbering, 0 = Monday) is set for "every Monday". */
+export interface QuickRepeat {
+  freq: 'daily' | 'weekdays' | 'weekly' | 'fortnightly' | 'monthly' | 'yearly';
+  weekday?: number;
 }
 
 const DAYS: Record<string, number> = {
@@ -97,6 +106,27 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
 
   take(/\ball[- ]day\b/i, () => (found.allDay = true));
 
+  // Repeats: "every Monday", "every other Tuesday", "Mondays", "every weekday", "every week", "fortnightly", "monthly"…
+  let repeat: QuickRepeat | null = null;
+  let repeatDay: number | null = null;
+  const FULL_DAYS = Object.keys(DAYS).filter((d) => d.endsWith('day')).join('|');
+  take(new RegExp(`\\b(?:on\\s+)?every\\s+(other\\s+|second\\s+|2nd\\s+)?(${DAY_RE})s?\\b\\.?`, 'i'), (m) => {
+    repeatDay = DAYS[m[2].toLowerCase()];
+    repeat = { freq: m[1] ? 'fortnightly' : 'weekly' };
+    return true;
+  }) ||
+    take(new RegExp(`\\b(?:on\\s+)?(${FULL_DAYS})s\\b`, 'i'), (m) => {
+      repeatDay = DAYS[m[1].toLowerCase()];
+      repeat = { freq: 'weekly' };
+      return true;
+    }) ||
+    take(/\b(?:every\s+week[- ]?day|(?:on\s+)?weekdays)\b/i, () => Boolean((repeat = { freq: 'weekdays' }))) ||
+    take(/\b(?:every\s+day|daily)\b/i, () => Boolean((repeat = { freq: 'daily' }))) ||
+    take(/\b(?:every\s+(?:other|2|two)\s+weeks?|every\s+fortnight|fortnightly)\b/i, () => Boolean((repeat = { freq: 'fortnightly' }))) ||
+    take(/\b(?:every\s+week|weekly)\b/i, () => Boolean((repeat = { freq: 'weekly' }))) ||
+    take(/\b(?:every\s+month|monthly)\b/i, () => Boolean((repeat = { freq: 'monthly' }))) ||
+    take(/\b(?:every\s+year|yearly|annually)\b/i, () => Boolean((repeat = { freq: 'yearly' })));
+
   // Explicit dates: "12 Jan", "12th of January 2027", "Jan 12", "12/1", "12/01/2027".
   take(new RegExp(`\\b(?:on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_RE})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`, 'i'), (m) => setDate(Number(m[1]), MONTHS[m[2].toLowerCase()], m[3])) ||
     take(new RegExp(`\\b(?:on\\s+)?(${MONTH_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*[:.]\\d)(?!\\s*[ap]m)(?:,?\\s+(\\d{4})\\b)?`, 'i'), (m) => setDate(Number(m[2]), MONTHS[m[1].toLowerCase()], m[3])) ||
@@ -113,7 +143,12 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     });
   }
 
+  // "every Monday" with no other date starts on the next Monday (today if it is Monday).
+  const startsOnRepeatDay = !found.date && repeatDay !== null;
+  if (startsOnRepeatDay) found.date = addDays(today, (repeatDay! - today.getDay() + 7) % 7);
+
   // Weekday names: "Tue", "on Friday", "next Thursday".
+  let bareWeekday = false;
   if (!found.date) {
     take(new RegExp(`\\b(?:on\\s+)?(?:(next|this)\\s+)?(${DAY_RE})\\b\\.?`, 'i'), (m) => {
       const target = DAYS[m[2].toLowerCase()];
@@ -123,6 +158,7 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
         found.date = addDays(nextWeek, (target - nextWeek.getDay() + 7) % 7);
       } else {
         found.date = addDays(today, (target - today.getDay() + 7) % 7);
+        bareWeekday = m[1]?.toLowerCase() !== 'this';
       }
       return true;
     });
@@ -153,6 +189,27 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
 
   if (!found.time && found.evening && !found.allDay) found.time = '19:00';
 
+  // "Football at 10 on Saturday" typed on Saturday afternoon means next Saturday, not this morning.
+  const gone = (d: Date) => d.getTime() === today.getTime() && found.time !== null && minutes(found.time) <= now.getHours() * 60 + now.getMinutes();
+  if ((bareWeekday || startsOnRepeatDay) && found.date && gone(found.date)) found.date = addDays(found.date, 7);
+  // "every weekday 7am" typed on a Saturday, or after 7 today, starts on the next day it can.
+  const rep = repeat as QuickRepeat | null;
+  let impliedStart = false;
+  if (!found.date && (rep?.freq === 'weekdays' || rep?.freq === 'daily')) {
+    let d = today;
+    while ((rep.freq === 'weekdays' && (d.getDay() === 0 || d.getDay() === 6)) || gone(d)) d = addDays(d, 1);
+    if (d.getTime() !== today.getTime()) {
+      found.date = d;
+      impliedStart = true;
+    }
+  }
+  // A day with no time is an all-day event, as the "Got it" line shows.
+  if (found.date && !found.time && !impliedStart) found.allDay = true;
+  // "every Monday" repeats on that day; "every week" on whichever day it starts.
+  const r = repeat as QuickRepeat | null;
+  const dayOfStart = found.date ? (found.date.getDay() + 6) % 7 : null;
+  const finalRepeat: QuickRepeat | null = r && (r.freq === 'weekly' || r.freq === 'fortnightly') && dayOfStart !== null ? { ...r, weekday: dayOfStart } : r;
+
   let title = rest
     .replace(/\s+/g, ' ')
     .replace(/\s+(on|at|from|@)\s*$/i, '')
@@ -161,5 +218,5 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     .replace(/^[\s,;:–—-]+|[\s,;:–—-]+$/g, '');
   if (title) title = title.charAt(0).toUpperCase() + title.slice(1);
 
-  return { title, date: found.date ? dayKey(found.date) : null, time: found.time, endTime: found.endTime, allDay: found.allDay };
+  return { title, date: found.date ? dayKey(found.date) : null, time: found.time, endTime: found.endTime, allDay: found.allDay, repeat: finalRepeat };
 }

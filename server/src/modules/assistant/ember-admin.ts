@@ -297,6 +297,8 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
       dailyMessages: z.number().int().min(0).max(5_000).nullable().optional(),
       groups: z.array(z.string().max(32)).max(30).nullable().optional(),
       localOnly: z.boolean().optional(),
+      /** Letting a child use Ember is a parent's decision, confirmed with their PIN like other safeguards. */
+      parentPin: z.string().max(12).optional(),
     })
     .strict();
 
@@ -305,6 +307,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     if (!member) throw notFound('No such family member');
     const input = parse(accessSchema, req.body ?? {});
     const cur = ember.access(member.id);
+    if (member.role === 'child' && input.enabled && !(cur?.enabled ?? false)) app.hearthAuth.confirmParent(req, input.parentPin);
     const knownGroups = new Set(Object.values(TOOL_POLICY).map((p) => p.group));
     const groups = input.groups === undefined ? (cur?.groups ?? null) : input.groups === null ? null : (input.groups.filter((g) => knownGroups.has(g as never)) as EmberMemberAccess['groups']);
     const turningOn = input.enabled && !(cur?.enabled ?? false);

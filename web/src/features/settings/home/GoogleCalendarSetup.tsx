@@ -77,7 +77,7 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
   return (
     <SettingsSection
       title="Google Calendar"
-      description="Lets each adult keep their own Google Calendar — and so Samsung Calendar — in step with Homewick, both ways. Set up once here; everyone then connects under Settings → Calendars."
+      description="Set up once here. Each adult then connects under Settings → Calendars."
       actions={
         configured ? (
           <Pill tone="success" icon={<CircleCheck size={14} />}>
@@ -96,7 +96,7 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
           <Field label="Client secret" error={secretError ?? (incomplete ? 'Google issues the client ID and the client secret together — both are needed.' : null)}>
             <SecretInput value={secret} onChange={setSecret} placeholder="GOCSPX-…" />
           </Field>
-          <FormGroup label="Authorised redirect URI" hint="Paste this into Google exactly as it is, under “Authorised redirect URIs”. It is where Google sends people back after they sign in.">
+          <FormGroup label="Authorised redirect URI" hint="Paste this into Google exactly as it is.">
             {redirectUri ? <CopyLink url={redirectUri} label="Authorised redirect URI" /> : <span className="muted">{status.isError ? "Couldn't work out the address — reload the page." : 'Working it out…'}</span>}
           </FormGroup>
           {blocked && (
@@ -139,7 +139,7 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
             <li>Copy the client ID and client secret Google shows you into the boxes here, and save.</li>
           </ol>
           <p>
-            The full walk-through, with what to expect on each screen, is in <code>docs/INTEGRATIONS.md</code> under "Google Calendar (two-way sync)". Once someone connects, their calendar events travel between your Homewick server and Google — nowhere else.
+            The full walk-through is in <code>docs/INTEGRATIONS.md</code> under "Google Calendar (two-way sync)".
           </p>
         </div>
       </details>

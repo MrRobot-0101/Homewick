@@ -65,7 +65,7 @@ function SharingBanner({ state, shareWith, recipients, pausedUntil, onResume, bu
       <div className="loc-banner loc-banner--off" role="status">
         <EyeOff size={20} aria-hidden />
         <span>
-          <strong>You're not sharing your location.</strong> Nobody can see where you are.
+          <strong>Off.</strong> Nobody can see where you are.
         </span>
       </div>
     );
@@ -89,6 +89,7 @@ function SharingBanner({ state, shareWith, recipients, pausedUntil, onResume, bu
       <Radio size={20} aria-hidden />
       <span>
         <strong>You're sharing your location.</strong> {who}
+        {recipients.length > 0 && ' They see it on their Today page, in “Where everyone is”.'}
       </span>
     </div>
   );
@@ -290,36 +291,6 @@ function SharingPanel() {
     <section className="loc-block" aria-label="Location sharing">
       <SharingBanner state={state} shareWith={shareWith} recipients={recipients} pausedUntil={prefs.pausedUntil ?? null} onResume={() => pause(0)} busy={save.isPending} />
 
-      <ul className="loc-facts">
-        <li>
-          <BellRing size={18} aria-hidden />
-          <span>
-            Homewick uses where you are for two things: a nudge when it's <strong>time to leave</strong> for something in the calendar, and reminders when you <strong>arrive at or leave</strong> a saved place.
-          </span>
-        </li>
-        <li>
-          <MapPin size={18} aria-hidden />
-          <span>It's off until you switch it on, and only you can switch it on — nobody else, not even whoever runs Homewick.</span>
-        </li>
-        <li>
-          <Clock size={18} aria-hidden />
-          <span>
-            Only your latest position is kept — never a trail of where you've been — and for no more than <strong>{keptFor}</strong>.
-          </span>
-        </li>
-        <li>
-          <Users size={18} aria-hidden />
-          <span>You choose who sees it. Grown-ups you share with see where you are; children only ever see the place, such as “At School”. It never appears in the activity log or search.</span>
-        </li>
-        <li>
-          <Smartphone size={18} aria-hidden />
-          <span>Your phone only sends its location while Homewick is open on it.</span>
-        </li>
-        <li>
-          <Trash2 size={18} aria-hidden />
-          <span>Switch it off or pause it and your position is deleted straight away.</span>
-        </li>
-      </ul>
 
       <div className="loc-controls">
         <Switch
@@ -435,16 +406,47 @@ function SharingPanel() {
           <div aria-labelledby="loc-travel-label">
             <SegmentedControl<TravelMode> options={TRAVEL_MODES} value={prefs.travelMode} onChange={(travelMode) => setPref({ travelMode })} />
           </div>
-          <span className="loc-field__hint">Used to work out journey times and when it's time to leave.</span>
         </div>
 
         <p className="loc-hint">
           <BellRing size={16} aria-hidden />
           <span>
-            Nudges arrive as notifications — you can switch “time to leave” and place reminders on or off in <Link to="/settings/notifications">Notifications</Link>.
+            Switch these nudges on or off in <Link to="/settings/notifications">Notifications</Link>.
           </span>
         </p>
       </div>
+
+      {/* The switch comes first; how it works follows for anyone who wants to read it. */}
+      <ul className="loc-facts">
+        <li>
+          <BellRing size={18} aria-hidden />
+          <span>
+            Homewick uses where you are for two things: a nudge when it's <strong>time to leave</strong> for something in the calendar, and reminders when you <strong>arrive at or leave</strong> a saved place.
+          </span>
+        </li>
+        <li>
+          <MapPin size={18} aria-hidden />
+          <span>It's off until you switch it on, and only you can switch it on — nobody else, not even whoever runs Homewick.</span>
+        </li>
+        <li>
+          <Clock size={18} aria-hidden />
+          <span>
+            Only your latest position is kept — never a trail of where you've been — and for no more than <strong>{keptFor}</strong>.
+          </span>
+        </li>
+        <li>
+          <Users size={18} aria-hidden />
+          <span>You choose who sees it. Grown-ups you share with see where you are; children only ever see the place, such as “At School”. It never appears in the activity log or search.</span>
+        </li>
+        <li>
+          <Smartphone size={18} aria-hidden />
+          <span>Your phone only sends its location while Homewick is open on it.</span>
+        </li>
+        <li>
+          <Trash2 size={18} aria-hidden />
+          <span>Switch it off or pause it and your position is deleted straight away.</span>
+        </li>
+      </ul>
     </section>
   );
 }

@@ -149,7 +149,7 @@ export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => 
             total > 0
               ? 'New ideas turn up as the forecast and the calendar change.'
               : filter === 'all'
-                ? 'Ideas appear once Homewick has a forecast and can see which days are free. Check back in a little while.'
+                ? 'Ideas appear once there is a forecast. Check back later.'
                 : 'Try Everyone to see all of the ideas.'
           }
           action={filter !== 'all' && total === 0 ? <Button onClick={() => setParams({ audience: null })}>Show everyone</Button> : undefined}

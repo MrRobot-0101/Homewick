@@ -11,7 +11,7 @@ import { AssistantSettings } from '../assistant/AssistantSettings';
 import { BinsSection, CalendarsSection, DiscoverPrefsSection, SchoolHolidaysSection } from './home';
 import { SettingsPageTitleContext } from './SettingsSection';
 import { MembershipsSection } from '../discover/offers/MembershipsSection';
-import { canOpen, findSection, SECTION_GROUPS, type SectionDef } from './sections';
+import { canOpen, findSection, inChildMenu, SECTION_GROUPS, type SectionDef } from './sections';
 import { AdminOnlyNotice, Notice, useMediaQuery } from './components';
 import { ProfileSection } from './ProfileSection';
 import { AppearanceSection } from './AppearanceSection';
@@ -25,6 +25,7 @@ import { FeedLinksSection } from './FeedLinksSection';
 import { IntegrationsSection } from './IntegrationsSection';
 import { EmberAdminSection } from '../ember-admin/EmberAdminSection';
 import { AboutSection, InstallHelp } from './AboutSection';
+import { HelpSection } from './HelpSection';
 import { AreasSection } from './AreasSection';
 import { LayoutSection } from './LayoutSection';
 import { ActivityLog } from '../activity/ActivityLog';
@@ -85,6 +86,7 @@ export default function SettingsFeature() {
             <Route path="backups" element={<SectionPage slug="backups"><BackupsSection /></SectionPage>} />
             <Route path="licence" element={<SectionPage slug="licence"><LicenceSection /></SectionPage>} />
             <Route path="export" element={<SectionPage slug="export"><ExportSection /></SectionPage>} />
+            <Route path="help" element={<SectionPage slug="help"><HelpSection /></SectionPage>} />
             <Route path="about" element={<SectionPage slug="about"><AboutSection /></SectionPage>} />
             <Route
               path="about/install"
@@ -109,9 +111,9 @@ function SettingsMenu({ atMenu }: { atMenu: boolean }) {
   const Title = atMenu ? 'h1' : 'h2';
   const Label = atMenu ? 'h2' : 'h3';
   const { isAdmin, isAdult, role, status } = useAuth();
-  // Children never see entries they cannot open (decision 15); grown-ups still see the admin-only ones, locked,
-  // so they know they exist and who to ask.
-  const groups = SECTION_GROUPS.map((g) => ({ ...g, sections: role === 'child' ? g.sections.filter((s) => canOpen(s, { isAdmin, isAdult })) : g.sections })).filter(
+  // Children never see entries they cannot open (decision 15), nor ones they could only look at; grown-ups still
+  // see the admin-only ones, locked, so they know they exist and who to ask.
+  const groups = SECTION_GROUPS.map((g) => ({ ...g, sections: role === 'child' ? g.sections.filter((s) => inChildMenu(s, { isAdmin, isAdult })) : g.sections })).filter(
     (g) => g.sections.length > 0,
   );
   return (

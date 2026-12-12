@@ -267,6 +267,8 @@ interface Ctx {
   wx: Map<IsoDate, Wx>;
   interests: Interest[];
   hasKids: boolean;
+  /** Two or more grown-ups: only then are "just the two of you" ideas offered. */
+  couple: boolean;
   kidAges: number[];
   locationName: string;
   /** Upcoming events (not started yet), soonest first. */
@@ -308,6 +310,7 @@ function buildContext(input: EngineInput): Ctx {
     wx,
     interests,
     hasKids: children.length > 0,
+    couple: input.members.filter((m) => m.role !== 'child').length >= 2,
     kidAges: children.filter((m) => m.birthday).map((m) => ageOn(m.birthday!, today)),
     locationName: (input.settings.locationName ?? '').trim(),
     events: input.events
@@ -326,6 +329,7 @@ const audienceMatches = (audience: SuggestionAudience, filter: SuggestionAudienc
 
 function suitsHousehold(t: IdeaTemplate, ctx: Ctx): boolean {
   if (t.audience === 'kids' && !ctx.hasKids) return false;
+  if (t.audience === 'couple' && !ctx.couple) return false;
   if (t.kidsAge) {
     if (!ctx.hasKids) return t.audience === 'anyone';
     if (ctx.kidAges.length && !ctx.kidAges.some((age) => age >= t.kidsAge![0] && age <= t.kidsAge![1])) return false;
@@ -413,6 +417,8 @@ function placeIdea(t: IdeaTemplate, day: DayInfo, ctx: Ctx, interest: InterestHi
 
   // Is the slot actually free?
   if (evening ? !day.eveningFree : !day.free) return null;
+  // Christmas Day is for home: almost everywhere is shut, so no day out is suggested for it.
+  if (day.date.slice(5) === '12-25') return null;
 
   const offDay = day.isWeekend || Boolean(day.bankHoliday);
   const schoolHolidayWeekday = !offDay && Boolean(day.schoolHoliday);
@@ -666,7 +672,7 @@ function freeWeekends(ctx: Ctx): Weekend[] {
     if (mon?.bankHoliday && mon.free && sun.eveningFree) {
       checkout = mon.date;
       longWeekend = 'Monday is a bank holiday, so you could make it two nights';
-    } else if (fri?.bankHoliday && fri.free && fri.eveningFree && daysBetween(ctx.today, fri.date) >= 2) {
+    } else if (fri?.bankHoliday && fri.date.slice(5) !== '12-25' && fri.free && fri.eveningFree && daysBetween(ctx.today, fri.date) >= 2) {
       checkin = fri.date;
       longWeekend = 'Friday is a bank holiday, so you could make it two nights';
     }
@@ -759,7 +765,7 @@ function stayLinks(region: string, weekend: Weekend | null): { label: string; ur
 }
 
 function nightAwayCandidates(ctx: Ctx, weekends: Weekend[]): Candidate[] {
-  if (!audienceMatches('couple', ctx.input.audience)) return [];
+  if (!ctx.couple || !audienceMatches('couple', ctx.input.audience)) return [];
   const templates = CATALOGUE.filter((t) => t.kind === 'night-away' && !ctx.input.dismissed.has(`idea-${t.key}`));
   if (!templates.length) return [];
 

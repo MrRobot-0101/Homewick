@@ -65,7 +65,7 @@ export function AddSheet({
             </span>
             <span className="attachments-add__text">
               <strong>Take a photo</strong>
-              <span>Snap a receipt or a letter with the camera</span>
+              <span>Use the camera</span>
             </span>
           </button>
         )}
@@ -75,7 +75,7 @@ export function AddSheet({
           </span>
           <span className="attachments-add__text">
             <strong>Choose files</strong>
-            <span>Photos, PDFs or documents already on this device</span>
+            <span>From this device</span>
           </span>
         </button>
       </div>
@@ -247,7 +247,7 @@ function MoreOptions({ file }: { file: Attachment }) {
             disabled={update.isPending}
             onChange={(on) => void share(on)}
             label="Children can see this"
-            description="Booking, vet and insurance papers are for grown-ups. Turn this on for one safe file, like a boarding pass."
+            description="For a safe file, like a boarding pass."
           />
         )}
         {canKeep && (
@@ -256,7 +256,7 @@ function MoreOptions({ file }: { file: Attachment }) {
             disabled={update.isPending}
             onChange={(on) => save({ keepLocation: on }, on ? 'Location kept for this picture' : 'Location removed when shared')}
             label="Keep where it was taken"
-            description="Off: Homewick removes the location from this picture whenever it is opened or downloaded."
+            description="Off: the location is removed when it is opened or downloaded."
           />
         )}
       </div>

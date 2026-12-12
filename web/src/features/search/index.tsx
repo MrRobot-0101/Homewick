@@ -99,7 +99,7 @@ export default function SearchPage() {
       </form>
 
       {!term ? (
-        <EmptyState icon={<SearchIcon size={28} />} title="Find anything in Homewick" body="Events, lists and what is on them, chores, and the rest of the family’s things that you can see." />
+        <EmptyState icon={<SearchIcon size={28} />} title="Find anything in Homewick" body="Events, lists, chores and more." />
       ) : q.isLoading && !q.data ? (
         <div className="srch-loading">
           <Spinner />

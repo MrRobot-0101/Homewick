@@ -5,9 +5,10 @@ import clsx from 'clsx';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import type { DateKind, InventoryInput, InventoryItem, StorePlace } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
+import { PlusBadge, usePlusLocked } from '../../lib/licence';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
 import { useAddItem, useDateSuggestion, useDeleteItem, useInventory, useMoveItem, useUpdateItem, useUseItem, useUseItUp } from './api';
-import { amountText, expiryText, lowerFirst, niceDate, PLACE_ICON, PLACE_LABEL, PLACES, STATE_TONE, UNITS } from './format';
+import { amountText, expiryText, foodEmoji, splitAmount, lowerFirst, niceDate, PLACE_ICON, PLACE_LABEL, PLACES, STATE_TONE, UNITS } from './format';
 import { Group, MealsTabs, Pill, RecipeRow } from './parts';
 
 type Filter = 'all' | StorePlace;
@@ -20,6 +21,7 @@ export function InventoryPage() {
   const needsUsing = useUseItUp();
   const addItem = useAddItem();
   const consume = useUseItem();
+  const locked = usePlusLocked('meals.pantry');
 
   const [filter, setFilter] = useState<Filter>('all');
   const [name, setName] = useState('');
@@ -45,12 +47,14 @@ export function InventoryPage() {
   const quickAdd = () => {
     const text = name.trim();
     if (!text) return;
+    // "2 packs of chicken thighs" is two packs of chicken thighs, not a food called that.
+    const typed = splitAmount(text);
     addItem.mutate(
-      { name: text, place, suggestDate: true },
+      { name: typed.name, place, suggestDate: true, ...(typed.quantity !== null ? { quantity: typed.quantity, unit: typed.unit } : {}) },
       {
         onSuccess: (item) => {
           setName('');
-          toast(`${item.name} added to the ${PLACE_LABEL[item.place].toLowerCase()}${item.expiresOn ? ` · ${lowerFirst(expiryText(item))}` : ''}`, 'success');
+          toast(`${item.quantity !== null ? `${amountText(item.quantity, item.unit)} ` : ''}${item.name} added to the ${PLACE_LABEL[item.place].toLowerCase()}${item.expiresOn ? ` · ${lowerFirst(expiryText(item))}` : ''}`, 'success');
         },
         onError: toastError,
       },
@@ -71,15 +75,15 @@ export function InventoryPage() {
       className="meals"
       actions={
         !isDisplay ? (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
-            Add food
+          <Button variant="primary" icon={<Plus size={18} />} disabled={locked} onClick={() => setAdding(true)}>
+            Add food {locked && <PlusBadge />}
           </Button>
         ) : undefined
       }
     >
       {!isDisplay && <MealsTabs />}
 
-      {!isDisplay && (
+      {!isDisplay && !locked && (
         <Card className="meals-quickadd">
           <form
             onSubmit={(e) => {
@@ -102,12 +106,12 @@ export function InventoryPage() {
       {inventory.isError && <EmptyState icon="🧊" title="The kitchen list would not load" body="Check your connection and try again." action={<Button onClick={() => inventory.refetch()}>Try again</Button>} />}
 
       {inventory.data && items.length === 0 && (
-        <EmptyState icon="🧊" title="Nothing here yet" body="Add what is in the freezer and Homewick will remind you before food goes off, plan meals around it, and leave it off the shopping list." />
+        <EmptyState icon="🧊" title="Nothing here yet" body="Add what is in the freezer, fridge and cupboards." />
       )}
 
       {urgent && urgent.items.length > 0 && (
         <Card className="meals-useup">
-          <h3>Use it up</h3>
+          <h2 className="meals-useup__title">Use it up</h2>
           <p className="muted">
             {urgent.items
               .slice(0, 5)
@@ -142,7 +146,7 @@ export function InventoryPage() {
                 const body = (
                   <>
                     <span className="meals-item__icon" aria-hidden>
-                      {PLACE_ICON[item.place]}
+                      {foodEmoji(item.name, item.place)}
                     </span>
                     <span className="meals-item__text">
                       <strong>{item.name}</strong>
@@ -155,7 +159,7 @@ export function InventoryPage() {
                 );
                 return (
                   <li key={item.id} className={clsx('meals-item', `meals-item--${STATE_TONE[item.state]}`)}>
-                    {isDisplay ? (
+                    {isDisplay || locked ? (
                       <div className="meals-item__main">{body}</div>
                     ) : (
                       <>
@@ -420,11 +424,7 @@ function ItemSheet({ item, startPlace, onClose, onUsedUp }: { item: InventoryIte
         hint={
           !item && !dateTouched && suggestion.data
             ? `${suggestion.data.text}. Change it if the packet says otherwise.`
-            : draft.expiresOn
-              ? draft.dateKind === 'use-by'
-                ? 'Homewick reminds the grown-ups two days before, and on the day.'
-                : 'Homewick reminds the grown-ups before it is past its best.'
-              : 'Add a date and Homewick will remind you before it goes off.'
+            : undefined
         }
       >
         <div className="meals-editor__amount">

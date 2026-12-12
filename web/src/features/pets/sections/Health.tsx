@@ -3,6 +3,7 @@ import { Minus, Pencil, Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-re
 import type { ID, PetHealthNote, PetHealthNoteInput, PetHealthType, PetProfile } from '@hearth/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, Select, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
+import { PlusBadge, PlusLock } from '../../../lib/licence';
 import { petsApi, usePetsAction } from '../api';
 import { HEALTH_TYPES, dayLabel, healthMeta, kilos, numberFrom, shortDate, todayIso } from '../format';
 import { WeightChart } from '../WeightChart';
@@ -28,9 +29,13 @@ export function HealthSection({ profile }: { profile: PetProfile }) {
         <SectionTitle
           action={
             isAdult ? (
-              <Button size="sm" icon={<Plus size={16} />} onClick={() => setWeighing(true)}>
-                Add weight
-              </Button>
+              <PlusLock feature="pets.advanced">
+                {(locked) => (
+                  <Button size="sm" icon={<Plus size={16} />} onClick={() => setWeighing(true)} disabled={locked}>
+                    Add weight {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             ) : undefined
           }
         >
@@ -38,7 +43,7 @@ export function HealthSection({ profile }: { profile: PetProfile }) {
         </SectionTitle>
         <Card>
           {weights.length === 0 ? (
-            <p className="pets-quiet">No weights yet. {isAdult ? `Add one whenever ${pet.name} is weighed — at the vet or at home — and a chart builds up here.` : ''}</p>
+            <p className="pets-quiet">No weights yet.</p>
           ) : (
             <>
               <div className="pets-weight">
@@ -111,7 +116,7 @@ export function HealthSection({ profile }: { profile: PetProfile }) {
         </SectionTitle>
         {health.length === 0 ? (
           <Card>
-            <p className="pets-quiet">Nothing noted yet. {isAdult ? 'Jot down illnesses, injuries, check-ups and grooming so the story is all in one place when the vet asks.' : ''}</p>
+            <p className="pets-quiet">Nothing noted yet.</p>
           </Card>
         ) : (
           <ol className="pets-timeline">
@@ -193,7 +198,7 @@ function WeightSheet({ petId, petName, onClose }: { petId: ID; petName: string; 
             <TextInput type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
           </Field>
         </div>
-        <Field label="Note" hint="Optional — at the vet, on the bathroom scales…">
+        <Field label="Note" hint="Optional">
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
         </Field>
       </form>

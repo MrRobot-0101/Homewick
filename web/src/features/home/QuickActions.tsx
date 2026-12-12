@@ -1,5 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../lib/auth';
 import { CalendarPlus, Flame, ImagePlus, ListPlus } from 'lucide-react';
+import { useAssistantStatus } from '../assistant/data';
 
 /** DOM id of the shopping quick-add field further down the page (see ShoppingQuickAdd). */
 export const SHOPPING_INPUT_ID = 'home-shopping-input';
@@ -7,6 +9,10 @@ export const SHOPPING_INPUT_ID = 'home-shopping-input';
 /** The four things people open the app to do, one thumb-tap away. */
 export function QuickActions() {
   const navigate = useNavigate();
+  // "Ask Ember" only for people who can use it (a child only once a parent has said yes).
+  const ember = useAssistantStatus().data?.available === true;
+  // Children may not know who Ember is: say it is the app's helper.
+  const child = useAuth().role === 'child';
 
   // "Add to list" jumps straight to the inline shopping field when it is on the page; otherwise to Lists.
   const addToList = () => {
@@ -17,7 +23,7 @@ export function QuickActions() {
   };
 
   return (
-    <nav className="home-actions" aria-label="Quick actions">
+    <nav className={ember ? 'home-actions' : 'home-actions home-actions--three'} aria-label="Quick actions">
       <Link to="/calendar?new=1" className="home-action home-action--event">
         <span className="home-action__icon">
           <CalendarPlus size={22} aria-hidden />
@@ -30,12 +36,14 @@ export function QuickActions() {
         </span>
         <span className="home-action__label">Add to list</span>
       </button>
-      <Link to="/assistant" className="home-action home-action--ember">
-        <span className="home-action__icon">
-          <Flame size={22} aria-hidden />
-        </span>
-        <span className="home-action__label">Ask Ember</span>
-      </Link>
+      {ember && (
+        <Link to="/assistant" className="home-action home-action--ember">
+          <span className="home-action__icon">
+            <Flame size={22} aria-hidden />
+          </span>
+          <span className="home-action__label">{child ? 'Ask Ember, our helper' : 'Ask Ember'}</span>
+        </Link>
+      )}
       <Link to="/photos" className="home-action home-action--photos">
         <span className="home-action__icon">
           <ImagePlus size={22} aria-hidden />

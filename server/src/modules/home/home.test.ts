@@ -826,8 +826,9 @@ describe('home: bins', () => {
     await t.api('DELETE', `/api/bins/${rubbish.id}`);
     expect((await t.api<BinOverride[]>('GET', '/api/bins/overrides')).body).toEqual([]);
     expect(summary(await upcoming(7))).toEqual(['2026-12-11 Food']);
-    expect(publish.mock.calls.every(([topic]) => topic === 'bins')).toBe(true);
-    expect(publish.mock.calls.length).toBe(11);
+    // Besides 'bins', only the Activity log hears about it (each change to a collection is logged).
+    expect(publish.mock.calls.every(([topic]) => topic === 'bins' || topic === 'activity')).toBe(true);
+    expect(publish.mock.calls.filter(([topic]) => topic === 'bins').length).toBe(11);
   });
 
   it('lets only adults manage bins; everyone can see them', async () => {

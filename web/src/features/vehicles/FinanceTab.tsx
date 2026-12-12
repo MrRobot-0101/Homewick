@@ -163,7 +163,7 @@ function FinanceEditor({ v, open, onClose }: { v: VehicleDetail; open: boolean; 
           <NumField label="Deposit paid" value={d.deposit} onChange={(deposit) => set({ deposit })} before="£" hint="Optional" error={err('deposit')} />
           <NumField label="APR" value={d.apr} onChange={(apr) => set({ apr })} after="%" hint="Optional" error={err('apr')} />
         </div>
-        {pcp && <NumField label="Optional final payment" value={d.balloon} onChange={(balloon) => set({ balloon })} before="£" hint="Also called the balloon or guaranteed future value (GFV). It is on the agreement." error={err('balloon')} />}
+        {pcp && <NumField label="Optional final payment" value={d.balloon} onChange={(balloon) => set({ balloon })} before="£" hint="Also called the balloon or GFV." error={err('balloon')} />}
         {hasAllowance && (
           <div className="veh-form__row veh-form__row--3">
             <NumField label="Mileage allowed" value={d.annualMileage} onChange={(annualMileage) => set({ annualMileage })} after="a year" decimal={false} placeholder="8000" error={err('annualMileage')} />
@@ -205,7 +205,7 @@ export function Valuation({ v }: { v: VehicleDetail }) {
         onChange={setText}
         before="£"
         error={error}
-        hint={v.valuedOn && v.currentValue !== null ? `Last valued ${longDate(v.valuedOn)}. Free valuations: Auto Trader, Motorway, webuyanycar.` : 'Optional. Get a free valuation from Auto Trader, Motorway or webuyanycar and type it in.'}
+        hint={v.valuedOn && v.currentValue !== null ? `Last valued ${longDate(v.valuedOn)}.` : 'Optional.'}
       />
       <Button type="submit" loading={save.isPending} disabled={text === str(v.currentValue)}>
         Save
@@ -224,7 +224,7 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
         <EmptyState
           icon="💷"
           title="Is it on finance?"
-          body="Add the PCP, hire purchase, lease or loan details to see what is left to pay, put the payments in the household budget, and be reminded well before it ends."
+          body="Add the PCP, hire purchase, lease or loan details to see what is left to pay."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
               Add finance details
@@ -273,8 +273,7 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
             </div>
             <p className="veh-footnote">
               Over the whole agreement: {pounds(f.totalPayable)}
-              {f.type === 'pcp' && f.balloon ? ' if you pay the final payment and keep the car' : ''}. Homewick counts the first payment as the first {ordinal(f.paymentDay)} after the start date — if the count above is one out, adjust the
-              start date.
+              {f.type === 'pcp' && f.balloon ? ' if you pay the final payment and keep the car' : ''}.
             </p>
           </Card>
 
@@ -307,7 +306,7 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
               <SectionTitle>When it ends</SectionTitle>
               <Card>
                 <p>
-                  On <strong>{longDate(f.endDate)}</strong> you choose one of three things. Homewick will remind the grown-ups six months, three months, a month and a week before.
+                  On <strong>{longDate(f.endDate)}</strong> you choose one of three things.
                 </p>
                 <Valuation v={v} />
                 {f.equity !== null && (
@@ -342,7 +341,7 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
           {f.type === 'lease' && (
             <Card>
               <p>
-                The lease ends on <strong>{longDate(f.endDate)}</strong> and the car goes back. Homewick will remind the grown-ups three months, a month and a week before, so there is time to arrange what comes next and to put right any damage.
+                The lease ends on <strong>{longDate(f.endDate)}</strong> and the car goes back.
               </p>
             </Card>
           )}
@@ -363,10 +362,4 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
       <FinanceEditor key="editor" v={v} open={editing} onClose={() => setEditing(false)} />
     </>
   );
-}
-
-function ordinal(n: number): string {
-  const s = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
 }

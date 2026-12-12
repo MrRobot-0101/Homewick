@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import type { EventOccurrence } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
+import { showUndoToast, UndoToastHost } from '../../lib/undoToast';
 import { useCategories, useMembers, useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, confirmDialog, IconButton, Modal, Page, SegmentedControl, Spinner, toast, toastError } from '../../ui';
 import { AgendaView } from './AgendaView';
@@ -243,7 +244,11 @@ export default function CalendarFeature() {
     remove.mutate(
       { occ, scope },
       {
-        onSuccess: () => toast(occ.isRecurring && scope !== 'one' ? 'Events deleted' : 'Event deleted', 'success'),
+        onSuccess: (res) => {
+          const message = occ.isRecurring && scope !== 'one' ? 'Events deleted' : 'Event deleted';
+          if (res?.trashId) showUndoToast(message, res.trashId, [['events']]);
+          else toast(message, 'success');
+        },
         onError: toastError,
       },
     );
@@ -254,7 +259,12 @@ export default function CalendarFeature() {
       return;
     }
     setConfirming(true);
-    const ok = await confirmDialog({ title: 'Delete this event?', body: `“${occ.title}” will be removed from everyone's calendar.`, confirmLabel: 'Delete', danger: true });
+    const ok = await confirmDialog({
+      title: 'Delete this event?',
+      body: `“${occ.title}” comes off everyone’s calendar. You can put it back from Recently deleted for a while.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
     setConfirming(false);
     if (ok) doDelete(occ, 'all');
   };
@@ -394,6 +404,7 @@ export default function CalendarFeature() {
       ) : (
         newInitial && <EventEditor open={isNew} mode="new" scope="all" recurring={false} initial={newInitial} weekStartsOn={weekStartsOn} fmt={fmt} onClose={closeNew} onSubmit={submitNew} />
       )}
+      <UndoToastHost />
     </Page>
   );
 }

@@ -164,12 +164,13 @@ const mod: HearthModule = {
         const mine = store.latestBriefing(memberId);
         return mine ? stripLocalDate(mine) : null;
       }
-      // The wall display shows this all day, so never hand it yesterday's news: when the latest
-      // household briefing is stale (or missing), write a fresh rules-based one on the spot.
+      // The wall display shows this all day, so never hand it yesterday's news, or "nothing in the calendar"
+      // once something has been added: when the latest household briefing is from another day (or missing),
+      // or the calendar has changed since it was written, write a fresh rules-based one on the spot.
       const now = state.now();
       const today = localDate(app.settings.get().timezone, now);
       const latest = store.latestBriefing(null);
-      if (latest && latest.localDate === today) return stripLocalDate(latest);
+      if (latest && latest.localDate === today && state.householdBriefingVersion >= state.eventsVersion) return stripLocalDate(latest);
       return generateBriefing(app, state, { kind: 'morning', memberId: null, now, allowAi: false });
     });
 
@@ -192,6 +193,17 @@ const mod: HearthModule = {
         const latest = store.latestBriefing(memberId);
         return latest ? stripLocalDate(latest) : null;
       },
+    };
+
+    // A calendar change (here, from a feed or from Google) makes the wall display's briefing stale: count it, and
+    // tell screens showing it to ask again (the request above then rewrites it).
+    const publish = app.bus.publish.bind(app.bus);
+    app.bus.publish = (topic) => {
+      publish(topic);
+      if (topic === 'events') {
+        state.eventsVersion += 1;
+        publish('assistant');
+      }
     };
 
     app.scheduler.every('assistant-tick', 60_000, () => runTick(app, assistantState(app), state.now()), { runAtStart: true });

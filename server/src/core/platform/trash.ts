@@ -91,8 +91,9 @@ export function createTrash(app: FastifyInstance, retention: RetentionStore) {
         const days = retention.get().trashDays;
         // The same record deleted twice (deleted, restored, deleted again) keeps only its latest snapshot.
         db.prepare('DELETE FROM platform_trash WHERE record_type = ? AND record_id = ?').run(item.recordType, item.recordId);
+        const id = newId();
         insert.run({
-          id: newId(),
+          id,
           module,
           record_type: item.recordType,
           record_id: item.recordId,
@@ -109,8 +110,10 @@ export function createTrash(app: FastifyInstance, retention: RetentionStore) {
           children_may_restore: item.childrenMayRestore ? 1 : 0,
         });
         app.bus.publish('trash');
+        return id;
       } catch (err) {
         app.log.error({ err, recordType: item?.recordType }, 'trash: could not keep a deleted record');
+        return null;
       }
     },
   };

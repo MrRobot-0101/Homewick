@@ -162,7 +162,6 @@ export function CookMode() {
             🎉
           </span>
           <h2>That’s it — enjoy!</h2>
-          <p className="muted">{isDisplay ? '' : 'Tell Homewick you cooked it and it will remember when you last had it.'}</p>
         </div>
       )}
 

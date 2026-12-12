@@ -19,7 +19,6 @@ function Attention({ items }: { items: HouseAttentionItem[] }) {
         <IconTile tone="good">👍</IconTile>
         <div>
           <strong>Nothing needs doing right now</strong>
-          <p className="muted">Homewick will flag maintenance, warranties, contracts and your mortgage deal here when they come up.</p>
         </div>
       </Card>
     );
@@ -103,7 +102,6 @@ function GettingSettled({ dismissed }: { dismissed: boolean }) {
       <header className="house-settled__head">
         <div>
           <h2>Getting settled</h2>
-          <p className="muted">The things worth doing in the first few weeks in a new home.</p>
         </div>
         <IconButton label="Put the checklist away" onClick={() => void dismiss()}>
           <X size={20} />

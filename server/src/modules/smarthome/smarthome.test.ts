@@ -77,8 +77,12 @@ interface House {
   close(): Promise<void>;
 }
 
-/** A household (Alex admin, Sam adult, Maya child) connected to the fake house; `done` = set-up reviewed. */
-async function house(opts: { done?: boolean; connect?: boolean } = {}): Promise<House> {
+/**
+ * A household (Alex admin, Sam adult, Maya child) connected to the fake house; `done` = set-up reviewed.
+ * `people` (default on): the admin matches the three Home Assistant people to them, and each of
+ * them switches on "show whether I'm home" themselves — nothing does either automatically.
+ */
+async function house(opts: { done?: boolean; connect?: boolean; people?: boolean } = {}): Promise<House> {
   const t = await createTestApp();
   const ha = await startFakeHomeAssistant({ token: TOKEN });
   const rt = smarthomeRuntime(t.app);
@@ -120,6 +124,13 @@ async function house(opts: { done?: boolean; connect?: boolean } = {}): Promise<
   if (opts.connect !== false) {
     const res = await t.api('PUT', '/api/smarthome/connection', { url: ha.url, token: TOKEN });
     if (res.status !== 200) throw new Error(`connect failed: ${JSON.stringify(res.body)}`);
+    if (opts.people !== false) {
+      const people = (await h.setup()).people;
+      const who: Record<string, string> = { Alex: t.admin.id, Sam: sam.member.id, Maya: maya.member.id };
+      const matched = await t.api('PUT', '/api/smarthome/setup/people', { people: people.map((p) => ({ id: p.id, memberId: who[p.name] ?? null, included: p.included })) });
+      if (matched.status !== 200) throw new Error(`people failed: ${JSON.stringify(matched.body)}`);
+      for (const cookie of [t.cookie, sam.cookie, maya.cookie]) await as(t, cookie, 'PUT', '/api/smarthome/presence/me', { shown: true });
+    }
     if (opts.done !== false) await t.api('POST', '/api/smarthome/setup/done');
   }
   return h;
@@ -621,7 +632,7 @@ describe('connecting', () => {
   });
 
   it('connects, proposes a tidy set-up, and shows nothing until an admin has reviewed it', async () => {
-    const h = track(await house({ done: false }));
+    const h = track(await house({ done: false, people: false }));
     const status = (await h.t.api<SmartHomeStatus>('GET', '/api/smarthome/status')).body;
     expect(status).toMatchObject({ configured: true, state: 'connected', connected: true, live: true, houseName: 'Hazel Cottage', address: h.ha.url, setupDone: false });
 
@@ -663,10 +674,11 @@ describe('connecting', () => {
       ['Tumble dryer', 'power'],
       ['Washing machine', 'power'],
     ]);
-    expect(setup.people.map((p) => [p.name, p.memberId])).toEqual([
-      ['Alex', h.t.admin.id],
-      ['Maya', h.maya.id],
-      ['Sam', h.sam.id],
+    // People are never matched to the family by name, even when the names are the same: an admin chooses.
+    expect(setup.people.map((p) => [p.name, p.memberId, p.home, p.shared])).toEqual([
+      ['Alex', null, null, false],
+      ['Maya', null, null, false],
+      ['Sam', null, null, false],
     ]);
     expect(setup.permissions).toEqual({ children: 'lights', display: 'view' });
 
@@ -1342,30 +1354,30 @@ describe('the dashboard', () => {
 
   it('presence: who is home, and a switch each member controls for themselves', async () => {
     const h = track(await house());
-    const view = await h.view(h.maya.cookie);
+    const view = await h.view(h.sam.cookie);
     expect(view.presence.map((p) => [p.name, p.home, p.place, p.memberId])).toEqual([
       ['Alex', true, null, h.t.admin.id],
       ['Maya', false, 'School', h.maya.id],
       ['Sam', false, null, h.sam.id],
     ]);
-    expect(view.me).toEqual({ presenceHidden: false });
+    expect(view.me).toEqual({ presenceShown: true });
 
-    // Sam hides themself: gone for everyone, admin included.
-    expect((await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: true })).status).toBe(200);
-    for (const cookie of [h.t.cookie, h.maya.cookie, h.sam.cookie]) {
+    // Sam switches it off: gone for everyone, admin included.
+    expect((await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { shown: false })).status).toBe(200);
+    for (const cookie of [h.t.cookie, h.sam.cookie]) {
       expect((await h.view(cookie)).presence.map((p) => p.name)).toEqual(['Alex', 'Maya']);
     }
-    expect((await h.view(h.sam.cookie)).me).toEqual({ presenceHidden: true });
-    expect((await h.view(h.t.cookie)).me).toEqual({ presenceHidden: false });
+    expect((await h.view(h.sam.cookie)).me).toEqual({ presenceShown: false });
+    expect((await h.view(h.t.cookie)).me).toEqual({ presenceShown: true });
     const summary = (await h.t.api<SmartHomeSummary>('GET', '/api/smarthome/summary')).body;
     expect([...summary.home, ...summary.away].map((p) => p.name)).toEqual(['Alex', 'Maya']);
     // The set-up screen does not give it away either.
-    expect((await h.setup()).people.find((p) => p.name === 'Sam')?.home).toBeNull();
-    // A child controls their own switch too; nobody can set someone else's.
+    expect((await h.setup()).people.find((p) => p.name === 'Sam')).toMatchObject({ home: null, shared: false });
+    // A child controls their own switch too (older pages send `hidden`); nobody can set someone else's.
     expect((await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: true })).status).toBe(200);
     expect((await h.view(h.t.cookie)).presence.map((p) => p.name)).toEqual(['Alex']);
-    expect((await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: false, memberId: h.sam.id })).status).toBe(400);
-    await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: false });
+    expect((await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { shown: true, memberId: h.sam.id })).status).toBe(400);
+    await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { shown: true });
     expect((await h.view(h.t.cookie)).presence.map((p) => p.name)).toEqual(['Alex', 'Sam']);
   });
 
@@ -1673,7 +1685,7 @@ describe('door and window alerts', () => {
     const send = stubNotify(h.t);
     await alerts(h, { everyoneLeft: true });
     // Alex (the only one home) hides: the others are all out, so as far as Hearth may say, everyone has left.
-    await h.t.api('PUT', '/api/smarthome/presence/me', { hidden: true });
+    await h.t.api('PUT', '/api/smarthome/presence/me', { shown: false });
     h.rt.now = () => new Date(Date.now() + 10 * 60_000);
     await h.rt.tick();
     expect(send).toHaveBeenCalledTimes(1);
@@ -1804,9 +1816,9 @@ describe('family changes', () => {
 });
 
 describe('someone leaving the family', () => {
-  it('drops their person match, their hiding choice and their place on every list as soon as they are removed', async () => {
+  it('drops their person match, their sharing choice and their place on every list as soon as they are removed', async () => {
     const h = track(await house());
-    await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: true });
+    await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { shown: false });
     await h.t.api('PUT', '/api/smarthome/setup/alerts', { leftOpenMinutes: 10, memberIds: [h.maya.id, h.sam.id], everyoneLeft: true, bedtimeCheck: false, bedtimeTime: '22:30' });
     const washer = (await h.setup()).appliances[0];
     await h.t.api('PATCH', `/api/smarthome/appliances/${washer.id}`, { notifyMemberIds: [h.maya.id, h.sam.id] });
@@ -1816,12 +1828,12 @@ describe('someone leaving the family', () => {
 
     // Straight away, without anyone saving anything.
     expect(h.rt.published).toBeGreaterThan(published);
-    expect(h.rt.store.presenceHidden().has(h.maya.id)).toBe(false);
+    expect(h.rt.store.presenceShown().has(h.maya.id)).toBe(false);
     expect(h.rt.store.things().some((t) => t.memberId === h.maya.id)).toBe(false);
     expect(h.rt.store.alerts().memberIds).toEqual([h.sam.id]);
     expect(h.rt.store.appliance(washer.id)!.config.notifyMemberIds).toEqual([h.sam.id]);
     const setup = await h.setup();
-    expect(setup.people.find((p) => p.name === 'Maya')).toMatchObject({ memberId: null, locked: false });
+    expect(setup.people.find((p) => p.name === 'Maya')).toMatchObject({ memberId: null, shared: false });
     for (const cookie of [h.t.cookie, h.sam.cookie]) expect((await h.view(cookie)).presence.some((p) => p.name === 'Maya')).toBe(false);
     // "Everyone has left" no longer waits for, or counts, her Home Assistant person.
     const { trackedPeople } = await import('./alerts.js');
@@ -1836,7 +1848,7 @@ describe('presence privacy', () => {
     await h.settled('person.dad', 'Work');
     await h.t.api('POST', '/api/smarthome/setup/rescan');
     const dad = (await h.setup()).people.find((p) => p.name === 'Dad')!;
-    expect(dad).toMatchObject({ included: false, memberId: null, locked: false });
+    expect(dad).toMatchObject({ included: false, memberId: null, shared: false });
     // Even included, an unmatched person is shown to nobody — not to children, not to the admin's dashboard.
     await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: dad.id, memberId: null, included: true }] });
     for (const cookie of [h.t.cookie, h.sam.cookie, h.maya.cookie, await displayCookie(h.t)]) {
@@ -1847,25 +1859,94 @@ describe('presence privacy', () => {
     }
   });
 
-  it('keeps someone hidden: their match cannot be undone or moved while they hide', async () => {
-    const h = track(await house());
-    await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: true });
+  it('a match alone shows nothing: whereabouts appear only once that person switches them on', async () => {
+    const h = track(await house({ people: false }));
     const people = (await h.setup()).people;
     const maya = people.find((p) => p.name === 'Maya')!;
+    // The admin matches Maya (a child) — still nobody, not even the admin, sees where she is.
+    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId: h.maya.id, included: true }] })).status).toBe(200);
+    expect((await h.setup()).people.find((p) => p.name === 'Maya')).toMatchObject({ memberId: h.maya.id, home: null, shared: false });
+    for (const cookie of [h.t.cookie, h.sam.cookie, h.maya.cookie, await displayCookie(h.t)]) {
+      expect((await h.view(cookie)).presence).toEqual([]);
+      expect(JSON.stringify((await as(h.t, cookie, 'GET', '/api/smarthome/summary')).body)).not.toContain('School');
+    }
+    expect((await h.view(h.maya.cookie)).me).toEqual({ presenceShown: false });
+    // An admin cannot switch it on for her: the switch is always the caller's own.
+    await h.t.api('PUT', '/api/smarthome/presence/me', { shown: true });
+    expect((await h.view(h.sam.cookie)).presence).toEqual([]);
+    // She switches it on herself.
+    await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { shown: true });
+    expect((await h.view(h.sam.cookie)).presence.map((p) => [p.name, p.place])).toEqual([['Maya', 'School']]);
+    // Matched to a different person later, her "yes" does not follow: she chooses again.
     const sam = people.find((p) => p.name === 'Sam')!;
-    expect(maya).toMatchObject({ memberId: h.maya.id, locked: true, home: null });
-    const unmatch = await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId: null, included: true }] });
-    expect(unmatch.status).toBe(409);
-    expect(unmatch.body.message).toMatch(/Maya has chosen not to show whether they are home/);
-    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId: h.sam.id, included: true }] })).status).toBe(409);
-    // Giving her member to another person would un-match her too.
-    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: h.maya.id, included: true }] })).status).toBe(409);
-    // Leaving her out is fine (that only shows less).
-    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId: h.maya.id, included: false }] })).status).toBe(200);
-    for (const cookie of [h.t.cookie, h.sam.cookie]) expect((await h.view(cookie)).presence.some((p) => p.name === 'Maya')).toBe(false);
-    // Once she shows herself again, the admin can change it.
-    await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: false });
-    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: maya.id, memberId: null, included: true }] })).status).toBe(200);
+    expect((await h.t.api('PUT', '/api/smarthome/setup/people', { people: [{ id: sam.id, memberId: h.maya.id, included: true }] })).status).toBe(200);
+    expect((await h.view(h.sam.cookie)).presence).toEqual([]);
+    expect((await h.view(h.maya.cookie)).me).toEqual({ presenceShown: false });
+  });
+
+  it('a household matched by name by an earlier version shows nobody until they switch it on', async () => {
+    const h = track(await house({ people: false, done: true }));
+    // What 0.8.4 did at first sync: match by name, with nobody choosing.
+    const ids: Record<string, string> = { Alex: h.t.admin.id, Sam: h.sam.id, Maya: h.maya.id };
+    for (const t of h.rt.store.things().filter((x) => x.kind === 'person')) h.rt.store.updateThing(t.id, { memberId: ids[t.name] ?? null, included: true });
+    for (const cookie of [h.t.cookie, h.sam.cookie, h.maya.cookie]) expect((await h.view(cookie)).presence).toEqual([]);
+    // The rest of the set-up is untouched.
+    expect((await h.view()).lights.length).toBeGreaterThan(5);
+    expect(h.rt.store.things().filter((t) => t.kind === 'person').every((t) => t.memberId)).toBe(true);
+  });
+});
+
+describe('locks, alarms and who is home are for grown-ups', () => {
+  const GROWN_UP_WORDS = /Front door lock|House alarm|Nobody is home|Everyone is home|is home|School/;
+
+  it('are never sent to a child or a wall display, in the dashboard, the summary or search', async () => {
+    const h = track(await house());
+    const display = await displayCookie(h.t);
+    for (const cookie of [h.maya.cookie, display]) {
+      const view = await h.view(cookie);
+      expect(view.presence).toEqual([]);
+      expect(view.openings.map((o) => o.kind).filter((k) => k === 'lock' || k === 'alarm')).toEqual([]);
+      // Doors and windows themselves are still there.
+      expect(view.openings.map((o) => o.name)).toEqual(['Kitchen window', 'Back door', 'Bedroom window', 'Front door', 'Garage door']);
+      const summary = (await as<SmartHomeSummary>(h.t, cookie, 'GET', '/api/smarthome/summary')).body;
+      expect(summary).toMatchObject({ home: [], away: [] });
+      expect(summary.headline).toBe('using 412 W · Kitchen window open');
+      expect(JSON.stringify(view) + JSON.stringify(summary)).not.toMatch(GROWN_UP_WORDS);
+    }
+    // A child's search finds the doors but not the lock or the alarm.
+    const hits = async (cookie: string, q: string) => (await as<{ hits: { title: string }[] }>(h.t, cookie, 'GET', `/api/search?q=${encodeURIComponent(q)}`)).body.hits.map((x) => x.title);
+    expect(await hits(h.maya.cookie, 'front door')).toEqual(['Front door']);
+    expect(await hits(h.maya.cookie, 'alarm')).toEqual([]);
+    expect(await hits(h.t.cookie, 'front door')).toEqual(expect.arrayContaining(['Front door', 'Front door lock']));
+
+    // A child keeps their own "show whether I'm home" switch.
+    expect((await h.view(h.maya.cookie)).me).toEqual({ presenceShown: true });
+  });
+
+  it('grown-ups still see everything', async () => {
+    const h = track(await house());
+    for (const cookie of [h.t.cookie, h.sam.cookie]) {
+      const view = await h.view(cookie);
+      expect(view.presence.map((p) => p.name)).toEqual(['Alex', 'Maya', 'Sam']);
+      expect(view.openings.map((o) => o.name)).toEqual(expect.arrayContaining(['Front door lock', 'House alarm']));
+      const summary = (await as<SmartHomeSummary>(h.t, cookie, 'GET', '/api/smarthome/summary')).body;
+      expect(summary.headline).toBe('Alex is home · using 412 W · Kitchen window open');
+    }
+    // "Nobody is home" is for grown-ups only.
+    h.ha.set('person.alex', 'not_home');
+    await h.settled('person.alex', 'not_home');
+    expect((await h.t.api<SmartHomeSummary>('GET', '/api/smarthome/summary')).body.headline).toMatch(/^Nobody is home/);
+    expect((await as<SmartHomeSummary>(h.t, h.maya.cookie, 'GET', '/api/smarthome/summary')).body.headline).not.toMatch(/home/i);
+  });
+
+  it('sends door and lock alerts to grown-ups only, even when a child was picked', async () => {
+    const h = track(await house());
+    const send = stubNotify(h.t);
+    await h.t.api('PUT', '/api/smarthome/setup/alerts', { leftOpenMinutes: null, memberIds: [h.maya.id], everyoneLeft: false, bedtimeCheck: true, bedtimeTime: '22:30' });
+    h.rt.now = () => new Date('2026-12-07T22:31:00.000Z');
+    await h.rt.tick();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect([...send.mock.calls[0][0].memberIds!].sort()).toEqual([h.t.admin.id, h.sam.id].sort());
   });
 });
 
@@ -2629,7 +2710,7 @@ describe('platform hooks', () => {
     const spy = vi.spyOn(h.t.app.services.activity!, 'record');
     await as(h.t, h.sam.cookie, 'POST', `/api/smarthome/lights/${await h.id('Hallway light')}`, { on: true });
     await allowChild(h, h.maya.id, ['Hallway light']);
-    await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { hidden: true });
+    await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/presence/me', { shown: false });
     h.ha.set('person.sam', 'not_home');
     const entries = spy.mock.calls.map((c) => c[0]);
     expect(entries.map((e) => e.summary)).toEqual(['Sam turned on Hallway light', 'Alex changed what Maya can use in the smart home']);

@@ -68,7 +68,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
     const ok = on
       ? await confirmDialog({
           title: 'Send Homewick changes to Google?',
-          body: 'Events you add, change or delete in Homewick will be added, changed or deleted in your Google Calendar too — only on calendars set to “Both ways”. You can switch this off at any time.',
+          body: 'Events you add, change or delete in Homewick will change in Google too, on calendars set to “Both ways”.',
           confirmLabel: 'Turn on',
         })
       : status.pendingChanges === 0 ||
@@ -191,7 +191,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
             </Button>
           }
         >
-          Google has stopped letting Homewick in — this happens if access was removed in your Google account, or after a long time unused. Nothing has been lost, and your calendar choices are kept.
+          This happens if access was removed in your Google account, or after a long time unused. Nothing has been lost.
         </Callout>
       )}
 
@@ -254,7 +254,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
 
       {working && calendars.isSuccess && status.links.length === 0 && rows.length > 0 && (
         <p className="hs-quiet muted">
-          Tick the calendars you want in Homewick. Nothing is brought in until you do — then events from {monthsText(range.pastMonths, 'back').toLowerCase()} to {monthsText(range.futureMonths, 'ahead')} are imported.
+          Tick the calendars you want. Events from {monthsText(range.pastMonths, 'back').toLowerCase()} to {monthsText(range.futureMonths, 'ahead')} are imported.
         </p>
       )}
 
@@ -268,14 +268,14 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
           label="Also send Homewick changes to Google"
           description={
             sending
-              ? 'On — events you add, change or delete in Homewick also change in Google, on calendars set to “Both ways”.'
-              : 'Off — Homewick only reads your Google calendars. Their events are read-only here, and Homewick never adds to or changes anything in Google.'
+              ? 'On calendars set to “Both ways”.'
+              : 'Off: Homewick only reads your Google calendars.'
           }
         />
       </Panel>
       {noTarget && (
         <Callout tone="info" title="Events made in Homewick aren't going to Google yet">
-          Open a calendar's options and switch on "New Homewick events go here" to choose where they should appear.
+          Switch on "New Homewick events go here" in a calendar's options.
         </Callout>
       )}
 
@@ -283,7 +283,6 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
         <details className="hs-details">
           <summary>More options: how much to import</summary>
           <div className="hs-details__body gc-import">
-            <p>Homewick brings in events from this window when you tick a calendar. After that, every change made in Google comes across, whenever the event is.</p>
             <div className="gc-import__range">
               <Field label="Go back">
                 <Select value={range.pastMonths} disabled={options.isPending} onChange={(e) => setRange({ importPastMonths: Number(e.target.value) })}>
@@ -309,7 +308,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
                 Import again
               </Button>
             </div>
-            <p className="muted">Importing again is safe: events Homewick already has are matched up, never doubled.</p>
+            <p className="muted">Importing again never doubles events.</p>
           </div>
         </details>
       )}
@@ -317,22 +316,8 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
       <details className="hs-details">
         <summary>What gets synced, and how?</summary>
         <div className="hs-details__body">
-          <p>
-            <strong>From Google to Homewick.</strong> Events on the calendars you tick appear on the family calendar, from {monthsText(range.pastMonths, 'back').toLowerCase()} to {monthsText(range.futureMonths, 'ahead')} (you can change this under “More options”). Homewick checks for changes every five minutes, including events that are moved, cancelled or removed, and single changes to repeating events.
-          </p>
-          <p>
-            <strong>From Homewick to Google</strong> — only if you switch on “Also send Homewick changes to Google”. Then events made in Homewick that include you are added to the calendar marked "New Homewick events go here", and changes to events from a “Both ways” calendar go back to it. With the switch off, nothing is ever written to Google.
-          </p>
-          <p>
-            <strong>Changed in both places?</strong> If the same event is changed in Homewick and in Google before they have caught up, the most recent change wins, whole, and Homewick tells you here which version it kept. A deletion loses to a later change made on the other side.
-          </p>
-          <p>
-            <strong>What stays put.</strong> Reminders, categories and who an event is for belong to Homewick; Google keeps its own reminders and guests.
-          </p>
-          <p>
-            <strong>Samsung Calendar</strong> shows your Google calendars, so it follows along. If something is missing there, open Samsung Calendar → Manage calendars and check your Google account and the calendar are switched on.
-          </p>
-          <p>If you had already added one of these calendars under "Subscribe to a calendar link" below, remove it there — otherwise its events will show twice.</p>
+          <p>Homewick checks Google every five minutes. If an event is changed in both places, the latest change wins.</p>
+          <p>If one of these calendars is also under "Subscribe to a calendar link" below, remove it there, or its events will show twice.</p>
         </div>
       </details>
 
@@ -443,9 +428,9 @@ function OptionsModal({ row, link, sending, categories, myName, saving, onClose,
     >
       <form id={formId} className="hs-form" onSubmit={submit} noValidate>
         {row.writable && !sending ? (
-          <Callout tone="neutral">Events from this calendar come into Homewick only and are read-only here. To send Homewick changes back, switch on “Also send Homewick changes to Google”.</Callout>
+          <Callout tone="neutral">Read-only here. To send changes back, switch on “Also send Homewick changes to Google”.</Callout>
         ) : row.writable ? (
-          <Group label="Which way do changes go?" hint={twoWay ? 'Add, change or delete an event in Homewick or in Google and the other follows.' : "Homewick shows this calendar but never changes it. Its events can't be edited in Homewick."}>
+          <Group label="Which way do changes go?" hint={twoWay ? undefined : "Its events can't be edited in Homewick."}>
             <ChoiceGroup<GoogleSyncDirection>
               label="Which way do changes go?"
               columns={2}
@@ -458,9 +443,9 @@ function OptionsModal({ row, link, sending, categories, myName, saving, onClose,
             />
           </Group>
         ) : (
-          <Callout tone="neutral">Google only lets you view this calendar, so Homewick shows its events without being able to change them.</Callout>
+          <Callout tone="neutral">Google only lets you view this calendar, so its events are read-only here.</Callout>
         )}
-        <Field label="Category" hint="Sets the colour its events use in Homewick">
+        <Field label="Category">
           <Select value={categoryId ?? ''} onChange={(e) => setCategoryId(e.target.value || null)}>
             <option value="">No category</option>
             {categories.map((c) => (
@@ -470,13 +455,13 @@ function OptionsModal({ row, link, sending, categories, myName, saving, onClose,
             ))}
           </Select>
         </Field>
-        <Group label="Whose events are these?" hint="Leave everyone unselected if it's a whole-family calendar">
+        <Group label="Whose events are these?" hint="Leave empty for a whole-family calendar">
           <MemberPicker multiple value={memberIds} onChange={setMemberIds} />
         </Group>
         {row.writable && sending && (
           <div className="hs-gcal__switches">
-            <Switch checked={twoWay && pushTarget} onChange={setPushTarget} disabled={!twoWay} label="New Homewick events go here" description={`Events made in Homewick that include ${myName} are added to this Google calendar. Only one calendar can do this.`} />
-            <Switch checked={twoWay && pushTarget && pushFamilyEvents} onChange={setPushFamilyEvents} disabled={!twoWay || !pushTarget} label="Whole-family events too" description="Also add Homewick events that are for everyone — the ones with nobody picked." />
+            <Switch checked={twoWay && pushTarget} onChange={setPushTarget} disabled={!twoWay} label="New Homewick events go here" description={`Events that include ${myName}. Only one calendar can do this.`} />
+            <Switch checked={twoWay && pushTarget && pushFamilyEvents} onChange={setPushFamilyEvents} disabled={!twoWay || !pushTarget} label="Whole-family events too" description="Events with nobody picked." />
           </div>
         )}
       </form>
@@ -519,7 +504,7 @@ function DisconnectModal({ status, onClose }: { status: GoogleSyncStatus; onClos
       <p>
         Homewick will stop syncing with {status.email || 'your Google account'} and forget its access. Nothing is deleted from Google Calendar.
       </p>
-      <p className="muted">Events already in Homewick stay as ordinary Homewick events, unless you choose otherwise:</p>
+      <p className="muted">Events already in Homewick stay, unless you choose otherwise:</p>
       <Checkbox checked={removeEvents} onChange={setRemoveEvents} label="Also remove from Homewick the events that came from Google" />
     </Modal>
   );

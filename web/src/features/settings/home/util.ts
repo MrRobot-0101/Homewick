@@ -38,17 +38,7 @@ export function fmtRange(start: IsoDate, end: IsoDate): string {
 /** Inclusive day count of a date range. */
 export const daysInRange = (start: IsoDate, end: IsoDate): number => differenceInCalendarDays(parseISO(end), parseISO(start)) + 1;
 
-/** "today", "tomorrow", "in 5 days", "in 3 weeks", "yesterday", "4 days ago". */
-export function relativeDay(iso: IsoDate, today: IsoDate = todayIso()): string {
-  const diff = differenceInCalendarDays(parseISO(iso), parseISO(today));
-  if (Number.isNaN(diff)) return '';
-  if (diff === 0) return 'today';
-  if (diff === 1) return 'tomorrow';
-  if (diff === -1) return 'yesterday';
-  const n = Math.abs(diff);
-  const amount = n < 14 ? `${n} days` : n < 70 ? `${Math.round(n / 7)} weeks` : `${Math.round(n / 30.4)} months`;
-  return diff > 0 ? `in ${amount}` : `${amount} ago`;
-}
+export { relativeDay } from './relativeDay';
 
 /** "5 minutes ago" for an instant; null → fallback. */
 export function relativeTime(iso: string | null, fallback = 'never'): string {

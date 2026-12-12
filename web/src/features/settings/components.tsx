@@ -1,5 +1,5 @@
 /** Small building blocks shared by the settings sections. */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import clsx from 'clsx';
 import QRCode from 'qrcode';
 import { Check, CircleAlert, Copy, Eye, EyeOff, Info, Lock, Share2 } from 'lucide-react';
@@ -50,6 +50,29 @@ export function useDraft<T extends object>(source: T): Draft<T> {
     reset: () => setDraft(source),
     dirty: JSON.stringify(draft) !== sourceKey,
   };
+}
+
+/**
+ * A form on screen with changes not saved yet, for a page around it that moves on (Finish setting up):
+ * `save` saves them and resolves true once they are saved.
+ */
+export interface UnsavedForm {
+  dirty: boolean;
+  save: () => Promise<boolean>;
+}
+export const UnsavedFormContext = createContext<MutableRefObject<UnsavedForm | null> | null>(null);
+
+/** Tell the page around this form (if it asks) whether it has unsaved changes, and how to save them. */
+export function useReportUnsaved(dirty: boolean, save: () => Promise<boolean>): void {
+  const ref = useContext(UnsavedFormContext);
+  useEffect(() => {
+    if (!ref) return;
+    const mine: UnsavedForm = { dirty, save };
+    ref.current = mine;
+    return () => {
+      if (ref.current === mine) ref.current = null;
+    };
+  });
 }
 
 /* ───────── Surfaces ───────── */
@@ -182,7 +205,7 @@ export function AdminOnlyNotice({ admins, what }: { admins: string[]; what: stri
   const who = admins.length ? formatList(admins) : 'a family admin';
   return (
     <Notice tone="neutral" icon={<Lock size={18} />} title="Admins only">
-      Only a family admin can {what}. Ask {who} if something needs changing.
+      Only a family admin can {what}. Ask {who}.
     </Notice>
   );
 }

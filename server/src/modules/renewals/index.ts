@@ -33,6 +33,10 @@ const DUE_WORDS: Partial<Record<RenewalKind, string>> = {
   passport: 'runs out',
   'tv-licence': 'is due',
 };
+/** "Home insurance renews", but "Broadband contract ends" stays as it is (not "…ends renews"). */
+export function dueTitle(title: string, words: string): string {
+  return /\b(ends?|ending|ended|due|expires?|expiry|runs? out|renews?|renewal|deadline|finishes|closes)\s*[.!]?$/i.test(title.trim()) ? title.trim() : `${title.trim()} ${words}`;
+}
 const pounds = (n: number): string => `£${n.toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 const dailyJobs = new WeakMap<FastifyInstance, () => Promise<DailyRunResult>>();
@@ -65,7 +69,7 @@ const mod: HearthModule = {
     const job = createDailyJob(app, renewals, energy);
     dailyJobs.set(app, job);
 
-    app.services.renewals = { upcoming: renewals.upcoming };
+    app.services.renewals = { upcoming: renewals.upcoming, followRenewal: renewals.followRenewal };
 
     // What the household pays for energy, for the vehicles (charging) and smart-home modules.
     app.services.energy = {
@@ -112,7 +116,7 @@ const mod: HearthModule = {
           date: r.renewalDate,
           endDate: null,
           time: null,
-          title: `${r.title} ${DUE_WORDS[r.kind] ?? (r.repeatMonths === null ? 'is due' : 'renews')}`,
+          title: dueTitle(r.title, DUE_WORDS[r.kind] ?? (r.repeatMonths === null ? 'is due' : 'renews')),
           detail:
             [r.provider || null, r.price !== null ? `${pounds(r.price)}${r.pricePeriod === 'month' ? ' a month' : r.repeatMonths !== null && r.repeatMonths <= 12 ? ' a year' : ''}` : null, r.autoRenews ? 'renews by itself' : null]
               .filter(Boolean)

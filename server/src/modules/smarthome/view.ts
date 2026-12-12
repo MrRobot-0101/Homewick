@@ -35,6 +35,9 @@ const SPARK_HOURS = 6;
 const SPARK_BUCKET_MS = 5 * 60_000;
 
 const isGrown = (auth: AuthContext) => auth.role === 'admin' || auth.role === 'adult';
+
+/** Locks, alarm panels and who is home are for grown-ups: children and wall displays are never sent them. */
+export const GROWN_UPS_ONLY_KINDS: readonly Thing['kind'][] = ['lock', 'alarm', 'person'];
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 /** When a state was last reported, as an ISO time. */
 const reportedIso = (s: HaState | null | undefined): string | null => iso(reportedAt(s));
@@ -161,12 +164,12 @@ function buildAppliances(rt: Runtime): SmartAppliance[] {
   });
 }
 
-/** Only people matched to someone in the household are ever shown, and never anyone who has chosen to hide. */
+/** Only people matched to someone in the household are ever shown, and only once that person has switched it on themselves. */
 function buildPresence(rt: Runtime, memberIds: Set<ID>): SmartPresence[] {
-  const hidden = rt.store.presenceHidden();
+  const shown = rt.store.presenceShown();
   return rt.store
     .things()
-    .filter((t): t is Thing & { memberId: ID } => t.kind === 'person' && rt.visible(t) && t.memberId !== null && memberIds.has(t.memberId) && !hidden.has(t.memberId))
+    .filter((t): t is Thing & { memberId: ID } => t.kind === 'person' && rt.visible(t) && t.memberId !== null && memberIds.has(t.memberId) && shown.has(t.memberId))
     .map((t) => ({ id: t.id, name: t.name, memberId: t.memberId, ...readPerson(rt.stateOf(t)) }))
     .sort((a, b) => Number(b.home === true) - Number(a.home === true) || a.name.localeCompare(b.name));
 }
@@ -184,8 +187,11 @@ export function buildView(rt: Runtime, auth: AuthContext): SmartHomeView {
     if (!grownUpScene.has(t.id)) grownUpScene.set(t.id, rt.sceneScope(t).grownUpsOnly);
     return grownUpScene.get(t.id)!;
   };
-  // Plain plugs, routines and scenes that do more than lights simply do not exist for children and displays.
+  // Plain plugs, routines and scenes that do more than lights simply do not exist for children and displays,
+  // and nor do locks, alarm panels or who is home.
+  const grown = isGrown(auth);
   const shown = (t: Thing): boolean => {
+    if (!grown && GROWN_UPS_ONLY_KINDS.includes(t.kind)) return false;
     if (t.kind === 'switch') return t.lamp || view.can.plugs;
     if (t.kind === 'script') return view.can.scripts;
     if (t.kind === 'scene') return view.can.scripts || !sceneForGrownUps(t);
@@ -220,13 +226,14 @@ export function buildView(rt: Runtime, auth: AuthContext): SmartHomeView {
     ...byKind('scene').map((t): SmartScene => ({ id: t.id, name: t.name, icon: t.icon, roomId: t.roomId, kind: 'scene', grownUpsOnly: sceneForGrownUps(t), ...control(t), ...pinFor(t) })),
     ...byKind('script').map((t): SmartScene => ({ id: t.id, name: t.name, icon: t.icon, roomId: t.roomId, kind: 'script', grownUpsOnly: true, ...control(t), ...pinFor(t) })),
   ];
-  view.presence = buildPresence(rt, members);
+  view.presence = grown ? buildPresence(rt, members) : [];
   view.appliances = buildAppliances(rt);
   view.energy = buildEnergy(rt, auth);
   view.solar = buildSolar(rt);
 
-  if (auth.memberId && members.has(auth.memberId) && things.some((t) => t.kind === 'person' && t.memberId === auth.memberId)) {
-    view.me = { presenceHidden: store.presenceHidden().has(auth.memberId) };
+  // Everyone matched to a Home Assistant person keeps their own "show whether I'm home" switch.
+  if (auth.memberId && members.has(auth.memberId) && store.things().some((t) => t.kind === 'person' && rt.visible(t) && t.memberId === auth.memberId)) {
+    view.me = { presenceShown: store.presenceShown().has(auth.memberId) };
   }
 
   const rooms: SmartRoom[] = [];
@@ -357,7 +364,7 @@ export function buildSetup(rt: Runtime, auth: AuthContext): SmartHomeSetup {
   const reviewKinds: Thing['kind'][] = ['light', 'switch', 'heating', 'hot_water', 'scene', 'script', 'temperature', 'humidity', 'door', 'window', 'garage', 'lock', 'alarm'];
   const reviewable = all.filter((t) => reviewKinds.includes(t.kind) && t.present);
   const energy = store.energy();
-  const hidden = store.presenceHidden();
+  const shown = store.presenceShown();
 
   const energyCandidates = {} as Record<SmartEnergyRole, SmartSetupCandidate[]>;
   for (const role of ENERGY_ROLES) {
@@ -375,8 +382,9 @@ export function buildSetup(rt: Runtime, auth: AuthContext): SmartHomeSetup {
     people: all
       .filter((t) => t.kind === 'person' && t.present)
       .map((t) => {
-        const concealed = Boolean(t.memberId && hidden.has(t.memberId));
-        return { id: t.id as ID, name: t.name, included: t.included, memberId: t.memberId, home: concealed ? null : readPerson(rt.stateOf(t)).home, locked: concealed };
+        // Whether someone is home is not shown here either until they have switched it on themselves.
+        const shared = Boolean(t.memberId && shown.has(t.memberId));
+        return { id: t.id as ID, name: t.name, included: t.included, memberId: t.memberId, home: shared ? readPerson(rt.stateOf(t)).home : null, shared };
       }),
     appliances: store.appliances().map((a) => ({ id: a.id, ...a.config })),
     applianceSensors: {

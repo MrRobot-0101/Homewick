@@ -83,8 +83,8 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
 
   const title = connection ? 'Bin days from your council' : 'Get bin days from your council';
   const description = connection
-    ? 'Homewick asks your council for the collection dates every night, so changes for bank holidays turn up by themselves.'
-    : 'Homewick can look up your collection dates on your council’s website and keep them right, bank-holiday changes included.';
+    ? 'Updated every night, bank-holiday changes included.'
+    : 'Look up your collection dates on your council’s website.';
 
   return (
     <SettingsSection title={title} description={description}>
@@ -128,7 +128,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
             </Button>
           }
         >
-          Looking up bin days needs an extra council helper, and it isn’t installed. You can still add your bins by hand below.
+          Looking up bin days needs a council helper that isn’t installed. You can still add your bins by hand below.
           <ServerHelp reason="not_installed" isAdmin={isAdmin} />
         </Callout>
       ) : (
@@ -224,7 +224,7 @@ function Connected({
       {failed && (
         <div className="hs-council__notice">
           <Callout tone="warning" title="Homewick couldn’t get the latest dates">
-            {failed.message} {connection.lastFetchedAt ? `The dates below are the ones it got ${relativeTime(connection.lastFetchedAt)}, and they stay in use.` : ''} {next ? `${capitalise(next)}.` : ''}
+            {failed.message} {connection.lastFetchedAt ? `The dates it got ${relativeTime(connection.lastFetchedAt)} stay in use.` : ''} {next ? `${capitalise(next)}.` : ''}
             <ServerHelp reason={failed.reason} isAdmin={isAdmin} />
           </Callout>
         </div>
@@ -325,7 +325,7 @@ function StopDialog({ connection, bins, onClose }: { connection: CouncilConnecti
     >
       <div className="hs-form">
         <p>
-          Homewick will stop asking {connection.councilName} for bin days and forget the address you gave it. Your bins stay in Homewick, and you can set this up again at any time.
+          Homewick will stop asking {connection.councilName} for bin days and forget your address. Your bins stay.
         </p>
         <Switch
           checked={keep}

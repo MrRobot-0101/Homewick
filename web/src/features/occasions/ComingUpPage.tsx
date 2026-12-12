@@ -4,8 +4,9 @@ import { ChevronRight, Plus } from 'lucide-react';
 import type { OccasionGiftProgress, OccasionView } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, LoadingBlock, Page, SectionTitle, toast, toastError } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useOccasions, useSaveOccasion } from './api';
-import { countdown, countdownParts, longDate, mediumDate, occasionTitle, onlyAboutMe, pounds } from './format';
+import { countdown, countdownParts, longDate, mediumDate, useOccasionTitle, onlyAboutMe, pounds } from './format';
 import { OccasionEditor, type OccasionEditorTarget } from './OccasionEditor';
 import { IconTile, LoadError, Pill, Tabs } from './parts';
 
@@ -29,6 +30,7 @@ function GiftMeter({ gifts }: { gifts: OccasionGiftProgress }) {
 }
 
 function Hero({ occasion, meId }: { occasion: OccasionView; meId: string | null }) {
+  const titleOf = useOccasionTitle(meId);
   const days = occasion.daysUntil ?? 0;
   const parts = countdownParts(days);
   const own = onlyAboutMe(occasion, meId);
@@ -42,7 +44,7 @@ function Hero({ occasion, meId }: { occasion: OccasionView; meId: string | null 
       <span className="occ-hero__text">
         <span className="occ-hero__kicker">Next up · {countdown(days)}</span>
         <span className="occ-hero__title">
-          <span aria-hidden>{occasion.icon}</span> {occasionTitle(occasion, meId)}
+          <span aria-hidden>{occasion.icon}</span> {titleOf(occasion)}
         </span>
         <span className="occ-hero__meta">
           {occasion.nextDate && longDate(occasion.nextDate)}
@@ -61,6 +63,7 @@ function Hero({ occasion, meId }: { occasion: OccasionView; meId: string | null 
 }
 
 function Row({ occasion, meId }: { occasion: OccasionView; meId: string | null }) {
+  const titleOf = useOccasionTitle(meId);
   const days = occasion.daysUntil ?? 0;
   const own = onlyAboutMe(occasion, meId);
   const line = giftLine(occasion.gifts, own);
@@ -69,7 +72,7 @@ function Row({ occasion, meId }: { occasion: OccasionView; meId: string | null }
       <Link to={`/occasions/o/${occasion.id}`} className="occ-row">
         <IconTile>{occasion.icon}</IconTile>
         <span className="occ-row__text">
-          <span className="occ-row__title">{occasionTitle(occasion, meId)}</span>
+          <span className="occ-row__title">{titleOf(occasion)}</span>
           <span className="occ-row__meta">
             {occasion.nextDate && mediumDate(occasion.nextDate)}
             {occasion.yearsLabel && ` · ${occasion.yearsLabel}`}
@@ -112,9 +115,13 @@ export function ComingUpPage() {
       className="occ"
       actions={
         isAdult ? (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-            Add
-          </Button>
+          <PlusLock feature="occasions.manage">
+            {(locked) => (
+              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                Add {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         ) : undefined
       }
     >
@@ -127,12 +134,16 @@ export function ComingUpPage() {
         <EmptyState
           icon="🎈"
           title="Nothing coming up yet"
-          body={isAdult ? 'Add everyone’s date of birth in Settings and their birthdays appear here by themselves. Anniversaries and other days you can add yourself.' : 'Ask a grown-up to add some birthdays and special days.'}
+          body={isAdult ? 'Add everyone’s date of birth in Settings to see their birthdays here.' : 'Ask a grown-up to add some birthdays and special days.'}
           action={
             isAdult ? (
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})}>
-                Add an occasion
-              </Button>
+              <PlusLock feature="occasions.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditor({})} disabled={locked}>
+                    Add an occasion {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             ) : undefined
           }
         />
@@ -163,7 +174,7 @@ export function ComingUpPage() {
             <p className="occ-tip">
               <span aria-hidden>🎂</span>
               <span>
-                No birthdays yet. Add each person’s date of birth in <Link to="/settings">Settings</Link>, and grandparents or friends under <Link to="/occasions/gifts">Gifts</Link> — their birthdays then appear here with reminders.
+                No birthdays yet. Add each person’s date of birth in <Link to="/settings">Settings</Link>, and grandparents or friends under <Link to="/occasions/gifts">Gifts</Link>.
               </span>
             </p>
           )}

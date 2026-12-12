@@ -21,6 +21,7 @@ import { addDays, badRequest, parse, weekday, zonedToUtc } from '../../core/util
 import { clashes, recipeDish, unsuitable, type Eater } from './flags.js';
 import { dayDiff, type InventoryStore } from './inventory.js';
 import { isRealDate, type PlanStore } from './plan.js';
+import { shortDay } from './platform.js';
 import type { PrefsStore } from './prefs.js';
 import type { RecipeStore } from './recipes.js';
 import { needsUsing } from './shopping.js';
@@ -100,14 +101,24 @@ function list(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-function runsOut(item: InventoryItem): string {
+/**
+ * "that run out Thursday", "that are best before Tue 5 Jan". Said from today (so "tomorrow" means tomorrow),
+ * with a weekday only inside the coming week and a date beyond it; and plainly when the food will already be
+ * past its best-before by the day of the meal.
+ */
+export function runsOut(item: InventoryItem, today: IsoDate, mealDate: IsoDate): string {
   // "the chicken thighs that run out", "the cream that runs out".
   const plural = /[^s]s$/i.test(item.name.trim());
   if (!item.expiresOn) return plural ? 'are open in the fridge' : 'is open in the fridge';
-  const day = item.daysLeft === 0 ? 'today' : item.daysLeft === 1 ? 'tomorrow' : weekdayName(item.expiresOn);
-  if (item.state === 'past-best') return plural ? 'are past their best-before' : 'is past its best-before';
-  if (item.dateKind === 'best-before') return `${plural ? 'are' : 'is'} best before ${day}`;
-  return `${plural ? 'run' : 'runs'} out ${day}`;
+  const ahead = dayDiff(today, item.expiresOn);
+  const when = ahead === 0 ? 'today' : ahead === 1 ? 'tomorrow' : ahead > 1 && ahead < 7 ? weekdayName(item.expiresOn) : shortDay(item.expiresOn);
+  if (item.state === 'past-best' || item.expiresOn < mealDate) {
+    if (item.dateKind === 'best-before') return `${plural ? 'are' : 'is'} past ${plural ? 'their' : 'its'} best-before (${shortDay(item.expiresOn)}) — check ${plural ? 'them' : 'it'} first`;
+  }
+  // Open in the fridge but dated well after the meal: the date is not the reason.
+  if (item.openedOn !== null && item.place === 'fridge' && dayDiff(mealDate, item.expiresOn) > 7) return plural ? 'are open in the fridge' : 'is open in the fridge';
+  if (item.dateKind === 'best-before') return `${plural ? 'are' : 'is'} best before ${when}`;
+  return `${plural ? 'run' : 'runs'} out ${when}`;
 }
 
 /** The built-in planner. Pure: same input, same output. */
@@ -130,6 +141,16 @@ export function proposeWeek(input: PlannerInput): { meals: ProposedMeal[]; notes
 
   if (!input.recipes.length) notes.push('There are no recipes in the library yet — add a few (the starter set is one tap) and try again.');
   else if (!suitable.length && targets.length) notes.push('None of the recipes in the library suit everyone who is eating. Add some that do, or plan those days by hand.');
+  // One person's diet (not an allergy) leaves meals out for everyone: say so, and how to have one anyway.
+  const dietOnly = input.recipes.filter((r) => {
+    const w = warningsOf.get(r.id) ?? [];
+    return w.some((x) => x.kind === 'diet') && w.every((x) => x.kind === 'diet' || x.kind === 'dislike');
+  });
+  if (suitable.length && dietOnly.length && targets.length) {
+    const why = [...new Set(dietOnly.flatMap((r) => (warningsOf.get(r.id) ?? []).filter((w) => w.kind === 'diet').map((w) => w.message.split(' — ')[1] ?? '')))].filter(Boolean);
+    const who = [...new Set(dietOnly.flatMap((r) => (warningsOf.get(r.id) ?? []).filter((w) => w.kind === 'diet').map((w) => w.memberName)))];
+    if (why.length) notes.push(`${list(why)}, so ${dietOnly.length === 1 ? 'a meal that doesn’t suit was' : `${dietOnly.length} meals that don’t suit were`} left out (like ${dietOnly[0].title}). To have one anyway, add it to a day yourself and note a different option for ${list(who)}.`);
+  }
 
   // What needs eating, and which recipes would use it.
   const expiring = input.inventory.filter((i) => needsUsing(i) || (i.expiresOn !== null && i.state !== 'expired' && i.expiresOn <= addDays(weekEnd, 1)));
@@ -176,7 +197,7 @@ export function proposeWeek(input: PlannerInput): { meals: ProposedMeal[]; notes
     }
     uses.forEach((item, index) => {
       const daysToSpare = item.expiresOn ? dayDiff(date, item.expiresOn) : 2;
-      add((index === 0 ? 45 : 15) + (daysToSpare <= 1 ? 10 : 0), 100 - index, `uses the ${item.name.toLowerCase()} that ${runsOut(item)}`);
+      add((index === 0 ? 45 : 15) + (daysToSpare <= 1 ? 10 : 0), 100 - index, `uses the ${item.name.toLowerCase()} that ${runsOut(item, input.today, date)}`);
     });
     if (owned) add(Math.min(9, owned * 3), 5, owned > 1 ? 'you already have several of the ingredients' : 'you already have one of the main ingredients');
 

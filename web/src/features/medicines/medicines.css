@@ -39,6 +39,10 @@
 
 .meds-med__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .meds-med__actions:empty { display: none; }
+/* "Calpol: ticked off as taken at 15:53. [Undo]" — beside the buttons, not over them. */
+.meds-done { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--success-soft, var(--surface-2)); font-weight: 600; }
+.meds-done > svg { color: var(--success); flex: none; }
+.meds-done .h-btn, .meds-undo.h-btn { min-height: 44px; }
 .meds-days { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .meds-days .h-chip { min-height: var(--tap); min-width: 3.2em; justify-content: center; }
 

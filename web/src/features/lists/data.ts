@@ -13,7 +13,7 @@
  * them over every answer read from the server). Removing items, clearing ticked ones and reordering
  * need a connection and say so.
  */
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { ID, List, ListInput, ListItem, ListItemBase, ListItemInput, ListItemPatch, ListWithItems } from '@hearth/shared';
 import { api, qs } from '../../lib/api';
 import { addLabel, isHeld, isTempId, outbox, TEMP_PREFIX, type Change } from '../../lib/outbox';
@@ -321,14 +321,48 @@ export function addItem(listId: ID, input: ListItemInput, createdBy: ID | null):
  * Add by text, the way the add bar does. On a shopping list, something already ticked off comes
  * back onto the list rather than gaining a twin. Returns the row key of the affected item.
  */
-export function addOrRevive(list: ListWithItems, text: string, me: ID | null): string {
+export function addOrRevive(list: ListWithItems, text: string, me: ID | null, onMerged?: (item: ListItem) => void): string {
   const wanted = text.trim().toLowerCase();
   const twin = list.type === 'shopping' ? list.items.find((i) => i.done && i.text.trim().toLowerCase() === wanted) : undefined;
   if (twin) {
     void toggleItem(list.id, twin.id, false, me);
     return rowKey(twin);
   }
-  return addItem(list.id, { text: text.trim() }, me).key;
+  const known = new Set(list.items.map((i) => i.id));
+  const added = addItem(list.id, { text: text.trim() }, me);
+  // The server topped up something already on the list ("6 eggs" onto Eggs) rather than adding it twice.
+  if (onMerged) void added.saved.then((item) => item && known.has(item.id) && onMerged(item));
+  return added.key;
+}
+
+/**
+ * Tick (or untick) one item on a screen that keeps its own copy of the list (the wall display, the
+ * shopping card on Today), optimistically. `cacheKey` says where that screen keeps the list. Sent through
+ * the outbox, so with no signal the tick is kept on the device and sent when it is back.
+ */
+export function useListItemToggle(cacheKey: (listId: ID) => QueryKey, me: ID | null = null) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { listId: ID; itemId: ID; done: boolean }) => {
+      const list = client.getQueryData<ListWithItems>(cacheKey(v.listId));
+      const item = list?.items.find((i) => i.id === v.itemId);
+      if (!list || !item) return api.patch<ListItem>(itemUrl(v.listId, v.itemId), { done: v.done });
+      return outbox.send<ListItem>(listItemPatchChange(list, item, { done: v.done }, me));
+    },
+    onMutate: async (v) => {
+      const key = cacheKey(v.listId);
+      await client.cancelQueries({ queryKey: key });
+      const previous = client.getQueryData<ListWithItems>(key);
+      client.setQueryData<ListWithItems>(key, (old) =>
+        old ? withCounts(old, old.items.map((i) => (i.id === v.itemId ? { ...i, done: v.done, doneBy: v.done ? me : null, doneAt: v.done ? new Date().toISOString() : null } : i))) : old,
+      );
+      return { previous };
+    },
+    onError: (_err, v, ctx) => {
+      if (ctx?.previous) client.setQueryData(cacheKey(v.listId), ctx.previous);
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: listsKey }),
+  });
 }
 
 /** Fields an edit is checked against on the server, so it never overwrites someone else's newer change. */
@@ -399,7 +433,8 @@ export function toggleItem(listId: ID, itemId: ID, done: boolean, me: ID | null)
   return patchItem(listId, itemId, { done }, me);
 }
 
-export async function removeItem(listId: ID, itemId: ID): Promise<boolean> {
+/** Take a thing off a list. Resolves `false` if it failed, else the Recently deleted id (for Undo), or null. */
+export async function removeItem(listId: ID, itemId: ID): Promise<string | null | false> {
   const prev = currentList(listId)?.items.find((i) => i.id === itemId) ?? null;
   if (isTempId(itemId)) {
     // Added on this phone and not sent yet: simply take it back.
@@ -409,7 +444,7 @@ export async function removeItem(listId: ID, itemId: ID): Promise<boolean> {
     }
     for (const o of opsFor(listId)) if ((o.kind === 'add' && o.temp.id === itemId) || (o.kind === 'patch' && o.itemId === itemId)) drop(o);
     writeList(listId, (l) => applyOps(withCounts(l, l.items.filter((i) => i.id !== itemId)), opsFor(listId)));
-    return true;
+    return null;
   }
   const op: RemoveOp = { kind: 'remove', opId: nextOpId++, listId, itemId, prev };
   begin(op);
@@ -417,9 +452,9 @@ export async function removeItem(listId: ID, itemId: ID): Promise<boolean> {
     try {
       // Removing needs a connection; anything queued before it goes first.
       await outbox.idle();
-      await api.delete(itemUrl(listId, itemId));
+      const res = await api.delete<{ ok: true; trashId?: string | null }>(itemUrl(listId, itemId));
       commit(op, (l) => l);
-      return true;
+      return res?.trashId ?? null;
     } catch (err) {
       rollback(op, err);
       return false;
@@ -511,17 +546,18 @@ export async function updateList(id: ID, patch: Partial<ListInput>): Promise<boo
   }
 }
 
-export async function deleteList(id: ID): Promise<boolean> {
+/** Delete a whole list. Resolves `false` if it failed, else the Recently deleted id (for Undo), or null. */
+export async function deleteList(id: ID): Promise<string | null | false> {
   await qc.cancelQueries({ queryKey: listsKey });
   const snap = { active: qc.getQueryData<List[]>(listsKey), archived: qc.getQueryData<List[]>(archivedListsKey) };
   const without = (old: List[] | undefined) => old?.filter((l) => l.id !== id);
   qc.setQueryData<List[]>(listsKey, without);
   qc.setQueryData<List[]>(archivedListsKey, without);
   try {
-    await api.delete(`/api/lists/${encodeURIComponent(id)}`);
+    const res = await api.delete<{ ok: true; trashId?: string | null }>(`/api/lists/${encodeURIComponent(id)}`);
     pending.delete(id);
     qc.removeQueries({ queryKey: listKey(id), exact: true });
-    return true;
+    return res?.trashId ?? null;
   } catch (err) {
     qc.setQueryData(listsKey, snap.active);
     qc.setQueryData(archivedListsKey, snap.archived);

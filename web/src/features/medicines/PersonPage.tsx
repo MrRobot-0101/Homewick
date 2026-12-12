@@ -91,7 +91,7 @@ export function PersonPage() {
       <Card className="meds-export">
         <div>
           <strong>Keep a copy</strong>
-          <p className="pets-hint">Download {whose(memberId)} medicines and every log, to keep or to show a pharmacist. Household backups include them too.</p>
+          <p className="pets-hint">Download {whose(memberId)} medicines and every log, to keep or to show a pharmacist.</p>
         </div>
         <a className="h-btn h-btn--secondary h-btn--md" href={medicinesApi.exportUrl(memberId)} download>
           <Download size={18} aria-hidden /> Download
@@ -107,12 +107,14 @@ function MedicineCard({ med, person, whose, onEdit }: { med: Medicine; person: M
   const clock = useTimeFormatter();
   const schedule = useScheduleText();
   const { nameOf } = usePeopleWords();
-  const logger = useLogDose();
+  const logger = useLogDose({ inline: true });
   const [refilling, setRefilling] = useState(false);
   const status = STATUS[med.status];
   const limits = med.schedule === 'as-needed' ? limitsText(med) : null;
   const course = med.endDate ? `${shortDate(med.startDate)} – ${shortDate(med.endDate)}` : med.status === 'upcoming' ? `Starts ${dayLabel(med.startDate)}` : null;
   const target = { medicineId: med.id, name: med.name, whose, schedule: med.schedule, canOverride: person.canOverride };
+  const own = whose === 'your';
+  const moreLabel = med.schedule === 'as-needed' ? (own ? 'Had it earlier…' : 'Given earlier…') : 'Tick off a dose…';
 
   return (
     <Card className="pets-med meds-med">
@@ -149,14 +151,15 @@ function MedicineCard({ med, person, whose, onEdit }: { med: Medicine; person: M
         )}
       </div>
       <div className="meds-med__actions">
+        {/* Action words, and the visible words first in what a screen reader or voice control hears. */}
         {person.canLog && med.status === 'active' && med.schedule === 'as-needed' && (
-          <Button variant="primary" className="meds-take" onClick={() => logger.log(target)} disabled={logger.busy} aria-label={`Taken: ${whose} ${med.name}`}>
-            Taken just now
+          <Button variant="primary" className="meds-take" onClick={() => logger.log(target)} disabled={logger.busy} aria-label={`${own ? 'I’ve had it' : 'Given now'}: ${whose} ${med.name}`}>
+            {own ? 'I’ve had it' : 'Given now'}
           </Button>
         )}
         {person.canLog && med.status === 'active' && (
-          <Button onClick={() => logger.more(target)} aria-label={`Log ${whose} ${med.name}, with a time or a note`}>
-            {med.schedule === 'as-needed' ? 'Earlier today…' : 'Log a dose…'}
+          <Button onClick={() => logger.more(target)} aria-label={`${moreLabel}: ${whose} ${med.name}, with a time or a note`}>
+            {moreLabel}
           </Button>
         )}
         {person.canManage && med.stock !== null && (
@@ -165,6 +168,7 @@ function MedicineCard({ med, person, whose, onEdit }: { med: Medicine; person: M
           </Button>
         )}
       </div>
+      {logger.done}
       {med.recentLogs.length > 0 && (
         <ul className="pets-log" aria-label={`Recent logs of ${med.name}`}>
           {med.recentLogs.slice(0, 6).map((l) => (
@@ -181,9 +185,9 @@ function MedicineCard({ med, person, whose, onEdit }: { med: Medicine; person: M
                 {l.override && l.overrideReason && <span className="pets-log__why">“{l.overrideReason}”</span>}
               </span>
               {l.canUndo && (
-                <IconButton label={`Undo this log of ${med.name}`} size="sm" onClick={() => logger.undo(l, med.name)}>
-                  <Undo2 size={15} />
-                </IconButton>
+                <Button size="sm" variant="ghost" icon={<Undo2 size={16} />} className="meds-undo" aria-label={`Undo: ${med.name} ${l.status === 'skipped' ? 'skipped' : 'taken'} at ${clock(l.at)}`} disabled={logger.busy} onClick={() => logger.undo(l, med.name)}>
+                  Undo
+                </Button>
               )}
             </li>
           ))}

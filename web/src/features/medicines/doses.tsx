@@ -9,6 +9,7 @@ import { format } from 'date-fns';
 import type { ID, MedicineLog, MedicineLogInput, MedicineSchedule } from '@hearth/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useTimeFormatter } from '../../lib/hooks';
+import { Check, Undo2 } from 'lucide-react';
 import { Button, Field, Modal, SegmentedControl, TextArea, TextInput, toast } from '../../ui';
 import { todayIso } from '../pets/format';
 import { medicinesApi, useMedicinesAction } from './api';
@@ -28,18 +29,27 @@ export interface LogTarget {
 
 const LIMIT_CODES = new Set(['too_soon', 'too_many', 'double_tap']);
 
-export function useLogDose(): { log: (t: LogTarget, extra?: MedicineLogInput) => void; more: (t: LogTarget) => void; undo: (l: MedicineLog, name: string) => void; busy: boolean; ui: ReactNode } {
+/**
+ * `inline`: say "done" in a line beside the buttons, with an Undo in words, instead of a toast that would sit over
+ * the buttons (for a card with its own logger). `done` is that line; place it under the buttons.
+ */
+export function useLogDose(opts: { inline?: boolean } = {}): { log: (t: LogTarget, extra?: MedicineLogInput) => void; more: (t: LogTarget) => void; undo: (l: MedicineLog, name: string) => void; busy: boolean; ui: ReactNode; done: ReactNode } {
   const act = useMedicinesAction();
+  const clock = useTimeFormatter();
   const [sheet, setSheet] = useState<LogTarget | null>(null);
   const [over, setOver] = useState<{ target: LogTarget; message: string; extra: MedicineLogInput } | null>(null);
+  const [last, setLast] = useState<{ text: string; log: MedicineLog | null; name: string } | null>(null);
 
   const log = useCallback(
     (target: LogTarget, extra: MedicineLogInput = {}) => {
       const body: MedicineLogInput = { ...(target.time ? { time: target.time } : {}), ...extra };
       act.mutate(() => medicinesApi.log(target.medicineId, body), {
-        onSuccess: () => {
+        onSuccess: (med) => {
           setOver(null);
-          toast(body.status === 'skipped' ? `${target.name}: marked as skipped` : `${target.name}: logged as taken`, 'success');
+          const text = body.status === 'skipped' ? `${target.name}: marked as skipped` : `${target.name}: ticked off as taken`;
+          if (!opts.inline) return toast(text, 'success');
+          const latest = med.recentLogs.find((l) => l.status !== 'undone') ?? null;
+          setLast({ text: latest ? `${text} at ${clock(latest.at)}.` : `${text}.`, log: latest?.canUndo ? latest : null, name: target.name });
         },
         onError: (err) => {
           if (!(err instanceof ApiRequestError)) return false;
@@ -55,13 +65,28 @@ export function useLogDose(): { log: (t: LogTarget, extra?: MedicineLogInput) =>
         },
       });
     },
-    [act],
+    [act, clock, opts.inline],
   );
 
   const undo = useCallback(
-    (l: MedicineLog, name: string) => act.mutate(() => medicinesApi.undo(l.id), { onSuccess: () => toast(`${name}: log undone`, 'success') }),
-    [act],
+    (l: MedicineLog, name: string) =>
+      act.mutate(() => medicinesApi.undo(l.id), {
+        onSuccess: () => (opts.inline ? setLast({ text: `${name}: undone. Nothing is ticked off.`, log: null, name }) : toast(`${name}: log undone`, 'success')),
+      }),
+    [act, opts.inline],
   );
+
+  const done = last ? (
+    <p className="meds-done" role="status">
+      <Check size={18} aria-hidden />
+      <span>{last.text}</span>
+      {last.log && (
+        <Button size="sm" variant="ghost" icon={<Undo2 size={16} />} aria-label={`Undo: ${last.name}`} disabled={act.isPending} onClick={() => undo(last.log!, last.name)}>
+          Undo
+        </Button>
+      )}
+    </p>
+  ) : null;
 
   const ui = (
     <>
@@ -88,7 +113,7 @@ export function useLogDose(): { log: (t: LogTarget, extra?: MedicineLogInput) =>
       )}
     </>
   );
-  return { log, more: setSheet, undo, busy: act.isPending, ui };
+  return { log, more: setSheet, undo, busy: act.isPending, ui, done };
 }
 
 /** "Taken earlier today", "Skipped", and a note. */
@@ -119,7 +144,7 @@ function LogSheet({ target, busy, onClose, onLog }: { target: LogTarget; busy: b
             Cancel
           </Button>
           <Button variant="primary" type="submit" form={formId} loading={busy}>
-            {status === 'skipped' ? 'Mark as skipped' : 'Log as taken'}
+            {status === 'skipped' ? 'Mark as skipped' : 'Tick off as taken'}
           </Button>
         </>
       }

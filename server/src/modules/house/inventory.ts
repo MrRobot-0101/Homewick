@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { AgendaItem, HouseInventory, HouseItem, HouseItemCategory, HouseValueGroup, HouseWarrantyStatus, IsoDate } from '@hearth/shared';
 import type { Migration } from '../../core/types.js';
-import { newId, notFound, nowIso, parse } from '../../core/util.js';
+import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ADULT, agendaItem, daysBetween, idParam, inRange, insertRow, longDate, money, parseQuery, toColumns, updateRow, zDate, zMoney, zName, zText, type HouseCtx } from './common.js';
 import type { SettingsStore } from './settings.js';
 import { changesOf, keepDeleted, logActivity, removeFiles, removeFilesLater, text } from './platform.js';
@@ -90,6 +90,11 @@ const fields = {
 };
 const createSchema = z.object(fields).partial().required({ name: true });
 const patchSchema = z.object(fields).partial();
+
+/** A warranty cannot run out before the thing was bought: almost always a mistyped year. */
+function checkWarranty(purchaseDate: IsoDate | null, warrantyEnds: IsoDate | null): void {
+  if (purchaseDate && warrantyEnds && warrantyEnds < purchaseDate) throw badRequest('The warranty ends before the day it was bought. Check the years.');
+}
 
 export function warrantyStatus(warrantyEnds: IsoDate | null, today: IsoDate): { status: HouseWarrantyStatus; daysLeft: number | null } {
   if (!warrantyEnds) return { status: 'none', daysLeft: null };
@@ -181,6 +186,7 @@ export function registerInventory(ctx: HouseCtx, settings: SettingsStore): Inven
 
   app.post('/api/house/items', ADULT, async (req): Promise<HouseItem> => {
     const input = parse(createSchema, req.body);
+    checkWarranty(input.purchaseDate ?? null, input.warrantyEnds ?? null);
     const at = nowIso();
     const id = newId();
     insertRow(db, 'house_items', {
@@ -200,6 +206,7 @@ export function registerInventory(ctx: HouseCtx, settings: SettingsStore): Inven
   app.patch('/api/house/items/:id', ADULT, async (req): Promise<HouseItem> => {
     const current = getRow(idParam(req));
     const patch = parse(patchSchema, req.body);
+    checkWarranty(patch.purchaseDate === undefined ? current.purchase_date : patch.purchaseDate, patch.warrantyEnds === undefined ? current.warranty_ends : patch.warrantyEnds);
     const cols = toColumns({ ...patch, room: patch.room === undefined ? undefined : patch.room || null, price: patch.price == null ? patch.price : money(patch.price) }, COLUMNS);
     const before = one(current.id);
     updateRow(db, 'house_items', current.id, { ...cols, updated_at: nowIso() });

@@ -3,18 +3,45 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ListPlus } from 'lucide-react';
-import type { ID, IsoDate, List, ListItemInput, ShoppingLine } from '@hearth/shared';
+import type { ID, IsoDate, List, ShoppingAddInput, ShoppingAddResult, ShoppingLine, ShoppingPlan } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { useModuleEnabled } from '../../shell/areas';
 import { Button, Card, Checkbox, Chip, EmptyState, Field, LoadingBlock, Page, Select, TextInput, toast, toastError } from '../../ui';
-import { useLists, useMealSettings, useSendToList, useShopping } from './api';
-import { niceDate, PLACE_LABEL, plusDays, pounds, roughPounds, todayIso, weekStartFor } from './format';
+import { useAddShopping, useLists, useMealSettings, useShopping } from './api';
+import { dayAndDate, daysText, niceDate, PLACE_LABEL, plusDays, pounds, roughPounds, todayIso, weekStartFor } from './format';
 import { MealsTabs } from './parts';
 import { PriceModal, type PriceTarget } from './PriceModal';
 
 const isDate = (s: string | null): s is IsoDate => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+/** "Fajitas", "Fajitas and Roast chicken", "Fajitas, Soup and Roast chicken". */
+const listOf = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+const things = (n: number) => `${n} thing${n === 1 ? '' : 's'}`;
+
+/** "Added 12 things to Shopping. 3 were already on it." */
+export function addedText(r: ShoppingAddResult): string {
+  if (r.added === 0) return r.alreadyOn === 1 ? `It was already on ${r.listName}.` : `All ${r.alreadyOn} were already on ${r.listName}. Nothing new to add.`;
+  const already = r.alreadyOn === 0 ? '' : ` ${r.alreadyOn} ${r.alreadyOn === 1 ? 'was' : 'were'} already on it.`;
+  return `Added ${things(r.added)} to ${r.listName}.${already}`;
+}
+
+/** "Next shop: Saturday 19 December". */
+function shopTitle(shop: NonNullable<ShoppingPlan['shop']>): string {
+  if (shop.which === 'next') return `Next week’s shop: ${dayAndDate(shop.day)}`;
+  return `${shop.isToday ? 'Today’s shop' : 'Next shop'}: ${dayAndDate(shop.day)}`;
+}
+
+/** A choice of shop that says whether it is the one showing. */
+function ShopChoice({ on, onClick, children }: { on: boolean; onClick: () => void; children: string }) {
+  return (
+    <button type="button" className={clsx('h-chip h-chip--clickable', on && 'is-selected')} aria-pressed={on} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
 
 /** Everything the planned meals need, with what is already in the house taken off — ready to send to a shopping list. */
 export function ShoppingPage() {
@@ -31,25 +58,33 @@ export function ShoppingPage() {
   const to = isDate(params.get('to')) && params.get('to')! >= from ? params.get('to')! : plusDays(weekStart, 6) > from ? plusDays(weekStart, 6) : plusDays(from, 6);
   const setRange = (f: IsoDate, t: IsoDate) => setParams({ from: f, to: t < f ? f : t }, { replace: true });
 
-  const shopping = useShopping(from, to);
+  // With a shopping day set, the page opens on the next shop; picking dates (or a link with dates) shows those instead.
+  const shopDay = mealSettings.data?.shoppingDay ?? null;
+  const shopMode = shopDay !== null && !isDate(params.get('from'));
+  const which: 'this' | 'next' = params.get('shop') === 'next' ? 'next' : 'this';
+  const setShop = (w: 'this' | 'next') => setParams(w === 'next' ? { shop: 'next' } : {}, { replace: true });
+  const rangeKey = shopMode ? `shop:${which}` : `${from}/${to}`;
+
+  // Wait for the meal settings, so the page does not load one range and then jump to another.
+  const shopping = useShopping(shopMode ? { shop: which } : { from, to }, !mealSettings.isLoading);
   const listsOn = useModuleEnabled()('lists');
   const lists = useLists(listsOn);
-  const send = useSendToList();
+  const send = useAddShopping();
 
   /** Ticks the person changed, on top of what Hearth suggests. */
   const [overrides, setOverrides] = useState<Map<string, boolean>>(new Map());
   const [listId, setListId] = useState<ID | null>(null);
   const [pricing, setPricing] = useState<PriceTarget | null>(null);
-  const [sentTo, setSentTo] = useState<List | null>(null);
+  const [result, setResult] = useState<ShoppingAddResult | null>(null);
   const [making, setMaking] = useState(false);
   /** True straight after a send, until the range, the ticks or the list change — so a second tap cannot double everything. */
   const [justSent, setJustSent] = useState(false);
 
   useEffect(() => {
     setOverrides(new Map());
-    setSentTo(null);
+    setResult(null);
     setJustSent(false);
-  }, [from, to]);
+  }, [rangeKey]);
 
   const openLists = (lists.data ?? []).filter((l) => !l.archived);
   const shoppingLists = openLists.filter((l) => l.type === 'shopping');
@@ -68,19 +103,20 @@ export function ShoppingPage() {
   };
 
   const sendAll = () => {
-    if (!target || chosen.length === 0 || justSent || send.isPending) return;
+    // Not while the lines on screen are still the last range's, waiting for the new ones.
+    if (!target || chosen.length === 0 || justSent || send.isPending || shopping.isPlaceholderData) return;
     const sentKeys = chosen.map(({ line }) => line.key);
-    const items: ListItemInput[] = chosen.map(({ line, listSection }) => ({
+    const items: ShoppingAddInput['items'] = chosen.map(({ line, listSection }) => ({
       text: line.name.charAt(0).toUpperCase() + line.name.slice(1),
       quantity: line.buyText,
       ...(listSection ? { section: listSection } : {}),
-      notes: line.usedIn.length ? `For ${line.usedIn.slice(0, 3).join(', ')}${line.usedIn.length > 3 ? '…' : ''}` : '',
+      notes: [line.checkOnly ? 'Check you have some' : '', line.usedIn.length ? `For ${line.usedIn.slice(0, 3).join(', ')}${line.usedIn.length > 3 ? '…' : ''}` : ''].filter(Boolean).join('. '),
     }));
     send.mutate(
       { listId: target.id, items },
       {
-        onSuccess: (added) => {
-          setSentTo(target);
+        onSuccess: (done) => {
+          setResult(done);
           setJustSent(true);
           // What went on the list is unticked here, so pressing again cannot add it twice.
           setOverrides((old) => {
@@ -88,7 +124,7 @@ export function ShoppingPage() {
             for (const key of sentKeys) next.set(key, false);
             return next;
           });
-          toast(`${added} item${added === 1 ? '' : 's'} added to ${target.name}`, 'success');
+          toast(addedText(done), 'success');
         },
         onError: toastError,
       },
@@ -108,17 +144,18 @@ export function ShoppingPage() {
     }
   };
 
-  const sendLabel = justSent ? 'Added' : target ? `Add ${chosen.length} item${chosen.length === 1 ? '' : 's'} to ${target.name}` : 'Add to a list';
+  const sendLabel = justSent ? 'Added' : target ? `Add ${things(chosen.length)} to ${target.name}` : 'Add to a list';
+  const sendOff = justSent || chosen.length === 0 || !target || shopping.isPlaceholderData;
   const canSend = !isDisplay && listsOn && !!plan && lines.length > 0;
 
   return (
     <Page
       title="Shopping"
-      subtitle={`For the meals from ${niceDate(from)} to ${niceDate(to)}`}
+      subtitle={shopMode ? undefined : `For the meals from ${niceDate(from)} to ${niceDate(to)}`}
       className="meals"
       actions={
         canSend && target ? (
-          <Button variant="primary" icon={justSent ? <Check size={18} /> : <ListPlus size={18} />} onClick={sendAll} disabled={justSent || chosen.length === 0} loading={send.isPending}>
+          <Button variant="primary" icon={justSent ? <Check size={18} /> : <ListPlus size={18} />} className="meals-addbtn" onClick={sendAll} disabled={sendOff} loading={send.isPending}>
             {sendLabel}
           </Button>
         ) : undefined
@@ -126,27 +163,58 @@ export function ShoppingPage() {
     >
       {!isDisplay && <MealsTabs />}
 
-      <Card className="meals-range">
-        <div className="meals-range__dates">
-          <Field label="From">
-            <TextInput type="date" value={from} onChange={(e) => isDate(e.target.value) && setRange(e.target.value, to)} />
-          </Field>
-          <Field label="To">
-            <TextInput type="date" value={to} min={from} onChange={(e) => isDate(e.target.value) && setRange(from, e.target.value)} />
-          </Field>
-        </div>
-        <div className="meals-chips">
-          <Chip selected={from === today && to === plusDays(weekStart, 6)} onClick={() => setRange(today, plusDays(weekStart, 6))}>
-            Rest of this week
-          </Chip>
-          <Chip selected={from === plusDays(weekStart, 7) && to === plusDays(weekStart, 13)} onClick={() => setRange(plusDays(weekStart, 7), plusDays(weekStart, 13))}>
-            Next week
-          </Chip>
-          <Chip selected={from === today && to === plusDays(today, 13)} onClick={() => setRange(today, plusDays(today, 13))}>
-            Next two weeks
-          </Chip>
-        </div>
-      </Card>
+      {shopMode ? (
+        <Card className="meals-range meals-shopday">
+          {plan?.shop ? (
+            <div>
+              <h2 className="meals-shopday__title">{shopTitle(plan.shop)}</h2>
+              <p className="meals-shopday__days">For meals from {daysText(plan.from, plan.to)}</p>
+            </div>
+          ) : (
+            <p className="muted">Finding the next shopping day…</p>
+          )}
+          <div className="meals-chips" role="group" aria-label="Which shop">
+            <ShopChoice on={which === 'this'} onClick={() => setShop('this')}>
+              This week
+            </ShopChoice>
+            <ShopChoice on={which === 'next'} onClick={() => setShop('next')}>
+              Next week
+            </ShopChoice>
+            <ShopChoice on={false} onClick={() => (plan ? setRange(plan.from, plan.to) : setRange(from, to))}>
+              Choose dates
+            </ShopChoice>
+          </div>
+        </Card>
+      ) : (
+        <Card className="meals-range">
+          <div className="meals-range__dates">
+            <Field label="From">
+              <TextInput type="date" value={from} onChange={(e) => isDate(e.target.value) && setRange(e.target.value, to)} />
+            </Field>
+            <Field label="To">
+              <TextInput type="date" value={to} min={from} onChange={(e) => isDate(e.target.value) && setRange(from, e.target.value)} />
+            </Field>
+          </div>
+          <div className="meals-chips">
+            <Chip selected={from === today && to === plusDays(weekStart, 6)} onClick={() => setRange(today, plusDays(weekStart, 6))}>
+              Rest of this week
+            </Chip>
+            <Chip selected={from === plusDays(weekStart, 7) && to === plusDays(weekStart, 13)} onClick={() => setRange(plusDays(weekStart, 7), plusDays(weekStart, 13))}>
+              Next week
+            </Chip>
+            <Chip selected={from === today && to === plusDays(today, 13)} onClick={() => setRange(today, plusDays(today, 13))}>
+              Next two weeks
+            </Chip>
+            {shopDay !== null && <Chip onClick={() => setShop('this')}>Back to shopping day</Chip>}
+          </div>
+        </Card>
+      )}
+
+      {result && (
+        <p className="meals-note meals-shopday__result" role="status">
+          {addedText(result)} <Link to={`/lists/${result.listId}`}>Open {result.listName}</Link>
+        </p>
+      )}
 
       {shopping.isLoading && <LoadingBlock label="Adding up the ingredients…" />}
       {shopping.isError && <EmptyState icon="🧺" title="The shopping would not load" body="Check your connection and try again." action={<Button onClick={() => shopping.refetch()}>Try again</Button>} />}
@@ -155,11 +223,7 @@ export function ShoppingPage() {
         <EmptyState
           icon="🧺"
           title={plan.mealCount === 0 ? 'No meals planned for these days' : 'Nothing to buy'}
-          body={
-            plan.mealCount === 0
-              ? 'Plan some meals and Homewick works out the shopping for you.'
-              : `The meals planned (${plan.freeTextMeals.join(', ')}) have no recipe, so there are no ingredients to add up.`
-          }
+          body={plan.mealCount === 0 ? 'Plan some meals first.' : `The meals planned (${plan.freeTextMeals.join(', ')}) have no recipe, so there are no ingredients to add up.`}
           action={<Button onClick={() => navigate('/meals')}>Go to the plan</Button>}
         />
       )}
@@ -168,12 +232,17 @@ export function ShoppingPage() {
         <>
           <p className="muted meals-shopsummary">
             {plan.mealCount} meal{plan.mealCount === 1 ? '' : 's'} planned.
-            {plan.freeTextMeals.length > 0 ? ` Nothing to buy for ${plan.freeTextMeals.join(', ')}.` : ''} Things you already have are left unticked; things you may have stay ticked, so check the cupboard.
+            {plan.freeTextMeals.length > 0 ? ` Nothing to buy for ${plan.freeTextMeals.join(', ')}.` : ''} We’ve unticked what you already have. Check the cupboard for the rest.
           </p>
+          {(plan.earlierMeals?.length ?? 0) > 0 && (
+            <p className="meals-note">
+              Counting what {listOf(plan.earlierMeals!)} will use from the cupboard before then.
+            </p>
+          )}
 
           {plan.sections.map((section) => (
             <Card key={section.section} className="meals-shopsection">
-              <h3>{section.label}</h3>
+              <h2 className="meals-shopsection__title">{section.label}</h2>
               <ul>
                 {section.lines.map((line) => {
                   const on = ticked(line);
@@ -187,6 +256,7 @@ export function ShoppingPage() {
                             <span>
                               <strong>{line.name}</strong>
                               {line.buyText && <span className="meals-shopline__amount"> {line.buyText}</span>}
+                              {line.checkOnly && <span className="meals-shopline__amount"> — check you have some</span>}
                               {line.optional && <span className="muted"> (optional)</span>}
                             </span>
                             {line.have && (
@@ -195,6 +265,7 @@ export function ShoppingPage() {
                                 in the {PLACE_LABEL[line.have.place].toLowerCase()}
                               </span>
                             )}
+                            {(line.usedEarlier?.length ?? 0) > 0 && <span className="muted meals-shopline__for">{listOf(line.usedEarlier!)} will use some first</span>}
                             <span className="muted meals-shopline__for">For {line.usedIn.join(', ')}</span>
                             {line.dietNote && (
                               <span className="meals-warning meals-warning--allergy" style={{ margin: 0 }}>
@@ -231,7 +302,7 @@ export function ShoppingPage() {
           <Card className="meals-shoptotal">
             <p>
               <strong>
-                {chosen.length} item{chosen.length === 1 ? '' : 's'} · about {roughPounds(total)}
+                {things(chosen.length)} · about {roughPounds(total)}
               </strong>
               <span className="muted">
                 {' '}
@@ -264,17 +335,12 @@ export function ShoppingPage() {
                       ))}
                     </Select>
                   </Field>
-                  <Button variant="primary" icon={justSent ? <Check size={18} /> : <ListPlus size={18} />} onClick={sendAll} disabled={justSent || chosen.length === 0 || !target} loading={send.isPending}>
+                  <Button variant="primary" icon={justSent ? <Check size={18} /> : <ListPlus size={18} />} className="meals-addbtn" onClick={sendAll} disabled={sendOff} loading={send.isPending}>
                     {sendLabel}
                   </Button>
                 </div>
               ))}
-            {!isDisplay && !listsOn && <p className="muted">Lists are switched off, so this shopping cannot be sent to a list. An admin can turn Lists back on in Settings.</p>}
-            {sentTo && (
-              <p className="meals-note">
-                Added to {sentTo.name}. <Link to={`/lists/${sentTo.id}`}>Open the list</Link>
-              </p>
-            )}
+            {!isDisplay && !listsOn && <p className="muted">Lists are switched off. An admin can turn them on in Settings.</p>}
           </Card>
         </>
       )}

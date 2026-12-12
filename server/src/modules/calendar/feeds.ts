@@ -214,7 +214,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     return new TextDecoder('utf-8').decode(found);
   }
 
-  app.post('/api/calendar/import', async (req): Promise<{ imported: number }> => {
+  app.post('/api/calendar/import', async (req): Promise<{ imported: number; added: number; updated: number }> => {
     let source: string;
     try {
       source = await uploadedIcs(req);
@@ -235,6 +235,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const now = nowIso();
     const actor = req.auth!.memberId;
     let imported = 0;
+    let added = 0;
     store.transaction(() => {
       for (const draft of drafts) {
         // Hearth's own export lists birthdays; they already exist here as family birthdays.
@@ -270,10 +271,12 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
         };
         store.saveEvent(next, household);
         imported += 1;
+        if (!before) added += 1;
       }
     });
     if (imported > 0) app.bus.publish('events');
-    return { imported };
+    // `updated` = events this file had already brought in (refreshed, not duplicated).
+    return { imported, added, updated: imported - added };
   });
 
   /* ─────────────────────────────── Export ───────────────────────────── */

@@ -6,7 +6,7 @@ import type { CostKind, MoneyForecast, MoneyForecastMonth } from '@hearth/shared
 import { Card, EmptyState, SectionTitle } from '../../ui';
 import { useForecast } from './api';
 import { costPath, dayLabel, gbp, gbp0, gbpShort, monthLabel, monthShort } from './format';
-import { BarRow, KindPill, Loaded, MoneyPage, NoBankNote, Pill, Stat, Tile } from './parts';
+import { BarRow, KindPill, LeftOverStat, Loaded, MoneyPage, NoBankNote, Pill, Stat, Tile } from './parts';
 
 const REASONS: Record<MoneyForecastMonth['notable'][number]['reason'], string> = {
   yearly: 'Yearly payment',
@@ -20,7 +20,7 @@ const REASONS: Record<MoneyForecastMonth['notable'][number]['reason'], string> =
 /** The parts of a month's costs, firmest first, as the chart stacks them (bottom up) and the legend names them. */
 const PARTS = [
   { key: 'committed', label: 'Bills and contracts', fill: 'money-fill--accent', of: (m: MoneyForecastMonth) => m.committed },
-  { key: 'estimated', label: 'Estimates and budgets', fill: 'money-fill--info', of: (m: MoneyForecastMonth) => m.estimated + m.allowance },
+  { key: 'estimated', label: 'Estimates, and budgets from elsewhere', fill: 'money-fill--info', of: (m: MoneyForecastMonth) => m.estimated + m.allowance },
   { key: 'planned', label: 'Planned (could change)', fill: 'money-fill--planned', of: (m: MoneyForecastMonth) => m.planned },
 ] as const;
 
@@ -59,7 +59,6 @@ function Chart({ f, selected, onSelect }: { f: MoneyForecast; selected: string; 
               type="button"
               className={clsx('money-chart__col', m.month === selected && 'is-selected', m.expensive && 'is-expensive')}
               aria-pressed={m.month === selected}
-              aria-label={`${monthLabel(m.month)}: ${gbp0(m.costs + m.everyday)} going out, ${gbp0(m.income)} coming in${m.expensive ? ', an expensive month' : ''}`}
               title={`${monthLabel(m.month)} — out ${gbp0(m.costs + m.everyday)}, in ${gbp0(m.income)}`}
               onClick={() => onSelect(m.month)}
             >
@@ -72,6 +71,8 @@ function Chart({ f, selected, onSelect }: { f: MoneyForecast; selected: string; 
                 {monthShort(m.month)}
                 {m.month.endsWith('-01') && <i>{m.month.slice(0, 4)}</i>}
               </span>
+              {/* The name starts with what is on screen ("Dec"), then says the rest. */}
+              <span className="sr-only">{` ${monthLabel(m.month)}: ${gbp0(m.costs + m.everyday)} going out, ${gbp0(m.income)} coming in${m.expensive ? ', an expensive month' : ''}`}</span>
               {m.expensive && <span className="money-chart__flag" aria-hidden />}
             </button>
           ))}
@@ -110,7 +111,6 @@ function Chart({ f, selected, onSelect }: { f: MoneyForecast; selected: string; 
 function MonthDetail({ m, f }: { m: MoneyForecastMonth; f: MoneyForecast }) {
   const emoji = useMemo(() => new Map(f.byCategory.map((c) => [c.category, c])), [f.byCategory]);
   const out = m.costs + m.everyday;
-  const short = m.net < 0;
   const split = PARTS.map((p) => ({ ...p, value: p.of(m) })).filter((p) => p.value > 0);
   // The same cost can stand out for two reasons on one day (a yearly bill at its new price): say it once.
   const notable = useMemo(() => {
@@ -132,7 +132,7 @@ function MonthDetail({ m, f }: { m: MoneyForecastMonth; f: MoneyForecast }) {
       <div className="money-stats">
         <Stat label="Going out" value={gbp0(out)} note={m.everyday > 0 ? `${gbp0(m.costs)} costs + ${gbp0(m.everyday)} everyday` : undefined} />
         <Stat label="Coming in" value={gbp0(m.income)} />
-        <Stat label={short ? 'Short by' : 'Left over'} value={gbp0(Math.abs(m.net))} tone={short ? 'danger' : 'good'} />
+        <LeftOverStat income={m.income} left={m.net} />
       </div>
       {split.length > 0 && (
         <ul className="money-legend money-legend--tight">
@@ -146,7 +146,7 @@ function MonthDetail({ m, f }: { m: MoneyForecastMonth; f: MoneyForecast }) {
           {m.everyday > 0 && (
             <li>
               <span className="money-legend__key money-fill--accent2" aria-hidden />
-              <span>Everyday, from your budgets</span>
+              <span>Everyday spending (your Money budgets)</span>
               <strong className="tabular">{gbp(m.everyday)}</strong>
             </li>
           )}
@@ -208,7 +208,12 @@ export function ForecastPage() {
 
   // On Free the forecast is not worked out (the note at the top of the page explains Plus). Budgets, payments
   // and everything else in Money stay readable.
-  if (access !== 'full') return <MoneyPage subtitle="The next twelve months, month by month">{null}</MoneyPage>;
+  if (access !== 'full')
+    return (
+      <MoneyPage subtitle="The next twelve months, month by month">
+        <EmptyState icon="🔒" title="Part of Homewick Plus" body="See the next twelve months from your bills, budgets and what comes in." />
+      </MoneyPage>
+    );
 
   return (
     <MoneyPage subtitle="The next twelve months, month by month">
@@ -220,7 +225,7 @@ export function ForecastPage() {
                 <EmptyState
                   icon="🔭"
                   title="Nothing to forecast yet"
-                  body="Add what comes in and your regular payments. Homewick then lays out the year: the car insurance in the month it is due, price rises from the day they start, and the months that will be tight."
+                  body="Add what comes in and your regular payments to see the year ahead."
                   action={
                     <Link to="/money/budget" className="h-btn h-btn--primary">
                       Start with the budget
@@ -235,15 +240,13 @@ export function ForecastPage() {
           const expensive = f.months.filter((m) => m.expensive);
           const tight = f.months.filter((m) => m.income > 0 && m.net < 0);
           const maxCategory = Math.max(0, ...f.byCategory.map((c) => c.total));
-          const short = f.totalNet < 0;
           return (
             <>
-              <p className="money-quiet">The forecast puts each payment in the month it is actually paid, so a yearly bill shows up all at once. The budget spreads it across the year instead. Free trials join from the day they start charging.</p>
               <Card>
                 <div className="money-stats">
                   <Stat label="Going out over the year" value={gbp0(f.totalCosts + f.totalEveryday)} note={`about ${gbp0(f.averageMonthlyCosts)} a month in costs`} />
                   <Stat label="Coming in" value={gbp0(f.totalIncome)} />
-                  <Stat label={short ? 'Short by' : 'Left over'} value={gbp0(Math.abs(f.totalNet))} tone={short ? 'danger' : 'good'} />
+                  <LeftOverStat income={f.totalIncome} left={f.totalNet} />
                 </div>
                 <Chart f={f} selected={selected.month} onSelect={setPicked} />
                 <details className="money-table">
@@ -289,12 +292,15 @@ export function ForecastPage() {
                   )}
                   {tight.length > 0 && (
                     <p className="money-callout money-callout--warning">
-                      <strong>More going out than coming in</strong> in {tight.map((m) => monthLabel(m.month)).join(', ')}. Worth putting a little aside in the months before.
+                      <strong>More going out than coming in</strong> in {tight.map((m) => monthLabel(m.month)).join(', ')}.
                     </p>
                   )}
                   {f.risesImpact !== 0 && (
                     <p className="money-callout">
-                      Known price changes {f.risesImpact > 0 ? 'add' : 'take off'} <strong>{gbp0(Math.abs(f.risesImpact))}</strong> over these twelve months. <Link to="/money/contracts">See price rises</Link>
+                      Known price changes {f.risesImpact > 0 ? 'add' : 'take off'} <strong>{gbp0(Math.abs(f.risesImpact))}</strong> over these twelve months.{' '}
+                      <Link to="/money/contracts" className="money-link">
+                        See price rises
+                      </Link>
                     </p>
                   )}
                 </div>
@@ -322,9 +328,7 @@ export function ForecastPage() {
                       </Card>
                     </section>
                   )}
-                  <NoBankNote>
-                    Homewick never connects to your bank. This is worked out from your regular payments, renewals and budgets — yearly costs sit in the month they are due, payments stop when they end, and price changes count from the day they start.
-                  </NoBankNote>
+                  <NoBankNote />
                 </div>
               </div>
             </>

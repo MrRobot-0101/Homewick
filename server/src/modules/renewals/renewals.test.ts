@@ -325,6 +325,10 @@ describe('renewals module', () => {
       }
       expect(tipFor('car-insurance', 'due-soon', { autoRenews: true })).toMatch(/renew by itself/);
       expect(tipFor('car-insurance', 'due-soon', { autoRenews: false })).toMatch(/uninsured/);
+      // Past its date, something that renews by itself has most likely renewed: no "check you are still covered".
+      expect(tipFor('breakdown-cover', 'overdue', { autoRenews: true })).toMatch(/most likely renewed already/);
+      expect(tipFor('breakdown-cover', 'overdue', { autoRenews: true })).not.toMatch(/still covered/);
+      expect(tipFor('breakdown-cover', 'overdue', { autoRenews: false })).toMatch(/still covered/);
       expect(tipFor('mot', 'ok', { autoRenews: false })).toMatch(/month \(minus a day\)/);
       expect(tipFor('energy', 'shop-around', { autoRenews: false })).toMatch(/without exit fees/);
       expect(KINDS.mot.links.map((l) => l.url)).toContain('https://www.gov.uk/check-mot-status');

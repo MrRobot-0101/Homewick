@@ -167,7 +167,7 @@ export function MembershipsSection() {
     <SectionStack>
       <SettingsSection
         title="Memberships"
-        description="Cards and passes the family holds. Homewick uses them to show which member-only offers you can use; it never signs in to them."
+        description="Cards and passes the family holds, to show which member-only offers you can use."
         actions={
           isAdult ? (
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setPicking(true)}>
@@ -219,7 +219,7 @@ export function MembershipsSection() {
         </Panel>
       </SettingsSection>
 
-      <SettingsSection title="Offers further afield" description="Offers near home are always shown. A deal further away appears only when it saves a lot and is within this distance.">
+      <SettingsSection title="Offers further afield" description="A deal further away shows only when it saves a lot.">
         <OfferPrefsPanel prefs={prefs.data} editable={isAdult} />
       </SettingsSection>
 
@@ -240,7 +240,7 @@ export function MembershipsSection() {
           <Panel>
             <div className="mbr-feeds">
               <p className="muted ofr-small">
-                <CalendarPlus size={14} aria-hidden="true" /> Subscribe in another calendar app. The addresses are secret: anyone with one can read that feed, and an admin can replace them all under Discover’s feed settings.
+                <CalendarPlus size={14} aria-hidden="true" /> Subscribe in another calendar app. Keep the addresses private: anyone with one can read that feed.
               </p>
               {feeds.data.extra
                 .filter((f) => f.key.startsWith('offers-'))
@@ -258,7 +258,7 @@ export function MembershipsSection() {
       </SettingsSection>
 
       {!isDisplay && localIntegrations && (
-        <SettingsSection title="Standard prices you’ve checked" description="Prices looked up on a venue’s own site. A saving is only shown as confirmed against one of these.">
+        <SettingsSection title="Standard prices you’ve checked" description="Prices looked up on a venue’s own site.">
           <Panel flush>
             {(prices.data ?? []).length === 0 ? (
               <p className="muted" style={{ padding: 'var(--space-4)' }}>

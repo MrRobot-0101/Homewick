@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { Compass, Plus, Sparkles, X } from 'lucide-react';
+import { Compass, Plus, X } from 'lucide-react';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, TextInput, toast } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';
 import { useOptimisticSettings, useSettingsQuery } from './data';
-import { Callout, Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
+import { Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
 
 const SUGGESTED = ['Musicals', 'Theatre', 'Live music', 'Comedy', 'Cinema', 'Walking', 'Cycling', 'Beaches', 'Castles & history', 'Museums', 'Gardens', 'Wildlife & zoos', 'Theme parks', 'Food & restaurants', 'Spa', 'Swimming', 'Football', 'Crafts', 'Festivals & markets'];
 
@@ -105,8 +105,8 @@ export function DiscoverPrefsSection() {
 
   return (
     <SectionStack>
-      <SettingsSection title="Interests" description="What your family enjoys doing. Homewick leans on these when it suggests things to do.">
-        {!isAdmin && <ReadOnlyNote>Only the person who looks after Homewick (an admin) can change these.</ReadOnlyNote>}
+      <SettingsSection title="Interests" description="What your family enjoys doing.">
+        {!isAdmin && <ReadOnlyNote>Only an admin can change these.</ReadOnlyNote>}
 
         <Panel flush className="hs-interests">
           {interests.length === 0 ? (
@@ -157,7 +157,7 @@ export function DiscoverPrefsSection() {
         </Panel>
       </SettingsSection>
 
-      <SettingsSection title="How far to look" description={`The distance from ${settings.locationName || 'home'} that Homewick searches for events and days out.`}>
+      <SettingsSection title="How far to look" description={`From ${settings.locationName || 'home'}.`}>
         <Panel flush className="hs-radius">
           <div className="hs-radius__value">
             <Compass size={22} aria-hidden="true" />
@@ -187,9 +187,6 @@ export function DiscoverPrefsSection() {
           <p className="muted hs-radius__hint">{radius <= 15 ? 'Close to home: local events and short trips only.' : radius <= 60 ? 'A comfortable drive: nearby towns and day trips.' : 'Further afield: bigger days out and nights away.'}</p>
         </Panel>
 
-        <Callout tone="neutral" icon={<Sparkles size={18} />} title="How Homewick uses these">
-          When there's a free day, a sunny weekend or a school holiday coming, Homewick and Ember look for nearby events, deals and ideas within this distance, and put the ones that match your interests first. Change them whenever you like — suggestions refresh on their own.
-        </Callout>
       </SettingsSection>
     </SectionStack>
   );

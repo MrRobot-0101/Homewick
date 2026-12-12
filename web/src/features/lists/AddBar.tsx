@@ -1,9 +1,10 @@
 import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
 import { CornerDownLeft, Plus, RotateCcw } from 'lucide-react';
-import type { ID, ListWithItems } from '@hearth/shared';
+import type { ID, ListItem, ListWithItems } from '@hearth/shared';
+import { toast } from '../../ui';
 import { addOrRevive, useSuggestions } from './data';
-import { ADD_PLACEHOLDER, useDebounced } from './util';
+import { ADD_PLACEHOLDER, nearDuplicate, splitShoppingText, useDebounced } from './util';
 
 interface Props {
   list: ListWithItems;
@@ -55,11 +56,19 @@ export function AddBar({ list, meId, onAdded }: Props) {
 
   const showOptions = focused && !dismissed && options.length > 0;
   const activeIndex = showOptions && active < options.length ? active : -1;
+  const shopping = list.type === 'shopping';
+  // "milk" while "Semi-skimmed milk" is already there: say so, so it isn't bought twice.
+  const similar = shopping && typed && !typed.includes(',') ? nearDuplicate(typed, list.items.filter((i) => !i.done).map((i) => i.text)) : null;
+
+  /** Told when "6 eggs" topped up the Eggs already on the list rather than adding a second line. */
+  const merged = (item: ListItem) => toast(`Added to ${item.text}${item.quantity ? ` (now ${item.quantity})` : ''}`);
 
   const submit = (value: string) => {
     const raw = value.trim();
     if (!raw) return;
-    onAdded(addOrRevive(list, raw, meId));
+    // On a shopping list "milk, 6 eggs, bread" is three things, as the hint in the box shows.
+    const parts = shopping ? splitShoppingText(raw) : [raw];
+    for (const part of parts) onAdded(addOrRevive(list, part, meId, merged));
     setText('');
     setActive(-1);
     setDismissed(false);
@@ -123,6 +132,12 @@ export function AddBar({ list, meId, onAdded }: Props) {
           </button>
         )}
       </form>
+
+      {similar && !showOptions && (
+        <p className="lists-add__similar" role="status">
+          Already on the list: <strong>{similar}</strong>
+        </p>
+      )}
 
       {showOptions && (
         <ul className="lists-add__options" id={listboxId} role="listbox" aria-label="Suggestions">

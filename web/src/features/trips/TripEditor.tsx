@@ -206,7 +206,7 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
             <TextInput type="date" value={draft.endDate} min={draft.startDate || undefined} onChange={(e) => set({ endDate: e.target.value })} />
           </Field>
         </div>
-        <Field label="Time zone there" hint="Sets when “Day 2” starts and what is on today’s plan while you are away">
+        <Field label="Time zone there">
           <Select value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })}>
             <option value="">Same as home</option>
             {draft.timezone && !TRIP_TIME_ZONES.some((z) => z.value === draft.timezone) && <option value={draft.timezone}>{draft.timezone}</option>}
@@ -217,7 +217,7 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
             ))}
           </Select>
         </Field>
-        <Group label="Who’s going?" hint={draft.memberIds.length ? undefined : 'Nobody picked means the whole family'}>
+        <Group label="Who’s going?" hint={draft.memberIds.length ? undefined : 'Nobody picked means the whole family.'}>
           <MemberPicker multiple value={draft.memberIds} onChange={(memberIds) => set({ memberIds })} />
         </Group>
         <Group label="How far along is it?">

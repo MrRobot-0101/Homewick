@@ -60,6 +60,7 @@ export function ItemSheet({ open, item, room, rooms, onClose }: { open: boolean;
       setPriceError('Enter an amount like 449 or 449.99');
       return;
     }
+    if (warrantyBeforePurchase) return;
     const input: HouseItemInput = {
       name: f.name.trim(),
       room: orNull(f.room),
@@ -89,6 +90,7 @@ export function ItemSheet({ open, item, room, rooms, onClose }: { open: boolean;
     if (await run(() => houseApi.deleteItem(item.id), `${item.name} deleted`)) onClose();
   };
 
+  const warrantyBeforePurchase = Boolean(f.purchaseDate && f.warrantyEnds && f.warrantyEnds < f.purchaseDate);
   const warrantyFrom = (years: number) => set('warrantyEnds')(iso(addYears(f.purchaseDate ? parseISO(f.purchaseDate) : new Date(), years)));
   const hasDetails = Boolean(item && (item.purchaseDate || item.price !== null || item.retailer || item.warrantyEnds || item.manualLocation || item.notes || item.brand || item.model || item.serialNumber));
 
@@ -121,20 +123,24 @@ export function ItemSheet({ open, item, room, rooms, onClose }: { open: boolean;
           <SelectField label="Room" value={f.room} onChange={set('room')} options={[{ value: '', label: 'No room yet' }, ...rooms.map((r) => ({ value: r, label: r }))]} />
           <SelectField label="Kind" value={f.category} onChange={set('category')} options={ITEM_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
         </FieldRow>
-        {!item && <p className="house-help">A name and a room is enough for now — you can add the serial number, receipt and manual later.</p>}
 
         <MoreDetails label="Make, serial number, price and warranty" open={hasDetails}>
           <FieldRow>
             <TextField label="Brand" value={f.brand} onChange={set('brand')} placeholder="Bosch" maxLength={80} />
             <TextField label="Model" value={f.model} onChange={set('model')} placeholder="WGG04409GB" maxLength={80} />
           </FieldRow>
-          <TextField label="Serial number" value={f.serialNumber} onChange={set('serialNumber')} hint="Usually on a sticker inside the door or on the back." maxLength={80} autoCapitalize="characters" />
+          <TextField label="Serial number" value={f.serialNumber} onChange={set('serialNumber')} maxLength={80} autoCapitalize="characters" />
           <FieldRow>
             <DateField label="Bought on" value={f.purchaseDate} onChange={set('purchaseDate')} />
             <MoneyField label="Price paid" value={f.price} onChange={(v) => (setPriceError(''), set('price')(v))} error={priceError} placeholder="449" />
           </FieldRow>
           <TextField label="Bought from" value={f.retailer} onChange={set('retailer')} placeholder="John Lewis" maxLength={80} />
-          <DateField label="Warranty ends" value={f.warrantyEnds} onChange={set('warrantyEnds')} hint="Homewick reminds you 30 days before and on the day." />
+          <DateField
+            label="Warranty ends"
+            value={f.warrantyEnds}
+            onChange={set('warrantyEnds')}
+            error={warrantyBeforePurchase ? 'This is before the day it was bought. Check the years.' : undefined}
+          />
           <div className="house-chips" role="group" aria-label="Warranty length">
             {[1, 2, 3, 5].map((y) => (
               <Chip key={y} onClick={() => warrantyFrom(y)}>
@@ -148,7 +154,7 @@ export function ItemSheet({ open, item, room, rooms, onClose }: { open: boolean;
         </MoreDetails>
       </form>
       {item ? (
-        <Attachments ownerType="house.item" ownerId={item.id} title="Paperwork and photos" labels={['Receipt', 'Warranty', 'Manual', 'Photo']} emptyHint="Take a photo of the receipt and the serial number sticker while you think of it." />
+        <Attachments ownerType="house.item" ownerId={item.id} title="Paperwork and photos" labels={['Receipt', 'Warranty', 'Manual', 'Photo']} />
       ) : (
         <Attachments ownerType="house.item" ownerId={null} title="Paperwork and photos" labels={['Receipt', 'Warranty', 'Manual', 'Photo']} />
       )}
@@ -186,7 +192,6 @@ function RoomsSheet({ open, rooms, inUse, onClose }: { open: boolean; rooms: str
 
   return (
     <Modal open={open} onClose={onClose} title="Rooms" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
-      <p className="house-help">Your rooms, used for the inventory and for projects. Rename one and everything in it follows.</p>
       <ul className="house-rooms">
         {rooms.map((room) =>
           editing?.from === room ? (
@@ -236,7 +241,7 @@ function ValueCard({ totals }: { totals: HouseInventory['totals'] }) {
           <span className="muted">
             {totals.value > 0
               ? ` of things noted${totals.priced < totals.count ? ` · ${totals.count - totals.priced} with no price yet` : ''}`
-              : ' noted — add what they cost to see the total for your contents insurance'}
+              : ' noted — add what they cost to see the total'}
           </span>
         </span>
         {totals.value > 0 && (
@@ -259,7 +264,7 @@ function ValueCard({ totals }: { totals: HouseInventory['totals'] }) {
               </li>
             ))}
           </ul>
-          <p className="house-help">What you paid, not what it would cost to replace — but a good starting point when an insurer asks what your contents are worth.</p>
+          <p className="house-help">What you paid, not what it would cost to replace.</p>
         </>
       )}
     </div>
@@ -358,7 +363,7 @@ export function InventoryPage() {
         <EmptyState
           icon="📦"
           title="Nothing in the inventory yet"
-          body="Start with the big appliances — the boiler, washing machine, fridge and oven. A name and a room is enough; add the serial number and a photo of the receipt when you have a minute."
+          body="Start with the big appliances: the boiler, washing machine, fridge and oven."
           action={
             <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Add the first thing
@@ -417,7 +422,7 @@ export function InventoryPage() {
             groups.map(([name, items]) => (
               <section key={name || 'none'} className="house-section" aria-label={name || 'No room yet'}>
                 <div className="house-grouphead">
-                  <h3>{name || 'No room yet'}</h3>
+                  <h2>{name || 'No room yet'}</h2>
                   <span className="muted tabular">
                     {items.length} {items.length === 1 ? 'thing' : 'things'}
                     {items.some((i) => i.price !== null) && ` · ${pounds(items.reduce((sum, i) => sum + (i.price ?? 0), 0))}`}

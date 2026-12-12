@@ -1,5 +1,6 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { CostFrequency, IsoDate } from '@hearth/shared';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const todayIso = (): IsoDate => iso(new Date());
@@ -17,12 +18,8 @@ export const gbp0 = (amount: number): string => `${Math.round(amount) < 0 ? '−
 /** Compact, for chart axes: "£1.2k". */
 export const gbpShort = (amount: number): string => (Math.abs(amount) >= 1000 ? `£${(amount / 1000).toFixed(amount % 1000 === 0 ? 0 : 1)}k` : `£${Math.round(amount)}`);
 
-/** Parse a typed amount ("412.50", "£412", "1,234") — null when empty, NaN when it is not a number. */
-export function parseAmount(raw: string): number | null {
-  const cleaned = raw.replace(/[£,\s]/g, '');
-  if (cleaned === '') return null;
-  return /^-?\d*\.?\d+$/.test(cleaned) ? Number(cleaned) : Number.NaN;
-}
+/** Parse a typed amount ("412.50", "£412", "1,234", "12,50" = 12.5) — null when empty, NaN when it is not a number. */
+export const parseAmount = (raw: string): number | null => parseTypedNumber(raw);
 
 export const FREQUENCIES: { value: CostFrequency; label: string; each: string }[] = [
   { value: 'weekly', label: 'Every week', each: 'a week' },

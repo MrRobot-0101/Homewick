@@ -9,7 +9,7 @@ import { useDeleteContribution, useDeleteGoal, useGoal, useSaveGoal } from './ap
 import { gbp, gbp0, longDate } from './format';
 import { Celebration, GOAL_STATUS, goalLine } from './GoalsPage';
 import { ContributionSheet, GoalEditor } from './GoalSheets';
-import { LoadError, MoneyPage, PersonName, Pill, Ring, Stat } from './parts';
+import { LoadError, MoneyPage, PersonName, Pill, Ring, Stat, ChangeButton } from './parts';
 
 const Back = () => (
   <Link to="/money/goals" className="money-back">
@@ -78,9 +78,9 @@ export function GoalDetailPage() {
           <p className="money-goalhero__line">{goalLine(g)}</p>
           <div className="money-actions">
             {!g.archived && (
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+              <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
                 {g.status === 'reached' ? 'Add or take out' : 'Add money'}
-              </Button>
+              </ChangeButton>
             )}
             <Button icon={<Pencil size={18} />} onClick={() => setEditing(true)}>
               Edit
@@ -109,7 +109,7 @@ export function GoalDetailPage() {
       <section aria-label="What has gone in">
         <SectionTitle>What has gone in</SectionTitle>
         {g.contributions.length === 0 ? (
-          <p className="money-quiet">Nothing yet. Each time you put something aside, add it here and watch the ring fill.</p>
+          <p className="money-quiet">Nothing yet.</p>
         ) : (
           <Card padded={false}>
             <ul className="money-rows money-rows--padded">

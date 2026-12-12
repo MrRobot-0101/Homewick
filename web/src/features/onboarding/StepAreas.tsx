@@ -5,7 +5,8 @@
  */
 import { useState, type ReactNode } from 'react';
 import { CalendarDays, Flame, Plus, PlugZap, Trash2, Wrench } from 'lucide-react';
-import type { ModuleKey } from '@hearth/shared';
+import type { FeatureId, ModuleKey } from '@hearth/shared';
+import { PlusBadge, useFeature } from '../../lib/licence';
 import clsx from 'clsx';
 import { Button, Card, LoadingBlock } from '../../ui';
 import { useModuleEnabled } from '../../shell/areas';
@@ -35,7 +36,7 @@ function AreaOff({ module, name, children }: { module: ModuleKey; name: string; 
   if (!enabled(module)) {
     return (
       <Card className="onb-area">
-        <p className="muted">{name} is switched off for your household. Switch it on in the last step, “Which parts to use”, if you want it.</p>
+        <p className="muted">{name} is switched off for your household. Switch it on in step 2, “Which parts to use”, if you want it.</p>
       </Card>
     );
   }
@@ -54,6 +55,18 @@ function Added({ items, none }: { items: string[]; none: string }) {
   );
 }
 
+/** On Free, an Add button for something Plus: marked, and not opening a form that can't be saved. */
+function AddButton({ feature, icon, onClick, children }: { feature: FeatureId; icon: ReactNode; onClick: () => void; children: ReactNode }) {
+  const { access } = useFeature(feature);
+  const locked = access !== 'full';
+  return (
+    <Button icon={icon} onClick={onClick} disabled={locked}>
+      {children}
+      {locked && <PlusBadge />}
+    </Button>
+  );
+}
+
 export function VehiclesStep() {
   const q = useVehicles();
   const [adding, setAdding] = useState(false);
@@ -62,9 +75,9 @@ export function VehiclesStep() {
     <AreaOff module="vehicles" name="Vehicles">
       <Card className="onb-area">
         {q.isLoading ? <LoadingBlock /> : <Added items={list.map((v) => (v.registration ? `${v.nickname} · ${v.registration}` : v.nickname))} none="No vehicles yet." />}
-        <Button icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+        <AddButton feature="vehicles.manage" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
           {list.length ? 'Add another vehicle' : 'Add a vehicle'}
-        </Button>
+        </AddButton>
       </Card>
       <VehicleEditor open={adding} onClose={() => setAdding(false)} stay />
     </AreaOff>
@@ -111,23 +124,23 @@ function PropertyParts() {
       <Card className="onb-area">
         <h3 className="onb-area__title">The boiler and appliances</h3>
         <Added items={(items.data?.items ?? []).map((i) => i.name)} none="Nothing added yet." />
-        <Button icon={<Plus size={18} />} onClick={() => setOpen('item')}>
+        <AddButton feature="house.projects" icon={<Plus size={18} />} onClick={() => setOpen('item')}>
           Add an appliance
-        </Button>
+        </AddButton>
       </Card>
       <Card className="onb-area">
         <h3 className="onb-area__title">Bills and suppliers</h3>
         <Added items={(utilities.data ?? []).map((u) => u.supplier || u.kind)} none="Nothing added yet." />
-        <Button icon={<Plus size={18} />} onClick={() => setOpen('bill')}>
+        <AddButton feature="house.property" icon={<Plus size={18} />} onClick={() => setOpen('bill')}>
           Add a bill
-        </Button>
+        </AddButton>
       </Card>
       <Card className="onb-area">
         <h3 className="onb-area__title">Regular jobs</h3>
         <Added items={(jobs.data ?? []).map((j) => `${j.icon} ${j.title}`)} none="Nothing added yet." />
-        <Button icon={<Wrench size={18} />} onClick={() => setOpen('job')}>
+        <AddButton feature="house.property" icon={<Wrench size={18} />} onClick={() => setOpen('job')}>
           Add a job
-        </Button>
+        </AddButton>
       </Card>
       <ItemSheet open={open === 'item'} rooms={rooms} onClose={close} />
       <UtilitySheet target={open === 'bill' ? {} : null} onClose={close} />
@@ -184,7 +197,7 @@ function HomeAssistantConnect() {
   return (
     <div className="sh sh-setup">
       <ConnectStep status={q.data.status} onConnected={() => void q.refetch()} />
-      {q.data.status.configured && <p className="muted onb-small">Connected. Which lights, heating and rooms the family sees can be chosen later under Smart home → Set-up.</p>}
+      {q.data.status.configured && <p className="muted onb-small">Connected. Choose what the family sees later under Smart home → Set-up.</p>}
     </div>
   );
 }

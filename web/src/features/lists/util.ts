@@ -20,6 +20,8 @@ export const ADD_PLACEHOLDER: Record<ListType, string> = {
   custom: 'Add an item…',
 };
 
+export { nearDuplicate, splitShoppingText } from './text';
+
 export function countLabel(list: Pick<List, 'itemCount' | 'openCount' | 'type'>): string {
   if (list.itemCount === 0) return 'Nothing on it yet';
   if (list.openCount === 0) return list.type === 'shopping' ? 'All ticked off' : 'All done';

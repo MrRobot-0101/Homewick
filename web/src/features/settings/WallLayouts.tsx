@@ -26,6 +26,7 @@ import {
 } from '@hearth/shared';
 import { api } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
+import { PlusBadge, PlusNotice, useFeature } from '../../lib/licence';
 import { SWITCHABLE_AREAS, useModuleEnabled } from '../../shell/areas';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, Select, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { ErrorNote, Notice, Panel } from './components';
@@ -113,7 +114,7 @@ export function LayoutsPanel({ display }: { display: DisplaySettings }) {
   return (
     <SettingsSection
       title="Layouts"
-      description="A layout is the panels a display shows, in order and at a size. Every display shows the household default unless it has its own. Save others, such as Morning, Evening or Guests, to give to one screen or to switch to at certain times of day."
+      description="Every display shows the household default unless it has its own."
       actions={
         <Button variant="primary" icon={<Plus size={18} />} disabled={!layouts.data} onClick={() => setStarting(true)}>
           New layout
@@ -355,6 +356,8 @@ const withKeys = (s: DisplayScheduleEntry[] | undefined): Period[] => (s ?? []).
 
 export function SchedulePanel({ display }: { display: DisplaySettings }) {
   const layouts = useDisplayLayouts();
+  // On Free, say so before anyone fills it in (the server refuses saving a schedule there).
+  const scheduled = useFeature('displays.scheduledLayouts').access === 'full';
   const update = useUpdateSettings();
   const [periods, setPeriods] = useState<Period[]>(() => withKeys(display.schedule));
   const source = JSON.stringify(display.schedule ?? []);
@@ -385,13 +388,14 @@ export function SchedulePanel({ display }: { display: DisplaySettings }) {
   return (
     <SettingsSection
       title="Times of day"
-      description="Displays that follow the household default can switch to another layout at certain times, such as Morning before school. Outside these times they show the household default. Displays given their own layout keep it all day."
+      description="Displays on the household default can switch layout at certain times."
     >
+      {!scheduled && <PlusNotice feature="displays.scheduledLayouts" compact />}
       <Panel>
         {layouts.isLoading ? (
           <LoadingBlock />
         ) : saved.length === 0 ? (
-          <EmptyState icon={<Clock size={40} />} title="No saved layouts yet" body="Save a layout above, such as Morning or Evening, and you can choose when it shows here." />
+          <EmptyState icon={<Clock size={40} />} title="No saved layouts yet" body="Save a layout above, then choose when it shows here." />
         ) : (
           <form className="set-form" onSubmit={submit} noValidate>
             {periods.length > 0 && (
@@ -430,8 +434,9 @@ export function SchedulePanel({ display }: { display: DisplaySettings }) {
               </p>
             )}
             <div className="dash-actions">
-              <Button icon={<Plus size={18} />} onClick={add} disabled={periods.length >= 12}>
+              <Button icon={<Plus size={18} />} onClick={add} disabled={periods.length >= 12 || !scheduled}>
                 Add a time
+                {!scheduled && <PlusBadge />}
               </Button>
               {dirty && (
                 <>
@@ -455,7 +460,7 @@ export function SchedulePanel({ display }: { display: DisplaySettings }) {
 export function LayoutChoice({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const layouts = useDisplayLayouts();
   return (
-    <Field label="Layout" hint={value === '' ? 'Shows the household default, and changes with its times of day.' : value === 'own' ? 'Panels chosen just for this screen.' : 'Shows this layout all day.'}>
+    <Field label="Layout" hint={value === '' ? 'Changes with the times of day.' : value === 'own' ? 'Panels just for this screen.' : 'Shows this layout all day.'}>
       <Select value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Household default</option>
         {(layouts.data ?? []).map((l) => (

@@ -48,7 +48,7 @@ export function CompareSheet({ renewal, onClose, onRenewed }: { renewal: Renewal
       <p className="rnw-footnote">
         {official
           ? 'These are the official services. They open in a new tab.'
-          : 'Homewick can’t fetch quotes for you — these open the comparison sites in a new tab. Have your renewal letter to hand, and come back to record what you end up paying.'}
+          : 'These open the comparison sites in a new tab.'}
       </p>
     </Modal>
   );

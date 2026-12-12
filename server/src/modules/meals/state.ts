@@ -48,7 +48,11 @@ export const DEFAULT_SETTINGS: MealSettings = {
   tonightReminder: true,
   tonightReminderTime: '16:00',
   shoppingListId: null,
+  shoppingDay: null,
 };
+
+/** 0 = Sunday … 6 = Saturday, or null for "no set day" (anything else saved is read as no set day). */
+export const asShoppingDay = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 6 ? v : null);
 
 export const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner'];
 export const slotOrder = (slot: MealSlot): number => SLOTS.indexOf(slot);
@@ -93,7 +97,7 @@ export function initState(app: FastifyInstance): MealsState {
       const saved = state.get<Partial<MealSettings>>('settings') ?? {};
       const merged = { ...DEFAULT_SETTINGS, ...saved };
       const slots = SLOTS.filter((s) => s === 'dinner' || (Array.isArray(merged.slots) && merged.slots.includes(s)));
-      return { ...merged, slots };
+      return { ...merged, slots, shoppingDay: asShoppingDay(merged.shoppingDay) };
     },
     saveSettings(next) {
       state.set('settings', next);

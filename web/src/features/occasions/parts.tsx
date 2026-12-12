@@ -51,6 +51,19 @@ export function Group({ label, hint, error, children }: { label: ReactNode; hint
   );
 }
 
+/** Pick one of a few options. Looks like the segmented control, but reads as on/off buttons, not tabs. */
+export function Choice<T extends string>({ options, value, onChange, size = 'md' }: { options: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; size?: 'sm' | 'md' }) {
+  return (
+    <div className={clsx('h-segmented', `h-segmented--${size}`)}>
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} className={clsx(o.value === value && 'is-active')} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** A text box for pounds, with the £ in front. */
 export function MoneyInput({ value, onChange, placeholder = '0', ...rest }: { value: string; onChange: (v: string) => void; placeholder?: string; id?: string; autoFocus?: boolean; 'aria-label'?: string }) {
   return (

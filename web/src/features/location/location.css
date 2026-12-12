@@ -6,7 +6,7 @@
 .loc-block + .loc-block { padding-top: var(--space-6); border-top: 1px solid var(--border); }
 .loc-block__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .loc-block__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
-.loc-block__titles h3 { font-size: var(--text-lg); }
+.loc-block__titles :is(h2, h3) { font-size: var(--text-lg); }
 .loc-block__titles p { font-size: var(--text-sm); max-width: 62ch; }
 .loc-block .h-empty { padding: var(--space-6) var(--space-4); }
 .loc-block .h-loading { padding: var(--space-6); }
@@ -41,7 +41,7 @@
 .loc-field__hint { font-size: var(--text-xs); color: var(--text-3); }
 .loc-field__error { font-size: var(--text-xs); color: var(--danger); }
 .loc-field .h-segmented { display: flex; width: 100%; max-width: 440px; }
-.loc-field .h-segmented button { flex: 1 1 auto; padding: 0 var(--space-2); min-height: 40px; white-space: nowrap; }
+.loc-field .h-segmented button { flex: 1 1 auto; padding: 0 var(--space-2); min-height: 44px; white-space: nowrap; }
 
 /* ───────── Lists of places and reminders ───────── */
 .loc-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
@@ -130,7 +130,7 @@
 .loc-banner--off { background: var(--surface-2); color: var(--text-2); }
 
 .loc-chosen { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.loc-chosen .h-chip { min-height: 40px; }
+.loc-chosen .h-chip { min-height: 44px; }
 .loc-recipients { display: flex; flex-direction: column; gap: var(--space-2); max-width: 440px; }
 .loc-recipients__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .loc-recipients__name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,7 +139,7 @@
 
 .loc-pause { display: flex; flex-direction: column; gap: 6px; }
 .loc-pause__buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.loc-pause__buttons .h-btn { min-height: 40px; }
+.loc-pause__buttons .h-btn { min-height: 44px; }
 
 .loc-more { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .loc-more summary { display: flex; align-items: center; min-height: 48px; padding: 0 var(--space-4); font-weight: 600; cursor: pointer; }
@@ -160,3 +160,6 @@
   .loc-indicator:not(.is-paused) .loc-indicator__dot { animation: loc-pulse 2.4s ease-in-out infinite; }
 }
 @keyframes loc-pulse { 50% { box-shadow: 0 0 0 2px var(--surface), 0 0 0 6px var(--success-soft); } }
+
+/* Tap targets: the choices are 44px tall. */
+.loc-settings .h-segmented button { min-height: 44px; }

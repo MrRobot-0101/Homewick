@@ -74,7 +74,10 @@ export default function HomePage() {
   const prefs = useMemberPrefs();
 
   const available = availableCards({ role: role ?? 'child', disabledModules: disabledModules ?? [] });
-  const cards = arrangeCards(available, prefs);
+  const arranged = arrangeCards(available, prefs);
+  // A child's Today starts with their chores, unless they have put the cards in their own order.
+  const childFirst = role === 'child' && prefs.todayOrder.length === 0;
+  const cards = childFirst ? [...arranged.filter((c) => c.id === 'chores'), ...arranged.filter((c) => c.id !== 'chores')] : arranged;
   const dinnerOn = cards.some((c) => c.id === 'dinner');
   const agendaOn = cards.some((c) => c.id === 'agenda');
   const phone = useMediaQuery(PHONE_QUERY);

@@ -99,7 +99,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
   const blocked = s ? redirectProblem(s.redirectUri) : null;
 
   return (
-    <SettingsSection title="Google Calendar" description="Brings the events from your Google calendars into Homewick and keeps them up to date. Homewick only changes your Google Calendar if you switch that on. Samsung Calendar shows the same Google calendars, so it follows along too.">
+    <SettingsSection title="Google Calendar" description="Brings your Google calendars into Homewick and keeps them up to date.">
       <PlusNotice feature="calendar.googleSync" compact />
       {problem && (
         <Callout
@@ -132,10 +132,10 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
             <div className="hs-gintro__text">
               <strong>Not set up on this Homewick yet</strong>
               {isAdmin ? (
-                <span className="muted">Google needs to know about your Homewick before anyone can connect. It's free and takes about ten minutes, once — after that each adult connects with a couple of taps.</span>
+                <span className="muted">It's free and takes about ten minutes, once.</span>
               ) : (
                 <span className="muted">
-                  It needs switching on once for the whole household. Ask {admins.length ? formatNames(admins) : 'whoever runs Homewick'} to set up Google Calendar in Settings → Integrations.
+                  Ask {admins.length ? formatNames(admins) : 'whoever runs Homewick'} to set up Google Calendar in Settings → Integrations.
                 </span>
               )}
             </div>
@@ -149,7 +149,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
         </Panel>
       ) : !s.canConnect || !isAdult ? (
         <Callout tone="neutral" icon={<Lock size={16} />}>
-          Adults can each connect their own Google Calendar here. Events they bring in show up on the family calendar for everyone.
+          Adults can each connect their own Google Calendar here.
         </Callout>
       ) : (
         <>
@@ -160,7 +160,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
               </span>
               <div className="hs-gintro__text">
                 <strong>Connect your own Google account</strong>
-                <span className="muted">You'll sign in with Google and choose which of your calendars to bring into Homewick. Nothing is changed in Google unless you ask. Each adult connects their own account; you can disconnect at any time.</span>
+                <span className="muted">Sign in with Google and choose which calendars to bring in.</span>
               </div>
               <Button className="hs-gintro__action" variant="primary" onClick={() => connect.mutate()} loading={connect.isPending} disabled={waiting}>
                 Connect Google Calendar
@@ -169,7 +169,7 @@ export function GoogleCalendar({ inGuide = false }: { inGuide?: boolean } = {}) 
           </Panel>
           {waiting && (
             <Callout tone="info" title="Finish in your browser">
-              Google's sign-in has opened in your phone's browser. When it's done, tap <strong>Back to Homewick</strong> there — or just come back to this screen.
+              When you've signed in, tap <strong>Back to Homewick</strong> or come back to this screen.
             </Callout>
           )}
           {blocked && (

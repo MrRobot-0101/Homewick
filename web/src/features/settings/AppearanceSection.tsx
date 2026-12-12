@@ -86,10 +86,10 @@ export function AppearanceSection() {
 
   const scopeHint =
     scope === 'device'
-      ? 'Just this phone, tablet or browser. Handy for a shared tablet or a dim bedside phone.'
+      ? 'Just this phone, tablet or browser.'
       : scope === 'member'
-        ? 'Follows you to every device you sign in on.'
-        : 'Everyone who hasn’t chosen their own look gets this. Wall displays have their own setting.';
+        ? 'Every device you sign in on.'
+        : 'Everyone who hasn’t chosen their own look.';
 
   return (
     <>
@@ -105,7 +105,7 @@ export function AppearanceSection() {
             <FormGroup label="Save my choice for" hint={scopeHint}>
               <SegmentedControl<Scope> value={scope} onChange={setScope} options={scopes} />
             </FormGroup>
-            <FormGroup label="Light or dark" hint={shown.scheme === 'system' ? 'Follows this device’s own light or dark setting.' : undefined}>
+            <FormGroup label="Light or dark">
               <SegmentedControl<SchemeChoice> value={shown.scheme} onChange={(scheme) => choose({ scheme })} options={SCHEME_OPTIONS} />
             </FormGroup>
             <FormGroup label="Colours">
@@ -125,7 +125,7 @@ export function AppearanceSection() {
                 </Button>
               </div>
             )}
-            {scope === 'member' && hasDevice && <p className="muted apr-note">This device has its own look, which wins over your account’s here. Choose “Device” to change or clear it.</p>}
+            {scope === 'member' && hasDevice && <p className="muted apr-note">This device has its own look. Choose “Device” to change it.</p>}
           </div>
         </Panel>
       </SettingsSection>

@@ -2,8 +2,22 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Album, AlbumInput, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@hearth/shared';
 import { api, ApiRequestError } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { forgetOfflineCopies } from '../../pwa';
 import { toastError } from '../../ui';
+
+/**
+ * Who may delete (or move out) what — the server checks the same: grown-ups anything; a child only photos they
+ * added, and an album only if they made it and every photo in it is theirs.
+ */
+export function useRemoveRights() {
+  const { isAdult, me } = useAuth();
+  const mine = (p: Pick<Photo, 'uploadedBy'>) => !!me && p.uploadedBy === me.id;
+  return {
+    photo: (p: Pick<Photo, 'uploadedBy'>) => isAdult || mine(p),
+    album: (a: Pick<Album, 'createdBy'>, photos: Pick<Photo, 'uploadedBy'>[]) => isAdult || (!!me && a.createdBy === me.id && photos.every(mine)),
+  };
+}
 
 export const keys = {
   all: ['albums'] as const,

@@ -165,7 +165,13 @@ export interface Services extends PlatformServices {
      * With `memberId`, only those that member looks after (or that all adults share).
      */
     upcoming(days: number, memberId?: ID | null): RenewalView[];
+    /** The same bill was renewed in another area: roll the matching renewal on too (see `RenewedElsewhere`). */
+    followRenewal?(e: RenewedElsewhere): boolean;
   };
+  /** Vehicles: a renewal of the same bill (car insurance, MOT, tax, breakdown cover) moves the car's date on. */
+  vehicles?: { followRenewal(e: RenewedElsewhere): boolean };
+  /** Our home: a renewal of the boiler service moves the upkeep job on. */
+  house?: { followRenewal(e: RenewedElsewhere): boolean };
   notify?: {
     /**
      * Store an in-app notification and push it to subscribed devices.
@@ -187,6 +193,25 @@ export interface Services extends PlatformServices {
       pref?: keyof NotificationPrefs;
     }): Promise<void>;
   };
+}
+
+/**
+ * One real-world bill kept in two areas — car insurance in Vehicles and in Renewals, the boiler service in
+ * Our home and in Renewals — is the same bill when it has the same `subject` (the word Money uses to show it
+ * once) and falls due on about the same day. When one is renewed, the area that renewed it tells the
+ * others, which move their copy on to the same next date, so neither keeps nagging nor double-counts.
+ * The other copy follows only when exactly one record matches (`hint`, a car's name, picks between two).
+ * Returns whether something followed.
+ */
+export interface RenewedElsewhere {
+  subject: string;
+  /** The date that was due, before renewing. */
+  from: IsoDate;
+  /** The next date it is due. */
+  to: IsoDate;
+  /** What it costs a year now, when that was given. */
+  price: number | null;
+  hint?: string;
 }
 
 /** Who did something: a request (its signed-in member or wall display), or stated outright (jobs, Hearth itself). */
@@ -227,7 +252,10 @@ export interface PlatformServices {
         purge?(snapshot: unknown): void | Promise<void>;
       },
     ): void;
-    /** Call right after deleting. `snapshot` must hold everything `restore` needs (child rows included). */
+    /**
+     * Call right after deleting. `snapshot` must hold everything `restore` needs (child rows included).
+     * Returns the Recently deleted item's id (for an Undo button), or null if it could not be kept.
+     */
     put(
       item: {
         recordType: string;
@@ -238,7 +266,7 @@ export interface PlatformServices {
         /** Children who can see it may put it back too (their own list, say). Default: grown-ups only. */
         childrenMayRestore?: boolean;
       } & Visibility,
-    ): void;
+    ): ID | null;
   };
   /** Household-wide search. A provider filters by its own rules; core then applies each hit's Visibility. */
   search?: {

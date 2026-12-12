@@ -113,7 +113,8 @@ export function RecipeDetail() {
         ))}
       </div>
 
-      <Warnings warnings={warnings} checkLabel={r.checkLabel} />
+      {/* The label reminder and the shop-bought list are said once, beside the ingredients. */}
+      <Warnings warnings={warnings} checkLabel={r.checkLabel} caveat={isDisplay} />
 
       <div className="meals-detail">
         <Card className="meals-detail__ingredients">
@@ -228,7 +229,7 @@ export function RecipeDetail() {
         )}
       </Card>
 
-      <Attachments ownerType="meals.recipe" ownerId={r.id} title="Photos" readOnly={!isAdult} accept="image/*" emptyHint="Add a photo of the finished dish, or of the page it came from." />
+      <Attachments ownerType="meals.recipe" ownerId={r.id} title="Photos" readOnly={!isAdult} accept="image/*" />
 
       <RecipeEditor open={editing} recipe={r} onClose={() => setEditing(false)} />
       {planning && <PlanItModal recipe={r} servings={servings} onClose={() => setPlanning(false)} />}
@@ -245,7 +246,7 @@ function CostLine({ recipe, makes, canPrice, onPrice }: { recipe: Recipe; makes:
     <div className="meals-costline">
       {cost.perServing === null ? (
         <p>
-          <strong>No cost estimate yet.</strong> <span className="muted">{canPrice ? 'Tell Homewick what a few of the ingredients cost and it will add it up.' : ''}</span>
+          <strong>No cost estimate yet.</strong>
         </p>
       ) : (
         <p>

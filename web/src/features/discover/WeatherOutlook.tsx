@@ -141,7 +141,7 @@ export function WeatherOutlook({ onPickDay }: { onPickDay: (date: IsoDate) => vo
       ) : (
         <p className="dsc-outlook__none muted">
           {weather.isError || weather.data?.available || hasLocation ? (
-            "The forecast isn't available right now, so ideas can't lean on the weather. They'll catch up when it's back."
+            "The forecast isn't available right now."
           ) : isAdmin ? (
             <>
               No forecast yet. <Link to="/settings">Set your location in Settings</Link> and ideas will follow the weather.

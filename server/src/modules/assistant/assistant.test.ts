@@ -641,6 +641,26 @@ describe('assistant module', () => {
     });
   });
 
+  describe('the wall display briefing', () => {
+    it('is written again once the calendar changes, so it never says "nothing today" above today’s events', async () => {
+      const events: EventOccurrence[] = [];
+      stubServices(t);
+      t.app.services.events = { occurrences: () => events };
+      const cookie = (await t.pairDisplay('Kitchen')).cookie;
+      const first = await as<Briefing>(t, cookie, 'GET', '/api/assistant/briefing?scope=household');
+      expect(first.body.text).toContain('Nothing in the calendar today');
+      // Someone adds this afternoon's swimming: the calendar tells everyone it changed.
+      events.push(occurrence({ id: 'e1', title: 'Swimming', start: '2026-12-06T16:00:00.000Z', end: '2026-12-06T17:00:00.000Z' }));
+      t.app.bus.publish('events');
+      const fresh = await as<Briefing>(t, cookie, 'GET', '/api/assistant/briefing?scope=household');
+      expect(fresh.body.id).not.toBe(first.body.id);
+      expect(fresh.body.text).not.toContain('Nothing in the calendar today');
+      expect(fresh.body.text).toContain('Swimming');
+      // Nothing changed since: the same one is served.
+      expect((await as<Briefing>(t, cookie, 'GET', '/api/assistant/briefing?scope=household')).body.id).toBe(fresh.body.id);
+    });
+  });
+
   describe('prefs', () => {
     it('has sensible defaults, merges updates, validates times and is per member', async () => {
       const defaults = await t.api<AssistantPrefs>('GET', '/api/assistant/prefs');

@@ -1,7 +1,8 @@
 /* Search — built only from styles/tokens.css. Class prefix: srch- */
 
 .srch-box { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-3); min-height: 52px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); margin-bottom: var(--space-4); }
-.srch-box:focus-within { border-color: var(--focus); }
+/* The same clear ring as every other text box: a darker border alone was too faint to spot. */
+.srch-box:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); outline: 2px solid var(--focus); outline-offset: 2px; }
 .srch-box__icon { flex: none; color: var(--text-3); }
 .srch-box input { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; padding-left: 0; font-size: var(--text-lg); min-height: 48px; }
 .srch-box input:focus { outline: none; box-shadow: none; }

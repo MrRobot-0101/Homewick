@@ -34,7 +34,7 @@ export function PriceChangeSheet({ target, onClose }: { target: PriceChangeTarge
     setErrors({});
   }, [target]);
 
-  const number = mode === 'percent' ? (value.trim() === '' ? null : Number(value.replace('%', ''))) : parseAmount(value);
+  const number = mode === 'percent' ? parseAmount(value.replace('%', '')) : parseAmount(value);
   const valid = number !== null && !Number.isNaN(number);
   const newPrice = !target || !valid ? null : mode === 'new' ? number! : mode === 'amount' ? target.price + number! : Math.round(target.price * (1 + number! / 100) * 100) / 100;
   const past = isDate(date) && date <= todayIso();
@@ -56,7 +56,7 @@ export function PriceChangeSheet({ target, onClose }: { target: PriceChangeTarge
         note: note.trim(),
         ...(mode === 'new' ? { newAmount: number! } : mode === 'amount' ? { increaseAmount: number! } : { increasePercent: number! }),
       },
-      { onSuccess: () => (toast(past ? 'Price updated and kept in the history' : 'Noted — Homewick will remind you and use it in the forecast', 'success'), onClose()), onError: toastError },
+      { onSuccess: () => (toast(past ? 'Price updated and kept in the history' : 'Price change saved', 'success'), onClose()), onError: toastError },
     );
   };
 

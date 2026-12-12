@@ -20,7 +20,7 @@
 import type { CostFrequency, CostKind, MoneyCommitment, MoneyCommitmentDetail, MoneyCommitmentKind, IsoDate, Member, RegularPaymentKind, MoneyPriceChange } from '@hearth/shared';
 import { nowIso } from '../../core/util.js';
 import { ENERGY_COST_ID, renewalsHooks, type RenewalCost } from '../renewals/costs.js';
-import { addDays, dayOfMonth, daysBetween, FREQUENCY_WORDS, instalment, monthEnd, monthNumber, monthOf, nextOccurrence, toPence, toPounds, PER_YEAR, FREQUENCIES, type Schedule } from './maths.js';
+import { addDays, addMonths, dayOfMonth, daysBetween, FREQUENCY_WORDS, instalment, monthEnd, monthNumber, monthOf, nextOccurrence, toPence, toPounds, PER_YEAR, FREQUENCIES, type Schedule } from './maths.js';
 import {
   BUILTIN_IDS,
   ESSENTIAL_CATEGORIES,
@@ -192,16 +192,36 @@ const ordinal = (n: number): string => {
   return `${n}${ORDINALS[(v - 20) % 10] ?? ORDINALS[v] ?? ORDINALS[0]}`;
 };
 const pounds2 = (pence: number): string => `£${(pence / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-/** Words in a name that say who it is with ("Octopus Energy direct debit" → octopus, energy). */
-const NOISE = new Set(['the', 'and', 'for', 'direct', 'debit', 'dd', 'standing', 'order', 'payment', 'monthly', 'yearly', 'annual', 'bill', 'plan', 'my', 'our', 'ltd', 'limited', 'plc', 'uk', 'co']);
+/**
+ * Words in a name that say who it is with ("Octopus Energy direct debit" → octopus; "BT broadband" → bt).
+ * Words that say what kind of bill it is (insurance, mobile, service, contract…) are left out: two bills
+ * that are both "insurance" are not from the same supplier. Short names in capitals (BT, EE, O2) count.
+ */
+const NOISE = new Set([
+  ...['the', 'and', 'for', 'direct', 'debit', 'dd', 'standing', 'order', 'payment', 'monthly', 'yearly', 'annual', 'bill', 'plan', 'my', 'our', 'ltd', 'limited', 'plc', 'uk', 'co'],
+  ...['insurance', 'assurance', 'insurer', 'cover', 'policy', 'premium', 'buildings', 'contents', 'life', 'home', 'house', 'car', 'cars', 'vehicle', 'pet', 'pets', 'travel', 'breakdown'],
+  ...['mobile', 'phone', 'sim', 'broadband', 'internet', 'fibre', 'energy', 'electricity', 'electric', 'gas', 'dual', 'fuel', 'water', 'tv', 'licence', 'license'],
+  ...['service', 'services', 'servicing', 'boiler', 'contract', 'subscription', 'membership', 'renewal', 'account', 'fee', 'fees', 'charge', 'tax', 'mot', 'loan', 'card', 'rent'],
+]);
 export function nameWords(...texts: (string | null | undefined)[]): Set<string> {
   const out = new Set<string>();
   for (const t of texts) {
-    for (const w of (t ?? '').toLowerCase().split(/[^a-z0-9]+/)) if (w.length >= 3 && !NOISE.has(w)) out.add(w);
+    for (const word of (t ?? '').split(/[^A-Za-z0-9]+/)) {
+      const w = word.toLowerCase();
+      if ((w.length >= 3 || /^[A-Z][A-Z0-9]$/.test(word)) && !NOISE.has(w)) out.add(w);
+    }
   }
   return out;
 }
 const sharesWord = (a: Set<string>, b: Set<string>): boolean => [...a].some((w) => b.has(w));
+/** What a bill is for, from its name: "Home insurance" → home; "Life insurance" → life. */
+const KIND_WORDS: Record<string, string> = { home: 'home', house: 'home', buildings: 'home', contents: 'home', life: 'life', car: 'car', motor: 'car', vehicle: 'car', pet: 'pet', dog: 'pet', cat: 'pet', travel: 'travel', breakdown: 'breakdown', mobile: 'mobile', phone: 'mobile', broadband: 'broadband', internet: 'broadband', energy: 'energy', gas: 'energy', electricity: 'energy', water: 'water', tv: 'tv', boiler: 'boiler' };
+const kindsOf = (text: string): Set<string> => new Set(text.toLowerCase().split(/[^a-z]+/).flatMap((w) => (KIND_WORDS[w] ? [KIND_WORDS[w]] : [])));
+/** Two names that say they are for different things ("Home insurance", "Life insurance") are not one bill. */
+const differentKinds = (a: string, b: string): boolean => {
+  const [x, y] = [kindsOf(a), kindsOf(b)];
+  return x.size > 0 && y.size > 0 && ![...x].some((k) => y.has(k));
+};
 
 /**
  * Why two costs look like one bill, in plain words: "same supplier, £35.00 vs £35.50 a month, both on the 3rd".
@@ -553,7 +573,14 @@ export function createEngine(state: MoneyState): Engine {
       const category = cat(item.category);
       // A one-off another area still reports after its date has not been paid: it is due now.
       const overdue = item.frequency === 'one-off' && item.nextDue !== null && item.nextDue < on;
-      const schedule: Schedule = { frequency: item.frequency, anchor: overdue ? on : item.nextDue, endsOn: overdue ? null : item.endsOn };
+      const schedule: Schedule = {
+        frequency: item.frequency,
+        anchor: overdue ? on : item.nextDue,
+        endsOn: overdue ? null : item.endsOn,
+        // A yearly bill next due more than a year away has nothing due before then: a new car's first MOT
+        // (three years after it was registered) is not charged a year early by counting back from it.
+        ...(item.frequency === 'yearly' && item.nextDue && item.nextDue > addMonths(on, 12) ? { start: item.nextDue } : {}),
+      };
       const costKind: CostKind = item.kind && COST_KINDS.has(item.kind) ? item.kind : item.estimated ? 'estimated' : 'committed';
       const isRenewal = item.module === 'renewals' && renewal !== null;
       const pricePence = isRenewal && renewal.price !== null ? toPence(renewal.price) : pence;
@@ -702,7 +729,7 @@ export function createEngine(state: MoneyState): Engine {
     for (let i = 0; i < loose.length; i++) {
       for (let j = i + 1; j < loose.length; j++) {
         const [a, b] = [loose[i], loose[j]];
-        if (a.lookalike || b.lookalike || (a.subject && b.subject)) continue;
+        if (a.lookalike || b.lookalike || (a.subject && b.subject) || differentKinds(a.label, b.label)) continue;
         const sameSupplier = sharesWord(words.get(a.ref)!, words.get(b.ref)!);
         let alike: boolean;
         if (a.module === b.module) {

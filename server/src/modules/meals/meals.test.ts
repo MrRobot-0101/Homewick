@@ -25,7 +25,7 @@ import { clashes, detectFlags, inspectRecipe, inspectTitle, unsuitable, withCorr
 import { assertPublicUrl, durationMinutes, extractRecipe, importRecipe, isPrivateAddress } from './importer.js';
 import { runMealNudges } from './index.js';
 import { expiryReminders, expiryState } from './inventory.js';
-import { proposeWeek, seeded, type PlannerInput } from './planner.js';
+import { proposeWeek, runsOut, seeded, type PlannerInput } from './planner.js';
 import { createPriceBook } from './prices.js';
 import { inTermsOf, roundToBuy, weekStartOf } from './shopping.js';
 import { mealsState } from './state.js';
@@ -319,9 +319,9 @@ describe('what a dish contains', () => {
     ]);
     // When nothing could be read, anyone with an allergy is told so — and nobody else is bothered.
     const blank: Dish = { title: 'Mystery bake', contains: [], ingredients: [], checked: 'no-ingredients' };
-    expect(clashes(blank, eaters).map((w) => [w.kind, w.message])).toEqual([['unchecked', 'Not checked for allergies (no ingredients listed) — Sam has allergies']]);
+    expect(clashes(blank, eaters).map((w) => [w.kind, w.message])).toEqual([['unchecked', 'No ingredients are listed, so we can’t check it for Sam’s allergies']]);
     expect(clashes(blank, [eaters[2]])).toEqual([]);
-    expect(clashes({ ...blank, checked: 'name-only' }, eaters)[0]).toMatchObject({ kind: 'unchecked', message: 'Only the name was checked for allergies — Sam has allergies' });
+    expect(clashes({ ...blank, checked: 'name-only' }, eaters)[0]).toMatchObject({ kind: 'unchecked', message: 'We only know this meal’s name, so we can’t check it for Sam’s allergies' });
     expect(unsuitable(clashes(blank, eaters))).toBe(true);
   });
 
@@ -399,6 +399,20 @@ describe('dietary preferences', () => {
 
     expect((await t.api('PUT', `/api/meals/preferences/${t.admin.id}`, { allergies: ['plutonium'] })).status).toBe(400);
     expect((await t.api('PUT', '/api/meals/preferences/nobody', { diets: [] })).status).toBe(404);
+  });
+
+  it('lets a child of 12 or over choose their own diet, but never change an allergy', async () => {
+    // Today is 7 December 2026: Jas is 14, Finn is 8.
+    const jas = await t.addMember({ name: 'Jas', role: 'child', birthday: '2012-05-01' });
+    const finn = await t.addMember({ name: 'Finn', role: 'child', birthday: '2018-03-01' });
+    await t.api('PUT', `/api/meals/preferences/${jas.member.id}`, { allergies: ['sesame'] });
+    const veggie = await as<MemberFoodPrefs>(t, jas.cookie, 'PUT', `/api/meals/preferences/${jas.member.id}`, { diets: ['vegetarian'] });
+    expect(veggie.status).toBe(200);
+    expect(veggie.body).toMatchObject({ diets: ['vegetarian'], allergies: ['sesame'] });
+    for (const change of [{ allergies: [] }, { otherAllergies: ['kiwi'] }, { notes: 'x' }]) {
+      expect((await as(t, jas.cookie, 'PUT', `/api/meals/preferences/${jas.member.id}`, change)).status, JSON.stringify(change)).toBe(403);
+    }
+    expect((await as(t, finn.cookie, 'PUT', `/api/meals/preferences/${finn.member.id}`, { diets: ['vegetarian'] })).status).toBe(403);
   });
 
   it('keeps the plan, recipes, prices and settings for adults to change; the budget is not shown to children', async () => {
@@ -855,7 +869,7 @@ describe('weekly plan', () => {
     expect(justAdmin.warnings).toEqual([]);
     // Free text is checked on its title — and says only the name was checked, because Sam has an allergy.
     const chippy = await plan({ date: day(2), title: 'Sausage and chips from the chippy' });
-    expect(chippy.warnings.map((w) => w.message)).toEqual(['Only the name was checked for allergies — Sam has allergies', 'Contains meat — Priya is vegetarian']);
+    expect(chippy.warnings.map((w) => w.message)).toEqual(['We only know this meal’s name, so we can’t check it for Sam’s allergies', 'Contains meat — Priya is vegetarian']);
     // "Veggie" in free text clears nothing: it might be veggie sausages for one and pork for the rest.
     const mixed = await plan({ date: day(3), title: 'Fish fingers and veggie sausages', eaterIds: [priya.member.id] });
     expect(mixed.warnings.map((w) => w.message)).toEqual(['Contains meat — Priya is vegetarian', 'Contains fish — Priya is vegetarian']);
@@ -933,9 +947,9 @@ describe('weekly plan', () => {
     expect(strict.body.applied.map((m) => m.title)).toEqual(['Vegetable soup']);
     expect(strict.body.skipped.map((x) => [x.title, x.reason])).toEqual([
       ['Ham salad', 'Contains meat — Priya is vegetarian'],
-      ['Soup', 'Not checked for allergies (no ingredients listed) — Sam has allergies'],
-      ['Prawn stir-fry', 'Only the name was checked for allergies — Sam has allergies'],
-      ['Takeaway', 'Only the name was checked for allergies — Sam has allergies'],
+      ['Soup', 'No ingredients are listed, so we can’t check it for Sam’s allergies'],
+      ['Prawn stir-fry', 'We only know this meal’s name, so we can’t check it for Sam’s allergies'],
+      ['Takeaway', 'We only know this meal’s name, so we can’t check it for Sam’s allergies'],
     ]);
     // Without it everything is written, and every clash is reported.
     const loose = await t.api<ApplyPlanResult>('POST', '/api/meals/plan/apply', { meals: [{ date: day(15), recipeId: soup.id }] });
@@ -966,6 +980,18 @@ describe('weekly plan', () => {
     expect(planned.body).toMatchObject({ date: day(5), slot: 'dinner', recipeId: r.id, title: 'Pancakes', note: 'Asked for by Sam' });
     expect((await t.api('GET', '/api/meals/requests')).body).toEqual([]);
     expect((await t.api<MealWeek>('GET', `/api/meals/week?weekStart=${MON}`)).body.requests).toEqual([]);
+  });
+
+  it('shows the allergy warning on a request before it is planned, but not on a wall display', async () => {
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    await t.api('PUT', `/api/meals/preferences/${finn.member.id}`, { allergies: ['peanuts'] });
+    expect((await as(t, finn.cookie, 'POST', '/api/meals/requests', { title: 'Peanut butter noodles' })).status).toBe(200);
+    const [request] = (await t.api<MealWeek>('GET', `/api/meals/week?weekStart=${MON}`)).body.requests;
+    expect(request.warnings).toEqual([expect.objectContaining({ kind: 'allergy', memberName: 'Finn' })]);
+    expect(request.warnings![0].message).toMatch(/peanut/i);
+    const display = await displayCookie(t);
+    const shown = (await as<MealWeek>(t, display, 'GET', `/api/meals/week?weekStart=${MON}`)).body.requests[0];
+    expect(shown.warnings).toBeUndefined();
   });
 });
 
@@ -1277,6 +1303,35 @@ describe('shopping list from the plan', () => {
     expect(line(s, 'salmon fillets')).toMatchObject({ suggested: true, have: null });
   });
 
+  it('counts what the meals before a later shop will use from the house first, so the family is not left short', async () => {
+    // Today (Monday) tonight's fajitas use all 8 wraps and 3 of the 4 chicken breasts.
+    const fajitas = await addRecipe({ title: 'Fajitas', servings: 4, ingredients: [ing(8, '', 'tortilla wraps'), ing(3, '', 'chicken breasts')] });
+    const wraps = await addRecipe({ title: 'Chicken wraps', servings: 4, ingredients: [ing(10, '', 'tortilla wraps'), ing(4, '', 'chicken breasts')] });
+    await plan({ date: MON, recipeId: fajitas.id, servings: 4 });
+    await plan({ date: day(7), recipeId: wraps.id, servings: 4 });
+    await stock({ name: 'Tortilla wraps', place: 'cupboard', quantity: 8 });
+    await stock({ name: 'Chicken breasts', place: 'freezer', quantity: 4 });
+
+    const later = await shopping(day(7), day(13));
+    expect(later.earlierMeals).toEqual(['Fajitas']);
+    expect(line(later, 'tortilla wraps')).toMatchObject({ suggested: true, buyText: '10', usedEarlier: ['Fajitas'] });
+    expect(line(later, 'chicken breasts')).toMatchObject({ suggested: true, buyText: '3', have: { covers: 'some' }, usedEarlier: ['Fajitas'] });
+    // Shopping from today counts tonight as part of the shop itself.
+    const now = await shopping(MON, day(13));
+    expect(now.earlierMeals).toEqual([]);
+    expect(line(now, 'tortilla wraps')).toMatchObject({ buyText: '10' });
+    expect(line(now, 'chicken breasts')).toMatchObject({ buyText: '3' });
+  });
+
+  it('puts spoonfuls of spices and oil on the list as "check you have some", not 1¼ tsp', async () => {
+    const r = await addRecipe({ title: 'Chilli', servings: 4, ingredients: [ing(1.25, 'tsp', 'ground cumin'), ing(2, 'tbsp', 'vegetable oil'), ing(500, 'g', 'beef mince')] });
+    await plan({ date: MON, recipeId: r.id, servings: 4 });
+    const s = await shopping();
+    expect(line(s, 'ground cumin')).toMatchObject({ checkOnly: true, buyText: '', quantityText: '1¼ tsp', suggested: true });
+    expect(line(s, 'vegetable oil')).toMatchObject({ checkOnly: true, buyText: '' });
+    expect(line(s, 'beef mince')).toMatchObject({ checkOnly: false, buyText: '500 g' });
+  });
+
   it('prices lines from the family’s own prices first, then the rough table, and totals only what is ticked', async () => {
     const r = await addRecipe({ title: 'Tea', servings: 2, ingredients: [ing(500, 'g', 'beef mince'), ing(2, '', 'onions'), ing(1, 'tin', 'chopped tomatoes'), ing(100, 'g', 'dragon fruit'), ing(30, 'g', 'butter', { optional: true })] });
     await plan({ date: MON, recipeId: r.id, servings: 2 });
@@ -1501,6 +1556,26 @@ describe('the built-in planner', () => {
       expect(pasta.date <= day(1), `seed ${seed}: cream on ${pasta.date}`).toBe(true);
       expect(pasta.reason).toBe('uses the double cream that runs out tomorrow');
     }
+  });
+
+  it('gives the real best-before in its reasons: a date beyond this week, and says when the food will be past it by then', () => {
+    // Today is Monday 7 December. Peppers best before Thursday 10th, used for a meal on Monday 14th.
+    const peppers = stockItem({ id: 'p', name: 'Red peppers', dateKind: 'best-before', expiresOn: day(3), daysLeft: 3, state: 'soon' });
+    expect(runsOut(peppers, MON, day(7))).toBe('are past their best-before (Thu 10 Dec) — check them first');
+    expect(runsOut(peppers, MON, day(2))).toBe('are best before Thursday');
+    // Cheddar best before 5 January, not "Tuesday".
+    const cheddar = stockItem({ id: 'c', name: 'Mature cheddar', dateKind: 'best-before', expiresOn: '2027-01-05', daysLeft: 29, state: 'ok' });
+    expect(runsOut(cheddar, MON, day(2))).toBe('is best before Tue 5 Jan');
+    // Open in the fridge but good for weeks: the date is not the reason.
+    expect(runsOut({ ...cheddar, openedOn: MON }, MON, day(2))).toBe('is open in the fridge');
+    expect(runsOut(stockItem({ id: 'm', name: 'Milk', dateKind: 'use-by', expiresOn: day(1), daysLeft: 1, state: 'soon' }), MON, MON)).toBe('runs out tomorrow');
+  });
+
+  it('says when one person’s diet left meals out for everyone, and how to have one anyway', () => {
+    const { notes } = proposeWeek(baseInput({ recipes: library, eaters: [eater('a', 'Alex'), eater('j', 'Jas', { diets: ['vegetarian'] })] }));
+    expect(notes.join(' ')).toMatch(/Jas is vegetarian, so 2 meals that don’t suit were left out \(like .+\)\. To have one anyway, add it to a day yourself and note a different option for Jas\./);
+    // An allergy is never offered as "have one anyway".
+    expect(proposeWeek(baseInput({ recipes: library, eaters: [eater('s', 'Sam', { allergies: ['nuts', 'peanuts'] })] })).notes).toEqual([]);
   });
 
   it('puts quick meals on busy evenings and says so', () => {

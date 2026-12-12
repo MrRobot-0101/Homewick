@@ -315,7 +315,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
           </ul>
         )}
         {tried && errors.rows && <p className="meals-editor__error">{errors.rows}</p>}
-        <Field label={draft.rows.length ? 'Add more' : undefined} hint="One on each line, just as you would say them: “2 onions”, “400g tin chopped tomatoes”, “a pinch of salt”.">
+        <Field label={draft.rows.length ? 'Add more' : undefined} hint="One on each line, like “2 onions” or “400g tin chopped tomatoes”.">
           <TextArea rows={draft.rows.length ? 2 : 5} value={lines} placeholder={'500g beef mince\n2 onions, chopped\n400g tin chopped tomatoes'} onChange={(e) => setLines(e.target.value)} />
         </Field>
         <Button icon={<Plus size={18} />} onClick={addLines} disabled={!lines.trim()} loading={adding}>
@@ -325,14 +325,14 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
 
       <section className="meals-editor__section">
         <h3>Method</h3>
-        <Field hint="One step on each line. Cook mode shows them one at a time in big text.">
+        <Field hint="One step on each line.">
           <TextArea rows={6} value={draft.steps} placeholder={'Fry the onions until soft.\nAdd the mince and brown it.\nStir in the tomatoes and simmer for 20 minutes.'} onChange={(e) => set({ steps: e.target.value })} />
         </Field>
       </section>
 
       <section className="meals-editor__section">
         <h3>What it contains</h3>
-        <p className="muted meals-small">Homewick reads the name, every ingredient and its preparation note, and warns about allergies and diets from what it finds.</p>
+        <p className="muted meals-small">Homewick warns about allergies and diets from what it reads here.</p>
         {detected.data && !checked && (
           <p className="meals-warning meals-warning--unchecked" role="status">
             <AlertTriangle size={16} aria-hidden />
@@ -365,7 +365,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
                 </Chip>
               ))}
             </div>
-            <p className="muted meals-small">Your corrections are kept on top of what Homewick reads, so anything you add to the recipe later is still checked.</p>
+            <p className="muted meals-small">Anything you add to the recipe later is still checked.</p>
           </>
         )}
         <p className="muted meals-small">{LABEL_CAVEAT}</p>
@@ -373,7 +373,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
 
       <section className="meals-editor__section">
         <h3>The rest</h3>
-        <Field label="Tags" hint="Tags like “quick” and “batch-cook” help Homewick plan busy evenings and leftovers.">
+        <Field label="Tags">
           <WordList value={draft.tags} onChange={(tags) => set({ tags: tags.map((t) => t.toLowerCase().slice(0, 24)).slice(0, 12) })} placeholder="Type a tag and press Enter" />
         </Field>
         {spareTags.length > 0 && draft.tags.length < 12 && (
@@ -391,8 +391,8 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
           </div>
           <Stars value={draft.rating} onChange={(rating) => set({ rating })} />
         </div>
-        <Switch checked={draft.favourite} onChange={(favourite) => set({ favourite })} label="A family favourite" description="Homewick suggests favourites you have not had for a while" />
-        <Field label="What it costs to make (optional)" hint="Leave empty and Homewick adds it up from ingredient prices." error={tried ? errors.cost : undefined}>
+        <Switch checked={draft.favourite} onChange={(favourite) => set({ favourite })} label="A family favourite" />
+        <Field label="What it costs to make (optional)" hint="Leave empty to add it up from ingredient prices." error={tried ? errors.cost : undefined}>
           <div className="meals-money">
             <span>£</span>
             <TextInput inputMode="decimal" value={draft.cost} placeholder="0.00" onChange={(e) => set({ cost: e.target.value })} />

@@ -455,7 +455,6 @@ export function mentionsDisliked(text: string, word: string): boolean {
 const dislikes = (dish: Dish, word: string): boolean => mentionsDisliked(dish.title, word) || dish.ingredients.some((i) => mentionsDisliked(i, word));
 
 const allergic = (e: Eater): boolean => e.prefs.allergies.length > 0 || e.prefs.otherAllergies.length > 0;
-const listNames = (names: string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /**
  * Every clash between a dish and the people eating it: allergies first, then "could not be
@@ -492,12 +491,14 @@ export function clashes(dish: Dish, eaters: Eater[]): DietWarning[] {
   if (dish.checked !== 'recipe' && !dish.verified) {
     const people = eaters.filter(allergic);
     if (people.length) {
-      const who = `${listNames(people.map((p) => p.name))} ${people.length === 1 ? 'has' : 'have'} allergies`;
+      // "Finn's allergies", "Finn's or Jas's allergies".
+      const names = people.map((p) => `${p.name}’s`);
+      const whose = names.length <= 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
       unchecked.push({
         memberId: people[0].id,
         memberName: people[0].name,
         kind: 'unchecked',
-        message: dish.checked === 'no-ingredients' ? `Not checked for allergies (no ingredients listed) — ${who}` : `Only the name was checked for allergies — ${who}`,
+        message: dish.checked === 'no-ingredients' ? `No ingredients are listed, so we can’t check it for ${whose} allergies` : `We only know this meal’s name, so we can’t check it for ${whose} allergies`,
       });
     }
   }

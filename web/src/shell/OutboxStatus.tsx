@@ -51,17 +51,26 @@ export function OutboxStatus({ variant = 'bar' }: { variant?: 'bar' | 'display' 
   }, [problems.length]);
 
   const showWaiting = waiting > 0 && settled;
+  // Offline with nothing waiting still deserves a word, so nobody wonders why the page stopped updating.
+  const showOffline = !online && !showWaiting && variant === 'bar'; // the wall has its own offline mark
+  const offlineLine = "You're offline. Changes will be sent once you're back.";
   const waitingLine = online ? `${waitingText(waiting)}.` : `You're offline. ${waitingText(waiting)}.`;
   const problemLine = `${problemText(problems.length)}.`;
-  const spoken = [showWaiting && waitingLine, problems.length > 0 && problemLine, !showWaiting && allSent && 'All changes sent.'].filter(Boolean).join(' ');
+  const spoken = [showOffline && offlineLine, showWaiting && waitingLine, problems.length > 0 && problemLine, !showWaiting && allSent && 'All changes sent.'].filter(Boolean).join(' ');
 
   return (
     <>
       <div className="sr-only" role="status">
         {spoken}
       </div>
-      {(showWaiting || problems.length > 0 || allSent) && (
+      {(showOffline || showWaiting || problems.length > 0 || allSent) && (
         <div className={clsx('outbox', `outbox--${variant}`)}>
+          {showOffline && (
+            <p className="outbox__line">
+              <CloudOff size={18} aria-hidden />
+              <span>{offlineLine}</span>
+            </p>
+          )}
           {showWaiting && (
             <p className="outbox__line">
               {online ? <RefreshCw size={18} aria-hidden /> : <CloudOff size={18} aria-hidden />}
@@ -82,7 +91,7 @@ export function OutboxStatus({ variant = 'bar' }: { variant?: 'bar' | 'display' 
               </button>
             </p>
           )}
-          {!showWaiting && !problems.length && allSent && (
+          {!showWaiting && !showOffline && !problems.length && allSent && (
             <p className="outbox__line outbox__line--done">
               <CheckCircle2 size={18} aria-hidden />
               <span>All changes sent.</span>
@@ -107,7 +116,7 @@ const FIELD_NAMES: Record<string, string> = {
 function OutboxReview({ open, problems, onClose }: { open: boolean; problems: OutboxEntry[]; onClose(): void }) {
   return (
     <Modal open={open} onClose={onClose} title="Changes that weren't saved" footer={<Button onClick={onClose}>Close</Button>}>
-      <p className="outbox-review__intro">Nothing has been overwritten. For each one, choose whether to keep what is there now or use your change.</p>
+      <p className="outbox-review__intro">Nothing has been overwritten. Choose which version to keep for each one.</p>
       <ul className="outbox-review">
         {problems.map((e) => (
           <Problem key={e.id} entry={e} />

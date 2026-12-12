@@ -33,6 +33,19 @@ export function useEntitled(feature: FeatureId): boolean {
   return !loading && access === 'full';
 }
 
+/**
+ * True when adding to or changing a Plus area is locked (the free edition): disable its "Add" buttons and put a
+ * <PlusBadge /> on them, so nobody fills in a form only to be told on Save.
+ */
+export function usePlusLocked(feature: FeatureId): boolean {
+  return useFeature(feature).access !== 'full';
+}
+
+/** For a button in a Plus area: `<PlusLock feature="trips.manage">{(locked) => <Button disabled={locked}>Add {locked && <PlusBadge />}</Button>}</PlusLock>`. */
+export function PlusLock({ feature, children }: { feature: FeatureId; children: (locked: boolean) => ReactNode }) {
+  return <>{children(usePlusLocked(feature))}</>;
+}
+
 /** Did the server refuse this because it needs Plus? */
 export function isPlusRequired(err: unknown): err is ApiRequestError {
   return err instanceof ApiRequestError && err.status === 403 && err.code === 'plus_required';
@@ -67,7 +80,7 @@ export function PlusNotice({ feature, children, compact }: { feature: FeatureId;
         </strong>
         <span>
           {children ??
-            (readOnly ? 'Everything already saved here stays visible and can be exported. Adding and changing it is part of Homewick Plus.' : info.summary)}
+            (readOnly ? 'Everything saved here stays visible. Adding and changing it needs Plus.' : info.summary)}
         </span>
         {canManage ? (
           <Link to="/settings/licence" className="lic-notice__link">

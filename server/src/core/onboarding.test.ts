@@ -22,6 +22,10 @@ describe('guided setup', () => {
     expect(s.steps.find((x) => x.id === 'household')?.hasData).toBe(true); // setup gave it a location
 
     s = (await t.api<OnboardingState>('PUT', '/api/onboarding', { step: 'household', state: 'done' })).body;
+    // "Which parts to use" comes next, before the family is asked to fill anything in.
+    expect(s.current).toBe('areas');
+    expect(s.steps.map((x) => x.id).slice(0, 3)).toEqual(['household', 'areas', 'family']);
+    s = (await t.api<OnboardingState>('PUT', '/api/onboarding', { step: 'areas', state: 'done' })).body;
     expect(s.current).toBe('family');
     s = (await t.api<OnboardingState>('PUT', '/api/onboarding', { step: 'family', state: 'skipped' })).body;
     expect(s.current).toBe('permissions');

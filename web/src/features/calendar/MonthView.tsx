@@ -29,7 +29,7 @@ interface MonthViewProps {
 
 /* Cell geometry for the roomy layout (px). Kept here so the slot maths and the CSS agree. */
 const CELL_HEAD = 30;
-const SLOT = 22;
+const SLOT = 26; // chips are SLOT - 2 = 24px tall: the smallest comfortable tap size
 const COMPACT_LANES = 2;
 const MAX_DOTS = 4;
 

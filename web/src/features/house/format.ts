@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { HouseItemCategory, HouseMeterKind, HousePaymentMethod, HouseProjectStatus, HouseQuoteJob, HouseUtilityKind, IsoDate, MoveKind, MoveStage } from '@hearth/shared';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 
@@ -87,11 +88,10 @@ export const num = (n: number, digits = 2): string => n.toLocaleString('en-GB', 
 
 /* ───────── Form helpers ───────── */
 
-/** '' → null; "1,250.50" → 1250.5; anything else that is not a number → undefined (a typing mistake). */
+/** '' → null; "1,250.50" → 1250.5; "12,50" → 12.5; anything else that is not a number → undefined (a typing mistake). */
 export function toNumber(text: string): number | null | undefined {
-  const t = text.trim().replace(/[£,\s]/g, '');
-  if (t === '') return null;
-  const n = Number(t);
+  const n = parseTypedNumber(text);
+  if (n === null) return null;
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 export const fromNumber = (n: number | null | undefined): string => (n === null || n === undefined ? '' : String(n));
@@ -190,3 +190,4 @@ export const stageTitle = (stage: MoveStage, kind: MoveKind): string =>
 export const perPeriod = (amount: number, period: 'month' | 'year'): string => `${money(amount)} a ${period}`;
 /** 24 → "24 months"; 12 → "1 year"; 36 → "3 years". */
 export const termText = (months: number): string => (months % 12 === 0 ? (months === 12 ? '1 year' : `${months / 12} years`) : months === 1 ? '1 month' : `${months} months`);
+

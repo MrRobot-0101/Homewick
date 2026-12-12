@@ -34,7 +34,7 @@ export function InBudget({ renewal }: { renewal: RenewalView }) {
         <p className="rnw-quiet">
           {renewal.archived
             ? 'Archived renewals are not counted in Money.'
-            : 'Note what this costs (Edit, above) and Homewick counts it in the monthly budget and the forecast for the year.'}
+            : 'Add what this costs to count it in the budget.'}
         </p>
       ) : !c ? (
         <p className="rnw-quiet">{query.isPending ? 'Checking the budget…' : 'Homewick could not check the budget just now.'}</p>

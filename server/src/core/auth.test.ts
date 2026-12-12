@@ -56,7 +56,7 @@ describe('core auth', () => {
   });
 
   it('invites a new member and enforces roles', async () => {
-    const invite = await t.api('POST', '/api/auth/invites', { parentPin: TEST_PIN });
+    const invite = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
     // A grown-up joining must choose a PIN, and an easy one is refused (the link still works afterwards).
     const noPin = await call(t.app, null, 'POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam', role: 'admin' } });
     expect(noPin.status).toBe(400);
@@ -182,6 +182,26 @@ describe('PINs', () => {
     expect(lines.some((l) => l.action === 'pin-changed' && l.adminOnly)).toBe(true);
     // Never the PIN itself.
     expect(JSON.stringify(lines)).not.toMatch(/739104|582913|2468|4826/);
+  });
+
+  it('a child removing their own PIN must type it first (a sibling on the tablet cannot take it off)', async () => {
+    const kid = await t.addMember({ name: 'Maisie', role: 'child', pin: '2580' });
+    const noPin = await call(t.app, kid.cookie, 'PATCH', `/api/members/${kid.member.id}`, { pin: null });
+    expect(noPin.status).toBe(400);
+    expect(noPin.body.error).toBe('current_pin_needed');
+    expect((await call(t.app, kid.cookie, 'PATCH', `/api/members/${kid.member.id}`, { pin: null, currentPin: '1357' })).status).toBe(401);
+    expect(t.app.db.prepare('SELECT pin_hash FROM members WHERE id = ?').get(kid.member.id)).toMatchObject({ pin_hash: expect.any(String) });
+    const ok = await call(t.app, kid.cookie, 'PATCH', `/api/members/${kid.member.id}`, { pin: null, currentPin: '2580' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.hasPin).toBe(false);
+  });
+
+  it('warns on the last wrong PIN before signing in pauses', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const tries = [];
+    for (let i = 0; i < 4; i++) tries.push((await login(t, sam.member.id, '135790')).body.message as string);
+    expect(tries[0]).toBe('That PIN is not right');
+    expect(tries[3]).toMatch(/One more wrong try/);
   });
 
   it('a child cannot sign in as, switch to or change the PIN of a grown-up', async () => {
@@ -592,6 +612,10 @@ describe('wall displays: their own set-up, and nothing private', () => {
     expect(status.body.session).toMatchObject({ role: 'display', member: null });
     for (const m of status.body.members) expect(Object.keys(m).sort()).toEqual(['avatar', 'canSignIn', 'color', 'hasPin', 'id', 'name']);
     for (const url of ['/api/auth/devices', '/api/auth/display-links']) expect((await call(t.app, hall, 'GET', url)).status).toBe(403);
+    // Names and avatars for what it shows, but nobody's birthday.
+    const people = (await call<Member[]>(t.app, hall, 'GET', '/api/members')).body;
+    expect(people.find((m) => m.name === 'Sam')?.birthday).toBeNull();
+    expect((await t.api<Member[]>('GET', '/api/members')).body.find((m) => m.name === 'Sam')?.birthday).toBe('1985-03-02');
     for (const [method, url] of [
       ['POST', '/api/auth/invites'],
       ['POST', `/api/members/${t.admin.id}/reset-pin`],

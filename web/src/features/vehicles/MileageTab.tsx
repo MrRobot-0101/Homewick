@@ -3,6 +3,7 @@ import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { VehicleDetail } from '@hearth/shared';
 import { Button, Card, Field, IconButton, SectionTitle, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { ApiRequestError } from '../../lib/api';
 import { calls, useAct } from './api';
 import { isDate, longDate, miles, money, monthLabel, monthShort, num, parseNum, todayIso } from './format';
 import { Bars, NumField, Stat, type Bar } from './parts';
@@ -22,20 +23,29 @@ function QuickAdd({ v }: { v: VehicleDetail }) {
     if (n === null || Number.isNaN(n) || n < 0 || !Number.isInteger(n)) return setError('The number on the odometer, in whole miles');
     if (!isDate(date) || date > todayIso()) return setError('The date cannot be in the future');
     setError(null);
-    add.mutate(
-      { id: v.id, input: { miles: n, date, note } },
-      {
-        onSuccess: () => {
-          toast('Reading saved', 'success');
-          setText('');
-          setNote('');
-          setDate(todayIso());
-          setMore(false);
+    const send = (confirmed: boolean) =>
+      add.mutate(
+        { id: v.id, input: { miles: n, date, note, ...(confirmed ? { confirmed } : {}) } },
+        {
+          onSuccess: () => {
+            toast('Reading saved', 'success');
+            setText('');
+            setNote('');
+            setDate(todayIso());
+            setMore(false);
+          },
+          onError: async (err) => {
+            // Far above the last reading: ask, as a lower one is.
+            if (err instanceof ApiRequestError && err.code === 'check_reading') {
+              if (await confirmDialog({ title: 'Is this right?', body: err.message, confirmLabel: 'The number is right', cancelLabel: 'Check it' })) send(true);
+              return;
+            }
+            // The server explains a reading that goes backwards; show it by the box rather than as a passing message.
+            setError(err instanceof Error ? err.message : 'Something went wrong');
+          },
         },
-        // The server explains a reading that goes backwards; show it by the box rather than as a passing message.
-        onError: (err) => setError(err instanceof Error ? err.message : 'Something went wrong'),
-      },
-    );
+      );
+    send(false);
   };
 
   return (
@@ -110,7 +120,7 @@ export function MileageTab({ v }: { v: VehicleDetail }) {
           </Card>
         ) : (
           <p className="veh-quiet">
-            No readings yet. Add one now and another in a few weeks, and Homewick will work out how far you drive in a month and a year{v.finance?.annualMileage ? ', and whether you are inside the mileage allowed by the finance agreement' : ''}.
+            No readings yet.
           </p>
         )}
 
@@ -129,7 +139,6 @@ export function MileageTab({ v }: { v: VehicleDetail }) {
               }
               topLabel={(max) => num(max)}
             />
-            <p className="veh-footnote">Worked out by spreading the miles evenly between one reading and the next.</p>
           </Card>
         )}
 

@@ -131,6 +131,8 @@ export interface DeviceRow {
   approved_at: string | null;
   last_active_at: string | null;
   display_link_id: string | null;
+  /** A request made by joining with a "someone new" invite: the person that join made (removed if it is turned down). */
+  joined_member_id?: string | null;
 }
 
 /**
@@ -222,13 +224,17 @@ export interface TrustDeps {
   startDisplaySession(req: FastifyRequest, reply: FastifyReply, device: DeviceRow): void;
   /** End live streams of these sessions (they were revoked). */
   dropSessions(ids: string[]): void;
+  /** A just-approved phone asked for by someone (with their invite link, or their name and PIN): sign them in on it. */
+  startMemberSession(req: FastifyRequest, reply: FastifyReply, device: DeviceRow): void;
+  /** Remove someone who joined with a "someone new" invite whose device was then turned down. */
+  removeJoinedMember(req: FastifyRequest, memberId: ID, by: { id: ID; name: string }): void;
 }
 
 export interface Trust {
   /** This browser's standing, for `GET /api/auth/status`; collects a credential the moment it is approved. */
   standing(req: FastifyRequest, reply: FastifyReply): DeviceTrust;
   /** Make a pending request for this browser (invites, display links). Returns its standing. */
-  request(req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes?: number }): DeviceTrust;
+  request(req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes?: number; joinedMember?: boolean }): DeviceTrust;
   /**
    * A browser signed in before trusted devices whose device waits for an admin (core-auth-003): give it the
    * request cookie, once, so it can collect its credential when an admin approves it. Tells the admins.
@@ -247,6 +253,14 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   const { store } = deps;
 
   const memberName = (id: string | null) => (id ? (deps.memberRows().find((m) => m.id === id)?.name ?? null) : null);
+  const memberRole = (id: string | null) => (id ? (deps.memberRows().find((m) => m.id === id)?.role ?? null) : null);
+  /** The name a device gets when a parent approves it without naming it: "Leo's phone", so devices can be told apart. */
+  const defaultName = (r: DeviceRow): string | undefined => {
+    const who = memberName(r.requested_by);
+    if (!who || r.kind === 'display' || r.name) return undefined;
+    const type = deviceType(r);
+    return `${who}’s ${type === 'app' ? 'phone' : type}`.slice(0, 40);
+  };
   const ref = (id: string | null): Pick<Member, 'id' | 'name'> | null => {
     const name = memberName(id);
     return id && name ? { id, name } : null;
@@ -271,7 +285,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   const label = (r: DeviceRow) => r.name || (r.kind === 'display' ? 'Wall display' : describeDevice(r.user_agent).device);
 
-  const insertPending = (req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes: number; pairCode?: string }): DeviceRow => {
+  const insertPending = (req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes: number; pairCode?: string; joinedMember?: boolean }): DeviceRow => {
     // A browser has one request at a time: a new one replaces the last.
     const old = req.cookies[REQUEST_COOKIE];
     if (old && old.length <= 100) {
@@ -298,10 +312,11 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       approved_at: null,
       last_active_at: null,
       display_link_id: opts.displayLinkId ?? null,
+      joined_member_id: opts.joinedMember ? opts.requestedBy : null,
     };
     db.prepare(
-      `INSERT INTO devices (id, kind, name, user_agent, status, token_hash, request_hash, pair_code_hash, requested_by, requested_via, network, requested_at, expires_at, display_link_id)
-       VALUES (@id, @kind, @name, @user_agent, @status, @token_hash, @request_hash, @pair_code_hash, @requested_by, @requested_via, @network, @requested_at, @expires_at, @display_link_id)`,
+      `INSERT INTO devices (id, kind, name, user_agent, status, token_hash, request_hash, pair_code_hash, requested_by, requested_via, network, requested_at, expires_at, display_link_id, joined_member_id)
+       VALUES (@id, @kind, @name, @user_agent, @status, @token_hash, @request_hash, @pair_code_hash, @requested_by, @requested_via, @network, @requested_at, @expires_at, @display_link_id, @joined_member_id)`,
     ).run(row);
     store.setCookie(req, reply, REQUEST_COOKIE, token, 2);
     return row;
@@ -453,6 +468,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     displayLinkId: r.display_link_id,
     signedIn: signedInOn(r.id),
     current: r.id === current,
+    ...(r.status === 'pending' && r.joined_member_id ? { joining: { role: memberRole(r.joined_member_id) ?? 'child' } } : {}),
   });
 
   const memberOnly = (req: FastifyRequest) => {
@@ -501,8 +517,9 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     const r = pendingRow(req.params.id);
     if (r.requested_via === 'code') throw httpError(409, 'use_code', 'Type in the code shown on that device instead.');
     const parent = deps.confirmParent(req, body.parentPin);
-    decide(r, 'approved', parent.id, { name: body.name });
-    deps.activity(req, { action: 'device-approved', recordType: 'device', recordId: r.id, summary: `${parent.name} approved ${body.name ?? label(r)}${memberName(r.requested_by) ? ` for ${memberName(r.requested_by)}` : ''}` });
+    const name = body.name ?? defaultName(r);
+    decide(r, 'approved', parent.id, { name });
+    deps.activity(req, { action: 'device-approved', recordType: 'device', recordId: r.id, summary: `${parent.name} approved ${name ?? label(r)}${memberName(r.requested_by) ? ` for ${memberName(r.requested_by)}` : ''}` });
     app.bus.publish('members');
     return { ok: true };
   });
@@ -514,6 +531,9 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     const parent = deps.confirmParent(req, body.parentPin);
     decide(r, 'rejected', parent.id);
     deps.activity(req, { action: 'device-rejected', recordType: 'device', recordId: r.id, summary: `${parent.name} turned down ${label(r)}${memberName(r.requested_by) ? ` (asked for by ${memberName(r.requested_by)})` : ''}` });
+    // Someone who joined with a "someone new" invite on this device: turning it down undoes the join, so they
+    // can no longer sign in anywhere (their sessions go with them).
+    if (r.joined_member_id && memberName(r.joined_member_id) && memberRole(r.joined_member_id) !== 'admin') deps.removeJoinedMember(req, r.joined_member_id, parent);
     app.bus.publish('members');
     return { ok: true };
   });
@@ -633,6 +653,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       const row = store.byId(r.id)!;
       req.hearthDevice = row;
       if (row.kind === 'display') deps.startDisplaySession(req, reply, row);
+      // They already proved who they are when asking (their link, or name and PIN): no second sign-in.
+      else if (row.requested_by && (row.requested_via === 'invite' || row.requested_via === 'sign-in')) deps.startMemberSession(req, reply, row);
       deps.activity(req, { action: 'device-joined', recordType: 'device', recordId: row.id, summary: `${label(row)} is now a trusted device`, memberId: null });
       return { status: 'approved', kind: row.kind, via: row.requested_via, expiresAt: null };
     }

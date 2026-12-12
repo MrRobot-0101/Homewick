@@ -12,12 +12,16 @@
 .lic-table thead th { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
 .lic-table td, .lic-table thead th:not(:first-child) { width: 5.5rem; text-align: center; }
 .lic-table tbody th { font-weight: 500; }
+/* Narrow phones, or large text: the two edition columns shrink to their content so the table fits the screen. */
+@media (max-width: 479px) {
+  .lic-table th, .lic-table td { padding: var(--space-2); }
+  .lic-table td, .lic-table thead th:not(:first-child) { width: 1%; }
+  .lic-table thead th { letter-spacing: 0.02em; }
+  .lic-table tbody th { overflow-wrap: break-word; hyphens: auto; }
+  .lic-table td, .lic-table thead th:not(:first-child) { white-space: nowrap; }
+}
 .lic-table__group th { background: var(--surface-2); font-weight: 700; color: var(--text-2); }
 .lic-table tr.is-locked th[scope='row']::after { content: ''; }
 .lic-yes { color: var(--success); display: inline-flex; }
 .lic-no { color: var(--text-3); display: inline-flex; }
-.lic-faq { margin: 0; display: grid; gap: var(--space-1); }
-.lic-faq dt { font-weight: 700; margin-top: var(--space-2); }
-.lic-faq dt:first-child { margin-top: 0; }
-.lic-faq dd { margin: 0; color: var(--text-2); line-height: 1.5; }
 .set-buttons a.h-btn { text-decoration: none; }

@@ -73,7 +73,7 @@ export function UpcomingPage() {
                   body={
                     u.undated.count > 0
                       ? `${u.undated.count} regular ${u.undated.count === 1 ? 'cost has' : 'costs have'} no payment day yet (about ${gbp0(u.undated.monthly)} a month). Give them a day of the month and they appear here.`
-                      : 'Add your direct debits and subscriptions with the day they go out, and Homewick lines them up here with a running total.'
+                      : 'Add your direct debits and subscriptions with the day they go out.'
                   }
                   action={
                     <Link to="/money/costs" className="h-btn h-btn--primary">
@@ -172,7 +172,6 @@ export function UpcomingPage() {
                         ))}
                       </ul>
                     </Card>
-                    <p className="money-quiet">Worth making sure there is enough in the account the day before.</p>
                   </section>
                 )}
                 {u.undated.count > 0 && (
@@ -183,7 +182,7 @@ export function UpcomingPage() {
                     </p>
                   </Card>
                 )}
-                <NoBankNote>Homewick never connects to your bank. These dates and amounts are the ones you have given it; large and yearly payments get a reminder three days before.</NoBankNote>
+                <NoBankNote />
               </div>
             </div>
           );

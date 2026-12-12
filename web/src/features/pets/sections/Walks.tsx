@@ -58,7 +58,7 @@ export function WalksSection({ profile }: { profile: PetProfile }) {
               ))}
             </ul>
           ) : (
-            <p className="pets-quiet">No walks planned today. {isAdult ? 'Fill in the usual week and each day\'s walks appear here.' : ''}</p>
+            <p className="pets-quiet">No walks planned today.</p>
           )}
         </Card>
 
@@ -92,7 +92,7 @@ export function WalksSection({ profile }: { profile: PetProfile }) {
         </SectionTitle>
         <Card>
           <RotaGrid petId={pet.id} petName={pet.name} slots={walkSlots} rota={walkRota} editable={isAdult} />
-          <p className="pets-hint">{isAdult ? 'Tap a square to choose who walks. Whoever is down gets a reminder a quarter of an hour before.' : 'Whoever is down gets a reminder a quarter of an hour before.'}</p>
+          {isAdult && <p className="pets-hint">Tap a square to choose who walks.</p>}
         </Card>
 
         {recentWalks.length > 0 && (

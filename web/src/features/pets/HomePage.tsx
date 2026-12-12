@@ -74,7 +74,7 @@ export function HomePage() {
           title="No pets here yet"
           body={
             isAdult
-              ? 'Add your dog, cat, rabbit or goldfish. Then set up their meals, so everyone can see who has been fed — and nobody gets two breakfasts.'
+              ? 'Add your dog, cat, rabbit or goldfish.'
               : 'Ask a grown-up to add your pet. Then you can tick off feeding and walks here.'
           }
           action={
@@ -102,7 +102,7 @@ export function HomePage() {
                 <TodayBoard feeds={t.feeds} doses={t.doses} walks={t.walks} showPet={list.length > 1} />
               ) : (
                 <p className="pets-quiet">
-                  Nothing to tick off today. {isAdult ? 'Open a pet to set up their meals, medicine or walks, and they will show up here every day.' : 'A grown-up can set up meals and walks for each pet.'}
+                  Nothing to tick off today. {isAdult ? 'Open a pet to set up their meals, medicine or walks.' : 'A grown-up can set up meals and walks for each pet.'}
                 </p>
               )}
             </Card>

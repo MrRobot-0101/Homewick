@@ -414,7 +414,9 @@ export function registerMortgage(ctx: HouseCtx): MortgageStore {
     const from = start.fromLoan ? `the ${gbp(start.balance)} borrowed on ${longDate(start.date)}` : `the lender's figure on ${longDate(start.date)}`;
     const note = parts.length
       ? `Homewick's estimate, from ${from}, with ${parts.join(' and ')} and interest charged monthly at ${r.interest_rate}%. Your lender's statement is the real figure.`
-      : `Nothing has been paid since ${from}, so Homewick's estimate is the same.`;
+      : start.fromLoan
+        ? `Same as the ${gbp(start.balance)} borrowed: nothing paid since ${longDate(start.date)}.`
+        : `Same as your lender's figure: nothing paid since ${longDate(start.date)}.`;
     return { balance: out.balance, note };
   }
 

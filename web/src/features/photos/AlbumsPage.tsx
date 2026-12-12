@@ -17,28 +17,40 @@ function Memories({ albums }: { albums: Album[] }) {
   const navigate = useNavigate();
   const titles = useMemo(() => new Map(albums.map((a) => [a.id, a.title])), [albums]);
   const photos = q.data ?? [];
+  // One tile per album and year, not eight look-alike tiles from the same day out: the first photo, and how many more.
+  const groups = useMemo(() => {
+    const out = new Map<string, Photo[]>();
+    for (const p of photos) {
+      const key = `${p.albumId}|${yearsAgoLabel(p)}`;
+      out.set(key, [...(out.get(key) ?? []), p]);
+    }
+    return [...out.values()];
+  }, [photos]);
   if (!photos.length) return null;
 
   return (
     <section className="ph-memories" aria-label="On this day">
       <SectionTitle>On this day</SectionTitle>
       <div className="ph-memories__strip">
-        {photos.map((p: Photo) => {
+        {groups.map((group) => {
+          const p = group[0];
           const label = yearsAgoLabel(p);
           const album = titles.get(p.albumId);
+          const count = group.length > 1 ? `${group.length} photos` : '';
           return (
             <button
               key={p.id}
               type="button"
               className="ph-memory"
               style={{ aspectRatio: String(Math.min(1.5, Math.max(0.7, aspectOf(p)))) }}
-              aria-label={[label, album, p.caption].filter(Boolean).join(' — ')}
+              aria-label={[label, album, count || p.caption].filter(Boolean).join(' — ')}
               onClick={() => navigate(`/photos/${p.albumId}/p/${p.id}`, { state: { lightbox: true } })}
             >
               <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
               <span className="ph-memory__label">
                 <strong>{label}</strong>{' '}
                 {album && <span>{album}</span>}
+                {count && <span> · {count}</span>}
               </span>
             </button>
           );
@@ -119,7 +131,7 @@ function FirstAlbum({ onNew }: { onNew: () => void }) {
         </span>
       </div>
       <h2>Start the family album</h2>
-      <p className="muted">Make an album for a holiday, a day out or a birthday, and everyone can add their photos to it. Favourites turn up on the wall display.</p>
+      <p className="muted">An album for a holiday, a day out or a birthday. Favourites show on the wall display.</p>
       <Button variant="primary" size="lg" icon={<Plus size={20} />} onClick={onNew}>
         Create your first album
       </Button>

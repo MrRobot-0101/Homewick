@@ -43,8 +43,8 @@ const BUILT_IN_STARTERS: Starter[] = [
 
 /** The AI notice under the composer: what Ember is, and where messages go. */
 function AiNotice({ chat, cloud, child }: { chat: boolean; cloud: string | null; child: boolean }) {
-  const where = !chat ? 'Answered by Homewick on your own server.' : cloud ? `Messages are sent to ${cloud} to answer.` : 'Answered on your own network; nothing is sent to an AI company.';
-  return <p className="ember-chat__notice">{child ? `Ember is a computer helper and can get things wrong. Ask a grown-up if you're not sure. Your grown-ups can read your chats with Ember. ${where}` : `Ember is AI and can make mistakes, so check anything important. ${where}`}</p>;
+  const where = !chat ? 'Answered by Homewick on your own server.' : cloud ? `Messages are sent to ${cloud}.` : 'Answered on your own network.';
+  return <p className="ember-chat__notice">{child ? `Ember is a computer helper and can get things wrong. Your grown-ups can read your chats. ${where}` : `Ember is AI and can make mistakes. ${where}`}</p>;
 }
 
 /**
@@ -198,9 +198,10 @@ export default function AssistantFeature() {
             </IconButton>
           )}
           {!napping && (
-            <IconButton label="Conversations" onClick={() => setHistoryOpen(true)}>
-              <History size={21} />
-            </IconButton>
+            // A word beside the clock, so it's clear on a touch screen (no hover tooltip there).
+            <Button variant="ghost" size="sm" icon={<History size={20} aria-hidden />} onClick={() => setHistoryOpen(true)}>
+              Past chats
+            </Button>
           )}
         </div>
       </header>

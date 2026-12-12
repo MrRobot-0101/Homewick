@@ -99,9 +99,27 @@ export function useRecipientNames(): (r: GiftRecipient) => string {
   }, [members, people]);
 }
 
-/** "Sam's birthday" reads better as "Your birthday" to Sam. */
-export function occasionTitle(o: Pick<OccasionView, 'kind' | 'title' | 'memberIds'>, meId: ID | null | undefined): string {
-  return o.kind === 'birthday' && meId && o.memberIds.length === 1 && o.memberIds[0] === meId ? 'Your birthday' : o.title;
+/**
+ * "Sam's birthday" reads better as "Your birthday" to Sam. "Our wedding anniversary" is Kate and Tom's: anyone else
+ * (the children) sees "Kate and Tom's wedding anniversary". Only the words shown change, never the saved title.
+ */
+export function occasionTitle(o: Pick<OccasionView, 'kind' | 'title' | 'memberIds'>, meId: ID | null | undefined, names?: Map<ID, string>): string {
+  if (o.kind === 'birthday' && meId && o.memberIds.length === 1 && o.memberIds[0] === meId) return 'Your birthday';
+  if (names && /^our\s/i.test(o.title) && o.memberIds.length > 0 && !(meId && o.memberIds.includes(meId))) {
+    const who = o.memberIds.map((id) => names.get(id)).filter((n): n is string => !!n);
+    if (who.length === o.memberIds.length) {
+      const list = who.length === 1 ? who[0] : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`;
+      return `${list}'s ${o.title.slice(4)}`;
+    }
+  }
+  return o.title;
+}
+
+/** occasionTitle for the signed-in person, with the family's names to hand. */
+export function useOccasionTitle(meId: ID | null | undefined): (o: Pick<OccasionView, 'kind' | 'title' | 'memberIds'>) => string {
+  const members = useMembers();
+  const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
+  return (o) => occasionTitle(o, meId, names);
 }
 
 /* ───────────────────────────────── Wishlists ───────────────────────────────── */

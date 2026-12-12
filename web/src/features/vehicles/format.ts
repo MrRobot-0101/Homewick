@@ -1,5 +1,6 @@
 import { differenceInCalendarDays, format, formatDistanceToNowStrict, parseISO } from 'date-fns';
 import type { IsoDate, VehicleFuel, VehicleKeyDate, VehicleKeyDateKind, VehicleSummary } from '@hearth/shared';
+import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const todayIso = (): IsoDate => iso(new Date());
@@ -40,6 +41,11 @@ export function dueLabel(daysLeft: number): string {
   if (daysLeft < 0) return -daysLeft <= 60 ? `${-daysLeft} days ago` : `about ${Math.round(-daysLeft / 30.4)} months ago`;
   if (daysLeft <= 60) return `in ${daysLeft} days`;
   if (daysLeft < 350) return `in about ${Math.round(daysLeft / 30.4)} months`;
+  // Up to two years, months say more than "about a year" (and match "in 14 months" elsewhere).
+  if (daysLeft < 730) {
+    const months = Math.round(daysLeft / 30.4);
+    return months === 12 ? 'in about a year' : `in ${months} months`;
+  }
   const years = Math.round(daysLeft / 365);
   return years <= 1 ? 'in about a year' : `in about ${years} years`;
 }
@@ -63,13 +69,8 @@ export function duration(hours: number): string {
 /** "AB12 CDE" from "AB12CDE" (other formats are left alone). */
 export const plate = (registration: string): string => (/^[A-Z]{2}\d{2}[A-Z]{3}$/.test(registration) ? `${registration.slice(0, 4)} ${registration.slice(4)}` : registration);
 
-/** A number typed into a form: "1,234.5" → 1234.5; empty → null; rubbish → NaN. */
-export function parseNum(text: string): number | null {
-  const cleaned = text.replace(/[£,\s]/g, '');
-  if (cleaned === '') return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : Number.NaN;
-}
+/** A number typed into a form: "1,234.5" → 1234.5; "12,50" → 12.5; empty → null; rubbish → NaN. */
+export const parseNum = (text: string): number | null => parseTypedNumber(text);
 export const str = (n: number | null | undefined): string => (n === null || n === undefined ? '' : String(n));
 
 export const FUELS: { value: VehicleFuel; label: string }[] = [

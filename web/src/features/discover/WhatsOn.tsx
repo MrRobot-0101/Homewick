@@ -99,8 +99,8 @@ export function WhatsOn({ onAdd }: { onAdd: (draft: CalendarDraft) => void }) {
             title="Shows and gigs near you"
             body={
               isAdmin
-                ? `Homewick can list musicals, theatre, gigs and family shows near ${settings?.locationName || 'home'} using Ticketmaster. Add a free API key to switch it on.`
-                : `Homewick can list musicals, theatre, gigs and family shows near ${settings?.locationName || 'home'}, but it hasn't been switched on yet. Ask a family admin to add a free Ticketmaster key in Settings.`
+                ? `Add a free Ticketmaster API key to list shows and gigs near ${settings?.locationName || 'home'}.`
+                : `Ask a family admin to add a free Ticketmaster key in Settings to list shows and gigs near ${settings?.locationName || 'home'}.`
             }
             action={
               isAdmin ? (

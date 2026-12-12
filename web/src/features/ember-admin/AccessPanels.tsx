@@ -30,7 +30,7 @@ export function AccessPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="Household access"
-      description="Children can only use Ember once you approve them here, and always with the children's safeguards: no money, no one's location, no browsing, nothing destructive, no settings."
+      description="Children need your approval here, and always get the children's safeguards: no money, locations, browsing or settings."
     >
       <Panel flush>
         <ul className="emb-rows">
@@ -47,8 +47,9 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
   const set = useSetMemberAccess();
   const child = member.role === 'child';
   const groups = [...new Set(state.tools.filter((t) => !child || t.children).map((t) => t.group))];
+  // Only switching a child on asks for the PIN; changing an approved child's limits doesn't.
   const save = (patch: Partial<EmberMemberAccess>) =>
-    set.mutate({ id: member.memberId, input: { enabled: patch.enabled ?? member.enabled, dailyMessages: patch.dailyMessages ?? member.dailyMessages, groups: patch.groups !== undefined ? patch.groups : member.groups, localOnly: patch.localOnly ?? member.localOnly } });
+    set.mutate({ id: member.memberId, child: child && !member.enabled, name: member.name, input: { enabled: patch.enabled ?? member.enabled, dailyMessages: patch.dailyMessages ?? member.dailyMessages, groups: patch.groups !== undefined ? patch.groups : member.groups, localOnly: patch.localOnly ?? member.localOnly } });
   return (
     <li className="emb-row emb-row--stack">
       <Switch
@@ -76,7 +77,7 @@ function MemberRow({ state, member }: { state: EmberAdminState; member: EmberMem
         <Advanced label={`Limits for ${member.name}`}>
           <NumberField label="AI messages a day" hint="Empty: the household's per-person limit" nullable max={5000} value={member.dailyMessages} onChange={(v) => save({ dailyMessages: v })} />
           <Switch checked={member.localOnly} onChange={(v) => save({ localOnly: v })} label="Only local AI" description="Nothing this person types is sent to a cloud provider." />
-          <FormGroup label="What Ember can help with" hint="Unselect areas Ember shouldn't touch for this person.">
+          <FormGroup label="What Ember can help with">
             <div className="emb-chips">
               {groups.map((g) => {
                 const on = member.groups === null || member.groups.includes(g);
@@ -129,14 +130,12 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="Safeguarding"
-      description="Ember's own checks run on every message, on what its tools read and on every reply, whichever provider answers. They can't be switched off: what you set here only adds to them."
+      description="Ember's own checks always run, whichever provider answers. What you set here adds to them."
     >
       <Panel>
         <Notice tone="info" icon={<Lock size={16} />} title="Always on">
-          Sexual content involving children, grooming, weapons and dangerous instructions, threats, attempts to get round Ember's rules, and requests for keys or passwords are always refused.
-          Anyone mentioning self-harm gets a kind reply with where to find help. Children are kept from sexual content, drugs, alcohol, gambling and graphic violence, and a child asking for help is
-          pointed to a trusted adult and Childline. Admins can read children's chats word for word, and every grown-up is alerted when Ember stops something a child sent. Grown-ups'
-          chats stay private.
+          Sexual content involving children, grooming, weapons, threats and requests for passwords are always refused. Anyone mentioning self-harm is shown where to find help. Children are kept
+          from adult topics and pointed to a trusted adult and Childline. Admins can read children's chats, and grown-ups are alerted when Ember stops something a child sent.
         </Notice>
         <FormGroup label="Also restrict for children">
           <div className="emb-chips">
@@ -147,7 +146,7 @@ export function SafeguardingPanel({ state }: { state: EmberAdminState }) {
             ))}
           </div>
         </FormGroup>
-        <FormGroup label="Restrict for everyone" hint="For example gambling, for the whole household. Learning about a subject is still answered, carefully.">
+        <FormGroup label="Restrict for everyone">
           <div className="emb-chips">
             {ADDABLE.map((c) => (
               <Chip key={c} selected={s.householdRestricted.includes(c)} onClick={() => toggle('householdRestricted', c)}>
@@ -198,7 +197,7 @@ export function BlockedContentPanel({ state }: { state: EmberAdminState }) {
     rules.add.mutate({ text: text.trim(), scope }, { onSuccess: () => setText('') });
   };
   return (
-    <SettingsSection title="Blocked words and phrases" description="Your own additions. Matching ignores capitals, accents, look-alike letters, spacing and number swaps (s3x), and only matches whole words, so “ass” won’t block “class”.">
+    <SettingsSection title="Blocked words and phrases" description="Whole words only, so “ass” won’t block “class”.">
       <Panel>
         <form className="set-inline set-inline--grow" onSubmit={add}>
           <TextInput aria-label="Word or phrase" placeholder="A word or phrase" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} />
@@ -271,20 +270,20 @@ export function ToolsPanel({ state }: { state: EmberAdminState }) {
   return (
     <SettingsSection
       title="Tool permissions"
-      description="What Ember can look up and change. It always acts as the person asking, with their own permissions. Significant changes wait for that person to tap Confirm."
+      description="Ember acts with the asking person's own permissions, and they confirm big changes."
     >
       <Panel>
         <Switch
           checked={c.money}
           onChange={(v) => save.mutate((x) => ({ ...x, tools: { ...x.tools, money: v } }))}
           label="Money"
-          description="Let Ember read budgets and log spending for grown-ups. Off by default."
+          description="Read budgets and log spending, for grown-ups."
         />
         <Switch
           checked={c.smarthome}
           onChange={(v) => save.mutate((x) => ({ ...x, tools: { ...x.tools, smarthome: v } }))}
           label="Smart home"
-          description="Lights, scenes and heating, after confirming. Locks, alarms and garage doors are never available to Ember."
+          description="Lights, scenes and heating. Locks, alarms and garage doors are never available to Ember."
         />
         <Advanced label="Every tool">
           {[...byGroup.entries()].map(([group, tools]) => (

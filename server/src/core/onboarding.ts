@@ -22,7 +22,8 @@ export const onboardingMigrations: Migration[] = [
   },
 ];
 
-export const ONBOARDING_STEPS: readonly OnboardingStepId[] = ['household', 'family', 'permissions', 'property', 'vehicles', 'pets', 'dietary', 'integrations', 'areas'];
+// "Which parts to use" comes second, so a family switches off what it won't use before being asked to fill it in.
+export const ONBOARDING_STEPS: readonly OnboardingStepId[] = ['household', 'areas', 'family', 'permissions', 'property', 'vehicles', 'pets', 'dietary', 'integrations'];
 
 /** Steps that belong to a switchable area: hidden while that area is off. */
 const STEP_MODULE: Partial<Record<OnboardingStepId, string>> = { property: 'house', vehicles: 'vehicles', pets: 'pets', dietary: 'meals' };

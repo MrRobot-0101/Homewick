@@ -495,7 +495,8 @@ function weekKey(date: string): string {
 }
 
 /**
- * Which verified backups to keep: the newest of each of the last `keepNightly` days that have one, and
+ * Which verified backups to keep: the newest of each of the last `keepNightly` days that have one (and that
+ * day's first, so a backup made by hand never replaces the one made earlier that day), and
  * the newest of each of the last `keepWeekly` weeks. The newest verified backup is always kept, and so are
  * the newest PRE_UPGRADE_KEEP backups made before an update (they do not take a day's or a week's place:
  * they are what going back to the previous version restores). Unverified backups are never "kept" (they
@@ -527,6 +528,11 @@ export function planRetention(
       weekly.add(b.name);
     }
   }
+  // A backup made with "Back up now" never pushes out that day's earlier copy (last night's, say, made before a
+  // mistake): each kept day keeps its first backup as well as its newest.
+  const firstOfDay = new Map<string, string>();
+  for (const b of verified) if (b.kind !== 'pre-upgrade') firstOfDay.set(localDate(tz, new Date(b.createdAt)), b.name);
+  for (const day of days) keep.add(firstOfDay.get(day)!);
   if (verified[0]) keep.add(verified[0].name);
   return { keep, weekly };
 }
@@ -985,7 +991,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     let healthMessage: string;
     if (!s.enabled && !lastVerified) {
       health = 'off';
-      healthMessage = "Homewick's own backups are switched off. Any backups you make another way are not visible to Homewick, so it can't check them.";
+      healthMessage = "Homewick's own backups are switched off. It can't check backups made another way.";
     } else if (lastAttempt?.state === 'failed' && (!lastVerified || lastAttempt.startedAt > lastVerified.startedAt)) {
       health = 'error';
       healthMessage = `The last backup didn't work: ${lastAttempt.message ?? 'no reason given'}`;
@@ -1025,11 +1031,11 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       kept,
       totalBytes: await diskBytes(),
       included: [
-        { what: 'The database', detail: 'Everything you have entered, every setting and every sign-in, copied safely while Homewick runs' },
+        { what: 'The database', detail: 'Everything you have entered, every setting and every sign-in' },
         { what: 'Photos', detail: `${photos.length.toLocaleString('en-GB')} files, ${formatBytes(sum(photos))}` },
         { what: 'Attached documents', detail: `${attachments.length.toLocaleString('en-GB')} files, ${formatBytes(sum(attachments))}` },
         { what: 'Version and database updates', detail: `Homewick ${appVersion()} and the list of database updates applied` },
-        { what: 'A manifest', detail: 'Size and checksum of every file, so each copy can be checked' },
+        { what: 'A manifest', detail: 'Size and checksum of every file' },
       ],
       managed: managedInfo(),
     };

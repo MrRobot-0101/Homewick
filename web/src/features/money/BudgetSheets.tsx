@@ -56,7 +56,8 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const value = parseAmount(amount);
-    if (value === null || Number.isNaN(value) || value <= 0) return setError(refund ? 'Type how much came back' : 'Type how much was spent');
+    if (value === null || Number.isNaN(value) || value <= 0) return setError(refund ? 'Type how much came back, above £0' : 'Type an amount above £0, like 12.50');
+    if (value > 10_000_000) return setError('That is more than £10 million. Check the amount.');
     if (!isDate(date)) return setError('Choose the day');
     // Present spending is private to whoever logs it unless they say otherwise; nothing else can be.
     const privacy = chosen === 'gifts' ? { private: keepPrivate } : editing?.private ? { private: false } : {};
@@ -123,7 +124,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
               label="Keep this to myself"
               description={
                 keepPrivate
-                  ? 'Other grown-ups see only a total for presents — not what it was, who it is for or what it cost on its own. It still counts in the budget.'
+                  ? 'Other grown-ups see only a total for presents, not what it was or who it is for.'
                   : 'Every grown-up in the family will see this, note included.'
               }
             />
@@ -155,7 +156,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
             checked={refund}
             onChange={setRefund}
             label="This is a refund"
-            description="Money that came back (a return, say). It comes off this month’s spending in that category."
+            description="Money that came back, such as a return."
           />
         )}
       </form>
@@ -251,13 +252,13 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
         <div className="money-field">
           <span className="h-field__label">Whose is it?</span>
           <PeoplePicker value={who} onChange={setWho} single label="Whose income" />
-          <span className="h-field__hint">Leave everyone unticked for money that belongs to the household, like child benefit.</span>
+          <span className="h-field__hint">Leave everyone unticked for household money, like child benefit.</span>
         </div>
         <Field label="What is it?" error={errors.label}>
           <TextInput value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} placeholder="Take-home pay, child benefit…" />
         </Field>
         <div className="money-form__row">
-          <Field label="Amount each time" hint="After tax — what actually lands in the account." error={errors.amount}>
+          <Field label="Amount each time" hint="After tax." error={errors.amount}>
             <AmountInput value={amount} onChange={setAmount} />
           </Field>
           <Field label="How often">
@@ -271,11 +272,11 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
           </Field>
         </div>
         {monthBased ? (
-          <Field label="Pay day (day of the month)" hint="Optional — it lets Homewick show pay days next to what is going out." error={errors.payDay}>
+          <Field label="Pay day (day of the month)" hint="Optional." error={errors.payDay}>
             <TextInput inputMode="numeric" value={payDay} onChange={(e) => setPayDay(e.target.value)} placeholder="28" />
           </Field>
         ) : (
-          <Field label="Next pay day" hint="Optional — Homewick works out the ones after it.">
+          <Field label="Next pay day" hint="Optional.">
             <TextInput type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
           </Field>
         )}
@@ -368,7 +369,7 @@ export function CategorySheet({ target, onClose }: { target: CategoryTarget | nu
             </div>
           </>
         )}
-        <Field label="Budget for a month" hint="Leave empty if you do not want a limit on this one." error={errors.limit}>
+        <Field label="Budget for a month" hint="Leave empty for no limit." error={errors.limit}>
           <AmountInput value={limit} onChange={setLimit} placeholder="No limit" autoFocus={Boolean(editing) || Boolean(target?.suggestion)} />
         </Field>
       </form>

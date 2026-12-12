@@ -56,6 +56,10 @@ export interface AssistantState {
   providers: ProviderService;
   budget: Budget;
   toolLimiter: ToolRateLimiter;
+  /** Counts calendar changes since the server started, so the wall display's briefing is rewritten after one. */
+  eventsVersion: number;
+  /** `eventsVersion` when the household (wall display) briefing was last written. */
+  householdBriefingVersion: number;
 }
 
 /** Chat: 30 messages per member per 10 minutes. */
@@ -83,6 +87,8 @@ export function initState(app: FastifyInstance, store: AssistantStore): Assistan
     providers: null as unknown as ProviderService,
     budget: null as unknown as Budget,
     toolLimiter: new ToolRateLimiter(),
+    eventsVersion: 0,
+    householdBriefingVersion: 0,
   };
   // Homewick Cloud: decided by the server's environment alone, never by anything saved or sent.
   const gateway = gatewayOf(app);

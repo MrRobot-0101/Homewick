@@ -27,6 +27,8 @@ export function dayLabel(date: IsoDate): string {
   const d = parseISO(date);
   return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'd MMM yyyy');
 }
+/** "15 Jan 2026": always with the year, for records read beside a date in another year. */
+export const yearLabel = (date: IsoDate): string => format(parseISO(date), 'd MMM yyyy');
 /** "7 December 2026". */
 export const longDate = (date: IsoDate): string => format(parseISO(date), 'd MMMM yyyy');
 /** "7 Dec". */

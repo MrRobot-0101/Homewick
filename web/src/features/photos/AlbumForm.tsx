@@ -171,7 +171,7 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
             enterKeyHint="done"
           />
         </Field>
-        <Field label="Date" hint="Roughly when it happened — albums are kept in date order.">
+        <Field label="Date" hint="Roughly when it happened.">
           <TextInput
             type="date"
             value={date}
@@ -185,7 +185,7 @@ export function AlbumForm({ open, onClose, album, onSaved }: { open: boolean; on
           <TextArea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Who was there, what you got up to…" maxLength={1000} rows={3} />
         </Field>
         {hasEvents && (
-          <Field label="Calendar event" hint="Link the album to an event and it shows up there too.">
+          <Field label="Calendar event">
             <Select value={eventId} onChange={(e) => pickEvent(e.target.value)}>
               <option value="">Not linked</option>
               {linkedOutside && album?.eventId && <option value={album.eventId}>{linked.data?.title ?? 'Linked event'}</option>}

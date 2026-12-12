@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, CircleMinus, ExternalLink } from 'lucide-react';
 import type { ProviderInfo, ProviderLicenceStatus, ProvidersOverview, ProviderState } from '@hearth/shared';
 import { api } from '../../lib/api';
-import { LoadingBlock, Switch, toast, toastError } from '../../ui';
+import { LoadingBlock, Switch, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, Panel, Pill, type Tone } from './components';
 
@@ -68,15 +68,30 @@ export function ProvidersPanel() {
   if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const { deployment, commercial, providers } = q.data;
   const active = providers.filter((p) => p.state === 'active').length;
+  /** Switching off the only weather provider stops the forecast and the weather-based ideas: say so first. */
+  const onToggle = async (p: ProviderInfo, enabled: boolean) => {
+    const lastWeather = !enabled && p.category === 'weather' && !providers.some((x) => x.id !== p.id && x.category === 'weather' && x.state === 'active');
+    if (
+      lastWeather &&
+      !(await confirmDialog({
+        title: `Switch off ${p.label}?`,
+        body: 'It is the only weather provider running, so the weather on Today and in Discover will stop.',
+        confirmLabel: 'Switch off',
+        danger: true,
+      }))
+    )
+      return;
+    toggle.mutate({ id: p.id, enabled });
+  };
 
   return (
     <SettingsSection
       title="Data providers"
       description={
         <>
-          Where weather, places, events and offers come from, and what each provider’s licence allows. This server is{' '}
+          Where weather, places, events and offers come from. This server is{' '}
           <strong>{deployment === 'cloud' ? 'Homewick Cloud' : 'self-hosted'}</strong>
-          {commercial ? ', run commercially' : ', for personal use'}. A provider only runs when its licence allows it here; agreements and keys are set by whoever runs the server.
+          {commercial ? ', run commercially' : ', for personal use'}.
         </>
       }
       actions={<Pill tone={active ? 'success' : 'neutral'}>{active === 1 ? '1 running' : `${active} running`}</Pill>}
@@ -84,7 +99,7 @@ export function ProvidersPanel() {
       <Panel>
         <ul className="set-rows">
           {providers.map((p) => (
-            <ProviderRow key={p.id} p={p} busy={toggle.isPending && toggle.variables?.id === p.id} onToggle={(enabled) => toggle.mutate({ id: p.id, enabled })} />
+            <ProviderRow key={p.id} p={p} busy={toggle.isPending && toggle.variables?.id === p.id} onToggle={(enabled) => void onToggle(p, enabled)} />
           ))}
         </ul>
       </Panel>
@@ -105,7 +120,10 @@ function ProviderRow({ p, busy, onToggle }: { p: ProviderInfo; busy: boolean; on
         <div className="set-row__meta">
           <span className="set-meta">{p.stateMessage}</span>
         </div>
+        {/* The licence's small print, for whoever runs the server: folded away so the list stays readable. */}
         <p className="set-meta set-provider__summary">{p.licence.summary}</p>
+        <details className="set-provider__more">
+          <summary>Technical details</summary>
         <div className="set-provider__perms" aria-label="What the licence allows">
           {PERMISSIONS.map(([key, label]) => {
             const allowed = Boolean(p.permissions[key]);
@@ -159,6 +177,7 @@ function ProviderRow({ p, busy, onToggle }: { p: ProviderInfo; busy: boolean; on
             </>
           )}
         </dl>
+        </details>
       </div>
       <div className="set-row__actions">
         {p.switchable ? (

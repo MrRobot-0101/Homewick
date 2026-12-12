@@ -12,7 +12,7 @@ import { Lightbox } from './Lightbox';
 import { Menu } from './Menu';
 import { PhotoGrid } from './PhotoGrid';
 import { UploadPanel } from './UploadPanel';
-import { bulkFailureMessage, forgetAlbum, isAccessDenied, useAlbum, useBulkFavourite, useDeleteAlbum, useDeletePhotos, useMovePhotos, useUpdateAlbum } from './data';
+import { bulkFailureMessage, forgetAlbum, isAccessDenied, useAlbum, useBulkFavourite, useDeleteAlbum, useDeletePhotos, useMovePhotos, useRemoveRights, useUpdateAlbum } from './data';
 import { albumDateLong, photoCountLabel, plural } from './format';
 import { enqueueUploads } from './uploads';
 
@@ -96,6 +96,10 @@ function SelectionBar({
   const [picking, setPicking] = useState(false);
   const n = chosen.length;
   const none = n === 0;
+  const rights = useRemoveRights();
+  // Children can delete or move only the photos they added.
+  const mayRemove = chosen.every(rights.photo);
+  const removeNote = mayRemove ? '' : ' (only a grown-up can, for photos other people added)';
   const allFavourite = n > 0 && chosen.every((p) => p.favorite);
   const ids = chosen.map((p) => p.id);
 
@@ -154,10 +158,10 @@ function SelectionBar({
       <IconButton label={allFavourite ? 'Take off the wall display' : 'Show on the wall display'} disabled={none} onClick={onFavourite}>
         {allFavourite ? <HeartOff size={21} /> : <Heart size={21} />}
       </IconButton>
-      <IconButton label="Move to another album" disabled={none} onClick={() => setPicking(true)}>
+      <IconButton label={`Move to another album${removeNote}`} disabled={none || !mayRemove} onClick={() => setPicking(true)}>
         <FolderInput size={21} />
       </IconButton>
-      <IconButton label="Delete" disabled={none} onClick={onDelete}>
+      <IconButton label={`Delete${removeNote}`} disabled={none || !mayRemove} onClick={onDelete}>
         <Trash2 size={21} />
       </IconButton>
       <Menu
@@ -188,6 +192,7 @@ export function AlbumPage() {
   const revoked = denied ? q.data : undefined;
   const lostAccess = lostId === albumId || Boolean(revoked);
   const deleteAlbum = useDeleteAlbum();
+  const rights = useRemoveRights();
 
   const [editing, setEditing] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -400,7 +405,8 @@ export function AlbumPage() {
               label="Album options"
               items={[
                 { label: 'Edit album', icon: <Pencil size={18} />, onSelect: () => setEditing(true) },
-                { label: 'Delete album', icon: <Trash2 size={18} />, onSelect: onDeleteAlbum, danger: true },
+                // A child can't delete a family album, only one of their own with only their photos in it.
+                ...(rights.album(album, photos) ? [{ label: 'Delete album', icon: <Trash2 size={18} />, onSelect: onDeleteAlbum, danger: true }] : []),
               ]}
             />
           </>
@@ -422,7 +428,7 @@ export function AlbumPage() {
         <EmptyState
           icon={<ImagePlus size={40} />}
           title="No photos in here yet"
-          body="Add a few from your phone or computer — everyone in the family will see them."
+          body={album.private ? 'Add photos. Only you will see them.' : 'Everyone in the family will see them.'}
           action={
             <Button variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
               Add photos

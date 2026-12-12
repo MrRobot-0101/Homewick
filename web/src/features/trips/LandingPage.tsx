@@ -6,6 +6,7 @@ import type { TripSummary } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Button, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useNextTrip, useTravelDocuments, useTrips } from './api';
 import { dateRange, deadlineLine, documentName, nightsLabel, STATUS_LABEL, timeLeft, useToday } from './format';
 import { DayEntry, LevelIcon, LoadError, People, Pill, TripCover, tripStyle } from './parts';
@@ -91,7 +92,7 @@ function DocumentsEntry({ adult }: { adult: boolean }) {
     line = `${owner} ${worst.type === 'passport' ? 'passport' : documentName(worst)}: ${timeLeft(worst.expiryDate, today).toLowerCase()}`;
   }
   else if (passports) line = adult ? `${passports} ${passports === 1 ? 'passport' : 'passports'} saved — all with plenty of time left` : 'Your passport has plenty of time left';
-  else line = adult ? 'Save everyone’s passport dates and Homewick will check them against each trip' : 'A grown-up can add your passport here';
+  else line = adult ? 'Save everyone’s passport dates' : 'A grown-up can add your passport here';
   return (
     <Link to="/trips/documents" className={clsx('trips-docsentry', worst && (worst.status === 'expired' ? 'is-danger' : 'is-warning'))}>
       <span className="trips-docsentry__icon" aria-hidden>
@@ -131,9 +132,13 @@ export function LandingPage() {
       className="trips"
       actions={
         isAdult && (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
-            Plan a trip
-          </Button>
+          <PlusLock feature="trips.manage">
+            {(locked) => (
+              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)} disabled={locked}>
+                Plan a trip {locked && <PlusBadge />}
+              </Button>
+            )}
+          </PlusLock>
         )
       }
     >
@@ -147,14 +152,18 @@ export function LandingPage() {
           title="Where shall we go?"
           body={
             isAdult
-              ? 'Add your next holiday — or just an idea — and Homewick will keep the bookings, the plan, the packing lists and the countdown in one place.'
-              : 'No trips yet. Ask a grown-up to add the next holiday, then you can count down the sleeps and vote for things to do.'
+              ? 'Add your next holiday, or just an idea.'
+              : 'No trips yet. Ask a grown-up to add the next holiday.'
           }
           action={
             isAdult && (
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
-                Plan a trip
-              </Button>
+              <PlusLock feature="trips.manage">
+                {(locked) => (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)} disabled={locked}>
+                    Plan a trip {locked && <PlusBadge />}
+                  </Button>
+                )}
+              </PlusLock>
             )
           }
         />

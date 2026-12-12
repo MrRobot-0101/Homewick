@@ -117,7 +117,7 @@ function ServiceHistory({ v }: { v: VehicleDetail }) {
         Service history
       </SectionTitle>
       {v.services.length === 0 ? (
-        <p className="veh-quiet">Nothing yet. Services, MOTs, tyres and repairs go here — with the invoice, if you like — so the history is ready when you sell the car.</p>
+        <p className="veh-quiet">Nothing yet.</p>
       ) : (
         <Card padded={false}>
           <ul className="veh-rows">
@@ -213,7 +213,6 @@ export function OverviewTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'chargi
             ownerId={v.id}
             title="Documents"
             labels={['V5C log book', 'Insurance certificate', 'Finance agreement', 'MOT certificate', 'Warranty']}
-            emptyHint="Keep the V5C, insurance certificate and finance agreement here so they are to hand when you need them."
           />
         </Card>
         <Notes v={v} />

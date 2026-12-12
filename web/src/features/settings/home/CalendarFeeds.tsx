@@ -101,7 +101,7 @@ export function CalendarFeeds() {
   return (
     <SettingsSection
       title="Subscribe to a calendar link"
-      description="Shows another calendar here, read-only — a school's term dates, a club's fixtures. Homewick checks each link about every hour."
+      description="Read-only, like a school's term dates or a club's fixtures."
       actions={
         isAdult &&
         feeds.length > 0 && (
@@ -124,7 +124,7 @@ export function CalendarFeeds() {
           <EmptyState
             icon={<CalendarDays size={40} strokeWidth={1.5} />}
             title="No other calendars yet"
-            body={isAdult ? 'Add a calendar link and its events appear in Homewick, read-only, alongside your own.' : 'When an adult adds a calendar link, its events appear in Homewick alongside your own.'}
+            body={isAdult ? 'Add a calendar link to show its events here.' : 'An adult can add one.'}
             action={
               isAdult && (
                 <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing('new')}>
@@ -148,12 +148,11 @@ export function CalendarFeeds() {
         <summary>Where do I find a calendar's link?</summary>
         <div className="hs-details__body">
           <p>
-            <strong>Google Calendar.</strong> On a computer, open Google Calendar and go to Settings. Pick the calendar under "Settings for my calendars", scroll to "Integrate calendar" and copy the <strong>Secret address in iCal format</strong>.
+            <strong>Google Calendar.</strong> In its settings on a computer, under "Integrate calendar", copy the <strong>Secret address in iCal format</strong>.
           </p>
           <p>
-            <strong>School or club.</strong> Look on their website's calendar page for "Subscribe", "Sync to calendar" or "iCal feed". The link usually ends in <code>.ics</code> or starts with <code>webcal://</code>.
+            <strong>School or club.</strong> Look on their website for "Subscribe" or "iCal feed".
           </p>
-          <p>Events from these calendars can't be edited in Homewick — change them at the source and they'll follow along.</p>
         </div>
       </details>
 
@@ -263,10 +262,10 @@ function FeedModal({ feed, categories, onClose, onSaved }: { feed: CalendarFeed 
         <Field label="Name" error={showErrors && nameError}>
           <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="School term dates" maxLength={80} autoFocus={!feed} />
         </Field>
-        <Field label="Calendar link" error={showErrors && urlError} hint="An address ending in .ics, or one that starts with webcal://">
+        <Field label="Calendar link" error={showErrors && urlError}>
           <TextInput value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/calendar.ics" type="url" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         </Field>
-        <Field label="Category" hint="Sets the colour its events use in the calendar">
+        <Field label="Category">
           <Select value={categoryId ?? ''} onChange={(e) => setCategoryId(e.target.value || null)}>
             <option value="">No category</option>
             {categories.map((c) => (

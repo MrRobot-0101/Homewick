@@ -7,6 +7,7 @@ import { safeUrl } from '../format';
 import { KIND_LABELS, useOfferActions } from './data';
 import { checkedLabel, dateRange, dayYear, distanceText, endsLabel, formatMoney, priceText, releaseLabel, wasLabel } from './format';
 import { MembershipBadge, SavingLine, VerificationBadge } from './OfferCard';
+import { parseTypedNumber } from '../../../lib/typedNumber';
 
 /** Keywords that pick this offer out from its title/venue ("sandcastle waterpark"). */
 function suggestKeywords(o: Offer): string {
@@ -28,7 +29,7 @@ function PriceCheckForm({ offer: o, onDone }: { offer: Offer; onDone: () => void
   const [url, setUrl] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const n = Number(price);
+    const n = parseTypedNumber(price) ?? Number.NaN;
     const words = keywords.split(',').map((w) => w.trim()).filter((w) => w.length >= 2);
     if (!(n >= 0) || !price.trim()) return toast('Enter the standard price', 'error');
     if (!words.length) return toast('Add a word or two that names the place', 'error');
@@ -45,7 +46,7 @@ function PriceCheckForm({ offer: o, onDone }: { offer: Offer; onDone: () => void
   return (
     <form className="ofr-form ofr-pricecheck" onSubmit={submit}>
       <p className="muted ofr-small">
-        Look up the normal price on the venue’s own site and enter it here. Homewick only calls a saving confirmed against a price someone has checked; the provider’s “was” price is not enough.
+        Look up the normal price on the venue’s own site.
       </p>
       <Field label="What the price is for">
         <TextInput value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} required />

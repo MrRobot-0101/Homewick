@@ -13,7 +13,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Button, Card, Field, IconButton, Modal, Select, SectionTitle, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
-import { isDate, longDate, pence } from './format';
+import { isDate, longDate, parseAmount, pence } from './format';
 import { Pill } from './parts';
 import './PriceCap.css';
 
@@ -143,7 +143,7 @@ function OverrideSheet({ target, onClose }: { target: OverrideTarget | null; onC
     const input: EnergyPriceCapOverrideInput = { periodFrom: from, region, paymentType: payment, ...(rate ? {} : { periodTo: to }) };
     for (const f of FIGURES) {
       const raw = values[f.key].trim();
-      const n = raw === '' ? null : Number(raw.replace(/p$/i, ''));
+      const n = parseAmount(raw);
       if (n !== null && !Number.isFinite(n)) return setError(`${f.label}: enter a number in pence, like 27.03`);
       // Only send what changed on an existing row, so untouched figures keep following the file.
       if (rate && n === rate[f.key]) continue;
@@ -251,7 +251,7 @@ function FeedOptions({ cap }: { cap: EnergyPriceCapOverview }) {
   return (
     <div className="rnw-form">
       <p className="rnw-quiet">
-        Homewick can fetch new price cap figures once a day from a file at a web address you trust (format: <code>hearth-energy-price-cap</code>, version 1). If it can’t, it keeps the figures it has and says so here.
+        Fetches price cap figures once a day from a web address you trust (format: <code>hearth-energy-price-cap</code>, version 1).
       </p>
       <Field label="Price cap file address">
         <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/price-cap.json" autoComplete="off" spellCheck={false} />
@@ -345,7 +345,7 @@ export function PriceCapPanel({ cap }: { cap: EnergyPriceCapOverview }) {
                 <dd>{c.gasUnitRate !== null && c.gasStandingCharge !== null ? `${pence(c.gasUnitRate)}/kWh · ${pence(c.gasStandingCharge)}/day` : <span className="muted">No gas figures for this one</span>}</dd>
               </div>
             </dl>
-            <p className="rnw-footnote">{cap.currentNote}. This is the cap — the most a supplier can charge on a standard variable tariff — not your own tariff.</p>
+            <p className="rnw-footnote">{cap.currentNote}. This is the cap, not your own tariff.</p>
           </>
         ) : (
           <p className="rnw-quiet">{cap.staleMessage}</p>

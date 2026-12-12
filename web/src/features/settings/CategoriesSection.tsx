@@ -68,7 +68,6 @@ export function CategoriesSection() {
     <>
       <SettingsSection
         title="Categories"
-        description="Categories colour-code the calendar. The order here is the order they're offered when adding an event."
         actions={
           <Button variant="primary" icon={<Plus size={18} />} onClick={() => setDialog({ kind: 'add' })}>
             Add category
@@ -84,7 +83,7 @@ export function CategoriesSection() {
             <EmptyState
               icon={<Tags size={40} />}
               title="No categories yet"
-              body="Add a few — School, Work, Clubs — to tell events apart at a glance."
+              body="Add a few, like School, Work or Clubs."
               action={
                 <Button variant="primary" icon={<Plus size={18} />} onClick={() => setDialog({ kind: 'add' })}>
                   Add category

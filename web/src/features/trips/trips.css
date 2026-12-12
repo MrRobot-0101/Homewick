@@ -129,7 +129,7 @@
 .trips-tabs a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--space-10); padding: 0 var(--space-4); border-radius: var(--radius-full); font-weight: 650; font-size: var(--text-sm); color: var(--text-2); background: var(--surface-2); white-space: nowrap; }
 .trips-tabs a:hover { text-decoration: none; color: var(--text); }
 .trips-tabs a.is-active { background: var(--text); color: var(--bg); }
-.trips-tabs__count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-full); background: color-mix(in srgb, currentColor 18%, transparent); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.trips-tabs__count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-full); background: color-mix(in srgb, currentColor 10%, transparent); font-weight: 700; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 
 .trips-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 .trips-overview__main, .trips-overview__side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
@@ -153,7 +153,6 @@
 .trips-passports__rule { line-height: 1.45; }
 .trips-passports.is-unknown .trips-passports__rule { padding: var(--space-3); border-radius: var(--radius-md); background: var(--warning-soft); color: color-mix(in srgb, var(--warning) 70%, var(--text)); font-weight: 600; }
 .trips-passports__fix { font-size: var(--text-sm); line-height: 1.45; }
-.trips-dochint { font-size: var(--text-sm); color: var(--text-2); line-height: 1.45; }
 .trips-passports__note { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); line-height: 1.45; }
 
 .trips-about { display: flex; flex-direction: column; gap: var(--space-4); }
@@ -283,7 +282,7 @@
 .trips-budget__stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .trips-budget__stats dt { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
 .trips-budget__stats dd { margin: 0; font-size: var(--text-lg); font-weight: 650; font-variant-numeric: tabular-nums; }
-.trips-budget__sub { font-size: var(--text-sm); color: var(--text-2); }
+.trips-budget__sub, .trips-budget__stats dd.trips-budget__sub { font-size: var(--text-sm); font-weight: 400; color: var(--text-2); }
 .trips-dot { width: 10px; height: 10px; border-radius: 3px; }
 .trips-dot--booked, .trips-usedbar__booked { background: var(--info); }
 .trips-dot--spent, .trips-usedbar__spent { background: var(--accent-2); }

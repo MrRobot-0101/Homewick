@@ -2,18 +2,29 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Pencil } from 'lucide-react';
 import type { Allergen, Diet, MealSettings, MealSlot, Member, MemberFoodPrefs } from '@hearth/shared';
 import { useAuth } from '../../lib/auth';
-import { useMembers } from '../../lib/hooks';
+import { useMembers, useSettings } from '../../lib/hooks';
 import { useModuleEnabled } from '../../shell/areas';
-import { Avatar, Button, Card, Chip, EmptyState, Field, LoadingBlock, Modal, Page, Select, Switch, TextInput, toast, toastError } from '../../ui';
+import { Avatar, Button, Card, EmptyState, Field, LoadingBlock, Modal, Page, Select, Switch, TextInput, toast, toastError } from '../../ui';
 import { useFoodPrefs, useLists, useMealSettings, useRecipes, useSaveFoodPrefs, useSaveMealSettings } from './api';
 import { ALLERGENS, DIET_LABEL, DIETS, FLAG_LABEL } from './format';
-import { Group, LABEL_CAVEAT, MealsTabs, Pill, WordList } from './parts';
+import { Group, LABEL_CAVEAT, MealsTabs, Pill, ToggleChip, WordList } from './parts';
+
+/** Children of this age and over choose their own diet (matches the server). */
+const OWN_DIET_AGE = 12;
+function yearsOld(birthday: string | null | undefined): number | null {
+  if (!birthday) return null;
+  const today = new Date();
+  const [y, m, d] = birthday.split('-').map(Number);
+  let age = today.getFullYear() - y;
+  if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age -= 1;
+  return age;
+}
 
 /** Who eats what: each person's diets, allergies, dislikes and favourites — and, for grown-ups, how the family plans meals. */
 export function PeoplePage() {
   const { isAdult } = useAuth();
   return (
-    <Page title="Who eats what" subtitle="Diets, allergies and favourites — Homewick checks meals against these and warns" className="meals">
+    <Page title="Who eats what" subtitle="Diets, allergies and favourites" className="meals">
       <MealsTabs />
       <FoodPeople />
       {isAdult && <SettingsCard />}
@@ -92,6 +103,8 @@ export function FoodPeople() {
 /** A child changes their own dislikes; allergies, diets and notes are shown but changed by a grown-up (the server refuses too). */
 function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member: Member; prefs: MemberFoodPrefs | undefined; isMe: boolean; canChangeHealth: boolean; onClose: () => void }) {
   const save = useSaveFoodPrefs();
+  // From 12, children choose their own diet (the server checks the age too).
+  const canChangeDiet = canChangeHealth || (isMe && (yearsOld(member.birthday) ?? 0) >= OWN_DIET_AGE);
   const [diets, setDiets] = useState<Diet[]>(prefs?.diets ?? []);
   const [allergies, setAllergies] = useState<Allergen[]>(prefs?.allergies ?? []);
   const [other, setOther] = useState<string[]>(prefs?.otherAllergies ?? []);
@@ -103,7 +116,7 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
 
   const submit = () =>
     save.mutate(
-      { memberId: member.id, input: canChangeHealth ? { diets, allergies, otherAllergies: other, dislikes, notes: notes.trim() } : { dislikes } },
+      { memberId: member.id, input: canChangeHealth ? { diets, allergies, otherAllergies: other, dislikes, notes: notes.trim() } : canChangeDiet ? { diets, dislikes } : { dislikes } },
       {
         onSuccess: () => {
           onClose();
@@ -130,17 +143,23 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
         </>
       }
     >
-      {!canChangeHealth && <p className="meals-note">Allergies, diets and notes are changed by a grown-up — ask one of them if something here is wrong. You can change what you are not keen on.</p>}
+      {!canChangeHealth && (
+        <p className="meals-note">
+          {canChangeDiet
+            ? 'Only a grown-up can change allergies and notes. You can change your diet and what you are not keen on.'
+            : 'Only a grown-up can change allergies, diets and notes. You can change what you are not keen on.'}
+        </p>
+      )}
       <Group
         label="Allergies"
-        hint="Homewick warns loudly when a meal’s name, ingredients or notes mention one of these, says when a meal could not be checked, and leaves both out when it plans a week. It can miss things, so always check the label."
+        hint="Homewick warns about meals that mention these, but it can miss things, so always check the label."
       >
         <div className="meals-chips meals-chips--danger">
           {canChangeHealth
             ? ALLERGENS.map((a) => (
-                <Chip key={a.value} selected={allergies.includes(a.value)} onClick={() => setAllergies(flip(allergies, a.value))}>
+                <ToggleChip key={a.value} on={allergies.includes(a.value)} onToggle={() => setAllergies(flip(allergies, a.value))}>
                   {a.label}
-                </Chip>
+                </ToggleChip>
               ))
             : allergies.length
               ? ALLERGENS.filter((a) => allergies.includes(a.value)).map((a) => (
@@ -152,19 +171,19 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
         </div>
       </Group>
       {canChangeHealth ? (
-        <Field label="Allergic to anything else?" hint="Type it and press Enter — kiwi, strawberries… Homewick looks for the word in meal names and ingredients.">
+        <Field label="Allergic to anything else?" hint="Type it and press Enter.">
           <WordList value={other} onChange={(v) => setOther(v.slice(0, 20))} placeholder="Kiwi" tone="danger" />
         </Field>
       ) : (
         other.length > 0 && <p className="muted">Also allergic to {other.join(', ')}</p>
       )}
-      <Group label="Diet" hint={canChangeHealth ? 'Leave empty for someone who eats anything.' : undefined}>
+      <Group label="Diet" hint={canChangeDiet ? 'Leave empty for someone who eats anything.' : undefined}>
         <div className="meals-chips">
-          {canChangeHealth
+          {canChangeDiet
             ? DIETS.map((d) => (
-                <Chip key={d.value} selected={diets.includes(d.value)} onClick={() => setDiets(flip(diets, d.value))}>
+                <ToggleChip key={d.value} on={diets.includes(d.value)} onToggle={() => setDiets(flip(diets, d.value))}>
                   {d.label}
-                </Chip>
+                </ToggleChip>
               ))
             : diets.length
               ? DIETS.filter((d) => diets.includes(d.value)).map((d) => (
@@ -180,7 +199,7 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
           </span>
         ))}
       </Group>
-      <Field label="Not keen on" hint="Homewick steers clear of these when it can, but they are not a rule.">
+      <Field label="Not keen on">
         <WordList value={dislikes} onChange={(v) => setDislikes(v.slice(0, 30))} placeholder="Mushrooms" />
       </Field>
       {canChangeHealth ? (
@@ -195,9 +214,15 @@ function PrefsSheet({ member, prefs, isMe, canChangeHealth, onClose }: { member:
   );
 }
 
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
 /** How the family plans: which meals, the budget, reminders and where shopping goes. Saved as you change it. */
 function SettingsCard() {
   const settings = useMealSettings();
+  const household = useSettings();
+  // The days in the order the family's week runs.
+  const firstDay = household?.weekStartsOn === 0 ? 0 : 1;
+  const days = Array.from({ length: 7 }, (_v, i) => (firstDay + i) % 7);
   const save = useSaveMealSettings();
   const listsOn = useModuleEnabled()('lists');
   const lists = useLists(listsOn);
@@ -223,12 +248,12 @@ function SettingsCard() {
 
   return (
     <Card className="meals-settings">
-      <h3>How we plan</h3>
+      <h2 className="meals-settings__title">How we plan</h2>
       <p className="muted">Dinner is always planned. Changes are saved straight away.</p>
       <Switch checked={s.slots.includes('breakfast')} onChange={(on) => setSlot('breakfast', on)} label="Plan breakfasts too" />
       <Switch checked={s.slots.includes('lunch')} onChange={(on) => setSlot('lunch', on)} label="Plan lunches too" />
 
-      <Field label="Weekly food budget" hint="Leave empty for no budget. The plan shows how the week compares, and “Plan my week” tries to stay inside it.">
+      <Field label="Weekly food budget" hint="Leave empty for no budget.">
         <div className="meals-money">
           <span>£</span>
           <TextInput inputMode="decimal" value={budget} placeholder="No budget" onChange={(e) => setBudget(e.target.value)} onBlur={saveBudget} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
@@ -258,6 +283,17 @@ function SettingsCard() {
           <TextInput type="time" value={s.tonightReminderTime} onChange={(e) => e.target.value && change({ tonightReminderTime: e.target.value })} />
         </Field>
       )}
+
+      <Field label="Shopping day" hint="The day you do the big shop.">
+        <Select value={s.shoppingDay === null ? '' : String(s.shoppingDay)} onChange={(e) => change({ shoppingDay: e.target.value === '' ? null : Number(e.target.value) })}>
+          <option value="">No set day</option>
+          {days.map((d) => (
+            <option key={d} value={d}>
+              {DAY_NAMES[d]}
+            </option>
+          ))}
+        </Select>
+      </Field>
 
       {openLists.length > 0 && (
         <Field label="Shopping usually goes on">

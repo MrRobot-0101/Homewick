@@ -6,7 +6,7 @@ import { AvatarStack, Button, Card, EmptyState, SectionTitle, toast, toastError 
 import { useMarkReviewed, useSubscriptions } from './api';
 import { costPath, dayLabel, daysUntil, dueLabel, gbp, gbp0, longDate, priceEach } from './format';
 import { PaymentEditor, type PaymentTarget } from './PaymentEditor';
-import { Loaded, MoneyPage, NoBankNote, Pill, Stat } from './parts';
+import { Loaded, MoneyPage, NoBankNote, Pill, Stat, ChangeButton } from './parts';
 
 function SubscriptionCard({ c }: { c: MoneyCommitment }) {
   const reviewed = useMarkReviewed();
@@ -80,9 +80,9 @@ export function SubscriptionsPage() {
     <MoneyPage
       subtitle="Every subscription, and whether it still earns its keep"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={add}>
+        <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={add}>
           Add a subscription
-        </Button>
+        </ChangeButton>
       }
     >
       <Loaded query={query} what="your subscriptions">
@@ -92,11 +92,11 @@ export function SubscriptionsPage() {
               <EmptyState
                 icon="📺"
                 title="No subscriptions yet"
-                body="Add the streaming services, apps, magazines and memberships the family pays for. Homewick adds them up, reminds you before a free trial ends, and asks once a year whether each one is still worth it."
+                body="Add the streaming services, apps, magazines and memberships the family pays for."
                 action={
-                  <Button variant="primary" icon={<Plus size={18} />} onClick={add}>
+                  <ChangeButton variant="primary" icon={<Plus size={18} />} onClick={add}>
                     Add a subscription
-                  </Button>
+                  </ChangeButton>
                 }
               />
             );
@@ -119,7 +119,7 @@ export function SubscriptionsPage() {
                 {v.trials && v.trials.count > 0 && (
                   <p className="money-quiet">
                     {v.trials.count === 1 ? 'One free trial is' : `${v.trials.count} free trials are`} not counted yet. If kept, {v.trials.count === 1 ? 'it adds' : 'they add'}{' '}
-                    <strong className="tabular">{gbp(v.trials.monthlyAfter)}</strong> a month from the day the trial ends — the forecast already includes that.
+                    <strong className="tabular">{gbp(v.trials.monthlyAfter)}</strong> a month from the day the trial ends.
                   </p>
                 )}
               </Card>
@@ -143,7 +143,7 @@ export function SubscriptionsPage() {
                   </div>
                 </section>
               )}
-              <NoBankNote>Homewick never connects to your bank, so it cannot spot subscriptions for you — a look down a bank statement once in a while finds the forgotten ones.</NoBankNote>
+              <NoBankNote />
             </>
           );
         }}

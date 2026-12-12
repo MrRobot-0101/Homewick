@@ -19,7 +19,7 @@ export function CloudPanel({ state }: { state: EmberAdminState }) {
   const a = q.data;
   const model = a?.model ?? state.providers[0]?.models[0]?.id ?? null;
   return (
-    <SettingsSection title="Homewick Cloud" description="Ember is provided by Homewick Cloud. Homewick Cloud chooses the AI model and sets this household's allowance, so there is no API key or spending limit to set here.">
+    <SettingsSection title="Homewick Cloud" description="Homewick Cloud chooses the AI model and sets this household's allowance.">
       <Panel>
         {q.isLoading ? (
           <LoadingBlock />

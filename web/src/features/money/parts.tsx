@@ -1,11 +1,12 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { CloudOff, Lock } from 'lucide-react';
 import type { CostKind, ID, Member } from '@hearth/shared';
 import { useMembers } from '../../lib/hooks';
+import { useFeature } from '../../lib/licence';
 import { Avatar, Button, EmptyState, LoadingBlock, Page, TextInput } from '../../ui';
-import { gbp } from './format';
+import { gbp, gbp0 } from './format';
 import './money.css';
 
 /* ───────── Page frame ───────── */
@@ -71,11 +72,11 @@ export function Loaded<T>({ query, what, children }: { query: { data: T | undefi
 }
 
 /** The plain statement that nothing here talks to a bank. */
-export function NoBankNote({ children }: { children?: ReactNode }) {
+export function NoBankNote() {
   return (
     <p className="money-nobank">
       <Lock size={15} aria-hidden />
-      <span>{children ?? 'Homewick never connects to your bank. Everything here is what you have typed in, or an estimate from another part of Homewick.'}</span>
+      <span>Homewick never connects to your bank.</span>
     </p>
   );
 }
@@ -310,4 +311,22 @@ export function PersonName({ member, fallback = 'Former member' }: { member: Mem
 /** Adults in the household (the people money is shared between). */
 export function useAdults(): Member[] {
   return useMembers().filter((m) => m.role !== 'child');
+}
+
+/** Whether Money can be changed here: on Free what is saved stays readable, but adding and changing it is Plus. */
+export function useCanChangeMoney(): boolean {
+  const { access, loading } = useFeature('money.budget');
+  return loading || access === 'full';
+}
+
+/** The third figure: "Left over" or "Short by" — but only once what comes in is known, or it is only the bills. */
+export function LeftOverStat({ income, left, note }: { income: number; left: number; note?: ReactNode }) {
+  if (income <= 0) return <Stat label="Left over" value="—" note="Needs what comes in" />;
+  const short = left < 0;
+  return <Stat label={short ? 'Short by' : 'Left over'} value={gbp0(Math.abs(left))} tone={short ? 'danger' : 'good'} note={note} />;
+}
+
+/** A button that adds or changes something in Money: not shown on Free, where saving would be refused (the note at the top says why). */
+export function ChangeButton(props: ComponentProps<typeof Button>) {
+  return useCanChangeMoney() ? <Button {...props} /> : null;
 }

@@ -11,6 +11,8 @@
 .ofr-filters .h-field { min-width: 0; }
 .ofr-filters__checks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); grid-column: 1 / -1; }
 .ofr-filters > .h-btn { grid-column: 1 / -1; justify-self: start; }
+/* "More filters" is a full-size tap target. */
+.ofr-filters > .h-btn { min-height: 44px; }
 @media (min-width: 720px) {
   .ofr-filters { grid-template-columns: minmax(140px, 180px) minmax(200px, 280px) auto auto; }
   .ofr-filters__checks { grid-column: auto; padding-bottom: 10px; }
