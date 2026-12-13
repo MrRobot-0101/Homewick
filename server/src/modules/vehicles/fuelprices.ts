@@ -34,7 +34,7 @@ export const SUGGESTED_FEEDS = [
 const TIMEOUT_MS = 15_000;
 /** The biggest file read from one feed (the larger retailers' files are a few megabytes). */
 export const MAX_FEED_BYTES = 20 * 1024 * 1024;
-const USER_AGENT = 'Hearth/0.1 (self-hosted family hub)';
+const USER_AGENT = 'Homewick/0.1 (self-hosted family hub)';
 /** At least this many sites near home before a "near home" average is used. */
 const MIN_NEAR = 3;
 

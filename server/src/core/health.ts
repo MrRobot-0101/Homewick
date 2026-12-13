@@ -303,11 +303,11 @@ export function registerHealth(app: FastifyInstance): HealthService {
       if (key === lastProxyKey && Date.now() - lastProxyAt < 60_000) return;
       lastProxyKey = key;
       lastProxyAt = Date.now();
-      app.log.warn(`Ignored X-Forwarded-* headers from ${peer}, which HEARTH_TRUST_PROXY does not list. If that is your reverse proxy, add its address (see "Reverse proxies" in docs/SECURITY.md).`);
+      app.log.warn(`Ignored X-Forwarded-* headers from ${peer}, which HOMEWICK_TRUST_PROXY does not list. If that is your reverse proxy, add its address (see "Reverse proxies" in docs/SECURITY.md).`);
       report('pangolin', {
         status: 'warning',
         ok: false,
-        message: `Requests arrive through a proxy at ${peer.slice(0, 60)} that Homewick does not trust, so it cannot tell who is connecting or whether they use https. Add it to HEARTH_TRUST_PROXY if it is yours.`,
+        message: `Requests arrive through a proxy at ${peer.slice(0, 60)} that Homewick does not trust, so it cannot tell who is connecting or whether they use https. Add it to HOMEWICK_TRUST_PROXY if it is yours.`,
         verified: false,
         detail: { publicHost: expected ?? '', untrustedProxy: peer.slice(0, 60) },
       });

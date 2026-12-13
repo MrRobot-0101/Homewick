@@ -15,7 +15,7 @@
  *   3. A database last run by a NEWER version is refused, never opened silently: an older version cannot know
  *      what the newer one's migrations changed, and would write to tables and columns it does not understand.
  *      The message names the backup made before that update and how to restore it.
- *      HEARTH_ALLOW_DOWNGRADE=1 starts anyway, for someone who knows better.
+ *      HOMEWICK_ALLOW_DOWNGRADE=1 starts anyway, for someone who knows better.
  *   4. After the migrations, record the version (and the backup) so admins get a one-time "Updated to 0.5"
  *      notice on Today, which says when a backup was made first.
  *
@@ -28,6 +28,7 @@ import type { UpdateNotice } from '@hearth/shared';
 import { appVersion, backupStamp, makeVerifiedBackup, type VerifiedBackup } from './backup.js';
 import type { Migration } from './types.js';
 import { httpError, newId, nowIso } from './util.js';
+import { envValue } from './env.js';
 
 /** The `backup_settings` key that holds the VersionRecord. */
 export const VERSION_KEY = 'app-version';
@@ -40,7 +41,7 @@ export const PUBLIC_RELEASE_NOTES_URL = 'https://github.com/MrRobot-0101/Homewic
 
 /** The notes for one version ("0.6"): "## 0.6" is #06 on GitHub. */
 export function releaseNotesUrl(version: string, env: NodeJS.ProcessEnv = process.env): string {
-  return (env.HEARTH_DEMO === '1' ? PUBLIC_RELEASE_NOTES_URL : RELEASE_NOTES_URL).replace('{version}', version).replace('{anchor}', version.replace(/\./g, ''));
+  return (envValue('HOMEWICK_DEMO', env) === '1' ? PUBLIC_RELEASE_NOTES_URL : RELEASE_NOTES_URL).replace('{version}', version).replace('{anchor}', version.replace(/\./g, ''));
 }
 
 /** How long the "Updated to …" notice stays on Today for an admin who has not closed it. */
@@ -192,7 +193,7 @@ export async function prepareStartup(opts: {
   if (plan.kind === 'downgrade') {
     const newer = shortVersion(plan.stored!.version);
     if (opts.allowDowngrade) {
-      log.warn(`This household's data was last used by Homewick ${newer}; starting Homewick ${to} on it anyway because HEARTH_ALLOW_DOWNGRADE=1.`);
+      log.warn(`This household's data was last used by Homewick ${newer}; starting Homewick ${to} on it anyway because HOMEWICK_ALLOW_DOWNGRADE=1.`);
       return { plan, backup: null };
     }
     const backup = plan.stored!.backup;

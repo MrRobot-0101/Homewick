@@ -9,7 +9,7 @@
  *
  * Profiles:
  *   --profile family     (default) the household, for a development copy
- *   --profile showcase   the same household in demo mode (HEARTH_DEMO=1), plus the simulated
+ *   --profile showcase   the same household in demo mode (HOMEWICK_DEMO=1), plus the simulated
  *                        integrations: a simulated Home Assistant, sample Discover events and
  *                        offers, and Ember's simulated replies. Used by the private preview.
  *
@@ -24,8 +24,8 @@
  * missing (404/501) is reported as "skipped" and the rest carries on.
  *
  *   npm run seed                                            # uses DATA_DIR (default ./data)
- *   DATA_DIR=/tmp/hearth-demo npm run seed                  # try it somewhere disposable
- *   DATA_DIR=/tmp/hearth-demo npm run seed -- --profile showcase
+ *   DATA_DIR=/tmp/homewick-demo npm run seed                  # try it somewhere disposable
+ *   DATA_DIR=/tmp/homewick-demo npm run seed -- --profile showcase
  */
 import sharp from 'sharp';
 import type { FastifyInstance } from 'fastify';
@@ -205,6 +205,7 @@ import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
 import { demoPerson } from './core/demo-household.js';
 import { HOME_ADDRESS, PLATES } from './demo-fiction.js';
 import { addDays, localDate, weekday, zonedToUtc } from './core/util.js';
+import { envValue } from './core/env.js';
 
 // Keep the seed's own output readable: only warnings and errors from the server.
 process.env.LOG_LEVEL ??= 'warn';
@@ -286,7 +287,7 @@ async function attempt<T>(method: Method, url: string, body?: unknown, cookie?: 
 
 /** Multipart upload of JPEGs in the field `photos`. */
 async function upload<T>(url: string, files: { name: string; data: Buffer }[]): Promise<T> {
-  const boundary = `----hearth-seed-${Math.random().toString(16).slice(2)}`;
+  const boundary = `----homewick-seed-${Math.random().toString(16).slice(2)}`;
   const chunks: Buffer[] = [];
   for (const f of files) {
     chunks.push(
@@ -753,7 +754,7 @@ function mortgageBalance(loan: number, ratePct: number, payment: number, months:
 
 /** Multipart upload of one file to the attachments feature. A refusal is a warning, not a failure. */
 async function attach(ownerType: string, ownerId: ID, file: { name: string; mime: string; data: Buffer }, label?: string): Promise<Attachment | null> {
-  const boundary = `----hearth-seed-${Math.random().toString(16).slice(2)}`;
+  const boundary = `----homewick-seed-${Math.random().toString(16).slice(2)}`;
   const field = (name: string, value: string): Buffer => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
   const payload = Buffer.concat([
     field('ownerType', ownerType),
@@ -858,9 +859,9 @@ ${parts.join('\n')}
 type Profile = 'family' | 'showcase';
 const PROFILES: Profile[] = ['family', 'showcase'];
 
-/** `--profile showcase`, `--profile=showcase` or HEARTH_SEED_PROFILE; `family` by default. */
+/** `--profile showcase`, `--profile=showcase` or HOMEWICK_SEED_PROFILE; `family` by default. */
 function profileFromArgs(argv: string[] = process.argv.slice(2)): Profile | null {
-  let value = process.env.HEARTH_SEED_PROFILE || 'family';
+  let value = envValue('HOMEWICK_SEED_PROFILE') || 'family';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--profile') value = argv[i + 1] ?? '';
     else if (argv[i].startsWith('--profile=')) value = argv[i].slice('--profile='.length);
@@ -875,7 +876,7 @@ async function main(): Promise<number> {
     return 1;
   }
   // The showcase runs in demo mode: simulated integrations, and nothing ever leaves this machine.
-  if (profile === 'showcase') process.env.HEARTH_DEMO = '1';
+  if (profile === 'showcase') process.env.HOMEWICK_DEMO = '1';
 
   // Demo data never goes into a real household's folder: empty, or already marked as a demo, only.
   const dataDir = loadConfig().dataDir;
@@ -887,7 +888,7 @@ async function main(): Promise<number> {
           '',
           'The demo seed only fills an empty folder (or one it made itself), so it can never mix made-up data into a real household.',
           'Point DATA_DIR at an empty folder instead, e.g.',
-          `  DATA_DIR=/tmp/hearth-demo npm run seed${profile === 'showcase' ? ' -- --profile showcase' : ''}`,
+          `  DATA_DIR=/tmp/homewick-demo npm run seed${profile === 'showcase' ? ' -- --profile showcase' : ''}`,
         ].join('\n'),
       );
       return 1;
@@ -2645,7 +2646,7 @@ async function main(): Promise<number> {
   console.log('  Maya, Finn (children)  no PIN');
   console.log(
     profile === 'showcase'
-      ? '\nStart Homewick with HEARTH_DEMO=1 on this folder (or restart it). Every integration is simulated: nothing here talks to the outside world.'
+      ? '\nStart Homewick with HOMEWICK_DEMO=1 on this folder (or restart it). Every integration is simulated: nothing here talks to the outside world.'
       : '\nStart Homewick (or restart it if it was already running) and choose Kate on the sign-in screen. Change these PINs in Settings → Me if you keep the demo.',
   );
   return failed.length || warnings.length ? 1 : 0;

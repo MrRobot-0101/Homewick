@@ -579,7 +579,7 @@ describe('Homewick Cloud: the credential never leaves the server', () => {
     }
     expect((await t.api<{ lastVerified: unknown }>('GET', '/api/admin/backups')).body.lastVerified).toBeTruthy();
     const files = (fs.readdirSync(t.app.config.dataDir, { recursive: true }) as string[]).map((f) => path.join(t.app.config.dataDir, f)).filter((f) => fs.statSync(f).isFile());
-    expect(files.some((f) => f.endsWith('hearth.db'))).toBe(true);
+    expect(files.some((f) => f.endsWith('homewick.db'))).toBe(true);
     for (const f of files) expect(fs.readFileSync(f).toString('latin1'), f).not.toContain(TOKEN);
   });
 });

@@ -45,7 +45,7 @@ interface House {
 async function start(dataDir: string, cloud: CloudOptions | undefined): Promise<FastifyInstance> {
   const app = await buildApp({
     dataDir,
-    dbFile: path.join(dataDir, 'hearth.db'),
+    dbFile: path.join(dataDir, 'homewick.db'),
     disableJobs: true,
     webDist: path.join(dataDir, 'no-web'),
     licenceTestKeys: TEST_KEYS,
@@ -150,7 +150,7 @@ describe('Homewick Cloud: daily backups', () => {
       let used = 0;
       const seen = new Set<string>();
       for (const b of onDisk) {
-        for (const f of [...b.manifest.files.map((x) => x.path), 'hearth.db', 'manifest.json', 'README.txt', 'verified.json']) {
+        for (const f of [...b.manifest.files.map((x) => x.path), 'homewick.db', 'manifest.json', 'README.txt', 'verified.json']) {
           const st = fs.statSync(path.join(ctl.dir, b.name, f));
           if (!seen.has(`${st.dev}:${st.ino}`)) used += st.size;
           seen.add(`${st.dev}:${st.ino}`);
@@ -260,7 +260,7 @@ describe('Homewick Cloud: restoring a local backup', () => {
     // The data it replaced is kept for going back.
     const rollbacks = fs.readdirSync(restoreRoot(h.dataDir)).filter((n) => n.startsWith('rollback-'));
     expect(rollbacks).toHaveLength(1);
-    const old = new Database(path.join(restoreRoot(h.dataDir), rollbacks[0]!, 'hearth.db'), { readonly: true });
+    const old = new Database(path.join(restoreRoot(h.dataDir), rollbacks[0]!, 'homewick.db'), { readonly: true });
     expect((old.prepare(`SELECT COUNT(*) AS n FROM lists WHERE name = 'After'`).get() as { n: number }).n).toBe(1);
     old.close();
     expect(fs.existsSync(path.join(restoreRoot(h.dataDir), rollbacks[0]!, 'photos', 'album', 'later.jpg'))).toBe(true);
@@ -325,9 +325,9 @@ describe('Homewick Cloud: restoring a local backup', () => {
     apps.splice(apps.indexOf(before.app), 1);
     stageRestore(before.dataDir, backup, { id: before.adminId, name: 'Sam' });
     // The first half runs (data moved aside, backup copied in), then the server "dies" before finishing.
-    const migrations = (new Database(path.join(before.dataDir, 'hearth.db'), { readonly: true }).prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
+    const migrations = (new Database(path.join(before.dataDir, 'homewick.db'), { readonly: true }).prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
     const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
-    const applied = await applyPendingRestore({ dataDir: before.dataDir, dbFile: path.join(before.dataDir, 'hearth.db'), backupDir: path.join(before.dataDir, 'backups'), knownMigrations: migrations, log });
+    const applied = await applyPendingRestore({ dataDir: before.dataDir, dbFile: path.join(before.dataDir, 'homewick.db'), backupDir: path.join(before.dataDir, 'backups'), knownMigrations: migrations, log });
     expect(applied).not.toBeNull();
     expect(fs.existsSync(path.join(restoreRoot(before.dataDir), 'applying.json'))).toBe(true);
     const app = await start(before.dataDir, before.cloud);

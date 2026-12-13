@@ -163,7 +163,7 @@ If no admin can use any trusted device (lost phones, forgotten PIN), whoever
 runs the server makes a **recovery link** from its command line:
 
 ```sh
-docker compose exec hearth node --import tsx src/cli.ts reset-pin "Kate"
+docker compose exec homewick node --import tsx src/cli.ts reset-pin "Kate"
 ```
 
 For an admin this link also trusts the device it is opened on. It can only be
@@ -184,7 +184,7 @@ When no admin has a trusted device (for example after the update below, if no
 admin was signed in anywhere), the server says so in its log every time it
 starts, with the command to run.
 
-For a new, empty installation, set `HEARTH_SETUP_TOKEN` in `.env` if the
+For a new, empty installation, set `HOMEWICK_SETUP_TOKEN` in `.env` if the
 address is reachable by others before you finish setting it up: the first-run
 page then asks for that code.
 
@@ -231,7 +231,7 @@ them. Browsers that were signed in are not trusted indefinitely: each gets a
 
 ## Reverse proxies
 
-`HEARTH_TRUST_PROXY` lists the reverse proxies whose `X-Forwarded-For`,
+`HOMEWICK_TRUST_PROXY` lists the reverse proxies whose `X-Forwarded-For`,
 `X-Forwarded-Proto` and `X-Forwarded-Host` Homewick believes. From any other
 address those headers are ignored: the client is the connection itself and the
 scheme is plain http. Homewick never believes forwarded headers just because
@@ -251,7 +251,7 @@ pretend to be anyone. A value Homewick cannot use, `docker`, `private`, or one
 that would believe everyone (`all`, `*`, `0.0.0.0/0`), stops the server at
 start with a message.
 
-| Set-up | `HEARTH_TRUST_PROXY` |
+| Set-up | `HOMEWICK_TRUST_PROXY` |
 |---|---|
 | Node.js route, proxy or `tailscale serve` on the same machine | leave unset (`loopback`) |
 | Docker, Caddy from `docker-compose.yml` | `172.30.57.10` |
@@ -316,7 +316,7 @@ time, and never written to the server's log (the address is logged as
 
 ## The demo household
 
-With `HEARTH_DEMO=1` the server runs the fictional demo household and trusts
+With `HOMEWICK_DEMO=1` the server runs the fictional demo household and trusts
 every visitor's browser so anyone can look around. It does so only when all of
 these hold, checked on every visitor: the data folder is marked as a demo
 folder, the outbound network guard is on, and the sample household's admin is

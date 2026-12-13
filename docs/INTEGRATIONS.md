@@ -399,7 +399,7 @@ have it, Debian 12 and Raspberry Pi OS based on it do not):
 sudo apt-get install -y python3 python3-venv
 sudo python3 -m venv /opt/council-bins
 sudo /opt/council-bins/bin/pip install uk-bin-collection
-sudo systemctl restart hearth
+sudo systemctl restart homewick
 ```
 
 Homewick looks for the helper at `/opt/council-bins/bin/python`, and then for
@@ -485,7 +485,7 @@ docker compose up -d
 
 # Without Docker
 sudo /opt/council-bins/bin/pip install --upgrade uk-bin-collection
-sudo systemctl restart hearth
+sudo systemctl restart homewick
 ```
 
 If it is still failing after that, the place to look (and to report it) is the

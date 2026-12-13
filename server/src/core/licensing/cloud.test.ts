@@ -256,13 +256,16 @@ describe('Cloud configuration', () => {
     expect(() => cloudConfig({ HOMEWICK_CLOUD: '1' }, '/data')).toThrow(/HOMEWICK_INSTALLATION_ID/);
     expect(() => cloudConfig({ HOMEWICK_CLOUD: '1', HOMEWICK_INSTALLATION_ID: 'house-1' }, '/data')).toThrow(/HOMEWICK_INSTALLATION_ID/);
     // A Cloud household is reachable from the internet before it is set up, so setup must ask for a code.
-    expect(() => cloudConfig({ HOMEWICK_CLOUD: '1', HOMEWICK_INSTALLATION_ID: HOUSE }, '/data')).toThrow(/HEARTH_SETUP_TOKEN/);
+    expect(() => cloudConfig({ HOMEWICK_CLOUD: '1', HOMEWICK_INSTALLATION_ID: HOUSE }, '/data')).toThrow(/HOMEWICK_SETUP_TOKEN \(or the older HEARTH_SETUP_TOKEN\)/);
     expect(() => cloudConfig({ HOMEWICK_CLOUD: '1', HOMEWICK_INSTALLATION_ID: HOUSE, HEARTH_SETUP_TOKEN: 'short' }, '/data')).toThrow(/HEARTH_SETUP_TOKEN/);
     const base = { HOMEWICK_CLOUD: '1', HOMEWICK_INSTALLATION_ID: HOUSE.toUpperCase(), HEARTH_SETUP_TOKEN: 'a-long-random-setup-code' };
     // Without the managed AI gateway a Cloud household does not start, so Ember can never fall back to a household's own key.
     expect(() => cloudConfig(base, '/data')).toThrow(/HOMEWICK_AI_GATEWAY/);
     expect(() => cloudConfig({ ...base, HOMEWICK_AI_GATEWAY_URL: 'http://tenant-bridge-gateway:18391' }, '/data')).toThrow(/HOMEWICK_AI_GATEWAY/);
     const gateway = { HOMEWICK_AI_GATEWAY_URL: 'http://tenant-bridge-gateway:18391', HOMEWICK_AI_GATEWAY_TOKEN: 'x'.repeat(40) };
+    // The host may set the setup code under either name: HEARTH_SETUP_TOKEN (as above) or HOMEWICK_SETUP_TOKEN.
+    const { HEARTH_SETUP_TOKEN: code, ...renamed } = base;
+    expect(cloudConfig({ ...renamed, HOMEWICK_SETUP_TOKEN: code, ...gateway }, '/data')).toEqual(cloudConfig({ ...base, ...gateway }, '/data'));
     expect(cloudConfig({ ...base, ...gateway }, '/data')).toEqual({
       installationId: HOUSE,
       licenceFile: '/data/cloud/licence',

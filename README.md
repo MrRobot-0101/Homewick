@@ -126,7 +126,7 @@ docker compose up -d
 Open `http://<the-server's-address>:4000` in a browser on the same network and set up your household. The
 first person becomes the admin.
 
-Your data is kept in the Docker volumes `hearth-data` and `hearth-backups`. Settings go in an optional `.env`
+Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
 file next to `compose.yaml`; [.env.example](.env.example) lists them.
 
 Phones need an `https://` address to install the app and receive notifications. Tailscale, Caddy and other

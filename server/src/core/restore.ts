@@ -34,7 +34,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
 import type { BackupRestore } from '@hearth/shared';
-import { appVersion, FILE_DIRS, verifyBackup, type Manifest } from './backup.js';
+import { appVersion, backupDbFile, FILE_DIRS, verifyBackup, type Manifest } from './backup.js';
+import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { compareVersions } from './upgrade.js';
 import { newId, nowIso } from './util.js';
 
@@ -45,7 +46,7 @@ export const ROLLBACK_KEEP_DAYS = 7;
 /** The exit code that asks the host to start Homewick again to finish a restore. */
 export const RESTART_EXIT_CODE = 75;
 /** Folder names Homewick gives backups. Nothing else is accepted as a restore source. */
-export const BACKUP_NAME = /^hearth-backup-\d{4}-\d{2}-\d{2}-\d{6}(-\d{1,3})?$/;
+export const BACKUP_NAME = /^(homewick|hearth)-backup-\d{4}-\d{2}-\d{2}-\d{6}(-\d{1,3})?$/;
 
 const HISTORY_KEEP = 50;
 const DB_SIDE = ['-wal', '-shm', '-journal'];
@@ -153,7 +154,7 @@ export async function checkRestorable(backupPath: string, knownMigrations: Itera
     return { ok: false, message: `That backup was made by a newer Homewick (${manifest.appVersion}) than this one (${appVersion()}), so it can't be restored here.` };
   }
   if (memberId) {
-    const copy = new Database(path.join(backupPath, 'hearth.db'), { readonly: true, fileMustExist: true });
+    const copy = new Database(path.join(backupPath, backupDbFile(manifest)), { readonly: true, fileMustExist: true });
     try {
       if (!copy.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) {
         return { ok: false, message: "You weren't in the household when that backup was made, so you couldn't sign in after restoring it. Ask another admin who was, or choose a newer backup." };
@@ -181,10 +182,10 @@ async function move(from: string, to: string): Promise<void> {
 const exists = (p: string) => fs.existsSync(p);
 
 /** The household's own data: the database (and its side files) and the photo and document folders. */
-function dataPaths(dataDir: string, dbFile: string): { live: string; saved: string }[] {
+function dataPaths(dataDir: string, dbFile: string, savedDb: string = DB_FILE_NAME): { live: string; saved: string }[] {
   return [
-    { live: dbFile, saved: 'hearth.db' },
-    ...DB_SIDE.map((s) => ({ live: `${dbFile}${s}`, saved: `hearth.db${s}` })),
+    { live: dbFile, saved: savedDb },
+    ...DB_SIDE.map((s) => ({ live: `${dbFile}${s}`, saved: `${savedDb}${s}` })),
     ...FILE_DIRS.map((d) => ({ live: path.join(dataDir, d), saved: d })),
   ];
 }
@@ -193,10 +194,14 @@ async function removeLive(dataDir: string, dbFile: string): Promise<void> {
   for (const p of dataPaths(dataDir, dbFile)) await fsp.rm(p.live, { recursive: true, force: true });
 }
 
+/** The database in a rollback folder: homewick.db, or hearth.db when the restore was started before the rename. */
+const rollbackDb = (rollback: string): string => (exists(path.join(rollback, LEGACY_DB_FILE_NAME)) && !exists(path.join(rollback, DB_FILE_NAME)) ? LEGACY_DB_FILE_NAME : DB_FILE_NAME);
+
 /** Put the data moved aside back in place. */
 async function putBack(dataDir: string, dbFile: string, rollback: string): Promise<void> {
+  const savedDb = rollbackDb(rollback);
   await removeLive(dataDir, dbFile);
-  for (const p of dataPaths(dataDir, dbFile)) {
+  for (const p of dataPaths(dataDir, dbFile, savedDb)) {
     const saved = path.join(rollback, p.saved);
     if (exists(saved)) await move(saved, p.live);
   }
@@ -286,7 +291,7 @@ export async function applyPendingRestore(opts: ApplyOptions): Promise<AppliedRe
   try {
     await fsp.mkdir(rollback, { recursive: true });
     for (const p of dataPaths(dataDir, dbFile)) if (exists(p.live)) await move(p.live, path.join(rollback, p.saved));
-    await fsp.copyFile(path.join(source, 'hearth.db'), dbFile);
+    await fsp.copyFile(path.join(source, backupDbFile(check.manifest)), dbFile);
     for (const f of check.manifest.files) {
       const [top] = f.path.split('/');
       if (!(FILE_DIRS as readonly string[]).includes(top ?? '') || f.path.split('/').includes('..')) throw new Error(`unexpected file in the backup: ${f.path}`);
@@ -333,7 +338,7 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
  * and the caller then reverts.
  */
 export function finishRestore(db: Database.Database, applied: AppliedRestore): void {
-  const prevDb = path.join(applied.rollback, 'hearth.db');
+  const prevDb = path.join(applied.rollback, rollbackDb(applied.rollback));
   if (!exists(prevDb)) throw new Error('the previous database is missing from the rollback folder');
   db.prepare('ATTACH DATABASE ? AS prev').run(prevDb);
   db.pragma('foreign_keys = OFF');

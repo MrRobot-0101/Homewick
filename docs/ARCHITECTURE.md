@@ -136,7 +136,7 @@ providers in `register()`; call them with `?.`. Types are from `@hearth/shared`
 | `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview` |
 | `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
-| `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `hearth-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
+| `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `homewick-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
 | `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState` (the "Finish setting up" guide). `core/onboarding.ts` |
 | `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
 | `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
@@ -181,13 +181,14 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 
 | Path | What |
 | --- | --- |
-| `hearth.db` (+ `-wal`, `-shm`) | The SQLite database: every record, settings and keys. Migrations are recorded in `_migrations`. |
+| `homewick.db` (+ `-wal`, `-shm`) | The SQLite database: every record, settings and keys. Migrations are recorded in `_migrations`. |
+| `hearth.db`, `database-migration.json` | Installs from before 0.9 only: the original database, left unchanged when it was copied to `homewick.db` (`core/datafile.ts`), and the record of that copy. |
 | `photos/<albumId>/<photoId>.original.<ext>` | The photo as uploaded. Location is removed on the way out unless its private album keeps it. |
 | `photos/<albumId>/<photoId>.display.webp`, `.thumb.webp` | Renditions (about 1920 px and 400 px). |
 | `attachments/<id>.file` | An attached document, byte for byte (no extension; the type is in the database). |
 | `attachments/<id>.thumb.jpg` | Preview, pictures only. |
 | `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
-| `backups/hearth-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `hearth.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. |
+| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.9 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
 
 Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
 `BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
@@ -356,7 +357,7 @@ win over the environment.
 - Check your work: `cd web && npx tsc -p tsconfig.json` must be clean. To look
   at it for real, run a backend and Vite side by side
   (`DATA_DIR=… PORT=… npx tsx server/src/index.ts`, then
-  `HEARTH_API=http://localhost:<port> npx vite --port <port>` from `web/`),
+  `HOMEWICK_API=http://localhost:<port> npx vite --port <port>` from `web/`),
   create a household with `POST /api/auth/setup`, and check it at phone
   (390×844) and desktop (1280×800) sizes.
 
@@ -695,3 +696,33 @@ All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md]
 - **Memory and personal settings** (`memory.ts`, `tools-memory.ts`, `ember-member.ts`); retention in `jobs.ts` (`pruneEmber`).
 - **Admin API** (`ember-admin.ts`, `usage.ts`) and the web pages in `web/src/features/ember-admin/`.
 - **Upgrade** (`upgrade.ts`): an existing 0.5 Anthropic key becomes a provider without being copied, and children start off.
+
+## Names kept from before the rename
+
+Homewick was called Hearth while it was built. The product's name, settings, files and
+Docker defaults are Homewick everywhere a household or operator sees them. A few technical
+identifiers keep the old spelling on purpose, because changing them would sign people out,
+break installed apps and calendar subscriptions, or strand existing installs. Tests pin
+them (`server/src/test/brand-identifiers.test.ts`, `server/src/core/datafile.test.ts`).
+
+| Kept as it is | Why |
+| --- | --- |
+| `hearth_session`, `hearth_device`, `hearth_device_request` cookies | Renaming signs everyone out and unpairs wall displays and trusted devices. |
+| ICS `PRODID`, `…@hearth` UIDs, `hearth.ics` | Calendar apps would show every event twice. |
+| `name: "hearth"` in `/api/health` | The Android app and uptime checks look for it. |
+| `X-Hearth-*` request headers, `hearth-*` browser storage keys, IndexedDB and cache names, the `hearthAuth`/`hearthDevice`/`hearthDisplay` app objects | Shared with installed web and Android apps already on people's devices. |
+| `@hearth/*` package names, `HearthModule` and other code names | Internal only; never shown. |
+| `hearth-energy-price-cap` price cap file format, `.hearth-demo` marker | Existing files in that format keep working. |
+| `'hearth'` values stored in the database (e.g. Google Calendar sync origins) | Stored data. |
+
+Read as well as the new name, so existing installs keep working:
+
+| Older name | Current name | Where |
+| --- | --- | --- |
+| `HEARTH_SETUP_TOKEN`, `HEARTH_TRUST_PROXY`, `HEARTH_DISABLE_JOBS`, `HEARTH_ALLOW_DOWNGRADE`, `HEARTH_DEMO`, `HEARTH_DEMO_SETUP`, `HEARTH_DEMO_RESET_HOURS`, `HEARTH_SEED_PROFILE` | `HOMEWICK_…` | `core/env.ts`: the new name wins; both set to different values refuses to start. Homewick Cloud's host sets the older names. |
+| `HEARTH_PORT`, `HEARTH_API` | `HOMEWICK_PORT`, `HOMEWICK_API` | `compose.yaml`, `web/vite.config.ts` |
+| `hearth.db` | `homewick.db` | Copied once, checked, never deleted (`core/datafile.ts`). |
+| `hearth-backup-…` folders, `hearth.db` inside, manifest format `hearth-backup` | `homewick-backup-…`, `homewick.db`, `homewick-backup` | `core/backup.ts`, `core/restore.ts` |
+| Compose service `hearth`, volumes `hearth-data`/`hearth-backups` | `homewick`, `homewick-data`/`homewick-backups` | Old compose files keep working. Switching attaches the old volumes as `external` in `compose.override.yaml` (`deploy/use-existing-volumes.sh`, docs/INSTALL.md). |
+| `deploy/hearth.service` (user `hearth`, `/opt/hearth`, `/var/lib/hearth`) | `deploy/homewick.service` | Units already installed need no change. |
+

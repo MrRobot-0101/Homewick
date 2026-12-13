@@ -19,7 +19,7 @@ not changed here.
 | Plus | A signed Plus licence from the portal (£39.99 once) | Permanent, offline, recoverable from the portal, movable to a new server |
 | Cloud | Not available | Planned. The edition ID exists in the code; there is no way to activate it |
 | Transition | Existing households when they update (see migration.md) | Every feature, until the transition end date is approved and set |
-| Demo | `HEARTH_DEMO=1` on an empty demo data folder | Every feature with sample data. Cannot hold a licence, cannot run on real data |
+| Demo | `HOMEWICK_DEMO=1` on an empty demo data folder | Every feature with sample data. Cannot hold a licence, cannot run on real data |
 
 ## How it works
 

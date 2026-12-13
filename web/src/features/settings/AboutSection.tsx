@@ -78,7 +78,6 @@ export function AboutSection() {
               {PRODUCT.domain}
             </a>
           </p>
-          <p className="muted set-about__formerly">Formerly {PRODUCT.formerName}.</p>
           <div className="set-about__pills">
             <Pill tone="accent">Version {APP_VERSION}</Pill>
             {health.isSuccess && (

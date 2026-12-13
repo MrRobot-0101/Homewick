@@ -148,7 +148,7 @@ function requestOnce(url: URL, deadline: number): Promise<FetchedPage & { locati
         method: 'GET',
         timeout: TIMEOUT_MS,
         lookup: guardedLookup as never,
-        headers: { 'user-agent': 'Mozilla/5.0 (compatible; Hearth recipe import)', accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity' },
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; Homewick recipe import)', accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity' },
       },
       (res) => {
         const status = res.statusCode ?? 0;

@@ -82,10 +82,10 @@ describe('household export', () => {
     const res = await download();
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('application/gzip');
-    expect(String(res.headers['content-disposition'])).toMatch(/attachment; filename="hearth-export-\d{4}-\d{2}-\d{2}\.tar\.gz"/);
+    expect(String(res.headers['content-disposition'])).toMatch(/attachment; filename="homewick-export-\d{4}-\d{2}-\d{2}\.tar\.gz"/);
     const files = untar(zlib.gunzipSync(res.rawPayload));
     const doc = JSON.parse(find(files, '/household.json')!.toString());
-    expect(doc.format).toBe('hearth-export');
+    expect(doc.format).toBe('homewick-export');
     const lists = doc.tables.lists as { id: string; name: string }[];
     const items = doc.tables.list_items as { id: string; list_id: string; text: string }[];
     expect(lists.find((l) => l.name === 'Camping kit')?.id).toBe(list.id);

@@ -625,7 +625,7 @@ export function registerAuth(app: FastifyInstance): void {
     } catch {
       host = '';
     }
-    // The proxy's word for the address is taken only from a proxy HEARTH_TRUST_PROXY lists (core/proxy.ts), and
+    // The proxy's word for the address is taken only from a proxy HOMEWICK_TRUST_PROXY lists (core/proxy.ts), and
     // only the entry that proxy added (the last), as Fastify does: earlier entries came from the client.
     const forwarded = app.proxyTrust.trusts(req.socket.remoteAddress) ? (String(req.headers['x-forwarded-host'] ?? '').split(',').pop() ?? '').trim() : '';
     const allowed = [req.headers.host, forwarded, publicHost].filter(Boolean);
@@ -827,7 +827,7 @@ export function registerAuth(app: FastifyInstance): void {
     if (usable.n === 0) {
       app.log.warn(
         'No family admin has a trusted device, so nobody can approve new ones. To get back in, run on the server: ' +
-          'node --import tsx src/cli.ts reset-pin "<admin name>" (with Docker: docker compose exec hearth node --import tsx src/cli.ts reset-pin "<admin name>") ' +
+          'node --import tsx src/cli.ts reset-pin "<admin name>" (with Docker: docker compose exec homewick node --import tsx src/cli.ts reset-pin "<admin name>") ' +
           'and open the link within 30 minutes. See "Recovery" in docs/SECURITY.md.',
       );
     }
@@ -835,7 +835,7 @@ export function registerAuth(app: FastifyInstance): void {
 
   /*
    * The demo household trusts every visitor's browser, so that anyone can look around. Only when all of this holds:
-   * HEARTH_DEMO=1, the data folder is marked as a demo folder (core/demo.ts refuses to start on any other), the
+   * HOMEWICK_DEMO=1, the data folder is marked as a demo folder (core/demo.ts refuses to start on any other), the
    * outbound network guard is on, and the synthetic household's admin is there. Otherwise it fails closed: devices
    * need approval as in any household, and the log says why.
    */

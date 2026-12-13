@@ -3,16 +3,16 @@
 # Homewick: one small image holding the Node server and the built web app.
 # Releases publish it for amd64 and arm64 (.github/workflows/release.yml); compose.yaml uses that.
 #
-#   docker build -t hearth .
-#   docker run -d --name hearth --init -p 4000:4000 -v hearth-data:/data hearth
+#   docker build -t homewick .
+#   docker run -d --name homewick --init -p 4000:4000 -v homewick-data:/data homewick
 #
 # Works on amd64 (PCs, most NAS boxes) and arm64 (Raspberry Pi 4/5 running a
 # 64-bit OS). To build both at once:
-#   docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/hearth --push .
+#   docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/homewick-server --push .
 #
 # Optional: bin days from ~350 more councils (see "Bin days from your council"
 # in docs/INTEGRATIONS.md). Off unless asked for:
-#   docker build --build-arg COUNCIL_BINS=1 -t hearth .
+#   docker build --build-arg COUNCIL_BINS=1 -t homewick .
 # With Docker Compose, use the ready-made image instead: HOMEWICK_VARIANT=-council in .env.
 
 ARG NODE_IMAGE=node:22-bookworm-slim
@@ -100,7 +100,7 @@ ENV NODE_ENV=production \
 #
 # Councils change their websites often and the helper is updated to match. This
 # layer is cached, so to pick up a newer helper rebuild without the cache:
-#   docker build --pull --no-cache --build-arg COUNCIL_BINS=1 -t hearth .
+#   docker build --pull --no-cache --build-arg COUNCIL_BINS=1 -t homewick .
 #
 # The last line checks that the helper really can be found (it does not run it).
 ARG COUNCIL_BINS
@@ -125,7 +125,8 @@ COPY --from=build /app/web/dist web/dist
 # The licence and the third-party notices travel with the image.
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 
-# All state lives in /data (hearth.db + photos/ + attachments/). Homewick's own
+# All state lives in /data (homewick.db + photos/ + attachments/; an install from
+# before 0.9 also keeps its original hearth.db there, see docs/BACKUP.md). Homewick's own
 # nightly backups go to /backups when BACKUP_DIR=/backups (compose.yaml
 # mounts a separate volume there); otherwise to /data/backups. Run as the
 # unprivileged "node" user (uid 1000) that the base image provides.
@@ -142,6 +143,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 # the server folder), started directly rather than through npm: npm does not
 # pass SIGTERM on to its child, so `docker stop` would wait and then kill the
 # server instead of letting it shut down promptly.
-# `npm run seed` still works here, e.g. `docker compose run --rm hearth npm run seed`.
+# `npm run seed` still works here, e.g. `docker compose run --rm homewick npm run seed`.
 WORKDIR /app/server
 CMD ["/app/node_modules/.bin/tsx", "src/index.ts"]

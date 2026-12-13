@@ -5,7 +5,7 @@
  *
  * With Docker Compose:
  *
- *   docker compose exec hearth node --import tsx src/cli.ts reset-pin "Kate"
+ *   docker compose exec homewick node --import tsx src/cli.ts reset-pin "Kate"
  *
  * `reset-pin` prints a one-time link (good for 24 hours) that asks that person to choose a new PIN.
  * For an admin it is a recovery link, good for 30 minutes: the phone or computer it is opened on also becomes a trusted
@@ -15,8 +15,10 @@
  * the device it is opened on. It works while Hearth is running. See "Recovery" in docs/SECURITY.md.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import Database from 'better-sqlite3';
 import { loadConfig } from './core/config.js';
+import { LEGACY_DB_FILE_NAME } from './core/datafile.js';
 import { createResetLink, RECOVERY_MINUTES, RESET_HOURS } from './core/auth.js';
 
 function usage(): never {
@@ -33,7 +35,9 @@ function usage(): never {
 function open(): Database.Database {
   const config = loadConfig();
   if (!fs.existsSync(config.dbFile)) {
-    console.error(`No Homewick database at ${config.dbFile}. Is DATA_DIR right?`);
+    // A server from before the rename: the server copies hearth.db to homewick.db when it starts (core/datafile.ts).
+    if (fs.existsSync(path.join(config.dataDir, LEGACY_DB_FILE_NAME))) console.error(`Start Homewick once first, so it can update its database file in ${config.dataDir}.`);
+    else console.error(`No Homewick database at ${config.dbFile}. Is DATA_DIR right?`);
     process.exit(1);
   }
   const db = new Database(config.dbFile);

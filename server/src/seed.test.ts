@@ -44,7 +44,7 @@ describe('seed --profile showcase', () => {
     expect(out).toContain('Kate (admin)  PIN 482613');
     expect(out).toContain('Tom (adult)   PIN 719352');
     expect(fs.existsSync(path.join(dir, DEMO_MARKER))).toBe(true);
-    expect(fs.existsSync(path.join(dir, 'hearth.db'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'homewick.db'))).toBe(true);
     // Fictional household only: none of the old real-looking places survive.
     expect(out).not.toMatch(/Bristol|0117/);
 

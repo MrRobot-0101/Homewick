@@ -20,7 +20,7 @@ const read = (rel: string) => fs.readFileSync(path.join(repo, rel), 'utf8');
 const unfold = (ics: string) => ics.replace(/\r\n[ \t]/g, '').split('\r\n');
 
 describe('brand wording', () => {
-  it('names the product Homewick by RalphTech, and remembers it was Hearth', () => {
+  it('names the product Homewick by RalphTech, with no former name shown', () => {
     expect(PRODUCT).toMatchObject({
       name: 'Homewick',
       vendor: 'RalphTech',
@@ -28,8 +28,8 @@ describe('brand wording', () => {
       tagline: 'Your home. Your life. Your way.',
       domain: 'homewick.app',
       url: 'https://homewick.app',
-      formerName: 'Hearth',
     });
+    expect(PRODUCT).not.toHaveProperty('formerName');
   });
 });
 

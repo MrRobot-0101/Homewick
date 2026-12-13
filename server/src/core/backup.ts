@@ -1,8 +1,8 @@
 /**
  * Built-in backups, their verification, retention and restoration tests.
  *
- * A backup is a folder `BACKUP_DIR/hearth-backup-YYYY-MM-DD-HHMMSS/` holding:
- *   hearth.db        a consistent copy made with SQLite's online backup API (no -wal/-shm needed)
+ * A backup is a folder `BACKUP_DIR/homewick-backup-YYYY-MM-DD-HHMMSS/` holding:
+ *   homewick.db      a consistent copy made with SQLite's online backup API (no -wal/-shm needed)
  *   photos/          every photo file (originals and renditions)
  *   attachments/     every attached document
  *   manifest.json    app version, applied migrations, row count per table, size + SHA-256 of every file
@@ -17,8 +17,11 @@
  * must say ok, every table's row count must match the manifest and every file's checksum must match.
  * A failed backup's folder is removed so it can never be mistaken for a good one.
  *
+ * Backups made before the rename are `hearth-backup-…` folders holding `hearth.db` (manifest format `hearth-backup`).
+ * They are listed, verified, kept, restored and tested exactly like new ones; only new backups get the new names.
+ *
  * Restoration test: copy the latest verified backup's database into a temporary folder, start a whole
- * Hearth on it (which runs every migration), check its integrity and contents, then throw it away.
+ * Homewick on it (which runs every migration), check its integrity and contents, then throw it away.
  * Weekly after the nightly backup, and on demand.
  *
  * Before an update: when a newer version starts on this household's data, core/upgrade.ts makes a
@@ -52,6 +55,7 @@ import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettin
 import type { Migration } from './types.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
 import { BACKUP_NAME, checkRestorable, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, stageRestore } from './restore.js';
+import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 
 export const backupMigrations: Migration[] = [
   {
@@ -83,10 +87,23 @@ export const backupMigrations: Migration[] = [
 
 /** Folders of the data directory that hold the household's files. */
 export const FILE_DIRS = ['photos', 'attachments'] as const;
-export const BACKUP_PREFIX = 'hearth-backup-';
+export const BACKUP_PREFIX = 'homewick-backup-';
+/** Backups made before the rename. */
+export const LEGACY_BACKUP_PREFIX = 'hearth-backup-';
+const BACKUP_PREFIXES = [BACKUP_PREFIX, LEGACY_BACKUP_PREFIX];
 const MANIFEST = 'manifest.json';
 const VERIFIED = 'verified.json';
-const DB_FILE = 'hearth.db';
+const DB_FILE = DB_FILE_NAME;
+const BACKUP_FORMATS = ['homewick-backup', 'hearth-backup'];
+
+/** A backup's database file, as its manifest names it: homewick.db, or hearth.db in a backup made before the rename. */
+export function backupDbFile(manifest: Pick<Manifest, 'database'>): string {
+  const name = manifest.database?.path;
+  if (name !== DB_FILE_NAME && name !== LEGACY_DB_FILE_NAME) throw new Error('the manifest names an unexpected database file');
+  return name;
+}
+
+export const isBackupManifest = (m: { format?: unknown } | null | undefined): boolean => BACKUP_FORMATS.includes(String(m?.format));
 /** Backups made before an update that retention always keeps, newest first. */
 export const PRE_UPGRADE_KEEP = 2;
 /** Homewick Cloud: days of daily backups kept, and backups by hand allowed in any 24 hours. */
@@ -102,7 +119,8 @@ export interface ManifestFile {
 }
 
 export interface Manifest {
-  format: 'hearth-backup';
+  /** 'hearth-backup' in backups made before the rename. */
+  format: 'homewick-backup' | 'hearth-backup';
   formatVersion: 1;
   name: string;
   kind: BackupKind;
@@ -203,13 +221,13 @@ const README = `Homewick backup
 
 This folder is a complete, verified copy of a Homewick household, made by Homewick itself.
 
-  hearth.db       the database (everything except the photo and document files)
+  homewick.db     the database (everything except the photo and document files)
   photos/         the photos
   attachments/    the attached documents (only if anyone has attached a file)
   manifest.json   the Homewick version, the database migrations, and a checksum of every file
   verified.json   when Homewick checked this copy against the manifest
 
-To restore: stop Homewick, empty its data folder, copy hearth.db, photos/ and attachments/ from here into
+To restore: stop Homewick, empty its data folder, copy homewick.db, photos/ and attachments/ from here into
 it, make sure the files belong to the user Homewick runs as, and start Homewick again. manifest.json,
 verified.json and this file do not need copying. Full steps: docs/BACKUP.md, "Restoring".
 
@@ -269,16 +287,16 @@ export async function createBackup(opts: BackupOptions): Promise<Manifest> {
       );
     }
 
-    // 2. The database, through SQLite's backup API (safe while Hearth keeps writing).
+    // 2. The database, through SQLite's backup API (safe while Homewick keeps writing).
     const dbCopy = path.join(work, DB_FILE);
     await db.backup(dbCopy);
     // The copy inherits write-ahead mode, which would make every reader create -wal/-shm files beside it.
-    // A plain rollback-journal file is self-contained; Hearth switches it back to WAL when it opens it.
+    // A plain rollback-journal file is self-contained; Homewick switches it back to WAL when it opens it.
     const plain = new Database(dbCopy);
     try {
       plain.pragma('journal_mode = DELETE');
       // The copy was taken while this very backup was logged as "running". Left in, a household restored from
-      // it would start by reporting "Hearth stopped before this backup finished". The log entry belongs to the
+      // it would start by reporting "Homewick stopped before this backup finished". The log entry belongs to the
       // live household, not to the copy.
       try {
         plain.prepare(`DELETE FROM backup_runs WHERE state = 'running'`).run();
@@ -329,7 +347,7 @@ export async function createBackup(opts: BackupOptions): Promise<Manifest> {
     }
 
     const manifest: Manifest = {
-      format: 'hearth-backup',
+      format: 'homewick-backup',
       formatVersion: 1,
       name,
       kind,
@@ -367,14 +385,14 @@ export async function verifyBackup(dir: string): Promise<VerifyResult> {
   let manifest: Manifest;
   try {
     manifest = JSON.parse(await fsp.readFile(path.join(dir, MANIFEST), 'utf8')) as Manifest;
-    if (manifest.format !== 'hearth-backup') throw new Error('not a Homewick backup');
+    if (!isBackupManifest(manifest)) throw new Error('not a Homewick backup');
   } catch {
     return { ok: false, problems: ['The manifest is missing or unreadable'], checked };
   }
 
   // Database: checksum, integrity, row counts.
-  const dbPath = path.join(dir, DB_FILE);
   try {
+    const dbPath = path.join(dir, backupDbFile(manifest));
     const sha = await sha256File(dbPath);
     if (sha !== manifest.database.sha256) problems.push("The database copy doesn't match its checksum");
     const copy = new Database(dbPath, { readonly: true, fileMustExist: true });
@@ -457,11 +475,11 @@ export interface OnDiskBackup {
   verifiedAt: string | null;
 }
 
-/** Backups in the folder, newest first. Only folders Hearth made (name prefix + manifest) are listed. */
+/** Backups in the folder, newest first. Only folders Homewick made (name prefix + manifest) are listed. */
 export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
   let names: string[];
   try {
-    names = (await fsp.readdir(backupDir, { withFileTypes: true })).filter((e) => e.isDirectory() && e.name.startsWith(BACKUP_PREFIX)).map((e) => e.name);
+    names = (await fsp.readdir(backupDir, { withFileTypes: true })).filter((e) => e.isDirectory() && BACKUP_PREFIXES.some((p) => e.name.startsWith(p))).map((e) => e.name);
   } catch {
     return [];
   }
@@ -469,7 +487,7 @@ export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
   for (const name of names) {
     try {
       const manifest = JSON.parse(await fsp.readFile(path.join(backupDir, name, MANIFEST), 'utf8')) as Manifest;
-      if (manifest.format !== 'hearth-backup') continue;
+      if (!isBackupManifest(manifest)) continue;
       let verifiedAt: string | null = null;
       try {
         const v = JSON.parse(await fsp.readFile(path.join(backupDir, name, VERIFIED), 'utf8')) as { verifiedAt?: string; sha256?: string };
@@ -544,15 +562,17 @@ export interface RestoreResult {
   message: string;
 }
 
-const RESTORE_PREFIX = 'hearth-restore-test-';
+const RESTORE_PREFIX = 'homewick-restore-test-';
+/** Left by a version from before the rename; cleared the same way. */
+const LEGACY_RESTORE_PREFIX = 'hearth-restore-test-';
 
 /**
- * A restoration test that was cut short (Hearth stopped or crashed part-way) leaves a copy of the
+ * A restoration test that was cut short (Homewick stopped or crashed part-way) leaves a copy of the
  * household's database in the temporary folder. Remove any over an hour old: a test never takes that long.
  */
 async function clearStaleRestoreFolders(root: string): Promise<void> {
   const names = await fsp.readdir(root).catch(() => [] as string[]);
-  for (const name of names.filter((n) => n.startsWith(RESTORE_PREFIX))) {
+  for (const name of names.filter((n) => n.startsWith(RESTORE_PREFIX) || n.startsWith(LEGACY_RESTORE_PREFIX))) {
     const full = path.join(root, name);
     const st = await fsp.stat(full).catch(() => null);
     if (st?.isDirectory() && Date.now() - st.mtimeMs > 3_600_000) await fsp.rm(full, { recursive: true, force: true }).catch(() => undefined);
@@ -560,7 +580,7 @@ async function clearStaleRestoreFolders(root: string): Promise<void> {
 }
 
 /**
- * Restore a backup into a temporary folder, start Hearth on it (running the migrations), and check it.
+ * Restore a backup into a temporary folder, start Homewick on it (running the migrations), and check it.
  * `tempRoot` is where that folder is made: the system's temporary folder unless told otherwise.
  */
 export async function restoreTest(backupPath: string, tempRoot: string = os.tmpdir()): Promise<RestoreResult> {
@@ -571,7 +591,7 @@ export async function restoreTest(backupPath: string, tempRoot: string = os.tmpd
   await clearStaleRestoreFolders(tempRoot);
   const tmp = await fsp.mkdtemp(path.join(tempRoot, RESTORE_PREFIX));
   try {
-    await fsp.copyFile(path.join(backupPath, DB_FILE), path.join(tmp, DB_FILE));
+    await fsp.copyFile(path.join(backupPath, backupDbFile(manifest)), path.join(tmp, DB_FILE));
     // Imported here, not at the top: app.ts imports this file.
     const { buildApp } = await import('../app.js');
     let restored: FastifyInstance;
@@ -808,7 +828,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     // Leftovers of a backup interrupted by a restart.
     try {
       for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
-        if (e.isDirectory() && e.name.startsWith(`.partial-${BACKUP_PREFIX}`) && running !== 'backup') {
+        if (e.isDirectory() && BACKUP_PREFIXES.some((p) => e.name.startsWith(`.partial-${p}`)) && running !== 'backup') {
           await fsp.rm(path.join(dir, e.name), { recursive: true, force: true });
         }
       }

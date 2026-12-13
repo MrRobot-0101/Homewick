@@ -26,7 +26,7 @@ const cookieOf = (res: { cookies: { name: string; value: string }[] }, extra = '
 
 async function household() {
   const dataDir = tmp();
-  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
+  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'homewick.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
   apps.push(app);
   const setup = await app.inject({
     method: 'POST',
@@ -66,17 +66,17 @@ describe('built-in backups', () => {
     const [b] = await scanBackups(ctl.dir);
     expect(b!.verifiedAt).toBeTruthy();
     const folder = path.join(ctl.dir, b!.name);
-    expect(fs.existsSync(path.join(folder, 'hearth.db'))).toBe(true);
+    expect(fs.existsSync(path.join(folder, 'homewick.db'))).toBe(true);
     expect(fs.readFileSync(path.join(folder, 'attachments', 'x', 'receipt.pdf'), 'utf8')).toBe('%PDF-1.4 receipt');
     expect(b!.manifest.migrations).toContain('backup-001-init');
     expect(b!.manifest.tables.members).toBe(1);
     expect(b!.manifest.appVersion).toMatch(/\d+\.\d+/);
     expect(b!.manifest.files.map((f) => f.path).sort()).toEqual(['attachments/x/receipt.pdf', 'photos/album1/p1.original.jpg']);
     // The copy is a complete database, without -wal/-shm.
-    const copy = new Database(path.join(folder, 'hearth.db'), { readonly: true });
+    const copy = new Database(path.join(folder, 'homewick.db'), { readonly: true });
     expect((copy.prepare('SELECT COUNT(*) AS n FROM lists WHERE name = ?').get('Holiday packing') as { n: number }).n).toBe(1);
     copy.close();
-    expect(fs.existsSync(path.join(folder, 'hearth.db-wal'))).toBe(false);
+    expect(fs.existsSync(path.join(folder, 'homewick.db-wal'))).toBe(false);
   });
 
   it('verification catches a corrupted or tampered copy', async () => {
@@ -102,7 +102,7 @@ describe('built-in backups', () => {
     fs.writeFileSync(path.join(folder, 'attachments', 'x', 'receipt.pdf'), '%PDF-1.4 receipt');
 
     // A damaged database file.
-    const dbFile = path.join(folder, 'hearth.db');
+    const dbFile = path.join(folder, 'homewick.db');
     const bytes = fs.readFileSync(dbFile);
     bytes.fill(0x41, 4096, 8192);
     fs.writeFileSync(dbFile, bytes);
@@ -224,14 +224,14 @@ describe('built-in backups', () => {
     await ctl.run('manual');
     const [newest] = await scanBackups(ctl.dir);
     const folder = path.join(ctl.dir, newest!.name);
-    const copy = new Database(path.join(folder, 'hearth.db'), { readonly: true });
+    const copy = new Database(path.join(folder, 'homewick.db'), { readonly: true });
     const states = (copy.prepare('SELECT state FROM backup_runs').all() as { state: string }[]).map((r) => r.state);
     copy.close();
     expect(states).toEqual(['verified']); // the earlier run is kept; the one being copied is not logged as running
     // Restore it into a fresh data folder, as docs/BACKUP.md says, and open the Backups page there.
     const restoredDir = tmp();
-    fs.copyFileSync(path.join(folder, 'hearth.db'), path.join(restoredDir, 'hearth.db'));
-    const restored = await buildApp({ dataDir: restoredDir, dbFile: path.join(restoredDir, 'hearth.db'), disableJobs: true, webDist: path.join(restoredDir, 'no-web') });
+    fs.copyFileSync(path.join(folder, 'homewick.db'), path.join(restoredDir, 'homewick.db'));
+    const restored = await buildApp({ dataDir: restoredDir, dbFile: path.join(restoredDir, 'homewick.db'), disableJobs: true, webDist: path.join(restoredDir, 'no-web') });
     apps.push(restored);
     const admin = (restored.db.prepare(`SELECT id FROM members WHERE role = 'admin'`).get() as { id: string }).id;
     // The same browser (its trusted-device cookie is in the restored database) signs in again.
@@ -249,7 +249,7 @@ describe('built-in backups', () => {
     const tmpRoot = tmp();
     ctl.tempRoot = tmpRoot;
     const stale = fs.mkdtempSync(path.join(tmpRoot, 'hearth-restore-test-'));
-    fs.writeFileSync(path.join(stale, 'hearth.db'), 'left over by a test that was cut short');
+    fs.writeFileSync(path.join(stale, 'homewick.db'), 'left over by a test that was cut short');
     const longAgo = new Date(Date.now() - 2 * 3_600_000);
     fs.utimesSync(stale, longAgo, longAgo);
     expect(await ctl.restoreTest()).toBeNull(); // nothing to test yet

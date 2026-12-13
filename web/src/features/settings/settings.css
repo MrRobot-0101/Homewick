@@ -277,7 +277,6 @@
 .set-about__logo { max-width: 100%; }
 .set-about__title { line-height: 0; margin-bottom: var(--space-2); }
 .set-about__tagline { font-weight: 600; color: var(--text); }
-.set-about__formerly { font-size: var(--text-sm); }
 .set-about__text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .set-about__text h2 { font-size: var(--text-2xl); }
 .set-about__pills { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }

@@ -1,10 +1,12 @@
 /**
  * The product's visible name and brand wording, in one place for the server and the web app.
  *
- * Display text only. Technical identifiers keep the old "hearth" spelling for good, so installs,
- * sessions, calendar subscriptions and paired devices carry on unchanged: the `hearth_session`
- * cookie, ICS UIDs (`…@hearth`) and PRODID, `@hearth/*` packages, `HEARTH_*` variables,
- * `hearth.db`, the `hearth-backup` format and the web app's storage keys. The Android app
+ * Display text only. Some technical identifiers keep the old "hearth" spelling for good, so installs,
+ * sessions, calendar subscriptions and paired devices carry on unchanged: the `hearth_session` and
+ * `hearth_device` cookies, ICS UIDs (`…@hearth`), PRODID and `hearth.ics`, the health check's name,
+ * `@hearth/*` packages, request headers and the web app's storage keys. Settings, files and Docker
+ * defaults use Homewick names, and still accept the older ones: `HEARTH_*` variables (core/env.ts),
+ * `hearth.db` (copied to homewick.db, core/datafile.ts) and `hearth-backup-*` backups. The Android app
  * (0.6 on) uses Homewick names throughout, with the app id `app.homewick`.
  */
 export const PRODUCT = {
@@ -15,8 +17,6 @@ export const PRODUCT = {
   tagline: 'Your home. Your life. Your way.',
   domain: 'homewick.app',
   url: 'https://homewick.app',
-  /** The name families knew it by before, for "Formerly Hearth" notes. */
-  formerName: 'Hearth',
 } as const;
 
 /**

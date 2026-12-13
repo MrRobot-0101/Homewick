@@ -80,12 +80,12 @@ export interface AuthStatus {
   })[];
   /** The household's default palette and light/dark choice, so sign-in screens already look right. */
   appearance?: HouseholdAppearance;
-  /** Before setup only: first-run setup asks for a setup code (HEARTH_SETUP_TOKEN). Never says what it is. */
+  /** Before setup only: first-run setup asks for a setup code (HOMEWICK_SETUP_TOKEN). Never says what it is. */
   setupCodeRequired?: boolean;
   /** Before setup only: a Homewick Cloud household, whose setup code is in the welcome email. */
   cloud?: boolean;
   /**
-   * True only on a demo server (HEARTH_DEMO=1): the synthetic showcase household, with every
+   * True only on a demo server (HOMEWICK_DEMO=1): the synthetic showcase household, with every
    * integration simulated. Absent on a real install.
    */
   demo?: boolean;
@@ -93,7 +93,7 @@ export interface AuthStatus {
   demoGuide?: DemoGuide;
 }
 
-/** The sign-in page's note on a demo server (HEARTH_DEMO=1). Never sent by a real install. */
+/** The sign-in page's note on a demo server (HOMEWICK_DEMO=1). Never sent by a real install. */
 export interface DemoGuide {
   people: { memberId: ID; name: string; role: Role; /** null = no PIN, a tap signs in */ pin: string | null; about: string }[];
   /** Hours between resets; null when the data is never reset. */

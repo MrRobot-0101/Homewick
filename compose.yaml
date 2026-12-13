@@ -7,15 +7,20 @@
 # Homewick makes and verifies a backup of its data before it updates the database.
 #
 # Optional settings go in a file called .env next to this one (see .env.example).
+#
+# Already running Homewick with a compose.yaml older than 0.9 (its service is
+# called "hearth")? Keep using that file: updating never needs a new one. To
+# switch to this one, first follow "Switching to the 0.9 compose.yaml" in
+# docs/INSTALL.md, so your existing volumes are used, not new empty ones.
 # Phones need HTTPS to install the app, get notifications and share location:
 # see docs/INSTALL.md (Tailscale is the easiest private option).
 
 services:
-  hearth:
+  homewick:
     # "latest" is the newest approved release. To stay on one release, put e.g. HOMEWICK_TAG=0.8.5 in .env.
     # With the optional council bin-days helper, put HOMEWICK_VARIANT=-council in .env.
     image: ${HOMEWICK_IMAGE:-ghcr.io/mrrobot-0101/homewick-server}:${HOMEWICK_TAG:-latest}${HOMEWICK_VARIANT:-}
-    container_name: hearth
+    container_name: homewick
     restart: unless-stopped
     # A tiny init process so the server shuts down promptly and cleanly.
     init: true
@@ -25,7 +30,7 @@ services:
         required: false
     environment:
       # Fixed inside the container, whatever .env says. Change the port on the
-      # host with HEARTH_PORT, and where the data lives with the volumes below.
+      # host with HOMEWICK_PORT, and where the data lives with the volumes below.
       HOST: 0.0.0.0
       PORT: "4000"
       DATA_DIR: /data
@@ -35,14 +40,14 @@ services:
       #   - /mnt/usb/homewick-backups:/backups   (writable by uid 1000)
       BACKUP_DIR: /backups
     ports:
-      - "${HEARTH_PORT:-4000}:4000"
+      - "${HOMEWICK_PORT:-${HEARTH_PORT:-4000}}:4000"
     volumes:
-      # Everything Homewick stores (hearth.db, photos/ and attachments/). See docs/BACKUP.md.
+      # Everything Homewick stores (homewick.db, photos/ and attachments/). See docs/BACKUP.md.
       # To keep the data in a normal folder instead, replace the line below with e.g.
       #   - ./data:/data
       # and make the folder writable by uid 1000:  sudo chown -R 1000:1000 ./data
-      - hearth-data:/data
-      - hearth-backups:/backups
+      - homewick-data:/data
+      - homewick-backups:/backups
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
@@ -58,15 +63,15 @@ services:
   # 3. Set PUBLIC_URL=https://your-domain in .env.
   # 4. Uncomment this service and the two caddy volumes at the bottom, then
   #    docker compose up -d
-  # You can then remove the "ports:" section from the hearth service above so
+  # You can then remove the "ports:" section from the homewick service above so
   # Homewick is only reachable through Caddy.
   #
   # caddy:
   #   image: caddy:2
-  #   container_name: hearth-caddy
+  #   container_name: homewick-caddy
   #   restart: unless-stopped
   #   depends_on:
-  #     - hearth
+  #     - homewick
   #   ports:
   #     - "80:80"
   #     - "443:443"
@@ -90,13 +95,13 @@ services:
   #
   # selenium:
   #   image: selenium/standalone-chromium:latest
-  #   container_name: hearth-selenium
+  #   container_name: homewick-selenium
   #   restart: unless-stopped
   #   shm_size: 2g
 
   # ── Optional: remote access through Pangolin ───────────────────────────────
   # Runs Pangolin's site connector next to Homewick, so a Pangolin resource can
-  # point at  http://hearth:4000  with no ports opened on your router.
+  # point at  http://homewick:4000  with no ports opened on your router.
   # 1. In the Pangolin dashboard create a site and copy its three values into
   #    .env: PANGOLIN_ENDPOINT, NEWT_ID, NEWT_SECRET.
   # 2. Uncomment this service, then: docker compose up -d
@@ -104,17 +109,17 @@ services:
   #
   # newt:
   #   image: fosrl/newt:latest
-  #   container_name: hearth-newt
+  #   container_name: homewick-newt
   #   restart: unless-stopped
   #   depends_on:
-  #     - hearth
+  #     - homewick
   #   environment:
   #     PANGOLIN_ENDPOINT: ${PANGOLIN_ENDPOINT}
   #     NEWT_ID: ${NEWT_ID}
   #     NEWT_SECRET: ${NEWT_SECRET}
 
 volumes:
-  hearth-data:
-  hearth-backups:
+  homewick-data:
+  homewick-backups:
   # caddy-data:
   # caddy-config:

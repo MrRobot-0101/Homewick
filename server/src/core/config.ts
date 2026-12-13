@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DB_FILE_NAME } from './datafile.js';
+import { checkRenamedEnv, envValue } from './env.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
@@ -7,7 +9,7 @@ const repoRoot = path.resolve(here, '../../..');
 export interface Config {
   port: number;
   host: string;
-  /** Directory holding hearth.db and uploaded media. */
+  /** Directory holding homewick.db and uploaded media. */
   dataDir: string;
   /** ":memory:" in tests. */
   dbFile: string;
@@ -24,23 +26,23 @@ export interface Config {
    */
   upgradeCheck: boolean;
   /**
-   * HEARTH_ALLOW_DOWNGRADE=1: start even though this database was last used by a newer version. Only for
+   * HOMEWICK_ALLOW_DOWNGRADE=1: start even though this database was last used by a newer version. Only for
    * someone who knows the newer version changed nothing this one cannot read; restoring the backup made
    * before the update is the safe way back (docs/INSTALL.md, "Going back to the previous version").
    */
   allowDowngrade: boolean;
   /**
-   * Demo mode (HEARTH_DEMO=1): the synthetic showcase household. Refuses a data folder that is not
+   * Demo mode (HOMEWICK_DEMO=1): the synthetic showcase household. Refuses a data folder that is not
    * empty or marked as a demo, blocks every outbound connection and simulates the integrations (core/demo.ts).
    */
   demo: boolean;
   /**
-   * Optional (HEARTH_SETUP_TOKEN): the first-run setup asks for it, so someone who finds a new, empty
+   * Optional (HOMEWICK_SETUP_TOKEN): the first-run setup asks for it, so someone who finds a new, empty
    * household's address before its owner cannot set it up as theirs. Empty = not asked.
    */
   setupToken: string;
   /**
-   * HEARTH_TRUST_PROXY: the reverse proxies whose X-Forwarded-* headers are believed (core/proxy.ts).
+   * HOMEWICK_TRUST_PROXY: the reverse proxies whose X-Forwarded-* headers are believed (core/proxy.ts).
    * Empty = the default, "loopback" (this machine only). Checked when the server starts: a value it cannot use stops it.
    */
   trustProxy: string;
@@ -194,20 +196,22 @@ function positiveInt(value: string | undefined, fallback: number): number {
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
   const env = process.env;
-  const dataDir = path.resolve(env.DATA_DIR ?? path.join(repoRoot, 'data'));
+  checkRenamedEnv(env);
+  // A data folder given in code (tests, the restoration test) brings its own database path with it.
+  const dataDir = path.resolve(overrides.dataDir ?? env.DATA_DIR ?? path.join(repoRoot, 'data'));
   return {
     port: Number(env.PORT ?? 4000),
     host: env.HOST ?? '0.0.0.0',
     dataDir,
-    dbFile: path.join(dataDir, 'hearth.db'),
+    dbFile: path.join(dataDir, DB_FILE_NAME),
     webDist: path.resolve(env.WEB_DIST ?? path.join(repoRoot, 'web/dist')),
     publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
-    disableJobs: env.HEARTH_DISABLE_JOBS === '1',
+    disableJobs: envValue('HOMEWICK_DISABLE_JOBS', env) === '1',
     upgradeCheck: true,
-    allowDowngrade: env.HEARTH_ALLOW_DOWNGRADE === '1',
-    demo: env.HEARTH_DEMO === '1',
-    setupToken: env.HEARTH_SETUP_TOKEN ?? '',
-    trustProxy: (env.HEARTH_TRUST_PROXY ?? '').trim(),
+    allowDowngrade: envValue('HOMEWICK_ALLOW_DOWNGRADE', env) === '1',
+    demo: envValue('HOMEWICK_DEMO', env) === '1',
+    setupToken: envValue('HOMEWICK_SETUP_TOKEN', env) ?? '',
+    trustProxy: (envValue('HOMEWICK_TRUST_PROXY', env) ?? '').trim(),
     ticketmasterApiKey: env.TICKETMASTER_API_KEY ?? '',
     anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',
     anthropicModel: env.ANTHROPIC_MODEL ?? '',
@@ -230,7 +234,7 @@ export function cloudConfig(env: NodeJS.ProcessEnv, dataDir: string): Config['cl
   const installationId = (env.HOMEWICK_INSTALLATION_ID ?? '').trim().toLowerCase();
   if (!UUID.test(installationId)) throw new Error('HOMEWICK_CLOUD=1 needs HOMEWICK_INSTALLATION_ID, this household\'s installation ID (a UUID).');
   // A Cloud household is on the internet from the start, so its first-run setup must ask for the code from the welcome email.
-  if ((env.HEARTH_SETUP_TOKEN ?? '').length < 16) throw new Error('HOMEWICK_CLOUD=1 needs HEARTH_SETUP_TOKEN, a setup code of at least 16 characters.');
+  if ((envValue('HOMEWICK_SETUP_TOKEN', env) ?? '').length < 16) throw new Error('HOMEWICK_CLOUD=1 needs HOMEWICK_SETUP_TOKEN (or the older HEARTH_SETUP_TOKEN), a setup code of at least 16 characters.');
   // Cloud households use only the managed AI gateway: never a household's own key, even one saved before moving to Cloud.
   if (!(env.HOMEWICK_AI_GATEWAY_URL ?? '').trim() || !(env.HOMEWICK_AI_GATEWAY_TOKEN ?? '').trim()) {
     throw new Error('HOMEWICK_CLOUD=1 needs HOMEWICK_AI_GATEWAY_URL and HOMEWICK_AI_GATEWAY_TOKEN: a Cloud household uses only the managed AI gateway.');

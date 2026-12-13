@@ -77,8 +77,8 @@ family admin. Every grown-up has a PIN; children's are optional.
 
 ### Where the data is
 
-Compose keeps everything in a Docker volume called `hearth-data` (shown as
-`hearth_hearth-data` in `docker volume ls`). If you would rather have it in an
+Compose keeps everything in a Docker volume called `homewick-data` (shown as
+`<folder>_homewick-data` in `docker volume ls`, after the folder holding `compose.yaml`). If you would rather have it in an
 ordinary folder — easier to see and back up — edit `compose.yaml` as its
 comments describe, replacing the volume line with:
 
@@ -93,8 +93,8 @@ mkdir -p data
 sudo chown -R 1000:1000 data
 ```
 
-Homewick's own nightly backups go to a second volume, `hearth-backups`
-(`hearth_hearth-backups` in `docker volume ls`), mounted at `/backups` inside
+Homewick's own nightly backups go to a second volume, `homewick-backups`
+(`<folder>_homewick-backups` in `docker volume ls`), mounted at `/backups` inside
 the container. Compose sets `BACKUP_DIR=/backups` for you. See
 [Backups](#backups) for putting them on another disk.
 
@@ -109,7 +109,7 @@ NAS already backs up.
 
 ```sh
 docker run -d --name homewick --init --restart unless-stopped \
-  -p 4000:4000 -v hearth-data:/data -v hearth-backups:/backups -e BACKUP_DIR=/backups \
+  -p 4000:4000 -v homewick-data:/data -v homewick-backups:/backups -e BACKUP_DIR=/backups \
   ghcr.io/mrrobot-0101/homewick-server:latest
 ```
 
@@ -133,19 +133,19 @@ node --version    # should print v22 or newer
 ### 2. Create a user and fetch the code
 
 ```sh
-sudo useradd --system --create-home --home-dir /var/lib/hearth --shell /usr/sbin/nologin hearth
-sudo mkdir -p /opt/hearth
-sudo chown hearth:hearth /opt/hearth
-sudo -u hearth -H git clone https://github.com/MrRobot-0101/homewick.git /opt/hearth
+sudo useradd --system --create-home --home-dir /var/lib/homewick --shell /usr/sbin/nologin homewick
+sudo mkdir -p /opt/homewick
+sudo chown homewick:homewick /opt/homewick
+sudo -u homewick -H git clone https://github.com/MrRobot-0101/homewick.git /opt/homewick
 ```
 
 ### 3. Install and build
 
 ```sh
-cd /opt/hearth
-sudo -u hearth -H npm ci
-sudo -u hearth -H npm run build
-sudo -u hearth -H cp .env.example .env
+cd /opt/homewick
+sudo -u homewick -H npm ci
+sudo -u homewick -H npm run build
+sudo -u homewick -H cp .env.example .env
 ```
 
 `npm ci` downloads ready-made builds of the two native components Homewick
@@ -156,10 +156,10 @@ instead, install the build tools and run it again:
 sudo apt-get install -y build-essential python3
 ```
 
-Edit `/opt/hearth/.env` if you want to change anything (`sudoedit
-/opt/hearth/.env`). With this route the data lives in `/var/lib/hearth/data`
+Edit `/opt/homewick/.env` if you want to change anything (`sudoedit
+/opt/homewick/.env`). With this route the data lives in `/var/lib/homewick/data`
 unless you set `DATA_DIR` there, and the nightly backups go to
-`/var/lib/hearth/data/backups` unless you set `BACKUP_DIR` (see
+`/var/lib/homewick/data/backups` unless you set `BACKUP_DIR` (see
 [Backups](#backups)).
 
 Optional: to have Homewick fetch bin days for councils it cannot look up by
@@ -170,25 +170,25 @@ the four commands are under
 ### 4. Run it as a service
 
 ```sh
-sudo cp deploy/hearth.service /etc/systemd/system/hearth.service
+sudo cp deploy/homewick.service /etc/systemd/system/homewick.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now hearth
+sudo systemctl enable --now homewick
 ```
 
 Homewick now starts on boot and restarts if it ever stops. Open
 `http://<name-or-address>:4000`.
 
 ```sh
-systemctl status hearth     # is it running?
-journalctl -u hearth -f     # watch the log
+systemctl status homewick     # is it running?
+journalctl -u homewick -f     # watch the log
 ```
 
 The service file assumes npm is at `/usr/bin/npm` (run `which npm` to check)
-and that the code is in `/opt/hearth`. If either differs, edit the copy in
+and that the code is in `/opt/homewick`. If either differs, edit the copy in
 `/etc/systemd/system/` and run `sudo systemctl daemon-reload` again.
 
 (For the demo family, run this once before step 4:
-`sudo -u hearth -H env DATA_DIR=/var/lib/hearth/data npm run seed`.)
+`sudo -u homewick -H env DATA_DIR=/var/lib/homewick/data npm run seed`.)
 
 ### Just trying it out
 
@@ -247,7 +247,7 @@ internet and you do not need a domain name. It is free for personal use.
    **Docker route only:** Tailscale on the host reaches the Homewick container
    through Docker's network, not as "this machine", so tell Homewick to
    believe it: uncomment the `networks:` block at the bottom of
-   `compose.yaml`, set `HEARTH_TRUST_PROXY=172.30.57.1` in `.env`, and
+   `compose.yaml`, set `HOMEWICK_TRUST_PROXY=172.30.57.1` in `.env`, and
    run `docker compose down && docker compose up -d`. (The Node.js route needs
    nothing: Tailscale is on the same machine.)
 4. Put that address in `.env` as `PUBLIC_URL` and restart Homewick — see
@@ -287,10 +287,10 @@ certificate for you automatically.
 4. Set `PUBLIC_URL=https://homewick.example.com` in `.env`.
 5. **Docker:** in `compose.yaml`, uncomment the `caddy` service, the
    two `caddy-…` volumes and the `networks:` block at the bottom, set
-   `HEARTH_TRUST_PROXY=172.30.57.10` in `.env` (Caddy's fixed address), then
+   `HOMEWICK_TRUST_PROXY=172.30.57.10` in `.env` (Caddy's fixed address), then
    run `docker compose down && docker compose up -d`.
    **Node.js route:** install Caddy from its website, copy the file to
-   `/etc/caddy/Caddyfile`, change `hearth:4000` to `127.0.0.1:4000` in it, and
+   `/etc/caddy/Caddyfile`, change `homewick:4000` to `127.0.0.1:4000` in it, and
    run `sudo systemctl reload caddy`.
 
 Because this puts Homewick on the public internet, keep invite links and
@@ -309,7 +309,7 @@ router.
    connector next to Homewick. `compose.yaml` has a commented-out `newt`
    service for this: put the three values the dashboard gives you into `.env`
    (`PANGOLIN_ENDPOINT`, `NEWT_ID`, `NEWT_SECRET`), uncomment the service and
-   the `networks:` block at the bottom, set `HEARTH_TRUST_PROXY=172.30.57.11`
+   the `networks:` block at the bottom, set `HOMEWICK_TRUST_PROXY=172.30.57.11`
    in `.env` (the connector's fixed address), and run
    `docker compose down && docker compose up -d`. (Pangolin is moving from
    Newt to its `pangolin-cli` connector; use whichever your dashboard offers —
@@ -317,12 +317,12 @@ router.
    outside Docker, or on another machine — is trusted by its own address
    instead: `127.0.0.1` needs nothing for the Node.js route; otherwise list
    the address **Settings → Integrations → Remote access** reports, e.g.
-   `HEARTH_TRUST_PROXY=192.168.1.30`. Never list a whole range just to make
+   `HOMEWICK_TRUST_PROXY=192.168.1.30`. Never list a whole range just to make
    the warning go away.
 2. **Create a public HTTP resource** for Homewick, e.g. `homewick.example.com`,
-   with the target `hearth` port `4000` over plain `http` when the connector
+   with the target `homewick` port `4000` over plain `http` when the connector
    runs in the same Compose project (otherwise the machine's LAN address and
-   the published port). If the connector cannot reach `hearth` by name, use
+   the published port). If the connector cannot reach `homewick` by name, use
    the host's address and port instead.
 3. **Set `PUBLIC_URL=https://homewick.example.com`** in `.env` and restart
    Homewick, so invite links, display links and the calendar feed use it.
@@ -374,8 +374,8 @@ long as it:
   headers, so Homewick knows who is connecting and that it is over HTTPS;
 - is one Homewick trusts. By default that is only a proxy on the same machine,
   outside Docker. Any other proxy — in Docker, or elsewhere on your network (a
-  NAS, say) — must be listed by its own address in `HEARTH_TRUST_PROXY` in
-  `.env`, for example `HEARTH_TRUST_PROXY=192.168.1.20`.
+  NAS, say) — must be listed by its own address in `HOMEWICK_TRUST_PROXY` in
+  `.env`, for example `HOMEWICK_TRUST_PROXY=192.168.1.20`.
   **Settings → Integrations → Remote access** names the address when one is
   needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
   common set-ups;
@@ -396,7 +396,7 @@ Set it in `.env`, then restart:
 
 ```sh
 docker compose up -d            # Docker (re-reads .env)
-sudo systemctl restart hearth   # Node.js route
+sudo systemctl restart homewick   # Node.js route
 ```
 
 Open Homewick through that address from then on. A phone signed in at the old
@@ -408,7 +408,7 @@ is the quickest way.
 
 | Port | Used for | Needs opening? |
 | --- | --- | --- |
-| 4000 | Homewick itself (plain HTTP) | Only within your home network. Never forward it from your router. Change the host side with `HEARTH_PORT` in `.env` (Docker) or `PORT` (Node.js route). |
+| 4000 | Homewick itself (plain HTTP) | Only within your home network. Never forward it from your router. Change the host side with `HOMEWICK_PORT` in `.env` (Docker) or `PORT` (Node.js route). |
 | 80 and 443 | Caddy, if you chose Option 2 | Yes — forwarded from the router to the Homewick computer |
 | none | Tailscale | No ports to open or forward |
 
@@ -427,28 +427,28 @@ press **Back up now** or **Test a restore**, and change the timing under
 
 | Install | Folder |
 | --- | --- |
-| Docker Compose | `/backups` in the container: the `hearth-backups` volume |
-| Docker without Compose, or Node.js | `backups` inside the data folder (`/data/backups` in a container, `/var/lib/hearth/data/backups` with the Node.js route) |
+| Docker Compose | `/backups` in the container: the `homewick-backups` volume |
+| Docker without Compose, or Node.js | `backups` inside the data folder (`/data/backups` in a container, `/var/lib/homewick/data/backups` with the Node.js route) |
 
-Each backup is a folder named like `hearth-backup-2026-12-07-023112`, holding
-`hearth.db`, `photos/`, `attachments/`, a `manifest.json` with a checksum for
+Each backup is a folder named like `homewick-backup-2026-12-07-023112`, holding
+`homewick.db`, `photos/`, `attachments/`, a `manifest.json` with a checksum for
 every file, and a `verified.json` that is only written once the copy has
 passed its checks.
 
 **A different disk is much better.** A backup on the same disk does not
 survive that disk failing, and the Backups page warns you when that is the
-case. For Docker Compose, replace `hearth-backups:/backups` in
+case. For Docker Compose, replace `homewick-backups:/backups` in
 `compose.yaml` with a folder on the other disk and make it writable by
 uid 1000:
 
 ```sh
-sudo mkdir -p /mnt/usb/hearth-backups
-sudo chown -R 1000:1000 /mnt/usb/hearth-backups
-# in compose.yaml:  - /mnt/usb/hearth-backups:/backups
+sudo mkdir -p /mnt/usb/homewick-backups
+sudo chown -R 1000:1000 /mnt/usb/homewick-backups
+# in compose.yaml:  - /mnt/usb/homewick-backups:/backups
 docker compose up -d
 ```
 
-For the Node.js route, set `BACKUP_DIR` in `.env` to a folder the `hearth`
+For the Node.js route, set `BACKUP_DIR` in `.env` to a folder the `homewick`
 user can write to and restart. Keep it outside `/home`: the service file
 stops Homewick reaching anything under `/home`.
 
@@ -464,7 +464,7 @@ Backups**, their choices win):
 | `BACKUP_KEEP_WEEKLY` | `4` | Weekly backups to keep as well (up to 52). |
 
 **Restoring.** A backup folder has the same layout as the data folder, so
-restoring is: stop Homewick, empty the data folder, copy `hearth.db`, `photos/`
+restoring is: stop Homewick, empty the data folder, copy `homewick.db`, `photos/`
 and `attachments/` from a backup that has a `verified.json` into it, give the
 files to the user Homewick runs as, and start Homewick. It applies any newer
 database updates as it starts. The exact commands for Docker and for the
@@ -477,6 +477,12 @@ backups: keep your own copy of them.
 ## Updating
 
 Read [CHANGELOG.md](../CHANGELOG.md) for what changes.
+
+**Installed before 0.9?** Nothing needs renaming. In a `compose.yaml` from before 0.9 the service is called
+`hearth` rather than `homewick`: use that name in the commands on this page. With the Node.js route, the
+older guide used `/opt/hearth`, `/var/lib/hearth`, the user `hearth` and the service `hearth`: use those. The
+first time 0.9 or later starts, it copies the database file `hearth.db` to `homewick.db`, checks the copy,
+and leaves `hearth.db` as it was (see [The database file](BACKUP.md#the-database-file)).
 
 ### Docker: pull the new image
 
@@ -491,13 +497,13 @@ docker compose pull && docker compose up -d
 There is no script to run and nothing to check out. As the new version starts, **before it changes anything**:
 
 1. Homewick looks at which version last ran on your household's data.
-2. If it was an older version, it makes a backup in its backup folder (the `hearth-backups` volume, or wherever
+2. If it was an older version, it makes a backup in its backup folder (the `homewick-backups` volume, or wherever
    [Backups](#backups) point) and **verifies it** exactly as it verifies the nightly backups: the copy is
    re-opened, its integrity is checked, and every table and file is compared with the manifest. The backup is
    listed in **Settings → Backups** as **Before updating to 0.5** (with its folder name), and retention keeps
    the two newest of these apart from the nightly and weekly copies.
 3. Only then does it update the database. If the backup cannot be made (for example, the backup disk is full),
-   Homewick **does not start and does not touch the data**. `docker compose logs hearth` says why; Docker
+   Homewick **does not start and does not touch the data**. `docker compose logs homewick` says why; Docker
    keeps trying again, so fixing the cause (freeing some space) is enough, or go back to the version you had
    (below).
 4. Admins see a one-time **Updated to 0.5** card on Today, linking to what's new and saying when a backup was
@@ -520,11 +526,11 @@ If something is wrong after an update, go back to the release you had (if you ha
 just before it updated the data. Anything recorded in Homewick since the update is lost, so do it soon.
 
 **1. Find the backup.** It is the newest one labelled **Before updating to 0.5** in **Settings → Backups**,
-which shows its folder name (`hearth-backup-<date>-<time>`); the Today card names it too. If Homewick does not
+which shows its folder name (`homewick-backup-<date>-<time>`, or `hearth-backup-…` for one made before 0.9); the Today card names it too. If Homewick does not
 start, list the backups made before an update from the server:
 
 ```sh
-docker compose run --rm --no-deps hearth sh -c 'grep -l "\"kind\": \"pre-upgrade\"" /backups/hearth-backup-*/manifest.json'
+docker compose run --rm --no-deps homewick sh -c 'grep -l "\"kind\": \"pre-upgrade\"" /backups/*-backup-*/manifest.json'
 ```
 
 **2. Pin the previous release** by adding a line to `.env` (keep `HOMEWICK_VARIANT=-council` if you have it):
@@ -537,14 +543,17 @@ echo "HOMEWICK_TAG=0.4" >> .env
 [Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup), with the folder name from step 1:
 
 ```sh
-docker compose stop hearth
-docker compose pull hearth        # downloads the 0.4 image again if this machine no longer has it
-docker compose run --rm --no-deps --user root hearth sh -c '
+docker compose stop homewick
+docker compose pull homewick      # downloads the 0.4 image again if this machine no longer has it
+docker compose run --rm --no-deps --user root homewick sh -c '
   set -e
-  B=/backups/hearth-backup-2026-12-08-101500
+  B=/backups/homewick-backup-2026-12-08-101500
   test -f "$B/verified.json"
   find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
-  cp "$B/hearth.db" /data/hearth.db
+  # The backup holds homewick.db (hearth.db if it was made before 0.9).
+  # Releases from 0.9 on read homewick.db; earlier ones read hearth.db.
+  DB=$(ls "$B"/homewick.db "$B"/hearth.db 2>/dev/null | head -n 1)
+  cp "$DB" /data/homewick.db        # going back to 0.8.6 or earlier: /data/hearth.db instead
   [ -d "$B/photos" ] && cp -a "$B/photos" /data/
   [ -d "$B/attachments" ] && cp -a "$B/attachments" /data/
   chown -R node:node /data'
@@ -557,9 +566,17 @@ This works even when the newer version will not start: the restore runs a shell 
 **If the update stopped because the backup could not be made,** the data was never changed: step 2 and
 `docker compose up -d` are enough.
 
+**Going back from 0.9 or later to 0.8.6 or earlier.** Those releases read `hearth.db` and only the `HEARTH_`
+names of settings. Restore the **Before updating to 0.9** backup as above, copying its database to
+`/data/hearth.db`. Emptying the data folder also removes `homewick.db` and `database-migration.json`, so when
+you update again the restored `hearth.db` is copied afresh. If your `.env` uses the newer names
+(`HOMEWICK_TRUST_PROXY`, `HOMEWICK_SETUP_TOKEN`, …), add the `HEARTH_` line for each with the same value
+before starting the older release: both names may be set as long as they agree. A `compose.yaml` from 0.9
+works with older images too.
+
 **Always restore, never just pin.** From 0.5 on, Homewick refuses to start on data that a newer version has
-already updated, and says so in `docker compose logs hearth`, naming the backup to restore. 0.4 and earlier
-do not check this, so going back to them without restoring the backup is not safe. (`HEARTH_ALLOW_DOWNGRADE=1`
+already updated, and says so in `docker compose logs homewick`, naming the backup to restore. 0.4 and earlier
+do not check this, so going back to them without restoring the backup is not safe. (`HOMEWICK_ALLOW_DOWNGRADE=1`
 in `.env` starts anyway; only use it if you know the newer version changed nothing the older one relies on.)
 
 **To follow the newest release again,** remove the `HOMEWICK_TAG` line from `.env` once a fixed release is
@@ -569,23 +586,57 @@ data again.
 ### Special cases
 
 - **A newer `compose.yaml`:** the changelog says when a release changes it. Download it again over yours
-  (keep `.env` and any services you added).
+  (keep `.env` and any services you added). Your current file is from before 0.9 if its service is called
+  `hearth`: then follow [Switching to the 0.9 compose.yaml](#switching-to-the-09-composeyaml) first, or your
+  household would start on new, empty volumes.
+
+### Switching to the 0.9 compose.yaml
+
+Optional: a `compose.yaml` from before 0.9 keeps working with every release, and updating never needs a new
+one. The 0.9 file names its service `homewick` and its volumes `homewick-data` and `homewick-backups`; your
+data is in the volumes your old file made, `<folder>_hearth-data` and `<folder>_hearth-backups`. To switch,
+from the folder holding `compose.yaml`:
+
+```sh
+docker compose down                         # with the old compose.yaml, so the hearth container stops
+cp compose.yaml compose.yaml.before-0.9     # keep the old file to go back to
+curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/Homewick/main/compose.yaml
+curl -fsSL -o use-existing-volumes.sh https://raw.githubusercontent.com/MrRobot-0101/Homewick/main/deploy/use-existing-volumes.sh
+sh use-existing-volumes.sh                  # writes compose.override.yaml naming your existing volumes
+docker compose up -d
+docker compose logs homewick                # your household, not "No household data … yet"
+```
+
+The script finds your existing volumes and writes `compose.override.yaml`, which Docker Compose reads along
+with `compose.yaml`. It names the volumes as `external`, so Compose uses them as they are and never creates,
+empties or removes them (not even with `docker compose down -v`): nothing is copied, renamed or deleted. It
+stops instead if the old container is still running, or if a new `homewick-` volume already holds a household
+(it won't choose between them). If you started the new file by mistake and saw the set-up page, nothing was
+lost: `docker compose down`, run the script, and start again. (A NAS app that only reads `compose.yaml`: add
+the script's `volumes:` lines to `compose.yaml` itself.)
+
+Two things to update by hand if you use them: a reverse proxy that points at `hearth:4000` (your
+`deploy/Caddyfile`, or the target of a Pangolin resource) now needs `homewick:4000`, and services you added to
+the old file need copying across. Your `.env` settings carry on as they are.
+
+To go back to the old file: `docker compose down`, `mv compose.yaml.before-0.9 compose.yaml`, remove
+`compose.override.yaml`, and `docker compose up -d`.
 - **Backups somewhere else:** see [Backups](#backups). Homewick's own backup before an update goes wherever
   its backups go.
 
 ### Node.js route
 
 ```sh
-cd /opt/hearth
-sudo -u hearth -H git fetch --tags origin
-sudo -u hearth -H git checkout --detach v0.8.5      # the release you want
-sudo -u hearth -H npm ci
-sudo -u hearth -H npm run build
-sudo systemctl restart hearth
+cd /opt/homewick
+sudo -u homewick -H git fetch --tags origin
+sudo -u homewick -H git checkout --detach v0.8.5      # the release you want
+sudo -u homewick -H npm ci
+sudo -u homewick -H npm run build
+sudo systemctl restart homewick
 ```
 
 As with Docker, Homewick makes and verifies a backup (in `BACKUP_DIR`) before it updates its database, and
-does not start if it cannot; `journalctl -u hearth` says why. To go back, check out the previous release,
+does not start if it cannot; `journalctl -u homewick` says why. To go back, check out the previous release,
 `npm ci && npm run build`, and restore that backup as in
 [Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
 
@@ -604,7 +655,7 @@ curl http://localhost:4000/api/health
 
 should answer `{"ok":true,"name":"hearth"}`. With Docker, `docker compose ps`
 shows `healthy` once Homewick has been up for a minute, and
-`docker compose logs -f hearth` shows its log. Inside the app,
+`docker compose logs -f homewick` shows its log. Inside the app,
 **Settings → About** shows "Server connected". Admins can also look at
 **Settings → Integrations**, which shows how each outside service is doing
 and when it last worked, and **Settings → Backups**, which shows the last
@@ -622,7 +673,7 @@ container. Run `sudo chown -R 1000:1000 data` on the folder you mapped.
 
 **Docker: "env file .env not found".** Run `cp .env.example .env`.
 
-**"Port 4000 is already in use".** Something else has it. Set `HEARTH_PORT`
+**"Port 4000 is already in use".** Something else has it. Set `HOMEWICK_PORT`
 (Docker) or `PORT` (Node.js route) in `.env` to another number, such as 4080.
 
 **Raspberry Pi: the build fails or the image will not start.** Check you are
@@ -661,11 +712,11 @@ link from the server itself, using the person's name as it appears in Homewick:
 
 ```sh
 # Docker
-docker compose exec hearth node --import tsx src/cli.ts reset-pin "Kate"
+docker compose exec homewick node --import tsx src/cli.ts reset-pin "Kate"
 
 # Node.js route
-cd /opt/hearth/server
-sudo -u hearth -H env DATA_DIR=/var/lib/hearth/data node --import tsx src/cli.ts reset-pin "Kate"
+cd /opt/homewick/server
+sudo -u homewick -H env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts reset-pin "Kate"
 ```
 
 It prints a one-time link (24 hours; 30 minutes for an admin). Open it on the
@@ -680,7 +731,7 @@ keep running meanwhile.
 
 The command only needs the database, so it also works if Homewick itself will
 not start. Docker runs it inside the running container; if the container is
-stopped, use `docker compose run --rm hearth node --import tsx src/cli.ts
+stopped, use `docker compose run --rm homewick node --import tsx src/cli.ts
 reset-pin "Kate"` instead.
 
 **"Too many wrong PINs".** After five wrong PINs for one person, signing in as
@@ -703,11 +754,11 @@ sign-in screen: an admin sends them a sign-in link from **Settings → Family**.
 message on the page says what went wrong; the admins also get a
 notification. The usual causes are a full disk or a backup folder Homewick
 cannot write to: with Docker the folder must belong to uid 1000
-(`sudo chown -R 1000:1000 <folder>`), with the Node.js route to the `hearth`
+(`sudo chown -R 1000:1000 <folder>`), with the Node.js route to the `homewick`
 user. A backup that fails its checks is deleted, so it is never mistaken for
 a good one.
 
 **Starting again from scratch.** Stop Homewick and remove its data: for Docker,
-`docker compose down -v` (this deletes the `hearth-data` volume — your
+`docker compose down -v` (this deletes the `homewick-data` volume — your
 calendar and photos — for good); for the Node.js route, stop the service and
 delete the data folder.
