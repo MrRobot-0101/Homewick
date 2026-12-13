@@ -1,11 +1,11 @@
 /*
- * Hearth wall display.
+ * Homewick wall display.
  *
  * Everything is sized from one unit, --u, derived from the viewport so the
  * composition scales as a whole: the portrait design space is 108u wide and
  * at least 180u tall (a 1080×1920 panel gives u = 10px; a squarer tablet is
  * height-bound and simply gets wider columns), landscape is 192u × 104u. Type uses
- * clamp() around multiples of --u. Colours come only from the Hearth tokens
+ * clamp() around multiples of --u. Colours come only from the Homewick tokens
  * (member / category / bin colours arrive as data through custom properties).
  * The one exception is neutral black for the photo caption scrim and the
  * night-time dimming layer, which must stay dark in both themes.
@@ -552,7 +552,7 @@
 .wd-up__events { min-width: 0; display: flex; flex-direction: column; }
 .wd-up__ev { display: flex; align-items: center; gap: 0.5em; min-width: 0; font-size: var(--fs-sm); line-height: 1.32; }
 .wd-up__dot { flex: none; width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--c); }
-/* Something from another part of Hearth (a vet visit, a birthday) carries its own emoji instead of a colour dot. */
+/* Something from another part of Homewick (a vet visit, a birthday) carries its own emoji instead of a colour dot. */
 .wd-up__icon { flex: none; width: 1.2em; margin: 0 -0.32em 0 -0.32em; text-align: center; font-size: 0.92em; line-height: 1; }
 .wd-up__ev time { flex: none; min-width: 2.5em; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .wd--12h .wd-up__ev time { min-width: 4.1em; }

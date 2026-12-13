@@ -5,7 +5,7 @@
  * (same bytes for every member and every request), while `buildContext()`
  * carries everything that does — the household, who is asking, the clock.
  */
-import type { HouseholdSettings, Member, Role } from '@hearth/shared';
+import type { HouseholdSettings, Member, Role } from '@homewick/shared';
 import { addDays, localDate, localTime } from '../../core/util.js';
 import { fullDate, oneLine, shortDate } from './format.js';
 import { AREA_LABELS } from './tools.js';

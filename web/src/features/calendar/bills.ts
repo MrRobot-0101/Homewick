@@ -5,7 +5,7 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { MoneyCalendarItem } from '@hearth/shared';
+import type { MoneyCalendarItem } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useModuleEnabled } from '../../shell/areas';

@@ -8,7 +8,7 @@
  *
  * `lookupVehicle` never throws: every failure comes back as `{ ok: false, reason, message }`.
  */
-import type { DvlaLookup, VehicleFuel } from '@hearth/shared';
+import type { DvlaLookup, VehicleFuel } from '@homewick/shared';
 import { isRealDate } from './dates.js';
 import { looksLikeNiRegistration, motRules, typeFromApproval } from './mot.js';
 import type { FetchLike } from './octopus.js';

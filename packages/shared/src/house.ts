@@ -280,7 +280,7 @@ export type HouseFixStage = 'none' | 'ok' | 'window' | 'soon' | 'ended';
 
 /**
  * A balance in the log. 'statement' = what the lender said (from a statement or their app, with its date);
- * 'estimate' = a figure Hearth worked out itself (older versions logged one after each overpayment).
+ * 'estimate' = a figure Homewick worked out itself (older versions logged one after each overpayment).
  * Only statement figures are ever shown as the lender's.
  */
 export interface HouseMortgageBalance {
@@ -351,9 +351,9 @@ export interface HouseMortgageView extends HouseMortgage {
   balance: number | null;
   balanceDate: IsoDate | null;
   /**
-   * Hearth's estimate of what is owed today, worked out from the lender's last figure, the interest rate
+   * Homewick's estimate of what is owed today, worked out from the lender's last figure, the interest rate
    * (monthly compounding), the regular payments and any overpayments since. Never the lender's figure:
-   * always label it "Hearth's estimate". Null when there is not enough to work it out (see `estimateNote`).
+   * always label it "Homewick's estimate". Null when there is not enough to work it out (see `estimateNote`).
    */
   estimatedBalance: number | null;
   estimatedBalanceDate: IsoDate | null;
@@ -421,7 +421,7 @@ export interface HouseMortgageOverpaymentInput {
   amount: number;
   note?: string;
   /**
-   * No longer used: an overpayment is taken off Hearth's estimate, and the lender's own balance is only ever
+   * No longer used: an overpayment is taken off Homewick's estimate, and the lender's own balance is only ever
    * what the family enters from a statement. Accepted and ignored so older clients keep working.
    */
   adjustBalance?: boolean;
@@ -442,7 +442,7 @@ export interface HouseMortgageOverview {
   totals: {
     /** Sum of the lender's figures (each part's newest statement balance). */
     balance: number | null;
-    /** Sum of Hearth's estimates for today; null unless every part with a balance has one. */
+    /** Sum of Homewick's estimates for today; null unless every part with a balance has one. */
     estimatedBalance: number | null;
     monthlyPayment: number | null;
     /** Loan-to-value, per cent (balance ÷ property value); null when either is unknown. */
@@ -584,7 +584,7 @@ export interface HouseReading {
   correctedAt: IsoDateTime | null;
   correctedBy: ID | null;
   correctedByReading: ID | null;
-  /** Who saved it (null for readings from before this was kept, or from Hearth itself). */
+  /** Who saved it (null for readings from before this was kept, or from Homewick itself). */
   createdBy: ID | null;
   createdAt: IsoDateTime;
   /** Used since the reading before; null for the first reading, a meter change, or when the number went down. */
@@ -707,7 +707,7 @@ export interface HouseEmergencyNumber {
   note: string;
   /** Hidden from children and the wall display. */
   adultsOnly: boolean;
-  /** One of the UK national numbers Hearth starts with. */
+  /** One of the UK national numbers Homewick starts with. */
   builtIn: boolean;
 }
 export interface HouseEmergencyNumberInput {
@@ -906,7 +906,7 @@ export interface HouseSummary {
     lender: string;
     /** The lender's figure (statement). */
     balance: number | null;
-    /** Hearth's estimate for today. */
+    /** Homewick's estimate for today. */
     estimatedBalance: number | null;
     monthlyPayment: number | null;
     interestRate: number | null;
@@ -946,7 +946,7 @@ export interface HouseSummary {
 /* ─────────────────────── Energy price-cap reference data ──────────────────── */
 /*
  * Ofgem's price cap, kept as reference data with its history. It is NOT the household's own tariff
- * (`EnergyTariff`, typed in from a bill): screens always keep the two apart. Hearth ships the known
+ * (`EnergyTariff`, typed in from a bill): screens always keep the two apart. Homewick ships the known
  * figures; an admin can point it at a maintained JSON file (`EnergyPriceCapFile`) and correct any
  * single figure by hand. Grown-ups only (children and wall displays get 403).
  *
@@ -975,7 +975,7 @@ export interface EnergyPriceCapRate {
   electricityStandingCharge: number;
   gasUnitRate: number | null;
   gasStandingCharge: number | null;
-  /** 'built-in' = shipped with Hearth; 'fetched' = from the configured file; 'manual' = at least one figure typed in by an admin. */
+  /** 'built-in' = shipped with Homewick; 'fetched' = from the configured file; 'manual' = at least one figure typed in by an admin. */
   source: 'built-in' | 'fetched' | 'manual';
   /** Figures an admin has typed in over the built-in or fetched ones. */
   overridden: EnergyCapFigure[];
@@ -1004,13 +1004,13 @@ export interface EnergyPriceCapOverview {
   current: EnergyPriceCapRate | null;
   /** Plain words about which row that is, e.g. "Great Britain average — no figures for South West England yet". */
   currentNote: string | null;
-  /** No cap period covers today: the newest figures Hearth has are out of date. */
+  /** No cap period covers today: the newest figures Homewick has are out of date. */
   stale: boolean;
   staleMessage: string | null;
   region: string;
   regionName: string;
   paymentType: EnergyPaymentType;
-  /** Every period Hearth knows, newest first. */
+  /** Every period Homewick knows, newest first. */
   rates: EnergyPriceCapRate[];
   /** Newest first (up to 200). */
   history: EnergyPriceCapChange[];
@@ -1039,7 +1039,7 @@ export interface EnergyPriceCapSettingsInput {
 /** Type in figures for one period (null removes a typed-in figure, going back to the built-in or fetched one). */
 export interface EnergyPriceCapOverrideInput {
   periodFrom: IsoDate;
-  /** Needed for a period Hearth does not know yet. */
+  /** Needed for a period Homewick does not know yet. */
   periodTo?: IsoDate;
   label?: string;
   /** Default 'gb'. */
@@ -1053,7 +1053,7 @@ export interface EnergyPriceCapOverrideInput {
 }
 
 /**
- * The file an admin can point Hearth at (Settings on the energy page), served as JSON over http(s):
+ * The file an admin can point Homewick at (Settings on the energy page), served as JSON over http(s):
  *
  *   { "format": "hearth-energy-price-cap", "version": 1, "source": "Ofgem", "publishedAt": "2026-11-25",
  *     "periods": [ { "from": "2027-01-01", "to": "2027-03-31", "label": "Jan–Mar 2027",

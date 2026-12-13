@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, PartyPopper } from 'lucide-react';
-import type { FeatureId, OnboardingStepId } from '@hearth/shared';
+import type { FeatureId, OnboardingStepId } from '@homewick/shared';
 import { Button, Card, EmptyState, LoadingBlock } from '../../ui';
 import { useOnboarding, useUpdateOnboarding } from './api';
 import { ErrorNote, Notice, UnsavedFormContext, type UnsavedForm } from '../settings/components';

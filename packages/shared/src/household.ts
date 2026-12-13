@@ -25,7 +25,7 @@ export type CostCategory =
 /**
  * What sort of figure a cost is. Money keeps these apart so that a guess is never shown as a bill:
  *  - `committed`  a bill or contract the family is tied to (mortgage, insurance, a booked balance)
- *  - `estimated`  worked out by Hearth, not typed in (energy from usage, home charging, upkeep)
+ *  - `estimated`  worked out by Homewick, not typed in (energy from usage, home charging, upkeep)
  *  - `planned`    something the family intends but could still change (a project, an optional final payment)
  *  - `allowance`  a spending limit the family set for themselves (weekly food, presents). Real spending
  *                 logged in that category is counted INSTEAD of it, never on top of it.
@@ -163,7 +163,7 @@ export interface Visibility {
 export interface ActivityEntry {
   id: ID;
   at: string;
-  /** Null when the wall display or Hearth itself did it. */
+  /** Null when the wall display or Homewick itself did it. */
   memberId: ID | null;
   viaDisplay: boolean;
   module: string;

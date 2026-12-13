@@ -5,7 +5,7 @@
  * nothing (core would drop house hits for them anyway), so the emergency page is found through its own
  * menu entry, not through search.
  */
-import type { SearchHit } from '@hearth/shared';
+import type { SearchHit } from '@homewick/shared';
 import type { HouseCtx } from './common.js';
 import type { ContactsStore } from './contacts.js';
 import type { InventoryStore } from './inventory.js';

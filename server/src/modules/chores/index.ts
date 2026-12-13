@@ -25,8 +25,8 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { Chore, ChoreOccurrence, ID, IsoDate, LeaderboardEntry, Member } from '@hearth/shared';
-import type { AuthContext, HearthModule } from '../../core/types.js';
+import type { Chore, ChoreOccurrence, ID, IsoDate, LeaderboardEntry, Member } from '@homewick/shared';
+import type { AuthContext, HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { daysBetween, dueDates, dueOn, isRealDate, normaliseRRule, type DueDate } from './recurrence.js';
 import { choresPlatform } from './platform.js';
@@ -495,7 +495,7 @@ function register(app: FastifyInstance): void {
   app.services.chores = { schedule };
 }
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'chores',
   migrations: [
     {

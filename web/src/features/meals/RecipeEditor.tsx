@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
-import type { FoodFlag, Recipe, RecipeIngredient, RecipeInput, ShopSection } from '@hearth/shared';
+import type { FoodFlag, Recipe, RecipeIngredient, RecipeInput, ShopSection } from '@homewick/shared';
 import { Button, Chip, Field, IconButton, Modal, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';
 import { parseIngredients, useCreateRecipe, useDetectedFlags, useUpdateRecipe } from './api';
 import { amountText, COMMON_TAGS, FLAG_LABEL, FLAG_ORDER, SECTIONS, UNITS } from './format';
@@ -11,7 +11,7 @@ interface Row {
   unit: string;
   name: string;
   note: string;
-  /** Empty = let Hearth choose the aisle. */
+  /** Empty = let Homewick choose the aisle. */
   section: ShopSection | '';
   optional: boolean;
 }
@@ -29,7 +29,7 @@ interface Draft {
   rating: number | null;
   favourite: boolean;
   cost: string;
-  /** Hand corrections on top of what Hearth reads — kept on every later save. */
+  /** Hand corrections on top of what Homewick reads — kept on every later save. */
   added: FoodFlag[];
   removed: FoodFlag[];
 }
@@ -192,7 +192,7 @@ export function RecipeEditor({ open, onClose, recipe, initial, notes, onSaved }:
   const flags = detected.data?.contains ?? [];
   const found = detected.data?.detected ?? [];
   const checked = detected.data?.checked ?? false;
-  /** Tick or untick a flag: against what Hearth found, that is an explicit addition or "does not contain". */
+  /** Tick or untick a flag: against what Homewick found, that is an explicit addition or "does not contain". */
   const toggle = (f: FoodFlag) => {
     const on = flags.includes(f);
     if (found.includes(f)) set(on ? { removed: [...draft.removed, f], added: draft.added.filter((x) => x !== f) } : { removed: draft.removed.filter((x) => x !== f) });

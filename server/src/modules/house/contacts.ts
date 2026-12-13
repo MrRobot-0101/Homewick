@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import type { FastifyRequest } from 'fastify';
-import type { HouseContact, HouseDisplayAddress, HouseEmergencyInfo, HouseEmergencyNumber, HousePlace } from '@hearth/shared';
+import type { HouseContact, HouseDisplayAddress, HouseEmergencyInfo, HouseEmergencyNumber, HousePlace } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ADULT, idParam, insertRow, toColumns, updateRow, zDate, zName, zText, type HouseCtx } from './common.js';
@@ -14,7 +14,7 @@ import type { SettingsStore } from './settings.js';
 // Single quotes inside the seed text are doubled for SQL.
 const sql = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
-/** The UK national numbers Hearth starts with. Lines with no number are for the family to fill in. */
+/** The UK national numbers Homewick starts with. Lines with no number are for the family to fill in. */
 const SEED_NUMBERS: { id: string; label: string; number: string; note: string }[] = [
   { id: 'seed-999', label: 'Emergency services', number: '999', note: 'Fire, police, ambulance or coastguard — when someone is in danger.' },
   { id: 'seed-gas', label: 'Gas emergency', number: '0800 111 999', note: 'Smell gas? Open the windows, do not touch light switches, go outside and ring. Free, 24 hours.' },

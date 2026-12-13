@@ -241,7 +241,7 @@ interface BeforeInstallPromptEvent extends Event {
   readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-/** True when Hearth is running as an installed app (home-screen icon) rather than in a browser tab. */
+/** True when Homewick is running as an installed app (home-screen icon) rather than in a browser tab. */
 export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: minimal-ui)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -301,7 +301,7 @@ export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unava
   }
 }
 
-/** `const { canInstall, installed, promptInstall } = useInstallPrompt()` — drives an "Install Hearth" button. */
+/** `const { canInstall, installed, promptInstall } = useInstallPrompt()` — drives an "Install Homewick" button. */
 export function useInstallPrompt(): InstallState & { promptInstall: typeof promptInstall } {
   const state = useSyncExternalStore(
     subscribeInstall,
@@ -317,7 +317,7 @@ export function useInstallPrompt(): InstallState & { promptInstall: typeof promp
 export type PushUnsupportedReason =
   /** Not https (or localhost): browsers only allow push on secure pages. */
   | 'insecure'
-  /** iPhone/iPad in Safari: push only works once Hearth is added to the Home Screen. */
+  /** iPhone/iPad in Safari: push only works once Homewick is added to the Home Screen. */
   | 'ios-needs-install'
   /** A development build, where no service worker is registered. */
   | 'no-service-worker'

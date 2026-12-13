@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellOff, BellRing, Download, Info, Send, ShieldAlert, Smartphone, TriangleAlert } from 'lucide-react';
 import clsx from 'clsx';
-import type { ModuleKey, NotificationPrefs } from '@hearth/shared';
+import type { ModuleKey, NotificationPrefs } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';

@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import clsx from 'clsx';
-import type { IsoDate, Suggestion, SuggestionKind } from '@hearth/shared';
+import type { IsoDate, Suggestion, SuggestionKind } from '@homewick/shared';
 import { useFitSteps } from '../fit';
 import { useDisplay } from '../kiosk';
 import { Panel } from './Panel';

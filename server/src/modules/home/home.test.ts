@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Bin, BinCollection, BinOverride, GeocodeResult, Holiday, WeatherCondition, WeatherForecast } from '@hearth/shared';
+import type { Bin, BinCollection, BinOverride, GeocodeResult, Holiday, WeatherCondition, WeatherForecast } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { addDays } from '../../core/util.js';
 import { expandBinDates, normaliseBinRule } from './bins.js';

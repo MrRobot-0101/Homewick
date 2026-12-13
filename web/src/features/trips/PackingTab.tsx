@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { ListPlus, Plus, X } from 'lucide-react';
-import type { ID, Member, TripDetail, TripPackingCategory, TripPackingItem } from '@hearth/shared';
+import type { ID, Member, TripDetail, TripPackingCategory, TripPackingItem } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Checkbox, Chip, EmptyState, Modal, Select, Spinner, TextInput, toast, toastError } from '../../ui';

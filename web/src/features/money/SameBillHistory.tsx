@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { MoneyMergeEntry } from '@hearth/shared';
+import type { MoneyMergeEntry } from '@homewick/shared';
 import { useMemberMap } from '../../lib/hooks';
 import { Button, Card, SectionTitle, confirmDialog, toast, toastError } from '../../ui';
 import { useMerges, useUndoMerge } from './api';

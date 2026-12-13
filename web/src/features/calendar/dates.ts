@@ -15,7 +15,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
-import { labelInName, type EventOccurrence } from '@hearth/shared';
+import { labelInName, type EventOccurrence } from '@homewick/shared';
 
 /** Which part of a repeating series a change applies to. */
 export type Scope = 'all' | 'one' | 'following';

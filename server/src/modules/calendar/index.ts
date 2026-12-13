@@ -13,13 +13,13 @@
  *   net.ts          SSRF-guarded feed download
  *   feeds.ts        feed, import and export routes; hourly re-sync
  */
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { registerEvents } from './events.js';
 import { registerFeeds } from './feeds.js';
 import { calendarHooks } from './hooks.js';
 import { migrations } from './store.js';
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'calendar',
   migrations,
   register(app) {

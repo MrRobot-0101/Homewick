@@ -11,7 +11,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import type { AuthStatus, Member, TrustedDevicesView } from '@hearth/shared';
+import type { AuthStatus, Member, TrustedDevicesView } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly as deviceOnlyOf, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { authMigrations, createResetLink, hashPin, RECOVERY_MINUTES } from './auth.js';

@@ -1,10 +1,10 @@
 /**
  * The genuine-saving check. A saving is "confirmed" (verified) only when it was compared against a standard
- * price Hearth read live from the attraction's own page (prices.ts) in the last 14 days. A price the household
+ * price Homewick read live from the attraction's own page (prices.ts) in the last 14 days. A price the household
  * typed in or imported from a link or email still gives a saving, but marked "not verified". A provider's own
  * "was" price is never enough: then the saving reads "Needs confirmation – standard price not checked".
  */
-import type { OfferSavingCheck } from '@hearth/shared';
+import type { OfferSavingCheck } from '@homewick/shared';
 import { formatMoney, normaliseKey } from '../text.js';
 import { isLiveOrigin, livePage, LIVE_PRICE_MAX_AGE_DAYS } from './prices.js';
 import type { OfferRow, PriceCheckRow } from './store.js';

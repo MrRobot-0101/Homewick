@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import type { PetMeal, PetProfile } from '@hearth/shared';
+import type { PetMeal, PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, Modal, SectionTitle, Switch, TextInput, confirmDialog, toast } from '../../../ui';

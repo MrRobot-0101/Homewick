@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Footprints, Plus } from 'lucide-react';
-import type { AgendaItem, Pet } from '@hearth/shared';
+import type { AgendaItem, Pet } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';

@@ -18,7 +18,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, TrustedDevice, TrustedDevicesView } from '@hearth/shared';
+import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
 import { describeDevice } from './devices.js';
@@ -478,7 +478,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   app.get('/api/security/devices', { config: { admin: true } }, async (req): Promise<TrustedDevicesView> => {
     memberOnly(req);
     expireOld();
-    const current = req.hearthDevice?.id ?? null;
+    const current = req.homewickDevice?.id ?? null;
     const recent = new Date(Date.now() - 30 * DAY).toISOString();
     const rows = db.prepare(`SELECT * FROM devices WHERE status IN ('approved', 'pending') OR decided_at > ? ORDER BY COALESCE(last_active_at, requested_at) DESC`).all(recent) as DeviceRow[];
     return {
@@ -588,7 +588,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       summary: `${parent.name} paired ${body.kind === 'display' ? `the wall display "${body.name ?? 'Wall display'}"` : (body.name ?? describeDevice(r.user_agent).device)} with a code`,
     });
     app.bus.publish('members');
-    return toView(store.byId(r.id)!, req.hearthDevice?.id ?? null);
+    return toView(store.byId(r.id)!, req.homewickDevice?.id ?? null);
   });
 
   app.patch<{ Params: { id: string } }>('/api/security/devices/:id', { config: { admin: true } }, async (req): Promise<TrustedDevice> => {
@@ -598,7 +598,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (!r || r.status !== 'approved') throw notFound('No such device');
     db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(body.name, r.id);
     app.bus.publish('members');
-    return toView(store.byId(r.id)!, req.hearthDevice?.id ?? null);
+    return toView(store.byId(r.id)!, req.homewickDevice?.id ?? null);
   });
 
   const revokeOne = (req: FastifyRequest, r: DeviceRow, by: { id: ID; name: string }) => {
@@ -613,7 +613,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     const body = parse(z.object({ parentPin: z.string().max(12) }), req.body);
     const r = store.byId(req.params.id);
     if (!r || r.status !== 'approved') throw notFound('No such device');
-    if (r.id === req.hearthDevice?.id) throw badRequest('This is the device you are using. Sign out here, or remove it from another trusted device.');
+    if (r.id === req.homewickDevice?.id) throw badRequest('This is the device you are using. Sign out here, or remove it from another trusted device.');
     const parent = deps.confirmParent(req, body.parentPin);
     revokeOne(req, r, parent);
     app.bus.publish('members');
@@ -624,7 +624,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     memberOnly(req);
     const body = parse(z.object({ parentPin: z.string().max(12), includeDisplays: z.boolean().optional() }), req.body);
     const parent = deps.confirmParent(req, body.parentPin);
-    const current = req.hearthDevice?.id ?? '';
+    const current = req.homewickDevice?.id ?? '';
     const rows = (db.prepare(`SELECT * FROM devices WHERE status = 'approved' AND id != ?`).all(current) as DeviceRow[]).filter((r) => body.includeDisplays !== false || r.kind !== 'display');
     for (const r of rows) revokeOne(req, r, parent);
     app.bus.publish('members');
@@ -634,7 +634,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   /* ───────────── The asking device's own view ───────────── */
 
   const standing: Trust['standing'] = (req, reply) => {
-    const trusted = req.hearthDevice;
+    const trusted = req.homewickDevice;
     if (trusted) return { status: 'approved', kind: trusted.kind, via: trusted.requested_via, expiresAt: null };
     const token = req.cookies[REQUEST_COOKIE];
     if (!token || token.length > 100) return { status: 'none' };
@@ -651,7 +651,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       store.issue(req, reply, r.id);
       reply.clearCookie(REQUEST_COOKIE, { path: '/' });
       const row = store.byId(r.id)!;
-      req.hearthDevice = row;
+      req.homewickDevice = row;
       if (row.kind === 'display') deps.startDisplaySession(req, reply, row);
       // They already proved who they are when asking (their link, or name and PIN): no second sign-in.
       else if (row.requested_by && (row.requested_via === 'invite' || row.requested_via === 'sign-in')) deps.startMemberSession(req, reply, row);
@@ -716,7 +716,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       ).run(id, opts.kind ?? 'member', String(req.headers['user-agent'] ?? '').slice(0, 300), opts.requestedBy, opts.via, networkOf(String(req.ip ?? '')), now, opts.via === 'demo' ? null : opts.requestedBy, now, now, now);
       store.issue(req, reply, id);
       const row = store.byId(id)!;
-      req.hearthDevice = row;
+      req.homewickDevice = row;
       return row;
     },
   };
@@ -725,6 +725,6 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 declare module 'fastify' {
   interface FastifyRequest {
     /** The approved device this request came from (its `hearth_device` cookie), or null. */
-    hearthDevice: DeviceRow | null;
+    homewickDevice: DeviceRow | null;
   }
 }

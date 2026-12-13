@@ -1,5 +1,5 @@
 import { ChefHat, Hourglass, ShieldAlert, Snowflake } from 'lucide-react';
-import type { MealsToday, PlannedMeal } from '@hearth/shared';
+import type { MealsToday, PlannedMeal } from '@homewick/shared';
 import { parseHm, useClock } from '../time';
 
 /** Until the household chooses otherwise, from 20:00 tonight's meal is done with and the strip looks ahead to tomorrow's. */

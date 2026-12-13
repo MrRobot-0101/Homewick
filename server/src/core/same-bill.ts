@@ -4,7 +4,7 @@
  * month of the date that was renewed, and only one of them — a car's name in the title picks
  * between two, then an exact date does. Anything less certain is left alone.
  */
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 import type { RenewedElsewhere } from './types.js';
 
 const MAX_DAYS_APART = 31;

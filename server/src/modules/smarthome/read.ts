@@ -2,7 +2,7 @@
  * Turning Home Assistant's raw states into the friendly shapes of the contract.
  * Pure functions; nothing here leaves a Home Assistant identifier in its result.
  */
-import type { IsoDateTime, SmartHeatingMode, SmartHeatingZone, SmartHotWater, SmartLight, SmartOpening, SmartOpeningKind } from '@hearth/shared';
+import type { IsoDateTime, SmartHeatingMode, SmartHeatingZone, SmartHotWater, SmartLight, SmartOpening, SmartOpeningKind } from '@homewick/shared';
 import { domainOf } from './discover.js';
 import { numberOf, roundTo, toKwh, toPounds, toWatts } from './energy.js';
 import type { HaState } from './ha.js';

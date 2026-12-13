@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { localTime } from '../../core/util.js';
 import { guardRecordsExist } from '../attachments/guard.js';
 import { registerTripsPlatform } from './platform.js';
@@ -51,7 +51,7 @@ export async function sendDocumentWarnings(app: FastifyInstance): Promise<number
  * deadlines, online check-in, passports running out), which sends the reminders. The one
  * job here is the passport warning, because it depends on a rule rather than a date.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'trips',
   migrations: tripsMigrations,
   register(app) {

@@ -1,11 +1,11 @@
 /**
- * What Hearth remembers about the smart home: the rooms and things it found (the allow-list),
+ * What Homewick remembers about the smart home: the rooms and things it found (the allow-list),
  * the family's choices, appliance cycles in progress, a few hours of power samples for the
  * sparkline — and the access token, which is kept here rather than in the household
  * settings because those are sent in full to admin browsers.
  */
 import type Database from 'better-sqlite3';
-import type { ID, SmartAlertSettings, SmartApplianceConfig, SmartEnergySetup, SmartHistorySettings, SmartPermissions, SmartThingKind } from '@hearth/shared';
+import type { ID, SmartAlertSettings, SmartApplianceConfig, SmartEnergySetup, SmartHistorySettings, SmartPermissions, SmartThingKind } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
 import { initialCycle, type CycleState } from './appliances.js';
@@ -272,7 +272,7 @@ export function createStore(db: Database.Database) {
       }
     },
     /**
-     * The address the saved token belongs to. Hearth only ever connects here — never to the
+     * The address the saved token belongs to. Homewick only ever connects here — never to the
      * household settings' address field, which can be changed without re-entering the token.
      */
     address: (): string => kv<string>('address', () => ''),

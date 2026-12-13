@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { BatteryCharging, ChevronLeft, CloudOff, Plug, Unplug } from 'lucide-react';
-import type { VehicleBatteryStatus, VehicleKeyDate } from '@hearth/shared';
+import type { VehicleBatteryStatus, VehicleKeyDate } from '@homewick/shared';
 import { Button, EmptyState, Field, TextInput } from '../../ui';
 import { CHARGING_LABEL, dateLabel, dueLabel, num, plate, statusTone, type Tone } from './format';
 
@@ -233,7 +233,7 @@ export function MoreOptions({ children, label = 'More options' }: { children: Re
   );
 }
 
-/** Where a figure came from, in a small quiet label: "From DVLA", "Hearth’s estimate". */
+/** Where a figure came from, in a small quiet label: "From DVLA", "Homewick’s estimate". */
 export function Basis({ children }: { children: ReactNode }) {
   return <span className="veh-basis">{children}</span>;
 }

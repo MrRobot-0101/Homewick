@@ -1,10 +1,10 @@
 /**
  * Ember's household-area tools (tools-household.ts), run against the REAL modules: every tool calls
- * Hearth's own routes as the person asking, so these tests also prove that privacy and permissions
+ * Homewick's own routes as the person asking, so these tests also prove that privacy and permissions
  * come from the same code that serves the app.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@hearth/shared';
+import type { ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { startFakeHomeAssistant } from '../smarthome/fake/server.js';
@@ -455,7 +455,7 @@ describe('occasions and presents', () => {
       await ok(bea, 'get_coming_up', { from: today, to: plus(60) }),
     ];
     for (const res of asBea) {
-      // (A search result repeats the words searched for; everything else is what Hearth found.)
+      // (A search result repeats the words searched for; everything else is what Homewick found.)
       const shown = JSON.stringify({ ...res.data, search: undefined });
       expect(shown).not.toContain('Lego');
       expect(shown).not.toContain('space station');
@@ -545,7 +545,7 @@ describe('our home', () => {
 
     const mortgage = await ok(alex, 'get_mortgage', { newRate: 4.5, extraMonthly: 100 });
     expect(mortgage.data.mortgages[0]).toMatchObject({ lender: 'Nationwide', rate: '5% fixed', lendersBalance: '£200,000', lendersBalanceAsOf: '2026-06-01' });
-    expect(mortgage.data.mortgages[0].hearthsEstimate).toMatch(/^£1\d\d,\d{3}/);
+    expect(mortgage.data.mortgages[0].homewickEstimate).toMatch(/^£1\d\d,\d{3}/);
     expect(mortgage.data.mortgages[0].estimateNote).toContain("not the lender's figure");
     expect(mortgage.data.whatIf.caveat).toContain('Rough estimates');
     expect(mortgage.data.whatIf.payingExtra.interestSaved).toMatch(/^£/);

@@ -86,7 +86,7 @@ describe('backup and restore', () => {
     expect(up.statusCode).toBeLessThan(300);
     const attachmentId = (up.json() as { id: string }[])[0]!.id;
 
-    // The backup, taken while Hearth is running.
+    // The backup, taken while Homewick is running.
     const restoredDir = tmp();
     const source = new Database(path.join(liveDir, 'hearth.db'), { readonly: true });
     await source.backup(path.join(restoredDir, 'hearth.db'));

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Trash2 } from 'lucide-react';
-import type { AssistantStatus, EmberMemory, EmberMemoryState, EmberPersonal } from '@hearth/shared';
+import type { AssistantStatus, EmberMemory, EmberMemoryState, EmberPersonal } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, Card, Field, IconButton, SectionTitle, SegmentedControl, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { assistantKeys } from './data';

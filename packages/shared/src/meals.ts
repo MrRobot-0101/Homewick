@@ -105,7 +105,7 @@ export type FoodPrefsInput = Partial<Pick<MemberFoodPrefs, 'diets' | 'allergies'
 /**
  * How much is known about what is in a recipe or meal, for allergies. Never "safe":
  * - `verified`: an adult checked the packet labels (and the ingredients have not changed since);
- * - `listed`: Hearth read the ingredient list, but nobody has checked the labels;
+ * - `listed`: Homewick read the ingredient list, but nobody has checked the labels;
  * - `unknown`: there was nothing to read (no ingredients, or only the meal's name).
  * A known allergen match is a separate, louder thing: a DietWarning of kind `allergy`.
  */
@@ -116,7 +116,7 @@ export interface DietWarning {
   memberId: ID;
   memberName: string;
   /**
-   * `allergy` is the loud one; `unchecked` = Hearth could not read what is in the meal (no
+   * `allergy` is the loud one; `unchecked` = Homewick could not read what is in the meal (no
    * ingredients, or a free-text meal) and someone eating has an allergy; `diet` breaks a diet;
    * `dislike` is only a nudge.
    */
@@ -220,7 +220,7 @@ export interface Recipe extends RecipeSummary {
   sourceUrl: string;
   /** The family's own figure for the whole recipe, when they entered one. */
   estimatedCost: number | null;
-  /** What Hearth read from the title, ingredients and notes, before the family's corrections. */
+  /** What Homewick read from the title, ingredients and notes, before the family's corrections. */
   detected: FoodFlag[];
   /** Added by hand ("it does contain mustard"). Kept on every later save. */
   containsAdded: FoodFlag[];
@@ -248,7 +248,7 @@ export interface RecipeInput {
   rating?: number | null;
   favourite?: boolean;
   estimatedCost?: number | null;
-  /** Hand corrections on top of what Hearth reads; the result is detected ∪ added − removed, worked out again on every save. */
+  /** Hand corrections on top of what Homewick reads; the result is detected ∪ added − removed, worked out again on every save. */
   containsAdded?: FoodFlag[];
   containsRemoved?: FoodFlag[];
   /**
@@ -381,7 +381,7 @@ export interface ApplyPlanInput {
   replace?: boolean;
   /**
    * True = leave out (and report in `skipped`) any meal that breaks an allergy OR a diet for someone
-   * eating it, and any meal Hearth could not check (no ingredients, or free text) when someone eating
+   * eating it, and any meal Homewick could not check (no ingredients, or free text) when someone eating
    * has an allergy. Without it everything is written and every clash is reported in `warnings`.
    */
   skipAllergyConflicts?: boolean;
@@ -521,7 +521,7 @@ export interface InventoryItem {
   addedOn: IsoDate;
   dateKind: DateKind | null;
   expiresOn: IsoDate | null;
-  /** True when Hearth suggested the date (typical freezer life) rather than someone reading it off the packet. */
+  /** True when Homewick suggested the date (typical freezer life) rather than someone reading it off the packet. */
   dateSuggested: boolean;
   openedOn: IsoDate | null;
   notes: string;
@@ -544,7 +544,7 @@ export interface InventoryInput {
   notes?: string;
   /** With no `expiresOn`: fill in a typical date for this kind of food in this place, marked as a suggestion. */
   suggestDate?: boolean;
-  /** With `expiresOn`: the date is Hearth's suggestion, not read off the packet (used when putting something back after "used up"). */
+  /** With `expiresOn`: the date is Homewick's suggestion, not read off the packet (used when putting something back after "used up"). */
   dateSuggested?: boolean;
 }
 

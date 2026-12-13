@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { format, isSameDay, isToday, isYesterday } from 'date-fns';
 import { BellRing, CalendarDays, Check, ChevronRight, CircleAlert, ExternalLink, ListChecks, RotateCcw, ShieldCheck, Sparkles, SprayCan, X, type LucideIcon } from 'lucide-react';
-import type { AssistantAction, ChatMessage } from '@hearth/shared';
+import type { AssistantAction, ChatMessage } from '@homewick/shared';
 import { Button } from '../../ui';
 import { Ember } from './Ember';
 import { MarkdownLite } from './MarkdownLite';

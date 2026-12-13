@@ -1,14 +1,14 @@
 /**
- * The Ofgem price cap figures Hearth compares against: which period and region they are for, whether
+ * The Ofgem price cap figures Homewick compares against: which period and region they are for, whether
  * they are out of date, and (for admins, under "More options") where they come from — a price-cap file
- * Hearth can fetch, or figures typed in by hand — with a history of every change.
+ * Homewick can fetch, or figures typed in by hand — with a history of every change.
  *
  * The cap is a yardstick, never the household's own tariff: everything here says "price cap".
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
-import type { EnergyCapFigure, EnergyPaymentType, EnergyPriceCapOverrideInput, EnergyPriceCapOverview, EnergyPriceCapRate, EnergyPriceCapSettingsInput } from '@hearth/shared';
+import type { EnergyCapFigure, EnergyPaymentType, EnergyPriceCapOverrideInput, EnergyPriceCapOverview, EnergyPriceCapRate, EnergyPriceCapSettingsInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';

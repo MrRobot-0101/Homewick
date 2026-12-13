@@ -8,7 +8,7 @@
  * the neighbouring day.
  */
 import * as rruleNs from 'rrule';
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 
 // `rrule` ships a UMD bundle: under native Node ESM the named exports live on

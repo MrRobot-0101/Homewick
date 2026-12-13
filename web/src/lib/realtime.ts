@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { StreamMessage } from '@hearth/shared';
+import type { StreamMessage } from '@homewick/shared';
 import { queryClient } from './queryClient';
 import { accessHeadersActive } from '../native/accessHeaders';
 import { FetchEventSource } from '../native/eventStream';

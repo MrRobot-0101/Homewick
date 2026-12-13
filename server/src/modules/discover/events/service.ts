@@ -9,7 +9,7 @@ import type {
   LocalEventPage,
   LocalEventQuery,
   SessionRole,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, localDate, weekday } from '../../../core/util.js';
 import type { HomeContext } from '../sources/runner.js';
 import { ALL_CATEGORIES, CATEGORY_LABELS, distanceFrom, inAreas } from './model.js';

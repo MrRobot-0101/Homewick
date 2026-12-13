@@ -1,5 +1,5 @@
 /** What the vehicles module reports to the household registry: dated things (agenda) and regular costs. */
-import type { AgendaItem, CostItem, IsoDate } from '@hearth/shared';
+import type { AgendaItem, CostItem, IsoDate } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { addMonths } from './dates.js';
 import { pcpReminderDetail } from './finance.js';

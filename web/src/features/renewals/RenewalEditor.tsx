@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, ChevronLeft } from 'lucide-react';
-import type { ID, RenewalInput, RenewalKind, RenewalView } from '@hearth/shared';
+import type { ID, RenewalInput, RenewalKind, RenewalView } from '@homewick/shared';
 import { Button, Chip, Field, Modal, SegmentedControl, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCreateRenewal, useUpdateRenewal } from './api';
 import { isDate, leadLabel, parseAmount } from './format';

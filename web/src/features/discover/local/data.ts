@@ -14,7 +14,7 @@ import type {
   LocalEventCategory,
   LocalEventPage,
   LocalEventQuery,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, apiRequest, qs } from '../../../lib/api';
 import { withParentPin } from '../../auth/ParentPin';
 import { toast, toastError } from '../../../ui';

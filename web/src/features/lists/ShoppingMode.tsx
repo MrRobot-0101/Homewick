@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { ChevronRight, Sun, X } from 'lucide-react';
-import type { ID, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, ListItem, ListWithItems } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Button, Checkbox, EmptyState, IconButton, LoadingBlock, confirmDialog } from '../../ui';

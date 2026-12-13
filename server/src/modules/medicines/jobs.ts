@@ -9,7 +9,7 @@
  * twice at once) never repeats one; a moment missed while the server was off is caught up for two hours at most.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, Member, MedicineSettings } from '@hearth/shared';
+import type { ID, Member, MedicineSettings } from '@homewick/shared';
 import { CATCH_UP_MINUTES, listText, minutesOf, possessive } from './logic.js';
 import { isGrownUp, type MedicineRow, type MedicineStore } from './store.js';
 

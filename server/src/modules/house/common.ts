@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import type { AgendaItem, IsoDate } from '@hearth/shared';
+import type { AgendaItem, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import type { FastifyRequest } from 'fastify';
 import { localDate, localTime, parse } from '../../core/util.js';
@@ -248,7 +248,7 @@ export function parseQuery<K extends string>(query: unknown, names: readonly K[]
   return parse(z.object(shape), query ?? {}) as Partial<Record<K, string>>;
 }
 
-/** The signed-in member making a request (null for a wall display or Hearth itself). */
+/** The signed-in member making a request (null for a wall display or Homewick itself). */
 export const memberOf = (req: FastifyRequest): string | null => req.auth?.memberId ?? null;
 
 export const idParam = (req: { params: unknown }, name = 'id'): string => String((req.params as Record<string, string>)[name] ?? '');

@@ -7,7 +7,7 @@
  * session still tells people within a couple of minutes).
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 
 export interface AddNotifierOptions {
   /** Send once nothing has been added for this long. */

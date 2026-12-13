@@ -3,7 +3,7 @@
  * and feature matrix (docs/licensing/website/; `npm run licence:website -w server` writes it, and a test fails
  * if the file and the code disagree). Publishing the website is a separate, approved step.
  */
-import { EDITIONS, FEATURE_MATRIX, type MatrixRow } from '@hearth/shared';
+import { EDITIONS, FEATURE_MATRIX, type MatrixRow } from '@homewick/shared';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const check = '<svg aria-hidden="true" class="icon"><use href="#i-check"></use></svg>';

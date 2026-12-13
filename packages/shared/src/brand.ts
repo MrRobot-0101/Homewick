@@ -4,7 +4,7 @@
  * Display text only. Some technical identifiers keep the old "hearth" spelling for good, so installs,
  * sessions, calendar subscriptions and paired devices carry on unchanged: the `hearth_session` and
  * `hearth_device` cookies, ICS UIDs (`…@hearth`), PRODID and `hearth.ics`, the health check's name,
- * `@hearth/*` packages, request headers and the web app's storage keys. Settings, files and Docker
+ * request headers and the web app's storage keys. Settings, files and Docker
  * defaults use Homewick names, and still accept the older ones: `HEARTH_*` variables (core/env.ts),
  * `hearth.db` (copied to homewick.db, core/datafile.ts) and `hearth-backup-*` backups. The Android app
  * (0.6 on) uses Homewick names throughout, with the app id `app.homewick`.

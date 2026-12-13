@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Pencil, Plus, ShieldCheck, X } from 'lucide-react';
 import { format } from 'date-fns';
-import type { ID, PetMedSchedule, PetMedication, PetMedicationInput, PetProfile } from '@hearth/shared';
+import type { ID, PetMedSchedule, PetMedication, PetMedicationInput, PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, MemberPicker, Modal, SectionTitle, Select, Switch, TextArea, TextInput, confirmDialog } from '../../../ui';
@@ -181,7 +181,7 @@ function MedEditor({ petId, petName, med, onClose }: { petId: ID; petName: strin
   const [dose, setDose] = useState(med?.dose ?? '');
   const [instructions, setInstructions] = useState(med?.instructions ?? '');
   const [schedule, setSchedule] = useState<PetMedSchedule>(med?.schedule ?? 'daily');
-  // No times, intervals or amounts of Hearth's own: everything comes from the vet's instructions.
+  // No times, intervals or amounts of Homewick's own: everything comes from the vet's instructions.
   const [times, setTimes] = useState<string[]>(med?.times.length ? med.times : ['']);
   const [intervalDays, setIntervalDays] = useState(text(med?.intervalDays));
   const [intervalMonths, setIntervalMonths] = useState(text(med?.intervalMonths));

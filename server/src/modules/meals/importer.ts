@@ -17,7 +17,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import type { RecipeImportResult, RecipeInput } from '@hearth/shared';
+import type { RecipeImportResult, RecipeInput } from '@homewick/shared';
 import { badRequest, httpError } from '../../core/util.js';
 import { guessSection } from './data.js';
 import { parseIngredientLine } from './units.js';

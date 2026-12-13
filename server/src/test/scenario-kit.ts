@@ -6,7 +6,7 @@
  */
 import { expect, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { Member } from '@hearth/shared';
+import type { Member } from '@homewick/shared';
 import { addDays, localDate } from '../core/util.js';
 import { cookieFrom, createTestApp, pinFor, TEST_PIN, type TestApp } from './helpers.js';
 

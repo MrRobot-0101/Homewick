@@ -8,7 +8,7 @@ import path from 'node:path';
 import exifr from 'exifr';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Album, AlbumWithPhotos, DeletedItem, Photo, SearchResults, StorageUsage } from '@hearth/shared';
+import type { Album, AlbumWithPhotos, DeletedItem, Photo, SearchResults, StorageUsage } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { ORPHAN_MIN_AGE_MS, PhotoStorage, sweepPhotoOrphans } from './storage.js';
 

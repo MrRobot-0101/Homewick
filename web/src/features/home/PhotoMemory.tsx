@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ChevronRight, History } from 'lucide-react';
-import { labelInName, type Photo } from '@hearth/shared';
+import { labelInName, type Photo } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Card } from '../../ui';
 import { Skeleton } from './parts';

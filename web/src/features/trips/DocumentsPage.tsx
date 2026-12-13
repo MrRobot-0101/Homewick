@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronLeft, ExternalLink, Plus } from 'lucide-react';
-import type { ID, Member, TravelDocumentInput, TravelDocumentType, TravelDocumentView, TravellerNationality } from '@hearth/shared';
+import type { ID, Member, TravelDocumentInput, TravelDocumentType, TravelDocumentView, TravellerNationality } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, Card, confirmDialog, Field, LoadingBlock, Modal, Page, SectionTitle, Select, TextArea, TextInput, toast, toastError } from '../../ui';
@@ -166,7 +166,7 @@ const NATIONALITY_OPTIONS: { value: TravellerNationality | ''; label: string }[]
   { value: 'other', label: 'Another nationality' },
 ];
 
-/** Whose entry rules apply: GOV.UK's rules are for British passports, so Hearth only checks what it knows. */
+/** Whose entry rules apply: GOV.UK's rules are for British passports, so Homewick only checks what it knows. */
 function NationalityRow({ member, value, canEdit }: { member: Member; value: TravellerNationality | null; canEdit: boolean }) {
   const save = useSetTraveller();
   const label = NATIONALITY_OPTIONS.find((o) => o.value === (value ?? ''))?.label ?? 'Go by the passport';

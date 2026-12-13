@@ -1,10 +1,10 @@
-import type { LocalEventStatus } from '@hearth/shared';
+import type { LocalEventStatus } from '@homewick/shared';
 import { addDays, isIsoDate, localDate, localTime, zonedToUtc } from '../../../core/util.js';
 import { decodeEntities, htmlToText, truncate } from '../text.js';
 import type { SourcedEvent } from '../sources/types.js';
 import { findTown, statusFromTitle, stripVenueSuffix } from './model.js';
 
-/** One source's event in Hearth's terms: UTC instants plus household-local dates and times. */
+/** One source's event in Homewick's terms: UTC instants plus household-local dates and times. */
 export interface NormalEvent {
   sourceEventId: string;
   title: string;

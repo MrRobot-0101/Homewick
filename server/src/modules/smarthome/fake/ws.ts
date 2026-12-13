@@ -1,6 +1,6 @@
 /**
  * The smallest WebSocket server that Home Assistant's JSON protocol needs (RFC 6455, text
- * frames only, no extensions). Used only by the fake Home Assistant — Hearth itself is a
+ * frames only, no extensions). Used only by the fake Home Assistant — Homewick itself is a
  * WebSocket *client* and uses Node's built-in one.
  */
 import crypto from 'node:crypto';

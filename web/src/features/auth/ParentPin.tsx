@@ -8,7 +8,7 @@
  */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { PIN_RULES } from '@hearth/shared';
+import { PIN_RULES } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import './auth.css';
 import { Button, Field, Modal, TextInput } from '../../ui';

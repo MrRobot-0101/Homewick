@@ -21,7 +21,7 @@ import {
   type DisplayLink,
   type HouseholdSettings,
   type MemberPrefs,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, TEST_PIN, cookieFrom, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
@@ -74,7 +74,7 @@ describe('palettes', () => {
     }
   });
 
-  it('keeps Classic recognisably the original Hearth palette', () => {
+  it('keeps Classic recognisably the original Homewick palette', () => {
     const c = PALETTES.classic;
     expect([c.light.bg, c.light.surface, c.light.text, c.light['text-2']]).toEqual(['#F6F1E9', '#FFFDF9', '#1E2430', '#5B6170']);
     expect([c.dark.bg, c.dark.surface, c.dark.text, c.dark.accent]).toEqual(['#14161B', '#1D2027', '#F2EDE4', '#F0703C']);

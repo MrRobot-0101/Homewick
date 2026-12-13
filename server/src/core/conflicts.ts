@@ -8,9 +8,9 @@
  * Fields the edit does not touch never conflict, so a tick from someone else never blocks a rename.
  *
  * `fieldConflicts` is the rule; `editConflict` builds the `409 edit_conflict` error (`EditConflictError`
- * in `@hearth/shared`). A request without `base` is applied as before.
+ * in `@homewick/shared`). A request without `base` is applied as before.
  */
-import type { EditConflict, EditConflictField } from '@hearth/shared';
+import type { EditConflict, EditConflictField } from '@homewick/shared';
 import { HttpError } from './util.js';
 
 const same = (a: unknown, b: unknown): boolean => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarClock, ChevronRight, Copy, FileText, Hourglass, CircleHelp, PiggyBank, Plus, Target, TrendingUp, TriangleAlert, Wallet } from 'lucide-react';
-import type { MoneyAlert, MoneyCommitmentPrefsInput, MoneySummary } from '@hearth/shared';
+import type { MoneyAlert, MoneyCommitmentPrefsInput, MoneySummary } from '@homewick/shared';
 import { Button, Card, SectionTitle, toast, toastError } from '../../ui';
 import { useBudget, useGoals, useSavePrefs, useSummary } from './api';
 import { IncomeSheet, SpendSheet, type SpendTarget } from './BudgetSheets';

@@ -1,6 +1,6 @@
 /** Small formatting helpers shared by the photos screens. */
 import { differenceInCalendarYears, format, isValid, parseISO } from 'date-fns';
-import type { Album, Photo } from '@hearth/shared';
+import type { Album, Photo } from '@homewick/shared';
 
 function parse(value: string | null | undefined): Date | null {
   if (!value) return null;

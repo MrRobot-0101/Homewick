@@ -1,7 +1,7 @@
 /** Categories, events, the occurrence query and the `events` cross-module service. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type ID } from '@hearth/shared';
+import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type ID } from '@homewick/shared';
 import { MEMBER_COLORS } from '../../core/auth.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import {

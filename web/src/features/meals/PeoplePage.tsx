@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Pencil } from 'lucide-react';
-import type { Allergen, Diet, MealSettings, MealSlot, Member, MemberFoodPrefs } from '@hearth/shared';
+import type { Allergen, Diet, MealSettings, MealSlot, Member, MemberFoodPrefs } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers, useSettings } from '../../lib/hooks';
 import { useModuleEnabled } from '../../shell/areas';

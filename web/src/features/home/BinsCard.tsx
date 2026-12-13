@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { Trash2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { BinCollection, IsoDate } from '@hearth/shared';
+import type { BinCollection, IsoDate } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { HomeCard, Skeleton } from './parts';

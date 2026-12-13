@@ -4,7 +4,7 @@
  * comparison keeping the cap apart from the household's own tariff.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EnergyComparison, EnergyPriceCapFile, EnergyPriceCapOverview, IntegrationHealth } from '@hearth/shared';
+import type { EnergyComparison, EnergyPriceCapFile, EnergyPriceCapOverview, IntegrationHealth } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { PRICE_CAP_PERIODS } from './data.js';
 import { capPeriodLabel, chooseCapRow, isCapFeedUrl, mergeCapRows, parseCapFile, type StoredCapRow } from './energy.js';

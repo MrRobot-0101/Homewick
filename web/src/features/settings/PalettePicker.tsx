@@ -1,7 +1,7 @@
 import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
 import { Check } from 'lucide-react';
-import { PALETTE_IDS, PALETTE_TOKENS, PALETTES, type PaletteId, type PaletteTokens, type Scheme } from '@hearth/shared';
+import { PALETTE_IDS, PALETTE_TOKENS, PALETTES, type PaletteId, type PaletteTokens, type Scheme } from '@homewick/shared';
 import './appearance.css';
 
 /** A palette's real tokens as CSS custom properties, so a preview is drawn with exactly what the app would use. */

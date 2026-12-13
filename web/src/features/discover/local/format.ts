@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import type { IsoDate, LocalEvent, LocalEventCategory } from '@hearth/shared';
+import type { IsoDate, LocalEvent, LocalEventCategory } from '@homewick/shared';
 import { shortDay } from '../format';
 
 export const LOCAL_CATEGORY_LABEL: Record<LocalEventCategory, string> = {

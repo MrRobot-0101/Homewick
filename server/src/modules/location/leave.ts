@@ -2,7 +2,7 @@
  * "Time to leave" planning. Pure: give it the clock, who is where, what is on
  * and where those things are, and it says who should be nudged right now.
  */
-import type { EventOccurrence, ID, IsoDateTime, TravelMode } from '@hearth/shared';
+import type { EventOccurrence, ID, IsoDateTime, TravelMode } from '@homewick/shared';
 import { estimateTravel, haversineM, leaveAtFor, normaliseText, type LatLng } from './geo.js';
 
 /** How far ahead the job looks for events. */

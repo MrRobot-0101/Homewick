@@ -15,7 +15,7 @@ import type {
   HouseUtility,
   HouseUtilityKind,
   IsoDate,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { FastifyRequest } from 'fastify';
 import type { Migration } from '../../core/types.js';
 import { badRequest, httpError, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';

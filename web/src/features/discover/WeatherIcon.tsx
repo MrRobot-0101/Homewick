@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
-import type { WeatherCondition } from '@hearth/shared';
+import type { WeatherCondition } from '@homewick/shared';
 
 const ICONS: Record<WeatherCondition, LucideIcon> = {
   clear: Sun,

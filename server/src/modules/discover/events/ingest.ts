@@ -1,4 +1,4 @@
-import type { LocalEventStatus } from '@hearth/shared';
+import type { LocalEventStatus } from '@homewick/shared';
 import { addDays } from '../../../core/util.js';
 import { hash } from '../text.js';
 import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ChevronRight, Hammer, Landmark, Package, Plus, Siren, Users, Wrench, X, Zap } from 'lucide-react';
-import type { HouseAttentionItem, HouseChecklistItem, HouseSummary } from '@hearth/shared';
+import type { HouseAttentionItem, HouseChecklistItem, HouseSummary } from '@homewick/shared';
 import { Button, Card, Checkbox, IconButton, LoadingBlock, SectionTitle, TextInput, confirmDialog } from '../../ui';
 import { houseApi, useAct, useChecklist, useSummary } from './api';
 import { inDays, money, pounds, shortDate, timeLeft } from './format';

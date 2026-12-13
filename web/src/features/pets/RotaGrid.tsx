@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ID, PetWalkRotaEntry, PetWalkSlot } from '@hearth/shared';
+import type { ID, PetWalkRotaEntry, PetWalkSlot } from '@homewick/shared';
 import { useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, Button, MemberPicker, Modal, SegmentedControl } from '../../ui';
 import { petsApi, usePetsAction } from './api';

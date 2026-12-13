@@ -4,7 +4,7 @@
  * same as the area itself, and is called with `?.` so the module works with or without the platform.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, SearchHit, SessionRole } from '@hearth/shared';
+import type { ID, SearchHit, SessionRole } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { httpError } from '../../core/util.js';
 import { normaliseRegistration } from './dvla.js';

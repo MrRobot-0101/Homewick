@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addMonths, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { IsoDate, Renewal, RenewalHistoryEntry } from '@hearth/shared';
+import type { IsoDate, Renewal, RenewalHistoryEntry } from '@homewick/shared';
 import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');

@@ -6,7 +6,7 @@
  */
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 import { format } from 'date-fns';
-import type { ID, MedicineLog, MedicineLogInput, MedicineSchedule } from '@hearth/shared';
+import type { ID, MedicineLog, MedicineLogInput, MedicineSchedule } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useTimeFormatter } from '../../lib/hooks';
 import { Check, Undo2 } from 'lucide-react';

@@ -5,7 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict, format } from 'date-fns';
 import { Globe, LogOut, Monitor, Smartphone, Tv } from 'lucide-react';
-import type { DeviceSession, Member } from '@hearth/shared';
+import type { DeviceSession, Member } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Minus, Pencil, Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
-import type { ID, PetHealthNote, PetHealthNoteInput, PetHealthType, PetProfile } from '@hearth/shared';
+import type { ID, PetHealthNote, PetHealthNoteInput, PetHealthType, PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, Select, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
 import { PlusBadge, PlusLock } from '../../../lib/licence';

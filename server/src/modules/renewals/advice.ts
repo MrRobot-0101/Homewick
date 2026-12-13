@@ -3,7 +3,7 @@
  * what to say about it, and how dates roll forward. No database, no clock —
  * everything takes "today" as an argument so it can be tested exactly.
  */
-import type { IsoDate, RenewalKind, RenewalStage } from '@hearth/shared';
+import type { IsoDate, RenewalKind, RenewalStage } from '@homewick/shared';
 import { DUE_SOON_DAYS, KINDS } from './data.js';
 
 /* ───────────────────────────────── Calendar maths ───────────────────────────── */

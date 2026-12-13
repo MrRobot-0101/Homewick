@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { ChargingSetup, ChargingSetupInput, ChargingTariffMode, FuelPriceFigure, FuelPriceMode } from '@hearth/shared';
+import type { ChargingSetup, ChargingSetupInput, ChargingTariffMode, FuelPriceFigure, FuelPriceMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, Field, LoadingBlock, Page, SegmentedControl, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';
 import { calls, useAct, useChargingSetup, usePrices } from './api';

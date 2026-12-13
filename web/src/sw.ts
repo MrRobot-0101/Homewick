@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 /**
- * Hearth service worker.
+ * Homewick service worker.
  *
- * - Precaches the app shell so Hearth opens instantly and offline.
+ * - Precaches the app shell so Homewick opens instantly and offline.
  * - Keeps the last-known API answers (network first) and photo renditions
  *   (cache first) so an offline phone still shows the family's day.
  * - Shows push notifications and routes taps back into the app.
@@ -129,7 +129,7 @@ self.addEventListener('push', (event) => {
       body: payload.body ?? '',
       icon: '/icons/icon-192.png',
       badge: '/icons/badge-96.png',
-      // One system notification per Hearth notification: a re-delivery replaces rather than stacks.
+      // One system notification per Homewick notification: a re-delivery replaces rather than stacks.
       tag: data.id ? `hearth-${data.id}` : undefined,
       lang: 'en-GB',
       data,

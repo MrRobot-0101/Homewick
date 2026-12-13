@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, TrendingUp } from 'lucide-react';
-import type { MoneyCommitmentDetail } from '@hearth/shared';
+import type { MoneyCommitmentDetail } from '@homewick/shared';
 import { Button, Card, EmptyState, Modal, SectionTitle } from '../../ui';
 import { useContracts } from './api';
 import { ChangeLine } from './CostDetailPage';

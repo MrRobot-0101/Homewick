@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AuthStatus, Member, SessionRole } from '@hearth/shared';
+import type { AuthStatus, Member, SessionRole } from '@homewick/shared';
 import { api, ApiRequestError } from './api';
 import { outbox } from './outbox';
 import { clearOfflineData } from '../pwa';
@@ -74,7 +74,7 @@ export function AuthProvider({
 }: {
   children: ReactNode;
   fallback: ReactNode;
-  /** Shown instead of an endless "Loading…" when Hearth can't be reached and nothing is cached. */
+  /** Shown instead of an endless "Loading…" when Homewick can't be reached and nothing is cached. */
   failed?: (retry: () => void, error: unknown) => ReactNode;
 }) {
   const qc = useQueryClient();

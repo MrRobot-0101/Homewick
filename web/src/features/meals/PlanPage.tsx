@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChefHat, ChevronLeft, ChevronRight, Clock, Copy, Ellipsis, MessageCircleHeart, Plus, ShoppingBasket, Sparkles, Trash2, Users, X } from 'lucide-react';
-import type { IsoDate, MealRequest, MealSlot, MealWeek, PlannedMeal } from '@hearth/shared';
+import type { IsoDate, MealRequest, MealSlot, MealWeek, PlannedMeal } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, IconButton, LoadingBlock, Modal, Page, confirmDialog, toast, toastError } from '../../ui';

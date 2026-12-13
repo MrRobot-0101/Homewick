@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { Holiday, HouseholdSettings, IsoDate } from '@hearth/shared';
+import type { Holiday, HouseholdSettings, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, localDate, nowIso } from '../../core/util.js';
 import { failureReason, fetchJson, isRealDate, isRecord, queryString, reportHealth, safeTimezone, warn } from './common.js';

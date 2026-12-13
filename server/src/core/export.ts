@@ -24,7 +24,7 @@ import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { ExportSummary } from '@hearth/shared';
+import type { ExportSummary } from '@homewick/shared';
 import { appVersion } from './backup.js';
 import { sanitiseSettings } from './settings.js';
 import { localDate, nowIso, parse } from './util.js';

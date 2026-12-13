@@ -11,7 +11,7 @@
  * even if a caller forgot to say so: a safety net, never a loosening.
  */
 import type { FastifyRequest } from 'fastify';
-import type { ID, SessionRole, Visibility } from '@hearth/shared';
+import type { ID, SessionRole, Visibility } from '@homewick/shared';
 import type { Actor } from '../types.js';
 
 export interface Viewer {

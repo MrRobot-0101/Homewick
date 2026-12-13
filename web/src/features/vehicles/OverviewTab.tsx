@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { VehicleDetail, VehicleServiceEntry } from '@hearth/shared';
+import type { VehicleDetail, VehicleServiceEntry } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct, useRemoveVehicle } from './api';

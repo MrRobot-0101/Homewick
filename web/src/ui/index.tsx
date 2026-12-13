@@ -1,5 +1,5 @@
 /**
- * Hearth UI kit. Import everything from '../../ui' (or '@/ui' is NOT configured — use relative paths).
+ * Homewick UI kit. Import everything from '../../ui' (or '@/ui' is NOT configured — use relative paths).
  * Keep feature CSS in the feature folder and build on these primitives + tokens.
  */
 import {
@@ -21,7 +21,7 @@ import {
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { Check, X } from 'lucide-react';
-import type { ID, Member } from '@hearth/shared';
+import type { ID, Member } from '@homewick/shared';
 import { useMembers } from '../lib/hooks';
 import './ui.css';
 

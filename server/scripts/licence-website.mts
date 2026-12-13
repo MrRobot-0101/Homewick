@@ -1,7 +1,7 @@
 /** Writes docs/licensing/website/pricing-section.html (see src/core/licensing/website.ts). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { FEATURE_MATRIX } from '@hearth/shared';
+import { FEATURE_MATRIX } from '@homewick/shared';
 import { pricingSection } from '../src/core/licensing/website.js';
 
 const out = path.join(import.meta.dirname, '..', '..', 'docs', 'licensing', 'website', 'pricing-section.html');

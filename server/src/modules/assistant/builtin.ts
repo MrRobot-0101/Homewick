@@ -4,7 +4,7 @@
  * Each answer reads through the same tools (and so the same permissions) as Ember's AI would.
  */
 import type { FastifyInstance } from 'fastify';
-import type { BriefingKind } from '@hearth/shared';
+import type { BriefingKind } from '@homewick/shared';
 import { composeRules, gatherFacts } from './briefing.js';
 import { runTool, type ToolContext } from './tools.js';
 

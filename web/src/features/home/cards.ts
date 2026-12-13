@@ -1,7 +1,7 @@
-import { widgetSizes, widgetsFor, WIDGETS, type MemberPrefs, type ModuleKey, type WidgetDef, type WidgetSize, type WidgetViewer } from '@hearth/shared';
+import { widgetSizes, widgetsFor, WIDGETS, type MemberPrefs, type ModuleKey, type WidgetDef, type WidgetSize, type WidgetViewer } from '@homewick/shared';
 
 /**
- * A card on the Today page: a widget (`@hearth/shared` widgets.ts) as Today shows it. Each member can hide
+ * A card on the Today page: a widget (`@homewick/shared` widgets.ts) as Today shows it. Each member can hide
  * cards, change their order and size them (Settings → Shortcuts and Today).
  */
 export interface TodayCardDef {

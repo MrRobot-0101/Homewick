@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, MessageCircle, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
-import type { Briefing, BriefingKind } from '@hearth/shared';
+import type { Briefing, BriefingKind } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, Card, IconButton, toastError, useHeadingTag } from '../../ui';
 import { Ember, type EmberMood } from './Ember';

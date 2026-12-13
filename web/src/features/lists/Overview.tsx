@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import clsx from 'clsx';
-import type { ID, List, ListItem } from '@hearth/shared';
+import type { ID, List, ListItem } from '@homewick/shared';
 import { listQueryOptions } from './data';
 import { compareItems, countLabel } from './util';
 

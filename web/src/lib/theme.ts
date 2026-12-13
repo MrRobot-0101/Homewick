@@ -26,7 +26,7 @@ import {
   type PaletteId,
   type Scheme,
   type SchemeChoice,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from './api';
 import { useAuth } from './auth';
 import { useSettings } from './hooks';

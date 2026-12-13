@@ -2,10 +2,10 @@
  * Offline saving: the contract between the web app's outbox and the server.
  *
  * A change made with no connection is kept on the device and sent later. Every request the outbox
- * sends carries a client-made id in `X-Hearth-Request-Id`; the server remembers the answer it gave
+ * sends carries a client-made id in `X-Homewick-Request-Id`; the server remembers the answer it gave
  * to that id for a while, so a request that is sent twice (say, after a time-out where the server
  * did get it) is only ever applied once. A repeat is answered with the remembered response and the
- * header `X-Hearth-Replayed: 1`.
+ * header `X-Homewick-Replayed: 1`.
  *
  * An edit made offline says what the fields looked like when the person changed them (`base`).
  * If someone else has changed one of those fields since, the server keeps their version and answers

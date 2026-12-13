@@ -1,12 +1,12 @@
 /**
  * Example text in address, town and postcode fields is neutral on every install: no real town, street
- * or postcode is ever offered as an example (PLACEHOLDERS in @hearth/shared).
+ * or postcode is ever offered as an example (PLACEHOLDERS in @homewick/shared).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PLACEHOLDERS } from '@hearth/shared';
+import { PLACEHOLDERS } from '@homewick/shared';
 
 const WEB_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../web/src');
 /** Aberdeen's districts since its codes were reorganised: AB1 is not among them. */

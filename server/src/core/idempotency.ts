@@ -3,7 +3,7 @@
  *
  * The web app's outbox keeps changes made with no connection and sends them later. A send can time
  * out after the server has already done the work, so the outbox sends the same change again with
- * the same `X-Hearth-Request-Id`. This file remembers the answer to every successful write that came
+ * the same `X-Homewick-Request-Id`. This file remembers the answer to every successful write that came
  * with an id (for `REQUEST_ID_KEEP_DAYS`), and answers a repeat with that answer instead of running
  * the route again. Requests without the header are untouched, so older apps behave as before.
  *
@@ -18,7 +18,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type Database from 'better-sqlite3';
-import { REPLAYED_HEADER, REQUEST_ID_HEADER, REQUEST_ID_KEEP_DAYS, REQUEST_ID_PATTERN, REQUEST_IN_PROGRESS } from '@hearth/shared';
+import { REPLAYED_HEADER, REQUEST_ID_HEADER, REQUEST_ID_KEEP_DAYS, REQUEST_ID_PATTERN, REQUEST_IN_PROGRESS } from '@homewick/shared';
 import type { AuthContext, Migration } from './types.js';
 import { httpError } from './util.js';
 

@@ -18,7 +18,7 @@ import type {
   OccasionView,
   Wishlist,
   WishlistItem,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { dateInYear, daysBetween, easterSunday, isRealDate, nextYearly, nthWeekday, tidyReminders, yearsOn } from './dates.js';
 import { findFreeSlots, rankIdeas, suggestIdeas } from './datenights.js';

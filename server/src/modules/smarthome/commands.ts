@@ -3,18 +3,18 @@
  *
  * Home Assistant only answers a service call once the device has. A slow device (a Zigbee lock,
  * a boiler, "all off" over twenty bulbs) makes the call time out even though the instruction went
- * out — or it may not have got through at all. Hearth never calls that a success: the command is
- * "Confirmation pending" and Hearth watches the device's real state (changes as they arrive, and a
+ * out — or it may not have got through at all. Homewick never calls that a success: the command is
+ * "Confirmation pending" and Homewick watches the device's real state (changes as they arrive, and a
  * fresh read every few seconds) until it either shows the change ('confirmed') or the window runs
  * out: 'unsuccessful' when the device is answering but did not change, 'unknown' when it (or Home
  * Assistant) went quiet. Nothing is ever sent again from here: a retry is the caller's decision
  * (only lights may retry, once, in `runtime.call`).
  *
- * Followed in memory, with a small note of what is still pending kept in the database: if Hearth
- * restarts before a command is confirmed, it comes back as "Hearth couldn't confirm" (outcome
+ * Followed in memory, with a small note of what is still pending kept in the database: if Homewick
+ * restarts before a command is confirmed, it comes back as "Homewick couldn't confirm" (outcome
  * 'unknown') rather than silently vanishing. Nothing is ever sent again after a restart.
  */
-import type { ID, SmartCommandStatus, SmartConfirmation } from '@hearth/shared';
+import type { ID, SmartCommandStatus, SmartConfirmation } from '@homewick/shared';
 import { newId } from '../../core/util.js';
 import type { HaState } from './ha.js';
 import { isAvailable } from './read.js';
@@ -63,7 +63,7 @@ export interface TrackerDeps {
   windowMs(): number;
   /** How often to read pending states again. */
   refreshMs(): number;
-  /** The commands still pending when Hearth last stopped (read once, at start). */
+  /** The commands still pending when Homewick last stopped (read once, at start). */
   loadPending?(): SavedCommand[];
   /** Keep the list of pending commands (empty when none). */
   savePending?(list: SavedCommand[]): void;
@@ -112,7 +112,7 @@ export function createTracker(deps: TrackerDeps) {
     }
   }
 
-  // Commands that were still pending when Hearth stopped: it can no longer tell whether they worked.
+  // Commands that were still pending when Homewick stopped: it can no longer tell whether they worked.
   const restarted = (() => {
     try {
       return deps.loadPending?.() ?? [];

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, Route, Routes, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { Plus } from 'lucide-react';
-import type { List, ListType } from '@hearth/shared';
+import type { List, ListType } from '@homewick/shared';
 import { Button, EmptyState, LoadingBlock, Page, Switch } from '../../ui';
 import { UndoToastHost } from '../../lib/undoToast';
 import { useArchivedLists, useLists } from './data';

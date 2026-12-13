@@ -3,7 +3,7 @@
  * ticked off, how many it says are left, and the words a screen reader hears. Pure logic, no browser.
  */
 import { describe, expect, it } from 'vitest';
-import { nameContainsLabel, type ListItem } from '@hearth/shared';
+import { nameContainsLabel, type ListItem } from '@homewick/shared';
 import { itemName, shoppingChips, tickAnnouncement, tickLabel } from '../../../web/src/features/home/shopping';
 
 let n = 0;

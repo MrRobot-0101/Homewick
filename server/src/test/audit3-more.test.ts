@@ -4,7 +4,7 @@
  * can be found and their changes are logged, a person's name finds their events).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mayDeleteEvent, type ActivityEntry, type AgendaItem, type AppNotification, type Bin, type ChoreOccurrence, type List, type ListItem, type SearchResults } from '@hearth/shared';
+import { mayDeleteEvent, type ActivityEntry, type AgendaItem, type AppNotification, type Bin, type ChoreOccurrence, type List, type ListItem, type SearchResults } from '@homewick/shared';
 import { localDate } from '../core/util.js';
 import { dueTitle } from '../modules/renewals/index.js';
 import { nearDuplicate, splitShoppingText } from '../../../web/src/features/lists/text';

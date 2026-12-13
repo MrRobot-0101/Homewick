@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ListPlus } from 'lucide-react';
-import type { ID, IsoDate, List, ShoppingAddInput, ShoppingAddResult, ShoppingLine, ShoppingPlan } from '@hearth/shared';
+import type { ID, IsoDate, List, ShoppingAddInput, ShoppingAddResult, ShoppingLine, ShoppingPlan } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
@@ -71,7 +71,7 @@ export function ShoppingPage() {
   const lists = useLists(listsOn);
   const send = useAddShopping();
 
-  /** Ticks the person changed, on top of what Hearth suggests. */
+  /** Ticks the person changed, on top of what Homewick suggests. */
   const [overrides, setOverrides] = useState<Map<string, boolean>>(new Map());
   const [listId, setListId] = useState<ID | null>(null);
   const [pricing, setPricing] = useState<PriceTarget | null>(null);

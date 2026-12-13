@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Trash2 } from 'lucide-react';
-import type { GiftIdea, GiftIdeaInput, GiftRecipient, GiftStatus, ID } from '@hearth/shared';
+import type { GiftIdea, GiftIdeaInput, GiftRecipient, GiftStatus, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Button, Field, Modal, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';

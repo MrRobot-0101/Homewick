@@ -13,7 +13,7 @@
  * Not verified against a live feed: the download address and columns follow Awin's Create-a-Feed
  * documentation. Check the first real download before relying on it.
  */
-import type { OfferKind } from '@hearth/shared';
+import type { OfferKind } from '@homewick/shared';
 import { HttpStatusError } from '../../safeFetch.js';
 import { SourceError, type SourceContext } from '../types.js';
 import type { OfferSourceAdapter, SourcedOffer } from './types.js';

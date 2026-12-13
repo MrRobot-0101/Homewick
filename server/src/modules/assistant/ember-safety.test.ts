@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AssistantStreamEvent, EmberRule, EmberSafetySettings } from '@hearth/shared';
+import type { AssistantStreamEvent, EmberRule, EmberSafetySettings } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { BLOCKED_CHILD, checkInput, checkOutput, replyFor, sanitiseData, SafeOutput, type SafetyAudience } from './safety/index.js';
 import { rulePattern, variants } from './safety/normalise.js';

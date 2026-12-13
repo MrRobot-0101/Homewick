@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { Deal, ID, IsoDate, IsoDateTime, NearbyEvent } from '@hearth/shared';
+import type { Deal, ID, IsoDate, IsoDateTime, NearbyEvent } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { sourceMigrations } from './sources/state.js';
 import { eventMigrations } from './events/store.js';

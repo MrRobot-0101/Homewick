@@ -6,7 +6,7 @@
  * only while the page is open.
  */
 import { useEffect, useState } from 'react';
-import type { LocationUpdate } from '@hearth/shared';
+import type { LocationUpdate } from '@homewick/shared';
 
 /** "unsupported" = no geolocation here at all (old browser, or not a secure origin). */
 export type DevicePermission = 'granted' | 'prompt' | 'denied' | 'unsupported';

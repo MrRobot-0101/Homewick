@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ApplyPlanResult, DietWarning, ID, IsoDate, MealNotice, MealRequest, MealSlot, MealWeek, PlannedMeal, Recipe, WeekCost } from '@hearth/shared';
+import type { ApplyPlanResult, DietWarning, ID, IsoDate, MealNotice, MealRequest, MealSlot, MealWeek, PlannedMeal, Recipe, WeekCost } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, forbidden, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { allergyInfoOf, CHECK_BEFORE_SERVING, clashes, inspectTitle, needsAllergyCheck, recipeDish, unsuitable, type Dish } from './flags.js';

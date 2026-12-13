@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarEvent, CalendarFeed, Category, EventOccurrence } from '@hearth/shared';
+import type { CalendarEvent, CalendarFeed, Category, EventOccurrence } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { expand, normaliseRule } from './recurrence.js';
 import { parseIcs, vtimezone } from './ics.js';
@@ -964,7 +964,7 @@ describe('subscribed feeds', () => {
 /* ───────────────────────────── Import / export ──────────────────────── */
 
 function multipart(filename: string, content: string, field = 'file') {
-  const boundary = '----hearthtest';
+  const boundary = '----homewicktest';
   const payload = [`--${boundary}`, `Content-Disposition: form-data; name="${field}"; filename="${filename}"`, 'Content-Type: text/calendar', '', content, `--${boundary}--`, ''].join('\r\n');
   return { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
 }
@@ -1044,7 +1044,7 @@ describe('.ics import', () => {
       rrule: 'FREQ=DAILY;UNTIL=20260708',
       tz: null,
     });
-    // A sub-daily repeat is not something Hearth repeats: the event is kept as a one-off.
+    // A sub-daily repeat is not something Homewick repeats: the event is kept as a one-off.
     expect(events[1]).toMatchObject({ title: 'Too often', rrule: null, start: '2026-07-06T09:00:00.000Z' });
   });
 });

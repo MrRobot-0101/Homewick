@@ -114,7 +114,7 @@ RUN if [ "${COUNCIL_BINS}" = "1" ]; then \
       && /opt/council-bins/bin/python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('uk_bin_collection') else 1)"; \
     fi
 
-# Manifests + node_modules (including the @hearth/shared workspace link).
+# Manifests + node_modules (including the @homewick/shared workspace link).
 COPY --from=prod-deps /app ./
 # Source: the server runs straight from TypeScript with tsx.
 COPY tsconfig.base.json ./

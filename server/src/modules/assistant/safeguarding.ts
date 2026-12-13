@@ -4,7 +4,7 @@
  * when Ember stops something a child sent.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EmberMessageFlag, ID, Member, SafeguardingChild, SafeguardingTranscript } from '@hearth/shared';
+import type { EmberMessageFlag, ID, Member, SafeguardingChild, SafeguardingTranscript } from '@homewick/shared';
 import { notFound } from '../../core/util.js';
 import type { AssistantState } from './state.js';
 

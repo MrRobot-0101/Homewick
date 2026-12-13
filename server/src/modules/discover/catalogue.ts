@@ -1,4 +1,4 @@
-import type { NearbyEventCategory, SuggestionAudience, SuggestionKind } from '@hearth/shared';
+import type { NearbyEventCategory, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 
 /**
  * The built-in book of ideas the suggestion engine draws on. Each idea says

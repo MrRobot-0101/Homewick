@@ -3,7 +3,7 @@ import { Link, useLocation, useMatch, useNavigate, useParams } from 'react-route
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { CalendarDays, CheckSquare, ChevronLeft, FolderInput, Heart, HeartOff, ImageIcon, ImagePlus, Images, ListChecks, Lock, Pencil, Trash2, UploadCloud, X } from 'lucide-react';
-import type { Album, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@hearth/shared';
+import type { Album, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, EmptyState, IconButton, LoadingBlock, Page, confirmDialog, toast, toastError } from '../../ui';
 import { AlbumForm } from './AlbumForm';

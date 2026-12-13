@@ -10,7 +10,7 @@ import type {
   WeatherCondition,
   WeatherDay,
   WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { addDays } from '../../core/util.js';
 import { CATALOGUE } from './catalogue.js';

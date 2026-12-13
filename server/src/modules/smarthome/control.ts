@@ -1,5 +1,5 @@
 /**
- * The control routes — the only way anything in the house is changed through Hearth.
+ * The control routes — the only way anything in the house is changed through Homewick.
  *
  * Every request goes through the same gates, in this order:
  *   1. the smart home is set up and reviewed                       (409 otherwise)
@@ -20,11 +20,11 @@
  *
  * A command Home Assistant did not answer in time is never reported as done: it comes back
  * `outcome: 'pending'` with a `commandId`, and `GET /api/smarthome/commands/:id` says how it
- * settled once Hearth has seen the device's real state (see commands.ts).
+ * settled once Homewick has seen the device's real state (see commands.ts).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { ID, SmartCommandResult, SmartCommandStatus, SmartHomeCan } from '@hearth/shared';
+import type { ID, SmartCommandResult, SmartCommandStatus, SmartHomeCan } from '@homewick/shared';
 import type { AuthContext } from '../../core/types.js';
 import { requireStepUp } from '../../core/auth.js';
 import { badRequest, forbidden, httpError, notFound, parse } from '../../core/util.js';

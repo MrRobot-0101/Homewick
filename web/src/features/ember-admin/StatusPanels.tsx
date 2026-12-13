@@ -1,6 +1,6 @@
 /** Activity history (never content) and connection diagnostics. */
 import { Activity, Stethoscope } from 'lucide-react';
-import type { EmberActivity } from '@hearth/shared';
+import type { EmberActivity } from '@homewick/shared';
 import { Button, EmptyState, LoadingBlock } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { Notice, Panel, Pill } from '../settings/components';

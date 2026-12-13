@@ -8,7 +8,7 @@
  * Entry rules change and vary by country and nationality, so every result is worded as something to
  * check, and anything the table does not cover says plainly that it could not be checked.
  */
-import type { IsoDate, TravelDocumentStatus, TravelDocumentType, TravellerNationality, TripCountry, TripDocumentCheckLevel, TripPassportRule } from '@hearth/shared';
+import type { IsoDate, TravelDocumentStatus, TravelDocumentType, TravellerNationality, TripCountry, TripDocumentCheckLevel, TripPassportRule } from '@homewick/shared';
 
 /* ───────────────────────────────── Date maths ──────────────────────────────── */
 
@@ -108,7 +108,7 @@ const CTA_NOTE = 'British and Irish citizens do not need a passport by law, but 
 /**
  * The small table the checks run on — deliberately short, and every entry links to its GOV.UK entry
  * requirements page (its source). A place that is not listed (by name or alias) is NOT given a default
- * rule: Hearth says it could not check, and points to GOV.UK. There is no "six months everywhere" rule:
+ * rule: Homewick says it could not check, and points to GOV.UK. There is no "six months everywhere" rule:
  * six months is listed only for the countries that ask for it.
  *
  * Reviewed on RULES_REVIEWED from GOV.UK guidance as known then; it could not be checked live while this
@@ -223,13 +223,13 @@ for (const c of COUNTRIES) {
 
 export const ADVICE_INDEX = 'https://www.gov.uk/foreign-travel-advice';
 
-/** The countries Hearth knows a rule for, A–Z (the web offers these as a pick-list). */
+/** The countries Homewick knows a rule for, A–Z (the web offers these as a pick-list). */
 export function countryList(): TripCountry[] {
   return COUNTRIES.map((c) => ({ name: c.name, rule: c.rule, aliases: [...(c.aliases ?? [])] })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface CountryRule {
-  /** Null when no country was given, or one Hearth does not recognise. */
+  /** Null when no country was given, or one Homewick does not recognise. */
   rule: TripPassportRule | null;
   /** False when a country was given that is not in the table (by name or alias). */
   known: boolean;
@@ -370,7 +370,7 @@ export interface CheckResult {
   detail: string;
 }
 
-/** The rules a passport is checked against: everything but `home`, plus a place Hearth does not recognise. */
+/** The rules a passport is checked against: everything but `home`, plus a place Homewick does not recognise. */
 export type PassportRuleToCheck = 'cta' | 'schengen' | 'six-months' | 'validity' | 'stay' | 'unknown';
 
 export interface PassportCheckOptions {
@@ -380,7 +380,7 @@ export interface PassportCheckOptions {
   validity?: Validity | null;
   /**
    * The traveller's nationality as saved for them (undefined = not asked, and the passport's issuing
-   * country decides). When both are known and disagree, Hearth will not guess which rules apply.
+   * country decides). When both are known and disagree, Homewick will not guess which rules apply.
    */
   nationality?: NationalityGroup | null;
   /** Rules for Irish and EU / EEA / Swiss citizens. Defaults to free travel for `schengen`, none otherwise. */
@@ -406,7 +406,7 @@ const advisory = (code: CheckResult['code'], name: string, why: string): CheckRe
 /**
  * Check one traveller's passport against a trip.
  * Outside Schengen the result is never a bare "looks fine": the best it says is that the passport
- * meets the usual rule Hearth knows, and to check GOV.UK. Whenever the destination or nationality is
+ * meets the usual rule Homewick knows, and to check GOV.UK. Whenever the destination or nationality is
  * not in the table, or something needed is missing, it says it could not check — never that it is fine.
  */
 export function checkPassport(
@@ -554,7 +554,7 @@ export function checkPassport(
 
 /* ───────────────────────────── Document shelf life ─────────────────────────── */
 
-/** Months before a passport expires at which Hearth nudges the adults (renewing takes weeks, and many trips need spare months). */
+/** Months before a passport expires at which Homewick nudges the adults (renewing takes weeks, and many trips need spare months). */
 export const PASSPORT_NUDGE_MONTHS = [9, 6, 3] as const;
 
 const RENEW_SOON_DAYS: Record<TravelDocumentType, number> = { passport: 274, ghic: 90, 'driving-licence': 90, visa: 30, other: 60 };

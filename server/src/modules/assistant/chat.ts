@@ -5,7 +5,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, EmberMessageFlag, ID } from '@hearth/shared';
+import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, EmberMessageFlag, ID } from '@homewick/shared';
 import { httpError, notFound, parse } from '../../core/util.js';
 import { requireEmber } from './access.js';
 import { proposeAction, toolContextFor } from './confirm.js';

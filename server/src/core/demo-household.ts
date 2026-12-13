@@ -5,7 +5,7 @@
  *
  * Nothing here is used unless HOMEWICK_DEMO=1.
  */
-import type { DemoGuide, Role } from '@hearth/shared';
+import type { DemoGuide, Role } from '@homewick/shared';
 import { addDays, localDate, zonedToUtc } from './util.js';
 import { envValue } from './env.js';
 

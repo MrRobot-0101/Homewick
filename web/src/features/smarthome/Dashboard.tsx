@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BatteryCharging, CircleAlert, Droplets, Flame, Lightbulb, LightbulbOff, Lock, LockOpen, Power, Rocket, Settings2, ShieldCheck, Sun, UtilityPole, Zap } from 'lucide-react';
-import { labelInName } from '@hearth/shared';
-import type { ID, SmartAppliance, SmartHeatingZone, SmartHomeCan, SmartHomeView, SmartHotWater, SmartLight, SmartOpening, SmartRoom, SmartScene, SmartConfirmation } from '@hearth/shared';
+import { labelInName } from '@homewick/shared';
+import type { ID, SmartAppliance, SmartHeatingZone, SmartHomeCan, SmartHomeView, SmartHotWater, SmartLight, SmartOpening, SmartRoom, SmartScene, SmartConfirmation } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { isPlusRequired } from '../../lib/licence';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
@@ -14,7 +14,7 @@ import { SimulatedTag } from '../demo';
 
 /* ───────────── Shared bits ───────────── */
 
-/** What Hearth knows about the last command sent to a device, as a small label. */
+/** What Homewick knows about the last command sent to a device, as a small label. */
 function ConfirmationPill({ value }: { value: SmartConfirmation | null | undefined }) {
   if (!value || value === 'confirmed') return null;
   if (value === 'pending') return <Pill tone="info">Confirmation pending</Pill>;

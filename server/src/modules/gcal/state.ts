@@ -7,7 +7,7 @@ import type { Engine } from './sync.js';
 export interface GcalState {
   store: GcalStore;
   engine: Engine;
-  /** How Hearth reaches Google. Tests swap in a scripted fake. */
+  /** How Homewick reaches Google. Tests swap in a scripted fake. */
   fetch: FetchFn;
   /** The clock (epoch milliseconds), for token expiry, state expiry and retry timing. */
   now: () => number;

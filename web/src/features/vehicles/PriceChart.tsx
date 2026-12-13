@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ChargePriceSlot, ChargeWindow } from '@hearth/shared';
+import type { ChargePriceSlot, ChargeWindow } from '@homewick/shared';
 import { useSettings } from '../../lib/hooks';
 import { rate } from './format';
 import { Bars, type Bar } from './parts';

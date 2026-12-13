@@ -8,7 +8,7 @@ import { CloudAi, gatewayOf, managedStore } from './providers/cloud.js';
 import { Budget } from './budget.js';
 import { ToolRateLimiter } from './tool-policy.js';
 
-/** How Ember's tools call Hearth's own routes. Defaults to `app.inject`. */
+/** How Ember's tools call Homewick's own routes. Defaults to `app.inject`. */
 export type InjectFn = (opts: InjectOptions) => Promise<{ statusCode: number; body: string }>;
 
 /** Sliding-window limiter, in memory (per server process). */

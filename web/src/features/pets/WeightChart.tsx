@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { PetWeight } from '@hearth/shared';
+import type { PetWeight } from '@homewick/shared';
 import { kilos, longDate, shortDate } from './format';
 
 const PAD = { top: 16, right: 58, bottom: 28, left: 34 };

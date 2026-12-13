@@ -1,4 +1,4 @@
-import type { ChoreOccurrence, ID } from '@hearth/shared';
+import type { ChoreOccurrence, ID } from '@homewick/shared';
 
 /**
  * Two people tapped the same up-for-grabs chore at once and the other one won: say so ("Jess got there

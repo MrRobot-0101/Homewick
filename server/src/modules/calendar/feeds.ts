@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { CalendarExportInfo, CalendarFeed, ID } from '@hearth/shared';
+import type { CalendarExportInfo, CalendarFeed, ID } from '@homewick/shared';
 import { badRequest, httpError, newId, notFound, nowIso, originOf, parse } from '../../core/util.js';
 import { buildIcs, parseIcs, type IcsEvent } from './ics.js';
 import { fetchCalendarText, normaliseFeedUrl } from './net.js';
@@ -238,7 +238,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     let added = 0;
     store.transaction(() => {
       for (const draft of drafts) {
-        // Hearth's own export lists birthdays; they already exist here as family birthdays.
+        // Homewick's own export lists birthdays; they already exist here as family birthdays.
         if (/^birthday-.+@hearth(#|$)/.test(draft.uid)) continue;
         // Re-importing a file refreshes what it brought in last time instead of duplicating it.
         const own = /^(.+)@hearth$/.exec(draft.uid);
@@ -315,7 +315,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   // A new address (the old one stops working at once), or turning the feed back on: an admin, with their PIN.
   app.post('/api/calendar/export/rotate', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => {
     const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
-    const parent = app.hearthAuth.confirmParent(req, body.parentPin);
+    const parent = app.homewickAuth.confirmParent(req, body.parentPin);
     const token = newToken();
     store.setMeta(TOKEN_KEY, token);
     recordFeed(req, 'calendar-feed-rotated', `${parent.name} made a new calendar feed address; the old one stopped working`);
@@ -327,7 +327,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
   // Turn the feed off: the address stops working at once and none is handed out until an admin makes a new one.
   app.delete('/api/calendar/export', { config: { admin: true } }, async (req): Promise<CalendarExportInfo> => {
     const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
-    const parent = app.hearthAuth.confirmParent(req, body.parentPin);
+    const parent = app.homewickAuth.confirmParent(req, body.parentPin);
     store.setMeta(TOKEN_KEY, '');
     recordFeed(req, 'calendar-feed-revoked', `${parent.name} turned the calendar feed off; its address stopped working`);
     app.bus.publish('feeds');

@@ -2,12 +2,12 @@
  * Smart home (Home Assistant) — API contract.
  * Owned by the smarthome module: its request/response types live in this file only.
  *
- * Hearth is a friendly, curated front for the family's Home Assistant. Three rules shape
+ * Homewick is a friendly, curated front for the family's Home Assistant. Three rules shape
  * everything here:
  *  - The access token and Home Assistant's own identifiers never leave the server. Things are
- *    addressed by Hearth IDs; nothing in this file carries an entity id.
+ *    addressed by Homewick IDs; nothing in this file carries an entity id.
  *  - Only things an admin has included can be read or controlled (the server keeps the list).
- *  - Hearth itself only ever operates lights, plugs, heating, hot water, scenes and
+ *  - Homewick itself only ever operates lights, plugs, heating, hot water, scenes and
  *    individually chosen scripts ("routines"). It never operates a lock, alarm, garage door,
  *    blind or camera directly: those are status only. A scene or routine the family includes
  *    CAN change such things inside Home Assistant, which is why any scene that touches more
@@ -25,7 +25,7 @@ export type SmartHomeConnectionState =
   /** Saved, first contact still in progress. */
   | 'connecting'
   | 'connected'
-  /** Saved, but Home Assistant is not answering (Hearth keeps trying). */
+  /** Saved, but Home Assistant is not answering (Homewick keeps trying). */
   | 'unreachable'
   /** Home Assistant refused the token. */
   | 'bad_token';
@@ -36,7 +36,7 @@ export interface SmartHomeStatus {
   configured: boolean;
   state: SmartHomeConnectionState;
   connected: boolean;
-  /** True when changes arrive instantly; false when Hearth is checking every 20 seconds instead. */
+  /** True when changes arrive instantly; false when Homewick is checking every 20 seconds instead. */
   live: boolean;
   /** What Home Assistant calls the house, e.g. "Home". */
   houseName: string | null;
@@ -44,7 +44,7 @@ export interface SmartHomeStatus {
   address: string | null;
   /** An admin has reviewed the proposed set-up. */
   setupDone: boolean;
-  /** When Hearth last heard from Home Assistant. */
+  /** When Homewick last heard from Home Assistant. */
   lastUpdated: IsoDateTime | null;
   /** A plain sentence when something is wrong, e.g. "Home Assistant is not answering…". */
   problem: string | null;
@@ -109,7 +109,7 @@ export interface SmartHomeCan {
   heating: boolean;
   /** Plain plugs and switches. Grown-ups only. */
   plugs: boolean;
-  /** Routines, and scenes that change more than lights (or whose contents Hearth cannot read). Grown-ups only. */
+  /** Routines, and scenes that change more than lights (or whose contents Homewick cannot read). Grown-ups only. */
   scripts: boolean;
   /** Admin: connect, review, change the set-up. */
   setup: boolean;
@@ -211,7 +211,7 @@ export interface SmartOpening {
   open: boolean;
   /** "Open", "Closed", "Locked", "Unlocked", "Set", "Not set", "No signal". */
   stateText: string;
-  /** While open: since when Hearth has seen it open. Otherwise when it last changed. */
+  /** While open: since when Homewick has seen it open. Otherwise when it last changed. */
   since: IsoDateTime | null;
 }
 
@@ -238,7 +238,7 @@ export interface SmartRoom {
 }
 
 export interface SmartPresence {
-  /** Hearth ID of the person entry. */
+  /** Homewick ID of the person entry. */
   id: ID;
   name: string;
   /** The family member this is. People not matched to a member are never listed. */
@@ -254,7 +254,7 @@ export interface SmartEnergyUse {
   kwh: number;
   /** Pounds, so far today; null when unknown, and always null for children and displays. */
   cost: number | null;
-  /** Set when Hearth has only been counting since this time today (it started part-way through the day). */
+  /** Set when Homewick has only been counting since this time today (it started part-way through the day). */
   since: IsoDateTime | null;
 }
 
@@ -383,10 +383,10 @@ export interface SmartHotWaterCommand {
 /**
  * How a change someone asked for turned out.
  *  - 'confirmed': Home Assistant did it (or showed the new state).
- *  - 'pending': sent, but Home Assistant has not answered yet ("Confirmation pending"). Hearth
+ *  - 'pending': sent, but Home Assistant has not answered yet ("Confirmation pending"). Homewick
  *    keeps watching the device's real state for a while and then settles on one of the others.
  *  - 'unsuccessful': Home Assistant answered, but the device did not change.
- *  - 'unknown': Hearth could not tell (the device or Home Assistant went quiet).
+ *  - 'unknown': Homewick could not tell (the device or Home Assistant went quiet).
  */
 export type SmartConfirmation = 'confirmed' | 'pending' | 'unsuccessful' | 'unknown';
 
@@ -451,7 +451,7 @@ export interface SmartSetupRoom {
   things: SmartSetupThing[];
 }
 
-/** The measurements Hearth needs one sensor each for. */
+/** The measurements Homewick needs one sensor each for. */
 export type SmartEnergyRole =
   | 'electricityPower'
   | 'electricityToday'
@@ -478,7 +478,7 @@ export interface SmartEnergySetup {
   roles: Record<SmartEnergyRole, ID | null>;
   /**
    * How each "today" sensor counts: 'daily' = starts again from zero each day,
-   * 'meter' = counts up for ever (Hearth works out today's share itself).
+   * 'meter' = counts up for ever (Homewick works out today's share itself).
    */
   counting: Partial<Record<SmartEnergyRole, 'daily' | 'meter'>>;
   /** True when the battery sensor reads positive while DIScharging. */
@@ -488,7 +488,7 @@ export interface SmartEnergySetup {
 }
 
 export interface SmartSetupPerson {
-  /** The person entry's Hearth ID. */
+  /** The person entry's Homewick ID. */
   id: ID;
   name: string;
   included: boolean;
@@ -517,8 +517,8 @@ export interface SmartApplianceConfig {
   /** …for this many minutes (long enough to ride out pauses between rinses). */
   stopMinutes: number;
   /**
-   * State mode: which of the sensor's own states mean "running". Empty = Hearth's built-in
-   * list of running words; a state Hearth does not recognise then neither starts nor ends a cycle.
+   * State mode: which of the sensor's own states mean "running". Empty = Homewick's built-in
+   * list of running words; a state Homewick does not recognise then neither starts nor ends a cycle.
    */
   runningStates: string[];
   /** Who is told when it finishes; empty = everyone. */
@@ -589,7 +589,7 @@ export interface SmartHistorySettings {
   longer: ID[];
 }
 
-/** GET /api/smarthome/history/:id?hours= (grown-ups) — the readings Hearth has kept for one sensor. */
+/** GET /api/smarthome/history/:id?hours= (grown-ups) — the readings Homewick has kept for one sensor. */
 export interface SmartHistory {
   id: ID;
   name: string;

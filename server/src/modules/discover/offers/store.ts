@@ -6,7 +6,7 @@
  * wall display by accident. Feed tokens are kept by the events area's feed mechanism.
  */
 import type Database from 'better-sqlite3';
-import type { ID, IsoDate, IsoDateTime, MembershipType, OfferKind, OfferOrigin, OfferPrefs, OfferVerification } from '@hearth/shared';
+import type { ID, IsoDate, IsoDateTime, MembershipType, OfferKind, OfferOrigin, OfferPrefs, OfferVerification } from '@homewick/shared';
 import type { Migration } from '../../../core/types.js';
 
 export const offersMigrations: Migration[] = [

@@ -15,7 +15,7 @@ import type {
   HouseMortgageView,
   HouseProperty,
   IsoDate,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import {
@@ -93,8 +93,8 @@ export const mortgageMigrations: Migration[] = [
     `,
   },
   {
-    // The lender's figures kept apart from Hearth's own: every balance so far was typed in by the family,
-    // except the ones older versions logged by themselves after an overpayment, which were Hearth's sums.
+    // The lender's figures kept apart from Homewick's own: every balance so far was typed in by the family,
+    // except the ones older versions logged by themselves after an overpayment, which were Homewick's sums.
     // Regular payments get their own log, apart from overpayments. Nothing is dropped or deleted.
     id: 'house-011-mortgage-payments',
     sql: `
@@ -227,7 +227,7 @@ export const TERM_ENDED = 'The term has ended with a balance still owed — spea
 
 export function estimate(part: HouseMortgageView, today: IsoDate, ask: { rate: number | null; extraMonthly: number; lumpSum: number }): HouseMortgageEstimate {
   const interestOnly = part.repaymentType === 'interest-only';
-  // Today's balance: Hearth's estimate when it has one (the lender's last figure may be months old).
+  // Today's balance: Homewick's estimate when it has one (the lender's last figure may be months old).
   const balance = part.estimatedBalance ?? part.balance;
   const missing: string[] = [];
   if (balance === null) missing.push('the balance');
@@ -307,7 +307,7 @@ export function registerMortgage(ctx: HouseCtx): MortgageStore {
     const balances: HouseMortgageBalance[] = balanceRows.map((b) => ({ id: b.id, date: b.date, balance: b.balance, note: b.note, source: b.source === 'estimate' ? 'estimate' : 'statement' }));
     const overpayments: HouseMortgageOverpayment[] = overRows.map((o) => ({ id: o.id, date: o.date, amount: o.amount, note: o.note }));
     const payments: HouseMortgagePayment[] = payRows.map((o) => ({ id: o.id, date: o.date, amount: o.amount, note: o.note }));
-    // Only what the lender said is ever shown as the balance; Hearth's sums are the estimate below.
+    // Only what the lender said is ever shown as the balance; Homewick's sums are the estimate below.
     const statements = balances.filter((b) => b.source === 'statement');
     const latest = statements[0] ?? null;
     const fix = fixStage(r.fixed_ends, today);
@@ -323,7 +323,7 @@ export function registerMortgage(ctx: HouseCtx): MortgageStore {
     const used = money(overpayments.filter((o) => o.date >= year.start && o.date <= year.end).reduce((s, o) => s + o.amount, 0));
     const balance = latest ? latest.balance : r.original_loan;
     const balanceDate = latest ? latest.date : r.original_loan !== null ? r.start_date : null;
-    const est = hearthEstimate(
+    const est = homewickEstimate(
       r,
       latest ? { date: latest.date, balance: latest.balance, fromLoan: false } : r.original_loan !== null && r.start_date ? { date: r.start_date, balance: r.original_loan, fromLoan: true } : null,
       payments,
@@ -377,8 +377,8 @@ export function registerMortgage(ctx: HouseCtx): MortgageStore {
     };
   }
 
-  /** Hearth's estimate of today's balance, with a sentence on how it was reached (or what is missing). */
-  function hearthEstimate(
+  /** Homewick's estimate of today's balance, with a sentence on how it was reached (or what is missing). */
+  function homewickEstimate(
     r: PartRow,
     start: { date: IsoDate; balance: number; fromLoan: boolean } | null,
     payments: HouseMortgagePayment[],
@@ -580,7 +580,7 @@ export function registerMortgage(ctx: HouseCtx): MortgageStore {
     const today = ctx.today();
     const date = input.date ?? today;
     if (date > today) throw badRequest('date: an overpayment cannot be dated in the future');
-    // Kept apart from the regular payments, and never turned into a "balance": it comes off Hearth's
+    // Kept apart from the regular payments, and never turned into a "balance": it comes off Homewick's
     // estimate, and the lender's own figure is whatever the family next enters from a statement.
     insertRow(db, 'house_mortgage_overpayments', { id: newId(), mortgage_id: part.id, date, amount: money(input.amount), note: input.note ?? '', created_at: nowIso() });
     logActivity(ctx, req, { action: 'created', recordType: 'house.mortgage', recordId: part.id, summary: `logged a ${gbp(money(input.amount))} overpayment on ${partName(part)}`, url: '/house/mortgage' });
@@ -598,7 +598,7 @@ export function registerMortgage(ctx: HouseCtx): MortgageStore {
     return one(part.id);
   });
 
-  /** A regular payment made (ticked off). Kept apart from overpayments; Hearth's estimate uses it for that month. */
+  /** A regular payment made (ticked off). Kept apart from overpayments; Homewick's estimate uses it for that month. */
   app.post('/api/house/mortgage/parts/:id/payments', ADULT, async (req): Promise<HouseMortgageView> => {
     const part = getRow(idParam(req));
     const input = parse(paymentSchema, req.body ?? {});

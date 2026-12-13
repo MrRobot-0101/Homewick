@@ -11,7 +11,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { OnboardingState, OnboardingStep, OnboardingStepId } from '@hearth/shared';
+import type { OnboardingState, OnboardingStep, OnboardingStepId } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { nowIso, parse } from './util.js';
 

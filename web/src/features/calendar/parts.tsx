@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
 import { Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudRain, CloudRainWind, CloudSnow, CloudSun, MapPin, Plus, Repeat, Sun, Trash2, type LucideIcon } from 'lucide-react';
-import { labelInName, type Holiday, type WeatherCondition } from '@hearth/shared';
+import { labelInName, type Holiday, type WeatherCondition } from '@homewick/shared';
 import { useCategories, useMembers } from '../../lib/hooks';
 import { AvatarStack } from '../../ui';
 import type { DayDecor } from './data';

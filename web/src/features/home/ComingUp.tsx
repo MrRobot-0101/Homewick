@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { AgendaItem, EventOccurrence } from '@hearth/shared';
+import type { AgendaItem, EventOccurrence } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useMealsToday } from './areas';
 import { HomeCard, SkeletonCard } from './parts';
@@ -19,7 +19,7 @@ function when(item: AgendaItem, now: Date): string {
 }
 
 /**
- * Dated things from every part of Hearth — a vet visit, an MOT, a birthday, a holiday payment —
+ * Dated things from every part of Homewick — a vet visit, an MOT, a birthday, a holiday payment —
  * in one list. The server only sends what this person may see.
  *
  * While the "Today's plans" card is on the page it already lists the calendar for today and tomorrow,

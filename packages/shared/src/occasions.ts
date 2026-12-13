@@ -74,7 +74,7 @@ export interface OccasionView {
    * default; it keeps whatever visibility it was given); '' removes it.
    */
   notes: string;
-  /** Birthdays and Christmas are made by Hearth: they cannot be deleted, and a birthday's date is changed on the person. */
+  /** Birthdays and Christmas are made by Homewick: they cannot be deleted, and a birthday's date is changed on the person. */
   builtIn: boolean;
   /** Switched off by the family (only Christmas can be). Hidden ones are left out unless `includeHidden=1`. */
   hidden: boolean;

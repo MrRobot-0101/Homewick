@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import clsx from "clsx";
 import { X } from "lucide-react";
-import type { Category, Member } from "@hearth/shared";
+import type { Category, Member } from "@homewick/shared";
 import { Avatar } from "../../ui";
 import type { BillsLayer } from "./bills";
 import type { LocalEventsLayer } from "../discover/local/calendarLayer";

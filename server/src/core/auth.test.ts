@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { AuthStatus, DeviceSession, DisplayInfo, DisplayLink, HouseholdSettings, Member, PinResetLink, StepUpGrant } from '@hearth/shared';
+import type { AuthStatus, DeviceSession, DisplayInfo, DisplayLink, HouseholdSettings, Member, PinResetLink, StepUpGrant } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
@@ -100,7 +100,7 @@ describe('core auth', () => {
       const res = await t.app.inject({ method: 'GET', url: '/api/members', headers: { cookie, authorization } });
       expect(res.statusCode).toBe(200);
     }
-    // A real Hearth bearer token works from the device it was issued to, never from anywhere else; a wrong one is refused.
+    // A real Homewick bearer token works from the device it was issued to, never from anywhere else; a wrong one is refused.
     expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { cookie: t.deviceCookie, authorization: `Bearer ${token}` } })).statusCode).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(401);
     expect((await t.app.inject({ method: 'GET', url: '/api/members', headers: { authorization: 'Bearer not-a-hearth-token' } })).statusCode).toBe(401);

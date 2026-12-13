@@ -2,12 +2,12 @@
  * Reference data for renewals and the energy check — the one place to update
  * when a comparison site moves, a rule changes or Ofgem publishes a new cap.
  *
- * Nothing in here is fetched: Hearth has no way to get a personal insurance
+ * Nothing in here is fetched: Homewick has no way to get a personal insurance
  * quote or a whole-of-market energy comparison. These are the well-known
  * places a family would go to compare, plus the published reference figures
- * Hearth uses to sanity-check an energy tariff.
+ * Homewick uses to sanity-check an energy tariff.
  */
-import type { IsoDate, RenewalKind } from '@hearth/shared';
+import type { IsoDate, RenewalKind } from '@homewick/shared';
 
 export interface CompareLink {
   label: string;
@@ -242,12 +242,12 @@ export interface PriceCapPeriod {
  * customer paying by Direct Debit on a single-rate meter, including VAT.
  * Regional figures differ by a penny or so either way.
  *
- * The cap changes every three months. These rows are only the figures Hearth
+ * The cap changes every three months. These rows are only the figures Homewick
  * ships with (the "built-in" seed of the stored reference data in energy.ts):
- * an admin can point Hearth at a price-cap file or type a newer period in on
+ * an admin can point Homewick at a price-cap file or type a newer period in on
  * the energy page, and any figure can be corrected by hand. Add a new period
  * at the BOTTOM when Ofgem announces one. The comparison says plainly when the
- * newest period Hearth has has ended.
+ * newest period Homewick has has ended.
  *
  * Source for both rows: the rates table on Ofgem's "Energy price cap" page.
  * Each row reproduces the headline typical-household figure when multiplied
@@ -293,7 +293,7 @@ export const PRICE_CAP_PAYMENT_WORDS: Record<(typeof PRICE_CAP_PAYMENT_TYPES)[nu
   'standard-credit': 'paying on receipt of a bill',
   prepayment: 'prepayment',
 };
-/** The format name a price-cap file must declare (see `EnergyPriceCapFile` in @hearth/shared). */
+/** The format name a price-cap file must declare (see `EnergyPriceCapFile` in @homewick/shared). */
 export const PRICE_CAP_FILE_FORMAT = 'hearth-energy-price-cap';
 /** How often an enabled price-cap file is fetched again. */
 export const PRICE_CAP_FETCH_EVERY_MS = 24 * 60 * 60_000;

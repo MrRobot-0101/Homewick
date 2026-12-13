@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Landmark, MapPin, Pencil, RefreshCw } from 'lucide-react';
-import type { Bin, CouncilBinsStatus, CouncilConnection, CouncilDisconnectResult } from '@hearth/shared';
+import type { Bin, CouncilBinsStatus, CouncilConnection, CouncilDisconnectResult } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, Modal, Switch, toast, toastError } from '../../../ui';
@@ -13,7 +13,7 @@ import { BinSwatch, Callout, Meta, Panel, QueryError } from './parts';
 import { addDaysIso, capitalise, fmtDay, plural, relativeTime, toIso, todayIso } from './util';
 import { isPlusRequired, PlusNotice, useFeature } from '../../../lib/licence';
 
-/** "next check tonight", "trying again at 20:15" — when Hearth will next ask the council. */
+/** "next check tonight", "trying again at 20:15" — when Homewick will next ask the council. */
 export function nextCheckText(nextIso: string | null, failing: boolean, now = new Date()): string {
   if (!nextIso) return '';
   const next = new Date(nextIso);
@@ -173,7 +173,7 @@ function Connected({
   const address = addressSummary(connection);
   const failed = connection.lastError;
 
-  /** Each Hearth bin the council feeds, with the council's names for it and its coming dates. */
+  /** Each Homewick bin the council feeds, with the council's names for it and its coming dates. */
   const fed = useMemo(() => {
     const today = todayIso();
     const rows = new Map<string, { bin: Bin; types: string[]; dates: Set<string> }>();

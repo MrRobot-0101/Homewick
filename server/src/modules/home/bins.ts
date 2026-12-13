@@ -2,7 +2,7 @@ import vm from 'node:vm';
 import * as rruleNs from 'rrule';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { Bin, BinCollection, BinOverride, ID, IsoDate, SearchHit } from '@hearth/shared';
+import type { Bin, BinCollection, BinOverride, ID, IsoDate, SearchHit } from '@homewick/shared';
 import type { Actor, Migration } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
 import { addDays, badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';

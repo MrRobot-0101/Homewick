@@ -22,7 +22,7 @@
  * own in portrait and more of the height everywhere; a small one gets less height
  * and, beside another panel, less width. Strips come in one size.
  */
-import type { DisplayPanel, PanelSizes, WidgetSize } from '@hearth/shared';
+import type { DisplayPanel, PanelSizes, WidgetSize } from '@homewick/shared';
 /** How the screen is held. Defined here, not in kiosk.ts, so this file stays free of browser code (the server's tests import it). */
 export type DisplayMode = 'portrait' | 'landscape' | 'compact';
 

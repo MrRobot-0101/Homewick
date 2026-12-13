@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { OccasionsSettings } from '@hearth/shared';
+import type { OccasionsSettings } from '@homewick/shared';
 import { parse } from '../../core/util.js';
 import { nameOf } from './notes.js';
 import { activity } from './platform.js';

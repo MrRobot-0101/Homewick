@@ -1,5 +1,5 @@
 /**
- * The Hearth wall display: a calm, always-on, portrait-first board for the
+ * The Homewick wall display: a calm, always-on, portrait-first board for the
  * family home. Rendered at /display without the app shell.
  *
  * - `kiosk.ts`   always-on behaviour (theme, wake lock, idle cursor, burn-in shift, self-reload, offline, fullscreen)
@@ -31,7 +31,7 @@ import {
   type Holiday,
   type HouseholdSettings,
   type WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { OutboxStatus } from '../../shell/OutboxStatus';

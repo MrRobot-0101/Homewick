@@ -3,7 +3,7 @@ import { Fragment, type ReactNode } from 'react';
 /**
  * A council's own guidance, shown safely.
  *
- * The text comes from a list Hearth did not write, so it is never treated as
+ * The text comes from a list Homewick did not write, so it is never treated as
  * HTML: it is split into plain text, `code` and links, and each piece is
  * rendered as a React text node. Only http(s) links become links, and they
  * open in a new tab without handing this page to the site they lead to.

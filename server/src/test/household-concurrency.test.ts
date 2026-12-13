@@ -7,7 +7,7 @@
  * once: Vehicles refuses the second with 409 when it carries the due date the screen showed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HouseJob, RenewalView, TripDetail, VehicleKeyDate } from '@hearth/shared';
+import type { HouseJob, RenewalView, TripDetail, VehicleKeyDate } from '@homewick/shared';
 import { as, family, ok, plus, today, type Family } from './scenario-kit.js';
 
 /** The same day a year later (none of these dates is 29 February). */

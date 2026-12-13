@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { FileUp, Link2, Mail, PenLine } from 'lucide-react';
-import type { OfferDraft, OfferInput, OfferKind } from '@hearth/shared';
+import type { OfferDraft, OfferInput, OfferKind } from '@homewick/shared';
 import { Button, Checkbox, Field, Modal, SegmentedControl, Select, TextArea, TextInput, toast } from '../../../ui';
 import { KIND_LABELS, useMemberships, useOfferActions } from './data';
 import { useDemo } from '../../demo';

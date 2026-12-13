@@ -16,7 +16,7 @@ import { buildFeed, type FeedItem } from '../feeds/ics.js';
 import { hash } from '../text.js';
 import { NOT_CHECKED_NOTE, savingCheck } from './saving.js';
 import { calendarEntries, type CalendarEntry, type OffersContext } from './service.js';
-import type { OfferCalendarItem } from '@hearth/shared';
+import type { OfferCalendarItem } from '@homewick/shared';
 
 export const OFFER_FEEDS: { key: string; layer: OfferCalendarItem['layer']; label: string; description: string }[] = [
   { key: 'offers-member-events', layer: 'member-events', label: 'Exclusive member events', description: 'Member-only days and events found by Homewick Discover' },

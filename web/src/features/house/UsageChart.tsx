@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import type { HouseReading } from '@hearth/shared';
+import type { HouseReading } from '@homewick/shared';
 import { num } from './format';
 
 const HEIGHT = 132;

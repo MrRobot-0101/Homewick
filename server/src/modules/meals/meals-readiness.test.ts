@@ -4,7 +4,7 @@
  * and the household platform (Recently deleted, search, activity, integration health).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActivityPage, CostItem, DeletedItem, IntegrationHealth, MealsToday, MealWeek, PlannedMeal, PlanningContext, Recipe, SearchResults, ShoppingPlan } from '@hearth/shared';
+import type { ActivityPage, CostItem, DeletedItem, IntegrationHealth, MealsToday, MealWeek, PlannedMeal, PlanningContext, Recipe, SearchResults, ShoppingPlan } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { mealsState } from './state.js';
 

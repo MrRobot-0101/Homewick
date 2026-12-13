@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Check } from 'lucide-react';
 import clsx from 'clsx';
-import type { Chore, ChoreInput, IsoDate } from '@hearth/shared';
+import type { Chore, ChoreInput, IsoDate } from '@homewick/shared';
 import { Button, Modal, toast, toastError } from '../../ui';
 import { useCreateChore } from './api';
 import { PointsPill } from './ChoreCard';

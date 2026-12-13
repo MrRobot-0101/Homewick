@@ -28,16 +28,16 @@ docs              This file + setup guides
 
 ### Module shape
 
-`server/src/modules/<name>/index.ts` default-exports a `HearthModule`
+`server/src/modules/<name>/index.ts` default-exports a `HomewickModule`
 (`core/types.ts`): `{ name, migrations, register(app) }`. Split into more files
 inside your module folder as you like.
 
 ```ts
 import { z } from 'zod';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { newId, nowIso, notFound, parse } from '../../core/util.js';
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'lists',
   migrations: [{ id: 'lists-001-init', sql: `CREATE TABLE lists (...);` }],
   register(app) {
@@ -120,7 +120,7 @@ admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH 
 Shared by every area. The services behind them (`app.services.activity`,
 `.trash`, `.search`, `.health`; contract in `PlatformServices`, `core/types.ts`)
 are created before modules register, so a module can register handlers and
-providers in `register()`; call them with `?.`. Types are from `@hearth/shared`
+providers in `register()`; call them with `?.`. Types are from `@homewick/shared`
 (`household.ts`, `admin.ts`, `attachments.ts`).
 
 | Route | Who | Body → result |
@@ -196,7 +196,7 @@ time), `BACKUP_KEEP_NIGHTLY` (7), `BACKUP_KEEP_WEEKLY` (4). All but the folder
 can be changed by an admin; those choices are kept in `backup_settings` and
 win over the environment.
 
-### Feature routes (the contract — types named are from `@hearth/shared`)
+### Feature routes (the contract — types named are from `@homewick/shared`)
 
 **calendar** (`modules/calendar`, topics `events`, `categories`, `feeds`)
 - `GET /api/categories` → `Category[]` · `POST` (adult) · `PATCH /api/categories/:id` (adult) · `DELETE /api/categories/:id` (adult; events fall back to no category). Seeds sensible defaults (Family, School, Work, Health, Sports & clubs, Social, Travel, Birthdays…).
@@ -252,7 +252,7 @@ win over the environment.
 - Services: `weather`, `geocode`, `bins`, `holidays`.
 - A `Bin` may carry `fromCouncil`, `datesUntil` and `knownDates`, and a `BinCollection` may carry `estimated` — all optional, present only when they apply (see "Bin days from the council" below). `Bin.rrule` may be `''` for a bin that gets its dates from the council.
 
-**home → bin days from the council** (`modules/home/council`, topic `bins`; types in the "Council bin days" section of `@hearth/shared`)
+**home → bin days from the council** (`modules/home/council`, topic `bins`; types in the "Council bin days" section of `@homewick/shared`)
 
 | Route | Who | Body → result |
 | --- | --- | --- |
@@ -535,7 +535,7 @@ long-lived token; nothing about the home leaves the house except to that address
 ## Sign-in, step-up and wall displays
 
 (Owned by core auth: `server/src/core/auth.ts`, `server/src/core/devices.ts`,
-`web/src/features/auth/`. Types in `@hearth/shared` under "Auth & members".)
+`web/src/features/auth/`. Types in `@homewick/shared` under "Auth & members".)
 
 **Who may sign in.** Admins and adults always have a PIN (6–12 digits, hashed
 with scrypt; common, repeated, sequential and birthday PINs are refused for
@@ -710,10 +710,10 @@ them (`server/src/test/brand-identifiers.test.ts`, `server/src/core/datafile.tes
 | `hearth_session`, `hearth_device`, `hearth_device_request` cookies | Renaming signs everyone out and unpairs wall displays and trusted devices. |
 | ICS `PRODID`, `…@hearth` UIDs, `hearth.ics` | Calendar apps would show every event twice. |
 | `name: "hearth"` in `/api/health` | The Android app and uptime checks look for it. |
-| `X-Hearth-*` request headers, `hearth-*` browser storage keys, IndexedDB and cache names, the `hearthAuth`/`hearthDevice`/`hearthDisplay` app objects | Shared with installed web and Android apps already on people's devices. |
-| `@hearth/*` package names, `HearthModule` and other code names | Internal only; never shown. |
+| `X-Hearth-*` request headers, `hearth-*` browser storage keys, IndexedDB and cache names, the `/__hearth-shared__/` share path | Shared with installed web and Android apps already on people's devices. |
+| `hearthId` on Google Calendar events, `hearth…` Google event ids | Stored in families' Google calendars (Google event ids may only use a–v and 0–9). |
 | `hearth-energy-price-cap` price cap file format, `.hearth-demo` marker | Existing files in that format keep working. |
-| `'hearth'` values stored in the database (e.g. Google Calendar sync origins) | Stored data. |
+| `'hearth'` values stored in the database (e.g. Google Calendar sync origins), and the SQL of migrations already applied | Stored data and history. |
 
 Read as well as the new name, so existing installs keep working:
 

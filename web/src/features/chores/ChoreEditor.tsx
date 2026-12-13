@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState, type FormEvent, type 
 import { format, parseISO } from 'date-fns';
 import { Minus, Plus } from 'lucide-react';
 import clsx from 'clsx';
-import type { Chore, ChoreInput, ID, IsoDate } from '@hearth/shared';
+import type { Chore, ChoreInput, ID, IsoDate } from '@homewick/shared';
 import { useMemberMap, useMembers, useSettings } from '../../lib/hooks';
 import { AvatarStack, Button, EmojiPicker, IconButton, MemberPicker, Modal, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
 import { useCreateChore, useUpdateChore } from './api';

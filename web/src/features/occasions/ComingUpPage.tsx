@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Plus } from 'lucide-react';
-import type { OccasionGiftProgress, OccasionView } from '@hearth/shared';
+import type { OccasionGiftProgress, OccasionView } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, LoadingBlock, Page, SectionTitle, toast, toastError } from '../../ui';
 import { PlusBadge, PlusLock } from '../../lib/licence';

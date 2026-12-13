@@ -3,7 +3,7 @@
  * one-offs. "Done" keeps a history line and rolls the next date forward.
  */
 import { z } from 'zod';
-import type { AgendaItem, CostItem, HouseJob, HouseJobDone, HouseJobStatus, HouseJobTemplate, IsoDate } from '@hearth/shared';
+import type { AgendaItem, CostItem, HouseJob, HouseJobDone, HouseJobStatus, HouseJobTemplate, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { pickSameBill } from '../../core/same-bill.js';

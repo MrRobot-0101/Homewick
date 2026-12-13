@@ -1,4 +1,4 @@
-import type { PlatformRetention } from '@hearth/shared';
+import type { PlatformRetention } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Field, Select, toast, toastError } from '../../ui';
 import { useRetention, useUpdateRetention } from './api';

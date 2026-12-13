@@ -1,4 +1,4 @@
-import type { MembershipPreset } from '@hearth/shared';
+import type { MembershipPreset } from '@homewick/shared';
 
 /**
  * Ready-made memberships. Picking one only fills in the name, type and provider, and lets offers that need

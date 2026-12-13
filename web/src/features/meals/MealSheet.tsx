@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, BookOpen, Search, Trash2 } from 'lucide-react';
-import type { ID, IsoDate, MealSlot, PlannedMeal } from '@hearth/shared';
+import type { ID, IsoDate, MealSlot, PlannedMeal } from '@homewick/shared';
 import { Button, Chip, confirmDialog, Field, MemberPicker, Modal, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
 import { useMembers } from '../../lib/hooks';
 import { useDeleteMeal, useMealSettings, useMoveMeal, useRecipes, useSetMeal, useSuitability } from './api';
@@ -18,7 +18,7 @@ interface Draft {
   mode: 'recipe' | 'text';
   recipeId: ID | null;
   title: string;
-  /** Null = let Hearth work it out from who is eating. */
+  /** Null = let Homewick work it out from who is eating. */
   servings: number | null;
   eaterIds: ID[];
   cookId: ID | null;

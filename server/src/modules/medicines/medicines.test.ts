@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActivityPage, DeletedItem, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member, SearchResults } from '@hearth/shared';
+import type { ActivityPage, DeletedItem, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member, SearchResults } from '@homewick/shared';
 import { buildApp } from '../../app.js';
 import { loadConfig } from '../../core/config.js';
 import { openDb, runMigrations } from '../../core/db.js';

@@ -26,7 +26,7 @@ import {
   type ID,
   type ModuleKey,
   type PanelSizes,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from './types.js';
 import { cleanDisplayPanels, cleanSchedule } from './settings.js';
 export { cleanSchedule, MAX_SCHEDULE } from './settings.js';

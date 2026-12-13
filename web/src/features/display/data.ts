@@ -26,7 +26,7 @@ import type {
   SmartHomeSummary,
   Suggestion,
   WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { outbox } from '../../lib/outbox';
 import { choreTickChange } from '../chores/api';

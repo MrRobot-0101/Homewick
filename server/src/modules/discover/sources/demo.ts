@@ -4,7 +4,7 @@
  * today. Nothing is fetched (`ctx.fetch` is never called). Each source is labelled "Simulated"
  * and every item says it is a sample, so nobody mistakes one for a real listing.
  */
-import type { DiscoverAreaInfo, IsoDate } from '@hearth/shared';
+import type { DiscoverAreaInfo, IsoDate } from '@homewick/shared';
 import { addDays, localDate, weekday, zonedToUtc } from '../../../core/util.js';
 import type { SourcedOffer } from './offers/types.js';
 import type { SourceAdapter, SourceContext, SourcedEvent } from './types.js';

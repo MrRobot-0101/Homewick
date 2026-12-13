@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, differenceInCalendarDays, differenceInMinutes, format, parseISO } from 'date-fns';
 import { CalendarDays, ChevronRight, ClipboardCheck, ShoppingBasket, Trash2, UtensilsCrossed, BellRing } from 'lucide-react';
-import type { AgendaItem, BinCollection, ChoreOccurrence, EventOccurrence, List } from '@hearth/shared';
+import type { AgendaItem, BinCollection, ChoreOccurrence, EventOccurrence, List } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTimeFormatter } from '../../lib/hooks';

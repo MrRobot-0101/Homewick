@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, HardDrive, Server, Smartphone } from 'lucide-react';
-import { PRODUCT } from '@hearth/shared';
+import { PRODUCT } from '@homewick/shared';
 import pkg from '../../../package.json';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -13,7 +13,7 @@ import { ROLE_LABEL } from './ProfileSection';
 
 const APP_VERSION: string = pkg.version;
 
-/** Only inside the Hearth Android app: which server it is connected to, and the way back to its address screen. */
+/** Only inside the Homewick Android app: which server it is connected to, and the way back to its address screen. */
 function ThisApp() {
   const native = homewickNative();
   if (!native) return null;

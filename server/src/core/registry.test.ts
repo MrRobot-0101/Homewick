@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgendaItem, CostItem } from '@hearth/shared';
+import type { AgendaItem, CostItem } from '@homewick/shared';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { costsFor } from './registry.js';
 import { addDays, localDate } from './util.js';

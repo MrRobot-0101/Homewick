@@ -15,7 +15,7 @@
  */
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, LockKeyhole } from 'lucide-react';
-import type { ApiError, Member, StepUpGrant } from '@hearth/shared';
+import type { ApiError, Member, StepUpGrant } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';

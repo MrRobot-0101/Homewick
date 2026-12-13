@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { CalendarClock, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { BinCollection, IsoDate } from '@hearth/shared';
+import type { BinCollection, IsoDate } from '@homewick/shared';
 import { useHour } from '../time';
 
 /** Lorries have usually been by lunchtime; after that, look ahead to the next collection. */

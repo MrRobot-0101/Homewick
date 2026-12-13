@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, FileUp, KeyRound, LifeBuoy, Minus, ShieldCheck, Sparkles } from 'lucide-react';
-import { EDITIONS, FEATURE_MATRIX, type DisplayLink, type LicenceImportResult, type LicenceSummary, type MatrixGroup, type MatrixRow } from '@hearth/shared';
+import { EDITIONS, FEATURE_MATRIX, type DisplayLink, type LicenceImportResult, type LicenceSummary, type MatrixGroup, type MatrixRow } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { LICENCE_KEY, useLicence } from '../../lib/licence';
 import { Button, confirmDialog, Field, LoadingBlock, Select, TextArea, toast, toastError } from '../../ui';

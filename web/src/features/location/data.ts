@@ -19,7 +19,7 @@ import type {
   PlaceReminder,
   PlaceReminderInput,
   TravelMode,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 export const keys = {

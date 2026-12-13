@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { ArrowLeft, ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
-import type { DiscoverSourceStatus } from '@hearth/shared';
+import type { DiscoverSourceStatus } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, EmptyState, Field, LoadingBlock, SectionTitle, Switch, TextArea, TextInput } from '../../../ui';
 import { QueryError } from '../states';

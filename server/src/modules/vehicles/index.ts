@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { guardRecordsExist } from '../attachments/guard.js';
 import { createJobs, type Jobs } from './jobs.js';
 import { createPlatform, registerPlatform, type Platform } from './platform.js';
@@ -26,7 +26,7 @@ export function vehiclesModule(app: FastifyInstance): { store: Store; jobs: Jobs
  * family's own free key), Octopus Agile's public half-hourly prices, forecourt fuel price feeds (if an admin switches them on), and Home Assistant (through
  * the smart-home module) for the car's battery level. Polestar itself is never called.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'vehicles',
   migrations: [...storeMigrations, ...stateMigrations],
   register(app) {

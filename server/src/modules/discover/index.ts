@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { Deal, FreeDay, NearbyEvent, Suggestion } from '@hearth/shared';
-import type { HearthModule } from '../../core/types.js';
+import type { Deal, FreeDay, NearbyEvent, Suggestion } from '@homewick/shared';
+import type { HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, isIsoDate, localDate, parse } from '../../core/util.js';
 import { createDiscoverService } from './service.js';
 import { discoverMigrations } from './store.js';
@@ -43,7 +43,7 @@ const freeDaysQuery = z.object({ from: bound, to: bound });
 const suggestionsQuery = z.object({ audience: z.preprocess(blankToUndefined, z.enum(AUDIENCES).optional()) });
 const dismissParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,95}$/, 'Not a suggestion id') });
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'discover',
   migrations: discoverMigrations,
   register(app) {

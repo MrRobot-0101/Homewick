@@ -2,7 +2,7 @@
  * What the shopping card on Today shows. Pure, so it can be tested without a browser
  * (server/src/test/home-shopping.test.ts).
  */
-import type { ID, ListItem } from '@hearth/shared';
+import type { ID, ListItem } from '@homewick/shared';
 
 /**
  * The items to show as chips, newest first: everything still to get, plus anything ticked off a moment ago

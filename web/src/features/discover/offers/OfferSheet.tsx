@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarClock, Clock, Copy, ExternalLink, Info, KeyRound, MapPin, Ticket, Trash2 } from 'lucide-react';
-import type { Offer } from '@hearth/shared';
+import type { Offer } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Field, Modal, TextInput, confirmDialog, toast } from '../../../ui';
 import { safeUrl } from '../format';

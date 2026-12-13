@@ -7,7 +7,7 @@ import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { Pencil, Undo2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ID, PetDose, PetDoseInput, PetMedication } from '@hearth/shared';
+import type { ID, PetDose, PetDoseInput, PetMedication } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTimeFormatter } from '../../lib/hooks';

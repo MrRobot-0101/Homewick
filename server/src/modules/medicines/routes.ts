@@ -8,8 +8,8 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member } from '@hearth/shared';
-import { MEDICINE_NOTE, MEDICINE_UNDO_MINUTES } from '@hearth/shared';
+import type { ID, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member } from '@homewick/shared';
+import { MEDICINE_NOTE, MEDICINE_UNDO_MINUTES } from '@homewick/shared';
 import { HttpError, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { CLOCK_SKEW_MS, DOUBLE_TAP_MINUTES, TIME_RE, isRealDate, limitProblem, limitsOf, nextAllowedAt, scheduledOn, shortDay, waitText } from './logic.js';
 import { carersOf, lowStockNotice } from './jobs.js';

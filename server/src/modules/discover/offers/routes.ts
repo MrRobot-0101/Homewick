@@ -36,7 +36,7 @@ import type {
   OfferPage,
   OfferPrefs,
   OfferPriceCheck,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, badRequest, forbidden, isIsoDate, localDate, newId, notFound, nowIso, parse } from '../../../core/util.js';
 import { safeRequest, UnsafeUrlError, parsePublicUrl } from '../safeFetch.js';
 import { hash, normaliseKey, truncate } from '../text.js';

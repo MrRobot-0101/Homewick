@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { parseISO, subDays } from 'date-fns';
 import { Clock3, PartyPopper } from 'lucide-react';
 import clsx from 'clsx';
-import type { ChoreOccurrence, ID, IsoDate, Member } from '@hearth/shared';
+import type { ChoreOccurrence, ID, IsoDate, Member } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, LoadingBlock } from '../../ui';

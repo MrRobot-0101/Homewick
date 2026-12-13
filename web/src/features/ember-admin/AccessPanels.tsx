@@ -1,7 +1,7 @@
 /** Household access, Safeguarding, Blocked content (with the rule tester), Tool permissions. */
 import { useState, type FormEvent } from 'react';
 import { Lock, Trash2 } from 'lucide-react';
-import type { EmberAdminState, EmberMemberAccess, EmberRuleScope, EmberRuleTestResult, EmberSafetyCategory, EmberToolGroup } from '@hearth/shared';
+import type { EmberAdminState, EmberMemberAccess, EmberRuleScope, EmberRuleTestResult, EmberSafetyCategory, EmberToolGroup } from '@homewick/shared';
 import { Button, Chip, IconButton, Select, Switch, TextArea, TextInput } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel, Pill } from '../settings/components';

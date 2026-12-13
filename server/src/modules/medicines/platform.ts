@@ -9,7 +9,7 @@
  *   - search matches medicine names only for people who can see them, and the hit is restricted the same way.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, Member, SearchHit, SessionRole } from '@hearth/shared';
+import type { ID, Member, SearchHit, SessionRole } from '@homewick/shared';
 import type { Actor, PlatformServices } from '../../core/types.js';
 import { httpError, notFound } from '../../core/util.js';
 import type { DoseRow, MedicineRow, MedicineStore, PersonRow } from './store.js';

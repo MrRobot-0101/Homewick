@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HouseholdSettings } from '@hearth/shared';
+import type { HouseholdSettings } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { createSettingsStore } from './settings.js';

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppNotification, BinCollection, ChoreOccurrence, EventOccurrence, Member, NotificationPrefs, UpcomingReminder } from '@hearth/shared';
+import type { AppNotification, BinCollection, ChoreOccurrence, EventOccurrence, Member, NotificationPrefs, UpcomingReminder } from '@homewick/shared';
 
 const push = vi.hoisted(() => ({
   sendNotification: vi.fn(async (..._args: unknown[]) => ({ statusCode: 201, body: '', headers: {} })),

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
-import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type GeocodeResult, type JoinResult, type Role, type SetupInput } from '@hearth/shared';
+import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type GeocodeResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
 import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, toast, toastError } from '../../ui';

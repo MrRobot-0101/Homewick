@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 

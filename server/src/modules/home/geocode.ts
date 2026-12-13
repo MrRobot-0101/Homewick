@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { GeocodeResult } from '@hearth/shared';
+import type { GeocodeResult } from '@homewick/shared';
 import { httpError } from '../../core/util.js';
 import { failureReason, fetchJson, isRecord, ProviderError, queryString, reportHealth, warn } from './common.js';
 

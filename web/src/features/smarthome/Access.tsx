@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import type { ID, SmartAccess, SmartAccessChoice, SmartHeatingLimit, SmartPermissions } from '@hearth/shared';
+import type { ID, SmartAccess, SmartAccessChoice, SmartHeatingLimit, SmartPermissions } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, Checkbox, EmptyState, Field, LoadingBlock, Page, Select, TextInput, confirmDialog, toast } from '../../ui';
 import { useSaveAccessPermissions, useSaveChildList, useSaveDisplayList, useSaveHeatingLimit, useSmartAccess } from './api';

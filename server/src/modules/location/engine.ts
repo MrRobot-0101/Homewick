@@ -27,7 +27,7 @@ import type {
   PlaceReminderInput,
   TravelEstimate,
   TravelMode,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Actor, AuthContext, Migration } from '../../core/types.js';
 import { badRequest, forbidden, isIsoDate, localDate, localTime, newId, notFound } from '../../core/util.js';
 import {
@@ -434,7 +434,7 @@ export function createLocationEngine(app: FastifyInstance) {
     return mine.sees === 'map' && isAdult(auth) ? 'full' : 'label';
   }
 
-  /** A member's own prefs, with who receives their location and when Hearth last heard from them. */
+  /** A member's own prefs, with who receives their location and when Homewick last heard from them. */
   function getPrefs(memberId: ID, now = new Date()): LocationPrefs {
     const p = storedPrefs(memberId);
     const last = q.last.get(memberId) as LastRow | undefined;

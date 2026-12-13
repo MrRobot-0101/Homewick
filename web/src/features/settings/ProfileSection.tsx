@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { KeyRound, LogOut } from 'lucide-react';
-import type { Member, MemberInput } from '@hearth/shared';
+import type { Member, MemberInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useOutbox, waitingText } from '../../lib/outbox';

@@ -9,7 +9,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { cleanCardSizes, isPaletteId, isSchemeChoice, type AppearanceChoice, type AppNotification, type ID, type MemberPrefs, type ModuleKey } from '@hearth/shared';
+import { cleanCardSizes, isPaletteId, isSchemeChoice, type AppearanceChoice, type AppNotification, type ID, type MemberPrefs, type ModuleKey } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { HttpError } from './util.js';
 

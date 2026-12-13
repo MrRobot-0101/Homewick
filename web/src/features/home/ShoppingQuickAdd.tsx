@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Plus } from 'lucide-react';
 import clsx from 'clsx';
-import type { ID, List, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, List, ListItem, ListWithItems } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { isHeld, isTempId, outbox } from '../../lib/outbox';

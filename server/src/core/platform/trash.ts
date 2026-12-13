@@ -8,7 +8,7 @@
  * inside one transaction, so a half-restored record (parent without children) can't happen.
  */
 import type { FastifyInstance } from 'fastify';
-import type { DeletedItem, ID, SessionRole, Visibility } from '@hearth/shared';
+import type { DeletedItem, ID, SessionRole, Visibility } from '@homewick/shared';
 import type { PlatformServices } from '../types.js';
 import { forbidden, httpError, newId, notFound, nowIso } from '../util.js';
 import { actorOf, canSee, normaliseVisibility, viewerOf, type Viewer } from './visibility.js';

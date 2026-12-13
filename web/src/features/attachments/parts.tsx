@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { FileSpreadsheet, FileText, ImageIcon, Presentation } from 'lucide-react';
-import type { Attachment } from '@hearth/shared';
+import type { Attachment } from '@homewick/shared';
 import { familyOf, formatSize, kindLabel, type FileFamily } from './format';
 
 const ICONS: Record<FileFamily, typeof FileText> = { image: ImageIcon, pdf: FileText, sheet: FileSpreadsheet, slides: Presentation, text: FileText, doc: FileText };

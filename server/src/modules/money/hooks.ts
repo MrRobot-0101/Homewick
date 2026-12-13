@@ -5,7 +5,7 @@
  * failing platform service never breaks a money request.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { gbp } from './maths.js';
 
 export interface Change {

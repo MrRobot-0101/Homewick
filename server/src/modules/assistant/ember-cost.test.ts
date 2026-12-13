@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AssistantStreamEvent, EmberConfig } from '@hearth/shared';
+import type { AssistantStreamEvent, EmberConfig } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { matchIntent, normaliseQuestion } from './builtin.js';
 import { pricingFor } from './budget.js';

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { Attachment, AttachmentPatch, ID, StorageUsage } from '@hearth/shared';
+import type { Attachment, AttachmentPatch, ID, StorageUsage } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 /* Every key starts with the 'attachments' topic so realtime invalidation reaches it. */

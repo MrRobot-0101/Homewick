@@ -5,7 +5,7 @@
  * The prices and storage lives are deliberately rough guides, shown as such. Prices are
  * typical UK supermarket own-brand figures and will drift — the family's own prices always win.
  */
-import type { DateKind, RecipeIngredient, RecipeInput, ShopSection, StorePlace } from '@hearth/shared';
+import type { DateKind, RecipeIngredient, RecipeInput, ShopSection, StorePlace } from '@homewick/shared';
 import { tokens } from './units.js';
 
 /* ───────────────────────────── Shop sections ───────────────────────────── */

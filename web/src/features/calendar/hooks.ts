@@ -1,6 +1,6 @@
 /** Small local hooks for the calendar feature. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type TouchEvent } from 'react';
-import type { EventOccurrence, ID } from '@hearth/shared';
+import type { EventOccurrence, ID } from '@homewick/shared';
 import { isView, type CalView } from './dates';
 
 export function useMediaQuery(query: string): boolean {

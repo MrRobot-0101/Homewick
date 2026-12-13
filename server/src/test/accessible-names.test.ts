@@ -6,7 +6,7 @@
  * label-content-name-mismatch check both rely on the visible words appearing together in the name.
  */
 import { describe, expect, it } from 'vitest';
-import { labelInName, nameContainsLabel, nameWords } from '@hearth/shared';
+import { labelInName, nameContainsLabel, nameWords } from '@homewick/shared';
 
 describe('labelInName', () => {
   it('starts with the visible text, then adds the context', () => {

@@ -1,4 +1,4 @@
-import type { AppNotification, ID } from '@hearth/shared';
+import type { AppNotification, ID } from '@homewick/shared';
 
 /**
  * The bell's rows. Repeated news of the same sort on the same day ("Finn finished a chore" five times,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EnergyComparison, EnergyReference, EnergyTariff, RenewalKind, RenewalView } from '@hearth/shared';
+import type { EnergyComparison, EnergyReference, EnergyTariff, RenewalKind, RenewalView } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { addMonths, daysBetween, defaultReminders, isRealDate, reminderText, rollForward, stageFor, tipFor } from './advice.js';
 import { KINDS, PRICE_CAP_PERIODS, RENEWAL_KINDS, TYPICAL_USAGE } from './data.js';
@@ -317,7 +317,7 @@ describe('renewals module', () => {
           for (const autoRenews of [true, false]) {
             const tip = tipFor(kind, stage, { autoRenews });
             expect(tip.length, `${kind}/${stage}`).toBeGreaterThan(30);
-            // Hearth never claims to have found a price itself.
+            // Homewick never claims to have found a price itself.
             expect(tip).not.toMatch(/we found|hearth found|cheapest quote is/i);
           }
         }

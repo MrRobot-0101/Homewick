@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { addDays, differenceInMinutes, format } from 'date-fns';
 import { CalendarPlus, CloudOff, MapPin, Repeat, Sunrise } from 'lucide-react';
 import clsx from 'clsx';
-import type { Category, EventOccurrence, ID, IsoDate } from '@hearth/shared';
+import type { Category, EventOccurrence, ID, IsoDate } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useCategories, useTimeFormatter } from '../../lib/hooks';

@@ -9,7 +9,7 @@
  * Children are never switched on here: an admin approves each child in Settings → Ember.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EmberConfig } from '@hearth/shared';
+import type { EmberConfig } from '@homewick/shared';
 import { SIMULATED_KEY } from './demo.js';
 import { DEFAULT_CONFIG, type EmberStore } from './ember-store.js';
 import { apiKeyOf, resolveModel } from './model.js';

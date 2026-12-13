@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { addDays, endOfMonth, format, parseISO, startOfMonth, startOfWeek } from 'date-fns';
 import clsx from 'clsx';
-import type { IsoDate, LeaderboardEntry, Member } from '@hearth/shared';
+import type { IsoDate, LeaderboardEntry, Member } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, EmptyState, LoadingBlock, SegmentedControl } from '../../ui';

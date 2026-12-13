@@ -4,7 +4,7 @@
  * Stored rows are never deleted: they are hidden while the provider is not allowed.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Role } from '@hearth/shared';
+import type { Role } from '@homewick/shared';
 import { providerConfig } from '../../../core/config.js';
 import { addDays, localDate } from '../../../core/util.js';
 import { createTestApp, type TestApp } from '../../../test/helpers.js';

@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from 'react';
 import { format, parseISO } from 'date-fns';
 import { CalendarOff, MapPin, Sunrise } from 'lucide-react';
 import clsx from 'clsx';
-import type { Category, EventOccurrence, ID, IsoDate, Member } from '@hearth/shared';
+import type { Category, EventOccurrence, ID, IsoDate, Member } from '@homewick/shared';
 import { useCategories, useMemberMap, useTimeFormatter } from '../../../lib/hooks';
 import { useFitSteps } from '../fit';
 import { addDaysIso, coversWholeDay, occDays, occEnd, occStart, occursOn, sortForDay, useMinute } from '../time';

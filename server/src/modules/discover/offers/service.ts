@@ -4,7 +4,7 @@
  * share one set of rules.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, IsoDate, Membership, Offer, OfferCalendarItem, OfferKind, OfferPrefs, OfferQuery, SessionRole } from '@hearth/shared';
+import type { ID, IsoDate, Membership, Offer, OfferCalendarItem, OfferKind, OfferPrefs, OfferQuery, SessionRole } from '@homewick/shared';
 import { localDate } from '../../../core/util.js';
 import { normaliseKey } from '../text.js';
 import { lastUsefulDay } from './ingest.js';

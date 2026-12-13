@@ -4,7 +4,7 @@
  * laid out along the real timeline and wall-clock times are only used to place the tariff's
  * boundaries and to label the answer.
  */
-import type { ChargePlan, VehicleChargingState, ChargePriceSlot, ChargingTariffMode } from '@hearth/shared';
+import type { ChargePlan, VehicleChargingState, ChargePriceSlot, ChargingTariffMode } from '@homewick/shared';
 import { addDays, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { round1, round2 } from './dates.js';
 

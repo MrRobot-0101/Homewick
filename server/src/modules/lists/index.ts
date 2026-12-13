@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { ID, List, ListItem, ListItemBase, ListType, ListWithItems } from '@hearth/shared';
-import type { HearthModule } from '../../core/types.js';
+import type { ID, List, ListItem, ListItemBase, ListType, ListWithItems } from '@homewick/shared';
+import type { HomewickModule } from '../../core/types.js';
 import { editConflict } from '../../core/conflicts.js';
 import { badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { aisleFor } from './aisles.js';
@@ -152,7 +152,7 @@ const flag = (value: unknown): boolean => ['1', 'true', 'yes'].includes(String(v
 
 /* ───────────────────────────── Module ───────────────────────────── */
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'lists',
   migrations: [
     {

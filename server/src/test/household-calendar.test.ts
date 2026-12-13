@@ -7,7 +7,7 @@
  * Today and the wall display show it once, not twice.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgendaItem, CalendarEvent, DateIdea, EventOccurrence, PetAppointment, TripDetail } from '@hearth/shared';
+import type { AgendaItem, CalendarEvent, DateIdea, EventOccurrence, PetAppointment, TripDetail } from '@homewick/shared';
 import { as, family, ok, plus, today, type Family } from './scenario-kit.js';
 
 let f: Family;

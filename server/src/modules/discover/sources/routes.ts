@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { DiscoverSourcesOverview, DiscoverSourceStatus } from '@hearth/shared';
+import type { DiscoverSourcesOverview, DiscoverSourceStatus } from '@homewick/shared';
 import { isMaskedSecret } from '../../../core/settings.js';
 import { badRequest, httpError, notFound, parse } from '../../../core/util.js';
 import { parsePublicUrl } from '../safeFetch.js';

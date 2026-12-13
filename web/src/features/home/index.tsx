@@ -60,10 +60,10 @@ function useEmptyColumns(grid: RefObject<HTMLDivElement>): { main: boolean; side
 /**
  * Today — the home screen. A calm, glanceable summary of the day for whoever
  * is signed in. Every section fetches for itself and steps aside quietly if
- * its part of Hearth is unavailable, so one missing module never spoils the page.
+ * its part of Homewick is unavailable, so one missing module never spoils the page.
  * Which cards appear, in what order and at what size, is each person's own choice
  * (Settings → Shortcuts and Today); cards for switched-off areas, and adults-only cards for
- * children, are left out (the widget rules in `@hearth/shared` widgets.ts).
+ * children, are left out (the widget rules in `@homewick/shared` widgets.ts).
  * Sizes: small cards sit in the narrow column, medium in the wide one, large across both.
  */
 export default function HomePage() {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CircleCheck, ExternalLink, Plus, Rss, Trash2 } from 'lucide-react';
-import type { HouseholdSettings, IntegrationSettings } from '@hearth/shared';
+import type { HouseholdSettings, IntegrationSettings } from '@homewick/shared';
 import { useUpdateSettings } from '../../lib/hooks';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';

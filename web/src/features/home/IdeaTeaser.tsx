@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { format, isValid, parseISO } from 'date-fns';
 import { ChevronRight } from 'lucide-react';
-import type { Suggestion } from '@hearth/shared';
+import type { Suggestion } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { HomeCard, SkeletonCard } from './parts';
 

@@ -15,7 +15,7 @@ export type PaletteId = (typeof PALETTE_IDS)[number];
 
 /** What new installations get. */
 export const DEFAULT_PALETTE: PaletteId = 'woodland';
-/** What households that existed before palettes arrived keep (today's Hearth colours). */
+/** What households that existed before palettes arrived keep (today's Homewick colours). */
 export const LEGACY_PALETTE: PaletteId = 'classic';
 
 /** Light, dark, or follow the device's own setting. */
@@ -158,7 +158,7 @@ const META: Record<PaletteId, { label: string; description: string }> = {
  * accent → accent-2, on-accent → on-accent-2, secondary, focus and the four status colours.
  * The rest (surface-2/3, border-strong, text-3, accent-hover, the soft tints) are derived and checked.
  * Dark variants are designed here: deep surfaces in each palette's hue, a lightened primary with dark
- * text on it, lightened status colours. Classic is the original Hearth palette with its contrast fixed
+ * text on it, lightened status colours. Classic is the original Homewick palette with its contrast fixed
  * (text-3, button text, border-strong and the status colours were below WCAG AA).
  */
 const TOKENS: Record<PaletteId, { light: PaletteTokens; dark: PaletteTokens }> = {

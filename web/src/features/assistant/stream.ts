@@ -1,4 +1,4 @@
-import type { ApiError, AssistantStreamEvent, ChatInput } from '@hearth/shared';
+import type { ApiError, AssistantStreamEvent, ChatInput } from '@homewick/shared';
 
 /** A failure worth showing to the person as Ember's own words. */
 export class ChatStreamError extends Error {}

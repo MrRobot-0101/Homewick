@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Plus } from 'lucide-react';
-import type { SavingsGoal } from '@hearth/shared';
+import type { SavingsGoal } from '@homewick/shared';
 import { Button, Card, EmptyState } from '../../ui';
 import { useGoals } from './api';
 import { daysUntil, gbp, gbp0, longDate } from './format';

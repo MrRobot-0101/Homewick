@@ -5,7 +5,7 @@
  * throws; tests call them directly with the module's clock and fetch replaced.
  */
 import type { FastifyInstance } from 'fastify';
-import type { DvlaLookup, VehicleDetail } from '@hearth/shared';
+import type { DvlaLookup, VehicleDetail } from '@homewick/shared';
 import { addDays, localDate, localTime, newId, zonedToUtc } from '../../core/util.js';
 import { costPhrase } from './charging.js';
 import { addMonths } from './dates.js';
@@ -64,7 +64,7 @@ export interface Jobs {
   dvla: DvlaGuard;
   /**
    * Keep a worked-out first MOT in step with the vehicle: add one when there is no MOT date yet and
-   * the rules give a date still to come, or move one Hearth worked out earlier. Never touches a date
+   * the rules give a date still to come, or move one Homewick worked out earlier. Never touches a date
    * from DVLA or one the family entered. Returns true when something changed.
    */
   syncCalculatedMot(vehicleId: string): boolean;
@@ -229,7 +229,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
       q.setDateDueCalculated.run(rules.firstMotDue, calculated.id);
       return true;
     }
-    // A first MOT already past cannot be the next one: without DVLA's date, Hearth does not guess.
+    // A first MOT already past cannot be the next one: without DVLA's date, Homewick does not guess.
     if (rules.firstMotDue < today) return false;
     return applyDate(v.id, 'mot', rules.firstMotDue, today, manual, CALCULATED_NOTE, 'calculated');
   }
@@ -407,7 +407,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
       const low = setup.lowBatteryNudge && b?.source === 'home-assistant' && b.percent !== null && b.percent < setup.lowBatteryPercent && b.charging === 'not-charging';
       const url = `/vehicles/${v.id}?tab=charging`;
       const window = plan?.window && !plan.flatRate && !plan.finishesLate ? `Cheapest time to charge: ${plan.window.startLabel}–${plan.window.endLabel}, ${costPhrase(plan.window.cost)}.` : null;
-      // "Plug in tonight" is only worth saying about a level Hearth actually knows: read from the
+      // "Plug in tonight" is only worth saying about a level Homewick actually knows: read from the
       // car just now, or typed in within the last two days. Never about the assumed typical top-up.
       const levelKnown =
         b !== null &&

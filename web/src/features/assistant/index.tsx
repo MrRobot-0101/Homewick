@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
 import { ArrowDown, CalendarCheck, CalendarDays, CloudRain, History, MapPin, Settings, ShoppingBasket, SquarePen, Trash2, Utensils, type LucideIcon } from 'lucide-react';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, IconButton, LoadingBlock } from '../../ui';
 import { Ember, type EmberMood } from './Ember';

@@ -5,7 +5,7 @@
  * their current permissions. Single use, and it expires. The model has no way to confirm anything.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { AssistantAction, CalendarEvent, EmberPendingAction, ID, Role } from '@hearth/shared';
+import type { AssistantAction, CalendarEvent, EmberPendingAction, ID, Role } from '@homewick/shared';
 import { httpError, localDate, notFound } from '../../core/util.js';
 import { policyFor, requireEmber, type EmberAccess } from './access.js';
 import { memoryOn } from './memory.js';
@@ -13,7 +13,7 @@ import { oneLine } from './format.js';
 import { describeAction } from './action-summary.js';
 import type { AssistantState } from './state.js';
 import { call, runTool, type ToolContext } from './tools.js';
-import type { EmberConfig } from '@hearth/shared';
+import type { EmberConfig } from '@homewick/shared';
 
 export const PENDING_MINUTES = 15;
 

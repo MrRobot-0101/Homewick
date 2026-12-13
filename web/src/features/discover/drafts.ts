@@ -1,5 +1,5 @@
 import { addDays, addMinutes, format, parseISO } from 'date-fns';
-import type { Category, ID, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, SuggestionKind } from '@hearth/shared';
+import type { Category, ID, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 import { EVENT_CATEGORY_LABEL, KIND_LABEL, isIsoDate, priceRange, safeUrl, toIso } from './format';
 
 /** What the "Add to calendar" sheet starts from; everything is editable there. */

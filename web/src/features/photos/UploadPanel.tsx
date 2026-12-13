@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCw, UploadCloud, X } from 'lucide-react';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { Button, IconButton } from '../../ui';
 import { plural } from './format';
 import { clearFinished, dismissUpload, retryFailed, retryUpload, useAlbumUploads } from './uploads';

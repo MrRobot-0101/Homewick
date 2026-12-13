@@ -6,7 +6,7 @@ import { SettingsSection } from './SettingsSection';
 import { AdminOnlyNotice, Notice, Panel } from './components';
 
 /**
- * Areas of Hearth: the household switches off the parts it does not use, so the menu,
+ * Areas of Homewick: the household switches off the parts it does not use, so the menu,
  * Today and the wall display only show what matters to this family. Nothing is deleted.
  */
 export function AreasSection() {

@@ -5,7 +5,7 @@
  * exact title, then title starts with, then title contains, then anything else; newest first within each.
  */
 import type { FastifyInstance } from 'fastify';
-import type { SearchHit, SearchResults } from '@hearth/shared';
+import type { SearchHit, SearchResults } from '@homewick/shared';
 import type { PlatformServices } from '../types.js';
 import { badRequest, forbidden } from '../util.js';
 import { canSee, viewerOf, type Viewer } from './visibility.js';

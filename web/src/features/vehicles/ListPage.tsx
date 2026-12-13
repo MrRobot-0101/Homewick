@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Plug, Plus, Zap } from 'lucide-react';
-import type { VehicleSummary } from '@hearth/shared';
+import type { VehicleSummary } from '@homewick/shared';
 import { AvatarStack, Button, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';
 import { useChargingSetup, useVehicles } from './api';
 import { DvlaCard } from './DvlaCard';

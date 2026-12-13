@@ -16,7 +16,7 @@ import type {
   VehicleKeyDate,
   VehicleServiceEntry,
   VehicleSummary,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { pickSameBill } from '../../core/same-bill.js';
 import { SUBJECT } from './registry.js';

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PRODUCT } from '@hearth/shared';
+import { PRODUCT } from '@homewick/shared';
 import { COOKIE } from '../core/auth.js';
 import { buildIcs } from '../modules/calendar/ics.js';
 import { buildFeed } from '../modules/discover/feeds/ics.js';
@@ -62,7 +62,7 @@ describe('calendar feeds keep their identity', () => {
     expect(res.headers['content-disposition']).toBe('inline; filename="hearth.ics"');
   });
 
-  it('falls back to the product name, not Hearth, when the household has no name', () => {
+  it('falls back to the product name, not Homewick, when the household has no name', () => {
     const lines = unfold(buildIcs({ name: '', timezone: 'Europe/London', events: [], categories: [], members: [], birthdayCategoryId: null }));
     expect(lines).toContain('X-WR-CALNAME:Homewick');
     expect(lines.filter((l) => l.startsWith('NAME:')).every((l) => l === 'NAME:Homewick')).toBe(true);
@@ -144,7 +144,7 @@ describe('installed web app', () => {
 describe('Android app', () => {
   const res = 'android-app/android/app/src/main/res';
 
-  it('has no Hearth names left in the app, only the server API name it checks for', () => {
+  it('has no Homewick names left in the app, only the server API name it checks for', () => {
     const skip = new Set(['node_modules', 'build', '.gradle', 'package-lock.json']);
     const found: string[] = [];
     const walk = (rel: string) => {

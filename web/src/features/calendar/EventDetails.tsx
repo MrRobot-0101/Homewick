@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { AlignLeft, Bell, Bike, Cake, CalendarClock, Car, Footprints, Images, MapPin, Pencil, Repeat, Rss, Tag, TrainFront, Trash2, Users } from 'lucide-react';
-import { mayDeleteEvent, type TravelMode } from '@hearth/shared';
+import { mayDeleteEvent, type TravelMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useCategories, useMemberMap, useSettings } from '../../lib/hooks';
 import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal } from '../../ui';
@@ -60,7 +60,7 @@ interface EventDetailsProps {
   onDelete: (occ: Occ) => void;
 }
 
-/** The event sheet: everything about one occurrence, with Edit / Delete for events made in Hearth. */
+/** The event sheet: everything about one occurrence, with Edit / Delete for events made in Homewick. */
 export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose, onEdit, onDelete }: EventDetailsProps) {
   useModalFocus(open);
   const navigate = useNavigate();

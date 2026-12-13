@@ -10,7 +10,7 @@
  * the family adds the provider to Renewals or the bills, so it is never counted twice.
  */
 import { z } from 'zod';
-import type { AgendaItem, CostItem, HouseProject, HouseProjectQuote, HouseProjectStatus, HouseQuoteComparison, HouseQuoteJob, IsoDate } from '@hearth/shared';
+import type { AgendaItem, CostItem, HouseProject, HouseProjectQuote, HouseProjectStatus, HouseQuoteComparison, HouseQuoteJob, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ADULT, agendaItem, idParam, inRange, insertRow, money, pounds, toColumns, updateRow, zDate, zMoney, zName, zText, type HouseCtx } from './common.js';

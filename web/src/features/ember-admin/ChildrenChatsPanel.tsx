@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import { useTimeFormatter } from '../../lib/hooks';
 import { MessagesSquare, ShieldAlert } from 'lucide-react';
-import type { EmberMessageFlag, ID, SafeguardingConversation } from '@hearth/shared';
+import type { EmberMessageFlag, ID, SafeguardingConversation } from '@homewick/shared';
 import { Button, EmptyState, LoadingBlock, Modal } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { Notice, Panel, Pill } from '../settings/components';

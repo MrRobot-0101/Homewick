@@ -18,7 +18,7 @@ import type {
   ShoppingLine,
   ShoppingPlan,
   UseItUp,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { guessSection, ROUGH_PRICES, STARTER_RECIPES, storageLife } from './data.js';
 import { clashes, detectFlags, inspectRecipe, inspectTitle, unsuitable, withCorrections, type Dish } from './flags.js';
@@ -232,7 +232,7 @@ describe('what a dish contains', () => {
     expect(detectFlags(['rice noodles', 'cornflour'])).toEqual([]);
   });
 
-  /* The independent review's examples, word for word. A miss here is an allergy Hearth stays quiet about. */
+  /* The independent review's examples, word for word. A miss here is an allergy Homewick stays quiet about. */
   const mustFlag: [string, FoodFlag][] = [
     ['peanut butter', 'peanuts'], ['walnuts', 'nuts'], ['cashew nuts', 'nuts'], ['pine nuts', 'nuts'], ['ground almonds', 'nuts'], ['chestnuts', 'nuts'],
     ['Nutella', 'nuts'], ['Nutella', 'milk'], ['korma paste', 'nuts'], ['amaretti biscuits', 'nuts'], ['macaroons', 'nuts'], ['nougat', 'nuts'], ['marzipan', 'nuts'], ['praline', 'nuts'], ['pesto', 'nuts'],
@@ -1127,7 +1127,7 @@ describe('food expiry reminders', () => {
     expect(expiryReminders(null, MON, day(1))).toEqual([2, 0]);
     expect(expiryReminders('best-before', MON, day(15))).toEqual([7]);
     expect(expiryReminders('best-before', MON, day(14))).toEqual([1]);
-    // A date Hearth only suggested for the freezer or a long-life food: no reminders.
+    // A date Homewick only suggested for the freezer or a long-life food: no reminders.
     expect(expiryReminders('best-before', MON, day(240), { suggested: true, place: 'freezer' })).toEqual([]);
     expect(expiryReminders('best-before', MON, day(5), { suggested: true, place: 'freezer' })).toEqual([]);
     expect(expiryReminders('best-before', MON, day(90), { suggested: true, place: 'cupboard' })).toEqual([]);

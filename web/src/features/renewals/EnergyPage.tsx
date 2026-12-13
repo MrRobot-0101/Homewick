@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { BellPlus, ChevronLeft, CircleCheck, ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, TriangleAlert } from 'lucide-react';
-import type { EnergyComparison, EnergyReference, EnergyTariff, RenewalView } from '@hearth/shared';
+import type { EnergyComparison, EnergyReference, EnergyTariff, RenewalView } from '@homewick/shared';
 import { Button, Card, IconButton, LoadingBlock, Modal, Page, SectionTitle, confirmDialog, toast, toastError } from '../../ui';
 import { useCreateRenewal, useDeleteManualReference, useEnergyComparison, useRefreshComparison, useRenewals, useUpdateRenewal } from './api';
 import { QuoteSheet, TariffForm, type QuoteTarget } from './EnergyForms';

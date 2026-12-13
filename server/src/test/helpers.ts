@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
-import type { Member } from '@hearth/shared';
+import type { Member } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import type { Config } from '../core/config.js';
 import { plusLicence, TEST_KEYS } from './licence-fixtures.js';

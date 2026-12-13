@@ -3,7 +3,7 @@
  * requests without an id behave exactly as before.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { REPLAYED_HEADER, REQUEST_ID_KEEP_DAYS, type Chore, type List, type ListItem, type ListWithItems } from '@hearth/shared';
+import { REPLAYED_HEADER, REQUEST_ID_KEEP_DAYS, type Chore, type List, type ListItem, type ListWithItems } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { pruneRequestLog } from './idempotency.js';
 

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict, isSameYear } from 'date-fns';
 import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChecks, PawPrint, Pill, PiggyBank, Plane, ReceiptText, Settings, ShieldCheck, SprayCan, Sunrise, Trash2, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import type { AppNotification, ID } from '@hearth/shared';
+import type { AppNotification, ID } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { setAppBadge, syncPushSubscription } from '../../pwa';

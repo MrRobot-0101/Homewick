@@ -1,6 +1,6 @@
 /** How long the activity log and recently deleted keep things. Stored in the platform's own key/value table. */
 import type Database from 'better-sqlite3';
-import type { PlatformRetention } from '@hearth/shared';
+import type { PlatformRetention } from '@homewick/shared';
 
 export const DEFAULT_RETENTION: PlatformRetention = { activityDays: 365, trashDays: 30 };
 export const RETENTION_LIMITS = { activityDays: [30, 3650], trashDays: [1, 365] } as const;

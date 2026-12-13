@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Trash2 } from 'lucide-react';
-import type { ID, PetWalk, PetWalkDue } from '@hearth/shared';
+import type { ID, PetWalk, PetWalkDue } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Button, Field, MemberPicker, Modal, TextInput, toast } from '../../ui';

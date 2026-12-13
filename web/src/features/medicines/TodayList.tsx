@@ -1,7 +1,7 @@
 import { Check, MoreHorizontal, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
 import { format } from 'date-fns';
-import type { ID, MedicineAsNeeded, MedicineDoseDue, MedicineLog, MedicinesTodayPerson } from '@hearth/shared';
+import type { ID, MedicineAsNeeded, MedicineDoseDue, MedicineLog, MedicinesTodayPerson } from '@homewick/shared';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, IconButton } from '../../ui';
 import { dayLabel, timeLabel, todayIso } from '../pets/format';

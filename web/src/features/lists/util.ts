@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addDays, differenceInCalendarDays, format, isThisYear, parseISO } from 'date-fns';
-import type { ID, IsoDate, List, ListItem, ListType } from '@hearth/shared';
+import type { ID, IsoDate, List, ListItem, ListType } from '@homewick/shared';
 
 /* ───────── Copy & defaults ───────── */
 

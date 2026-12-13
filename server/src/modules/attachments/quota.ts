@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { StorageUsage, StorageUsageLine } from '@hearth/shared';
+import type { StorageUsage, StorageUsageLine } from '@homewick/shared';
 import { httpError } from '../../core/util.js';
 
 /**

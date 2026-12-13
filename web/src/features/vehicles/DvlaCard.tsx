@@ -5,7 +5,7 @@ import { Button, Card, Field, TextInput, confirmDialog, toast, toastError } from
 import { calls, useAct, useDvlaStatus } from './api';
 
 /**
- * The optional DVLA look-up: with a free key from DVLA, Hearth can fill in a car's make, colour,
+ * The optional DVLA look-up: with a free key from DVLA, Homewick can fill in a car's make, colour,
  * tax date and MOT date from its registration, and keep those dates up to date each week.
  * Everything works by hand without it.
  */

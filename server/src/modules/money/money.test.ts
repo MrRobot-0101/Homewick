@@ -18,7 +18,7 @@ import type {
   SavingsGoalDetail,
   SharedExpense,
   SharedExpensesView,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { renewalCost } from '../renewals/costs.js';
@@ -514,7 +514,7 @@ describe('money module', () => {
         subject: null,
         partOf: null,
       });
-      // A family-made category is "other" to the rest of Hearth.
+      // A family-made category is "other" to the rest of Homewick.
       expect(costs.find((c) => c.label === 'Climbing wall')).toMatchObject({ category: 'other', frequency: 'four-weekly', nextDue: '2026-12-09' });
     });
   });

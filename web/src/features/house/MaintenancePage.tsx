@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarPlus, Check, ChevronRight, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import type { HouseContact, HouseJob, HouseJobDoneBy, HouseJobDone, HouseJobInput, HouseJobTemplate } from '@hearth/shared';
+import type { HouseContact, HouseJob, HouseJobDoneBy, HouseJobDone, HouseJobInput, HouseJobTemplate } from '@homewick/shared';
 import { Button, Chip, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, confirmDialog, toast } from '../../ui';
 import { houseApi, useAct, useContacts, useJobTemplates, useJobs } from './api';
 import { fromNumber, inDays, intervalText, longDate, money, orNull, pounds, shortDate, toNumber, useToday } from './format';
@@ -86,7 +86,7 @@ export function JobSheet({ target, contacts, onClose }: { target: SheetTarget | 
       remindDaysBefore: reminders,
       inBudget: f.inBudget,
     };
-    // A blank "next due" on a new job lets Hearth work it out (from when it was last done, or pencil it in).
+    // A blank "next due" on a new job lets Homewick work it out (from when it was last done, or pencil it in).
     if (job || f.nextDue) input.nextDue = orNull(f.nextDue);
     if (template) input.templateKey = template.key;
     const saved = await run(() => (job ? houseApi.updateJob(job.id, input) : houseApi.createJob(input)), job ? 'Saved' : `${input.title} added`);

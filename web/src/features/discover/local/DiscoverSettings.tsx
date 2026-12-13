@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Settings2 } from 'lucide-react';
-import type { DiscoverMemberPrefs, LocalEventCategory } from '@hearth/shared';
+import type { DiscoverMemberPrefs, LocalEventCategory } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Card, Chip, Field, LoadingBlock, SectionTitle, Select, Switch, TextInput, toast } from '../../../ui';

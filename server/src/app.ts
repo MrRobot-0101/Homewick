@@ -18,7 +18,7 @@ import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
-import type { ApiError, HouseholdSettings, SettingsPatch } from '@hearth/shared';
+import type { ApiError, HouseholdSettings, SettingsPatch } from '@homewick/shared';
 import { loadConfig, type Config } from './core/config.js';
 import { parseTrustProxy, redactFeedUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
@@ -214,7 +214,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'validation', 'Expected an object');
     const { parentPin, ...body } = raw;
     // Household security settings (child PINs) are a parent's decision, confirmed with their PIN now.
-    if (body.security !== undefined) app.hearthAuth.confirmParent(req, parentPin);
+    if (body.security !== undefined) app.homewickAuth.confirmParent(req, parentPin);
     const patch = withoutMaskedSecrets(body);
     if ('disabledModules' in patch) patch.disabledModules = cleanModuleKeys(patch.disabledModules);
     const next = app.settings.patch(patch);

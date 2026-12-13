@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import clsx from 'clsx';
-import type { StorageUsageLine } from '@hearth/shared';
+import type { StorageUsageLine } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, Field, LoadingBlock, Select, TextInput, toast, toastError } from '../../ui';

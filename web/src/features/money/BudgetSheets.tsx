@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import type { MoneyCategory, MoneyIncome, MoneySpend, RegularCostFrequency } from '@hearth/shared';
+import type { MoneyCategory, MoneyIncome, MoneySpend, RegularCostFrequency } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useModuleEnabled } from '../../shell/areas';
 import { Button, Field, Modal, Select, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';

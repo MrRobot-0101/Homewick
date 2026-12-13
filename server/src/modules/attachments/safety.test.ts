@@ -8,7 +8,7 @@ import path from 'node:path';
 import exifr from 'exifr';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActivityPage, Attachment, DeletedItem, SearchResults, StorageUsage } from '@hearth/shared';
+import type { ActivityPage, Attachment, DeletedItem, SearchResults, StorageUsage } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { realRecord } from '../../test/records.js';
 import { hasLocation, withoutLocation } from './location.js';

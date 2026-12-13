@@ -38,7 +38,7 @@ import type {
   StorageSuggestion,
   StorePlace,
   UseItUp,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 /* Every key starts with the 'meals' topic so realtime invalidation reaches it. */

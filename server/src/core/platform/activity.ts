@@ -6,7 +6,7 @@
  * household may see, wall displays see nothing. `record` never throws: a log line can't break a save.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ActivityEntry, ActivityPage, ID, Visibility } from '@hearth/shared';
+import type { ActivityEntry, ActivityPage, ID, Visibility } from '@homewick/shared';
 import type { PlatformServices } from '../types.js';
 import { badRequest, forbidden, newId, nowIso } from '../util.js';
 import { actorOf, canSee, normaliseVisibility, viewerOf, type Viewer } from './visibility.js';

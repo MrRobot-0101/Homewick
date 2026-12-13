@@ -11,7 +11,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AssistantStatus, AssistantStreamEvent, EmberAdminState, EmberCloudAllowance, EmberConfig, EmberProvider } from '@hearth/shared';
+import type { AssistantStatus, AssistantStreamEvent, EmberAdminState, EmberCloudAllowance, EmberConfig, EmberProvider } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { loadConfig, parseAiGateway } from '../../core/config.js';
 import { assistantState } from './state.js';

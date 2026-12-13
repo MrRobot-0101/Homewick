@@ -1,6 +1,6 @@
 import { format, parseISO } from 'date-fns';
 import clsx from 'clsx';
-import type { HouseholdSettings, IsoDate, NearbyEvent } from '@hearth/shared';
+import type { HouseholdSettings, IsoDate, NearbyEvent } from '@homewick/shared';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { FitList } from '../fit';
 import { Panel } from './Panel';

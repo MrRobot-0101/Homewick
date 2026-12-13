@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { differenceInMinutes, format, isToday, isYesterday } from 'date-fns';
-import type { AssistantStatus, BriefingKind, ID } from '@hearth/shared';
+import type { AssistantStatus, BriefingKind, ID } from '@homewick/shared';
 import { api } from '../../lib/api';
 
 /** Every key starts with the `assistant` topic so realtime invalidation reaches it. */

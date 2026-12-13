@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Pencil, Phone, Plus } from 'lucide-react';
-import type { CostFrequency, ID, PetCost, PetCostInput, PetCostKind, PetInsurance, PetInsuranceInput, PetProfile } from '@hearth/shared';
+import type { CostFrequency, ID, PetCost, PetCostInput, PetCostKind, PetInsurance, PetInsuranceInput, PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
 import { PlusBadge, PlusLock } from '../../../lib/licence';

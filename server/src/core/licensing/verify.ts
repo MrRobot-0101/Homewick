@@ -18,7 +18,7 @@
  */
 import { createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
-import type { LicenceProblem } from '@hearth/shared';
+import type { LicenceProblem } from '@homewick/shared';
 import type { TrustedKey } from './keys.js';
 
 export const ISSUER = 'https://licence.homewick.app';

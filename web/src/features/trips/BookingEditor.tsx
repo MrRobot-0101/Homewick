@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronLeft } from 'lucide-react';
-import type { ID, TripBooking, TripBookingInput, TripBookingType, TripDetail } from '@hearth/shared';
+import type { ID, TripBooking, TripBookingInput, TripBookingType, TripDetail } from '@homewick/shared';
 import { Button, Field, MemberPicker, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCreateBooking, useUpdateBooking } from './api';
 import { BOOKING_TYPES, bookingMeta, isDate, parseAmount } from './format';

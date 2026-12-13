@@ -24,7 +24,7 @@ import type {
   PetWalkWeek,
   PetWeight,
   PetsToday,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
 import { SPECIES, SPECIES_EMOJI, TIME_RE, isRealDate, limitProblem, money, nextAllowedAt, quantityText, shortDay, stepBack, stepDate, waitText, walksByDefault } from './logic.js';
 import { requireStepUp } from '../../core/auth.js';
@@ -496,7 +496,7 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
 
   /**
    * The stored shape must make sense as a whole: a daily medicine needs times, a course cannot end before it
-   * starts, and the vet's limits must agree with each other. Hearth never fills any of these in itself.
+   * starts, and the vet's limits must agree with each other. Homewick never fills any of these in itself.
    */
   function checkMedication(m: {
     schedule: string;

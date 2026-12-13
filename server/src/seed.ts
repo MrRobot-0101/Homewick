@@ -198,7 +198,7 @@ import type {
   WishlistClaimInput,
   WishlistItem,
   WishlistItemInput,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { buildApp } from './app.js';
 import { loadConfig } from './core/config.js';
 import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';

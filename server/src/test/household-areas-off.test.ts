@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgendaItem, CostItem, Member } from '@hearth/shared';
+import type { AgendaItem, CostItem, Member } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { renewalsState } from '../modules/renewals/state.js';
 import { as, family, noInternet, noonOn, ok, plus, today, type Family } from './scenario-kit.js';

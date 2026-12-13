@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarPlus, Check, ChefHat, ChevronLeft, Clock, ExternalLink, Heart, MessageCircleHeart, Pencil, Trash2, Users } from 'lucide-react';
-import type { IsoDate, Recipe } from '@hearth/shared';
+import type { IsoDate, Recipe } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useSettings } from '../../lib/hooks';
 import { Button, Card, EmptyState, IconButton, LoadingBlock, Modal, Page, confirmDialog, toast, toastError } from '../../ui';

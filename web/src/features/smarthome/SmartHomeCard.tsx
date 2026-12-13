@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
-import type { SmartHomeSummary } from '@hearth/shared';
+import type { SmartHomeSummary } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useEntitled } from '../../lib/licence';
 import { Card } from '../../ui';

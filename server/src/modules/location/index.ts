@@ -11,8 +11,8 @@
  * `geo.ts` / `leave.ts` for the pure maths.
  */
 import { z } from 'zod';
-import type { LocationAdminSettings, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@hearth/shared';
-import type { HearthModule } from '../../core/types.js';
+import type { LocationAdminSettings, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
+import type { HomewickModule } from '../../core/types.js';
 import { forbidden, parse } from '../../core/util.js';
 import { DEFAULT_PREFS, MAX_PAUSE_MINUTES, MAX_RETENTION_HOURS, MIN_RETENTION_HOURS, createLocationEngine, migrations } from './engine.js';
 
@@ -63,7 +63,7 @@ const travelQuery = z.object({
   occurrenceStart: z.string().min(1).optional(),
 });
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'location',
   migrations,
   register(app) {

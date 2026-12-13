@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Archive, ChevronRight, Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
-import type { GiftIdea, OccasionPerson } from '@hearth/shared';
+import type { GiftIdea, OccasionPerson } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { PlusBadge, PlusLock } from '../../lib/licence';

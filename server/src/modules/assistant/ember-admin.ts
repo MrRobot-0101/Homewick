@@ -19,7 +19,7 @@ import type {
   EmberRuleTestResult,
   EmberSafetyCategory,
   Role,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { accessFor } from './access.js';
 import { checkInput } from './safety/index.js';
 import { TOOL_POLICY } from './tool-policy.js';
@@ -307,7 +307,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     if (!member) throw notFound('No such family member');
     const input = parse(accessSchema, req.body ?? {});
     const cur = ember.access(member.id);
-    if (member.role === 'child' && input.enabled && !(cur?.enabled ?? false)) app.hearthAuth.confirmParent(req, input.parentPin);
+    if (member.role === 'child' && input.enabled && !(cur?.enabled ?? false)) app.homewickAuth.confirmParent(req, input.parentPin);
     const knownGroups = new Set(Object.values(TOOL_POLICY).map((p) => p.group));
     const groups = input.groups === undefined ? (cur?.groups ?? null) : input.groups === null ? null : (input.groups.filter((g) => knownGroups.has(g as never)) as EmberMemberAccess['groups']);
     const turningOn = input.enabled && !(cur?.enabled ?? false);

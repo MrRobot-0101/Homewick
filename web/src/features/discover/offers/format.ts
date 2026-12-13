@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { Offer } from '@hearth/shared';
+import type { Offer } from '@homewick/shared';
 import { formatMoney } from '../format';
 
 export { formatMoney };

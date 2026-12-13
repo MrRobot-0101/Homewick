@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronRight, Search as SearchIcon, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
-import type { SearchHit, SearchResults } from '@hearth/shared';
+import type { SearchHit, SearchResults } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { EmptyState, IconButton, Page, Spinner, TextInput, toastError } from '../../ui';
 import { areaInfo } from './areaInfo';

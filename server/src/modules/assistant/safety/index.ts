@@ -10,7 +10,7 @@
  *
  * Nothing here records what was said: only that a check happened, for the activity history.
  */
-import type { EmberRule, EmberRuleTestResult, EmberSafetyCategory, EmberSafetySettings } from '@hearth/shared';
+import type { EmberRule, EmberRuleTestResult, EmberSafetyCategory, EmberSafetySettings } from '@homewick/shared';
 import { rulePattern, variants } from './normalise.js';
 import { CORE_RULES, EDUCATIONAL, EDUCATIONAL_FOR_CHILD, HELP_SEEKING, OUTPUT_SECRETS, SUPPORT_FOR_CHILD } from './rules.js';
 

@@ -13,7 +13,7 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react';
-import type { WeatherCondition } from '@hearth/shared';
+import type { WeatherCondition } from '@homewick/shared';
 
 /** Broad mood of a condition — drives the icon tint and the weather card's wash. */
 export type WeatherTone = 'sun' | 'night' | 'cloud' | 'rain' | 'snow' | 'storm';

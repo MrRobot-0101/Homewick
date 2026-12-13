@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { ProviderId, ProviderInfo, ProvidersOverview, ProviderState } from '@hearth/shared';
+import type { ProviderId, ProviderInfo, ProvidersOverview, ProviderState } from '@homewick/shared';
 import type { Config } from '../config.js';
 import type { Migration } from '../types.js';
 import { appVersion } from '../backup.js';

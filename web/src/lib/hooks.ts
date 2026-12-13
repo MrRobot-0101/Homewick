@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Category, HouseholdSettings, ID, Member, SettingsPatch } from '@hearth/shared';
+import type { Category, HouseholdSettings, ID, Member, SettingsPatch } from '@homewick/shared';
 import { api } from './api';
 
 /** All family members (cached; refreshed by the "members" topic). */

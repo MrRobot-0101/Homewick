@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, RotateCcw, Star } from 'lucide-react';
-import type { MemberPrefs, ModuleKey, WidgetSize } from '@hearth/shared';
+import type { MemberPrefs, ModuleKey, WidgetSize } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { SWITCHABLE_AREAS, useMemberPrefs, useModuleEnabled, useUpdateMemberPrefs } from '../../shell/areas';

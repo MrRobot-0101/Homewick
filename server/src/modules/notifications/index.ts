@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { AppNotification, NotificationPrefs, UpcomingReminder } from '@hearth/shared';
-import type { HearthModule } from '../../core/types.js';
+import type { AppNotification, NotificationPrefs, UpcomingReminder } from '@homewick/shared';
+import type { HomewickModule } from '../../core/types.js';
 import { nowIso, parse } from '../../core/util.js';
 import { createRuntime } from './service.js';
 import { migrations } from './store.js';
@@ -59,7 +59,7 @@ const clampInt = (raw: unknown, fallback: number, min: number, max: number): num
 
 const HOUR = 3_600_000;
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'notifications',
   migrations,
   register(app) {

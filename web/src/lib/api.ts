@@ -1,4 +1,4 @@
-import type { ApiError } from '@hearth/shared';
+import type { ApiError } from '@homewick/shared';
 
 export class ApiRequestError extends Error {
   constructor(

@@ -10,7 +10,7 @@
  */
 import { emberAllowedFor } from './access.js';
 import type { FastifyInstance } from 'fastify';
-import type { Briefing, BriefingKind, EventOccurrence, ID, IsoDate, WeatherForecast } from '@hearth/shared';
+import type { Briefing, BriefingKind, EventOccurrence, ID, IsoDate, WeatherForecast } from '@homewick/shared';
 import { addDays, localDate, localTime, weekday } from '../../core/util.js';
 import { findClashes, generateBriefing, involves, toEv, wetDuring, type Ev, type WetKind } from './briefing.js';
 import { fmtTime, minutesOf } from './format.js';

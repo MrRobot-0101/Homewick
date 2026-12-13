@@ -6,7 +6,7 @@
  *
  * Pure functions: no browser, no React (tested in server/src/test/outbox.test.ts).
  */
-import type { ChoreOccurrence, List, ListWithItems, PetFeed, PetProfile, PetsToday } from '@hearth/shared';
+import type { ChoreOccurrence, List, ListWithItems, PetFeed, PetProfile, PetsToday } from '@homewick/shared';
 import { isTempId, type OutboxEntry } from './model';
 
 const live = (entries: OutboxEntry[]) => entries.filter((e) => e.state === 'waiting' || e.state === 'sending').sort((a, b) => a.seq - b.seq);

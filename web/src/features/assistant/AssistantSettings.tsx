@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Send, Settings } from 'lucide-react';
 import clsx from 'clsx';
-import type { AssistantPrefs, Briefing } from '@hearth/shared';
+import type { AssistantPrefs, Briefing } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, LoadingBlock, SectionTitle, Switch, TextInput, toast, toastError } from '../../ui';

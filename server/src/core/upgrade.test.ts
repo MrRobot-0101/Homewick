@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import type { BackupOverview, UpdateNotice } from '@hearth/shared';
+import type { BackupOverview, UpdateNotice } from '@homewick/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { cookieFrom, createTestApp, TEST_PIN } from '../test/helpers.js';

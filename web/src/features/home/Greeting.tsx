@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { addDays, differenceInCalendarDays, format, isValid, parseISO } from 'date-fns';
 import { Cake, GraduationCap, Landmark, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import type { Holiday, Member } from '@hearth/shared';
+import type { Holiday, Member } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';

@@ -1,15 +1,15 @@
 /**
- * Google event resource ⇄ Hearth event, as pure functions.
+ * Google event resource ⇄ Homewick event, as pure functions.
  *
  * What crosses: title, description, location, start/end (all-day or timed),
  * the repeat rule and its excluded dates. What does not: category, people,
- * reminders and photo album are Hearth's own and stay in Hearth.
+ * reminders and photo album are Homewick's own and stay in Homewick.
  *
- * Repeats: a Google master event lists `recurrence` lines. Hearth keeps one
+ * Repeats: a Google master event lists `recurrence` lines. Homewick keeps one
  * RRULE (daily / weekly / monthly / yearly) plus excluded dates, so:
  *  - the first RRULE line is used; EXDATE lines become excluded dates;
  *  - RDATE lines and any further RRULE lines are ignored;
- *  - a rule Hearth cannot repeat (hourly, BYHOUR…) leaves the event a one-off
+ *  - a rule Homewick cannot repeat (hourly, BYHOUR…) leaves the event a one-off
  *    on its first date — and the rule is never written back, so the series
  *    stays intact on the Google side.
  */
@@ -24,7 +24,7 @@ const MAX_TITLE = 200;
 const MAX_LOCATION = 300;
 const MAX_DESCRIPTION = 5000;
 
-/** The fields of a Hearth event that come from Google. */
+/** The fields of a Homewick event that come from Google. */
 export interface Draft {
   title: string;
   description: string;
@@ -45,7 +45,7 @@ export const sameContent = (a: Draft, b: Draft): boolean => DRAFT_FIELDS.every((
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** Google lets descriptions carry simple HTML; Hearth shows plain text. */
+/** Google lets descriptions carry simple HTML; Homewick shows plain text. */
 export function plainText(value: string): string {
   if (!/<\/?[a-z][^>]*>|&[a-z#0-9]+;/i.test(value)) return value;
   return value
@@ -110,8 +110,8 @@ function exdatesOf(lines: string[], allDay: boolean, zone: string, startFloat: n
 }
 
 /**
- * A Google event in Hearth's conventions; null when it cannot be placed on
- * the calendar (no usable start, or a date outside the years Hearth handles).
+ * A Google event in Homewick's conventions; null when it cannot be placed on
+ * the calendar (no usable start, or a date outside the years Homewick handles).
  */
 export function fromGoogle(g: GoogleEvent, householdTz: string): Draft | null {
   const title = (g.summary ?? '').trim().slice(0, MAX_TITLE) || '(No title)';
@@ -125,7 +125,7 @@ export function fromGoogle(g: GoogleEvent, householdTz: string): Draft | null {
   if (allDay) {
     start = g.start!.date!;
     if (!isValidIsoDate(start)) return null;
-    // Google's end date is exclusive; Hearth's is inclusive.
+    // Google's end date is exclusive; Homewick's is inclusive.
     const last = isValidIsoDate(g.end?.date) ? addDays(g.end.date, -1) : start;
     end = last > start ? last : start;
     if (!isValidIsoDate(end)) return null;
@@ -163,7 +163,7 @@ export function fromGoogle(g: GoogleEvent, householdTz: string): Draft | null {
   return { title, description, location, allDay, start, end, rrule, exdates, tz };
 }
 
-/** Hearth's UNTIL (wall-clock in the event's zone) → RFC 5545's (UTC for timed events, a date for all-day ones). */
+/** Homewick's UNTIL (wall-clock in the event's zone) → RFC 5545's (UTC for timed events, a date for all-day ones). */
 function exportRule(rule: string, allDay: boolean, zone: string): string {
   const until = untilOf(rule);
   if (!until) return rule;
@@ -173,7 +173,7 @@ function exportRule(rule: string, allDay: boolean, zone: string): string {
 }
 
 /**
- * The Google-side fields of a Hearth event. `skipExdates` are excluded dates
+ * The Google-side fields of a Homewick event. `skipExdates` are excluded dates
  * Google already represents as changed or cancelled occurrences of the series
  * (writing them as EXDATE as well would fight with those).
  */

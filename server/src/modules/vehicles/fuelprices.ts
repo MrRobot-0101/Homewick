@@ -69,7 +69,7 @@ export function pencePerLitre(raw: unknown): number | null {
   return n >= 50 && n <= 500 ? Math.round(n * 10) / 10 : null;
 }
 
-/** Is this an address Hearth may fetch? https only, a real host name, nothing on the home network. */
+/** Is this an address Homewick may fetch? https only, a real host name, nothing on the home network. */
 export function safeFeedUrl(raw: string): boolean {
   let u: URL;
   try {

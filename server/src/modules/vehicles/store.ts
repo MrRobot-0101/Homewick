@@ -43,7 +43,7 @@ import type {
   VehicleDetail,
   VehicleFuel,
   VehicleSummary,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, localDate, notFound, zonedToUtc } from '../../core/util.js';
 import { buildSegments, CHARGE_EFFICIENCY, costPerMile, efficiencyFromLoss, energyNeeded, planCharge, toSlots, typicalHomeRate, type AgileRate, type Tariff } from './charging.js';
@@ -1142,7 +1142,7 @@ export function createStore(app: FastifyInstance) {
   function spendingOf(charges: ChargeRow[], fuel: FuelRow[], services: ServiceRow[], on: IsoDate): VehicleActualSpending {
     const from = addDays(addMonths(on, -12), 1);
     const inRange = (date: string) => date >= from && date <= on;
-    // A home charge with no cost typed in is priced by Hearth: that is an estimate, so it is left out of what was spent.
+    // A home charge with no cost typed in is priced by Homewick: that is an estimate, so it is left out of what was spent.
     const spentCharges = charges.filter((c) => inRange(c.date) && c.cost !== null && c.cost_estimated === 0);
     const spentFuel = fuel.filter((f) => inRange(f.date));
     const spentServices = services.filter((x) => inRange(x.date) && x.cost !== null);

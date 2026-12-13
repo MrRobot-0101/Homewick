@@ -12,8 +12,8 @@ import type {
   SmartHomeStatus,
   SmartHomeSummary,
   SmartHomeView,
-} from '@hearth/shared';
-import type { HearthModule } from '../../core/types.js';
+} from '@homewick/shared';
+import type { HomewickModule } from '../../core/types.js';
 import { badRequest, forbidden, httpError, notFound, parse } from '../../core/util.js';
 import { registerAccess } from './access.js';
 import { initialCycle, type CycleState } from './appliances.js';
@@ -202,7 +202,7 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     const result = await testHaConnection(url, token, rt.seams.fetchImpl);
     if (!result.ok) throw httpError(result.failure === 'unreachable' ? 502 : 400, result.failure, FAILURE_WORDS[result.failure]);
     // The address and the token are kept together in this module's own table; the household
-    // settings' fields stay empty (Hearth never connects to an address typed in there).
+    // settings' fields stay empty (Homewick never connects to an address typed in there).
     app.settings.patch({ integrations: { homeAssistantUrl: '', homeAssistantToken: '' } });
     store.setAddress(url);
     store.setToken(token);
@@ -566,7 +566,7 @@ function registerPlatform(app: FastifyInstance, rt: Runtime): void {
  * See `runtime.ts` (connection and live state), `control.ts` (the only ways to change
  * anything) and `view.ts` (what each person sees). Topic: `smarthome`.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'smarthome',
   migrations: smarthomeMigrations,
   async register(app) {
@@ -586,7 +586,7 @@ const mod: HearthModule = {
         if (domain !== 'sensor' && domain !== 'binary_sensor') return null;
         const known = rt.store.thingByEntity(entityId);
         if (known?.kind === 'person') return null;
-        // Hidden by the admin: the room Hearth has it in, or the room Home Assistant has it in.
+        // Hidden by the admin: the room Homewick has it in, or the room Home Assistant has it in.
         const area = c.areaOf(entityId);
         const rooms = [known?.roomId ? rt.store.room(known.roomId) : null, area ? rt.store.rooms().find((r) => r.areaId === area) : null];
         if (rooms.some((r) => r?.hidden)) return null;

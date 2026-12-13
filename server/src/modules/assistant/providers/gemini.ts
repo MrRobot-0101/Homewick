@@ -1,5 +1,5 @@
 /** Google Gemini (Generative Language API, generateContent). */
-import type { EmberProviderLocation } from '@hearth/shared';
+import type { EmberProviderLocation } from '@homewick/shared';
 import { PROVIDER_CATALOG } from './catalog.js';
 import { providerFetch, readJson, sseEvents, type EndpointCheck } from './endpoint.js';
 import {

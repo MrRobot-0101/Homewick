@@ -46,7 +46,7 @@ import type {
   MoveStepPatch,
   MoveView,
   MovingState,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { toast, toastError } from '../../ui';
 
@@ -93,7 +93,7 @@ export const useEstimate = (partId: ID, ask: EstimateAsk, enabled = true) =>
 
 export const useUtilities = () => useQuery({ queryKey: ['house', 'utilities'], queryFn: () => api.get<HouseUtility[]>(`${B}/utilities`) });
 /**
- * Every household cost Hearth knows about, from all areas (adults only). The bills form uses it to
+ * Every household cost Homewick knows about, from all areas (adults only). The bills form uses it to
  * notice a bill that another area already reports. Keyed under 'money', which is told when costs change.
  */
 export const useAllCosts = (enabled = true) =>

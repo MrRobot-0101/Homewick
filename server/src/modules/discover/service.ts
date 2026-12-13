@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { Deal, FreeDay, HouseholdSettings, ID, IsoDate, NearbyEvent, Suggestion, SuggestionAudience, WeatherForecast } from '@hearth/shared';
+import type { Deal, FreeDay, HouseholdSettings, ID, IsoDate, NearbyEvent, Suggestion, SuggestionAudience, WeatherForecast } from '@homewick/shared';
 import { addDays, localDate, nowIso } from '../../core/util.js';
 import { computeDays, toFreeDay } from './days.js';
 import { fetchDealFeed } from './deals.js';

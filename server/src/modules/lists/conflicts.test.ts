@@ -3,7 +3,7 @@
  * and never quietly overwrites a field someone else has changed since (409 edit_conflict).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { EditConflictError, List, ListItem, ListWithItems } from '@hearth/shared';
+import type { EditConflictError, List, ListItem, ListWithItems } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 
 describe('list item edit conflicts', () => {

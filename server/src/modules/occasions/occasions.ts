@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { ID, IsoDate, Member, OccasionDateRule, OccasionKind, OccasionPerson, OccasionView } from '@hearth/shared';
+import type { ID, IsoDate, Member, OccasionDateRule, OccasionKind, OccasionPerson, OccasionView } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { dateInYear, daysBetween, isRealDate, nextYearly, possessive, tidyReminders, yearOf, yearsOn } from './dates.js';

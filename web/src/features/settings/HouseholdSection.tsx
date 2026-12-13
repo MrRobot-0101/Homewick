@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MapPin, Search, X } from 'lucide-react';
-import { PLACEHOLDERS, type GeocodeResult, type HouseholdSettings, type SettingsPatch } from '@hearth/shared';
+import { PLACEHOLDERS, type GeocodeResult, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
 import { SimulatedTag } from '../demo';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';

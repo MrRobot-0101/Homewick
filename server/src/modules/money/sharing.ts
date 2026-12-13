@@ -3,7 +3,7 @@
  * balances between the grown-ups, and work out the fewest repayments that settle everything.
  */
 import { z } from 'zod';
-import type { ExpenseSplitMode, SharedExpense, SharedExpensesView } from '@hearth/shared';
+import type { ExpenseSplitMode, SharedExpense, SharedExpensesView } from '@homewick/shared';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import type { Engine } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';

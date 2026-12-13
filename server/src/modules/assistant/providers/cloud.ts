@@ -19,7 +19,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { EmberCloudAllowance, EmberCloudStatus, EmberConfig, EmberModelRef } from '@hearth/shared';
+import type { EmberCloudAllowance, EmberCloudStatus, EmberConfig, EmberModelRef } from '@homewick/shared';
 import type { AiGatewayConfig } from '../../../core/config.js';
 import { httpError } from '../../../core/util.js';
 import type { EmberStore, ProviderRow } from '../ember-store.js';

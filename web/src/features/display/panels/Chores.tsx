@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom';
 import { Check, Users } from 'lucide-react';
 import clsx from 'clsx';
-import type { ChoreOccurrence, ID, IsoDate, Member } from '@hearth/shared';
+import type { ChoreOccurrence, ID, IsoDate, Member } from '@homewick/shared';
 import { useMembers } from '../../../lib/hooks';
 import { useChoreToggle } from '../data';
 import { useFitSteps } from '../fit';

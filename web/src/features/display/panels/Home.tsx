@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { DoorOpen, House, Lightbulb, LightbulbOff, WashingMachine } from 'lucide-react';
 import clsx from 'clsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SmartCommandResult, SmartHomeView, SmartLight, SmartScene } from '@hearth/shared';
-import type { SmartHomeSummary } from '@hearth/shared';
+import type { SmartCommandResult, SmartHomeView, SmartLight, SmartScene } from '@homewick/shared';
+import type { SmartHomeSummary } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { toast, toastError } from '../../../ui';
 import { useStepUp } from '../../auth/StepUpDialog';
@@ -24,7 +24,7 @@ const MAX_CONTROLS = 4;
 /**
  * The lights and light-only scenes a grown-up chose for this display (nothing until they do).
  * A light switches straight away; a scene asks for a family member's PIN first. A slow device shows
- * "Confirmation pending" and then whether it worked — never "done" before Hearth has seen it.
+ * "Confirmation pending" and then whether it worked — never "done" before Homewick has seen it.
  */
 function HomeControls() {
   const qc = useQueryClient();

@@ -7,7 +7,7 @@
  * server will not take it, its own explanation.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ApiError, Attachment, ID } from '@hearth/shared';
+import type { ApiError, Attachment, ID } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
 import { addToCache, keys } from './api';

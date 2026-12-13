@@ -41,7 +41,7 @@ import type {
   TripStatus,
   TripSummary,
   TripTraveller,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, localDate, notFound } from '../../core/util.js';
 import { addMonths, checkPassport, daysBetween, documentStatus, longDate, PASSPORT_NUDGE_MONTHS, ruleForCountry, RULES_REVIEWED, RULES_SOURCE } from './rules.js';

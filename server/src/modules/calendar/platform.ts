@@ -3,7 +3,7 @@
  * Events are for the whole family, so none of these carry restrictions.
  */
 import type { FastifyInstance } from 'fastify';
-import type { SearchHit } from '@hearth/shared';
+import type { SearchHit } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
 import { httpError, localDate } from '../../core/util.js';

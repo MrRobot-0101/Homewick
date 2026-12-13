@@ -3,7 +3,7 @@
  * list things and single dates of a repeating event go to Recently deleted, with an id for an Undo button.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ActivityEntry, CalendarEvent, DeletedItem, EventOccurrence, List, ListItem, ListWithItems } from '@hearth/shared';
+import type { ActivityEntry, CalendarEvent, DeletedItem, EventOccurrence, List, ListItem, ListWithItems } from '@homewick/shared';
 import { createTestApp, type TestApp } from './helpers.js';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ChevronRight, Pencil, Plus, Power, Scale, Trash2, X } from 'lucide-react';
-import type { HouseQuoteJob, Move, MoveAddressLine, MoveJob, MoveKind, MoveStage, MoveStep, MoveView, MovingState } from '@hearth/shared';
+import type { HouseQuoteJob, Move, MoveAddressLine, MoveJob, MoveKind, MoveStage, MoveStep, MoveView, MovingState } from '@homewick/shared';
 import { Attachments } from '../attachments/Attachments';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, Checkbox, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, TextInput, confirmDialog, toast } from '../../ui';

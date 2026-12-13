@@ -30,7 +30,7 @@ import type {
   ShopSection,
   ShopTrip,
   UseItUp,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, badRequest, httpError, HttpError, keyedQueue, parse, weekday } from '../../core/util.js';
 // The list's own idea of "the same thing" (plural, case and accent insensitive), so "already on it" means what the list means.
 import { MAX_QUANTITY_LENGTH, parseQuantity } from '../lists/quantity.js';

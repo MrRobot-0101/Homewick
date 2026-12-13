@@ -4,7 +4,7 @@
  * attachments on "house.item".
  */
 import { z } from 'zod';
-import type { AgendaItem, HouseInventory, HouseItem, HouseItemCategory, HouseValueGroup, HouseWarrantyStatus, IsoDate } from '@hearth/shared';
+import type { AgendaItem, HouseInventory, HouseItem, HouseItemCategory, HouseValueGroup, HouseWarrantyStatus, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ADULT, agendaItem, daysBetween, idParam, inRange, insertRow, longDate, money, parseQuery, toColumns, updateRow, zDate, zMoney, zName, zText, type HouseCtx } from './common.js';

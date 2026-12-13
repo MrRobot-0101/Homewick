@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PartyPopper, Star } from 'lucide-react';
 import clsx from 'clsx';
-import type { ChoreOccurrence, IsoDate } from '@hearth/shared';
+import type { ChoreOccurrence, IsoDate } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';

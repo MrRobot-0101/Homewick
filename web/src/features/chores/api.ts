@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Chore, ChoreInput, ChoreOccurrence, ID, IsoDate, LeaderboardEntry } from '@hearth/shared';
+import type { Chore, ChoreInput, ChoreOccurrence, ID, IsoDate, LeaderboardEntry } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { isHeld, outbox, type Change } from '../../lib/outbox';
 import { useMemberMap } from '../../lib/hooks';

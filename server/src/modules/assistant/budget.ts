@@ -8,7 +8,7 @@
  * no price cannot be used while a spending cap is set: the cap could not be kept.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EmberConfig, ID } from '@hearth/shared';
+import type { EmberConfig, ID } from '@homewick/shared';
 import { localDate } from '../../core/util.js';
 import type { EmberStore, UsageKind, UsageRow, UsageTier } from './ember-store.js';
 import type { ModelCall } from './providers/index.js';

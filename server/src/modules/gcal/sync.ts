@@ -1,7 +1,7 @@
 /**
- * The sync engine: keeps linked Google calendars and Hearth in step.
+ * The sync engine: keeps linked Google calendars and Homewick in step.
  *
- * Pull (Google → Hearth). The first listing of a calendar is the import: every
+ * Pull (Google → Homewick). The first listing of a calendar is the import: every
  * event from `importPastMonths` back to `importFutureMonths` ahead (3 and 12
  * unless the member changes them). After that `events.list` with the calendar's
  * sync token returns what changed since last time, wherever it is in time
@@ -11,10 +11,10 @@
  * store, which does NOT announce it — so nothing that came from Google is ever
  * sent back to Google (no echo).
  *
- * Push (Hearth → Google) happens ONLY when the member has switched on "Also
- * send Hearth changes to Google" (`gcal_accounts.send_to_google`, off by
+ * Push (Homewick → Google) happens ONLY when the member has switched on "Also
+ * send Homewick changes to Google" (`gcal_accounts.send_to_google`, off by
  * default) AND the calendar is set to "both ways". Without it every linked
- * calendar is read into Hearth only and its events are read-only there, so no
+ * calendar is read into Homewick only and its events are read-only there, so no
  * edit is ever silently kept from Google. With it, the calendar module announces every edit a person
  * makes. Each affected `gcal_event_links` row is marked `pending`; a single
  * background worker sends them (insert / patch / delete), retrying with
@@ -22,57 +22,57 @@
  * never waits for Google.
  *
  * How an event is represented
- *  - from a two-way calendar: an ordinary `source: "local"` Hearth event plus a
+ *  - from a two-way calendar: an ordinary `source: "local"` Homewick event plus a
  *    mapping row (origin "google");
  *  - from an import-only calendar: `source: "feed"`, `feedId: null` — read-only
- *    in Hearth through the same check that protects subscribed calendars;
- *  - made in Hearth and sent to Google: the Hearth event plus a mapping row per
+ *    in Homewick through the same check that protects subscribed calendars;
+ *  - made in Homewick and sent to Google: the Homewick event plus a mapping row per
  *    Google calendar it was sent to (origin "hearth").
  *
- * Which Hearth events go to Google
+ * Which Homewick events go to Google
  *  - an event that came from Google stays on the calendar it came from;
- *  - an event made in Hearth goes to the push-target calendar of every
+ *  - an event made in Homewick goes to the push-target calendar of every
  *    connected member it names (and, for calendars with "whole-family events"
  *    switched on, when it names nobody);
  *  - an occurrence split off a repeating series follows its series.
  *
  * Duplicates. A Google event already known through another linked calendar or
  * account (same calendar id + event id, or the same iCalUID — an invitation
- * both parents hold) is attached to the existing Hearth event as a "mirror"
- * row: followed, never written to. Events Hearth created carry
+ * both parents hold) is attached to the existing Homewick event as a "mirror"
+ * row: followed, never written to. Events Homewick created carry
  * `extendedProperties.private.hearthId`, and events from Google keep their
- * iCalUID as the Hearth event's `uid`, so reconnecting an account re-attaches
+ * iCalUID as the Homewick event's `uid`, so reconnecting an account re-attaches
  * instead of duplicating.
  *
  * Conflicts: last writer wins. When an event was changed on both sides
- * between two syncs, Google's `updated` is compared with Hearth's `updatedAt`
+ * between two syncs, Google's `updated` is compared with Homewick's `updatedAt`
  * and the newer change replaces the other, whole. A deletion at Google wins over an
- * unsent Hearth edit; an unsent Hearth deletion loses to a newer Google edit
+ * unsent Homewick edit; an unsent Homewick deletion loses to a newer Google edit
  * (the event comes back) and wins over an older one. A change at Google to
- * fields Hearth does not carry (guests, colour) is not a clash. Every clash is
+ * fields Homewick does not carry (guests, colour) is not a clash. Every clash is
  * written to `gcal_conflicts` (which version was kept) and shown to the member
  * in Settings → Calendars until they dismiss it. Conflicts can only happen
  * while sending to Google is on.
  *
  * Repeating events. See mapping.ts for rules. A changed single occurrence at
- * Google (an "exception") becomes a detached one-off Hearth event tied to its
+ * Google (an "exception") becomes a detached one-off Homewick event tied to its
  * series (`seriesId`/`seriesStart`) with that date excluded from the series; a
  * cancelled occurrence becomes an excluded date. "Just this one" edits made in
- * Hearth reach Google as an excluded date on the series plus a separate
+ * Homewick reach Google as an excluded date on the series plus a separate
  * one-off event on the same calendar.
  *
  * Deleting and putting back. When someone deletes a Google-linked event in
- * Hearth, its ties to Google are moved to `gcal_deleted_links` rather than
+ * Homewick, its ties to Google are moved to `gcal_deleted_links` rather than
  * forgotten. While it sits in "Recently deleted", sync does not bring Google's
- * copy back in as a new event. Restoring it (same Hearth id) re-ties it to the
+ * copy back in as a new event. Restoring it (same Homewick id) re-ties it to the
  * same Google event, so the next sync matches it instead of adding a second
- * copy. If Hearth had also deleted Google's copy (only possible while sending
+ * copy. If Homewick had also deleted Google's copy (only possible while sending
  * to Google is on), a fresh copy is sent to the same calendar — only while
  * sending is still on; otherwise nothing goes to Google.
  */
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { ID, IntegrationStatus } from '@hearth/shared';
+import type { ID, IntegrationStatus } from '@homewick/shared';
 import { nowIso, newId, zonedToUtc, addDays } from '../../core/util.js';
 import type { LocalEventChange } from '../calendar/hooks.js';
 import { startFloatOf } from '../calendar/occurrences.js';
@@ -129,7 +129,7 @@ export interface ImportRange {
 
 /** What an import found. */
 export interface ImportOutcome {
-  /** New events brought into Hearth (matches with events Hearth already had are not counted). */
+  /** New events brought into Homewick (matches with events Homewick already had are not counted). */
   added: number;
   /** Google events looked at. */
   checked: number;
@@ -161,18 +161,18 @@ export interface Engine {
   /** Send queued changes, then pull every calendar of one account. */
   syncAccount(accountId: ID): Promise<void>;
   syncAll(): Promise<void>;
-  /** Stop syncing a calendar. Returns how many Hearth events were removed. */
+  /** Stop syncing a calendar. Returns how many Homewick events were removed. */
   unlink(link: Link, removeEvents: boolean): number;
   /** A link's settings changed: carry its category / people / direction over to the events that came from it. */
   relink(before: Link, after: Link): void;
   /** Stop background timers (app shutdown). */
   close(): void;
-  /** Does Hearth write to this calendar (two-way AND the owner's "send to Google" switch is on)? */
+  /** Does Homewick write to this calendar (two-way AND the owner's "send to Google" switch is on)? */
   writes(link: Link): boolean;
   /** The member's "send to Google" switch changed: make their Google events editable or read-only to match. */
   applySendMode(accountId: ID): boolean;
   /**
-   * Bring in a member's linked calendars again over the import window. Safe to repeat: events Hearth already
+   * Bring in a member's linked calendars again over the import window. Safe to repeat: events Homewick already
    * has (same Google event id, or the same iCalUID through another calendar) are matched, never doubled.
    */
   importAccount(accountId: ID, range?: ImportRange): Promise<ImportOutcome>;
@@ -214,23 +214,23 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
   }
 
   /**
-   * Does Hearth write to this Google calendar? Only when the calendar is set to sync both ways AND its
-   * owner has switched on "Also send Hearth changes to Google". Otherwise the calendar is read into
-   * Hearth only, and its events are read-only there (so no edit is silently left behind).
+   * Does Homewick write to this Google calendar? Only when the calendar is set to sync both ways AND its
+   * owner has switched on "Also send Homewick changes to Google". Otherwise the calendar is read into
+   * Homewick only, and its events are read-only there (so no edit is silently left behind).
    */
   function writes(link: Link): boolean {
     if (link.direction !== 'two-way') return false;
     return gs.account(link.accountId)?.sendToGoogle === true;
   }
 
-  /** How an event that came from this calendar is held in Hearth: editable only when edits can go back. */
+  /** How an event that came from this calendar is held in Homewick: editable only when edits can go back. */
   const sourceFor = (link: Link): 'local' | 'feed' => (writes(link) ? 'local' : 'feed');
 
   /* ───────────────────────────── Conflicts ───────────────────────────── */
 
   /**
-   * Has Google's copy changed since Hearth and Google last agreed? Compared on the fields that cross
-   * (title, times, place, notes, repeat), so a change Hearth does not carry (guests, colour) is no clash.
+   * Has Google's copy changed since Homewick and Google last agreed? Compared on the fields that cross
+   * (title, times, place, notes, repeat), so a change Homewick does not carry (guests, colour) is no clash.
    */
   function googleChanged(m: EventLink, draft: Draft | null): boolean {
     if (!draft || m.synced === null) return true;
@@ -371,16 +371,16 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     }
   }
 
-  /* ──────────────────────────── Hearth → Google ─────────────────────────── */
+  /* ──────────────────────────── Homewick → Google ─────────────────────────── */
 
-  /** The Google-side fields of a Hearth event as they should be on the calendar behind mapping row `m`. */
+  /** The Google-side fields of a Homewick event as they should be on the calendar behind mapping row `m`. */
   function bodyFor(e: EventRecord, m: Pick<EventLink, 'linkId' | 'googleEventId'>): GoogleEventBody {
     const skip = new Set<string>();
     if (e.rrule) for (const row of gs.instancesOf(m.linkId, m.googleEventId)) if (row.originalStart) skip.add(row.originalStart);
     return toGoogle(e, tz(), skip);
   }
 
-  /** Does an event made in Hearth belong on this member's push-target calendar? */
+  /** Does an event made in Homewick belong on this member's push-target calendar? */
   function qualifies(e: Pick<EventRecord, 'memberIds'>, link: Link, account: Account): boolean {
     if (!link.pushTarget || !writes(link)) return false;
     return e.memberIds.length === 0 ? link.pushFamily : e.memberIds.includes(account.memberId);
@@ -413,7 +413,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         continue;
       }
       // Google's copy was deleted along with it. A fresh copy goes back to the same calendar, but only
-      // while this calendar is being sent Hearth's changes. (Split-off dates follow their series below.)
+      // while this calendar is being sent Homewick's changes. (Split-off dates follow their series below.)
       if (d.link.mirror || d.link.recurringEventId || e.source !== 'local' || !writes(link)) continue;
       gs.insertEventLink({
         eventId: e.id,
@@ -500,7 +500,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         gs.deleteEventLink(m.id);
         continue;
       }
-      // Markers, followed copies and calendars Hearth doesn't send to: Google keeps its copy. Remember the tie,
+      // Markers, followed copies and calendars Homewick doesn't send to: Google keeps its copy. Remember the tie,
       // so the event can be put back without sync adding a second copy (and sync doesn't bring it back meanwhile).
       if (m.cancelled || m.mirror || !writes(link)) {
         gs.rememberDeleted(m, false, stamp());
@@ -606,7 +606,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     if (eventsChanged) app.bus.publish('events');
   }
 
-  /** Send one queued change. Returns true when it ended up changing Hearth's own events. */
+  /** Send one queued change. Returns true when it ended up changing Homewick's own events. */
   async function pushOne(rowId: ID, blocked: Set<ID>): Promise<boolean> {
     const m = gs.eventLink(rowId);
     if (!m || !m.pending) return false;
@@ -621,7 +621,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       return false;
     }
     if (!writes(link)) {
-      // Sending to Google was switched off after this was queued: it stays in Hearth.
+      // Sending to Google was switched off after this was queued: it stays in Homewick.
       standDown(m);
       return false;
     }
@@ -660,7 +660,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
   function settle(rowId: ID, link: Link, account: Account, g: GoogleEvent, sent: GoogleEventBody): void {
     const current = gs.eventLink(rowId);
     if (!current) {
-      // Deleted in Hearth while the request was in flight (the row went with it): take the stray copy back out.
+      // Deleted in Homewick while the request was in flight (the row went with it): take the stray copy back out.
       void withToken(account.id, (t) => deleteEvent(state.fetch, t, link.googleCalendarId, g.id)).catch(() => undefined);
       return;
     }
@@ -716,7 +716,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
     const changes = changedFields(m.synced, body);
     if (!changes) {
-      // Only Hearth's own fields changed (category, people, reminders…): nothing for Google.
+      // Only Homewick's own fields changed (category, people, reminders…): nothing for Google.
       const current = gs.eventLink(m.id);
       if (current && current.pending === 'upsert') gs.updateEventLink({ ...current, pending: null, attempts: 0, nextAttemptAt: 0, lastError: null });
       return false;
@@ -740,7 +740,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     }
     if (remote.status === 'cancelled') return removedAtGoogle(m);
     const latest = cal.event(m.eventId) ?? e;
-    // Only a change to what Hearth carries is a clash; anything else (guests, colour) is simply overwritten.
+    // Only a change to what Homewick carries is a clash; anything else (guests, colour) is simply overwritten.
     const clash = googleChanged(m, fromGoogle(remote, tz()));
     if (clash && Date.parse(remote.updated ?? '') > Date.parse(latest.updatedAt)) {
       return gs.transaction(() => {
@@ -756,14 +756,14 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   /**
    * A change waiting for Google will not be sent after all (sending was switched off). A deletion stays in
-   * Hearth only: Google keeps its copy, and the tie is remembered in case the event is put back.
+   * Homewick only: Google keeps its copy, and the tie is remembered in case the event is put back.
    */
   function standDown(m: EventLink): void {
     if (m.pending === 'delete' && !cal.event(m.eventId)) gs.rememberDeleted(m, false, stamp());
     else gs.updateEventLink({ ...m, pending: null, attempts: 0, nextAttemptAt: 0, lastError: null });
   }
 
-  /** Google's copy is gone. If the Hearth event was deleted (it may be put back), remember the tie; otherwise just drop it. */
+  /** Google's copy is gone. If the Homewick event was deleted (it may be put back), remember the tie; otherwise just drop it. */
   function forgetSent(m: EventLink): void {
     if (cal.event(m.eventId)) gs.deleteEventLink(m.id);
     else gs.rememberDeleted(m, true, stamp());
@@ -816,7 +816,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return false;
   }
 
-  /** Google says the event behind row `m` no longer exists: it goes from Hearth too. */
+  /** Google says the event behind row `m` no longer exists: it goes from Homewick too. */
   function removedAtGoogle(m: EventLink): boolean {
     return gs.transaction(() => {
       const current = gs.eventLink(m.id);
@@ -829,10 +829,10 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     });
   }
 
-  /* ──────────────────────────── Google → Hearth ─────────────────────────── */
+  /* ──────────────────────────── Google → Homewick ─────────────────────────── */
 
   /**
-   * Remove a Hearth event because Google says it is gone. `sourceRowId` is the
+   * Remove a Homewick event because Google says it is gone. `sourceRowId` is the
    * mapping the news came through; the event's other Google copies are queued
    * for deletion, and occurrences detached from it go too.
    */
@@ -893,7 +893,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return ids.filter((id) => known.has(id));
   };
 
-  /** Overwrite a mapped Hearth event with what Google holds. Returns true when its content changed. */
+  /** Overwrite a mapped Homewick event with what Google holds. Returns true when its content changed. */
   function writeFromGoogle(link: Link, m: EventLink, e: EventRecord, g: GoogleEvent, draft: Draft): boolean {
     const exdates = draft.rrule ? unique([...draft.exdates, ...instanceDates(link.id, g.id)]).sort() : [];
     const next: EventRecord = { ...e, ...draft, exdates };
@@ -919,7 +919,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return changed;
   }
 
-  /** A changed Google event that Hearth already has. */
+  /** A changed Google event that Homewick already has. */
   function updateMapped(link: Link, account: Account, m: EventLink, g: GoogleEvent, draft: Draft, inst: Instance | null): boolean {
     const remoteMs = Date.parse(g.updated ?? '');
     if (m.pending === 'delete') {
@@ -941,21 +941,21 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     }
     if (m.pending === 'upsert' && googleChanged(m, draft)) {
       if (Date.parse(e.updatedAt) > remoteMs) {
-        // Changed on both sides and Hearth's change is the newer: it will overwrite Google's, whole.
+        // Changed on both sides and Homewick's change is the newer: it will overwrite Google's, whole.
         noteConflict(m.accountId, e.id, e.title, 'hearth', 'changed');
         gs.updateEventLink({ ...m, etag: g.etag ?? m.etag, googleUpdated: g.updated ?? m.googleUpdated, synced: null });
         return false;
       }
       noteConflict(m.accountId, e.id, draft.title, 'google', 'changed');
     } else if (m.pending === 'upsert') {
-      // Google's copy only changed in ways Hearth does not carry (guests, colour…): no clash, Hearth's edit goes as planned.
+      // Google's copy only changed in ways Homewick does not carry (guests, colour…): no clash, Homewick's edit goes as planned.
       gs.updateEventLink({ ...m, etag: g.etag ?? m.etag, googleUpdated: g.updated ?? m.googleUpdated, synced: null });
       return false;
     }
     return writeFromGoogle(link, m, e, g, draft);
   }
 
-  /** A Google event with no mapping on this calendar yet: tie it to an event Hearth already has, or make a new one. */
+  /** A Google event with no mapping on this calendar yet: tie it to an event Homewick already has, or make a new one. */
   function adoptOrCreate(link: Link, account: Account, g: GoogleEvent, draft: Draft, inst: Instance | null): boolean {
     const base = {
       linkId: link.id,
@@ -989,13 +989,13 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       }
     }
 
-    // 3. A Hearth event this Google event was made from, whose tie was lost (the account was disconnected and connected again).
+    // 3. A Homewick event this Google event was made from, whose tie was lost (the account was disconnected and connected again).
     const hearthId = g.extendedProperties?.private?.hearthId;
     const own = typeof hearthId === 'string' && hearthId ? cal.event(hearthId) : null;
     if (own && own.source === 'local' && !gs.eventLinksOfEvent(own.id).some((r) => r.accountId === account.id && !r.cancelled)) {
       const row = gs.insertEventLink({ ...base, eventId: own.id, origin: 'hearth', byRule: link.pushTarget });
       if (Date.parse(g.updated ?? '') > Date.parse(own.updatedAt)) return writeFromGoogle(link, row, own, g, draft);
-      // Hearth's copy is the newer one: send it across whole.
+      // Homewick's copy is the newer one: send it across whole.
       if (writes(link)) {
         markPending({ ...row, synced: null }, 'upsert');
         kick();
@@ -1014,14 +1014,14 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       return changed;
     }
 
-    // 5. New to Hearth.
+    // 5. New to Homewick.
     const created = stamp();
     const e: EventRecord = {
       id: newId(),
       ...draft,
       categoryId: inst ? inst.master.categoryId : link.categoryId,
       memberIds: inst ? inst.master.memberIds : liveMembers(link.memberIds),
-      // The phone's own calendar app already reminds about these; Hearth stays quiet unless someone adds a reminder here.
+      // The phone's own calendar app already reminds about these; Homewick stays quiet unless someone adds a reminder here.
       reminders: [],
       albumId: null,
       source: sourceFor(link),
@@ -1042,7 +1042,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     let m = gs.eventLinkByGoogle(link.id, g.id);
     if (g.status === 'cancelled') {
       if (!m) {
-        // Deleted in Hearth (waiting in "Recently deleted") and now at Google too.
+        // Deleted in Homewick (waiting in "Recently deleted") and now at Google too.
         const d = gs.deletedByGoogle(link.id, g.id);
         if (d && !d.googleGone && !d.link.cancelled) gs.markDeletedGone(d.id);
         return false;
@@ -1052,7 +1052,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         gs.deleteEventLink(m.id);
         return false;
       }
-      // Deleted at Google while an edit made in Hearth was still on its way: the deletion wins.
+      // Deleted at Google while an edit made in Homewick was still on its way: the deletion wins.
       if (m.pending === 'upsert') {
         const e = cal.event(m.eventId);
         if (e) noteConflict(m.accountId, null, e.title, 'google', 'deleted');
@@ -1067,7 +1067,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       m = null;
     }
     if (!m) {
-      // Someone deleted this event (or its whole series) in Hearth: it stays deleted unless they put it back.
+      // Someone deleted this event (or its whole series) in Homewick: it stays deleted unless they put it back.
       if (gs.deletedByGoogle(link.id, g.id) || (g.recurringEventId && gs.deletedByGoogle(link.id, g.recurringEventId))) return false;
       return adoptOrCreate(link, account, g, draft, inst);
     }
@@ -1125,7 +1125,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return changed;
   }
 
-  /** Apply a batch of Google events to Hearth. Series first, so their single occurrences find them. */
+  /** Apply a batch of Google events to Homewick. Series first, so their single occurrences find them. */
   function applyItems(link: Link, account: Account, items: GoogleEvent[]): boolean {
     // "Working from home" markers are not events anyone wants on a family calendar.
     const usable = items.filter((g) => g.eventType !== 'workingLocation');
@@ -1151,7 +1151,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
   }
 
   /**
-   * After starting again from scratch: anything Hearth still ties to this
+   * After starting again from scratch: anything Homewick still ties to this
    * calendar that Google did not list (and that is recent enough to have been
    * listed) was deleted at Google while the sync token was stale.
    */
@@ -1181,7 +1181,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   /**
    * The import window: from `pastMonths` back to `futureMonths` ahead (the member's choice, 3 and 12 unless
-   * changed). Only the first, full listing is limited to it: once Hearth holds a sync token, Google reports
+   * changed). Only the first, full listing is limited to it: once Homewick holds a sync token, Google reports
    * every later change to the calendar, whenever the event is.
    */
   function importWindow(account: Pick<Account, 'importPastMonths' | 'importFutureMonths'>, range?: ImportRange): { from: number; until: number } {
@@ -1300,7 +1300,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
           cal.deleteDetached(e.id);
           if (cal.deleteEvent(e.id)) removed += 1;
         } else if (e.source === 'feed') {
-          // Kept as an ordinary Hearth event from here on.
+          // Kept as an ordinary Homewick event from here on.
           cal.saveEvent({ ...e, source: 'local' }, tz());
         }
       }
@@ -1319,7 +1319,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     gs.transaction(() => {
       for (const m of gs.eventLinksOfLink(after.id)) {
         if (m.cancelled || m.mirror || m.origin !== 'google') {
-          // Nothing more is sent to a calendar Hearth no longer writes to.
+          // Nothing more is sent to a calendar Homewick no longer writes to.
           if (stopped && m.pending) standDown(m);
           continue;
         }
@@ -1342,7 +1342,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         const source = sourceFor(link);
         const writing = writes(link);
         for (const m of gs.eventLinksOfLink(link.id)) {
-          // Changes still waiting to go are dropped: they stay in Hearth only.
+          // Changes still waiting to go are dropped: they stay in Homewick only.
           if (!writing && m.pending) {
             standDown(m);
             if (m.pending === 'delete' && !cal.event(m.eventId)) continue;

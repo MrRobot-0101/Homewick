@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type Sharp } from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Album, AlbumWithPhotos, Photo } from '@hearth/shared';
+import type { Album, AlbumWithPhotos, Photo } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { exifDateToIso, thumbSize } from './imaging.js';
 import { anniversaryIn, memoryWindows, pickSlideshow, recencyWeight } from './selection.js';

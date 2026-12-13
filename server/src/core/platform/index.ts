@@ -7,7 +7,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { PlatformRetention } from '@hearth/shared';
+import type { PlatformRetention } from '@homewick/shared';
 import type { Migration } from '../types.js';
 import { parse } from '../util.js';
 import { createActivity, registerActivityRoutes } from './activity.js';

@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { AgendaItem, DateKind, ExpiryState, ID, InventoryItem, IsoDate, StorageSuggestion, StorePlace } from '@hearth/shared';
+import type { AgendaItem, DateKind, ExpiryState, ID, InventoryItem, IsoDate, StorageSuggestion, StorePlace } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { storageLife } from './data.js';
@@ -75,7 +75,7 @@ export function expiryState(kind: DateKind | null, daysLeft: number | null): Exp
 
 /**
  * Days before the date to remind: use-by → 2 days before and on the day; best-before → a week before
- * (the day before for short-lived things). A date Hearth only SUGGESTED for long-life or freezer food
+ * (the day before for short-lived things). A date Homewick only SUGGESTED for long-life or freezer food
  * ("peas keep about 8 months") is a rough guide, not worth a notification: none.
  */
 export function expiryReminders(kind: DateKind | null, addedOn: IsoDate, expiresOn: IsoDate, opts: { suggested?: boolean; place?: StorePlace } = {}): number[] {

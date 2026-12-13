@@ -42,7 +42,7 @@
  * `sources/testing.ts`, using real responses saved as dated fixtures in `sources/fixtures/`.
  */
 
-import type { DiscoverSourceKind, DiscoverSourceMethod, IsoDate, LocalEventStatus } from '@hearth/shared';
+import type { DiscoverSourceKind, DiscoverSourceMethod, IsoDate, LocalEventStatus } from '@homewick/shared';
 
 /** Minutes between scheduled collections for every source (a source may ask for longer). */
 export const SYNC_INTERVAL_MINUTES = 6 * 60;
@@ -52,7 +52,7 @@ export const WINDOW_MONTHS = 12;
 export interface SourceFetchOptions {
   /** Default 'application/json, text/html;q=0.9, *\/*;q=0.8'. */
   accept?: string;
-  /** Extra headers (API key header, etc.). `user-agent` is always Hearth's own. */
+  /** Extra headers (API key header, etc.). `user-agent` is always Homewick's own. */
   headers?: Record<string, string>;
   /** Conditional GET: send `If-None-Match` / `If-Modified-Since`. A 304 comes back as `status: 304`. */
   etag?: string | null;

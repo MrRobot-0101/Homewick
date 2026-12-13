@@ -9,7 +9,7 @@
  *     so is every read — except the emergency page, which he gets without the grown-ups-only numbers.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Attachment } from '@hearth/shared';
+import type { Attachment } from '@homewick/shared';
 import { allRoutes, as, family, fillPath, ok, PDF, plus, today, upload, type Family, type Method } from './scenario-kit.js';
 
 /** Words and figures that only grown-ups may ever see. */

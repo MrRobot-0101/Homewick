@@ -20,7 +20,7 @@
  * - Medicine safety applies to everyone, grown-ups included: the limits a grown-up typed in from the
  *   vet's instructions (`minHoursBetween`, `maxPerDose`, `maxDoses` in `maxDosesHours`), one record per
  *   scheduled dose (a grown-up may knowingly add another, still within the limits), and a guard against
- *   a double tap. Hearth never suggests a dose or an interval of its own. Every check and the insert run
+ *   a double tap. Homewick never suggests a dose or an interval of its own. Every check and the insert run
  *   in one database transaction, so two phones at the same moment cannot both record a dose.
  * - Recorded doses are never deleted: a grown-up can correct or void one with a reason, and the original
  *   stays on the log as corrected or voided.
@@ -231,7 +231,7 @@ export interface PetMedication {
   minHoursBetween: number | null;
   /** What a quantity counts: "tablet", "ml", "pipette". Free text; '' = not said. */
   unit: string;
-  /** How much one dose usually is (in `unit`), as the vet said; null = not said (Hearth never guesses). */
+  /** How much one dose usually is (in `unit`), as the vet said; null = not said (Homewick never guesses). */
   doseQuantity: number | null;
   /** The most that may be given in one dose (in `unit`); null = not said. */
   maxPerDose: number | null;

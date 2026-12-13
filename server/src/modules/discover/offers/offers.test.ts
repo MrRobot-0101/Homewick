@@ -1,6 +1,6 @@
 import zlib from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@hearth/shared';
+import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { displayCookie } from '../../../test/scenario-kit.js';
 import { fixtureFetch, testContext } from '../sources/testing.js';

@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { EyeOff, ExternalLink } from 'lucide-react';
-import type { GiftIdea } from '@hearth/shared';
+import type { GiftIdea } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, toast, toastError } from '../../ui';

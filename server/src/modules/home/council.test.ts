@@ -22,7 +22,7 @@ import type {
   CouncilDisconnectResult,
   CouncilInfo,
   UpcomingReminder,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { councilState } from './council/index.js';
 import { HELPER_MODULE, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';

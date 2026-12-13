@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Search } from 'lucide-react';
 import clsx from 'clsx';
-import type { DvlaLookup, ID, MotJurisdiction, VehicleDetail, VehicleFuel, VehicleInput, VehicleType } from '@hearth/shared';
+import type { DvlaLookup, ID, MotJurisdiction, VehicleDetail, VehicleFuel, VehicleInput, VehicleType } from '@homewick/shared';
 import { Button, Field, MemberPicker, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useAuth } from '../../lib/auth';
 import { calls, useAct, useDvlaStatus } from './api';

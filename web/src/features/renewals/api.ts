@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EnergyComparison, EnergyReference, EnergyTariff, EnergyTariffInput, ID, IsoDate, RenewalInput, RenewalView, RenewedInput } from '@hearth/shared';
+import type { EnergyComparison, EnergyReference, EnergyTariff, EnergyTariffInput, ID, IsoDate, RenewalInput, RenewalView, RenewedInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toastError } from '../../ui';
 
@@ -109,7 +109,7 @@ export function useSaveTariff() {
   });
 }
 
-/** Ask the server to fetch supplier prices again. Fails soft there, so this only errors when Hearth itself is unreachable. */
+/** Ask the server to fetch supplier prices again. Fails soft there, so this only errors when Homewick itself is unreachable. */
 export function useRefreshComparison() {
   const qc = useQueryClient();
   return useMutation({

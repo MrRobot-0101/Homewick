@@ -1,4 +1,4 @@
-import type { HearthModule } from '../core/types.js';
+import type { HomewickModule } from '../core/types.js';
 import calendar from './calendar/index.js';
 import lists from './lists/index.js';
 import chores from './chores/index.js';
@@ -22,4 +22,4 @@ import meals from './meals/index.js';
 import smarthome from './smarthome/index.js';
 
 /** Registration order matters only for migrations; services are resolved lazily. */
-export const modules: HearthModule[] = [calendar, lists, chores, photos, home, discover, notifications, location, assistant, renewals, gcal, attachments, occasions, pets, medicines, trips, house, money, vehicles, meals, smarthome];
+export const modules: HomewickModule[] = [calendar, lists, chores, photos, home, discover, notifications, location, assistant, renewals, gcal, attachments, occasions, pets, medicines, trips, house, money, vehicles, meals, smarthome];

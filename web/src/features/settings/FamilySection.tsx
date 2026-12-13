@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { Cake, ChevronRight, KeyRound, Pencil, QrCode as QrIcon, KeySquare, Smartphone, Trash2, UserPlus } from 'lucide-react';
-import type { HouseholdSettings, ID, Invite, Member, MemberInput, PinResetLink, Role } from '@hearth/shared';
+import type { HouseholdSettings, ID, Invite, Member, MemberInput, PinResetLink, Role } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';

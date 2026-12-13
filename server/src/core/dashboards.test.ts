@@ -20,7 +20,7 @@ import {
   type HouseholdSettings,
   type MemberPrefs,
   type ModuleKey,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { ALL_PANELS } from '../../../web/src/features/display/layout';
 import { buildPlan } from '../../../web/src/features/display/layout';
 import { createTestApp, type TestApp } from '../test/helpers.js';
@@ -361,7 +361,7 @@ describe('dashboards on the server', () => {
 
 describe('wall layout times', () => {
   it('reads the time of day in the household time zone, not the screen\'s', async () => {
-    const { clockIn } = await import('@hearth/shared');
+    const { clockIn } = await import('@homewick/shared');
     const at = Date.parse('2026-12-08T07:30:00Z');
     expect(clockIn(at, 'America/New_York')).toBe('02:30');
     expect(clockIn(at, 'Europe/London')).toBe('07:30');

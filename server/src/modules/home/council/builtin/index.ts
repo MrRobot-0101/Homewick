@@ -1,5 +1,5 @@
 /**
- * Councils Hearth can look up by itself ("works out of the box"), with no helper installed.
+ * Councils Homewick can look up by itself ("works out of the box"), with no helper installed.
  *
  * To add one: write `./<council>.ts` exporting a `BuiltinCouncil` (see
  * ../types.ts) and add it to this list. That is all — the picker, the set-up

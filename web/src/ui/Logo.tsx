@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { PRODUCT } from '@hearth/shared';
+import { PRODUCT } from '@homewick/shared';
 import { BYLINE, DOT, MARK, MARK_IN_LOGO, WORDMARK } from './logoArt';
 import './logo.css';
 

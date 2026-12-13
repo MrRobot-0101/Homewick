@@ -1,5 +1,5 @@
 /**
- * Integration health: how each outside service Hearth talks to is doing, for the admin's
+ * Integration health: how each outside service Homewick talks to is doing, for the admin's
  * Settings → Integrations page.
  *
  * Areas call `app.services.health?.report(name, { status, ok, message, verified, detail })` on every
@@ -11,11 +11,11 @@
  * `GET /api/admin/integrations` (admins) lists every integration that has reported, plus the ones that
  * are set up but have not been heard from yet (`unknown`) and the ones that are not set up (`off`).
  *
- * Remote access (Pangolin or any reverse proxy): Hearth cannot test the tunnel. It reports only what it
+ * Remote access (Pangolin or any reverse proxy): Homewick cannot test the tunnel. It reports only what it
  * can see — whether requests arrive with a forwarded https host matching PUBLIC_URL, and when one last did.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { IntegrationHealth, IntegrationStatus } from '@hearth/shared';
+import type { IntegrationHealth, IntegrationStatus } from '@homewick/shared';
 import type { Migration, PlatformServices } from './types.js';
 import { nowIso } from './util.js';
 
@@ -42,7 +42,7 @@ type Report = Parameters<NonNullable<PlatformServices['health']>['report']>[1];
 
 const STATUSES: readonly IntegrationStatus[] = ['ok', 'warning', 'error', 'off', 'unknown'];
 
-/** Friendly names for the integrations Hearth knows about. Anything else shows the label it reported. */
+/** Friendly names for the integrations Homewick knows about. Anything else shows the label it reported. */
 export const INTEGRATION_LABELS: Record<string, string> = {
   weather: 'Weather (Open-Meteo)',
   geocode: 'Place search (Open-Meteo and postcodes.io)',

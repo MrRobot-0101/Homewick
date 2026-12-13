@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import clsx from 'clsx';
 import { Check, Heart } from 'lucide-react';
-import type { ID, Photo } from '@hearth/shared';
+import type { ID, Photo } from '@homewick/shared';
 import { aspectOf } from './format';
 
 const GAP = 4;

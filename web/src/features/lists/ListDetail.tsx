@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { Link, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { Archive, ArchiveRestore, ArrowLeft, ChevronRight, ListX, MoreVertical, Pencil, Plus, ShoppingCart, Trash2, WifiOff } from 'lucide-react';
-import type { ID, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, ListItem, ListWithItems } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { showUndoToast } from '../../lib/undoToast';

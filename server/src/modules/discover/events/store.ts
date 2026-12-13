@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { LocalEventCategory, LocalEventStatus } from '@hearth/shared';
+import type { LocalEventCategory, LocalEventStatus } from '@homewick/shared';
 import type { Migration } from '../../../core/types.js';
 import type { NormalEvent } from './normalise.js';
 

@@ -3,7 +3,7 @@
  * sandbox cannot reach the real thing). Every token below is an obvious fake.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSyncStatus, HouseholdSettings } from '@hearth/shared';
+import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSyncStatus, HouseholdSettings } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { calendarHooks } from '../calendar/hooks.js';
 import type { EventRecord } from '../calendar/store.js';
@@ -315,7 +315,7 @@ async function setLinks(links: unknown[], api: Api = t.api): Promise<GoogleSyncS
   return res.body;
 }
 
-/** Switch on "Also send Hearth changes to Google" for whoever `api` is signed in as. */
+/** Switch on "Also send Homewick changes to Google" for whoever `api` is signed in as. */
 async function sendOn(api: Api = t.api, on = true): Promise<GoogleSyncStatus> {
   const res = await api<GoogleSyncStatus>('PUT', '/api/gcal/options', { sendToGoogle: on });
   expect(res.status).toBe(200);
@@ -323,7 +323,7 @@ async function sendOn(api: Api = t.api, on = true): Promise<GoogleSyncStatus> {
   return res.body;
 }
 
-/** Admin connected, sending to Google switched on, with their main Google calendar linked both ways and taking new Hearth events. */
+/** Admin connected, sending to Google switched on, with their main Google calendar linked both ways and taking new Homewick events. */
 async function ready(link: Record<string, unknown> = {}): Promise<void> {
   await configure();
   await connect();
@@ -616,7 +616,7 @@ describe('access tokens', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toMatchObject({ kind: 'system', memberIds: [t.admin.id], url: '/settings/calendars' });
 
-    // From here on Hearth leaves Google alone until the member reconnects.
+    // From here on Homewick leaves Google alone until the member reconnects.
     g.calls.length = 0;
     await sync();
     await engine().syncAll();
@@ -650,7 +650,7 @@ describe('choosing calendars', () => {
     g.share('alex@example.test', 'busy@group.example', 'freeBusyReader');
   });
 
-  it('lists the account’s calendars with what Hearth may do with each', async () => {
+  it('lists the account’s calendars with what Homewick may do with each', async () => {
     const res = await t.api<GoogleCalendarInfo[]>('GET', '/api/gcal/calendars');
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
@@ -705,7 +705,7 @@ describe('choosing calendars', () => {
   });
 });
 
-/* ─────────────────────────────── Google → Hearth ─────────────────────────────── */
+/* ─────────────────────────────── Google → Homewick ─────────────────────────────── */
 
 describe('pulling from Google', () => {
   it('brings in timed and all-day events on the first sync', async () => {
@@ -734,10 +734,10 @@ describe('pulling from Google', () => {
     expect(list.map((o) => [o.title, o.allDay, o.start, o.end])).toEqual([
       ['Dentist', false, '2026-07-01T09:00:00.000Z', '2026-07-01T09:30:00.000Z'],
       ['Sports day', true, '2026-07-10', '2026-07-10'],
-      ['Half term', true, '2026-10-26', '2026-10-30'], // Google's end date is exclusive, Hearth's inclusive
+      ['Half term', true, '2026-10-26', '2026-10-30'], // Google's end date is exclusive, Homewick's inclusive
     ]);
     const dentist = list[0];
-    // Sending to Google is off by default, so what arrives is read-only in Hearth.
+    // Sending to Google is off by default, so what arrives is read-only in Homewick.
     expect(dentist).toMatchObject({ location: 'High Street', description: 'Bring the form', source: 'feed', feedId: null, categoryId: 'cat-family', memberIds: [t.admin.id], reminders: [], createdBy: t.admin.id });
     expect(status.links[0]).toMatchObject({ eventCount: 3, lastError: null });
     expect(published).toContain('events');
@@ -794,7 +794,7 @@ describe('pulling from Google', () => {
       ['Dentist (moved)', '2026-07-03T09:00:00.000Z'],
       ['Football', '2026-07-04T09:00:00.000Z'],
     ]);
-    // The same Hearth event, changed in place.
+    // The same Homewick event, changed in place.
     expect(list[1].id).toBe(dentist.id);
     expect(writes()).toHaveLength(0);
   });
@@ -816,7 +816,7 @@ describe('pulling from Google', () => {
     g.put(CAL, timed('g1', 'Dentist', '2026-07-01T10:00:00+01:00', '2026-07-01T10:30:00+01:00'));
     g.put(CAL, timed('g2', 'Swimming', '2026-07-02T16:00:00+01:00', '2026-07-02T17:00:00+01:00'));
     await ready();
-    // An old event Hearth already holds for this calendar, too far back for a fresh listing to mention.
+    // An old event Homewick already holds for this calendar, too far back for a fresh listing to mention.
     g.put(CAL, timed('old', 'Long ago', lastYear, lastYearEnd));
     await sync();
     expect((await occurrences(lastYear.slice(0, 10), '2028-01-01')).map((o) => o.title)).toEqual(['Long ago', 'Dentist', 'Swimming']);
@@ -867,7 +867,7 @@ describe('pulling from Google', () => {
       '2026-07-28T08:00:00.000Z',
     ]);
     const event = (await t.api<CalendarEvent>('GET', `/api/events/${list[0].id}`)).body;
-    expect(event.rrule).toBe('FREQ=WEEKLY;UNTIL=20260728T090000Z;BYDAY=TU'); // Hearth keeps UNTIL as wall-clock time
+    expect(event.rrule).toBe('FREQ=WEEKLY;UNTIL=20260728T090000Z;BYDAY=TU'); // Homewick keeps UNTIL as wall-clock time
     expect(event.exdates).toEqual(['2026-06-16T08:00:00.000Z']);
   });
 
@@ -920,7 +920,7 @@ describe('pulling from Google', () => {
     ]);
     const master = (await t.api<CalendarEvent>('GET', `/api/events/${list[0].id}`)).body;
     expect(master.exdates).toEqual(['2026-06-09T08:00:00.000Z', '2026-06-16T08:00:00.000Z']);
-    // The changed occurrence belongs to its series (deleting the series in Hearth takes it too) and inherits its category.
+    // The changed occurrence belongs to its series (deleting the series in Homewick takes it too) and inherits its category.
     const gala = calendarHooks(t.app).store.event(list[1].id)!;
     expect(gala).toMatchObject({ seriesId: master.id, seriesStart: '2026-06-16T08:00:00.000Z', categoryId: 'cat-sports', rrule: null });
 
@@ -932,7 +932,7 @@ describe('pulling from Google', () => {
     expect(writes()).toHaveLength(0);
   });
 
-  it('keeps a repeat Hearth cannot represent as a one-off, and never writes the rule back', async () => {
+  it('keeps a repeat Homewick cannot represent as a one-off, and never writes the rule back', async () => {
     g.put(CAL, { ...timed('odd', 'Feed the cat', '2026-07-01T08:00:00+01:00', '2026-07-01T08:05:00+01:00'), recurrence: ['RRULE:FREQ=HOURLY;INTERVAL=6'] });
     await ready();
     const [event] = await all();
@@ -956,8 +956,8 @@ describe('pulling from Google', () => {
     expect(patch.status).toBe(403);
     expect((await t.api('DELETE', `/api/events/${event.id}`)).status).toBe(403);
 
-    // Hearth events are not sent to an import-only calendar either.
-    await create({ title: 'Made in Hearth', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [t.admin.id] });
+    // Homewick events are not sent to an import-only calendar either.
+    await create({ title: 'Made in Homewick', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [t.admin.id] });
     await sync();
     expect(writes()).toHaveLength(0);
     expect(g.live(CAL)).toHaveLength(1);
@@ -1002,7 +1002,7 @@ describe('pulling from Google', () => {
     await ready();
     const list = await all();
     expect(list).toHaveLength(1);
-    // Same Hearth event, brought up to date; what Hearth alone knows is kept.
+    // Same Homewick event, brought up to date; what Homewick alone knows is kept.
     expect(list[0]).toMatchObject({ id: 'imported-1', title: 'Dentist check-up', end: '2026-07-01T09:45:00.000Z', categoryId: 'cat-health', reminders: [30] });
   });
 
@@ -1024,10 +1024,10 @@ describe('pulling from Google', () => {
   });
 });
 
-/* ─────────────────────────────── Hearth → Google ─────────────────────────────── */
+/* ─────────────────────────────── Homewick → Google ─────────────────────────────── */
 
 describe('pushing to Google', () => {
-  it('sends a new Hearth event to the push-target calendar without holding up the response', async () => {
+  it('sends a new Homewick event to the push-target calendar without holding up the response', async () => {
     await ready();
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -1054,7 +1054,7 @@ describe('pushing to Google', () => {
       end: { dateTime: '2026-07-01T09:30:00.000Z', timeZone: 'Europe/London' },
       extendedProperties: { private: { hearthId: res.body.id } },
     });
-    expect(insert.json.id).toMatch(/^[a-v0-9]{5,}$/); // an id Google accepts, chosen by Hearth
+    expect(insert.json.id).toMatch(/^[a-v0-9]{5,}$/); // an id Google accepts, chosen by Homewick
     expect(insert.json).not.toHaveProperty('recurrence');
     expect(g.live(CAL)).toHaveLength(1);
     expect((await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body.pendingChanges).toBe(0);
@@ -1067,7 +1067,7 @@ describe('pushing to Google', () => {
     expect(writes()[0].json.start).not.toHaveProperty('dateTime');
   });
 
-  it('patches only what changed, guarded by the etag, and leaves Hearth-only changes at home', async () => {
+  it('patches only what changed, guarded by the etag, and leaves Homewick-only changes at home', async () => {
     await ready();
     const event = await create({ title: 'Dentist', start: '2026-07-01T09:00:00.000Z', end: '2026-07-01T09:30:00.000Z', memberIds: [t.admin.id] });
     const [copy] = g.live(CAL);
@@ -1096,7 +1096,7 @@ describe('pushing to Google', () => {
     expect(g.event(CAL, copy.id)!.start).not.toHaveProperty('dateTime');
   });
 
-  it('deletes the Google copy when the Hearth event is deleted', async () => {
+  it('deletes the Google copy when the Homewick event is deleted', async () => {
     await ready();
     const event = await create({ title: 'Dentist', start: '2026-07-01T09:00:00.000Z', end: '2026-07-01T09:30:00.000Z', memberIds: [t.admin.id] });
     const [copy] = g.live(CAL);
@@ -1132,11 +1132,11 @@ describe('pushing to Google', () => {
     await ready();
     const event = await create({ title: 'Swimming', start: '2026-06-02T08:00:00.000Z', end: '2026-06-02T09:00:00.000Z', rrule: 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20260728', memberIds: [t.admin.id] });
     const [copy] = g.live(CAL);
-    // A date-only UNTIL means "through that day" in Hearth: the end of 28 July in London, in UTC.
+    // A date-only UNTIL means "through that day" in Homewick: the end of 28 July in London, in UTC.
     expect(copy.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20260728T225959Z']);
     expect(copy.start).toEqual({ dateTime: '2026-06-02T08:00:00.000Z', timeZone: 'Europe/London' });
 
-    // Delete one date in Hearth.
+    // Delete one date in Homewick.
     await t.api('DELETE', `/api/events/${event.id}?scope=one&occurrenceStart=${encodeURIComponent('2026-06-16T08:00:00.000Z')}`);
     await settle();
     expect(g.event(CAL, copy.id)!.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20260728T225959Z', 'EXDATE;TZID=Europe/London:20260616T090000']);
@@ -1239,7 +1239,7 @@ describe('pushing to Google', () => {
     await t.api('PATCH', `/api/events/${event.id}`, { memberIds: [other.member.id] });
     await settle();
     expect(g.live(CAL)).toHaveLength(0);
-    expect((await all()).map((o) => o.title)).toEqual(['Swimming']); // still in Hearth
+    expect((await all()).map((o) => o.title)).toEqual(['Swimming']); // still in Homewick
   });
 
   it('retries with backoff when Google is busy, without sending twice', async () => {
@@ -1280,7 +1280,7 @@ describe('pushing to Google', () => {
     gcalState(t.app).now = () => clock;
     g.once((c) => c.method === 'POST' && /\/events$/.test(c.path), (c) => {
       g.put(CAL, { ...c.json, iCalUID: `${c.json.id}@google.com` }); // Google did create it…
-      return 'network'; // …but Hearth never heard
+      return 'network'; // …but Homewick never heard
     });
     const event = await create({ title: 'Dentist', start: '2026-07-01T09:00:00.000Z', end: '2026-07-01T09:30:00.000Z', memberIds: [t.admin.id] });
     clock += 31_000;
@@ -1338,14 +1338,14 @@ describe('changed in both places: last writer wins', () => {
     g.calls.length = 0;
     await t.api('PATCH', `/api/events/${event.id}`, { title: 'Dentist (Alex)' });
     await settle();
-    // The guarded patch was refused (412); Hearth looked, saw a newer change, and gave way.
+    // The guarded patch was refused (412); Homewick looked, saw a newer change, and gave way.
     expect(eventCalls().map((c) => c.method)).toEqual(['PATCH', 'GET']);
     expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body).toMatchObject({ title: 'Dentist — rescheduled', location: 'New surgery' });
     expect(g.event(CAL, googleId)!.summary).toBe('Dentist — rescheduled');
     expect((await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body.pendingChanges).toBe(0);
   });
 
-  it('overwrites Google when Hearth changed it later (found on push)', async () => {
+  it('overwrites Google when Homewick changed it later (found on push)', async () => {
     const { event, googleId } = await seeded();
     g.put(CAL, { id: googleId, summary: 'Dentist — old edit', location: 'Old surgery' }, Date.now() - HOUR);
     g.calls.length = 0;
@@ -1354,7 +1354,7 @@ describe('changed in both places: last writer wins', () => {
     expect(eventCalls().map((c) => c.method)).toEqual(['PATCH', 'GET', 'PATCH']);
     const forced = eventCalls()[2];
     expect(forced.headers['if-match']).toBeUndefined();
-    // Hearth's whole version replaces Google's, not just the field that was edited.
+    // Homewick's whole version replaces Google's, not just the field that was edited.
     expect(g.event(CAL, googleId)).toMatchObject({ summary: 'Dentist (Alex)', location: '' });
     expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body.title).toBe('Dentist (Alex)');
   });
@@ -1364,20 +1364,20 @@ describe('changed in both places: last writer wins', () => {
     let clock = Date.now();
     gcalState(t.app).now = () => clock;
 
-    // Hearth's edit cannot get through (Google is down), then a pull sees an older Google edit.
+    // Homewick's edit cannot get through (Google is down), then a pull sees an older Google edit.
     g.once((c) => c.method === 'PATCH', () => 'network');
-    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Hearth wins' });
+    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Homewick wins' });
     await settle();
     g.put(CAL, { id: googleId, summary: 'Google loses', location: 'Somewhere' }, Date.now() - HOUR);
     await engine().pullLink(store().linksOf(store().accountOf(t.admin.id)!.id)[0].id);
-    expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body.title).toBe('Hearth wins');
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body.title).toBe('Homewick wins');
     clock += 31_000;
     await engine().drain();
-    expect(g.event(CAL, googleId)).toMatchObject({ summary: 'Hearth wins', location: '' });
+    expect(g.event(CAL, googleId)).toMatchObject({ summary: 'Homewick wins', location: '' });
 
     // The other way round: Google's edit is the newer one.
     g.once((c) => c.method === 'PATCH', () => 'network');
-    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Hearth loses' });
+    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Homewick loses' });
     await settle();
     g.put(CAL, { id: googleId, summary: 'Google wins' }, Date.now() + HOUR);
     g.calls.length = 0;
@@ -1389,7 +1389,7 @@ describe('changed in both places: last writer wins', () => {
     expect(writes()).toHaveLength(0);
   });
 
-  it('brings an event back when Google changed it after Hearth deleted it', async () => {
+  it('brings an event back when Google changed it after Homewick deleted it', async () => {
     const { event, googleId } = await seeded();
     g.put(CAL, { id: googleId, summary: 'Dentist — do not delete' }, Date.now() + HOUR);
     await t.api('DELETE', `/api/events/${event.id}`);
@@ -1427,7 +1427,7 @@ describe('two connected parents', () => {
     expect(g.live(SAM).map((e) => e.summary)).toEqual(['Family film']);
     for (const copy of [...g.live(CAL), ...g.live(SAM)]) expect(copy.extendedProperties?.private?.hearthId).toBe(event.id);
 
-    // Both calendars now report "their" new event back to Hearth.
+    // Both calendars now report "their" new event back to Homewick.
     g.calls.length = 0;
     await sync();
     await sync(sam);
@@ -1437,7 +1437,7 @@ describe('two connected parents', () => {
     expect(list[0].id).toBe(event.id);
     expect(writes()).toHaveLength(0);
 
-    // One parent retitles it in Google: Hearth follows, the other parent's copy follows, and it stops there.
+    // One parent retitles it in Google: Homewick follows, the other parent's copy follows, and it stops there.
     g.put(CAL, { id: g.live(CAL)[0].id, summary: 'Family film night' });
     await sync();
     expect((await all()).map((o) => o.title)).toEqual(['Family film night']);
@@ -1449,7 +1449,7 @@ describe('two connected parents', () => {
     expect(writes()).toHaveLength(0);
     expect(await all()).toHaveLength(1);
 
-    // Deleted from one parent's Google calendar: gone from Hearth and from the other calendar too.
+    // Deleted from one parent's Google calendar: gone from Homewick and from the other calendar too.
     g.remove(SAM, g.live(SAM)[0].id);
     await sync(sam);
     expect(await all()).toEqual([]);
@@ -1465,7 +1465,7 @@ describe('two connected parents', () => {
     await setLinks([{ googleCalendarId: 'family@group.example', memberIds: [] }], sam);
     expect((await all()).map((o) => o.title)).toEqual(['School fair']);
 
-    // An edit in Hearth goes to Google once, through one account.
+    // An edit in Homewick goes to Google once, through one account.
     const [event] = await all();
     g.calls.length = 0;
     await t.api('PATCH', `/api/events/${event.id}`, { title: 'School summer fair' });
@@ -1533,12 +1533,12 @@ describe('disconnecting', () => {
     await connect();
     await sendOn();
     await setLinks([{ googleCalendarId: CAL, pushTarget: true }, { googleCalendarId: 'holidays@group.example' }]);
-    const made = await create({ title: 'Made in Hearth', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [t.admin.id] });
+    const made = await create({ title: 'Made in Homewick', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [t.admin.id] });
     g.calls.length = 0;
     return { made };
   }
 
-  it('by default keeps every event as an ordinary Hearth event and forgets the tokens', async () => {
+  it('by default keeps every event as an ordinary Homewick event and forgets the tokens', async () => {
     await seeded();
     const refreshToken = store().accountOf(t.admin.id)!.refreshToken;
     const res = await t.api('DELETE', '/api/gcal/connection');
@@ -1557,24 +1557,24 @@ describe('disconnecting', () => {
     const list = await all();
     expect(list.map((o) => [o.title, o.source])).toEqual([
       ['From Google', 'local'],
-      ['Made in Hearth', 'local'],
+      ['Made in Homewick', 'local'],
       ['Bank holiday', 'local'], // was read-only; now an ordinary event
     ]);
     // Google itself is left as it was, and nothing more is sent there.
     expect(writes()).toHaveLength(0);
     g.calls.length = 0;
-    expect((await t.api('PATCH', `/api/events/${list[0].id}`, { title: 'Now only in Hearth' })).status).toBe(200);
+    expect((await t.api('PATCH', `/api/events/${list[0].id}`, { title: 'Now only in Homewick' })).status).toBe(200);
     await settle();
     await engine().syncAll();
     expect(g.calls).toHaveLength(0);
     expect(g.live(CAL)).toHaveLength(2);
   });
 
-  it('with keepEvents=0 removes what came from Google but never what was made in Hearth', async () => {
+  it('with keepEvents=0 removes what came from Google but never what was made in Homewick', async () => {
     await seeded();
     const res = await t.api('DELETE', '/api/gcal/connection?keepEvents=0');
     expect(res.body).toEqual({ ok: true, removedEvents: 2 });
-    expect((await all()).map((o) => o.title)).toEqual(['Made in Hearth']);
+    expect((await all()).map((o) => o.title)).toEqual(['Made in Homewick']);
     expect(published).toContain('events');
     expect(writes()).toHaveLength(0);
     expect(g.live(CAL)).toHaveLength(2);
@@ -1595,21 +1595,21 @@ describe('disconnecting', () => {
     await sendOn();
     await setLinks([{ googleCalendarId: CAL, pushTarget: true }]);
     const list = await all();
-    expect(list.map((o) => o.title)).toEqual(['From Google', 'Made in Hearth', 'Bank holiday']);
-    expect(list.find((o) => o.title === 'Made in Hearth')!.id).toBe(made.id);
+    expect(list.map((o) => o.title)).toEqual(['From Google', 'Made in Homewick', 'Bank holiday']);
+    expect(list.find((o) => o.title === 'Made in Homewick')!.id).toBe(made.id);
     expect(g.live(CAL)).toHaveLength(2);
 
     // And both are in step again.
-    await t.api('PATCH', `/api/events/${made.id}`, { title: 'Made in Hearth, edited' });
+    await t.api('PATCH', `/api/events/${made.id}`, { title: 'Made in Homewick, edited' });
     await settle();
-    expect(g.live(CAL).map((e) => e.summary).sort()).toEqual(['From Google', 'Made in Hearth, edited']);
+    expect(g.live(CAL).map((e) => e.summary).sort()).toEqual(['From Google', 'Made in Homewick, edited']);
   });
 
   it('removes a calendar’s events when it is unticked, leaving Google alone', async () => {
     await seeded();
     const status = await setLinks([{ googleCalendarId: CAL }]);
     expect(status.links.map((l) => l.googleCalendarId)).toEqual([CAL]);
-    expect((await all()).map((o) => o.title)).toEqual(['From Google', 'Made in Hearth']);
+    expect((await all()).map((o) => o.title)).toEqual(['From Google', 'Made in Homewick']);
     expect(writes()).toHaveLength(0);
     expect(g.live('holidays@group.example')).toHaveLength(1);
   });
@@ -1675,7 +1675,7 @@ describe('mapping', () => {
     expect(body.recurrence).toEqual(['RRULE:FREQ=DAILY;COUNT=5', 'EXDATE;TZID=America/New_York:20260702T090000']);
   });
 
-  it('round-trips a rule’s end date between Google’s UTC and Hearth’s wall clock', () => {
+  it('round-trips a rule’s end date between Google’s UTC and Homewick’s wall clock', () => {
     const draft = fromGoogle({ ...timed('x', 'Club', '2026-06-02T09:00:00+01:00', '2026-06-02T10:00:00+01:00'), recurrence: ['RRULE:FREQ=WEEKLY;UNTIL=20260728T080000Z'] }, tz)!;
     expect(draft.rrule).toBe('FREQ=WEEKLY;UNTIL=20260728T090000Z');
     expect(toGoogle(draft, tz).recurrence).toEqual(['RRULE:FREQ=WEEKLY;UNTIL=20260728T080000Z']);
@@ -1709,9 +1709,9 @@ describe('sending to Google is a separate switch, off by default', () => {
     expect((await t.api('PATCH', `/api/events/${fromGoogle.id}`, { title: 'Changed' })).status).toBe(403);
     expect((await t.api('DELETE', `/api/events/${fromGoogle.id}`)).status).toBe(403);
 
-    // Events made in Hearth stay in Hearth.
-    const made = await create({ title: 'Made in Hearth', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [t.admin.id] });
-    await t.api('PATCH', `/api/events/${made.id}`, { title: 'Made in Hearth, edited' });
+    // Events made in Homewick stay in Homewick.
+    const made = await create({ title: 'Made in Homewick', start: '2026-07-05T09:00:00.000Z', end: '2026-07-05T10:00:00.000Z', memberIds: [t.admin.id] });
+    await t.api('PATCH', `/api/events/${made.id}`, { title: 'Made in Homewick, edited' });
     await t.api('DELETE', `/api/events/${made.id}`);
     await sync();
     expect(writes()).toHaveLength(0);
@@ -1909,7 +1909,7 @@ describe('clashes are shown, with which version was kept', () => {
   }
   const status = async () => (await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body;
 
-  it('records Google’s newer change winning, and Hearth’s', async () => {
+  it('records Google’s newer change winning, and Homewick’s', async () => {
     const { event, googleId } = await seeded();
     g.put(CAL, { id: googleId, summary: 'Dentist — rescheduled' }, Date.now() + HOUR);
     await t.api('PATCH', `/api/events/${event.id}`, { title: 'Dentist (Alex)' });
@@ -1917,11 +1917,11 @@ describe('clashes are shown, with which version was kept', () => {
     expect((await status()).conflicts).toMatchObject([{ eventId: event.id, title: 'Dentist — rescheduled', kept: 'google', kind: 'changed' }]);
 
     g.put(CAL, { id: googleId, summary: 'Old Google edit' }, Date.now() - HOUR);
-    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Hearth is newer' });
+    await t.api('PATCH', `/api/events/${event.id}`, { title: 'Homewick is newer' });
     await settle();
     const after = (await status()).conflicts!;
     expect(after.map((c) => [c.kept, c.title])).toEqual([
-      ['hearth', 'Hearth is newer'],
+      ['hearth', 'Homewick is newer'],
       ['google', 'Dentist — rescheduled'],
     ]);
 
@@ -1940,7 +1940,7 @@ describe('clashes are shown, with which version was kept', () => {
     expect((await status()).conflicts).toMatchObject([{ title: 'Dentist — do not delete', kept: 'google', kind: 'deleted' }]);
   });
 
-  it('is not a clash when Google only changed something Hearth does not carry', async () => {
+  it('is not a clash when Google only changed something Homewick does not carry', async () => {
     const { event, googleId } = await seeded();
     g.put(CAL, { id: googleId, colorId: '5' } as Partial<GoogleEvent> & { id: string }, Date.now() + HOUR);
     await t.api('PATCH', `/api/events/${event.id}`, { title: 'Dentist (Alex)' });
@@ -2018,7 +2018,7 @@ describe('removing a family member', () => {
   });
 });
 
-describe('a deletion at Google while a Hearth edit was waiting', () => {
+describe('a deletion at Google while a Homewick edit was waiting', () => {
   it('lets the deletion win and shows it as a clash', async () => {
     await ready();
     const event = await create({ title: 'Dentist', start: '2026-07-01T09:00:00.000Z', end: '2026-07-01T09:30:00.000Z', memberIds: [t.admin.id] });
@@ -2132,7 +2132,7 @@ describe('putting a deleted event back from Recently deleted', () => {
     const before = (await all()).map((o) => [o.title, o.start]);
     expect(before).toHaveLength(4);
     const series = (await all()).find((o) => o.title === 'Chess club')!;
-    // Deleted in Hearth; the deletion can't reach Google before sending is switched off, so Google keeps the series.
+    // Deleted in Homewick; the deletion can't reach Google before sending is switched off, so Google keeps the series.
     g.once((c) => c.method === 'DELETE', () => 'network');
     expect((await t.api('DELETE', `/api/events/${series.id}`)).status).toBe(200);
     await settle();

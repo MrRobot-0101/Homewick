@@ -6,13 +6,13 @@
  *    their first MOT by the third anniversary of first registration.
  *  - Northern Ireland (DVA): cars and motorcycles at four years.
  *  - Vehicles built or first registered more than 40 years ago may not need one (historic vehicles,
- *    as long as they have not been substantially changed). Hearth says "may", never "does not".
- *  - Anything else (goods vehicles over 3,500 kg, taxis, buses, NI vans…) differs: Hearth says
+ *    as long as they have not been substantially changed). Homewick says "may", never "does not".
+ *  - Anything else (goods vehicles over 3,500 kg, taxis, buses, NI vans…) differs: Homewick says
  *    "check the official guidance" rather than guess.
  *
  * Which date wins: DVLA's MOT expiry beats a worked-out date, and a worked-out date beats nothing.
  */
-import type { IsoDate, MotJurisdiction, VehicleType } from '@hearth/shared';
+import type { IsoDate, MotJurisdiction, VehicleType } from '@homewick/shared';
 import { addMonths, isRealDate } from './dates.js';
 
 export const VEHICLE_TYPES = ['car', 'van', 'motorcycle', 'motorhome', 'other'] as const;
@@ -27,7 +27,7 @@ export const GUIDANCE = {
 const TYPE_WORDS: Record<VehicleType, string> = { car: 'car', van: 'light van', motorcycle: 'motorcycle', motorhome: 'motor caravan', other: 'vehicle' };
 const PLACE: Record<MotJurisdiction, string> = { gb: 'Great Britain', ni: 'Northern Ireland' };
 
-/** Years from first registration to the first MOT, or null where Hearth should not guess. */
+/** Years from first registration to the first MOT, or null where Homewick should not guess. */
 export function firstMotYears(jurisdiction: MotJurisdiction, type: VehicleType): number | null {
   if (jurisdiction === 'gb') return type === 'other' ? null : 3;
   return type === 'car' || type === 'motorcycle' ? 4 : null;
@@ -60,7 +60,7 @@ export interface MotRules {
   firstMotDue: IsoDate | null;
   /** 40 years or more since first registration (or manufacture). */
   historic: boolean;
-  /** Hearth cannot be sure for this vehicle: point at the official guidance. */
+  /** Homewick cannot be sure for this vehicle: point at the official guidance. */
   checkGuidance: boolean;
   /** The rule in plain words. */
   rule: string;

@@ -4,7 +4,7 @@
  * Features call `outbox.send(change)` instead of `api.post/patch/delete` for the few changes that are
  * safe to keep for later (ticking and adding list items, editing an item, ticking chores, "fed"). The
  * change is written to IndexedDB first and then sent, oldest first, each with its own request id
- * (`X-Hearth-Request-Id`) so a repeat after a time-out is never applied twice. `send` resolves with the
+ * (`X-Homewick-Request-Id`) so a repeat after a time-out is never applied twice. `send` resolves with the
  * server's answer when it went straight through, or `null` when it is waiting for the connection (the
  * screen keeps showing it: see ./overlay.ts). A change the server refuses straight away rejects as
  * before; one refused after waiting (someone else changed it first, it was removed, …) is kept aside
@@ -14,7 +14,7 @@
  * it fails at once with "This needs a connection".
  */
 import { useSyncExternalStore } from 'react';
-import { REQUEST_ID_HEADER, type Topic } from '@hearth/shared';
+import { REQUEST_ID_HEADER, type Topic } from '@homewick/shared';
 import { apiRequest, ApiRequestError, setResponseOverlay } from '../api';
 import { queryClient } from '../queryClient';
 import {

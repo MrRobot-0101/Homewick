@@ -7,7 +7,7 @@
  * unsubscribe/social/footer link, and a code only when the email says "code". Nothing is invented: a field
  * the email does not state stays empty. No AI.
  */
-import type { IsoDate, OfferDraft } from '@hearth/shared';
+import type { IsoDate, OfferDraft } from '@homewick/shared';
 import { zonedToUtc } from '../../../core/util.js';
 import { parsePrice } from '../deals.js';
 import { decodeEntities, htmlToText, truncate } from '../text.js';

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { DiscoverSourceRun, IsoDateTime } from '@hearth/shared';
+import type { DiscoverSourceRun, IsoDateTime } from '@homewick/shared';
 import type { Migration } from '../../../core/types.js';
 
 /**

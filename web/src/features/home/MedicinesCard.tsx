@@ -1,4 +1,4 @@
-import type { MedicineDoseDue } from '@hearth/shared';
+import type { MedicineDoseDue } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { useMedicinesToday } from '../medicines/api';

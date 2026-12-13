@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AssistantStreamEvent, EmberMemory, EmberMemoryState, EmberPersonal } from '@hearth/shared';
+import type { AssistantStreamEvent, EmberMemory, EmberMemoryState, EmberPersonal } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { pruneEmber } from './jobs.js';
 import { memoryContext, memoryProblem } from './memory.js';

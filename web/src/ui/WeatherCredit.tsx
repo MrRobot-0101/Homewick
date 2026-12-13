@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import type { WeatherForecast } from '@hearth/shared';
+import type { WeatherForecast } from '@homewick/shared';
 
 /**
  * Who the forecast came from ("Weather data from MET Norway, CC BY 4.0"). The provider's licence asks for it

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEv
 import clsx from 'clsx';
 import { format } from 'date-fns';
 import { CircleAlert, MoreVertical, Paperclip, Plus, RotateCw, X } from 'lucide-react';
-import type { Attachment, ID } from '@hearth/shared';
+import type { Attachment, ID } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Button, IconButton, SectionTitle, Spinner, toast } from '../../ui';

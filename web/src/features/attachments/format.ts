@@ -1,4 +1,4 @@
-import type { Attachment, SessionRole } from '@hearth/shared';
+import type { Attachment, SessionRole } from '@homewick/shared';
 
 /** What the file picker offers by default: pictures, PDFs and common documents. */
 export const DEFAULT_ACCEPT = 'image/*,application/pdf,text/plain,.pdf,.txt,.csv,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp';

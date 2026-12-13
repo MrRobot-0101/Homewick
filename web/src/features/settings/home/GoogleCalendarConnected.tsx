@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { AlertTriangle, Download, GitMerge, RefreshCw, SlidersHorizontal, Unplug } from 'lucide-react';
 import clsx from 'clsx';
-import type { Category, GoogleCalendarInfo, GoogleCalendarLink, GoogleCalendarLinkInput, GoogleSyncConflict, GoogleSyncDirection, GoogleSyncStatus, ID } from '@hearth/shared';
+import type { Category, GoogleCalendarInfo, GoogleCalendarLink, GoogleCalendarLinkInput, GoogleSyncConflict, GoogleSyncDirection, GoogleSyncStatus, ID } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useCategories } from '../../../lib/hooks';
@@ -13,7 +13,7 @@ import './google.css';
 import { Callout, ChoiceGroup, Group, Meta, Panel } from './parts';
 import { plural, relativeTime } from './util';
 
-/** One line of the list: a calendar on the Google account, linked to Hearth or not. */
+/** One line of the list: a calendar on the Google account, linked to Homewick or not. */
 interface Row {
   id: string;
   name: string;
@@ -145,7 +145,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   const current = (): GoogleCalendarLinkInput[] => status.links.map((l) => ({ googleCalendarId: l.googleCalendarId }));
 
   const tick = (row: Row) => {
-    // While sending to Google is on, the first calendar that can take changes also receives new Hearth events.
+    // While sending to Google is on, the first calendar that can take changes also receives new Homewick events.
     const takeNew = sending && row.writable && !status.links.some((l) => l.pushTarget);
     save.mutate({
       links: [...current(), { googleCalendarId: row.id, ...(takeNew ? { pushTarget: true } : {}) }],
@@ -168,7 +168,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   const saveOptions = (row: Row, changes: Omit<GoogleCalendarLinkInput, 'googleCalendarId'>) => {
     const links = current().map((l) => {
       if (l.googleCalendarId === row.id) return { ...l, ...changes };
-      // Only one calendar takes new Hearth events: choosing this one moves it off the others.
+      // Only one calendar takes new Homewick events: choosing this one moves it off the others.
       return changes.pushTarget ? { ...l, pushTarget: false } : l;
     });
     save.mutate({ links, busy: row.id, done: 'Saved' }, { onSuccess: () => setEditing(null) });
@@ -494,7 +494,7 @@ function DisconnectModal({ status, onClose }: { status: GoogleSyncStatus; onClos
   );
 }
 
-/** Clashes: the same event changed in Hearth and in Google before they caught up, and which version was kept. */
+/** Clashes: the same event changed in Homewick and in Google before they caught up, and which version was kept. */
 function ConflictList({ conflicts, busy, onDismiss }: { conflicts: GoogleSyncConflict[]; busy: boolean; onDismiss: (ids?: ID[]) => void }) {
   return (
     <Callout

@@ -1,12 +1,12 @@
 /**
- * The areas of Hearth: one list that drives the sidebar, the phone's tab bar, the "More" sheet,
- * route guards and Settings → Areas of Hearth. An area switched off by the household, or one that
+ * The areas of Homewick: one list that drives the sidebar, the phone's tab bar, the "More" sheet,
+ * route guards and Settings → Areas of Homewick. An area switched off by the household, or one that
  * is for adults when a child is signed in, simply is not there.
  */
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Car, Compass, Gift, Home, Images, Lightbulb, ListChecks, PawPrint, PiggyBank, Pill, Plane, ReceiptText, Settings, Sparkles, SprayCan, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
-import type { MemberPrefs, ModuleKey } from '@hearth/shared';
+import type { MemberPrefs, ModuleKey } from '@homewick/shared';
 import { api } from '../lib/api';
 import { useAssistantStatus } from '../features/assistant/data';
 import { useAuth } from '../lib/auth';

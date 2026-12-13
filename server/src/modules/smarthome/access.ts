@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { ID, SmartAccess, SmartAccessChoice, SmartHeatingLimit, SmartPermissions } from '@hearth/shared';
+import type { ID, SmartAccess, SmartAccessChoice, SmartHeatingLimit, SmartPermissions } from '@homewick/shared';
 import type { AuthContext } from '../../core/types.js';
 import { badRequest, notFound, parse } from '../../core/util.js';
 import { readHeating } from './read.js';

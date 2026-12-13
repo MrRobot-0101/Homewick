@@ -8,7 +8,7 @@
  * photo never takes its neighbours down with it.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ID, Photo } from '@hearth/shared';
+import type { ID, Photo } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
 import { addPhotosToCache, keys } from './data';

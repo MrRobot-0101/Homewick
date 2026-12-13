@@ -7,7 +7,7 @@ import type {
   WeatherForecast,
   WeatherHour,
   WeatherNow,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { localDate, nowIso, zonedToUtc } from '../../core/util.js';
 import { providerDefinition } from '../../core/providers/registry.js';

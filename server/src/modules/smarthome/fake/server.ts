@@ -1,6 +1,6 @@
 /**
  * A fake Home Assistant for tests and for looking at the Smart home pages without a real
- * house: the REST and WebSocket subset Hearth uses, with the same shapes and the same
+ * house: the REST and WebSocket subset Homewick uses, with the same shapes and the same
  * sign-in rules, serving the house in `house.ts`.
  *
  *   const ha = await startFakeHomeAssistant({ token: 'secret' });

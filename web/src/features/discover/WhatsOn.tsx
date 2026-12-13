@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { CalendarDays, CalendarPlus, CalendarSearch, Clock, ExternalLink, MapPin, Ticket } from 'lucide-react';
-import type { IsoDate, NearbyEvent, NearbyEventCategory } from '@hearth/shared';
+import type { IsoDate, NearbyEvent, NearbyEventCategory } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, LoadingBlock, TextInput } from '../../ui';

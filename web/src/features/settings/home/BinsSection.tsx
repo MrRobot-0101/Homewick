@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { BellRing, CalendarCog, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import type { Bin, BinCollection, ID } from '@hearth/shared';
+import type { Bin, BinCollection, ID } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useEntitled } from '../../../lib/licence';

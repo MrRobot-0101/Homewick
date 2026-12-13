@@ -1,7 +1,7 @@
 import { format, parseISO } from 'date-fns';
 import { Droplets, Umbrella } from 'lucide-react';
 import clsx from 'clsx';
-import type { WeatherForecast, WeatherHour } from '@hearth/shared';
+import type { WeatherForecast, WeatherHour } from '@homewick/shared';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { useClock, useToday } from '../time';
 import { WeatherIcon, WET } from '../WeatherIcon';

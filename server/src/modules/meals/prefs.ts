@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Allergen, Diet, ID, MealSettings, MemberFoodPrefs, RecipeCost } from '@hearth/shared';
+import type { Allergen, Diet, ID, MealSettings, MemberFoodPrefs, RecipeCost } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { forbidden, nowIso, parse } from '../../core/util.js';
 import { ALLERGENS, DIETS, type Eater } from './flags.js';

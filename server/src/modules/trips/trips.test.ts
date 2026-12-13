@@ -14,7 +14,7 @@ import type {
   TripPlanItem,
   TripSpend,
   TripSummary,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { sendDocumentWarnings } from './index.js';
 import { addMonths, addYears, checkPassport, countryList, daysBetween, documentStatus, isRealDate, ruleForCountry } from './rules.js';
@@ -289,7 +289,7 @@ describe('passport checks', () => {
   });
 
   it('countries that only need the passport to last the stay: no six-month rule is invented', () => {
-    // Back on 7 August 2027: a passport running to that day meets the rule Hearth knows (and says to check GOV.UK).
+    // Back on 7 August 2027: a passport running to that day meets the rule Homewick knows (and says to check GOV.UK).
     const r = checkPassport('stay', uk('2018-01-01', '2027-08-07'), trip, 'Sam', { country: 'United States' });
     expect(r).toMatchObject({ level: 'ok', code: 'usual-rule' });
     expect(`${r.title} ${r.detail}`).not.toMatch(/six months/i);

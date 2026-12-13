@@ -40,7 +40,7 @@ import type {
   ID,
   IsoDate,
   SessionRole,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../../core/types.js';
 import { addDays, badRequest, httpError, localDate, notFound, parse, zonedToUtc } from '../../../core/util.js';
 import type { BinsInternals } from '../bins.js';

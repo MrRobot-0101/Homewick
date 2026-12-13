@@ -10,7 +10,7 @@
  *   - switchable: the household (Settings → Ember AI) and each person can turn memory off. Off means
  *     memories are not used or added; people can still see and delete theirs.
  */
-import type { EmberConfig, EmberMemory, EmberPersonal, EmberSafetySettings, EmberRule, ID } from '@hearth/shared';
+import type { EmberConfig, EmberMemory, EmberPersonal, EmberSafetySettings, EmberRule, ID } from '@homewick/shared';
 import { oneLine } from './format.js';
 import { checkInput } from './safety/index.js';
 import { variants } from './safety/normalise.js';

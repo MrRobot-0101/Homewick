@@ -17,7 +17,7 @@ import type {
   ID,
   SafeguardingChild,
   SafeguardingTranscript,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';

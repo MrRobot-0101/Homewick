@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { Copy, ExternalLink, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
-import type { ID, TripBooking, TripDetail } from '@hearth/shared';
+import type { ID, TripBooking, TripDetail } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Modal, toast, toastError } from '../../ui';
 import { PlusBadge, PlusLock } from '../../lib/licence';

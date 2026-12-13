@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ActivityPage, DeletedItem, SearchHit, SearchResults } from '@hearth/shared';
+import type { ActivityPage, DeletedItem, SearchHit, SearchResults } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { as, displayCookie } from '../../test/scenario-kit.js';
 import { platformOf, tidyPlatform } from './index.js';

@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { CostFrequency, IsoDate, PetCostKind, PetHealthType, PetMedication, PetRecordKind, PetSpecies } from '@hearth/shared';
+import type { CostFrequency, IsoDate, PetCostKind, PetHealthType, PetMedication, PetRecordKind, PetSpecies } from '@homewick/shared';
 
 /**
  * The household's time zone (from settings), so "today" is the family's today even on a phone abroad.
@@ -170,5 +170,5 @@ export function limitsText(m: Pick<PetMedication, 'minHoursBetween' | 'maxDoses'
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Said when a medicine has no limits: Hearth never suggests a dose of its own. */
+/** Said when a medicine has no limits: Homewick never suggests a dose of its own. */
 export const NO_LIMITS_TEXT = "No limits set — follow your vet's instructions.";

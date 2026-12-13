@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, PartyPopper } from 'lucide-react';
 import clsx from 'clsx';
-import type { ID, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, ListItem, ListWithItems } from '@homewick/shared';
 import { useListItemToggle } from '../data';
 import { FitList } from '../fit';
 import { showNotice } from '../kiosk';

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { BellRing, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
-import type { ID, Member, Place, PlaceReminder, PlaceReminderInput } from '@hearth/shared';
+import type { ID, Member, Place, PlaceReminder, PlaceReminderInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Button, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SegmentedControl, Select, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { addDays, format, parseISO, startOfWeek } from 'date-fns';
 import { ChevronLeft, ChevronRight, Clock, Plus, X } from 'lucide-react';
-import type { PetWalkSlot } from '@hearth/shared';
+import type { PetWalkSlot } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, TextInput, toast } from '../../ui';

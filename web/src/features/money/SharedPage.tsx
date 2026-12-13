@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { ArrowRight, HandCoins, Plus, Trash2 } from 'lucide-react';
-import type { ExpenseSplitMode, ID, Member, SharedExpense, SharedExpensesView } from '@hearth/shared';
+import type { ExpenseSplitMode, ID, Member, SharedExpense, SharedExpensesView } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, Field, Modal, SectionTitle, SegmentedControl, TextInput, confirmDialog, toast, toastError } from '../../ui';
