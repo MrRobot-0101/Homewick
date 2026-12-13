@@ -126,7 +126,7 @@ COPY --from=build /app/web/dist web/dist
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
 
 # All state lives in /data (homewick.db + photos/ + attachments/; an install from
-# before 0.9 also keeps its original hearth.db there, see docs/BACKUP.md). Homewick's own
+# before 0.8.7 also keeps its original hearth.db there, see docs/BACKUP.md). Homewick's own
 # nightly backups go to /backups when BACKUP_DIR=/backups (compose.yaml
 # mounts a separate volume there); otherwise to /data/backups. Run as the
 # unprivileged "node" user (uid 1000) that the base image provides.

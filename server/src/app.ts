@@ -90,7 +90,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (state === 'fresh' && !config.demo) {
       app.log.warn(
         `No household data in ${config.dataDir} yet, so this is a new household. If you expected an existing one, stop Homewick now: ` +
-          'its data folder or volume is not attached (see "Switching to the 0.9 compose.yaml" in docs/INSTALL.md).',
+          'its data folder or volume is not attached (see "Switching to the 0.8.7 compose.yaml" in docs/INSTALL.md).',
       );
     }
   }

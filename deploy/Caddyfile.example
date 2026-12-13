@@ -20,7 +20,7 @@ homewick.example.com {
 	@compressible not path /api/stream /api/assistant/chat
 	encode @compressible zstd gzip
 
-	# "homewick" is the Compose service name (in a compose.yaml from before 0.9: "hearth"). Outside Docker use 127.0.0.1:4000.
+	# "homewick" is the Compose service name (in a compose.yaml from before 0.8.7: "hearth"). Outside Docker use 127.0.0.1:4000.
 	# Caddy passes the original address and scheme on (X-Forwarded-*) and
 	# streams live updates without buffering. Homewick believes those headers
 	# only from an address HOMEWICK_TRUST_PROXY lists: in Docker, set

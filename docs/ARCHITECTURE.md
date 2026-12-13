@@ -182,13 +182,13 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 | Path | What |
 | --- | --- |
 | `homewick.db` (+ `-wal`, `-shm`) | The SQLite database: every record, settings and keys. Migrations are recorded in `_migrations`. |
-| `hearth.db`, `database-migration.json` | Installs from before 0.9 only: the original database, left unchanged when it was copied to `homewick.db` (`core/datafile.ts`), and the record of that copy. |
+| `hearth.db`, `database-migration.json` | Installs from before 0.8.7 only: the original database, left unchanged when it was copied to `homewick.db` (`core/datafile.ts`), and the record of that copy. |
 | `photos/<albumId>/<photoId>.original.<ext>` | The photo as uploaded. Location is removed on the way out unless its private album keeps it. |
 | `photos/<albumId>/<photoId>.display.webp`, `.thumb.webp` | Renditions (about 1920 px and 400 px). |
 | `attachments/<id>.file` | An attached document, byte for byte (no extension; the type is in the database). |
 | `attachments/<id>.thumb.jpg` | Preview, pictures only. |
 | `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
-| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.9 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
+| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.8.7 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
 
 Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
 `BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
