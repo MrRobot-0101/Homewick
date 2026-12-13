@@ -614,7 +614,7 @@ const mod: HomewickModule = {
       }
 
       app.bus.publish('albums');
-      if (skipped.length) reply.header('x-hearth-skipped', String(skipped.length));
+      if (skipped.length) reply.header('x-homewick-skipped', String(skipped.length));
       const n = imported.length;
       record(req, 'created', PHOTO_RECORD, imported[0].photoId, album, `${whoDid(app, req)} added ${n === 1 ? 'a photo' : `${n} photos`} to “${album.title}”`, `/photos/${album.id}`);
       quota.afterUpload();

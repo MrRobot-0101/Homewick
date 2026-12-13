@@ -86,17 +86,17 @@ describe('demo mode', () => {
   it('trusts a visitor’s browser at once: the isolated demo, with the sample household', async () => {
     const visitor = await app.inject({ method: 'GET', url: '/api/auth/status' });
     expect(visitor.json().device).toMatchObject({ status: 'approved', via: 'demo' });
-    expect(String(visitor.headers['set-cookie'])).toContain('hearth_device=');
+    expect(String(visitor.headers['set-cookie'])).toContain('homewick_device=');
   });
 
   it('fails closed: without its demo folder mark, visitors need approval like anywhere else', async () => {
-    const marker = path.join(dataDir, '.hearth-demo');
+    const marker = path.join(dataDir, '.homewick-demo');
     const saved = fs.readFileSync(marker);
     fs.rmSync(marker);
     try {
       const visitor = await app.inject({ method: 'GET', url: '/api/auth/status' });
       expect(visitor.json()).toMatchObject({ device: { status: 'none' }, members: [], householdName: '' });
-      expect(String(visitor.headers['set-cookie'] ?? '')).not.toContain('hearth_device=');
+      expect(String(visitor.headers['set-cookie'] ?? '')).not.toContain('homewick_device=');
     } finally {
       fs.writeFileSync(marker, saved);
     }

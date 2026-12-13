@@ -40,7 +40,7 @@
  * account (same calendar id + event id, or the same iCalUID — an invitation
  * both parents hold) is attached to the existing Homewick event as a "mirror"
  * row: followed, never written to. Events Homewick created carry
- * `extendedProperties.private.hearthId`, and events from Google keep their
+ * `extendedProperties.private.homewickId` (`hearthId` before 0.8.7, still read), and events from Google keep their
  * iCalUID as the Homewick event's `uid`, so reconnecting an account re-attaches
  * instead of duplicating.
  *
@@ -181,7 +181,7 @@ export interface Engine {
 const unique = <T>(list: T[]): T[] => [...new Set(list)];
 
 /** An id Google accepts for a new event: base32hex characters only (a–v, 0–9). */
-const newGoogleEventId = (): string => `hearth${crypto.randomBytes(13).toString('hex')}`;
+const newGoogleEventId = (): string => crypto.randomBytes(16).toString('hex');
 
 const isGone = (err: unknown): boolean => err instanceof GoogleApiError && (err.status === 404 || err.status === 410);
 const isStatus = (err: unknown, status: number): boolean => err instanceof GoogleApiError && err.status === status;
@@ -703,7 +703,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       let created: GoogleEvent;
       try {
         created = await withToken(account.id, (t) =>
-          insertEvent(state.fetch, t, calendarId, { id: m.googleEventId, ...forInsert(body), extendedProperties: { private: { hearthId: e.id } } }),
+          insertEvent(state.fetch, t, calendarId, { id: m.googleEventId, ...forInsert(body), extendedProperties: { private: { homewickId: e.id } } }),
         );
       } catch (err) {
         if (!isStatus(err, 409)) throw err;
@@ -990,8 +990,8 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     }
 
     // 3. A Homewick event this Google event was made from, whose tie was lost (the account was disconnected and connected again).
-    const hearthId = g.extendedProperties?.private?.hearthId;
-    const own = typeof hearthId === 'string' && hearthId ? cal.event(hearthId) : null;
+    const madeFrom = g.extendedProperties?.private?.homewickId ?? g.extendedProperties?.private?.hearthId;
+    const own = typeof madeFrom === 'string' && madeFrom ? cal.event(madeFrom) : null;
     if (own && own.source === 'local' && !gs.eventLinksOfEvent(own.id).some((r) => r.accountId === account.id && !r.cancelled)) {
       const row = gs.insertEventLink({ ...base, eventId: own.id, origin: 'hearth', byRule: link.pushTarget });
       if (Date.parse(g.updated ?? '') > Date.parse(own.updatedAt)) return writeFromGoogle(link, row, own, g, draft);

@@ -294,7 +294,9 @@ export const PRICE_CAP_PAYMENT_WORDS: Record<(typeof PRICE_CAP_PAYMENT_TYPES)[nu
   prepayment: 'prepayment',
 };
 /** The format name a price-cap file must declare (see `EnergyPriceCapFile` in @homewick/shared). */
-export const PRICE_CAP_FILE_FORMAT = 'hearth-energy-price-cap';
+export const PRICE_CAP_FILE_FORMAT = 'homewick-energy-price-cap';
+/** The format's name before 0.8.7: files that still say it are read the same way. */
+export const LEGACY_PRICE_CAP_FILE_FORMAT = 'hearth-energy-price-cap';
 /** How often an enabled price-cap file is fetched again. */
 export const PRICE_CAP_FETCH_EVERY_MS = 24 * 60 * 60_000;
 /** A price-cap file bigger than this is refused (a real one is a few kilobytes). */

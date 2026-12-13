@@ -497,7 +497,7 @@ export function SetPinPage() {
 
 /* ───────────────────────────── A device the household has not approved ───────────────────────────── */
 
-const CODE_KEY = 'hearth-pair-code';
+const CODE_KEY = 'homewick-pair-code';
 
 /** The pairing code this browser is showing, kept across a reload until it lapses (it is useless anywhere else). */
 function savedCode(): string | null {

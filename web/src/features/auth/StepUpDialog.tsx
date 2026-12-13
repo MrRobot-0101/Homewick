@@ -22,7 +22,7 @@ import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, Field, Modal, TextInput } from '../../ui';
 import './auth.css';
 
-export const STEP_UP_HEADER = 'X-Hearth-Step-Up';
+export const STEP_UP_HEADER = 'X-Homewick-Step-Up';
 
 /** The calls a step-up action may make: the same shape as `api`, with the one-time header added. */
 export type StepUpClient = Pick<typeof api, 'post' | 'patch' | 'put' | 'delete'>;

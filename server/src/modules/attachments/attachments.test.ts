@@ -591,7 +591,7 @@ describe('attachments: what may be uploaded', () => {
     );
     expect(res.status).toBe(200);
     expect((res.body as Attachment[]).map((a) => a.name)).toEqual(['ok.png', 'ok.pdf']);
-    expect(res.headers['x-hearth-skipped']).toBe('2');
+    expect(res.headers['x-homewick-skipped']).toBe('2');
     expect(storedFiles(t).length).toBe(before + 3); // two files and one thumbnail
     expect(tmpFiles(t)).toEqual([]);
 

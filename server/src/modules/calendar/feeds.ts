@@ -239,9 +239,10 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     store.transaction(() => {
       for (const draft of drafts) {
         // Homewick's own export lists birthdays; they already exist here as family birthdays.
-        if (/^birthday-.+@hearth(#|$)/.test(draft.uid)) continue;
-        // Re-importing a file refreshes what it brought in last time instead of duplicating it.
-        const own = /^(.+)@hearth$/.exec(draft.uid);
+        if (/^birthday-.+@(homewick|hearth)(#|$)/.test(draft.uid)) continue;
+        // Re-importing a file refreshes what it brought in last time instead of duplicating it (exports from
+        // before 0.8.7 end their UIDs in @hearth).
+        const own = /^(.+)@(?:homewick|hearth)$/.exec(draft.uid);
         const candidate = store.localByUid(draft.uid) ?? (own ? store.event(own[1]) : null);
         const before = candidate && candidate.source === 'local' ? candidate : null;
         const rrule = usableRule(draft, household);
@@ -357,7 +358,7 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     });
     return reply
       .header('content-type', 'text/calendar; charset=utf-8')
-      .header('content-disposition', 'inline; filename="hearth.ics"')
+      .header('content-disposition', 'inline; filename="homewick.ics"')
       .header('cache-control', 'private, max-age=300')
       .send(body);
   });

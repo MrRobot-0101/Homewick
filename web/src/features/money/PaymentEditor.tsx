@@ -78,7 +78,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
     setFrequency(p?.frequency ?? 'monthly');
     setDay(p?.paymentDay ? String(p.paymentDay) : '');
     setNextDate(p && p.frequency !== 'monthly' ? (p.nextDate ?? '') : '');
-    setAccount(p?.account ?? localStorage.getItem('hearth-money-last-account') ?? '');
+    setAccount(p?.account ?? localStorage.getItem('homewick-money-last-account') ?? '');
     setMemberIds(p?.memberIds ?? []);
     setEssential(p ? (p.essential ? 'essential' : 'nice') : startKind === 'subscription' ? 'nice' : 'essential');
     setContractEnd(p?.contractEnd ?? '');
@@ -169,7 +169,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
       { id: editing?.id, input },
       {
         onSuccess: (saved) => {
-          if (account.trim()) localStorage.setItem('hearth-money-last-account', account.trim());
+          if (account.trim()) localStorage.setItem('homewick-money-last-account', account.trim());
           toast(editing ? 'Saved' : `${saved.name} added`, 'success');
           onSaved?.(saved);
           onClose();

@@ -16,6 +16,7 @@ import { ExpirationPlugin } from 'workbox-expiration';
 import {
   API_CACHE,
   MEDIA_CACHE,
+  LEGACY_CACHES,
   MSG_CLEAR_PRIVATE,
   MSG_NAVIGATE,
   MSG_SKIP_WAITING,
@@ -41,6 +42,10 @@ self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | null)?.type;
   if (type === MSG_SKIP_WAITING) void self.skipWaiting();
   if (type === MSG_CLEAR_PRIVATE) event.waitUntil(clearPrivateCaches());
+});
+// Caches made under their names from before 0.8.7 are not used any more: delete them, with what they hold.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(Promise.all(LEGACY_CACHES.map((name) => caches.delete(name))));
 });
 
 cleanupOutdatedCaches();
@@ -93,7 +98,7 @@ registerRoute(
 
 /** Cached answers belong to whoever was signed in; drop them when that changes. */
 async function clearPrivateCaches(): Promise<void> {
-  await Promise.all([caches.delete(API_CACHE), caches.delete(MEDIA_CACHE), caches.delete(SHARE_CACHE)]);
+  await Promise.all([API_CACHE, MEDIA_CACHE, SHARE_CACHE, ...LEGACY_CACHES].map((name) => caches.delete(name)));
 }
 
 registerRoute(
@@ -130,7 +135,7 @@ self.addEventListener('push', (event) => {
       icon: '/icons/icon-192.png',
       badge: '/icons/badge-96.png',
       // One system notification per Homewick notification: a re-delivery replaces rather than stacks.
-      tag: data.id ? `hearth-${data.id}` : undefined,
+      tag: data.id ? `homewick-${data.id}` : undefined,
       lang: 'en-GB',
       data,
     }),

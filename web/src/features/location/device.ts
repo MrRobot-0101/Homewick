@@ -11,8 +11,8 @@ import type { LocationUpdate } from '@homewick/shared';
 /** "unsupported" = no geolocation here at all (old browser, or not a secure origin). */
 export type DevicePermission = 'granted' | 'prompt' | 'denied' | 'unsupported';
 
-const GRANTED_FLAG = 'hearth.location.granted';
-const CHANGE_EVENT = 'hearth:location-permission';
+const GRANTED_FLAG = 'homewick.location.granted';
+const CHANGE_EVENT = 'homewick:location-permission';
 
 interface CapacitorGlobal {
   isNativePlatform?: () => boolean;

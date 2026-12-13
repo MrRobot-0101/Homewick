@@ -20,7 +20,7 @@ interface AuthValue {
 
 const Ctx = createContext<AuthValue | null>(null);
 
-const STATUS_KEY = 'hearth-auth-status';
+const STATUS_KEY = 'homewick-auth-status';
 /** Whether this browser was trusted at the last check (so private caches are cleared once when that ends). */
 let hadTrust = true;
 
@@ -85,8 +85,8 @@ export function AuthProvider({
 
   useEffect(() => {
     const on = () => qc.invalidateQueries({ queryKey: ['auth-status'] });
-    window.addEventListener('hearth:unauthenticated', on);
-    return () => window.removeEventListener('hearth:unauthenticated', on);
+    window.addEventListener('homewick:unauthenticated', on);
+    return () => window.removeEventListener('homewick:unauthenticated', on);
   }, [qc]);
 
   if (!q.data) return <>{q.isError && !q.isFetching && failed ? failed(() => void q.refetch(), q.error) : fallback}</>;

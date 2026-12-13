@@ -1052,7 +1052,7 @@ describe('pushing to Google', () => {
       description: '',
       start: { dateTime: '2026-07-01T09:00:00.000Z', timeZone: 'Europe/London' },
       end: { dateTime: '2026-07-01T09:30:00.000Z', timeZone: 'Europe/London' },
-      extendedProperties: { private: { hearthId: res.body.id } },
+      extendedProperties: { private: { homewickId: res.body.id } },
     });
     expect(insert.json.id).toMatch(/^[a-v0-9]{5,}$/); // an id Google accepts, chosen by Homewick
     expect(insert.json).not.toHaveProperty('recurrence');
@@ -1149,7 +1149,7 @@ describe('pushing to Google', () => {
     expect(g.event(CAL, copy.id)!.recurrence![1]).toBe('EXDATE;TZID=Europe/London:20260616T090000,20260623T090000');
     const standIn = g.live(CAL).find((e) => e.id !== copy.id)!;
     expect(standIn).toMatchObject({ summary: 'Swimming gala', start: { dateTime: '2026-06-23T08:00:00.000Z' } });
-    expect(standIn.extendedProperties?.private?.hearthId).toBe(moved.body.id);
+    expect(standIn.extendedProperties?.private?.homewickId).toBe(moved.body.id);
 
     // What comes back on the next pull changes nothing and sends nothing.
     g.calls.length = 0;
@@ -1425,7 +1425,7 @@ describe('two connected parents', () => {
 
     expect(g.live(CAL).map((e) => e.summary)).toEqual(['Family film']);
     expect(g.live(SAM).map((e) => e.summary)).toEqual(['Family film']);
-    for (const copy of [...g.live(CAL), ...g.live(SAM)]) expect(copy.extendedProperties?.private?.hearthId).toBe(event.id);
+    for (const copy of [...g.live(CAL), ...g.live(SAM)]) expect(copy.extendedProperties?.private?.homewickId).toBe(event.id);
 
     // Both calendars now report "their" new event back to Homewick.
     g.calls.length = 0;
@@ -1603,6 +1603,20 @@ describe('disconnecting', () => {
     await t.api('PATCH', `/api/events/${made.id}`, { title: 'Made in Homewick, edited' });
     await settle();
     expect(g.live(CAL).map((e) => e.summary).sort()).toEqual(['From Google', 'Made in Homewick, edited']);
+  });
+
+  it('re-attaches an event Homewick sent to Google before 0.8.7 (marked hearthId)', async () => {
+    const { made } = await seeded();
+    await t.api('DELETE', '/api/gcal/connection');
+    // The copy in Google as an earlier version made it.
+    const copy = g.live(CAL).find((e) => e.summary === 'Made in Homewick')!;
+    copy.extendedProperties = { private: { hearthId: made.id } };
+    await connect();
+    await sendOn();
+    await setLinks([{ googleCalendarId: CAL, pushTarget: true }]);
+    const list = await all();
+    expect(list.filter((o) => o.title === 'Made in Homewick').map((o) => o.id)).toEqual([made.id]);
+    expect(g.live(CAL)).toHaveLength(2);
   });
 
   it('removes a calendar’s events when it is unticked, leaving Google alone', async () => {

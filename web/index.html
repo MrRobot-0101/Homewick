@@ -8,15 +8,27 @@
     <script>
       /* Palette and light/dark before the first paint (see src/lib/theme.ts), so there is no flash of the wrong colours. */
       (function () {
+        /* Keys saved before 0.8.7 start "hearth": rename them once, keeping their values (settings, nudges, the pairing code). */
+        try {
+          [localStorage, sessionStorage].forEach(function (st) {
+            for (var i = st.length - 1; i >= 0; i--) {
+              var k = st.key(i);
+              if (!k || !/^hearth[-.]/.test(k)) continue;
+              var n = 'homewick' + k.slice(6);
+              if (st.getItem(n) === null) st.setItem(n, st.getItem(k));
+              st.removeItem(k);
+            }
+          });
+        } catch (e) {}
         try {
           var ls = localStorage, ok = /^(woodland|coastal|terracotta|lavender|slate|classic)$/, sc = /^(system|light|dark)$/;
-          var c = JSON.parse(ls.getItem('hearth-appearance') || 'null') || {};
+          var c = JSON.parse(ls.getItem('homewick-appearance') || 'null') || {};
           if (!ok.test(c.palette)) {
             /* First start of this version: a household that already existed keeps Classic, a new one starts on Woodland. */
-            var st = JSON.parse(ls.getItem('hearth-auth-status') || 'null'), a = st && st.appearance;
+            var st = JSON.parse(ls.getItem('homewick-auth-status') || 'null'), a = st && st.appearance;
             c = { palette: a ? a.palette : st ? 'classic' : 'woodland', scheme: a ? a.scheme : 'system' };
           }
-          var p = c.display ? null : ls.getItem('hearth-palette'), s = c.display ? null : ls.getItem('hearth-theme');
+          var p = c.display ? null : ls.getItem('homewick-palette'), s = c.display ? null : ls.getItem('homewick-theme');
           p = ok.test(p) ? p : ok.test(c.palette) ? c.palette : 'woodland';
           s = sc.test(s) ? s : sc.test(c.scheme) ? c.scheme : 'system';
           if (s === 'system') s = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';

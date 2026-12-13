@@ -58,7 +58,7 @@ describe('demo places', () => {
   it('is served by the demo fixtures: places found, unknown postcodes are a 404 like the real service', async () => {
     const found = demoFixture(new URL('https://geocoding-api.open-meteo.com/v1/search?name=little'));
     expect(found?.status).toBe(200);
-    expect(found?.headers.get('x-hearth-simulated')).toBe('demo');
+    expect(found?.headers.get('x-homewick-simulated')).toBe('demo');
     expect(((await found!.json()) as { results: { name: string }[] }).results.map((r) => r.name)).toEqual(['Little Oakham']);
     expect(demoFixture(new URL('https://api.postcodes.io/postcodes/BS14DJ'))?.status).toBe(404);
     expect(demoFixture(new URL('https://api.postcodes.io/outcodes/LK3'))?.status).toBe(200);

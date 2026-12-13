@@ -101,7 +101,7 @@ export function createOffersIngest(store: OffersStore, today: () => IsoDate) {
       const next: OfferRow = {
         ...norm,
         id: prev?.id ?? newId(),
-        uid: prev?.uid ?? `${hash(`offer|${meta.sourceId}|${item.sourceOfferId}`, 24)}@hearth`,
+        uid: prev?.uid ?? `${hash(`offer|${meta.sourceId}|${item.sourceOfferId}`, 24)}@homewick`,
         // Last read from its source (for a 'needs-checking' item too: it was still listed then).
         lastVerifiedAt: at,
         verifiedBy: null,

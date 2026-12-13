@@ -60,7 +60,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
   }
   if (!res.ok) {
     const err = data as ApiError | undefined;
-    if (res.status === 401 && err?.error === 'unauthenticated') window.dispatchEvent(new Event('hearth:unauthenticated'));
+    if (res.status === 401 && err?.error === 'unauthenticated') window.dispatchEvent(new Event('homewick:unauthenticated'));
     throw new ApiRequestError(res.status, err?.error ?? 'error', err?.message ?? `Request failed (${res.status})`, data);
   }
   if (method === 'GET' && responseOverlay) return responseOverlay(path, data) as T;

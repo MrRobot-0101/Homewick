@@ -408,7 +408,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     const id = prev?.id ?? newId();
     const row: OfferRow = {
       id,
-      uid: prev?.uid ?? `${hash(`offer|${origin}|${id}`, 24)}@hearth`,
+      uid: prev?.uid ?? `${hash(`offer|${origin}|${id}`, 24)}@homewick`,
       sourceId: prev?.sourceId ?? origin,
       sourceKey: prev?.sourceKey ?? id,
       origin,

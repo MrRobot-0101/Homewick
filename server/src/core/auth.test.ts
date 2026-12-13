@@ -94,7 +94,7 @@ describe('core auth', () => {
 
   it("ignores a reverse proxy's own Authorization header and falls back to the session cookie", async () => {
     const res0 = await login(t, t.admin.id, TEST_PIN);
-    const token = res0.res.cookies.find((c) => c.name === 'hearth_session')!.value;
+    const token = res0.res.cookies.find((c) => c.name === 'homewick_session')!.value;
     const cookie = res0.cookie;
     for (const authorization of ['Basic cHJveHk6cHJveHk=', 'Bearer not-a-hearth-token']) {
       const res = await t.app.inject({ method: 'GET', url: '/api/members', headers: { cookie, authorization } });
@@ -218,7 +218,7 @@ describe('PINs', () => {
     const pinless = await asKid(gran.id);
     expect(pinless.status).toBe(403);
     expect(pinless.body.error).toBe('pin_not_set');
-    expect(pinless.res.cookies.find((c) => c.name === 'hearth_session')).toBeUndefined();
+    expect(pinless.res.cookies.find((c) => c.name === 'homewick_session')).toBeUndefined();
 
     const status = await call<AuthStatus>(t.app, t.deviceCookie, 'GET', '/api/auth/status');
     expect(status.body.members.find((m) => m.id === gran.id)!.canSignIn).toBe(false);
@@ -686,7 +686,7 @@ describe('step-up on a wall display', () => {
     const ms = Date.parse(grant.body.expiresAt) - Date.now();
     expect(ms).toBeGreaterThan(110_000);
     expect(ms).toBeLessThanOrEqual(120_000);
-    const headers = { 'x-hearth-step-up': grant.body.token };
+    const headers = { 'x-homewick-step-up': grant.body.token };
 
     // Another display cannot borrow it.
     expect((await call(app, kitchen.cookie, 'POST', '/api/test/medicine', undefined, headers)).body.error).toBe('step_up_required');
@@ -698,11 +698,19 @@ describe('step-up on a wall display', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('accepts the header under its name from before 0.8.7 (a web app still open since the update)', async () => {
+    const hall = await pair();
+    const grant = await stepUp(hall.cookie, adminId, TEST_PIN);
+    const done = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-hearth-step-up': grant.body.token });
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ memberId: adminId, viaDisplay: true });
+  });
+
   it('runs out after two minutes', async () => {
     const hall = await pair();
     const grant = await stepUp(hall.cookie, adminId, TEST_PIN);
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 121_000 });
-    const late = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-hearth-step-up': grant.body.token });
+    const late = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-homewick-step-up': grant.body.token });
     expect(late.body.error).toBe('step_up_required');
   });
 
@@ -711,11 +719,11 @@ describe('step-up on a wall display', () => {
     const kid = await call(app, admin, 'POST', '/api/members', { name: 'Kit', role: 'child', pin: '1111', parentPin: TEST_PIN });
     const pinless = await call(app, admin, 'POST', '/api/members', { name: 'Finn', role: 'child', parentPin: TEST_PIN });
     const g1 = await stepUp(hall.cookie, kid.body.id, '1111');
-    const refused = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-hearth-step-up': g1.body.token });
+    const refused = await call(app, hall.cookie, 'POST', '/api/test/medicine', undefined, { 'x-homewick-step-up': g1.body.token });
     expect(refused.status).toBe(403);
     expect(refused.body.error).toBe('forbidden');
     const g2 = await stepUp(hall.cookie, kid.body.id, '1111');
-    expect((await call(app, hall.cookie, 'POST', '/api/test/anyone', undefined, { 'x-hearth-step-up': g2.body.token })).body.name).toBe('Kit');
+    expect((await call(app, hall.cookie, 'POST', '/api/test/anyone', undefined, { 'x-homewick-step-up': g2.body.token })).body.name).toBe('Kit');
     expect((await stepUp(hall.cookie, pinless.body.id, '1234')).body.error).toBe('pin_not_set');
   });
 
@@ -748,6 +756,6 @@ describe('step-up on a wall display', () => {
     await call(app, admin, 'PATCH', `/api/auth/display-links/${hall.id}`, { config: { allowTicks: false } });
     expect((await call(app, hall.cookie, 'POST', '/api/test/anyone')).body.error).toBe('display_look_only');
     const grant = await stepUp(hall.cookie, adminId, TEST_PIN);
-    expect((await call(app, hall.cookie, 'POST', '/api/test/anyone', undefined, { 'x-hearth-step-up': grant.body.token })).status).toBe(200);
+    expect((await call(app, hall.cookie, 'POST', '/api/test/anyone', undefined, { 'x-homewick-step-up': grant.body.token })).status).toBe(200);
   });
 });

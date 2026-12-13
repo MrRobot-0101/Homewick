@@ -1085,7 +1085,7 @@ describe('ICS export', () => {
       expect(begin, uid).toBeGreaterThan(-1);
       return lines.slice(begin, lines.indexOf('END:VEVENT', begin));
     };
-    const swim = block(`${series.id}@hearth`);
+    const swim = block(`${series.id}@homewick`);
     expect(swim).toContain('DTSTART;TZID=Europe/London:20260303T090000');
     expect(swim).toContain('DTEND;TZID=Europe/London:20260303T100000');
     expect(swim).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20260630T225959Z'); // end of 30 June, London, in UTC
@@ -1097,13 +1097,13 @@ describe('ICS export', () => {
     expect(swim).toContain('TRIGGER:-PT30M');
     expect(swim.some((l) => /^DTSTAMP:\d{8}T\d{6}Z$/.test(l))).toBe(true);
 
-    const camping = block(`${camp.id}@hearth`);
+    const camping = block(`${camp.id}@homewick`);
     expect(camping).toContain('DTSTART;VALUE=DATE:20260710');
     expect(camping).toContain('DTEND;VALUE=DATE:20260713'); // exclusive
     expect(camping).toContain('SUMMARY:Camping\\; with friends');
     expect(camping.some((l) => l.startsWith('RRULE'))).toBe(false);
 
-    const birthday = block(`birthday-${sam.body.id}@hearth`);
+    const birthday = block(`birthday-${sam.body.id}@homewick`);
     expect(birthday).toContain('DTSTART;VALUE=DATE:20180314');
     expect(birthday).toContain('RRULE:FREQ=YEARLY');
     expect(birthday).toContain('CATEGORIES:Birthdays');
@@ -1114,18 +1114,21 @@ describe('ICS export', () => {
 
     // What we publish, we can read back to the same events.
     const back = parseIcs(res.body, 'Europe/London');
-    expect(back.find((e) => e.uid === `${series.id}@hearth`)).toMatchObject({
+    expect(back.find((e) => e.uid === `${series.id}@homewick`)).toMatchObject({
       start: '2026-03-03T09:00:00.000Z',
       end: '2026-03-03T10:00:00.000Z',
       rrule: 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20260630T235959Z',
       exdates: ['2026-03-31T08:00:00.000Z'],
       reminders: [30],
     });
-    expect(back.find((e) => e.uid === `${camp.id}@hearth`)).toMatchObject({ allDay: true, start: '2026-07-10', end: '2026-07-12' });
+    expect(back.find((e) => e.uid === `${camp.id}@homewick`)).toMatchObject({ allDay: true, start: '2026-07-10', end: '2026-07-12' });
 
     // Importing our own export updates rather than duplicates.
     const reimport = await upload(res.body);
     expect(reimport.body).toEqual({ imported: 3, added: 0, updated: 3 });
+    // So does an export from before 0.8.7, whose UIDs end in @hearth.
+    const older = await upload(res.body.replace(/@homewick/g, '@hearth'));
+    expect(older.body).toEqual({ imported: 3, added: 0, updated: 3 });
     expect((await list('2026-07-10', '2026-07-10')).filter((o) => o.title.startsWith('Camping'))).toHaveLength(1);
   });
 

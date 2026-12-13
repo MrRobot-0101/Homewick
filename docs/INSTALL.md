@@ -571,7 +571,9 @@ names of settings. Restore the **Before updating to 0.8.7** backup as above, cop
 `/data/hearth.db`. Emptying the data folder also removes `homewick.db` and `database-migration.json`, so when
 you update again the restored `hearth.db` is copied afresh. If your `.env` uses the newer names
 (`HOMEWICK_TRUST_PROXY`, `HOMEWICK_SETUP_TOKEN`, …), add the `HEARTH_` line for each with the same value
-before starting the older release: both names may be set as long as they agree. A `compose.yaml` from 0.8.7
+before starting the older release: both names may be set as long as they agree. Phones and displays signed in
+before the update stay signed in on the older release; anyone who signed in for the first time after updating
+signs in again. A `compose.yaml` from 0.8.7
 works with older images too.
 
 **Always restore, never just pin.** From 0.5 on, Homewick refuses to start on data that a newer version has

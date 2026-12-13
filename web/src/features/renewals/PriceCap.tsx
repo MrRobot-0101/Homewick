@@ -251,7 +251,7 @@ function FeedOptions({ cap }: { cap: EnergyPriceCapOverview }) {
   return (
     <div className="rnw-form">
       <p className="rnw-quiet">
-        Format: <code>hearth-energy-price-cap</code> v1.
+        Format: <code>homewick-energy-price-cap</code> v1.
       </p>
       <Field label="Price cap file address">
         <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/price-cap.json" autoComplete="off" spellCheck={false} />

@@ -130,7 +130,7 @@ export interface LocalEventSourceLink {
 
 export interface LocalEvent {
   id: ID;
-  /** Stable calendar identifier: "<hash>@hearth". */
+  /** Stable calendar identifier: "<hash>@homewick" ("@hearth" for ones made before 0.8.7). */
   uid: string;
   title: string;
   description: string;
@@ -396,7 +396,7 @@ export type OfferOrigin = 'source' | 'email' | 'link' | 'manual';
 
 export interface Offer {
   id: ID;
-  /** Stable calendar identifier: "<hash>@hearth". */
+  /** Stable calendar identifier: "<hash>@homewick" ("@hearth" for ones made before 0.8.7). */
   uid: string;
   title: string;
   description: string;

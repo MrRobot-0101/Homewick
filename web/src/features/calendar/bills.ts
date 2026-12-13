@@ -12,7 +12,7 @@ import { useModuleEnabled } from '../../shell/areas';
 import type { DayDecor, DecorLookup } from './data';
 import { dayKey, type ViewRange } from './dates';
 
-const KEY = 'hearth-calendar-bills';
+const KEY = 'homewick-calendar-bills';
 
 export interface BillsLayer {
   /** May this person see bills at all (a grown-up, with Money on)? */

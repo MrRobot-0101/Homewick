@@ -10,8 +10,8 @@ import './notifications.css';
 
 /** "Not now" hides a nudge on this device for this long; it comes back until it is done. */
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
-const INSTALL_KEY = 'hearth-install-nudge-until';
-const NOTIFY_KEY = 'hearth-notify-nudge-until';
+const INSTALL_KEY = 'homewick-install-nudge-until';
+const NOTIFY_KEY = 'homewick-notify-nudge-until';
 
 function snoozed(key: string): boolean {
   try {

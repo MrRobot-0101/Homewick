@@ -16,9 +16,11 @@
 import type { ApiError, ID, ListItem, ListItemInput } from './index.js';
 
 /** Request header: a client-made id (16–64 letters, digits, `-` or `_`), new for every change. */
-export const REQUEST_ID_HEADER = 'X-Hearth-Request-Id';
+export const REQUEST_ID_HEADER = 'X-Homewick-Request-Id';
+/** The same header from web apps before 0.8.7 (still accepted by the server). */
+export const LEGACY_REQUEST_ID_HEADER = 'X-Hearth-Request-Id';
 /** Response header on an answer the server is repeating for a request id it has already seen. */
-export const REPLAYED_HEADER = 'X-Hearth-Replayed';
+export const REPLAYED_HEADER = 'X-Homewick-Replayed';
 /** What a request id must look like. */
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 /** How long the server remembers a request id (the outbox may hold a change for a while). */

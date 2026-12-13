@@ -198,7 +198,7 @@ describe('ingest', () => {
     const r1 = ing.ingest(WG, meta('grand', 3));
     expect(r1.added).toBe(WG.length);
     const radio = store.between('2027-05-06', '2027-05-06').find((e) => e.title === 'Radio Days')!;
-    expect(radio.uid).toBe(`${radio.id}@hearth`);
+    expect(radio.uid).toBe(`${radio.id}@homewick`);
 
     const r2 = ing.ingest([vbRadio, vbAladdin], meta('whatson', 1));
     expect(r2.duplicatesRemoved).toBe(1);

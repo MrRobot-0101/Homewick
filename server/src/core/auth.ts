@@ -35,7 +35,9 @@ import { isDemoDataDir, networkGuardActive } from './demo.js';
 
 export { hashPin, isWeakPin, verifyPin } from './pins.js';
 
-export const COOKIE = 'hearth_session';
+export const COOKIE = 'homewick_session';
+/** The session cookie's name before 0.8.7: still accepted once, then replaced by COOKIE (nobody is signed out). */
+export const LEGACY_COOKIE = 'hearth_session';
 /** A phone or browser that has not been used for this long is signed out. */
 export const SESSION_IDLE_DAYS = 60;
 /** …and every sign-in ends after this long, used or not. */
@@ -52,7 +54,9 @@ export const RESET_HOURS = 24;
 export const RECOVERY_MINUTES = 30;
 /** A step-up token is good for one request within this long. */
 export const STEP_UP_MS = 2 * 60_000;
-export const STEP_UP_HEADER = 'x-hearth-step-up';
+export const STEP_UP_HEADER = 'x-homewick-step-up';
+/** Sent by web apps from before 0.8.7 that are still open or cached. */
+export const LEGACY_STEP_UP_HEADER = 'x-hearth-step-up';
 /** Areas that are for grown-ups only, all of them (see "Privacy rules" in docs/ARCHITECTURE.md). */
 const ADULT_AREAS: ReadonlySet<ModuleKey> = new Set<ModuleKey>(['money', 'vehicles', 'renewals']);
 const DAY = 86_400_000;
@@ -331,7 +335,7 @@ function identify(req: FastifyRequest, opts: { adult?: boolean }, consume: boole
   if (req.homewickDisplay && !req.homewickDisplay.config.allowStepUp) {
     throw httpError(403, 'step_up_off', 'This can’t be done on this display. Use your phone instead.');
   }
-  const raw = req.headers[STEP_UP_HEADER];
+  const raw = req.headers[STEP_UP_HEADER] ?? req.headers[LEGACY_STEP_UP_HEADER];
   const token = Array.isArray(raw) ? raw[0] : raw;
   const store = app.homewickAuth.stepUps;
   const key = token ? sha256(token) : '';
@@ -488,6 +492,7 @@ export function registerAuth(app: FastifyInstance): void {
 
   function resolve(req: FastifyRequest, reply: FastifyReply): AuthContext | null {
     req.homewickDevice = devices.fromRequest(req);
+    if (req.homewickDevice) devices.carryOver(req, reply);
     // A reverse proxy in front of Homewick may use the Authorization header for its own purposes,
     // so a bearer token that is not one of ours falls back to the session cookie instead of failing.
     const lookup = (token: string | undefined): SessionRow | null => {
@@ -504,9 +509,17 @@ export function registerAuth(app: FastifyInstance): void {
     const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
     let s = lookup(bearer);
     let fromCookie = false;
+    let legacyToken: string | undefined;
     if (!s) {
       s = lookup(req.cookies[COOKIE]);
       fromCookie = Boolean(s);
+    }
+    if (!s && req.cookies[LEGACY_COOKIE]) {
+      s = lookup(req.cookies[LEGACY_COOKIE]);
+      if (s) {
+        fromCookie = true;
+        legacyToken = req.cookies[LEGACY_COOKIE];
+      }
     }
     if (!s) return null;
 
@@ -523,6 +536,7 @@ export function registerAuth(app: FastifyInstance): void {
       trust.adoptMigrated(req, reply, device);
       q.deleteSession.run(s.id);
       reply.clearCookie(COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_COOKIE, { path: '/' });
       return null;
     }
     if (!device || device.status !== 'approved') {
@@ -549,13 +563,18 @@ export function registerAuth(app: FastifyInstance): void {
       }
     }
 
+    // Signed in before 0.8.7: the same sign-in carries on under the new cookie name. The old cookie is left to
+    // expire by itself, so going back to an earlier release keeps people signed in (signing out clears both).
+    if (legacyToken) {
+      setSessionCookie(req, reply, legacyToken, s.display_link_id ? new Date(Date.now() + DISPLAY_COOKIE_DAYS * DAY) : memberExpiry(s.created_at, Date.parse(s.last_seen_at)));
+    }
     if (Date.now() - Date.parse(s.last_seen_at) > 3_600_000) {
       const now = Date.now();
       const expires = s.display_link_id ? new Date(now + DISPLAY_COOKIE_DAYS * DAY) : memberExpiry(s.created_at, now);
       q.touchSession.run(new Date(now).toISOString(), expires.toISOString(), String(req.ip ?? '').slice(0, 64), s.id);
       devices.touch(device.id);
       // Keep a wall display's cookie fresh so the browser never drops it.
-      if (fromCookie && s.display_link_id) setSessionCookie(req, reply, req.cookies[COOKIE]!, expires);
+      if (fromCookie && s.display_link_id) setSessionCookie(req, reply, legacyToken ?? req.cookies[COOKIE]!, expires);
     }
     if (s.role === 'display') {
       const link = s.display_link_id ? (q.displayLink.get(s.display_link_id) as { id: string; name: string; config: string } | undefined) : undefined;
@@ -972,6 +991,7 @@ export function registerAuth(app: FastifyInstance): void {
   app.post('/api/auth/logout', async (req, reply) => {
     if (req.auth) q.deleteSession.run(req.auth.sessionId);
     reply.clearCookie(COOKIE, { path: '/' });
+    reply.clearCookie(LEGACY_COOKIE, { path: '/' });
     return { ok: true };
   });
 
@@ -1180,7 +1200,10 @@ export function registerAuth(app: FastifyInstance): void {
     if (!s || (auth.role !== 'admin' && s.member_id !== auth.memberId)) throw notFound('No such device');
     q.deleteSession.run(s.id);
     app.bus.drop?.([s.id]);
-    if (s.id === auth.sessionId) reply.clearCookie(COOKIE, { path: '/' });
+    if (s.id === auth.sessionId) {
+      reply.clearCookie(COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_COOKIE, { path: '/' });
+    }
     const owner = s.member_id ? memberRow(s.member_id) : undefined;
     const label = s.display_link_id ? 'a wall display' : `${owner ? `${owner.name}'s ` : ''}${describeDevice(s.user_agent).device}`;
     activity(req, { action: 'signed-out-device', recordType: 'session', recordId: s.id, summary: `${label} was signed out` });

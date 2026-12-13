@@ -1,10 +1,9 @@
 /**
  * The product's visible name and brand wording, in one place for the server and the web app.
  *
- * Display text only. Some technical identifiers keep the old "hearth" spelling for good, so installs,
- * sessions, calendar subscriptions and paired devices carry on unchanged: the `hearth_session` and
- * `hearth_device` cookies, ICS UIDs (`…@hearth`), PRODID and `hearth.ics`, the health check's name,
- * request headers and the web app's storage keys. Settings, files and Docker
+ * Display text only. Technical names moved from "hearth" to "homewick" in 0.8.7, with the old ones still
+ * read (cookies, headers, storage keys, calendar UIDs): see "Names from before the rename" in
+ * docs/ARCHITECTURE.md. The health check still answers "hearth" for older Android apps. Settings, files and Docker
  * defaults use Homewick names, and still accept the older ones: `HEARTH_*` variables (core/env.ts),
  * `hearth.db` (copied to homewick.db, core/datafile.ts) and `hearth-backup-*` backups. The Android app
  * (0.6 on) uses Homewick names throughout, with the app id `app.homewick`.

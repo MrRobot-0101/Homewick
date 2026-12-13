@@ -78,7 +78,7 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const waiters = new Map<string, { resolve(data: unknown): void; reject(err: unknown): void }>();
 const sentListeners = new Set<(entry: OutboxEntry, data: unknown) => void>();
 const listeners = new Set<() => void>();
-const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hearth-outbox') : null;
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('homewick-outbox') : null;
 
 const isOnline = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
 const mine = () => entries.filter((e) => e.owner === owner);

@@ -23,9 +23,9 @@ describe('request ids', () => {
     await t.close();
   });
 
-  const send = async (method: Method, url: string, body?: unknown, opts: { id?: string; cookie?: string } = {}) => {
+  const send = async (method: Method, url: string, body?: unknown, opts: { id?: string; cookie?: string; legacy?: boolean } = {}) => {
     const headers: Record<string, string> = { cookie: opts.cookie ?? t.cookie };
-    if (opts.id) headers['x-hearth-request-id'] = opts.id;
+    if (opts.id) headers[opts.legacy ? 'x-hearth-request-id' : 'x-homewick-request-id'] = opts.id;
     const res = await t.app.inject({ method, url, headers, ...(body !== undefined && { payload: body as object }) });
     let parsed: any;
     try {
@@ -46,6 +46,14 @@ describe('request ids', () => {
     expect(again.replayed).toBe(true);
     expect((again.body as ListItem).id).toBe((first.body as ListItem).id);
     expect((await items()).filter((i) => i.text === 'Post the parcel')).toHaveLength(1);
+  });
+
+  it('reads the header under its name from before 0.8.7 too (a change queued by an older web app)', async () => {
+    const first = await send('POST', `/api/lists/${todo.id}/items`, { text: 'Queued before the update' }, { id: ID_A, legacy: true });
+    expect(first.status).toBe(200);
+    const again = await send('POST', `/api/lists/${todo.id}/items`, { text: 'Queued before the update' }, { id: ID_A });
+    expect(again.replayed).toBe(true);
+    expect((await items()).filter((i) => i.text === 'Queued before the update')).toHaveLength(1);
   });
 
   it('leaves requests without an id alone, and treats a new id as a new change', async () => {
@@ -117,7 +125,7 @@ describe('request ids', () => {
 
   it('still asks who is signing in before replaying anything', async () => {
     await send('POST', `/api/lists/${todo.id}/items`, { text: 'Secret santa' }, { id: ID_A });
-    const res = await t.app.inject({ method: 'POST', url: `/api/lists/${todo.id}/items`, headers: { 'x-hearth-request-id': ID_A }, payload: { text: 'Secret santa' } });
+    const res = await t.app.inject({ method: 'POST', url: `/api/lists/${todo.id}/items`, headers: { 'x-homewick-request-id': ID_A }, payload: { text: 'Secret santa' } });
     expect(res.statusCode).toBe(401);
   });
 

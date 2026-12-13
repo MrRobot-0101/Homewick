@@ -453,7 +453,7 @@ const mod: HomewickModule = {
         finished = true;
 
         app.bus.publish('attachments');
-        if (skipped.length) reply.header('x-hearth-skipped', String(skipped.length));
+        if (skipped.length) reply.header('x-homewick-skipped', String(skipped.length));
         const byId = new Map(rowsFor(owner.ownerType, owner.ownerId).map((r) => [r.id, r]));
         const saved = kept.map((k) => byId.get(k.id)!); // in upload order
         const who = whoDid(app, req);

@@ -205,6 +205,9 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   registerIdempotency(app);
   bus.attach(app);
 
+  // The API name stays "hearth" for now: Android apps from before 0.8.7 only connect to a server that answers it.
+  // The web app (display recovery) and the Android app from 0.8.7 accept "homewick" as well, so it can change once
+  // those are in use.
   app.get('/api/health', { config: { public: true } }, async () => ({ ok: true, name: 'hearth' }));
 
   // A wall display gets its own panels and nothing private (core/devices.ts).

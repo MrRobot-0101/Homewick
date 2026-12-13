@@ -33,7 +33,7 @@ export function useNow(intervalMs = 60_000): Date {
 
 /* ───────── Remembered view ───────── */
 
-const VIEW_KEY = 'hearth-calendar-view';
+const VIEW_KEY = 'homewick-calendar-view';
 
 export function useStoredView(): [CalView, (v: CalView) => void] {
   const [view, setView] = useState<CalView>(() => {
@@ -57,7 +57,7 @@ export function useStoredView(): [CalView, (v: CalView) => void] {
 
 /* ───────── Filters (remembered per device) ───────── */
 
-const FILTER_KEY = 'hearth-calendar-filters';
+const FILTER_KEY = 'homewick-calendar-filters';
 
 interface StoredFilters {
   members: ID[];

@@ -1055,7 +1055,7 @@ export interface EnergyPriceCapOverrideInput {
 /**
  * The file an admin can point Homewick at (Settings on the energy page), served as JSON over http(s):
  *
- *   { "format": "hearth-energy-price-cap", "version": 1, "source": "Ofgem", "publishedAt": "2026-11-25",
+ *   { "format": "homewick-energy-price-cap", "version": 1, "source": "Ofgem", "publishedAt": "2026-11-25",
  *     "periods": [ { "from": "2027-01-01", "to": "2027-03-31", "label": "Jan–Mar 2027",
  *       "rates": [ { "region": "gb", "paymentType": "direct-debit",
  *                    "electricity": { "unitRate": 27.1, "standingCharge": 53.2 },
@@ -1065,7 +1065,8 @@ export interface EnergyPriceCapOverrideInput {
  * make sense are skipped (and counted); a file with none that do is refused and the old figures are kept.
  */
 export interface EnergyPriceCapFile {
-  format: 'hearth-energy-price-cap';
+  /** 'hearth-energy-price-cap' in files made before 0.8.7, still accepted. */
+  format: 'homewick-energy-price-cap' | 'hearth-energy-price-cap';
   version: 1;
   source?: string;
   publishedAt?: string;

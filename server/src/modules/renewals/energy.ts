@@ -28,6 +28,7 @@ import {
   EXIT_FEE_FREE_DAYS,
   OCTOPUS_SITE,
   PRICE_CAP_FETCH_EVERY_MS,
+  LEGACY_PRICE_CAP_FILE_FORMAT,
   PRICE_CAP_FILE_FORMAT,
   PRICE_CAP_MAX_BYTES,
   PRICE_CAP_PAYMENT_TYPES,
@@ -392,7 +393,7 @@ const fileRateSchema = z.object({
 const filePeriodSchema = z
   .object({ from: z.string().refine(isRealDate), to: z.string().refine(isRealDate), label: z.string().trim().min(1).max(40).optional(), rates: z.array(z.unknown()).max(500) })
   .refine((p) => p.from <= p.to && daysBetween(p.from, p.to) <= 400);
-const fileSchema = z.object({ format: z.literal(PRICE_CAP_FILE_FORMAT), version: z.literal(1), periods: z.array(z.unknown()).max(100) });
+const fileSchema = z.object({ format: z.enum([PRICE_CAP_FILE_FORMAT, LEGACY_PRICE_CAP_FILE_FORMAT]), version: z.literal(1), periods: z.array(z.unknown()).max(100) });
 
 export interface ParsedCapRow {
   periodFrom: IsoDate;

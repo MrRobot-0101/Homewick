@@ -10,6 +10,9 @@
 - The `compose.yaml` for new installs uses a `homewick` service and `homewick-data`/`homewick-backups`
   volumes. Existing installs can keep their current `compose.yaml`; to switch, see "Switching to the 0.8.7
   compose.yaml" in docs/INSTALL.md.
+- Sign-ins, paired wall displays, trusted devices, device settings and changes waiting offline all carry
+  over to the new names: nobody needs to sign in again. Calendar apps subscribed to the family calendar
+  link reload its events once, with new event ids.
 - Going back to 0.8.6 or earlier means restoring the "Before updating to 0.8.7" backup as `hearth.db`: see
   "Going back to the previous version" in docs/INSTALL.md.
 

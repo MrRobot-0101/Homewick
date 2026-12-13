@@ -214,6 +214,8 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
       }
     }
 
+    // An event with no UID of its own gets one from its contents. The "hearth-" prefix is kept: these are stored,
+    // so a file re-imported later matches what it brought in before instead of adding everything twice.
     const uid =
       (baseUid || `hearth-${crypto.createHash('sha1').update(`${title}|${start}|${end}`).digest('hex').slice(0, 20)}`) +
       (overrideOf ? `#${overrideOf}` : '');
@@ -498,7 +500,7 @@ function recurrenceLines(e: Pick<EventRecord, 'allDay' | 'rrule' | 'exdates'>, z
 export function buildIcs(input: IcsExportInput): string {
   const cal = ical({
     name: oneLine(input.name) || 'Homewick',
-    prodId: { company: 'Hearth', product: 'Family Hub', language: 'EN' },
+    prodId: { company: 'Homewick', product: 'Family Hub', language: 'EN' },
     scale: 'GREGORIAN',
     ttl: 3600,
   });
@@ -514,7 +516,7 @@ export function buildIcs(input: IcsExportInput): string {
     const created = new Date(e.createdAt);
     const updated = new Date(e.updatedAt);
     const data: ICalEventData = {
-      id: e.uid ?? `${e.id}@hearth`,
+      id: e.uid ?? `${e.id}@homewick`,
       summary: e.title,
       stamp: updated,
       created,
@@ -555,7 +557,7 @@ export function buildIcs(input: IcsExportInput): string {
       end: start,
       // "Last day of February" keeps a 29 February birthday on the 28th in ordinary years.
       rrule: leapDay ? 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1' : 'FREQ=YEARLY',
-      uid: `${b.id}@hearth`,
+      uid: `${b.id}@homewick`,
       tz: null,
       seriesId: null,
       seriesStart: null,

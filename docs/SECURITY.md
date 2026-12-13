@@ -111,7 +111,7 @@ first-run setup (the household's first device) and a
 ### What the device holds
 
 On approval the device collects, once, a random 256-bit credential in an
-`HttpOnly`, `SameSite=Strict` cookie (`hearth_device`, `Secure` over HTTPS
+`HttpOnly`, `SameSite=Strict` cookie (`homewick_device`, `Secure` over HTTPS
 and always on the `PUBLIC_URL` address when that is `https://`, 400 days,
 renewed as it is used). The server keeps only its SHA-256 hash. It
 must collect it within 24 hours of approval; the request token it used is

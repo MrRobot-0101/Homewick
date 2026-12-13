@@ -51,7 +51,7 @@ export function toFeedItem(e: CalendarEntry, ctx: OffersContext, origin: string)
   const timed = item.layer === 'releases' && !!item.at;
   return {
     // One stable UID per offer and layer: the offer's own uid hashed with the layer.
-    uid: `${hash(`${row.uid}|${item.layer}`, 24)}@hearth`,
+    uid: `${hash(`${row.uid}|${item.layer}`, 24)}@homewick`,
     title: item.title,
     description: describe(e, ctx, origin),
     allDay: !timed,
