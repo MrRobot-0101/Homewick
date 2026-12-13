@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import type { Deal, DealKind, IsoDateTime } from '@hearth/shared';
+import type { Deal, DealKind, IsoDateTime } from '@homewick/shared';
 import { zonedToUtc } from '../../core/util.js';
 import { safeFetchText } from './safeFetch.js';
 import { decodeEntities, firstImageSrc, hash, htmlToText, truncate } from './text.js';

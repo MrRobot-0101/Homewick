@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Minus, Plus } from 'lucide-react';
-import type { SmartSparkPoint } from '@hearth/shared';
+import type { SmartSparkPoint } from '@homewick/shared';
 
 /* ───────────── Words and numbers ───────────── */
 

@@ -3,7 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { ArrowLeft, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { Chore } from '@hearth/shared';
+import type { Chore } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { AvatarStack, Button, EmptyState, IconButton, LoadingBlock, Page, Switch, confirmDialog, toast, toastError } from '../../ui';

@@ -23,7 +23,7 @@ import {
   type ModuleKey,
   type PanelSizes,
   type WidgetSize,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
 import { PlusBadge, PlusNotice, useFeature } from '../../lib/licence';

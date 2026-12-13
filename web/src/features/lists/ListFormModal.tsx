@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import type { List, ListType } from '@hearth/shared';
+import type { List, ListType } from '@homewick/shared';
 import { Button, ColorPicker, EmojiPicker, Field, Modal, SegmentedControl, TextInput, toastError } from '../../ui';
 import { createList, updateList } from './data';
 import { LIST_EMOJIS, TYPE_DEFAULTS, TYPE_LABEL } from './util';

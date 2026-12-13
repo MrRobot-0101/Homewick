@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarPlus, Clock, MapPin } from 'lucide-react';
-import type { ID, LocalEvent } from '@hearth/shared';
+import type { ID, LocalEvent } from '@homewick/shared';
 import { useCategories, useMembers, useTimeFormatter } from '../../../lib/hooks';
 import { Button, Field, MemberPicker, Modal, Select, Switch } from '../../../ui';
 import { showActionToast } from '../actionToast';
@@ -12,7 +12,7 @@ import { LOCAL_CATEGORY_LABEL, localDays, localTimes, mainCategory } from './for
 
 /**
  * Confirm before a discovered event goes on the household calendar (never automatic). The copy keeps the
- * event's title, times, venue, price and links; Hearth remembers the link so the card shows "On calendar".
+ * event's title, times, venue, price and links; Homewick remembers the link so the card shows "On calendar".
  */
 export function AddLocalSheet({ event, onClose }: { event: LocalEvent | null; onClose: () => void }) {
   if (!event) return null;

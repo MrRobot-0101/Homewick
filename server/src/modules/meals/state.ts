@@ -3,7 +3,7 @@
  * the seams tests replace (the clock, the page fetcher, the random seed).
  */
 import type { FastifyInstance } from 'fastify';
-import type { IsoDate, MealSettings, MealSlot } from '@hearth/shared';
+import type { IsoDate, MealSettings, MealSlot } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { localDate, nowIso } from '../../core/util.js';
 import type { PageFetcher } from './importer.js';

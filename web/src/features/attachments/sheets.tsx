@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { format } from 'date-fns';
 import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, FolderOpen, Pencil, Trash2 } from 'lucide-react';
-import type { Attachment, ID } from '@hearth/shared';
+import type { Attachment, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Button, Field, IconButton, Modal, Spinner, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';

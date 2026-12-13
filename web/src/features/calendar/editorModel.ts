@@ -1,6 +1,6 @@
 /** The event editor's form model: defaults, conversion to and from the API shapes, validation and reminders. */
 import { addDays, addMinutes, differenceInCalendarDays, differenceInMinutes, isValid } from 'date-fns';
-import type { EventInput, EventOccurrence, ID } from '@hearth/shared';
+import type { EventInput, EventOccurrence, ID } from '@homewick/shared';
 import { atTime, dayKey, isDayString, isTimeString, parseDay, timeKey, type Scope, type TimeFormatter } from './dates';
 import type { QuickAddResult, QuickRepeat } from './quickAdd';
 import { buildRRule, noRepeat, parseRepeat, rruleWeekday, type RepeatState } from './recurrence';

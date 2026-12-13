@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import type { MoneyCategory, MoneyIncome, MoneySpend, RegularCostFrequency } from '@hearth/shared';
+import type { MoneyCategory, MoneyIncome, MoneySpend, RegularCostFrequency } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useModuleEnabled } from '../../shell/areas';
 import { Button, Field, Modal, Select, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
@@ -42,7 +42,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
     setRefund(editing ? editing.amount < 0 : false);
     setMore(editing ? editing.amount < 0 : false);
     setKeepPrivate(editing ? editing.private !== false : true);
-    setCategory(editing?.category ?? target.category ?? localStorage.getItem('hearth-money-last-category') ?? 'food');
+    setCategory(editing?.category ?? target.category ?? localStorage.getItem('homewick-money-last-category') ?? 'food');
     setDate(editing?.date ?? todayIso());
     setNote(editing?.note ?? '');
     setWho(editing ? (editing.memberId ? [editing.memberId] : []) : me ? [me.id] : []);
@@ -65,7 +65,7 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
       { id: editing?.id, input: { amount: refund ? -value : value, category: chosen, date, note: note.trim(), memberId: who[0] ?? null, ...privacy } },
       {
         onSuccess: () => {
-          localStorage.setItem('hearth-money-last-category', chosen);
+          localStorage.setItem('homewick-money-last-category', chosen);
           toast(editing ? 'Saved' : refund ? 'Refund logged' : 'Added', 'success');
           onClose();
         },

@@ -17,7 +17,7 @@
  * Costs that only look alike are not merged; they are flagged so the summary can ask.
  * Known price changes are applied on their date.
  */
-import type { CostFrequency, CostKind, MoneyCommitment, MoneyCommitmentDetail, MoneyCommitmentKind, IsoDate, Member, RegularPaymentKind, MoneyPriceChange } from '@hearth/shared';
+import type { CostFrequency, CostKind, MoneyCommitment, MoneyCommitmentDetail, MoneyCommitmentKind, IsoDate, Member, RegularPaymentKind, MoneyPriceChange } from '@homewick/shared';
 import { nowIso } from '../../core/util.js';
 import { ENERGY_COST_ID, renewalsHooks, type RenewalCost } from '../renewals/costs.js';
 import { addDays, addMonths, dayOfMonth, daysBetween, FREQUENCY_WORDS, instalment, monthEnd, monthNumber, monthOf, nextOccurrence, toPence, toPounds, PER_YEAR, FREQUENCIES, type Schedule } from './maths.js';
@@ -100,7 +100,7 @@ export interface Cmt {
   /** Normalised to a month and a year, in pence (0 for a one-off). A yearly price paid in instalments adds up to the yearly price. */
   monthly: number;
   yearly: number;
-  /** How firm it is: a bill or contract, Hearth's estimate, something intended, or a spending limit the family set. */
+  /** How firm it is: a bill or contract, Homewick's estimate, something intended, or a spending limit the family set. */
   costKind: CostKind;
   estimated: boolean;
   /** The real-world bill it is ("car-insurance", "broadband"…), when its area says so. */

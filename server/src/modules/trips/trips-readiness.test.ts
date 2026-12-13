@@ -3,7 +3,7 @@
  * and the household platform (Recently deleted, search, activity) — through the real routes.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ActivityPage, CostItem, DeletedItem, SearchResults, TripDetail, TripIdea, TripTraveller } from '@hearth/shared';
+import type { ActivityPage, CostItem, DeletedItem, SearchResults, TripDetail, TripIdea, TripTraveller } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { checkPassport, COULD_NOT_CHECK, groupOfCountry, RULES_REVIEWED, ruleForCountry } from './rules.js';
 import { tripsClock } from './store.js';

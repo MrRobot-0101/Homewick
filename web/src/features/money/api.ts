@@ -33,7 +33,7 @@ import type {
   SharedExpense,
   SharedExpenseInput,
   SharedExpensesView,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 /*

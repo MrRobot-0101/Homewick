@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CloudOff, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
-import type { EditConflictField } from '@hearth/shared';
+import type { EditConflictField } from '@homewick/shared';
 import { useMemberMap } from '../lib/hooks';
 import { canReapply, outbox, problemReason, problemText, useOutbox, waitingText, type OutboxEntry } from '../lib/outbox';
 import { Button, Modal } from '../ui';

@@ -1,5 +1,5 @@
 /** Built-in packing lists to start from. `each` items go on every traveller's own list; `shared` ones go on the family list once. */
-import type { TripPackingCategory, TripPackingTemplate, TripPackingTemplateItem } from '@hearth/shared';
+import type { TripPackingCategory, TripPackingTemplate, TripPackingTemplateItem } from '@homewick/shared';
 
 type Row = [name: string, category: TripPackingCategory, quantity?: number];
 

@@ -4,7 +4,7 @@
  * Ember's chat loop, briefings and connection tests speak only these types. Each adapter
  * (anthropic.ts, openai-compat.ts, gemini.ts) translates them to and from one provider's API.
  */
-import type { EmberProviderKind, EmberProviderLocation } from '@hearth/shared';
+import type { EmberProviderKind, EmberProviderLocation } from '@homewick/shared';
 
 /** What a provider (or one of its models) can do. Never assumed: adapters declare it, admins can narrow it. */
 export interface ProviderCapabilities {

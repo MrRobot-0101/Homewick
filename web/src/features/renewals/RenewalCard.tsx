@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { Check, ExternalLink, Pencil, RefreshCw, Scale } from 'lucide-react';
-import type { RenewalView } from '@hearth/shared';
+import type { RenewalView } from '@homewick/shared';
 import { AvatarStack, Button, IconButton } from '../../ui';
 import { dateLabel, dueLabel, priceLine } from './format';
 import { compareLabel, isOfficialKind } from './kinds';

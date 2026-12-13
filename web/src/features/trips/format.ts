@@ -10,7 +10,7 @@ import type {
   TripPackingCategory,
   TripStatus,
   TripSummary,
-} from '@hearth/shared';
+} from '@homewick/shared';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');
 export const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseISO(value).getTime());

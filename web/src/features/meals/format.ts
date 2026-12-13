@@ -1,5 +1,5 @@
 import { addDays, format, isSameMonth, parseISO, startOfWeek } from 'date-fns';
-import type { Allergen, Diet, ExpiryState, FoodFlag, InventoryItem, IsoDate, MealSlot, RecipeIngredient, ShopSection, StorePlace } from '@hearth/shared';
+import type { Allergen, Diet, ExpiryState, FoodFlag, InventoryItem, IsoDate, MealSlot, RecipeIngredient, ShopSection, StorePlace } from '@homewick/shared';
 
 /* ───────── Dates ───────── */
 

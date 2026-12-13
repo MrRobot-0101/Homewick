@@ -1,13 +1,13 @@
 /**
  * Ember's tool for offers (Discover → Exclusive Offers and Free Tickets).
  *
- * Suggestions only: it reads the offers Hearth has collected or the family imported, with the family's
+ * Suggestions only: it reads the offers Homewick has collected or the family imported, with the family's
  * memberships and calendar, and never saves, books or adds anything. Real figures only: prices, savings and
  * dates come from the stored offers, and a saving is described as confirmed only when the household checked
  * the standard price. Member-only codes are never returned (they stay in the app, for grown-ups).
- * Every call goes through Hearth's own routes as the person asking.
+ * Every call goes through Homewick's own routes as the person asking.
  */
-import type { FreeDay, MembershipsInfo, Offer, OfferPage } from '@hearth/shared';
+import type { FreeDay, MembershipsInfo, Offer, OfferPage } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, shortDate } from './format.js';
 import { DAY, ToolError, call, need, registerTools, requireDate, type ToolDef } from './tools.js';

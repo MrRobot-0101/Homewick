@@ -1,10 +1,10 @@
 /**
  * Turning a council's name for a bin ("EMPTY BINS 240L REFUSE", "Garden Waste
- * (Brown Bin)") into a Hearth bin: a tidy name, a lid colour, an icon — and,
+ * (Brown Bin)") into a Homewick bin: a tidy name, a lid colour, an icon — and,
  * when the family already has bins, which one looks like the same thing.
  * All of it is a suggestion the family confirms or changes on the mapping step.
  */
-import type { Bin, CouncilBinSuggestion, ID } from '@hearth/shared';
+import type { Bin, CouncilBinSuggestion, ID } from '@homewick/shared';
 import { typeKey } from './types.js';
 
 export type BinKind = 'general' | 'recycling' | 'garden' | 'food' | 'glass' | 'paper' | 'plastic';
@@ -67,7 +67,7 @@ export function tidyName(type: string): string {
   return name.slice(0, 60).trim();
 }
 
-/** A name, colour and icon for a new Hearth bin made from a council bin. */
+/** A name, colour and icon for a new Homewick bin made from a council bin. */
 export function lookFor(type: string): { name: string; color: string; icon: string } {
   const kind = binKind(type);
   const base = kind ? KIND_LOOK[kind] : FALLBACK_LOOK;

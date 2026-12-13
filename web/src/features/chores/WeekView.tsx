@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { addDays, addWeeks, format, isSameMonth, isSameYear, parseISO, startOfWeek } from 'date-fns';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
-import type { ChoreOccurrence, ID, IsoDate, Member } from '@hearth/shared';
+import type { ChoreOccurrence, ID, IsoDate, Member } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers, useSettings } from '../../lib/hooks';
 import { Avatar, Button, IconButton, LoadingBlock } from '../../ui';

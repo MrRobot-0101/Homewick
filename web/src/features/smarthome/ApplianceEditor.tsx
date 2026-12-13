@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { SmartApplianceConfig, SmartApplianceInput, SmartApplianceKind, SmartHomeSetup } from '@hearth/shared';
+import type { SmartApplianceConfig, SmartApplianceInput, SmartApplianceKind, SmartHomeSetup } from '@homewick/shared';
 import { Button, Checkbox, EmojiPicker, Field, MemberPicker, Modal, SegmentedControl, Select, Switch, TextInput, confirmDialog, toast } from '../../ui';
 import { useCreateAppliance, useDeleteAppliance, useUpdateAppliance } from './api';
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { PiggyBank, Plus } from 'lucide-react';
-import type { ID, TripBudgetCategory, TripBudgetView, TripDetail, TripSpend, TripSpendInput } from '@hearth/shared';
+import type { ID, TripBudgetCategory, TripBudgetView, TripDetail, TripSpend, TripSpendInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, Chip, confirmDialog, EmptyState, Field, LoadingBlock, MemberPicker, Modal, SectionTitle, SegmentedControl, TextInput, toast, toastError } from '../../ui';

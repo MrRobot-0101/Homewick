@@ -1,5 +1,5 @@
 /**
- * The Home Assistant client: one long-lived connection from the Hearth server to the
+ * The Home Assistant client: one long-lived connection from the Homewick server to the
  * family's Home Assistant, holding a live copy of every state in memory.
  *
  *  - WebSocket (`/api/websocket`) for instant changes and the area/device/entity registries.

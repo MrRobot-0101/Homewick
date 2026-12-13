@@ -10,7 +10,7 @@
  * A provider that throws is logged and skipped; it never breaks the others.
  */
 import type { FastifyInstance } from 'fastify';
-import type { AgendaItem, CostItem, ID, IsoDate, SessionRole } from '@hearth/shared';
+import type { AgendaItem, CostItem, ID, IsoDate, SessionRole } from '@homewick/shared';
 import { displayMayUse } from './devices.js';
 import { isModuleKey } from './modules.js';
 import { addDays, badRequest, isIsoDate, localDate, localTime } from './util.js';

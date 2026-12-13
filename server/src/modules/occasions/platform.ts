@@ -7,7 +7,7 @@
  * a budget figure or a note's text.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, Visibility } from '@hearth/shared';
+import type { ID, Visibility } from '@homewick/shared';
 import type { PlatformServices } from '../../core/types.js';
 import { jsonStrings } from './state.js';
 

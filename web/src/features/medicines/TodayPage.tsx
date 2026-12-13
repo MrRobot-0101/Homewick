@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import type { ID, MedicineLog } from '@hearth/shared';
+import type { ID, MedicineLog } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Card, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';

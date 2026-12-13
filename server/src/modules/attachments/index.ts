@@ -4,9 +4,9 @@ import fsp from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Attachment, SearchHit, SessionRole, StorageUsage, Visibility } from '@hearth/shared';
+import type { Attachment, SearchHit, SessionRole, StorageUsage, Visibility } from '@homewick/shared';
 import { whoDid } from '../../core/platform/names.js';
-import type { Actor, HearthModule } from '../../core/types.js';
+import type { Actor, HomewickModule } from '../../core/types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ALLOWED_LABEL, convertToJpeg, inspectUpload, kindForMime, UnsupportedFileError, type FileKind } from './inspect.js';
 import { withoutLocation } from './location.js';
@@ -160,7 +160,7 @@ function nothingKeptMessage(skipped: { label: string; reason: string }[]): strin
 
 type Viewer = { role: SessionRole; memberId: string | null };
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'attachments',
   migrations: [
     {
@@ -453,7 +453,7 @@ const mod: HearthModule = {
         finished = true;
 
         app.bus.publish('attachments');
-        if (skipped.length) reply.header('x-hearth-skipped', String(skipped.length));
+        if (skipped.length) reply.header('x-homewick-skipped', String(skipped.length));
         const byId = new Map(rowsFor(owner.ownerType, owner.ownerId).map((r) => [r.id, r]));
         const saved = kept.map((k) => byId.get(k.id)!); // in upload order
         const who = whoDid(app, req);

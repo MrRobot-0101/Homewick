@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addDays, format, parseISO } from 'date-fns';
-import type { EventOccurrence, IsoDate } from '@hearth/shared';
+import type { EventOccurrence, IsoDate } from '@homewick/shared';
 
 /** A calendar day as the contract's IsoDate ("2026-12-06"), in the browser's (= household) timezone. */
 export const isoDate = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');

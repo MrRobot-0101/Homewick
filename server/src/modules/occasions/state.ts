@@ -3,7 +3,7 @@
  * who is asking (the viewer), and small row helpers.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, IsoDate, Member, SessionRole } from '@hearth/shared';
+import type { ID, IsoDate, Member, SessionRole } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { forbidden, localDate } from '../../core/util.js';
 

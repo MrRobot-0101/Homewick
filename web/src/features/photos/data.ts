@@ -1,6 +1,6 @@
 /** Photos data layer: query keys, fetch hooks and mutations (every key starts with the `albums` topic). */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { Album, AlbumInput, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@hearth/shared';
+import type { Album, AlbumInput, AlbumWithPhotos, CalendarEvent, ID, Photo } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { forgetOfflineCopies } from '../../pwa';

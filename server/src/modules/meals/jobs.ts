@@ -4,7 +4,7 @@
  * tell the cook what tonight is (afternoon). Date-based expiry reminders are the agenda's job.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, InventoryItem, MealsToday, PlannedMeal } from '@hearth/shared';
+import type { ID, InventoryItem, MealsToday, PlannedMeal } from '@homewick/shared';
 import { addDays, localTime } from '../../core/util.js';
 import type { InventoryStore } from './inventory.js';
 import type { PlanStore } from './plan.js';

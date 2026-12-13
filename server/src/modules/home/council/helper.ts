@@ -3,7 +3,7 @@
  * uk-bin-collection (MIT, © Robert Bradley,
  * https://github.com/robbrad/UKBinCollectionData), run as a child process.
  *
- * What Hearth relies on, read from the package's source (0.173.9):
+ * What Homewick relies on, read from the package's source (0.173.9):
  *
  *  - `uk_bin_collection/uk_bin_collection/collect_data.py` — the program.
  *    Positional `module` (the council's class file name) and `URL`; options
@@ -30,7 +30,7 @@
  *    URL must be http(s), and every other value travels as `--name=value`, so
  *    one that starts with "-" cannot be read as a switch;
  *  - the child gets PATH, HOME, LANG and TZ and nothing else — none of
- *    Hearth's keys — and an empty temporary folder as both its working
+ *    Homewick's keys — and an empty temporary folder as both its working
  *    directory and its HOME;
  *  - it is stopped after `COUNCIL_BINS_TIMEOUT_MS`, and if it prints more than
  *    a few megabytes.
@@ -39,7 +39,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CouncilFailureReason } from '@hearth/shared';
+import type { CouncilFailureReason } from '@homewick/shared';
 import { COUNCIL_ID, helperUrl, type CouncilEntry } from './list.js';
 import { LookupFailure, type LookupDetails, type RawCollection } from './types.js';
 import { networkGuardActive } from '../../../core/demo.js';

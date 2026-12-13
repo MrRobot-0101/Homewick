@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Trash2 } from 'lucide-react';
-import type { ArchivedGift, FormerMemberArchive } from '@hearth/shared';
+import type { ArchivedGift, FormerMemberArchive } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, IconButton, LoadingBlock, Page, confirmDialog, toast, toastError } from '../../ui';
 import { useDeleteArchivedGift, useFormerArchive, usePurgeFormer } from './api';

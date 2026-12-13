@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { CalendarLayerEvent } from '@hearth/shared';
+import type { CalendarLayerEvent } from '@homewick/shared';
 import { api, qs } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useModuleEnabled } from '../../../shell/areas';
@@ -14,7 +14,7 @@ import type { DayDecor, DecorLookup } from '../../calendar/data';
 import { dayKey, type ViewRange } from '../../calendar/dates';
 import './calendarLayer.css';
 
-const KEY = 'hearth-calendar-local-events';
+const KEY = 'homewick-calendar-local-events';
 /** Runs longer than this many days show on their first and last day only. */
 const LONG_RUN_DAYS = 3;
 

@@ -6,7 +6,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { HouseSummary, IsoDate, MealsToday, MoneySummary, TripNextView, VehicleSummary } from '@hearth/shared';
+import type { HouseSummary, IsoDate, MealsToday, MoneySummary, TripNextView, VehicleSummary } from '@homewick/shared';
 import { api } from '../../lib/api';
 
 const MIN = 60_000;

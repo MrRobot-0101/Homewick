@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useFeature } from '../../lib/licence';
 import { Check, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
-import type { HouseMortgageInput, HouseMortgageOverview, HouseMortgageView, HouseProperty } from '@hearth/shared';
+import type { HouseMortgageInput, HouseMortgageOverview, HouseMortgageView, HouseProperty } from '@homewick/shared';
 import { Attachments } from '../attachments/Attachments';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, confirmDialog, toast } from '../../ui';
 import { api } from '../../lib/api';
@@ -443,7 +443,7 @@ function paymentDate(today: string, day: number | null): string {
   return d <= today ? d : today;
 }
 
-/** Regular monthly payments ticked off as paid: kept apart from overpayments, and used by Hearth's estimate. */
+/** Regular monthly payments ticked off as paid: kept apart from overpayments, and used by Homewick's estimate. */
 function Payments({ part }: { part: HouseMortgageView }) {
   const { run, busy } = useAct();
   const today = useToday();

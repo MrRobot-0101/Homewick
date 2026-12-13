@@ -432,8 +432,8 @@ export type TravelDocumentInput = Partial<Pick<TravelDocument, 'label' | 'countr
  * - `validity`: a set time left, counted from arrival or departure (Turkey: 150 days from arrival).
  * - `stay`: valid for the length of the stay.
  * These are the rules for British passports. Outside the UK, the Common Travel Area and Schengen they are
- * rules Hearth cannot be sure of, so a passport that passes is only ever said to "meet the usual rule" —
- * check GOV.UK before booking. A country Hearth does not recognise has no rule at all (see
+ * rules Homewick cannot be sure of, so a passport that passes is only ever said to "meet the usual rule" —
+ * check GOV.UK before booking. A country Homewick does not recognise has no rule at all (see
  * `TripDocumentReport.known`), and there is no general six-month rule.
  */
 export type TripPassportRule = 'home' | 'cta' | 'schengen' | 'six-months' | 'validity' | 'stay';
@@ -441,7 +441,7 @@ export type TripPassportRule = 'home' | 'cta' | 'schengen' | 'six-months' | 'val
 export interface TripCountry {
   name: string;
   rule: TripPassportRule;
-  /** Other names Hearth reads as this country: islands, regions, short forms ("Tenerife", "Majorca" → Spain). */
+  /** Other names Homewick reads as this country: islands, regions, short forms ("Tenerife", "Majorca" → Spain). */
   aliases: string[];
 }
 
@@ -462,11 +462,11 @@ export interface TripDocumentCheck {
 }
 
 export interface TripDocumentReport {
-  /** Null when the trip has no country, no dates yet, or a country Hearth does not recognise. */
+  /** Null when the trip has no country, no dates yet, or a country Homewick does not recognise. */
   rule: TripPassportRule | null;
-  /** False when a country was given that Hearth does not recognise ("Tenerife" is; "Narnia" is not). */
+  /** False when a country was given that Homewick does not recognise ("Tenerife" is; "Narnia" is not). */
   known: boolean;
-  /** The country Hearth matched the trip's country to (an island or region gives its country); null when none. */
+  /** The country Homewick matched the trip's country to (an island or region gives its country); null when none. */
   matchedCountry: string | null;
   /** The rule in plain words, e.g. "Most of Europe: issued in the last 10 years and valid for 3 months after you leave". */
   ruleSummary: string;
@@ -475,14 +475,14 @@ export interface TripDocumentReport {
   /** gov.uk foreign travel advice for the country (or its index page). */
   adviceUrl: string;
   checks: TripDocumentCheck[];
-  /** When Hearth's rule table was last reviewed (shown beside the checks), and where it comes from. */
+  /** When Homewick's rule table was last reviewed (shown beside the checks), and where it comes from. */
   rulesReviewed?: IsoDate;
   rulesSource?: string;
 }
 
 /**
  * A traveller's nationality, as far as entry rules go. GOV.UK writes entry requirements for British
- * passport holders; Hearth's table covers Irish and EU / EEA / Swiss citizens only where they travel
+ * passport holders; Homewick's table covers Irish and EU / EEA / Swiss citizens only where they travel
  * freely, and nobody else (those get "we couldn't check this").
  */
 export type TravellerNationality = 'british' | 'irish' | 'eu' | 'other';

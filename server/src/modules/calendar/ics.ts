@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import nodeIcal from 'node-ical';
 import ical, { ICalAlarmType, type ICalDayJsStub, type ICalEventData } from 'ical-generator';
-import type { Category, ID, Member } from '@hearth/shared';
+import type { Category, ID, Member } from '@homewick/shared';
 import { addDays, localParts, tzOffsetMs } from '../../core/util.js';
 import { birthdayEvent } from './occurrences.js';
 import { normaliseRule, untilOf, withUntilValue } from './recurrence.js';
@@ -20,7 +20,7 @@ const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
 /* ═══════════════════════════════ Parsing ═══════════════════════════════ */
 
-/** An event read from an .ics source, already in Hearth's conventions. */
+/** An event read from an .ics source, already in Homewick's conventions. */
 export interface IcsEvent {
   /** Stable identity within its source (UID, plus the RECURRENCE-ID for an overridden occurrence). */
   uid: string;
@@ -34,7 +34,7 @@ export interface IcsEvent {
   exdates: string[];
   /** Zone a recurring timed event repeats in, when it is not the household's. */
   tz: string | null;
-  /** Minutes before start, from VALARMs (Hearth convention for all-day events). */
+  /** Minutes before start, from VALARMs (Homewick convention for all-day events). */
   reminders: number[];
 }
 
@@ -176,7 +176,7 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
     let zone: string | null = null;
     if (allDay) {
       start = localYmd(e.start);
-      // DTEND is exclusive for all-day events; Hearth's end is inclusive.
+      // DTEND is exclusive for all-day events; Homewick's end is inclusive.
       const lastDay = isDate(e.end) ? addDays(localYmd(e.end), -1) : start;
       end = lastDay > start ? lastDay : start;
     } else {
@@ -214,6 +214,8 @@ export function parseIcs(source: string, householdTz: string): IcsEvent[] {
       }
     }
 
+    // An event with no UID of its own gets one from its contents. The "hearth-" prefix is kept: these are stored,
+    // so a file re-imported later matches what it brought in before instead of adding everything twice.
     const uid =
       (baseUid || `hearth-${crypto.createHash('sha1').update(`${title}|${start}|${end}`).digest('hex').slice(0, 20)}`) +
       (overrideOf ? `#${overrideOf}` : '');
@@ -249,9 +251,9 @@ function ruleLine(rule: { toString(): string }): string {
 }
 
 /**
- * A feed's RRULE in Hearth's convention: UNTIL becomes household-style wall
+ * A feed's RRULE in Homewick's convention: UNTIL becomes household-style wall
  * time (RFC 5545 gives it in UTC for timed events). Null when the rule is not
- * one Hearth can repeat — the event is then kept as a one-off.
+ * one Homewick can repeat — the event is then kept as a one-off.
  */
 export function importRule(raw: string, allDay: boolean, zone: string): string | null {
   if (!raw) return null;
@@ -498,7 +500,7 @@ function recurrenceLines(e: Pick<EventRecord, 'allDay' | 'rrule' | 'exdates'>, z
 export function buildIcs(input: IcsExportInput): string {
   const cal = ical({
     name: oneLine(input.name) || 'Homewick',
-    prodId: { company: 'Hearth', product: 'Family Hub', language: 'EN' },
+    prodId: { company: 'Homewick', product: 'Family Hub', language: 'EN' },
     scale: 'GREGORIAN',
     ttl: 3600,
   });
@@ -514,7 +516,7 @@ export function buildIcs(input: IcsExportInput): string {
     const created = new Date(e.createdAt);
     const updated = new Date(e.updatedAt);
     const data: ICalEventData = {
-      id: e.uid ?? `${e.id}@hearth`,
+      id: e.uid ?? `${e.id}@homewick`,
       summary: e.title,
       stamp: updated,
       created,
@@ -555,7 +557,7 @@ export function buildIcs(input: IcsExportInput): string {
       end: start,
       // "Last day of February" keeps a 29 February birthday on the 28th in ordinary years.
       rrule: leapDay ? 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1' : 'FREQ=YEARLY',
-      uid: `${b.id}@hearth`,
+      uid: `${b.id}@homewick`,
       tz: null,
       seriesId: null,
       seriesStart: null,

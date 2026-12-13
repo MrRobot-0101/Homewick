@@ -10,7 +10,7 @@ import type {
   SuggestionKind,
   WeatherDay,
   WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, localDate, localParts, weekday } from '../../core/util.js';
 import { CATALOGUE, UK_GETAWAYS, type Getaway, type IdeaTemplate } from './catalogue.js';
 import type { DayInfo } from './days.js';

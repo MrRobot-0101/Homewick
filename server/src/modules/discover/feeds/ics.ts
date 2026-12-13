@@ -104,7 +104,7 @@ export function buildFeed(input: FeedInput): string {
   const cal = ical({
     name: oneLine(input.name),
     description: oneLine(input.description),
-    prodId: { company: 'Hearth', product: 'Discover', language: 'EN' },
+    prodId: { company: 'Homewick', product: 'Discover', language: 'EN' },
     scale: 'GREGORIAN',
     ttl: input.ttlSeconds ?? 6 * 3600,
   });

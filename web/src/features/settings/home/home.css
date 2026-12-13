@@ -214,7 +214,7 @@ a.hs-gintro__action:hover { text-decoration: none; }
 .h-field__hint a { font-weight: 600; }
 .hs-council__waiting { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-2); }
 
-/* Set-up: matching the council's bins to Hearth's */
+/* Set-up: matching the council's bins to Homewick's */
 .hs-council__lead { font-size: var(--text-sm); color: var(--text-2); }
 .hs-council__maps { display: flex; flex-direction: column; gap: var(--space-3); }
 .hs-council__map { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }

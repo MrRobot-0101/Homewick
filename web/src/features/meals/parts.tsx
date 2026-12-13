@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { NavLink, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { AlertTriangle, BadgeCheck, CalendarDays, ChefHat, Clock, Heart, HelpCircle, Minus, Plus, Refrigerator, ShieldAlert, ShoppingBasket, Star, Tag, Users, X } from 'lucide-react';
-import type { AllergyInfo, DietWarning, RecipeSummary } from '@hearth/shared';
+import type { AllergyInfo, DietWarning, RecipeSummary } from '@homewick/shared';
 import { TextInput } from '../../ui';
 import { mealEmoji, minutesText, pounds, type Tone } from './format';
 

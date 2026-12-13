@@ -25,6 +25,17 @@ afterEach(() => {
 });
 
 describe('demo data folder', () => {
+  it('marks new demo folders .homewick-demo, and still recognises one marked .hearth-demo before 0.8.7', () => {
+    expect(DEMO_MARKER).toBe('.homewick-demo');
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-demo-legacy-'));
+    try {
+      fs.writeFileSync(path.join(d, '.hearth-demo'), '{}');
+      expect(isDemoDataDir(d)).toBe(true);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   it('marks an empty (or missing) folder and accepts it from then on', () => {
     const d = path.join(dir(), 'fresh');
     expect(isEmptyDir(d)).toBe(true);

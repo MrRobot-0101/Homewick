@@ -7,7 +7,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { Check, Laptop, Pencil, Plus, ShieldCheck, ShieldOff, Smartphone, Tablet, Trash2, Tv, X } from 'lucide-react';
-import type { ActivityPage, DisplayLink, TrustedDevice, TrustedDevicesView } from '@hearth/shared';
+import type { ActivityPage, DisplayLink, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';

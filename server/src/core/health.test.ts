@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { IntegrationHealth } from '@hearth/shared';
+import type { IntegrationHealth } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
 import { scrubSecrets } from './health.js';

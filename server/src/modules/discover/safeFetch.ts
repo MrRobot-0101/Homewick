@@ -158,7 +158,7 @@ export interface SafeFetchResult {
   contentType: string;
 }
 
-/** How Hearth introduces itself to every site and API it reads. */
+/** How Homewick introduces itself to every site and API it reads. */
 export const USER_AGENT = 'Homewick/1.0 (+https://homewick.app/)';
 
 function pickCharset(contentType: string, head: Uint8Array): string {

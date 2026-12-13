@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import type { BackupOverview } from '@hearth/shared';
+import type { BackupOverview } from '@homewick/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { cookieFrom, deviceOnly, pairDisplayOn, TEST_PIN } from '../test/helpers.js';

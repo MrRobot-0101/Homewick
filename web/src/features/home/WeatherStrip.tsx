@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ChevronDown, CloudOff, MapPin, Sunrise, Sunset, Umbrella } from 'lucide-react';
 import clsx from 'clsx';
-import type { WeatherCondition, WeatherForecast, WeatherHour } from '@hearth/shared';
+import type { WeatherCondition, WeatherForecast, WeatherHour } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';

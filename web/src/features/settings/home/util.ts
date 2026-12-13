@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, format, formatDistanceToNowStrict, isValid, parseISO } from 'date-fns';
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 
 /** Local calendar day → "2026-12-06". */
 export const toIso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');

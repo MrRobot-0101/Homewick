@@ -8,9 +8,9 @@
 #
 # Optional settings go in a file called .env next to this one (see .env.example).
 #
-# Already running Homewick with a compose.yaml older than 0.9 (its service is
+# Already running Homewick with a compose.yaml older than 0.8.7 (its service is
 # called "hearth")? Keep using that file: updating never needs a new one. To
-# switch to this one, first follow "Switching to the 0.9 compose.yaml" in
+# switch to this one, first follow "Switching to the 0.8.7 compose.yaml" in
 # docs/INSTALL.md, so your existing volumes are used, not new empty ones.
 # Phones need HTTPS to install the app, get notifications and share location:
 # see docs/INSTALL.md (Tailscale is the easiest private option).

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Lock, MapPin, Pencil, Phone, Plus } from 'lucide-react';
-import { PLACEHOLDERS, type HouseDisplayAddress, type HouseEmergencyNumber, type HousePlace } from '@hearth/shared';
+import { PLACEHOLDERS, type HouseDisplayAddress, type HouseEmergencyNumber, type HousePlace } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, IconButton, LoadingBlock, Modal, SectionTitle, Switch, confirmDialog } from '../../ui';
 import { houseApi, useAct, useEmergency, useHouseSettings } from './api';

@@ -5,7 +5,7 @@
  * - `proposeWeek` is the built-in "Plan my week": no AI, fully deterministic for a given seed.
  *
  * The planner's rules, in order of importance:
- *   1. Never break an allergy or a diet for anyone eating, and never offer a recipe Hearth could not
+ *   1. Never break an allergy or a diet for anyone eating, and never offer a recipe Homewick could not
  *      check (no ingredients worth reading) to anyone with an allergy: those are simply not candidates.
  *   2. Use up food that is about to expire, on or before the day it runs out.
  *   3. Quick meals on busy evenings.
@@ -15,7 +15,7 @@
  * Every choice carries a one-line reason.
  */
 import type { FastifyInstance } from 'fastify';
-import type { DietWarning, ID, InventoryItem, IsoDate, MealSlot, PlanningContext, PlanProposal, ProposedMeal, Recipe } from '@hearth/shared';
+import type { DietWarning, ID, InventoryItem, IsoDate, MealSlot, PlanningContext, PlanProposal, ProposedMeal, Recipe } from '@homewick/shared';
 import { z } from 'zod';
 import { addDays, badRequest, parse, weekday, zonedToUtc } from '../../core/util.js';
 import { clashes, recipeDish, unsuitable, type Eater } from './flags.js';

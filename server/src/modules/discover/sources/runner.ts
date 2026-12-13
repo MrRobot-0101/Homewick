@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { DiscoverSourceKind, DiscoverSourceStatus, IsoDate } from '@hearth/shared';
+import type { DiscoverSourceKind, DiscoverSourceStatus, IsoDate } from '@homewick/shared';
 import { SECRET_MASK } from '../../../core/settings.js';
 import { addDays, localDate, nowIso, zonedToUtc } from '../../../core/util.js';
 import { HttpStatusError, safeRequest, UnsafeUrlError } from '../safeFetch.js';

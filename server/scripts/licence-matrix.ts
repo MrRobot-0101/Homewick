@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITIONS, FEATURE_INFO, FEATURE_MATRIX, FREE_LIMITS, PLUS_FEATURES, PLUS_LIMITS } from '@hearth/shared';
+import { EDITIONS, FEATURE_INFO, FEATURE_MATRIX, FREE_LIMITS, PLUS_FEATURES, PLUS_LIMITS } from '@homewick/shared';
 
 const out = path.join(import.meta.dirname, '..', '..', 'docs', 'licensing', 'feature-matrix.json');
 const doc = {

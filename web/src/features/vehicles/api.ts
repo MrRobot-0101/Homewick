@@ -27,7 +27,7 @@ import type {
   VehicleServiceEntry,
   VehicleServiceInput,
   VehicleSummary,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 /* Every key starts with the 'vehicles' topic so realtime invalidation reaches it. */

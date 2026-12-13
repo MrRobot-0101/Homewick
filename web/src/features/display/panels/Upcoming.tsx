@@ -2,14 +2,14 @@ import { useMemo, type CSSProperties } from 'react';
 import { format, getDay, parseISO } from 'date-fns';
 import { Star } from 'lucide-react';
 import clsx from 'clsx';
-import type { AgendaItem, EventOccurrence, Holiday, IsoDate } from '@hearth/shared';
+import type { AgendaItem, EventOccurrence, Holiday, IsoDate } from '@homewick/shared';
 import { useCategories, useTimeFormatter } from '../../../lib/hooks';
 import { agendaExtras } from '../agenda';
 import { useFitSteps } from '../fit';
 import { addDaysIso, coversWholeDay, occStart, occursOn, parseHm, sortForDay } from '../time';
 import { Panel, Quiet } from './Panel';
 
-/** One line on a day: a calendar event, or something dated from another part of Hearth (a vet visit, a birthday). */
+/** One line on a day: a calendar event, or something dated from another part of Homewick (a vet visit, a birthday). */
 interface Entry {
   key: string;
   title: string;

@@ -2,7 +2,7 @@
  * Pure date and number helpers for the pets module — no database, no clock.
  * Everything takes household-local dates ("YYYY-MM-DD") and times ("HH:mm").
  */
-import type { IsoDate, PetDoseState, PetFeedState, PetMedSchedule, PetSpecies, PetWalkState, PetWeightTrend } from '@hearth/shared';
+import type { IsoDate, PetDoseState, PetFeedState, PetMedSchedule, PetSpecies, PetWalkState, PetWeightTrend } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 
 export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;

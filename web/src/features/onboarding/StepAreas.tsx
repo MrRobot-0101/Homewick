@@ -5,7 +5,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { CalendarDays, Flame, Plus, PlugZap, Trash2, Wrench } from 'lucide-react';
-import type { FeatureId, ModuleKey } from '@hearth/shared';
+import type { FeatureId, ModuleKey } from '@homewick/shared';
 import { PlusBadge, useFeature } from '../../lib/licence';
 import clsx from 'clsx';
 import { Button, Card, LoadingBlock } from '../../ui';

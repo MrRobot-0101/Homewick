@@ -3,7 +3,7 @@
  * ember_usage, which never holds what anyone said. Estimated and provider-reported costs stay separate.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EmberUsageRow, EmberUsageSummary, IsoDate } from '@hearth/shared';
+import type { EmberUsageRow, EmberUsageSummary, IsoDate } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
 import { publicProvider } from './providers/index.js';
 import type { UsageRow } from './ember-store.js';

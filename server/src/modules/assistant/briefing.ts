@@ -19,7 +19,7 @@ import type {
   RenewalView,
   WeatherCondition,
   WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, localDate, localTime, weekday, zonedToUtc } from '../../core/util.js';
 import { fmtTime, joinList, longDate, onDay, oneLine, plural, shortDate, weekdayName } from './format.js';
 import { createHash } from 'node:crypto';

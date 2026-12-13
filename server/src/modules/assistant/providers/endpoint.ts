@@ -11,7 +11,7 @@
  */
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
-import type { EmberProviderKind, EmberProviderLocation } from '@hearth/shared';
+import type { EmberProviderKind, EmberProviderLocation } from '@homewick/shared';
 import { isPrivateAddress } from '../../discover/safeFetch.js';
 import { PROVIDER_CATALOG } from './catalog.js';
 import { ProviderError, providerErrorFromStatus } from './types.js';

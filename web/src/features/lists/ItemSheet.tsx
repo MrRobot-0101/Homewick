@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import { Trash2 } from 'lucide-react';
-import type { ID, IsoDate, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, IsoDate, ListItem, ListWithItems } from '@homewick/shared';
 import { Button, Chip, Field, MemberPicker, Modal, TextArea, TextInput } from '../../ui';
 import { showUndoToast } from '../../lib/undoToast';
 import { listsKey, patchItem, removeItem } from './data';

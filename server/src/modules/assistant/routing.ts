@@ -5,7 +5,7 @@
  *   3. advanced: kept for planning, writing and multi-part questions
  * Then only the fallbacks an admin listed, never from a local model to a cloud one (providers/index.ts).
  */
-import type { EmberConfig, EmberModelRef } from '@hearth/shared';
+import type { EmberConfig, EmberModelRef } from '@homewick/shared';
 import type { UsageTier } from './ember-store.js';
 import type { ModelCall, ProviderService } from './providers/index.js';
 

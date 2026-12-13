@@ -6,7 +6,7 @@
  * clear cases cheaply and locally, before anything is sent to a provider, and the provider's own safety
  * (and optional moderation) sits behind them.
  */
-import type { EmberSafetyCategory } from '@hearth/shared';
+import type { EmberSafetyCategory } from '@homewick/shared';
 
 const w = (alternatives: string) => `(?:${alternatives})`;
 

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { EventOccurrence, FreeDay, Holiday, IsoDate } from '@hearth/shared';
+import type { EventOccurrence, FreeDay, Holiday, IsoDate } from '@homewick/shared';
 import { addDays, localDate, weekday, zonedToUtc } from '../../core/util.js';
 
 /** A `FreeDay` plus the extra detail the suggestion engine wants. */

@@ -3,7 +3,7 @@
  * heating zones, hot water, a smart meter, solar and a battery, a washing machine watched by
  * a power plug, a dishwasher that reports its own state, door and window sensors, three
  * people — and the usual clutter (diagnostic sensors, config switches, blinds, a camera)
- * that Hearth is expected to leave out.
+ * that Homewick is expected to leave out.
  */
 import type { HaArea, HaDevice, HaEntityEntry, HaState } from '../ha.js';
 

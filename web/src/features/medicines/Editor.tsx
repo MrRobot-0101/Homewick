@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, X } from 'lucide-react';
 import clsx from 'clsx';
-import type { ID, Medicine, MedicineInput, MedicineSchedule } from '@hearth/shared';
+import type { ID, Medicine, MedicineInput, MedicineSchedule } from '@homewick/shared';
 import { Button, Field, IconButton, Modal, Select, Switch, TextArea, TextInput, confirmDialog } from '../../ui';
 import { numberFrom, todayIso } from '../pets/format';
 import { medicinesApi, useMedicinesAction } from './api';

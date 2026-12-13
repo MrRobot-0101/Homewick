@@ -4,7 +4,7 @@
  * (grown-ups only; children and the wall display see only what the family chose to share).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgendaItem, CostItem, HouseChecklistItem, HouseProject, HouseSummary, MoveFamilyView, MoveView, MovingState, SearchResults } from '@hearth/shared';
+import type { AgendaItem, CostItem, HouseChecklistItem, HouseProject, HouseSummary, MoveFamilyView, MoveView, MovingState, SearchResults } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { moneyState } from '../money/store.js';
 import { renewalsState } from '../renewals/state.js';

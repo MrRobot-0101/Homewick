@@ -6,7 +6,7 @@
  * when cloud processing is off (household or member) cloud models are never used at all.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EmberModelRef, EmberProvider, EmberProviderHealth, EmberProviderLocation } from '@hearth/shared';
+import type { EmberModelRef, EmberProvider, EmberProviderHealth, EmberProviderLocation } from '@homewick/shared';
 import { SECRET_MASK } from '../../../core/settings.js';
 import type { EmberStore, ProviderRow } from '../ember-store.js';
 import { apiKeyOf, BRIEFING_EFFORT, type LlmClientFactory } from '../model.js';

@@ -13,7 +13,7 @@ import {
   Sun,
   type LucideIcon,
 } from 'lucide-react';
-import type { WeatherCondition } from '@hearth/shared';
+import type { WeatherCondition } from '@homewick/shared';
 
 type Tone = 'sun' | 'moon' | 'cloud' | 'rain' | 'snow' | 'storm';
 

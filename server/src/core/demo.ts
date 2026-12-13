@@ -23,7 +23,9 @@ import { envValue } from './env.js';
 /** The words shown wherever the demo is visible. */
 export const DEMO_LABEL = 'Demo household — integrations are simulated';
 /** The file that marks a data folder as holding demo data only. Real installs never write or read it. */
-export const DEMO_MARKER = '.hearth-demo';
+export const DEMO_MARKER = '.homewick-demo';
+/** The marker's name before 0.8.7: a demo folder marked with it is still recognised. */
+export const LEGACY_DEMO_MARKER = '.hearth-demo';
 
 export const demoEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => envValue('HOMEWICK_DEMO', env) === '1';
 
@@ -45,7 +47,7 @@ export class DemoNetworkBlockedError extends Error {
   }
 }
 
-export const isDemoDataDir = (dir: string): boolean => fs.existsSync(path.join(dir, DEMO_MARKER));
+export const isDemoDataDir = (dir: string): boolean => fs.existsSync(path.join(dir, DEMO_MARKER)) || fs.existsSync(path.join(dir, LEGACY_DEMO_MARKER));
 
 /** Missing, or present with nothing in it. */
 export function isEmptyDir(dir: string): boolean {

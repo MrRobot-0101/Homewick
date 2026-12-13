@@ -10,7 +10,7 @@
  * so it does not depend on the order areas register in.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, SessionRole } from '@hearth/shared';
+import type { ID, SessionRole } from '@homewick/shared';
 
 type Viewer = { role: SessionRole; memberId: ID | null };
 

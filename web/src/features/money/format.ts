@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { CostFrequency, IsoDate } from '@hearth/shared';
+import type { CostFrequency, IsoDate } from '@homewick/shared';
 import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');

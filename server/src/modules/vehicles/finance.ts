@@ -1,5 +1,5 @@
 /** Finance agreements (PCP, HP, lease, loan): the payment schedule and what follows from it. Pure maths. */
-import type { VehicleFinance, VehicleFinanceMileage, VehicleFinanceOption, IsoDate } from '@hearth/shared';
+import type { VehicleFinance, VehicleFinanceMileage, VehicleFinanceOption, IsoDate } from '@homewick/shared';
 import { addMonths, dayInMonth, dayOfMonth, daysBetween, round2 } from './dates.js';
 
 const gbp = (n: number): string => `£${Math.round(n).toLocaleString('en-GB')}`;

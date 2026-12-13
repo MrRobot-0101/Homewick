@@ -1,4 +1,4 @@
-import type { ProviderAttribution, ProviderCategory, ProviderId, ProviderLicenceStatus } from '@hearth/shared';
+import type { ProviderAttribution, ProviderCategory, ProviderId, ProviderLicenceStatus } from '@homewick/shared';
 
 /**
  * The provider registry: every third-party data service Homewick reads from, with what its licence allows.

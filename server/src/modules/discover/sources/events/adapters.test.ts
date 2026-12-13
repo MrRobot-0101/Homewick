@@ -127,7 +127,7 @@ describe('Awin product feeds (SYNTHETIC CSV: columns as documented by Awin Creat
 });
 
 describe('Community ICS feeds', () => {
-  // Input: Hearth's own ICS output for five made-up events (a genuine RFC 5545 calendar).
+  // Input: Homewick's own ICS output for five made-up events (a genuine RFC 5545 calendar).
   const real = [
     { title: 'Larkmoor Spring Fair', url: 'https://events.example/spring-fair', allDay: true, start: '2027-04-10', end: '2027-04-11' },
     { title: 'Brass Band in the Park', url: 'https://events.example/brass-band', allDay: false, start: '2027-05-06T18:30', end: null },

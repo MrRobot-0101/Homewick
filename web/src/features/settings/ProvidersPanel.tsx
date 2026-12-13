@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, CircleMinus, ExternalLink } from 'lucide-react';
-import type { ProviderInfo, ProviderLicenceStatus, ProvidersOverview, ProviderState } from '@hearth/shared';
+import type { ProviderInfo, ProviderLicenceStatus, ProvidersOverview, ProviderState } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { LoadingBlock, Switch, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';

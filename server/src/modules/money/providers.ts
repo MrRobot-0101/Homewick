@@ -13,7 +13,7 @@
  *     kept for the things worth interrupting someone for: a payment gets one (3 days ahead) only when
  *     it is large or yearly.
  */
-import type { AgendaItem, CostCategory, CostItem, IsoDate, SearchHit } from '@hearth/shared';
+import type { AgendaItem, CostCategory, CostItem, IsoDate, SearchHit } from '@homewick/shared';
 import { inTrial, isCounted, noticeByOf, REVIEW_AFTER_DAYS, type Cmt, type Engine } from './engine.js';
 import type { Goals } from './goals.js';
 import { addDays, FREQUENCY_WORDS, gbp, nextOccurrence, occurrences, toPence, toPounds, yearlyPence } from './maths.js';

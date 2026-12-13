@@ -3,7 +3,7 @@
  * against reference tariffs — the Ofgem price cap, one supplier's published
  * prices when they can be fetched, and a quote the family types in.
  *
- * It is a sanity check, not a market comparison: Hearth never sees the whole
+ * It is a sanity check, not a market comparison: Homewick never sees the whole
  * market and says so in every message it writes.
  */
 import { z } from 'zod';
@@ -18,7 +18,7 @@ import type {
   EnergyReference,
   EnergyTariff,
   IsoDate,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { badRequest, forbidden, localDate, parse } from '../../core/util.js';
 import { daysBetween, isRealDate } from './advice.js';
 import {
@@ -28,6 +28,7 @@ import {
   EXIT_FEE_FREE_DAYS,
   OCTOPUS_SITE,
   PRICE_CAP_FETCH_EVERY_MS,
+  LEGACY_PRICE_CAP_FILE_FORMAT,
   PRICE_CAP_FILE_FORMAT,
   PRICE_CAP_MAX_BYTES,
   PRICE_CAP_PAYMENT_TYPES,
@@ -243,7 +244,7 @@ export function compareEnergy({ tariff, sources, today, checkedAt, capApplies = 
 /* ──────────────────────────── Price-cap reference data ──────────────────────────── */
 
 /**
- * The cap is stored reference data, not a constant: Hearth's built-in periods (data.ts) are the seed,
+ * The cap is stored reference data, not a constant: Homewick's built-in periods (data.ts) are the seed,
  * a fetched price-cap file adds or replaces figures, and an admin can type any single figure in over
  * either. A row is one period × region × payment type.
  */
@@ -296,7 +297,7 @@ export function builtInCapRows(periods: PriceCapPeriod[] = PRICE_CAP_PERIODS): R
 const baseFigures = (fetched: CapFigures | undefined, builtIn: CapFigures | undefined): CapFigures | null => fetched ?? builtIn ?? null;
 
 /**
- * Merge the seed with what is stored into the rows Hearth uses, newest period first. A row whose
+ * Merge the seed with what is stored into the rows Homewick uses, newest period first. A row whose
  * electricity figures are incomplete (a typed-in period with only gas, say) is left out.
  */
 export function mergeCapRows(stored: Record<string, StoredCapRow>, today: IsoDate, periods: PriceCapPeriod[] = PRICE_CAP_PERIODS): EnergyPriceCapRate[] {
@@ -379,7 +380,7 @@ export function chooseCapRow(
   return { row, note };
 }
 
-/* The price-cap file (format documented on EnergyPriceCapFile in @hearth/shared). */
+/* The price-cap file (format documented on EnergyPriceCapFile in @homewick/shared). */
 
 const capRate = z.number().finite().min(0.5).max(200);
 const capStanding = z.number().finite().min(0).max(300);
@@ -392,7 +393,7 @@ const fileRateSchema = z.object({
 const filePeriodSchema = z
   .object({ from: z.string().refine(isRealDate), to: z.string().refine(isRealDate), label: z.string().trim().min(1).max(40).optional(), rates: z.array(z.unknown()).max(500) })
   .refine((p) => p.from <= p.to && daysBetween(p.from, p.to) <= 400);
-const fileSchema = z.object({ format: z.literal(PRICE_CAP_FILE_FORMAT), version: z.literal(1), periods: z.array(z.unknown()).max(100) });
+const fileSchema = z.object({ format: z.enum([PRICE_CAP_FILE_FORMAT, LEGACY_PRICE_CAP_FILE_FORMAT]), version: z.literal(1), periods: z.array(z.unknown()).max(100) });
 
 export interface ParsedCapRow {
   periodFrom: IsoDate;
@@ -815,7 +816,7 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
     const gb = inGreatBritain();
 
     // (1) The price cap: the family's own up-to-date figures if they have typed them in as a reference,
-    // else Hearth's stored reference data (built-in, fetched or corrected by an admin).
+    // else Homewick's stored reference data (built-in, fetched or corrected by an admin).
     const cap = gb && !manual?.isPriceCap ? currentCap(on) : null;
     if (cap) {
       const row = cap.row;

@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { GoogleCalendarInfo, GoogleCalendarLink, GoogleImportResult, GoogleSyncStatus, ID } from '@hearth/shared';
+import type { GoogleCalendarInfo, GoogleCalendarLink, GoogleImportResult, GoogleSyncStatus, ID } from '@homewick/shared';
 import { badRequest, httpError, notFound, originOf, parse } from '../../core/util.js';
 import type { Store as CalendarStore } from '../calendar/store.js';
 import { CALENDAR_SCOPE, GoogleApiError, consentUrl, emailFromIdToken, exchangeCode, fetchEmail, isTransient, listCalendars, revokeToken, type GoogleCalendarEntry } from './google.js';
@@ -201,7 +201,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
   const sessionAlive = app.db.prepare('SELECT 1 AS ok FROM sessions WHERE id = ? AND member_id = ? AND expires_at > ?');
 
   // Public by necessity: Google sends the browser here, and on Android that is the system browser, which
-  // holds no Hearth session. The random, single-use, short-lived `state` is what ties it to whoever pressed Connect.
+  // holds no Homewick session. The random, single-use, short-lived `state` is what ties it to whoever pressed Connect.
   app.get<{ Querystring: { state?: string; code?: string; error?: string } }>('/api/gcal/callback', { config: { public: true } }, async (req, reply) => {
     let back = SETTINGS_PATH;
     const finish = (returnTo: 'web' | 'app', result: 'connected' | 'error', reason?: string): FastifyReply => {
@@ -246,7 +246,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
 
     let eventsChanged = false;
     if (existing && !sameGoogleAccount) {
-      // A different Google account: its calendars are not the ones linked before. Events already here stay as Hearth events.
+      // A different Google account: its calendars are not the ones linked before. Events already here stay as Homewick events.
       for (const link of gs.linksOf(existing.id)) {
         engine.unlink(link, false);
         eventsChanged = true;
@@ -278,9 +278,9 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
 
   /* ────────────────────────────── Disconnect ──────────────────────────── */
 
-  // keepEvents=1 (default): events that came from Google stay in Hearth as ordinary events anyone can edit.
-  // keepEvents=0: events that came from this account's calendars leave Hearth. Either way Google is not touched:
-  // events Hearth sent there stay there, and events made in Hearth always stay in Hearth.
+  // keepEvents=1 (default): events that came from Google stay in Homewick as ordinary events anyone can edit.
+  // keepEvents=0: events that came from this account's calendars leave Homewick. Either way Google is not touched:
+  // events Homewick sent there stay there, and events made in Homewick always stay in Homewick.
   app.delete<{ Querystring: { keepEvents?: string } }>('/api/gcal/connection', { config: { adult: true } }, async (req): Promise<{ ok: true; removedEvents: number }> => {
     const memberId = req.auth!.memberId;
     const account = memberId ? gs.accountOf(memberId) : null;
@@ -376,7 +376,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
       const keep = new Set(ids);
       for (const link of existing.values()) {
         if (keep.has(link.googleCalendarId)) continue;
-        // Unticked: the events it brought in leave Hearth (like removing a subscribed calendar). Google is not touched.
+        // Unticked: the events it brought in leave Homewick (like removing a subscribed calendar). Google is not touched.
         engine.unlink(link, true);
         eventsChanged = true;
       }

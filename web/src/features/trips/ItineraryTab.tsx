@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { ExternalLink, Plus } from 'lucide-react';
-import type { IsoDate, TripDay, TripDetail, TripPlanItem, TripPlanItemInput } from '@hearth/shared';
+import type { IsoDate, TripDay, TripDetail, TripPlanItem, TripPlanItemInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { PlusBadge, PlusLock } from '../../lib/licence';

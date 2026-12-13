@@ -3,7 +3,7 @@
  * gifts, "Our home", money, vehicles and the smart home.
  *
  * The rules are the same as in tools.ts, and they matter more here:
- *  - Every tool calls Hearth's own routes as the person Ember is talking to (`call(ctx, …)`), so
+ *  - Every tool calls Homewick's own routes as the person Ember is talking to (`call(ctx, …)`), so
  *    the route decides what that person may see or change. That is what keeps a present secret
  *    from the person it is for, money away from children, and the wall display read-only. Nothing
  *    in this file reads a module's data any other way, and nothing is remembered between people:
@@ -83,7 +83,7 @@ import type {
   VehicleKeyDate,
   VehicleSummary,
   Wishlist,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, weekday } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, plural, shortDate } from './format.js';
 import {
@@ -297,10 +297,10 @@ function mortgageLite(ctx: ToolContext, p: HouseMortgageView): Record<string, un
   return {
     name: oneLine(p.name || p.lender || 'Mortgage', 60),
     ...(p.lender ? { lender: oneLine(p.lender, 60) } : {}),
-    // The lender's figure (from a statement) and Hearth's own estimate are never mixed up.
+    // The lender's figure (from a statement) and Homewick's own estimate are never mixed up.
     ...(p.balance !== null ? { lendersBalance: gbp(p.balance), ...(p.balanceDate ? { lendersBalanceAsOf: p.balanceDate } : {}) } : {}),
     ...(p.estimatedBalance != null
-      ? { hearthsEstimate: gbp(p.estimatedBalance), ...(p.estimatedBalanceDate ? { estimateAsOf: p.estimatedBalanceDate } : {}), estimateNote: "Homewick's estimate, not the lender's figure." }
+      ? { homewickEstimate: gbp(p.estimatedBalance), ...(p.estimatedBalanceDate ? { estimateAsOf: p.estimatedBalanceDate } : {}), estimateNote: "Homewick's estimate, not the lender's figure." }
       : {}),
     ...(p.interestRate !== null ? { rate: `${p.interestRate}% ${p.rateType}` } : {}),
     ...(p.fixedEnds ? { dealEnds: p.fixedEnds, dealEndsDay: shortDate(p.fixedEnds), dealEndsWhen: whenDue(daysBetween(ctx.today, p.fixedEnds)), stage: p.fixStage } : {}),
@@ -1681,7 +1681,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         mortgages: parts.map((p) => mortgageLite(ctx, p)),
         totals: {
           ...(o.totals.balance !== null ? { lendersBalance: gbp(o.totals.balance) } : {}),
-          ...(o.totals.estimatedBalance != null ? { hearthsEstimate: gbp(o.totals.estimatedBalance) } : {}),
+          ...(o.totals.estimatedBalance != null ? { homewickEstimate: gbp(o.totals.estimatedBalance) } : {}),
           ...(o.totals.monthlyPayment !== null ? { monthlyPayment: gbp(o.totals.monthlyPayment) } : {}),
           ...(o.totals.ltv !== null ? { loanToValue: `${o.totals.ltv}%` } : {}),
           ...(o.totals.equity !== null ? { equity: gbp(o.totals.equity) } : {}),

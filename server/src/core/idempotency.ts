@@ -3,7 +3,7 @@
  *
  * The web app's outbox keeps changes made with no connection and sends them later. A send can time
  * out after the server has already done the work, so the outbox sends the same change again with
- * the same `X-Hearth-Request-Id`. This file remembers the answer to every successful write that came
+ * the same `X-Homewick-Request-Id`. This file remembers the answer to every successful write that came
  * with an id (for `REQUEST_ID_KEEP_DAYS`), and answers a repeat with that answer instead of running
  * the route again. Requests without the header are untouched, so older apps behave as before.
  *
@@ -18,7 +18,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type Database from 'better-sqlite3';
-import { REPLAYED_HEADER, REQUEST_ID_HEADER, REQUEST_ID_KEEP_DAYS, REQUEST_ID_PATTERN, REQUEST_IN_PROGRESS } from '@hearth/shared';
+import { LEGACY_REQUEST_ID_HEADER, REPLAYED_HEADER, REQUEST_ID_HEADER, REQUEST_ID_KEEP_DAYS, REQUEST_ID_PATTERN, REQUEST_IN_PROGRESS } from '@homewick/shared';
 import type { AuthContext, Migration } from './types.js';
 import { httpError } from './util.js';
 
@@ -48,6 +48,7 @@ const IN_FLIGHT_LIMIT_MS = 2 * 60_000;
 const PRUNE_EVERY_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const HEADER = REQUEST_ID_HEADER.toLowerCase();
+const LEGACY_HEADER = LEGACY_REQUEST_ID_HEADER.toLowerCase();
 
 interface LogRow {
   id: string;
@@ -111,7 +112,7 @@ export function registerIdempotency(app: FastifyInstance): void {
   // After sign-in checks (core auth's hooks were added first), before the route runs.
   app.addHook('preHandler', async (req, reply) => {
     if (!isWrite(req.method)) return;
-    const raw = req.headers[HEADER];
+    const raw = req.headers[HEADER] ?? req.headers[LEGACY_HEADER];
     if (raw === undefined) return;
     const path = req.url.split('?')[0] ?? '';
     if (!path.startsWith('/api/') || !req.auth) return;

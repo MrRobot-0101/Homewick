@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { OnboardingState, OnboardingUpdate } from '@hearth/shared';
+import type { OnboardingState, OnboardingUpdate } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toastError } from '../../ui';
 

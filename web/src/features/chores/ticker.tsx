@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { ChoreOccurrence, ID } from '@hearth/shared';
+import type { ChoreOccurrence, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Modal } from '../../ui';

@@ -2,15 +2,15 @@
  * Appearance: which palette (`data-palette`) and light or dark (`data-theme`) the app uses on this device.
  *
  * Each attribute is resolved on its own, first level that has chosen wins:
- *   1. this device only (localStorage: `hearth-palette`, `hearth-theme`),
+ *   1. this device only (localStorage: `homewick-palette`, `homewick-theme`),
  *   2. the signed-in member (`MemberPrefs.appearance`, follows them to every device),
  *   3. the household default (`HouseholdSettings.appearance`, admins choose it),
  *   4. the install default (Woodland, following the device's light or dark setting).
  * A wall display ignores all of these and pins its own look (features/display/kiosk.ts).
  *
- * The result is cached in `hearth-appearance` and applied by a small script in index.html before the
+ * The result is cached in `homewick-appearance` and applied by a small script in index.html before the
  * first paint, so there is no flash of the wrong colours. Other tabs follow through the storage event.
- * The storage key names keep the `hearth-` prefix on purpose: they are frozen technical identifiers.
+ * Keys saved before 0.8.7 began `hearth-`; index.html renames them once, before anything reads them.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -26,14 +26,14 @@ import {
   type PaletteId,
   type Scheme,
   type SchemeChoice,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from './api';
 import { useAuth } from './auth';
 import { useSettings } from './hooks';
 
-const SCHEME_KEY = 'hearth-theme';
-const PALETTE_KEY = 'hearth-palette';
-const CACHE_KEY = 'hearth-appearance';
+const SCHEME_KEY = 'homewick-theme';
+const PALETTE_KEY = 'homewick-palette';
+const CACHE_KEY = 'homewick-appearance';
 
 export const INSTALL_DEFAULT: HouseholdAppearance = { palette: DEFAULT_PALETTE, scheme: 'system' };
 
@@ -112,7 +112,7 @@ function startingLevels(): Levels {
   const c = readCache();
   if (c?.levels && !c.display) return c.levels;
   try {
-    const status = JSON.parse(read('hearth-auth-status') ?? 'null') as { appearance?: HouseholdAppearance } | null;
+    const status = JSON.parse(read('homewick-auth-status') ?? 'null') as { appearance?: HouseholdAppearance } | null;
     if (status) return { member: null, household: status.appearance ?? { palette: 'classic', scheme: 'system' } };
   } catch {
     /* fall through */

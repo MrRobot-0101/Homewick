@@ -7,7 +7,7 @@
  *   - Grown-ups: on by default (Settings → Ember can switch that, or one person, off).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { EmberConfig, EmberToolGroup, ID, Role } from '@hearth/shared';
+import type { EmberConfig, EmberToolGroup, ID, Role } from '@homewick/shared';
 import { forbidden } from '../../core/util.js';
 import type { EmberStore } from './ember-store.js';
 import type { PolicyAudience } from './tool-policy.js';

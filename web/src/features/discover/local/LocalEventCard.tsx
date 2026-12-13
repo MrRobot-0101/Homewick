@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarCheck, CalendarDays, CalendarPlus, Clock, Eye, EyeOff, Heart, MapPin, Ticket } from 'lucide-react';
-import type { IsoDate, LocalEvent } from '@hearth/shared';
+import type { IsoDate, LocalEvent } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { Button, Card, IconButton, useHeadingTag } from '../../../ui';

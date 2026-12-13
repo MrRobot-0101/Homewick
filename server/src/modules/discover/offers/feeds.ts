@@ -16,7 +16,7 @@ import { buildFeed, type FeedItem } from '../feeds/ics.js';
 import { hash } from '../text.js';
 import { NOT_CHECKED_NOTE, savingCheck } from './saving.js';
 import { calendarEntries, type CalendarEntry, type OffersContext } from './service.js';
-import type { OfferCalendarItem } from '@hearth/shared';
+import type { OfferCalendarItem } from '@homewick/shared';
 
 export const OFFER_FEEDS: { key: string; layer: OfferCalendarItem['layer']; label: string; description: string }[] = [
   { key: 'offers-member-events', layer: 'member-events', label: 'Exclusive member events', description: 'Member-only days and events found by Homewick Discover' },
@@ -51,7 +51,7 @@ export function toFeedItem(e: CalendarEntry, ctx: OffersContext, origin: string)
   const timed = item.layer === 'releases' && !!item.at;
   return {
     // One stable UID per offer and layer: the offer's own uid hashed with the layer.
-    uid: `${hash(`${row.uid}|${item.layer}`, 24)}@hearth`,
+    uid: `${hash(`${row.uid}|${item.layer}`, 24)}@homewick`,
     title: item.title,
     description: describe(e, ctx, origin),
     allDay: !timed,

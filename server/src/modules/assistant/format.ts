@@ -2,7 +2,7 @@
  * Small date/text helpers for Ember. Everything a person (or the model) reads
  * is in household-local wall-clock time; UTC stays on the wire between modules.
  */
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 import { addDays, isIsoDate, localDate, localTime, weekday, zonedToUtc } from '../../core/util.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

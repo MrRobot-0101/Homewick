@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActivityPage, AgendaItem, ChargePlan, ChargingSetup, CostItem, DeletedItem, DvlaLookup, FuelEntry, IntegrationHealth, SearchResults, VehicleDetail, VehicleKeyDate, VehicleSummary } from '@hearth/shared';
+import type { ActivityPage, AgendaItem, ChargePlan, ChargingSetup, CostItem, DeletedItem, DvlaLookup, FuelEntry, IntegrationHealth, SearchResults, VehicleDetail, VehicleKeyDate, VehicleSummary } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { zonedToUtc } from '../../core/util.js';
 import { buildSegments, cheapestWindow, costOf, costPerMile, costPhrase, efficiencyFromLoss, energyNeeded, nextReadyBy, offPeakIntervals, planCharge, typicalHomeRate, type PlanInput, type Tariff } from './charging.js';
@@ -1711,7 +1711,7 @@ describe('vehicles API: fixes after review', () => {
     expect((await t.api<VehicleDetail>('GET', `/api/vehicles/${v.id}`)).body.dvla?.taxDueDate).toBe('2027-03-01');
   });
 
-  it('"plug in tonight" is only sent about a battery level Hearth actually knows', async () => {
+  it('"plug in tonight" is only sent about a battery level Homewick actually knows', async () => {
     const send = stubNotify(t);
     const { jobs } = vehiclesModule(t.app);
     const v = (await addVehicle(t)).body;
@@ -1755,7 +1755,7 @@ describe('MOT rules', () => {
     expect(firstMotYears('gb', 'other')).toBeNull();
     expect(firstMotYears('ni', 'car')).toBe(4);
     expect(firstMotYears('ni', 'motorcycle')).toBe(4);
-    expect(firstMotYears('ni', 'van')).toBeNull(); // different rules: Hearth does not guess
+    expect(firstMotYears('ni', 'van')).toBeNull(); // different rules: Homewick does not guess
     expect(motRules(v(), TODAY)).toMatchObject({ firstMotDue: '2027-03-14', historic: false, checkGuidance: false });
     expect(motRules(v({ jurisdiction: 'ni' }), TODAY)).toMatchObject({ firstMotDue: '2028-03-14' });
     expect(motRules(v({ jurisdiction: 'ni' }), TODAY).guidance[0].url).toContain('nidirect.gov.uk');
@@ -2070,7 +2070,7 @@ describe('vehicles API: production readiness', () => {
     await jobs.refreshFuelPrices();
     expect(fetch).toHaveBeenCalledTimes(1);
 
-    // The next day the feeds are down: prices are kept a while, the failure is reported, and Hearth backs off.
+    // The next day the feeds are down: prices are kept a while, the failure is reported, and Homewick backs off.
     setClock(t, '2026-12-08T18:30:00.000Z');
     vehiclesState(t.app).fetch = vi.fn(async () => json({}, 503));
     await jobs.refreshFuelPrices();
@@ -2112,7 +2112,7 @@ describe('vehicles API: production readiness', () => {
 
     const ev = (await addVehicle(t)).body;
     await t.api('PUT', '/api/vehicles/charging/setup', { standardRate: 25 });
-    await t.api('POST', `/api/vehicles/${ev.id}/charges`, { kwh: 40, date: '2026-12-01' }); // costed by Hearth: an estimate
+    await t.api('POST', `/api/vehicles/${ev.id}/charges`, { kwh: 40, date: '2026-12-01' }); // costed by Homewick: an estimate
     await t.api('POST', `/api/vehicles/${ev.id}/charges`, { kwh: 30, date: '2026-12-02', cost: 12, location: 'public' });
 
     const fiesta = (await t.api<VehicleDetail>('GET', `/api/vehicles/${car.id}`)).body;

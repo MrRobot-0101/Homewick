@@ -33,7 +33,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
-import type { BackupRestore } from '@hearth/shared';
+import type { BackupRestore } from '@homewick/shared';
 import { appVersion, backupDbFile, FILE_DIRS, verifyBackup, type Manifest } from './backup.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { compareVersions } from './upgrade.js';

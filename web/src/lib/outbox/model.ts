@@ -6,7 +6,7 @@
  * The browser side (IndexedDB, timers, React) is in `./index.ts`; the overlays that keep queued
  * changes showing on screen are in `./overlay.ts`.
  */
-import type { EditConflict, ID, IsoDate, ListItem, Topic } from '@hearth/shared';
+import type { EditConflict, ID, IsoDate, ListItem, Topic } from '@homewick/shared';
 
 /* ───────────────────────────── Shapes ───────────────────────────── */
 
@@ -30,7 +30,7 @@ export const PROBLEM_STATES: readonly EntryState[] = ['conflict', 'gone', 'faile
 export type WriteMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface OutboxEntry {
-  /** The request id (`X-Hearth-Request-Id`): the same for every attempt, so the server applies it once. */
+  /** The request id (`X-Homewick-Request-Id`): the same for every attempt, so the server applies it once. */
   id: string;
   /** Order of sending. */
   seq: number;

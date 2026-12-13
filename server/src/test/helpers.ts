@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
-import type { Member } from '@hearth/shared';
+import type { Member } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import type { Config } from '../core/config.js';
 import { plusLicence, TEST_KEYS } from './licence-fixtures.js';
@@ -51,12 +51,12 @@ export const cookieFrom = (res: { cookies: { name: string; value: string }[] }, 
     const [k, ...v] = part.trim().split('=');
     if (k) jar.set(k, v.join('='));
   }
-  for (const c of res.cookies) if (c.name === 'hearth_session' || c.name === 'hearth_device' || c.name === 'hearth_device_request') jar.set(c.name, c.value);
+  for (const c of res.cookies) if (c.name === 'homewick_session' || c.name === 'homewick_device' || c.name === 'homewick_device_request') jar.set(c.name, c.value);
   return [...jar].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ');
 };
 
 /** Just the device cookie out of a Cookie header. */
-export const deviceOnly = (cookie: string): string => cookie.split(';').map((p) => p.trim()).filter((p) => p.startsWith('hearth_device=')).join('; ');
+export const deviceOnly = (cookie: string): string => cookie.split(';').map((p) => p.trim()).filter((p) => p.startsWith('homewick_device=')).join('; ');
 
 /**
  * A new browser asks with a pairing code; the admin (`adminCookie`, PIN `TEST_PIN`) approves it as `kind`.
@@ -71,9 +71,9 @@ export async function pairWithCode(app: FastifyInstance, adminCookie: string, ki
   const collect = await app.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie: jar } });
   jar = cookieFrom(collect, jar)
     .split('; ')
-    .filter((p) => !p.startsWith('hearth_device_request='))
+    .filter((p) => !p.startsWith('homewick_device_request='))
     .join('; ');
-  if (!jar.includes('hearth_device=')) throw new Error(`device was not trusted: ${collect.body}`);
+  if (!jar.includes('homewick_device=')) throw new Error(`device was not trusted: ${collect.body}`);
   return { cookie: jar, deviceId: (pair.json() as { id: string }).id };
 }
 
@@ -88,7 +88,7 @@ export async function pairDisplayOn(app: FastifyInstance, adminCookie: string, n
  * `config` overrides server settings (e.g. the Homewick Cloud AI gateway).
  */
 export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: Partial<Config> } = {}): Promise<TestApp> {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-test-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-test-'));
   const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS, ...opts.config });
   const setup = await app.inject({
     method: 'POST',
@@ -147,14 +147,14 @@ export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: 
         link = made.body;
       }
       const paired = await pairByCode('display', { name, displayLinkId: link.id });
-      if (!paired.cookie.includes('hearth_session=')) throw new Error('the display did not get a session');
+      if (!paired.cookie.includes('homewick_session=')) throw new Error('the display did not get a session');
       return { ...paired, displayLinkId: link.id };
     },
     newDevice: () => pairByCode('member'),
     async stepUp(cookie, memberId, pin = TEST_PIN) {
       const res = await app.inject({ method: 'POST', url: '/api/auth/step-up', headers: { cookie }, payload: { memberId, pin } });
       if (res.statusCode !== 200) throw new Error(`step-up failed: ${res.body}`);
-      return { 'x-hearth-step-up': (res.json() as { token: string }).token };
+      return { 'x-homewick-step-up': (res.json() as { token: string }).token };
     },
     async close() {
       await app.close();

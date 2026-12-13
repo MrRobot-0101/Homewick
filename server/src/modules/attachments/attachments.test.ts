@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Attachment } from '@hearth/shared';
+import type { Attachment } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { realRecord } from '../../test/records.js';
 import { contentDisposition, extensionOf, MAX_NAME_LENGTH, nameForMessage, sanitiseName, withExtension } from './names.js';
@@ -591,7 +591,7 @@ describe('attachments: what may be uploaded', () => {
     );
     expect(res.status).toBe(200);
     expect((res.body as Attachment[]).map((a) => a.name)).toEqual(['ok.png', 'ok.pdf']);
-    expect(res.headers['x-hearth-skipped']).toBe('2');
+    expect(res.headers['x-homewick-skipped']).toBe('2');
     expect(storedFiles(t).length).toBe(before + 3); // two files and one thumbnail
     expect(tmpFiles(t)).toEqual([]);
 
@@ -899,7 +899,7 @@ describe('attachments: record guards and switched-off areas', () => {
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   const post = (cookie: string, ownerType: string, ownerId: string) => {
-    const boundary = '----hearthguard';
+    const boundary = '----homewickguard';
     const head = (name: string, value: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
     const payload = Buffer.concat([
       Buffer.from(head('ownerType', ownerType) + head('ownerId', ownerId) + `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="r.png"\r\nContent-Type: image/png\r\n\r\n`),

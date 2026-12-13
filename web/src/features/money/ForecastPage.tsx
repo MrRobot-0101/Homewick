@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useFeature } from '../../lib/licence';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
-import type { CostKind, MoneyForecast, MoneyForecastMonth } from '@hearth/shared';
+import type { CostKind, MoneyForecast, MoneyForecastMonth } from '@homewick/shared';
 import { Card, EmptyState, SectionTitle } from '../../ui';
 import { useForecast } from './api';
 import { costPath, dayLabel, gbp, gbp0, gbpShort, monthLabel, monthShort } from './format';

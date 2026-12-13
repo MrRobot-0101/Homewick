@@ -8,7 +8,7 @@
  * is an ordinary state of affairs.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID, IntegrationStatus, Member, SmartEnergyRole, SmartHomeCan, SmartHomeStatus } from '@hearth/shared';
+import type { ID, IntegrationStatus, Member, SmartEnergyRole, SmartHomeCan, SmartHomeStatus } from '@homewick/shared';
 import type { AuthContext } from '../../core/types.js';
 import { forbidden, httpError, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { subjectOf } from './access.js';
@@ -31,7 +31,7 @@ const KIND_DOMAIN: Partial<Record<Thing['kind'], string>> = {
   script: 'script',
 };
 
-/** The only services Hearth will ever call, with the only fields it will ever send. */
+/** The only services Homewick will ever call, with the only fields it will ever send. */
 const SERVICES: Record<string, Record<string, string[]>> = {
   light: { turn_on: ['brightness_pct', 'color_temp_kelvin'], turn_off: [] },
   switch: { turn_on: [], turn_off: [] },
@@ -57,7 +57,7 @@ export interface Boost {
   until: number;
   /** The preset to go back to. */
   previous: string;
-  /** When Hearth sent the one "back to how it was"; it is never sent twice (heating is not retried). */
+  /** When Homewick sent the one "back to how it was"; it is never sent twice (heating is not retried). */
   revertSentAt?: number;
 }
 
@@ -121,7 +121,7 @@ export interface Runtime {
   lightLike(thing: Thing): boolean;
   /**
    * What a scene or routine may do. Routines, and scenes that change anything but lights (or
-   * whose contents Hearth cannot read), are for grown-ups only. `changes` lists the names of
+   * whose contents Homewick cannot read), are for grown-ups only. `changes` lists the names of
    * what else a scene changes, for the set-up screen; null when it cannot be read.
    */
   sceneScope(thing: Thing): { grownUpsOnly: boolean; changes: string[] | null };
@@ -191,7 +191,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
 
   /**
    * The token and the address it belongs to live together in this module's own table, and
-   * Hearth only ever connects to that address. The household settings' address field is
+   * Homewick only ever connects to that address. The household settings' address field is
    * ignored for connecting: it can be changed without the token being typed again, and the
    * saved token must never be sent anywhere else.
    *
@@ -906,7 +906,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
     return numberOf(s);
   }
 
-  /** The hour's boost could not be ended and Hearth will not send it again: the grown-ups check it. */
+  /** The hour's boost could not be ended and Homewick will not send it again: the grown-ups check it. */
   function boostNotEnded(thing: Thing): void {
     const members = rt.members().filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
     if (!members.length) return;

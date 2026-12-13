@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router-dom';
-import type { FeatureId } from '@hearth/shared';
+import type { FeatureId } from '@homewick/shared';
 import { PlusNotice } from '../lib/licence';
 
 /**

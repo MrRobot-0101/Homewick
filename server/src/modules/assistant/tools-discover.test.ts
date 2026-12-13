@@ -3,7 +3,7 @@
  * Suggestions only: the tool reads, never adds or books.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Role } from '@hearth/shared';
+import type { Role } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { noInternet } from '../../test/scenario-kit.js';

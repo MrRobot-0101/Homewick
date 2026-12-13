@@ -1,12 +1,12 @@
 /**
  * Ember's tools for local events (Discover → What's On).
  *
- * Suggestions only: these tools read what Hearth has collected from the event sources an admin has
+ * Suggestions only: these tools read what Homewick has collected from the event sources an admin has
  * switched on. They never add anything to the calendar, save, hide or book; the family does that
- * themselves from the Discover page (each event links there). Every call goes through Hearth's own
+ * themselves from the Discover page (each event links there). Every call goes through Homewick's own
  * routes as the person asking, so a child sees what a child may see.
  */
-import type { FreeDay, LocalEvent, LocalEventPage } from '@hearth/shared';
+import type { FreeDay, LocalEvent, LocalEventPage } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, shortDate } from './format.js';
 import { DAY, ToolError, call, need, registerTools, requireDate, type ToolDef } from './tools.js';

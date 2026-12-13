@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Car, Cog, Dog, House, LayoutGrid, PlugZap, ShieldCheck, Users, UtensilsCrossed, type LucideIcon } from 'lucide-react';
-import type { OnboardingStepId } from '@hearth/shared';
+import type { OnboardingStepId } from '@homewick/shared';
 
 export interface StepDef {
   id: OnboardingStepId;

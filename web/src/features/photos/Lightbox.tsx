@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Download, FolderInput, Heart, ImageIcon, Pencil, Trash2, X } from 'lucide-react';
-import type { Album, AlbumWithPhotos, ID, Photo } from '@hearth/shared';
+import type { Album, AlbumWithPhotos, ID, Photo } from '@homewick/shared';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
 import { Avatar, IconButton, confirmDialog, toast, toastError } from '../../ui';
 import { AlbumPicker } from './AlbumPicker';

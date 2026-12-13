@@ -6,7 +6,7 @@
  * renewal is deleted, when its price is set here (renewed, or edited), and when anything changes.
  */
 import type { FastifyInstance } from 'fastify';
-import type { CostCategory, CostFrequency, CostItem, ID, IsoDate, RenewalKind, RenewalView } from '@hearth/shared';
+import type { CostCategory, CostFrequency, CostItem, ID, IsoDate, RenewalKind, RenewalView } from '@homewick/shared';
 import { rollForward } from './advice.js';
 
 /** The id of the energy tariff's estimated cost among this module's cost items. */
@@ -67,7 +67,7 @@ export interface RenewalCost {
  *
  * - a monthly price is a monthly cost; its payment day is only known when it also renews monthly;
  * - a yearly price is paid at each renewal: yearly, quarterly or monthly by its repeat interval;
- *   other intervals up to a year have no payment dates Hearth can know, so the yearly price is
+ *   other intervals up to a year have no payment dates Homewick can know, so the yearly price is
  *   reported as it is, undated and marked as an estimate (readers spread it over the year — which
  *   adds up to the yearly price, where a rounded twelfth times twelve would not);
  * - something that comes round less often than yearly (a passport), or only once, is a one-off

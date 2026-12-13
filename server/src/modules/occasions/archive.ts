@@ -10,7 +10,7 @@
  * `occasions_former`, which is also the archive's own id: the old member id is never sent to anyone.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ArchivedGift, FormerMemberArchive, GiftStatus, ID } from '@hearth/shared';
+import type { ArchivedGift, FormerMemberArchive, GiftStatus, ID } from '@homewick/shared';
 import { forbidden, newId, notFound, nowIso } from '../../core/util.js';
 import { GIFT_FILES, GIFT_STATUSES, type GiftRow } from './gifts.js';
 import { nameOf, type NoteRow, type NoteStore } from './notes.js';

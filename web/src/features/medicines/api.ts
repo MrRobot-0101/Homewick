@@ -9,7 +9,7 @@ import type {
   MedicineSettingsInput,
   MedicinesOverview,
   MedicinesToday,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toastError } from '../../ui';
 

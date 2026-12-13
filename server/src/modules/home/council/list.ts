@@ -4,7 +4,7 @@
  * The helper ships a file, `uk_bin_collection/tests/input.json`, with one entry
  * per council: its display name, the address its lookup starts from, which of
  * postcode / house number / UPRN it uses, and a note for people setting it up.
- * `councilsFromInputJson` turns that file into the shape Hearth uses. It runs
+ * `councilsFromInputJson` turns that file into the shape Homewick uses. It runs
  * in two places:
  *
  *  - `server/scripts/build-councils.ts` writes the snapshot `councils.json`
@@ -20,7 +20,7 @@
  * replaced by a slot ("{uprn}") or by XXXXXXXX.
  */
 import fs from 'node:fs';
-import type { CouncilFields } from '@hearth/shared';
+import type { CouncilFields } from '@homewick/shared';
 
 /** A helper council as stored in councils.json. */
 export interface CouncilEntry {

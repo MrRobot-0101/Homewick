@@ -24,7 +24,7 @@
  */
 import type Database from 'better-sqlite3';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
-import type { UpdateNotice } from '@hearth/shared';
+import type { UpdateNotice } from '@homewick/shared';
 import { appVersion, backupStamp, makeVerifiedBackup, type VerifiedBackup } from './backup.js';
 import type { Migration } from './types.js';
 import { httpError, newId, nowIso } from './util.js';

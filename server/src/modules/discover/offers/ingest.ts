@@ -6,7 +6,7 @@
  *   - offers missing from two complete runs in a row are marked withdrawn; offers past their closing day are
  *     marked expired; nothing is ever invented.
  */
-import type { IsoDate, OfferKind } from '@hearth/shared';
+import type { IsoDate, OfferKind } from '@homewick/shared';
 import { hash, htmlToText, truncate } from '../text.js';
 import type { IngestMeta, IngestResult } from '../sources/types.js';
 import type { SourcedOffer } from '../sources/offers/types.js';
@@ -101,7 +101,7 @@ export function createOffersIngest(store: OffersStore, today: () => IsoDate) {
       const next: OfferRow = {
         ...norm,
         id: prev?.id ?? newId(),
-        uid: prev?.uid ?? `${hash(`offer|${meta.sourceId}|${item.sourceOfferId}`, 24)}@hearth`,
+        uid: prev?.uid ?? `${hash(`offer|${meta.sourceId}|${item.sourceOfferId}`, 24)}@homewick`,
         // Last read from its source (for a 'needs-checking' item too: it was still listed then).
         lastVerifiedAt: at,
         verifiedBy: null,

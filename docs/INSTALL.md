@@ -478,10 +478,10 @@ backups: keep your own copy of them.
 
 Read [CHANGELOG.md](../CHANGELOG.md) for what changes.
 
-**Installed before 0.9?** Nothing needs renaming. In a `compose.yaml` from before 0.9 the service is called
+**Installed before 0.8.7?** Nothing needs renaming. In a `compose.yaml` from before 0.8.7 the service is called
 `hearth` rather than `homewick`: use that name in the commands on this page. With the Node.js route, the
 older guide used `/opt/hearth`, `/var/lib/hearth`, the user `hearth` and the service `hearth`: use those. The
-first time 0.9 or later starts, it copies the database file `hearth.db` to `homewick.db`, checks the copy,
+first time 0.8.7 or later starts, it copies the database file `hearth.db` to `homewick.db`, checks the copy,
 and leaves `hearth.db` as it was (see [The database file](BACKUP.md#the-database-file)).
 
 ### Docker: pull the new image
@@ -526,7 +526,7 @@ If something is wrong after an update, go back to the release you had (if you ha
 just before it updated the data. Anything recorded in Homewick since the update is lost, so do it soon.
 
 **1. Find the backup.** It is the newest one labelled **Before updating to 0.5** in **Settings → Backups**,
-which shows its folder name (`homewick-backup-<date>-<time>`, or `hearth-backup-…` for one made before 0.9); the Today card names it too. If Homewick does not
+which shows its folder name (`homewick-backup-<date>-<time>`, or `hearth-backup-…` for one made before 0.8.7); the Today card names it too. If Homewick does not
 start, list the backups made before an update from the server:
 
 ```sh
@@ -550,8 +550,8 @@ docker compose run --rm --no-deps --user root homewick sh -c '
   B=/backups/homewick-backup-2026-12-08-101500
   test -f "$B/verified.json"
   find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
-  # The backup holds homewick.db (hearth.db if it was made before 0.9).
-  # Releases from 0.9 on read homewick.db; earlier ones read hearth.db.
+  # The backup holds homewick.db (hearth.db if it was made before 0.8.7).
+  # Releases from 0.8.7 on read homewick.db; earlier ones read hearth.db.
   DB=$(ls "$B"/homewick.db "$B"/hearth.db 2>/dev/null | head -n 1)
   cp "$DB" /data/homewick.db        # going back to 0.8.6 or earlier: /data/hearth.db instead
   [ -d "$B/photos" ] && cp -a "$B/photos" /data/
@@ -566,12 +566,14 @@ This works even when the newer version will not start: the restore runs a shell 
 **If the update stopped because the backup could not be made,** the data was never changed: step 2 and
 `docker compose up -d` are enough.
 
-**Going back from 0.9 or later to 0.8.6 or earlier.** Those releases read `hearth.db` and only the `HEARTH_`
-names of settings. Restore the **Before updating to 0.9** backup as above, copying its database to
+**Going back from 0.8.7 or later to 0.8.6 or earlier.** Those releases read `hearth.db` and only the `HEARTH_`
+names of settings. Restore the **Before updating to 0.8.7** backup as above, copying its database to
 `/data/hearth.db`. Emptying the data folder also removes `homewick.db` and `database-migration.json`, so when
 you update again the restored `hearth.db` is copied afresh. If your `.env` uses the newer names
 (`HOMEWICK_TRUST_PROXY`, `HOMEWICK_SETUP_TOKEN`, …), add the `HEARTH_` line for each with the same value
-before starting the older release: both names may be set as long as they agree. A `compose.yaml` from 0.9
+before starting the older release: both names may be set as long as they agree. Phones and displays signed in
+before the update stay signed in on the older release; anyone who signed in for the first time after updating
+signs in again. A `compose.yaml` from 0.8.7
 works with older images too.
 
 **Always restore, never just pin.** From 0.5 on, Homewick refuses to start on data that a newer version has
@@ -586,20 +588,20 @@ data again.
 ### Special cases
 
 - **A newer `compose.yaml`:** the changelog says when a release changes it. Download it again over yours
-  (keep `.env` and any services you added). Your current file is from before 0.9 if its service is called
-  `hearth`: then follow [Switching to the 0.9 compose.yaml](#switching-to-the-09-composeyaml) first, or your
+  (keep `.env` and any services you added). Your current file is from before 0.8.7 if its service is called
+  `hearth`: then follow [Switching to the 0.8.7 compose.yaml](#switching-to-the-087-composeyaml) first, or your
   household would start on new, empty volumes.
 
-### Switching to the 0.9 compose.yaml
+### Switching to the 0.8.7 compose.yaml
 
-Optional: a `compose.yaml` from before 0.9 keeps working with every release, and updating never needs a new
-one. The 0.9 file names its service `homewick` and its volumes `homewick-data` and `homewick-backups`; your
+Optional: a `compose.yaml` from before 0.8.7 keeps working with every release, and updating never needs a new
+one. The 0.8.7 file names its service `homewick` and its volumes `homewick-data` and `homewick-backups`; your
 data is in the volumes your old file made, `<folder>_hearth-data` and `<folder>_hearth-backups`. To switch,
 from the folder holding `compose.yaml`:
 
 ```sh
 docker compose down                         # with the old compose.yaml, so the hearth container stops
-cp compose.yaml compose.yaml.before-0.9     # keep the old file to go back to
+cp compose.yaml compose.yaml.before-0.8.7     # keep the old file to go back to
 curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/Homewick/main/compose.yaml
 curl -fsSL -o use-existing-volumes.sh https://raw.githubusercontent.com/MrRobot-0101/Homewick/main/deploy/use-existing-volumes.sh
 sh use-existing-volumes.sh                  # writes compose.override.yaml naming your existing volumes
@@ -619,7 +621,7 @@ Two things to update by hand if you use them: a reverse proxy that points at `he
 `deploy/Caddyfile`, or the target of a Pangolin resource) now needs `homewick:4000`, and services you added to
 the old file need copying across. Your `.env` settings carry on as they are.
 
-To go back to the old file: `docker compose down`, `mv compose.yaml.before-0.9 compose.yaml`, remove
+To go back to the old file: `docker compose down`, `mv compose.yaml.before-0.8.7 compose.yaml`, remove
 `compose.override.yaml`, and `docker compose up -d`.
 - **Backups somewhere else:** see [Backups](#backups). Homewick's own backup before an update goes wherever
   its backups go.

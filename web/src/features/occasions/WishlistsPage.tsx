@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ExternalLink, Gift, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { ID, Member, Wishlist, WishlistItem, WishlistWant } from '@hearth/shared';
+import type { ID, Member, Wishlist, WishlistItem, WishlistWant } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';

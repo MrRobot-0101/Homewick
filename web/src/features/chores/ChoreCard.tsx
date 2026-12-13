@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { Check, Lock, Star } from 'lucide-react';
-import type { ChoreOccurrence, Member } from '@hearth/shared';
+import type { ChoreOccurrence, Member } from '@homewick/shared';
 import { Avatar } from '../../ui';
 
 /** Confetti pieces thrown out from the tick button: angle (degrees), distance (px), spin (degrees), colour slot. */

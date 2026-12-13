@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import clsx from 'clsx';
 import { CalendarDays, GripVertical } from 'lucide-react';
-import { labelInName, type ListItem, type Member } from '@hearth/shared';
+import { labelInName, type ListItem, type Member } from '@homewick/shared';
 import { Avatar, Checkbox } from '../../ui';
 import type { ReorderHandlers } from './useReorder';
 import { dueInfo } from './util';

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, EyeOff, FileSpreadsheet } from 'lucide-react';
-import type { ExportSummary } from '@hearth/shared';
+import type { ExportSummary } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { Button, Checkbox, LoadingBlock, SegmentedControl, confirmDialog } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';

@@ -2,7 +2,7 @@
  * Pure date maths for occasions: when something next happens, how old someone turns,
  * and the handful of occasions that move every year. No clock, no database.
  */
-import type { IsoDate, OccasionDateRule } from '@hearth/shared';
+import type { IsoDate, OccasionDateRule } from '@homewick/shared';
 import { addDays, weekday } from '../../core/util.js';
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, IsoDate, Renewal, RenewalHistoryEntry, RenewalView } from '@hearth/shared';
+import type { ID, IsoDate, Renewal, RenewalHistoryEntry, RenewalView } from '@homewick/shared';
 import type { Migration, RenewedElsewhere } from '../../core/types.js';
 import { pickSameBill } from '../../core/same-bill.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';

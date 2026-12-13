@@ -4,7 +4,7 @@
  * comparison keeping the cap apart from the household's own tariff.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EnergyComparison, EnergyPriceCapFile, EnergyPriceCapOverview, IntegrationHealth } from '@hearth/shared';
+import type { EnergyComparison, EnergyPriceCapFile, EnergyPriceCapOverview, IntegrationHealth } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { PRICE_CAP_PERIODS } from './data.js';
 import { capPeriodLabel, chooseCapRow, isCapFeedUrl, mergeCapRows, parseCapFile, type StoredCapRow } from './energy.js';
@@ -18,7 +18,7 @@ const FEED = 'https://prices.example.org/price-cap.json';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const file = (over: Partial<EnergyPriceCapFile> = {}): EnergyPriceCapFile => ({
-  format: 'hearth-energy-price-cap',
+  format: 'homewick-energy-price-cap',
   version: 1,
   source: 'Test',
   periods: [
@@ -120,6 +120,8 @@ describe('energy price cap reference data', () => {
 
     it('reads the documented file format, skipping and counting rows that make no sense', () => {
       const good = parseCapFile(file());
+      // A file in the format's name from before 0.8.7 reads the same.
+      expect(parseCapFile({ ...file(), format: 'hearth-energy-price-cap' })).toEqual(good);
       expect(good.rows).toHaveLength(3);
       expect(good.skipped).toBe(0);
       const mixed = parseCapFile(

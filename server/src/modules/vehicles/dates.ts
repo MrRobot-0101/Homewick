@@ -1,5 +1,5 @@
 /** Small calendar helpers for the vehicles module. Dates are IsoDate strings ("2026-12-07"); all arithmetic is pure. */
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 
 const DAY_MS = 86_400_000;
 const ms = (date: IsoDate): number => Date.parse(`${date}T00:00:00Z`);

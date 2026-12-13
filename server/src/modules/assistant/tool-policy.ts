@@ -10,7 +10,7 @@
  * There are no tools for SQL, shell, code, arbitrary web requests, locks, alarms, garage doors or medical
  * and care records, and none will be added here.
  */
-import type { EmberConfig, EmberToolGroup } from '@hearth/shared';
+import type { EmberConfig, EmberToolGroup } from '@homewick/shared';
 
 export type Sensitivity = 'normal' | 'personal' | 'location' | 'financial' | 'health' | 'device';
 

@@ -18,14 +18,17 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, TrustedDevice, TrustedDevicesView } from '@hearth/shared';
+import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
 import { describeDevice } from './devices.js';
 import { verifyNothing, verifyPin } from './pins.js';
 
-export const DEVICE_COOKIE = 'hearth_device';
-export const REQUEST_COOKIE = 'hearth_device_request';
+export const DEVICE_COOKIE = 'homewick_device';
+export const REQUEST_COOKIE = 'homewick_device_request';
+/** The cookies' names before 0.8.7: still read, and moved to the new names (no device has to be approved again). */
+export const LEGACY_DEVICE_COOKIE = 'hearth_device';
+export const LEGACY_REQUEST_COOKIE = 'hearth_device_request';
 /** A pairing code shown on a new device works for this long. */
 export const PAIR_CODE_MINUTES = 10;
 /** A request made by signing in, an invite or a display link waits this long for a parent. */
@@ -164,6 +167,8 @@ export interface DeviceStore {
   byId(id: string): DeviceRow | undefined;
   /** The approved device this request's cookie belongs to, or null. */
   fromRequest(req: FastifyRequest): DeviceRow | null;
+  /** A trusted device still holding the cookie under its name from before 0.8.7: give it the new name too. */
+  carryOver(req: FastifyRequest, reply: FastifyReply): void;
   /** Issue this device its credential (a new cookie); the old credential, if any, stops working. */
   issue(req: FastifyRequest, reply: FastifyReply, id: string): void;
   touch(id: string): void;
@@ -192,10 +197,15 @@ export function createDeviceStore(app: FastifyInstance): DeviceStore {
   return {
     byId: (id) => q.byId.get(id) as DeviceRow | undefined,
     fromRequest(req) {
-      const token = req.cookies[DEVICE_COOKIE];
+      const token = req.cookies[DEVICE_COOKIE] ?? req.cookies[LEGACY_DEVICE_COOKIE];
       if (!token || token.length > 100) return null;
       const row = q.byToken.get(sha256(token)) as DeviceRow | undefined;
       return row && row.status === 'approved' ? row : null;
+    },
+    carryOver(req, reply) {
+      // The old cookie stays until it expires, so going back to an earlier release keeps the device trusted.
+      const old = req.cookies[LEGACY_DEVICE_COOKIE];
+      if (old && !req.cookies[DEVICE_COOKIE]) setCookie(req, reply, DEVICE_COOKIE, old, DEVICE_COOKIE_DAYS);
     },
     issue(req, reply, id) {
       const token = randomToken();
@@ -287,7 +297,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   const insertPending = (req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes: number; pairCode?: string; joinedMember?: boolean }): DeviceRow => {
     // A browser has one request at a time: a new one replaces the last.
-    const old = req.cookies[REQUEST_COOKIE];
+    const old = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (old && old.length <= 100) {
       db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(old));
     }
@@ -435,11 +445,12 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   });
 
   app.delete('/api/auth/device/request', { config: { public: true } }, async (req, reply) => {
-    const token = req.cookies[REQUEST_COOKIE];
+    const token = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (token && token.length <= 100) {
       db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(token));
     }
     reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+    reply.clearCookie(LEGACY_REQUEST_COOKIE, { path: '/' });
     return { ok: true };
   });
 
@@ -478,7 +489,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   app.get('/api/security/devices', { config: { admin: true } }, async (req): Promise<TrustedDevicesView> => {
     memberOnly(req);
     expireOld();
-    const current = req.hearthDevice?.id ?? null;
+    const current = req.homewickDevice?.id ?? null;
     const recent = new Date(Date.now() - 30 * DAY).toISOString();
     const rows = db.prepare(`SELECT * FROM devices WHERE status IN ('approved', 'pending') OR decided_at > ? ORDER BY COALESCE(last_active_at, requested_at) DESC`).all(recent) as DeviceRow[];
     return {
@@ -588,7 +599,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       summary: `${parent.name} paired ${body.kind === 'display' ? `the wall display "${body.name ?? 'Wall display'}"` : (body.name ?? describeDevice(r.user_agent).device)} with a code`,
     });
     app.bus.publish('members');
-    return toView(store.byId(r.id)!, req.hearthDevice?.id ?? null);
+    return toView(store.byId(r.id)!, req.homewickDevice?.id ?? null);
   });
 
   app.patch<{ Params: { id: string } }>('/api/security/devices/:id', { config: { admin: true } }, async (req): Promise<TrustedDevice> => {
@@ -598,7 +609,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (!r || r.status !== 'approved') throw notFound('No such device');
     db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(body.name, r.id);
     app.bus.publish('members');
-    return toView(store.byId(r.id)!, req.hearthDevice?.id ?? null);
+    return toView(store.byId(r.id)!, req.homewickDevice?.id ?? null);
   });
 
   const revokeOne = (req: FastifyRequest, r: DeviceRow, by: { id: ID; name: string }) => {
@@ -613,7 +624,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     const body = parse(z.object({ parentPin: z.string().max(12) }), req.body);
     const r = store.byId(req.params.id);
     if (!r || r.status !== 'approved') throw notFound('No such device');
-    if (r.id === req.hearthDevice?.id) throw badRequest('This is the device you are using. Sign out here, or remove it from another trusted device.');
+    if (r.id === req.homewickDevice?.id) throw badRequest('This is the device you are using. Sign out here, or remove it from another trusted device.');
     const parent = deps.confirmParent(req, body.parentPin);
     revokeOne(req, r, parent);
     app.bus.publish('members');
@@ -624,7 +635,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     memberOnly(req);
     const body = parse(z.object({ parentPin: z.string().max(12), includeDisplays: z.boolean().optional() }), req.body);
     const parent = deps.confirmParent(req, body.parentPin);
-    const current = req.hearthDevice?.id ?? '';
+    const current = req.homewickDevice?.id ?? '';
     const rows = (db.prepare(`SELECT * FROM devices WHERE status = 'approved' AND id != ?`).all(current) as DeviceRow[]).filter((r) => body.includeDisplays !== false || r.kind !== 'display');
     for (const r of rows) revokeOne(req, r, parent);
     app.bus.publish('members');
@@ -634,14 +645,15 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   /* ───────────── The asking device's own view ───────────── */
 
   const standing: Trust['standing'] = (req, reply) => {
-    const trusted = req.hearthDevice;
+    const trusted = req.homewickDevice;
     if (trusted) return { status: 'approved', kind: trusted.kind, via: trusted.requested_via, expiresAt: null };
-    const token = req.cookies[REQUEST_COOKIE];
+    const token = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (!token || token.length > 100) return { status: 'none' };
     expireOld();
     const r = db.prepare('SELECT * FROM devices WHERE request_hash = ?').get(sha256(token)) as DeviceRow | undefined;
     if (!r) {
       reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_REQUEST_COOKIE, { path: '/' });
       return { status: 'none' };
     }
     if (r.status === 'approved' && !r.token_hash) {
@@ -650,8 +662,9 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       if (spent.changes !== 1) return { status: 'none' };
       store.issue(req, reply, r.id);
       reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_REQUEST_COOKIE, { path: '/' });
       const row = store.byId(r.id)!;
-      req.hearthDevice = row;
+      req.homewickDevice = row;
       if (row.kind === 'display') deps.startDisplaySession(req, reply, row);
       // They already proved who they are when asking (their link, or name and PIN): no second sign-in.
       else if (row.requested_by && (row.requested_via === 'invite' || row.requested_via === 'sign-in')) deps.startMemberSession(req, reply, row);
@@ -661,6 +674,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (r.status !== 'pending') {
       // Rejected, expired or revoked: say so once, then forget the request.
       reply.clearCookie(REQUEST_COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_REQUEST_COOKIE, { path: '/' });
       db.prepare('UPDATE devices SET request_hash = NULL WHERE id = ?').run(r.id);
     }
     return trustOf(r);
@@ -716,7 +730,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       ).run(id, opts.kind ?? 'member', String(req.headers['user-agent'] ?? '').slice(0, 300), opts.requestedBy, opts.via, networkOf(String(req.ip ?? '')), now, opts.via === 'demo' ? null : opts.requestedBy, now, now, now);
       store.issue(req, reply, id);
       const row = store.byId(id)!;
-      req.hearthDevice = row;
+      req.homewickDevice = row;
       return row;
     },
   };
@@ -725,6 +739,6 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 declare module 'fastify' {
   interface FastifyRequest {
     /** The approved device this request came from (its `hearth_device` cookie), or null. */
-    hearthDevice: DeviceRow | null;
+    homewickDevice: DeviceRow | null;
   }
 }

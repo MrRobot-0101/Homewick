@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 
 /** "today", "tomorrow", "in 5 days", "in 3 weeks", "yesterday", "4 days ago". */
 export function relativeDay(iso: IsoDate, today: IsoDate = format(new Date(), 'yyyy-MM-dd')): string {

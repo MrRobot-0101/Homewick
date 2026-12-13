@@ -3,7 +3,7 @@ import { Home, LockKeyhole } from 'lucide-react';
 import { Button, EmptyState, Page } from '../ui';
 
 /**
- * Shown when someone follows a link to a part of Hearth they can't use: an area for grown-ups when a child
+ * Shown when someone follows a link to a part of Homewick they can't use: an area for grown-ups when a child
  * is signed in, or one the household has switched off. Nothing of the area itself is loaded.
  */
 export function NotAvailable({ reason = 'restricted', what }: { reason?: 'restricted' | 'off'; what?: string }) {

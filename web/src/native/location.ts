@@ -15,7 +15,7 @@
  *    and stays quiet while those are flowing.
  * Every post carries the fix's own `recordedAt`, so a duplicate is harmless.
  */
-import type { LocationPrefs, LocationUpdate } from '@hearth/shared';
+import type { LocationPrefs, LocationUpdate } from '@homewick/shared';
 import { PREF, plugins, prefGet, prefSet, quietApi, warn, type NativePosition } from './capacitor';
 
 /* Same throttle as the web reporter. */

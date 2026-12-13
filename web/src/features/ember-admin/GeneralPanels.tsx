@@ -1,6 +1,6 @@
 /** General, Models and routing, Usage limits, Privacy and memory, Conversation retention. */
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import type { EmberAdminState, EmberConfig, EmberLimits } from '@hearth/shared';
+import type { EmberAdminState, EmberConfig, EmberLimits } from '@homewick/shared';
 import { Button, IconButton, SegmentedControl, Select, Switch } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel } from '../settings/components';

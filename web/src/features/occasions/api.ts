@@ -27,7 +27,7 @@ import type {
   WishlistClaimInput,
   WishlistItem,
   WishlistItemInput,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 /* Every key starts with the 'occasions' topic so realtime invalidation reaches it. */

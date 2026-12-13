@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Flame, Footprints, Plus } from 'lucide-react';
-import type { PetProfile } from '@hearth/shared';
+import type { PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useMemberMap, useTimeFormatter } from '../../../lib/hooks';
 import { Avatar, Button, Card, SectionTitle } from '../../../ui';

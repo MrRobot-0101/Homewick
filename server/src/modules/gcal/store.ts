@@ -1,6 +1,6 @@
 /** Tables, row mapping and queries for Google Calendar sync. */
 import type Database from 'better-sqlite3';
-import type { GoogleSyncDirection, ID } from '@hearth/shared';
+import type { GoogleSyncDirection, ID } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
 
@@ -94,7 +94,7 @@ export const migrations: Migration[] = [
   },
   {
     // Sending to Google becomes a separate switch, off unless someone turns it on (existing connections
-    // included: until now Hearth wrote to Google without being asked). Plus how far back and ahead the
+    // included: until now Homewick wrote to Google without being asked). Plus how far back and ahead the
     // first import reaches, and a record of edits that clashed so people can see what happened.
     id: 'gcal-002-import-and-send-switch',
     sql: `
@@ -117,7 +117,7 @@ export const migrations: Migration[] = [
     `,
   },
   {
-    // What a Google-linked event was tied to when someone deleted it in Hearth, so that putting it back from
+    // What a Google-linked event was tied to when someone deleted it in Homewick, so that putting it back from
     // "Recently deleted" ties it up again instead of the next sync bringing in a second copy.
     id: 'gcal-003-deleted-event-memory',
     sql: `
@@ -138,7 +138,7 @@ export const migrations: Migration[] = [
   },
 ];
 
-/** How long Hearth remembers a deleted event's Google ties (longer than the longest "Recently deleted" setting). */
+/** How long Homewick remembers a deleted event's Google ties (longer than the longest "Recently deleted" setting). */
 export const DELETED_MEMORY_DAYS = 400;
 
 /** Defaults and limits for how much of a Google calendar the first import brings in. */
@@ -162,7 +162,7 @@ export interface Account {
   needsReconnect: boolean;
   lastError: string | null;
   createdAt: string;
-  /** "Also send Hearth changes to Google": off unless the member turns it on. */
+  /** "Also send Homewick changes to Google": off unless the member turns it on. */
   sendToGoogle: boolean;
   importPastMonths: number;
   importFutureMonths: number;
@@ -626,7 +626,7 @@ export function createGcalStore(db: Database.Database) {
       const row = q.link.get(id) as LinkRow | undefined;
       return row ? toLink(row) : null;
     },
-    /** Calendars that take new Hearth events (always two-way). */
+    /** Calendars that take new Homewick events (always two-way). */
     pushTargets: (): Link[] => (q.pushTargets.all() as LinkRow[]).map(toLink),
     insertLink(input: Omit<Link, 'id' | 'syncToken' | 'lastSyncedAt' | 'lastError' | 'createdAt'>): Link {
       const link: Link = { ...input, id: newId(), syncToken: null, lastSyncedAt: null, lastError: null, createdAt: nowIso() };
@@ -657,7 +657,7 @@ export function createGcalStore(db: Database.Database) {
       const row = q.eventLinkByGoogle.get(linkId, googleEventId) as EventLinkRow | undefined;
       return row ? toEventLink(row) : null;
     },
-    /** Every row for a Hearth event, cancelled-occurrence markers included. */
+    /** Every row for a Homewick event, cancelled-occurrence markers included. */
     eventLinksOfEvent: (eventId: ID): EventLink[] => (q.eventLinksOfEvent.all(eventId) as EventLinkRow[]).map(toEventLink),
     eventLinksOfLink: (linkId: ID): EventLink[] => (q.eventLinksOfLink.all(linkId) as EventLinkRow[]).map(toEventLink),
     /** The same Google event (calendar id + event id) seen through any linked calendar; the one written to comes first. */
@@ -705,7 +705,7 @@ export function createGcalStore(db: Database.Database) {
     deleteEventLinksOfEvent: (eventId: ID): void => {
       q.deleteEventLinksOfEvent.run(eventId);
     },
-    /** The event was deleted in Hearth: move its tie to Google aside (out of syncing) until it is restored or forgotten. */
+    /** The event was deleted in Homewick: move its tie to Google aside (out of syncing) until it is restored or forgotten. */
     rememberDeleted(m: EventLink, googleGone: boolean, at: string): void {
       q.deleteEventLink.run(m.id);
       const kept: EventLink = { ...m, pending: null, pendingSince: null, attempts: 0, nextAttemptAt: 0, lastError: null };

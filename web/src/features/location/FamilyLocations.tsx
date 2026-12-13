@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight } from 'lucide-react';
-import type { Member, MemberLocation } from '@hearth/shared';
+import type { Member, MemberLocation } from '@homewick/shared';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Card } from '../../ui';
 import { timeAgo, useFamilyLocations, useNow } from './data';

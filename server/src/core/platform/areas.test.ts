@@ -1,6 +1,6 @@
 /** The calendar, lists and chores in the activity log, Recently deleted and search. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ActivityPage, CalendarEvent, Chore, DeletedItem, LeaderboardEntry, List, ListItem, ListWithItems, SearchResults } from '@hearth/shared';
+import type { ActivityPage, CalendarEvent, Chore, DeletedItem, LeaderboardEntry, List, ListItem, ListWithItems, SearchResults } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { as, displayCookie, ok, plus, today } from '../../test/scenario-kit.js';
 

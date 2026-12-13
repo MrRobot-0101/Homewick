@@ -3,7 +3,7 @@
  *
  *   model.ts     the Claude API client seam, request shape, model constant
  *   prompt.ts    Ember's system prompt (stable persona + per-turn household context)
- *   tools.ts     the tools Ember can call, each a wrapper over Hearth's own routes, and
+ *   tools.ts     the tools Ember can call, each a wrapper over Homewick's own routes, and
  *                toolsFor(): the list offered to one person (switched-off areas and grown-ups' tools left out)
  *   tools-household.ts  the tools for meals, pets, trips, occasions, home, money, vehicles, smart home
  *   chat.ts      POST /api/assistant/chat: the streamed agentic turn
@@ -12,11 +12,11 @@
  *   store.ts     SQLite persistence
  */
 import { z } from 'zod';
-import type { AssistantPrefs, AssistantStatus, Briefing, Conversation, ConversationWithMessages, EmberPendingAction, ID, Role } from '@hearth/shared';
+import type { AssistantPrefs, AssistantStatus, Briefing, Conversation, ConversationWithMessages, EmberPendingAction, ID, Role } from '@homewick/shared';
 import { accessFor, emberAllowedFor, requireEmber } from './access.js';
 import { confirmPending } from './confirm.js';
 import type { FastifyRequest } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { forbidden, httpError, localDate, notFound, parse } from '../../core/util.js';
 import { generateBriefing } from './briefing.js';
 import { handleChat } from './chat.js';
@@ -74,7 +74,7 @@ const stripLocalDate = (b: Briefing & { localDate?: string }): Briefing => ({
   createdAt: b.createdAt,
 });
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'assistant',
   migrations: [...assistantMigrations, ...emberMigrations],
   register(app) {

@@ -1,7 +1,7 @@
 import { useCallback, useId, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
-import type { Category, CategoryInput } from '@hearth/shared';
+import type { Category, CategoryInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, ColorPicker, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock, Modal, SWATCHES, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';

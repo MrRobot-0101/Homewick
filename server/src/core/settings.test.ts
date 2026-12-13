@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { HouseholdSettings } from '@hearth/shared';
+import type { HouseholdSettings } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 
 describe('integration keys in settings', () => {

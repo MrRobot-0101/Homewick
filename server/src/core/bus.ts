@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { StreamMessage, Topic } from '@hearth/shared';
+import type { StreamMessage, Topic } from '@homewick/shared';
 import type { Bus } from './types.js';
 
 /** Server-sent events fan-out. Clients just learn "topic X changed" and refetch. */

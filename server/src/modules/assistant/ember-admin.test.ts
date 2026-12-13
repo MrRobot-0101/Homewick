@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AssistantStatus, EmberActivity, EmberAdminState, EmberConfig, EmberDiagnostics, EmberProvider, EmberRule, EmberRuleTestResult } from '@hearth/shared';
-import type { EmberUsageSummary } from '@hearth/shared';
+import type { AssistantStatus, EmberActivity, EmberAdminState, EmberConfig, EmberDiagnostics, EmberProvider, EmberRule, EmberRuleTestResult } from '@homewick/shared';
+import type { EmberUsageSummary } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { assistantState } from './state.js';
 import { localDate } from '../../core/util.js';

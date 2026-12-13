@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type F
 import clsx from 'clsx';
 import { format } from 'date-fns';
 import { Repeat, Sparkles } from 'lucide-react';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { useCategories, useMembers } from '../../lib/hooks';
 import { Button, Field, MemberPicker, Modal, Select, Switch, TextArea, TextInput } from '../../ui';
 import type { Scope } from './data';

@@ -5,7 +5,7 @@
  * sends each reminder at most once, and never throws.
  */
 import type { FastifyInstance } from 'fastify';
-import type { EnergyComparison, ID, IsoDate, RenewalView } from '@hearth/shared';
+import type { EnergyComparison, ID, IsoDate, RenewalView } from '@homewick/shared';
 import { localDate, localTime } from '../../core/util.js';
 import { reminderText } from './advice.js';
 import { SUBJECT_BY_KIND } from './costs.js';

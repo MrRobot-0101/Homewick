@@ -8,7 +8,8 @@ export async function displayServerHealthy(request: typeof fetch = fetch): Promi
     });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return false;
     const body = await response.json();
-    return body?.ok === true && body?.name === 'hearth';
+    // "hearth" until the server switches its API name to "homewick"; either is a Homewick server.
+    return body?.ok === true && (body?.name === 'homewick' || body?.name === 'hearth');
   } catch {
     return false;
   } finally {

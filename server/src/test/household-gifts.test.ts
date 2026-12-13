@@ -7,7 +7,7 @@
  * price, not that a present exists, not a budget figure it could be worked out from. Sam sees it all.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgendaItem, Attachment, CostItem, GiftIdea, OccasionGiftsView, OccasionView, Wishlist } from '@hearth/shared';
+import type { AgendaItem, Attachment, CostItem, GiftIdea, OccasionGiftsView, OccasionView, Wishlist } from '@homewick/shared';
 import '../modules/assistant/chat.js';
 import { runTool, type ToolContext } from '../modules/assistant/tools.js';
 import { allRoutes, as, family, fillPath, ok, PDF, plus, today, noonOn, upload, type Family, type Person } from './scenario-kit.js';

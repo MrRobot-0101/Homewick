@@ -26,7 +26,7 @@ import type {
   OccasionGiftsView,
   OccasionPerson,
   OccasionView,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { nameOf, type NoteStore } from './notes.js';

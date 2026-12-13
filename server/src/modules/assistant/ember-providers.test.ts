@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EmberProvider } from '@hearth/shared';
+import type { EmberProvider } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { buildApp } from '../../app.js';
 import type { LlmClientFactory, LlmMessage } from './model.js';

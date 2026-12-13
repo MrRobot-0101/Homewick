@@ -3,7 +3,7 @@
  * A goal with a monthly contribution counts as a `savings` cost in the budget until it is reached.
  */
 import { z } from 'zod';
-import type { IsoDate, SavingsGoal, SavingsGoalContribution, SavingsGoalDetail } from '@hearth/shared';
+import type { IsoDate, SavingsGoal, SavingsGoalContribution, SavingsGoalDetail } from '@homewick/shared';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import type { Engine } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';

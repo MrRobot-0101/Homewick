@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { VehicleChargingState, VehicleDetail } from '@hearth/shared';
+import type { VehicleChargingState, VehicleDetail } from '@homewick/shared';
 import { Button, Card, Modal, SegmentedControl, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { ago, duration, parseNum, pence2 } from './format';
@@ -11,7 +11,7 @@ const STATES: { value: VehicleChargingState; label: string }[] = [
   { value: 'charging', label: 'Charging' },
 ];
 
-/** Type the battery level in by hand. Hearth remembers it with the time. */
+/** Type the battery level in by hand. Homewick remembers it with the time. */
 export function BatterySheet({ v, open, onClose }: { v: VehicleDetail; open: boolean; onClose: () => void }) {
   const save = useAct(calls.setBattery);
   const [percent, setPercent] = useState('');

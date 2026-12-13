@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { VehicleAssumption, VehicleDetail } from '@hearth/shared';
+import type { VehicleAssumption, VehicleDetail } from '@homewick/shared';
 import { Button, Card, Field, IconButton, SectionTitle, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { isDate, longDate, money, num, parseNum, pence2, plugsIn, rate, todayIso } from './format';
@@ -67,7 +67,7 @@ function Assumption({ label, a, show }: { label: string; a: VehicleAssumption | 
 }
 
 /**
- * Running costs: what was actually spent (from the logs), kept apart from Hearth's estimates, and the
+ * Running costs: what was actually spent (from the logs), kept apart from Homewick's estimates, and the
  * figures behind every estimate with where each came from. Petrol and diesel cars also get a fill-up log.
  */
 export function RunningCosts({ v }: { v: VehicleDetail }) {

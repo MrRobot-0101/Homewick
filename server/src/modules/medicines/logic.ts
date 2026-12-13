@@ -2,7 +2,7 @@
  * Pure helpers for the medicines module — no database, no clock. The dose-limit arithmetic is the pets
  * module's (one implementation of "at most N in H hours" and "at least H hours apart" for the whole app).
  */
-import type { IsoDate, MedicineDoseState } from '@hearth/shared';
+import type { IsoDate, MedicineDoseState } from '@homewick/shared';
 import { weekday } from '../../core/util.js';
 import { TIME_RE, isRealDate, limitProblem, minutesOf, nextAllowedAt, shortDay, waitText, type DoseLimits } from '../pets/logic.js';
 

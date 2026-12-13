@@ -3,7 +3,7 @@ import { useFeature } from '../../lib/licence';
 import { ApiRequestError } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Plus, Zap } from 'lucide-react';
-import type { ChargeEntry, ChargePlan, VehicleDetail } from '@hearth/shared';
+import type { ChargeEntry, ChargePlan, VehicleDetail } from '@homewick/shared';
 import { Button, Card, Field, Modal, SectionTitle, SegmentedControl, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct, useChargingSetup, usePlan, usePrices } from './api';
 import { BatteryCard } from './BatteryCard';

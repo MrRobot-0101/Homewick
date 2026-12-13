@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
-import type { CostFrequency, RegularPayment, RegularPaymentInput, RegularPaymentKind, RegularPaymentPatch } from '@hearth/shared';
+import type { CostFrequency, RegularPayment, RegularPaymentInput, RegularPaymentKind, RegularPaymentPatch } from '@homewick/shared';
 import { Button, Checkbox, Field, Modal, SegmentedControl, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCategories, useCommitments, useSavePayment } from './api';
 import { FREQUENCIES, isDate, parseAmount, priceEach } from './format';
@@ -78,7 +78,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
     setFrequency(p?.frequency ?? 'monthly');
     setDay(p?.paymentDay ? String(p.paymentDay) : '');
     setNextDate(p && p.frequency !== 'monthly' ? (p.nextDate ?? '') : '');
-    setAccount(p?.account ?? localStorage.getItem('hearth-money-last-account') ?? '');
+    setAccount(p?.account ?? localStorage.getItem('homewick-money-last-account') ?? '');
     setMemberIds(p?.memberIds ?? []);
     setEssential(p ? (p.essential ? 'essential' : 'nice') : startKind === 'subscription' ? 'nice' : 'essential');
     setContractEnd(p?.contractEnd ?? '');
@@ -104,7 +104,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
   const amountValue = parseAmount(amount);
   const priceChanged = Boolean(editing) && amountValue !== null && !Number.isNaN(amountValue) && amountValue !== editing!.amount && frequency === editing!.frequency;
 
-  // Things elsewhere in Hearth this payment could be the same as (so they are counted once).
+  // Things elsewhere in Homewick this payment could be the same as (so they are counted once).
   const linkable = commitments.filter((c) => c.module !== 'money' && c.frequency !== 'one-off').sort((a, b) => a.label.localeCompare(b.label));
   // The link it has may point at something that has gone (deleted, or its area switched off): say so rather than show "No".
   const linkGone = Boolean(linked) && !linkable.some((c) => c.ref === linked) && commitments.length > 0;
@@ -169,7 +169,7 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
       { id: editing?.id, input },
       {
         onSuccess: (saved) => {
-          if (account.trim()) localStorage.setItem('hearth-money-last-account', account.trim());
+          if (account.trim()) localStorage.setItem('homewick-money-last-account', account.trim());
           toast(editing ? 'Saved' : `${saved.name} added`, 'success');
           onSaved?.(saved);
           onClose();

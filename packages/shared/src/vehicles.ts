@@ -530,7 +530,7 @@ export type FuelPriceMode = 'manual' | 'feed';
 export interface FuelPriceFigure {
   /** Pence per litre. */
   pence: number;
-  /** "manual" typed in, "feed" from forecourt prices, "default" Hearth's starting figure. */
+  /** "manual" typed in, "feed" from forecourt prices, "default" Homewick's starting figure. */
   source: 'manual' | 'feed' | 'default';
   /** When the figure was typed in or fetched. */
   updatedAt: IsoDateTime | null;
@@ -650,7 +650,7 @@ export interface ChargeEntry {
   kwh: number;
   /** Pounds. */
   cost: number | null;
-  /** True when Hearth worked the cost out from the home rate. */
+  /** True when Homewick worked the cost out from the home rate. */
   costEstimated: boolean;
   location: 'home' | 'public';
   note: string;
@@ -739,7 +739,7 @@ export type EstimateSource = 'vehicle' | 'household' | 'household-tariff' | 'mil
 export interface VehicleAssumption {
   value: number;
   source: EstimateSource;
-  /** "From your mileage log", "Hearth's usual figure", "From your energy tariff". */
+  /** "From your mileage log", "Homewick's usual figure", "From your energy tariff". */
   label: string;
 }
 
@@ -783,7 +783,7 @@ export interface VehicleMotInfo {
   firstMotDue: IsoDate | null;
   /** 40 years old or more: may not need an MOT (conditions apply). */
   historic: boolean;
-  /** Hearth is not sure for this kind of vehicle: check the official guidance. */
+  /** Homewick is not sure for this kind of vehicle: check the official guidance. */
   checkGuidance: boolean;
   guidance: { label: string; url: string }[];
   /** What DVLA last said ("Valid", "Not valid", "No details held by DVLA"). */

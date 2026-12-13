@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addDays, parseISO } from 'date-fns';
 import { CalendarPlus, MapPin } from 'lucide-react';
-import type { CalendarEvent, EventInput, ID } from '@hearth/shared';
+import type { CalendarEvent, EventInput, ID } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useCategories, useMembers } from '../../lib/hooks';
 import { Button, Field, MemberPicker, Modal, Select, Switch, TextInput, toastError } from '../../ui';

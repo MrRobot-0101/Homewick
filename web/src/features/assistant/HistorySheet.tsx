@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { Conversation, ID } from '@hearth/shared';
+import type { Conversation, ID } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, EmptyState, IconButton, LoadingBlock, Modal, confirmDialog, toast, toastError } from '../../ui';
 import { Ember } from './Ember';

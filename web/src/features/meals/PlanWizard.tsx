@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Dices, Shuffle, X } from 'lucide-react';
-import type { ID, IsoDate, MealSlot, PlanProposal, ProposedMeal } from '@hearth/shared';
+import type { ID, IsoDate, MealSlot, PlanProposal, ProposedMeal } from '@homewick/shared';
 import { Button, IconButton, LoadingBlock, Modal, Switch, toast, toastError } from '../../ui';
 import { proposePlan, useApplyPlan } from './api';
 import { dayName, mealEmoji, minutesText, roughPounds, SLOT_LABEL, weekLabel } from './format';
@@ -9,7 +9,7 @@ import { CheckLabel, LABEL_CAVEAT, Warnings } from './parts';
 const keyOf = (m: { date: IsoDate; slot: MealSlot }) => `${m.date}|${m.slot}`;
 
 /**
- * "Plan my week": Hearth proposes a week (no AI needed) with a reason for every meal. Nothing is
+ * "Plan my week": Homewick proposes a week (no AI needed) with a reason for every meal. Nothing is
  * saved until "Use this plan" — until then each day can be rolled again or dropped.
  */
 export function PlanWizard({ weekStart, slots, onClose }: { weekStart: IsoDate; slots: MealSlot[]; onClose: () => void }) {

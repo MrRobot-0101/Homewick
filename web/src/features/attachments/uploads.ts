@@ -7,7 +7,7 @@
  * server will not take it, its own explanation.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ApiError, Attachment, ID } from '@hearth/shared';
+import type { ApiError, Attachment, ID } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { queryClient } from '../../lib/queryClient';
 import { addToCache, keys } from './api';
@@ -97,7 +97,7 @@ function send(job: Job, onProgress: (fraction: number) => void): Promise<Attachm
         return;
       }
       const err = data as ApiError | undefined;
-      if (xhr.status === 401 && err?.error === 'unauthenticated') window.dispatchEvent(new Event('hearth:unauthenticated'));
+      if (xhr.status === 401 && err?.error === 'unauthenticated') window.dispatchEvent(new Event('homewick:unauthenticated'));
       reject(new ApiRequestError(xhr.status, err?.error ?? 'error', err?.message ?? `Request failed (${xhr.status})`));
     };
     xhr.onerror = () => reject(new ApiRequestError(0, 'offline', "Can't reach Homewick — check your connection"));

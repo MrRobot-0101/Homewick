@@ -7,7 +7,7 @@
  * line. Medicine and insurance are for grown-ups outside the pets screens.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, SearchHit, SessionRole } from '@hearth/shared';
+import type { ID, SearchHit, SessionRole } from '@homewick/shared';
 import type { PlatformServices } from '../../core/types.js';
 import { forbidden, httpError } from '../../core/util.js';
 import { shortDay } from './logic.js';

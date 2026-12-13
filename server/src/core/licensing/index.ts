@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { FeatureId, LicenceImportResult, LicenceSummary } from '@hearth/shared';
+import type { FeatureId, LicenceImportResult, LicenceSummary } from '@homewick/shared';
 import { HttpError, forbidden, parse } from '../util.js';
 import { requirementFor } from './rules.js';
 import { createEntitlements, plusRequired, LicenceError, TRANSITION_NOTICE_DAYS, type EntitlementService } from './service.js';
@@ -116,9 +116,9 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
     if (!path.startsWith('/api/') || !req.auth) return;
 
     // Wall displays beyond what this edition includes are paused (kept, with their layouts, until Plus returns).
-    if (req.auth.role === 'display' && req.hearthDisplay && !ent.has('displays.multiple')) {
+    if (req.auth.role === 'display' && req.homewickDisplay && !ent.has('displays.multiple')) {
       const primary = ent.primaryDisplayId();
-      if (primary && req.hearthDisplay.id !== primary && !PAUSED_DISPLAY_PATHS.has(path)) {
+      if (primary && req.homewickDisplay.id !== primary && !PAUSED_DISPLAY_PATHS.has(path)) {
         throw new HttpError(403, 'display_paused', 'This wall display is paused. Homewick Free includes one wall display.', { feature: 'displays.multiple' });
       }
     }
@@ -159,7 +159,7 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
   };
 
   /* ── Routes ── */
-  const viewer = (req: FastifyRequest) => ({ role: req.auth?.role ?? 'display', memberId: req.auth?.memberId ?? null, displayId: req.hearthDisplay?.id ?? null });
+  const viewer = (req: FastifyRequest) => ({ role: req.auth?.role ?? 'display', memberId: req.auth?.memberId ?? null, displayId: req.homewickDisplay?.id ?? null });
 
   app.get('/api/licence', async (req): Promise<LicenceSummary> => ent.summary(viewer(req)));
 

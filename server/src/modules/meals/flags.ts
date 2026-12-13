@@ -6,7 +6,7 @@
  * is not acceptable. It is still only a reading of words — it cannot see inside a jar — so the
  * app never claims a meal is safe, and says "not checked" when there was nothing to read.
  */
-import type { Allergen, AllergyInfo, Diet, DietWarning, FoodFlag, ID, MemberFoodPrefs } from '@hearth/shared';
+import type { Allergen, AllergyInfo, Diet, DietWarning, FoodFlag, ID, MemberFoodPrefs } from '@homewick/shared';
 import { containsPhrase, stem, tokens } from './units.js';
 
 export const ALLERGENS: Allergen[] = ['celery', 'gluten', 'crustaceans', 'egg', 'fish', 'lupin', 'milk', 'molluscs', 'mustard', 'peanuts', 'sesame', 'soya', 'sulphites', 'nuts'];
@@ -283,7 +283,7 @@ export function detectFlags(texts: string[], opts: { standIns?: boolean } = {}):
   return FOOD_FLAGS.filter((f) => found.flags.has(f));
 }
 
-/** Words that name no particular food: an ingredient list made only of these tells Hearth nothing. */
+/** Words that name no particular food: an ingredient list made only of these tells Homewick nothing. */
 const VAGUE = new Set(
   `mix mixed sauce stuff leftover bit piece thing ingredient filling topping veg vegetable salad side extra etc whatever usual same above see
    recipe link packet pack jar tin ready meal kit dinner tea lunch base seasoning stir fry some any other the a of to taste choice your
@@ -381,7 +381,7 @@ export interface Dish {
   /** Ingredient names and notes (empty for a free-text meal), for matching free-text allergies and dislikes. */
   ingredients: string[];
   /**
-   * How far Hearth could read it: `recipe` = real ingredients were read; `no-ingredients` = a recipe
+   * How far Homewick could read it: `recipe` = real ingredients were read; `no-ingredients` = a recipe
    * with nothing to read; `name-only` = a free-text meal, where only the name is known.
    */
   checked: 'recipe' | 'no-ingredients' | 'name-only';
@@ -486,7 +486,7 @@ export function clashes(dish: Dish, eaters: Eater[]): DietWarning[] {
       if (dislikes(dish, word)) dislike.push({ memberId: e.id, memberName: e.name, kind: 'dislike', message: `${e.name} isn't keen on ${word.toLowerCase()}` });
     }
   }
-  // When Hearth could not read what is in it, say so to anyone with an allergy rather than staying quiet
+  // When Homewick could not read what is in it, say so to anyone with an allergy rather than staying quiet
   // (unless an adult has checked the packet labels themselves).
   if (dish.checked !== 'recipe' && !dish.verified) {
     const people = eaters.filter(allergic);
@@ -509,14 +509,14 @@ export function clashes(dish: Dish, eaters: Eater[]): DietWarning[] {
 export const breaksRule = (warnings: DietWarning[]): boolean => warnings.some((w) => w.kind === 'allergy' || w.kind === 'diet');
 
 /**
- * The planner's hard rule: never a meal that breaks an allergy or a diet, and never one Hearth
+ * The planner's hard rule: never a meal that breaks an allergy or a diet, and never one Homewick
  * could not check when someone eating has an allergy.
  */
 export const unsuitable = (warnings: DietWarning[]): boolean => warnings.some((w) => w.kind !== 'dislike');
 
 /**
  * Does this meal need checking before it is served? Yes when anyone eating has an allergy, unless an adult
- * has checked the labels and Hearth knows of no clash. Says nothing about whose allergy it is.
+ * has checked the labels and Homewick knows of no clash. Says nothing about whose allergy it is.
  */
 export function needsAllergyCheck(dish: Pick<Dish, 'verified'>, eaters: Eater[], warnings: DietWarning[]): boolean {
   if (!eaters.some(allergic)) return false;

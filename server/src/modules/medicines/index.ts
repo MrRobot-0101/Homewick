@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { createMedicineJobs } from './jobs.js';
 import { createMedicinesPlatform } from './platform.js';
 import { registerRoutes } from './routes.js';
@@ -27,7 +27,7 @@ export function medicinesRuntime(app: FastifyInstance): MedicinesRuntime {
  * household agenda, the costs registry, the wall display, Ember or briefings, and the household export
  * leaves it out. Homewick never gives dosing advice.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'medicines',
   migrations: medicineMigrations,
   register(app) {

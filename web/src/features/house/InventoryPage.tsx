@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { addYears, parseISO } from 'date-fns';
 import { ChevronRight, Pencil, Plus, Search, Settings2, Trash2 } from 'lucide-react';
-import type { HouseInventory, HouseItem, HouseItemCategory, HouseItemInput } from '@hearth/shared';
+import type { HouseInventory, HouseItem, HouseItemCategory, HouseItemInput } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
 import { Button, Chip, EmptyState, IconButton, LoadingBlock, Modal, Select, TextInput, confirmDialog, toast } from '../../ui';
 import { houseApi, useAct, useHouseSettings, useInventory } from './api';

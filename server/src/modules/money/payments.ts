@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import type { FastifyRequest } from 'fastify';
-import type { IsoDate, MoneyCommitment, MoneyCommitmentDetail, MoneyMergeEntry, MoneyPriceChange, RegularPayment, RegularPaymentKind } from '@hearth/shared';
+import type { IsoDate, MoneyCommitment, MoneyCommitmentDetail, MoneyMergeEntry, MoneyPriceChange, RegularPayment, RegularPaymentKind } from '@homewick/shared';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { isFrequency, paymentDayOf, visibleTo, type Cmt, type Engine } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';

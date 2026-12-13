@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { format } from 'date-fns';
 import { Image as ImageIcon } from 'lucide-react';
 import clsx from 'clsx';
-import type { Photo } from '@hearth/shared';
+import type { Photo } from '@homewick/shared';
 import { useDisplay } from '../kiosk';
 
 interface Slide {

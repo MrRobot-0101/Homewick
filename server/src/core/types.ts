@@ -26,7 +26,7 @@ import type {
   SearchHit,
   Visibility,
   IntegrationStatus,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { FastifyRequest } from 'fastify';
 import type { Config } from './config.js';
 import type { Registry } from './registry.js';
@@ -38,7 +38,7 @@ export interface Migration {
 }
 
 /** A feature module: owns its tables, routes and background jobs. */
-export interface HearthModule {
+export interface HomewickModule {
   name: string;
   migrations?: Migration[];
   register(app: FastifyInstance): Promise<void> | void;
@@ -214,7 +214,7 @@ export interface RenewedElsewhere {
   hint?: string;
 }
 
-/** Who did something: a request (its signed-in member or wall display), or stated outright (jobs, Hearth itself). */
+/** Who did something: a request (its signed-in member or wall display), or stated outright (jobs, Homewick itself). */
 export type Actor = FastifyRequest | { memberId: ID | null; viaDisplay?: boolean };
 
 /**
@@ -321,7 +321,7 @@ declare module 'fastify' {
     routeTable: readonly { method: string; url: string }[];
     /** Every background job name, for the same audit. */
     jobTable: readonly string[];
-    /** False when the household has switched this area off (Settings → Areas of Hearth). Unknown names are always on. */
+    /** False when the household has switched this area off (Settings → Areas of Homewick). Unknown names are always on. */
     moduleEnabled(key: string): boolean;
     /** Editions and Plus capabilities (core/licensing). */
     entitlements: import('./licensing/service.js').EntitlementService;

@@ -7,7 +7,7 @@
  * Every nudge carries a `dedupeKey`, so running the job again (or twice at once) never repeats one.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { FEED_LATE_MINUTES, LATE_MINUTES, daysBetween, listText, minutesOf } from './logic.js';
 import { SYSTEM_VIEWER, type PetStore } from './store.js';
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { ID, TripCountry, TripDetail, TripInput, TripStatus, TripSummary } from '@hearth/shared';
+import type { ID, TripCountry, TripDetail, TripInput, TripStatus, TripSummary } from '@homewick/shared';
 import { Button, ColorPicker, EmojiPicker, Field, MemberPicker, Modal, SegmentedControl, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCountries, useCreateTrip, useUpdateTrip } from './api';
 import { isDate, STATUS_LABEL, TRIP_EMOJI, TRIP_TIME_ZONES } from './format';
@@ -49,7 +49,7 @@ const norm = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** The listed country a name means, by name or alias ("Tenerife" → Spain); null when Hearth does not know it. */
+/** The listed country a name means, by name or alias ("Tenerife" → Spain); null when Homewick does not know it. */
 export function matchCountry(text: string, countries: TripCountry[]): TripCountry | null {
   const key = norm(text);
   if (!key) return null;
@@ -242,7 +242,7 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
   );
 }
 
-/** A country typed in by hand: says whether Hearth recognises it for passport checks. */
+/** A country typed in by hand: says whether Homewick recognises it for passport checks. */
 function OtherCountry({ value, countries, onChange }: { value: string; countries: TripCountry[]; onChange: (value: string) => void }) {
   const match = matchCountry(value, countries);
   const hint = !value.trim()

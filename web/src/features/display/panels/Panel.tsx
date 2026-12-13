@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
-import type { Member } from '@hearth/shared';
+import type { Member } from '@homewick/shared';
 import { Avatar } from '../../../ui';
 import { useDisplay } from '../kiosk';
 

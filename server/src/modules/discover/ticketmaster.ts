@@ -1,4 +1,4 @@
-import type { IsoDate, NearbyEvent, NearbyEventCategory } from '@hearth/shared';
+import type { IsoDate, NearbyEvent, NearbyEventCategory } from '@homewick/shared';
 import { addDays, isIsoDate, localDate, zonedToUtc } from '../../core/util.js';
 import { normaliseKey } from './text.js';
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowDownToLine, ChevronRight } from 'lucide-react';
-import type { MoneyUpcomingPayment, MoneyUpcomingPayments } from '@hearth/shared';
+import type { MoneyUpcomingPayment, MoneyUpcomingPayments } from '@homewick/shared';
 import { Card, EmptyState, SectionTitle, SegmentedControl } from '../../ui';
 import { useCategories, useUpcoming } from './api';
 import { costPath, dayLabel, dueLabel, gbp, gbp0 } from './format';

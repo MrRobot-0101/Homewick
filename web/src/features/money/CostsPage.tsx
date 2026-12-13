@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Plus } from 'lucide-react';
-import type { MoneyCommitment, RunningCosts } from '@hearth/shared';
+import type { MoneyCommitment, RunningCosts } from '@homewick/shared';
 
 type NotCounted = RunningCosts['notCounted'][number];
 /** Why a cost is left out, in words. */
@@ -121,7 +121,7 @@ function Lists({ r }: { r: RunningCosts }) {
   );
 }
 
-/** /money/costs — what the household costs to run each month, from every part of Hearth. */
+/** /money/costs — what the household costs to run each month, from every part of Homewick. */
 export function CostsPage() {
   const query = useRunningCosts();
   const [payment, setPayment] = useState<PaymentTarget | null>(null);

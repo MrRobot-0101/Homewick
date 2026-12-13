@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { BellRing, EyeOff, LocateFixed, Pause, Play, Radio, Smartphone } from 'lucide-react';
 import clsx from 'clsx';
-import type { LocationPrefsInput, LocationRecipient, LocationShareWith, LocationSharingState, TravelMode } from '@hearth/shared';
+import type { LocationPrefsInput, LocationRecipient, LocationShareWith, LocationSharingState, TravelMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Avatar, Button, Chip, Field, LoadingBlock, SegmentedControl, Select, Switch, toast, toastError } from '../../ui';

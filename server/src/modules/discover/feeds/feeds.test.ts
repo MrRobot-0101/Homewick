@@ -97,7 +97,7 @@ describe('ICS output', () => {
     expect(later).toContain('SUMMARY:Postponed: The Reunion');
   });
 
-  it('reads back with the same instants and dates (Hearth’s own ICS parser)', () => {
+  it('reads back with the same instants and dates (Homewick’s own ICS parser)', () => {
     const back = parseIcs(ics, 'Europe/London');
     const byUid = new Map(back.map((e) => [e.uid, e]));
     expect(new Date(byUid.get('bst@hearth')!.start).toISOString()).toBe('2027-03-28T18:30:00.000Z');

@@ -8,7 +8,7 @@
  * See "PINs" in docs/SECURITY.md.
  */
 import crypto from 'node:crypto';
-import { PIN_RULES, type Role } from '@hearth/shared';
+import { PIN_RULES, type Role } from '@homewick/shared';
 
 export { PIN_RULES };
 

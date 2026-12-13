@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronDown, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { ID, PetDoseDue, PetFeed, PetWalkDue } from '@hearth/shared';
+import type { ID, PetDoseDue, PetFeed, PetWalkDue } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
 import { Button, IconButton, toast } from '../../ui';

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Deal, DealKind, FreeDay, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, WeatherForecast } from '@hearth/shared';
+import type { Deal, DealKind, FreeDay, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, WeatherForecast } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 /* Every key starts with the realtime Topic it depends on. */

@@ -22,7 +22,7 @@ import type {
   SearchResults,
   SharedExpense,
   SharedExpensesView,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { splitEqually } from './maths.js';

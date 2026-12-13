@@ -3,7 +3,7 @@
  * hysteresis, friendly labels and rough travel-time estimates. No I/O in here
  * so everything can be unit tested with plain numbers.
  */
-import type { ID, Place, TravelMode } from '@hearth/shared';
+import type { ID, Place, TravelMode } from '@homewick/shared';
 
 export interface LatLng {
   latitude: number;

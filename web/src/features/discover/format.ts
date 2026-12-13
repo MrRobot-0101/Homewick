@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, endOfMonth, format, getDay, isValid, parseISO } from 'date-fns';
-import type { DealKind, IsoDate, NearbyEventCategory, SuggestionAudience, SuggestionKind } from '@hearth/shared';
+import type { DealKind, IsoDate, NearbyEventCategory, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 
 /* ───────── Dates ───────── */
 

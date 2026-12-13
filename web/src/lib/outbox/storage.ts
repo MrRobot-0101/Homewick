@@ -1,12 +1,14 @@
 /**
- * Where the outbox keeps changes between visits: IndexedDB (database `hearth-outbox`, store `entries`),
+ * Where the outbox keeps changes between visits: IndexedDB (database `homewick-outbox`, store `entries`),
  * so a change made offline survives a reload, the app being closed and the phone restarting.
  * When IndexedDB cannot be opened (some private-browsing modes), it falls back to memory: changes
  * still wait for the connection, but only while the app stays open.
  */
 import type { OutboxEntry } from './model';
 
-const DB_NAME = 'hearth-outbox';
+const DB_NAME = 'homewick-outbox';
+/** The database's name before 0.8.7: changes still waiting there are moved across once, then it is deleted. */
+const LEGACY_DB_NAME = 'hearth-outbox';
 const STORE = 'entries';
 
 let opening: Promise<IDBDatabase | null> | null = null;
@@ -21,7 +23,13 @@ function open(): Promise<IDBDatabase | null> {
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+          const db = req.result;
+          carryOver(db).then(
+            () => resolve(db),
+            () => resolve(db),
+          );
+        };
         req.onerror = () => resolve(null);
         req.onblocked = () => resolve(null);
       } catch {
@@ -30,6 +38,54 @@ function open(): Promise<IDBDatabase | null> {
     });
   }
   return opening;
+}
+
+/** Move any changes still waiting in the outbox from before 0.8.7 into this one, then delete the old database. */
+function carryOver(db: IDBDatabase): Promise<void> {
+  return new Promise((resolve) => {
+    let legacy: IDBOpenDBRequest;
+    try {
+      legacy = indexedDB.open(LEGACY_DB_NAME);
+    } catch {
+      return resolve();
+    }
+    const finish = (old: IDBDatabase | null) => {
+      old?.close();
+      try {
+        indexedDB.deleteDatabase(LEGACY_DB_NAME);
+      } catch {
+        /* nothing to delete */
+      }
+      resolve();
+    };
+    legacy.onerror = () => resolve();
+    legacy.onblocked = () => resolve();
+    legacy.onsuccess = () => {
+      const old = legacy.result;
+      if (!old.objectStoreNames.contains(STORE)) return finish(old);
+      try {
+        const read = old.transaction(STORE, 'readonly').objectStore(STORE).getAll() as IDBRequest<OutboxEntry[]>;
+        read.onerror = () => {
+          old.close();
+          resolve(); // keep the old database for the next try
+        };
+        read.onsuccess = () => {
+          const entries = (read.result ?? []).filter((e) => e && typeof e.id === 'string');
+          if (!entries.length) return finish(old);
+          const tx = db.transaction(STORE, 'readwrite');
+          for (const e of entries) tx.objectStore(STORE).put(e);
+          tx.oncomplete = () => finish(old);
+          tx.onerror = tx.onabort = () => {
+            old.close();
+            resolve(); // keep the old database for the next try
+          };
+        };
+      } catch {
+        old.close();
+        resolve();
+      }
+    };
+  });
 }
 
 function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {

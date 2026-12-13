@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { CircleAlert, CircleCheck, CircleHelp, CloudOff, TriangleAlert } from 'lucide-react';
-import type { ID, TripDayEntry, TripDocumentCheck, TripDocumentCheckLevel, TripSummary } from '@hearth/shared';
+import type { ID, TripDayEntry, TripDocumentCheck, TripDocumentCheckLevel, TripSummary } from '@homewick/shared';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, EmptyState } from '../../ui';
 import { countdown, dateRange, nightsLabel } from './format';

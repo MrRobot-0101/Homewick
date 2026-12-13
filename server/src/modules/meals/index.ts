@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { guardRecordsExist } from '../attachments/guard.js';
 import { inventoryMigrations, registerInventory } from './inventory.js';
 import { registerToday, type NudgeResult } from './jobs.js';
@@ -28,10 +28,10 @@ export function runMealNudges(app: FastifyInstance): Promise<NudgeResult> {
  * shopping list worked out from the plan, rough costs against a weekly budget, and a
  * built-in "Plan my week". Topic: `meals`.
  *
- * Hearth never orders food and never sends anything about the family's eating anywhere:
+ * Homewick never orders food and never sends anything about the family's eating anywhere:
  * the only outbound request is fetching a recipe page the person pasted the address of.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'meals',
   migrations: [...stateMigrations, ...prefsMigrations, ...recipeMigrations, ...planMigrations, ...inventoryMigrations, ...priceMigrations],
   register(app) {

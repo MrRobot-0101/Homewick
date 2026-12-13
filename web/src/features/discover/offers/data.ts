@@ -16,7 +16,7 @@ import type {
   OfferPriceCheck,
   OfferPriceCheckInput,
   OfferQuery,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../../lib/api';
 import { toastError } from '../../../ui';
 

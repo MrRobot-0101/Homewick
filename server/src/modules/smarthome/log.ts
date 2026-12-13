@@ -4,7 +4,7 @@
  * people are, and never an address, token or Home Assistant identifier.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 
 export interface Who {
   memberId: ID | null;
@@ -36,7 +36,7 @@ export function whoOf(app: FastifyInstance, req: FastifyRequest, stepUp?: { memb
       return { memberId: auth.memberId, name: 'Someone', viaDisplay: false };
     }
   }
-  const display = (req as unknown as { hearthDisplay?: { name?: unknown } | null }).hearthDisplay;
+  const display = (req as unknown as { homewickDisplay?: { name?: unknown } | null }).homewickDisplay;
   const name = typeof display?.name === 'string' && display.name ? `The “${display.name}” wall display` : 'A wall display';
   return { memberId: null, name, viaDisplay: true };
 }

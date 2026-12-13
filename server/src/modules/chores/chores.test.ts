@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Chore, ChoreOccurrence, LeaderboardEntry, Member } from '@hearth/shared';
+import type { Chore, ChoreOccurrence, LeaderboardEntry, Member } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { localDate } from '../../core/util.js';
 import { dueDates, dueOn, isRealDate, normaliseRRule } from './recurrence.js';

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { List, ListItem, ListWithItems } from '@hearth/shared';
+import type { List, ListItem, ListWithItems } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { AISLES, AISLE_KEYWORD_COUNT, aisleFor } from './aisles.js';
 import { previewOf } from './notifier.js';

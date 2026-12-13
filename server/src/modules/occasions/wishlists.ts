@@ -10,7 +10,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { GiftIdea, ID, Wishlist, WishlistClaim, WishlistItem, WishlistWant } from '@hearth/shared';
+import type { GiftIdea, ID, Wishlist, WishlistClaim, WishlistItem, WishlistWant } from '@homewick/shared';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import type { Actor } from '../../core/types.js';
 import { GIFT_STATUSES, tidyLink, type GiftRow, type GiftStore } from './gifts.js';

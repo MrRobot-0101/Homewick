@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Check, Copy, ExternalLink, Link2, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
-import type { CalendarExportInfo } from '@hearth/shared';
+import type { CalendarExportInfo } from '@homewick/shared';
 import { api, apiRequest } from '../../../lib/api';
 import { withParentPin } from '../../auth/ParentPin';
 import { useAuth } from '../../../lib/auth';
@@ -14,7 +14,7 @@ import { copyText, isPrivateUrl } from './util';
 const EXPORT_KEY = ['feeds', 'export'] as const;
 const GOOGLE_ADD_BY_URL = 'https://calendar.google.com/calendar/u/0/r/settings/addbyurl';
 
-/** "Show Hearth in another calendar app": the household's secret ICS link, QR code and how to subscribe. */
+/** "Show Homewick in another calendar app": the household's secret ICS link, QR code and how to subscribe. */
 export function CalendarExport() {
   const { isAdmin } = useAuth();
   const qc = useQueryClient();

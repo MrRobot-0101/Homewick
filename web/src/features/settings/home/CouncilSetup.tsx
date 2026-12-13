@@ -15,8 +15,8 @@ import type {
   CouncilInfo,
   CouncilLookupInput,
   ID,
-} from '@hearth/shared';
-import { PLACEHOLDERS } from '@hearth/shared';
+} from '@homewick/shared';
+import { PLACEHOLDERS } from '@homewick/shared';
 import { api, ApiRequestError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { Button, Field, LoadingBlock, Modal, Select, Spinner, TextInput, toast } from '../../../ui';
@@ -118,7 +118,7 @@ const EMPTY_FORM: Form = { postcode: '', houseNumber: '', uprn: '', url: '', add
 
 /**
  * Set up (or change) where bin days come from: choose the council, give the
- * address, see what the council lists, and say which Hearth bin each one is.
+ * address, see what the council lists, and say which Homewick bin each one is.
  * Nothing is saved until the last step.
  *
  * `mode`: 'new' starts at the council picker; 'change' opens on the saved

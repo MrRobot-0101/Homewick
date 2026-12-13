@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
-import type { SavingsGoal } from '@hearth/shared';
+import type { SavingsGoal } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Field, Modal, SegmentedControl, TextInput, toast, toastError } from '../../ui';
 import { useAddContribution, useSaveGoal } from './api';

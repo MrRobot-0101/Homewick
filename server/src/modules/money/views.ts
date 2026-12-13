@@ -17,7 +17,7 @@ import type {
   MoneyUpcomingPayment,
   MoneyUpcomingPayments,
   RunningCosts,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { badRequest } from '../../core/util.js';
 import { baseFor, type Budget } from './budget.js';
 import {
@@ -492,7 +492,7 @@ export function registerViews(engine: Engine, budget: Budget, goals: Goals): Vie
     const list = everything.filter(isCounted);
     const costUrl = (c: Cmt) => `/money/costs/${encodeURIComponent(c.ref)}`;
 
-    // Two costs that may be one bill, which Hearth would not merge by itself: ask, once each.
+    // Two costs that may be one bill, which Homewick would not merge by itself: ask, once each.
     for (const c of list) {
       const like = c.lookalike ? byRef.get(c.lookalike) : undefined;
       // When a regular payment stands in for the other one, that payment is what is counted for it.

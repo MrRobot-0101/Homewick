@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import type { VehicleDetail, VehicleFinanceInput, VehicleFinanceType } from '@hearth/shared';
+import type { VehicleDetail, VehicleFinanceInput, VehicleFinanceType } from '@homewick/shared';
 import { Button, Card, EmptyState, Field, Modal, SectionTitle, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { dateLabel, dueLabel, FINANCE_LABEL, isDate, longDate, miles, money, parseNum, pounds, str } from './format';

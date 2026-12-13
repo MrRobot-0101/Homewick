@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { EmberMemory, EmberMemoryState, EmberPersonal, ID, Role } from '@hearth/shared';
+import type { EmberMemory, EmberMemoryState, EmberPersonal, ID, Role } from '@homewick/shared';
 import { badRequest, forbidden, notFound, parse } from '../../core/util.js';
 import { requireEmber } from './access.js';
 import { DEFAULT_PERSONAL } from './ember-store.js';

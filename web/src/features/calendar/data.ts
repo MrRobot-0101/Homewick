@@ -2,8 +2,8 @@
 import { useCallback, useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { addDays, differenceInCalendarDays } from 'date-fns';
-import type { CalendarLayerEvent } from '@hearth/shared';
-import type { BinCollection, CalendarEvent, CalendarFeed, EventInput, EventOccurrence, Holiday, ID, MoneyCalendarItem, OfferCalendarItem, TravelEstimate, WeatherDay, WeatherForecast } from '@hearth/shared';
+import type { CalendarLayerEvent } from '@homewick/shared';
+import type { BinCollection, CalendarEvent, CalendarFeed, EventInput, EventOccurrence, Holiday, ID, MoneyCalendarItem, OfferCalendarItem, TravelEstimate, WeatherDay, WeatherForecast } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useCategories, useMemberMap } from '../../lib/hooks';
 import { dayKey, isDayString, parseDay, type ViewRange } from './dates';
@@ -62,7 +62,7 @@ export function asOccurrence(ev: CalendarEvent, occurrenceStart?: string | null)
   return { ...ev, occurrenceId: `${ev.id}:${start}`, occurrenceStart: start, occurrenceEnd: end, isRecurring: Boolean(ev.rrule) };
 }
 
-/** Category colour first; a lone member's colour next; the Hearth accent otherwise. */
+/** Category colour first; a lone member's colour next; the Homewick accent otherwise. */
 export function useEventColor(): (ev: Pick<CalendarEvent, 'categoryId' | 'memberIds'>) => string {
   const categories = useCategories();
   const members = useMemberMap();

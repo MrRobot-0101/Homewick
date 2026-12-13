@@ -14,7 +14,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { ID, OccasionNote, OccasionNoteVisibility } from '@hearth/shared';
+import type { ID, OccasionNote, OccasionNoteVisibility } from '@homewick/shared';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import type { OccasionCore, OccasionStore } from './occasions.js';
 import { activity, occasionLink } from './platform.js';

@@ -2,10 +2,10 @@
  * Offline saving: the contract between the web app's outbox and the server.
  *
  * A change made with no connection is kept on the device and sent later. Every request the outbox
- * sends carries a client-made id in `X-Hearth-Request-Id`; the server remembers the answer it gave
+ * sends carries a client-made id in `X-Homewick-Request-Id`; the server remembers the answer it gave
  * to that id for a while, so a request that is sent twice (say, after a time-out where the server
  * did get it) is only ever applied once. A repeat is answered with the remembered response and the
- * header `X-Hearth-Replayed: 1`.
+ * header `X-Homewick-Replayed: 1`.
  *
  * An edit made offline says what the fields looked like when the person changed them (`base`).
  * If someone else has changed one of those fields since, the server keeps their version and answers
@@ -16,9 +16,11 @@
 import type { ApiError, ID, ListItem, ListItemInput } from './index.js';
 
 /** Request header: a client-made id (16–64 letters, digits, `-` or `_`), new for every change. */
-export const REQUEST_ID_HEADER = 'X-Hearth-Request-Id';
+export const REQUEST_ID_HEADER = 'X-Homewick-Request-Id';
+/** The same header from web apps before 0.8.7 (still accepted by the server). */
+export const LEGACY_REQUEST_ID_HEADER = 'X-Hearth-Request-Id';
 /** Response header on an answer the server is repeating for a request id it has already seen. */
-export const REPLAYED_HEADER = 'X-Hearth-Replayed';
+export const REPLAYED_HEADER = 'X-Homewick-Replayed';
 /** What a request id must look like. */
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 /** How long the server remembers a request id (the outbox may hold a change for a while). */

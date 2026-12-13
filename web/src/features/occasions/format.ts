@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import type { BucketCategory, BucketListItem, BucketSeason, GiftRecipient, GiftStatus, ID, IsoDate, OccasionView, WishlistWant } from '@hearth/shared';
+import type { BucketCategory, BucketListItem, BucketSeason, GiftRecipient, GiftStatus, ID, IsoDate, OccasionView, WishlistWant } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { usePeople } from './api';
 

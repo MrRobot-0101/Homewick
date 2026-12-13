@@ -1,5 +1,5 @@
 /** Meter reading checks. Pure: no browser, so the server's tests can run them too. */
-import type { HouseReading, IsoDate } from '@hearth/shared';
+import type { HouseReading, IsoDate } from '@homewick/shared';
 
 type ReadingLike = Pick<HouseReading, 'date' | 'time' | 'value' | 'usage' | 'days'>;
 const readingMs = (date: IsoDate, time: string): number => Date.parse(`${date}T${time || '12:00'}:00Z`);

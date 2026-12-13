@@ -1,7 +1,7 @@
 import { moduleForKind } from '../../core/modules.js';
 import webpush from 'web-push';
 import type { FastifyInstance } from 'fastify';
-import type { AppNotification, ID, NotificationPrefs } from '@hearth/shared';
+import type { AppNotification, ID, NotificationPrefs } from '@homewick/shared';
 import type { Services } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
 import { createStore, type Store, type SubscriptionRow, type VapidKeys } from './store.js';

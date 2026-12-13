@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgendaItem, CostItem, HouseholdSettings, MemberPrefs } from '@hearth/shared';
+import type { AgendaItem, CostItem, HouseholdSettings, MemberPrefs } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { cleanModuleKeys, jobModule, moduleForKind, moduleForPath } from './modules.js';
 

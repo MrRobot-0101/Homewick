@@ -130,7 +130,7 @@ export interface LocalEventSourceLink {
 
 export interface LocalEvent {
   id: ID;
-  /** Stable calendar identifier: "<hash>@hearth". */
+  /** Stable calendar identifier: "<hash>@homewick" ("@hearth" for ones made before 0.8.7). */
   uid: string;
   title: string;
   description: string;
@@ -373,7 +373,7 @@ export type OfferKind =
 export type OfferVerification = 'verified' | 'needs-checking';
 
 /**
- * Is it a genuine saving? 'confirmed' (verified) only against a standard price Hearth read live from the
+ * Is it a genuine saving? 'confirmed' (verified) only against a standard price Homewick read live from the
  * attraction's own page in the last 14 days; 'not-verified' = a saving against a price the household entered or
  * imported (or a live price that is now old); 'not-checked' = "Needs confirmation – standard price not checked";
  * 'no-saving' = the standard price checked is no higher than the offer.
@@ -396,7 +396,7 @@ export type OfferOrigin = 'source' | 'email' | 'link' | 'manual';
 
 export interface Offer {
   id: ID;
-  /** Stable calendar identifier: "<hash>@hearth". */
+  /** Stable calendar identifier: "<hash>@homewick" ("@hearth" for ones made before 0.8.7). */
   uid: string;
   title: string;
   description: string;
@@ -538,7 +538,7 @@ export interface OfferLinkImportInput {
 
 export interface OfferLinkImportResult {
   draft: OfferDraft;
-  /** Whether Hearth read the page (only for sites whose terms allow it). */
+  /** Whether Homewick read the page (only for sites whose terms allow it). */
   fetched: boolean;
   reason: string;
 }

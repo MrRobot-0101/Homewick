@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import type { EventOccurrence } from '@hearth/shared';
+import type { EventOccurrence } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { showUndoToast, UndoToastHost } from '../../lib/undoToast';
 import { useCategories, useMembers, useSettings, useTimeFormatter } from '../../lib/hooks';

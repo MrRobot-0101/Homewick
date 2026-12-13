@@ -3,7 +3,7 @@
  * in Our home and in Renewals: renewing it in one place moves the other on too (core/same-bill.ts).
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import type { HouseJob, RenewalView, VehicleDetail, VehicleKeyDate } from '@hearth/shared';
+import type { HouseJob, RenewalView, VehicleDetail, VehicleKeyDate } from '@homewick/shared';
 import { createTestApp, type TestApp } from './helpers.js';
 
 const day = (offset: number): string => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { Button, Field, Modal, TextInput, toast, toastError } from '../../ui';
 import { useAddRequest, useRecipes, useSuitability } from './api';
 import { RecipeRow } from './parts';

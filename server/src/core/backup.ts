@@ -51,7 +51,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettings, ManagedBackups, RestoreTest } from '@hearth/shared';
+import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettings, ManagedBackups, RestoreTest } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
 import { BACKUP_NAME, checkRestorable, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, stageRestore } from './restore.js';
@@ -1154,7 +1154,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       if (restoresInLastDay(app.config.dataDir) >= RESTORES_PER_DAY) {
         throw httpError(429, 'rate_limited', `A household can restore ${RESTORES_PER_DAY} times in a day. Try again tomorrow, or contact Homewick Cloud support.`);
       }
-      const who = app.hearthAuth.confirmParent(req, input.parentPin);
+      const who = app.homewickAuth.confirmParent(req, input.parentPin);
       if (!BACKUP_NAME.test(input.name)) throw badRequest('Choose one of the backups listed in Settings → Backups.');
       const found = (await scanBackups(dir)).find((b) => b.name === input.name);
       if (!found?.verifiedAt) throw httpError(404, 'not_found', 'That backup isn’t in Settings → Backups any more. Choose another.');

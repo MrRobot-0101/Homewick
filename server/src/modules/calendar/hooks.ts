@@ -8,7 +8,7 @@
  * a change that came from outside from being sent straight back out.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ID } from '@hearth/shared';
+import type { ID } from '@homewick/shared';
 import { createStore, type EventRecord, type Store } from './store.js';
 
 export type LocalEventChange =

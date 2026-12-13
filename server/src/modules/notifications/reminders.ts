@@ -9,7 +9,7 @@ import type {
   Member,
   NotificationPrefs,
   UpcomingReminder,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, isIsoDate, localDate, localParts, zonedToUtc } from '../../core/util.js';
 import { getRuntime } from './service.js';
 

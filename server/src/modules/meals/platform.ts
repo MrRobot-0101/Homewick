@@ -10,7 +10,7 @@
  * Every call is made with `?.`, so the module works with or without the platform services.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, SearchHit, SessionRole, Visibility } from '@hearth/shared';
+import type { ID, SearchHit, SessionRole, Visibility } from '@homewick/shared';
 import { whoDid } from '../../core/platform/names.js';
 import type { Actor } from '../../core/types.js';
 import { addDays, forbidden, httpError } from '../../core/util.js';

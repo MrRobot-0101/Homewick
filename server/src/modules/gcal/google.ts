@@ -1,5 +1,5 @@
 /**
- * The only place Hearth talks to Google: the OAuth token endpoints and the
+ * The only place Homewick talks to Google: the OAuth token endpoints and the
  * Calendar API (v3), with plain `fetch`.
  *
  * Every function takes the `fetch` to use, so tests script Google's replies.
@@ -42,7 +42,7 @@ export class GoogleUnreachableError extends Error {
   }
 }
 
-/** Google is limiting how much Hearth may ask (per-minute rate or daily quota). */
+/** Google is limiting how much Homewick may ask (per-minute rate or daily quota). */
 export function isQuota(err: unknown): boolean {
   if (!(err instanceof GoogleApiError)) return false;
   return err.status === 429 || (err.status === 403 && /rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded/i.test(err.reason));
@@ -213,7 +213,7 @@ export interface GoogleDate {
   timeZone?: string | null;
 }
 
-/** The parts of a Google event resource Hearth reads or writes. */
+/** The parts of a Google event resource Homewick reads or writes. */
 export interface GoogleEvent {
   id: string;
   status?: string;
@@ -233,7 +233,7 @@ export interface GoogleEvent {
   extendedProperties?: { private?: Record<string, string> };
 }
 
-/** What Hearth sends: the fields it owns on the Google side. `null` clears a field in a PATCH. */
+/** What Homewick sends: the fields it owns on the Google side. `null` clears a field in a PATCH. */
 export interface GoogleEventBody {
   summary: string;
   description: string;
@@ -326,7 +326,7 @@ export function getEvent(fetchFn: FetchFn, accessToken: string, calendarId: stri
   return api<GoogleEvent>(fetchFn, accessToken, 'GET', `/calendars/${enc(calendarId)}/events/${enc(eventId)}`);
 }
 
-/** Create an event with an id Hearth chose, so a retry after a lost reply cannot make a second copy (Google answers 409). */
+/** Create an event with an id Homewick chose, so a retry after a lost reply cannot make a second copy (Google answers 409). */
 export function insertEvent(fetchFn: FetchFn, accessToken: string, calendarId: string, body: Record<string, unknown>): Promise<GoogleEvent> {
   return api<GoogleEvent>(fetchFn, accessToken, 'POST', `/calendars/${enc(calendarId)}/events`, { body, query: { sendUpdates: 'none' } });
 }

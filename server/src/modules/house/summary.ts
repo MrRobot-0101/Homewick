@@ -2,7 +2,7 @@
  * GET /api/house/summary — what needs attention and the headline facts, for the overview page
  * and (later) the Today card and Ember.
  */
-import type { HouseAttentionItem, HouseSummary } from '@hearth/shared';
+import type { HouseAttentionItem, HouseSummary } from '@homewick/shared';
 import { ADULT, longDate, type HouseCtx } from './common.js';
 import type { InventoryStore } from './inventory.js';
 import type { MaintenanceStore } from './maintenance.js';

@@ -1,6 +1,6 @@
 import type { EmberPendingAction, EmberStatus } from './ember.js';
 /**
- * Hearth shared API contract.
+ * Homewick shared API contract.
  *
  * This file is the single source of truth for every JSON shape that crosses
  * the wire between server and clients. Server modules must return exactly
@@ -328,7 +328,7 @@ export interface StepUpInput {
   pin: string;
 }
 export interface StepUpGrant {
-  /** Send as the `X-Hearth-Step-Up` header on the one request it is for. Single use. */
+  /** Send as the `X-Homewick-Step-Up` header on the one request it is for. Single use. */
   token: string;
   expiresAt: IsoDateTime;
   member: Pick<Member, 'id' | 'name' | 'role'>;
@@ -343,7 +343,7 @@ export interface DeviceSession {
   /** For a wall display, its display link. */
   displayLinkId: ID | null;
   displayName: string | null;
-  /** "Chrome on Android", "Safari on iPhone", "Hearth app on Android". */
+  /** "Chrome on Android", "Safari on iPhone", "Homewick app on Android". */
   device: string;
   signedInAt: IsoDateTime;
   lastSeenAt: IsoDateTime;
@@ -465,7 +465,7 @@ export interface HouseholdSettings {
    * blanked; use `integrationStatus` to know what is configured.
    */
   integrations: IntegrationSettings;
-  /** Areas of Hearth this household has switched off (Settings → Areas of Hearth). Admins change it; everyone can read it. */
+  /** Areas of Homewick this household has switched off (Settings → Areas of Homewick). Admins change it; everyone can read it. */
   disabledModules: ModuleKey[];
   /** Sign-in rules. Always present in server responses. */
   security?: SecuritySettings;
@@ -478,7 +478,7 @@ export interface HouseholdSettings {
 }
 
 /**
- * The areas of Hearth a household can switch off. Today, Calendar, Ember and Settings are always on.
+ * The areas of Homewick a household can switch off. Today, Calendar, Ember and Settings are always on.
  * A switched-off area answers 404 on its routes, reports nothing to the agenda or costs,
  * sends no notifications and disappears from navigation, Today and the wall display. Its data is kept.
  */
@@ -564,7 +564,7 @@ export interface CalendarEvent {
   /** Album of photos attached to this event, if any. */
   albumId: ID | null;
   /**
-   * "local" for events made in Hearth; "feed" for read-only events imported from a subscribed calendar;
+   * "local" for events made in Homewick; "feed" for read-only events imported from a subscribed calendar;
    * "birthday" for read-only virtual yearly events generated from member birthdays (id `birthday-<memberId>`).
    */
   source: 'local' | 'feed' | 'birthday';
@@ -625,19 +625,19 @@ export interface CalendarExportInfo {
 /* ─────────────────────────── Google Calendar sync ───────────────────────── */
 /*
  * Each adult can connect their own Google account and keep chosen Google
- * calendars in step with Hearth (routes under /api/gcal, realtime topic
+ * calendars in step with Homewick (routes under /api/gcal, realtime topic
  * `feeds`). Tokens never leave the server.
  *
  * Events that arrive from a "two-way" calendar, while the member has switched on
- * "Also send Hearth changes to Google", are ordinary `source: "local"` events
+ * "Also send Homewick changes to Google", are ordinary `source: "local"` events
  * (editable; edits go back to Google). Otherwise (switch off, or an
  * "import-only" calendar) they are `source: "feed"` with `feedId: null`
- * (read-only in Hearth). Hearth never writes to Google with the switch off.
+ * (read-only in Homewick). Homewick never writes to Google with the switch off.
  */
 
 export type GoogleSyncDirection = 'two-way' | 'import-only';
 
-/** One Google calendar a member keeps in step with Hearth. */
+/** One Google calendar a member keeps in step with Homewick. */
 export interface GoogleCalendarLink {
   id: ID;
   /** Google's id for the calendar (often an email address). */
@@ -645,10 +645,10 @@ export interface GoogleCalendarLink {
   name: string;
   /** Category given to events that arrive from this calendar. */
   categoryId: ID | null;
-  /** Who events from this calendar belong to in Hearth. Empty = whole family. */
+  /** Who events from this calendar belong to in Homewick. Empty = whole family. */
   memberIds: ID[];
   direction: GoogleSyncDirection;
-  /** Events made in Hearth that involve this member are sent to this calendar. At most one per member; needs "two-way". */
+  /** Events made in Homewick that involve this member are sent to this calendar. At most one per member; needs "two-way". */
   pushTarget: boolean;
   /** With `pushTarget`: also send events that are for the whole family (nobody named on them). */
   pushFamilyEvents: boolean;
@@ -656,7 +656,7 @@ export interface GoogleCalendarLink {
   writable: boolean;
   lastSyncedAt: IsoDateTime | null;
   lastError: string | null;
-  /** Hearth events currently tied to this calendar. */
+  /** Homewick events currently tied to this calendar. */
   eventCount: number;
 }
 
@@ -669,16 +669,16 @@ export interface GoogleSyncStatus {
   connected: boolean;
   /** The connected Google account. */
   email: string | null;
-  /** Google has withdrawn Hearth's access (password change, access removed, 7-day test expiry): connect again. */
+  /** Google has withdrawn Homewick's access (password change, access removed, 7-day test expiry): connect again. */
   needsReconnect: boolean;
-  /** The "Authorised redirect URI" an admin must register with Google for this Hearth address. */
+  /** The "Authorised redirect URI" an admin must register with Google for this Homewick address. */
   redirectUri: string;
   links: GoogleCalendarLink[];
-  /** Changes made in Hearth that are still waiting to reach Google. */
+  /** Changes made in Homewick that are still waiting to reach Google. */
   pendingChanges: number;
   /**
-   * "Also send Hearth changes to Google". Off unless the member turns it on: until then every linked
-   * calendar only comes INTO Hearth and its events are read-only there.
+   * "Also send Homewick changes to Google". Off unless the member turns it on: until then every linked
+   * calendar only comes INTO Homewick and its events are read-only there.
    */
   sendToGoogle?: boolean;
   /** How far back and ahead the import reaches. */
@@ -696,12 +696,12 @@ export interface GoogleImportRange {
 }
 
 /**
- * The same event was changed (or deleted) in Hearth and in Google before they caught up.
+ * The same event was changed (or deleted) in Homewick and in Google before they caught up.
  * Rule: the most recent change wins, whole; `kept` says whose version that was.
  */
 export interface GoogleSyncConflict {
   id: ID;
-  /** The Hearth event, when it still exists. */
+  /** The Homewick event, when it still exists. */
   eventId: ID | null;
   title: string;
   kept: 'google' | 'hearth';
@@ -719,7 +719,7 @@ export interface GoogleSyncOptionsInput {
 
 /** POST /api/gcal/import (adult, optional `Partial<GoogleImportRange>` body) → this. Safe to repeat: nothing is doubled. */
 export interface GoogleImportResult {
-  /** New events brought into Hearth. */
+  /** New events brought into Homewick. */
   added: number;
   /** Google events looked at. */
   checked: number;
@@ -735,7 +735,7 @@ export interface GoogleCalendarInfo {
   /** The account's own main calendar. */
   primary: boolean;
   accessRole: 'owner' | 'writer' | 'reader' | 'freeBusyReader';
-  /** Hearth can add and change events here (owner or writer). */
+  /** Homewick can add and change events here (owner or writer). */
   writable: boolean;
   /** Google's colour for the calendar (hex), when it gives one. */
   color: string | null;
@@ -746,7 +746,7 @@ export type GoogleCalendarLinkInput = Pick<GoogleCalendarLink, 'googleCalendarId
 
 /**
  * PUT /api/gcal/links body: the complete set of calendars to keep in step.
- * Calendars left out are unlinked (events that came from them leave Hearth;
+ * Calendars left out are unlinked (events that came from them leave Homewick;
  * Google is not touched). `memberIds` defaults to the connecting member.
  */
 export interface GoogleLinksInput {
@@ -1371,7 +1371,7 @@ export interface LocationPrefs {
   state?: LocationSharingState;
   /** Read-only: exactly who receives it right now, and how much they see. Empty unless `state` is 'on'. */
   recipients?: LocationRecipient[];
-  /** Read-only: when Hearth last received a position from me. */
+  /** Read-only: when Homewick last received a position from me. */
   lastSharedAt?: IsoDateTime | null;
   /** Read-only: the most hours a position is kept (set by an admin). */
   keptForHours?: number;
@@ -1616,7 +1616,7 @@ export interface EnergyComparison {
 /* ───────────────────────────── Council bin days ─────────────────────────── */
 /*
  * Bin days fetched automatically from the household's local council. Two kinds
- * of provider sit behind the same routes: `builtin` (written into Hearth, works
+ * of provider sit behind the same routes: `builtin` (written into Homewick, works
  * with nothing extra installed) and `helper` (the optional community-maintained
  * uk-bin-collection program, which covers ~350 councils). One connection per
  * household. Dates fetched for a bin are authoritative for as long as they
@@ -1707,7 +1707,7 @@ export interface CouncilLookupInput {
   addressLabel?: string;
 }
 
-/** How one of the council's bins could become a Hearth bin: a tidy name, colour and icon, and an existing bin that looks like the same thing. */
+/** How one of the council's bins could become a Homewick bin: a tidy name, colour and icon, and an existing bin that looks like the same thing. */
 export interface CouncilBinSuggestion {
   type: string;
   name: string;
@@ -1730,7 +1730,7 @@ export type CouncilBinMappingInput =
 /** PUT /api/bins/council */
 export interface CouncilConnectionInput extends CouncilLookupInput {
   mappings?: CouncilBinMappingInput[];
-  /** Make a new Hearth bin (name, colour and icon guessed) for every council bin that has no entry in `mappings`. */
+  /** Make a new Homewick bin (name, colour and icon guessed) for every council bin that has no entry in `mappings`. */
   createMissing?: boolean;
 }
 

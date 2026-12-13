@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@hearth/shared';
+import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration, SettingsStore } from './types.js';
 import { badRequest, isTimeZone, TIME_ZONE_MESSAGE } from './util.js';

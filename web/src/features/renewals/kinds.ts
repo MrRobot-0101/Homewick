@@ -1,4 +1,4 @@
-import type { RenewalKind, RenewalStage } from '@hearth/shared';
+import type { RenewalKind, RenewalStage } from '@homewick/shared';
 
 export interface KindMeta {
   kind: RenewalKind;

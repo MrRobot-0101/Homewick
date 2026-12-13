@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { guardRecordsExist } from '../attachments/guard.js';
-import type { AgendaItem, CostItem, IsoDate, RenewalKind } from '@hearth/shared';
+import type { AgendaItem, CostItem, IsoDate, RenewalKind } from '@homewick/shared';
 import { energyCost, renewalCost, renewalsHooks, SUBJECT_BY_KIND, type RenewalCost } from './costs.js';
 import { hasGas, registerEnergy } from './energy.js';
 import { createDailyJob, type DailyRunResult } from './jobs.js';
@@ -54,10 +54,10 @@ export function runDailyReminders(app: FastifyInstance): Promise<DailyRunResult>
  * the moment shopping around pays off, and a sanity check of the energy tariff
  * against published reference prices. Adults only. Topic: `renewals`.
  *
- * Hearth does not (and cannot) fetch personal quotes: it remembers, reminds,
+ * Homewick does not (and cannot) fetch personal quotes: it remembers, reminds,
  * advises and links to the places that can.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'renewals',
   migrations: [...renewalMigrations, ...stateMigrations],
   register(app) {

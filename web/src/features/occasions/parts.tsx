@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 're
 import { NavLink } from 'react-router-dom';
 import clsx from 'clsx';
 import { CloudOff } from 'lucide-react';
-import type { GiftMoney, GiftRecipient, ID, OccasionPerson } from '@hearth/shared';
+import type { GiftMoney, GiftRecipient, ID, OccasionPerson } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, TextInput } from '../../ui';

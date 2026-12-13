@@ -1,6 +1,6 @@
 {
-  "name": "@hearth/shared",
-  "version": "0.8.6",
+  "name": "@homewick/shared",
+  "version": "0.8.7",
   "private": true,
   "license": "Elastic-2.0",
   "type": "module",

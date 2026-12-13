@@ -1,6 +1,6 @@
 /** Small pieces shared by the Settings → Ember AI panels. */
 import { useEffect, useState, type ReactNode } from 'react';
-import type { EmberAdminState, EmberModelRef } from '@hearth/shared';
+import type { EmberAdminState, EmberModelRef } from '@homewick/shared';
 import { Select, TextInput } from '../../ui';
 
 /** Collapsed "more settings": the simple setup stays short, the rest is a tap away. */

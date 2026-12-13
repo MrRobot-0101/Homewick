@@ -8,7 +8,7 @@
  * lists, adding and ticking off things is logged too.
  */
 import type { FastifyInstance } from 'fastify';
-import type { ListType, SearchHit } from '@hearth/shared';
+import type { ListType, SearchHit } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
 import { httpError } from '../../core/util.js';

@@ -21,7 +21,7 @@ import type {
   EmberToolGroup,
   ID,
   IsoDate,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
 

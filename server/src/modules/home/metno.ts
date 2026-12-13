@@ -12,7 +12,7 @@
  * turns it into the same StoredWeather shape the Open-Meteo parser produces, so Discover, Ember and the wall
  * display do not need to know which provider answered.
  */
-import type { HouseholdSettings, IsoDateTime, WeatherCondition, WeatherDay, WeatherHour, WeatherNow } from '@hearth/shared';
+import type { HouseholdSettings, IsoDateTime, WeatherCondition, WeatherDay, WeatherHour, WeatherNow } from '@homewick/shared';
 import { localDate, zonedToUtc } from '../../core/util.js';
 import { isRecord } from './common.js';
 import { outdoorScore, type StoredWeather } from './weather.js';

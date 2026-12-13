@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { CalendarDays, CalendarPlus, ExternalLink, Lightbulb, Sparkles, ThumbsDown, Users } from 'lucide-react';
-import type { IsoDate, NearbyEvent, Suggestion, SuggestionAudience, SuggestionKind } from '@hearth/shared';
+import type { IsoDate, NearbyEvent, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, Card, Chip, EmptyState, LoadingBlock, toastError } from '../../ui';
 import { showActionToast } from './actionToast';

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { Lock, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import type { ID, OccasionNote, OccasionNoteVisibility, OccasionView } from '@hearth/shared';
+import type { ID, OccasionNote, OccasionNoteVisibility, OccasionView } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Avatar, Button, Field, IconButton, Modal, SectionTitle, Spinner, TextArea, confirmDialog, toast, toastError } from '../../ui';

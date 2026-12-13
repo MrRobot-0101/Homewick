@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Pencil, Plus, RefreshCw, ShieldAlert, ShieldCheck, Unplug } from 'lucide-react';
-import type { ID, SmartAlertSettings, SmartApplianceConfig, SmartEnergyRole, SmartHomeSetup, SmartHistorySettings, SmartHomeStatus, SmartSetupRoom, SmartSetupThing, SmartThingKind } from '@hearth/shared';
+import type { ID, SmartAlertSettings, SmartApplianceConfig, SmartEnergyRole, SmartHomeSetup, SmartHistorySettings, SmartHomeStatus, SmartSetupRoom, SmartSetupThing, SmartThingKind } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';

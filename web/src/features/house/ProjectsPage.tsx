@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Check, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react';
-import type { HouseContact, HouseProject, HouseProjectInput, HouseProjectQuote, HouseProjectStatus } from '@hearth/shared';
+import type { HouseContact, HouseProject, HouseProjectInput, HouseProjectQuote, HouseProjectStatus } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
 import { Button, Card, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, TextArea, TextInput, confirmDialog } from '../../ui';
 import { houseApi, useAct, useContacts, useHouseSettings, useProject, useProjects } from './api';

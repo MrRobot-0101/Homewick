@@ -1,6 +1,6 @@
 /** Small local hooks for the calendar feature. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type TouchEvent } from 'react';
-import type { EventOccurrence, ID } from '@hearth/shared';
+import type { EventOccurrence, ID } from '@homewick/shared';
 import { isView, type CalView } from './dates';
 
 export function useMediaQuery(query: string): boolean {
@@ -33,7 +33,7 @@ export function useNow(intervalMs = 60_000): Date {
 
 /* ───────── Remembered view ───────── */
 
-const VIEW_KEY = 'hearth-calendar-view';
+const VIEW_KEY = 'homewick-calendar-view';
 
 export function useStoredView(): [CalView, (v: CalView) => void] {
   const [view, setView] = useState<CalView>(() => {
@@ -57,7 +57,7 @@ export function useStoredView(): [CalView, (v: CalView) => void] {
 
 /* ───────── Filters (remembered per device) ───────── */
 
-const FILTER_KEY = 'hearth-calendar-filters';
+const FILTER_KEY = 'homewick-calendar-filters';
 
 interface StoredFilters {
   members: ID[];

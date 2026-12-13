@@ -1,6 +1,6 @@
 /** Usage and costs: what Ember has spent and on what. Counts and money only — never anyone's words. */
 import { useState } from 'react';
-import type { EmberUsageRow, EmberUsageSummary } from '@hearth/shared';
+import type { EmberUsageRow, EmberUsageSummary } from '@homewick/shared';
 import { LoadingBlock, SegmentedControl } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel } from '../settings/components';

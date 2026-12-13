@@ -3,7 +3,7 @@
  * "today so far" from a meter that counts up for ever, and the plain-English sentences.
  * All pure functions.
  */
-import type { IsoDate, SmartSparkPoint } from '@hearth/shared';
+import type { IsoDate, SmartSparkPoint } from '@homewick/shared';
 import type { HaState } from './ha.js';
 
 const num = (s: HaState | null | undefined): number | null => {
@@ -77,7 +77,7 @@ export interface MeterState {
   lastAt: number;
   /** Use counted before the counter last started again from zero. */
   acc: number;
-  /** When `base` was taken (ms): local midnight when Hearth saw the day begin, otherwise when it started watching. */
+  /** When `base` was taken (ms): local midnight when Homewick saw the day begin, otherwise when it started watching. */
   since: number;
   fromMidnight: boolean;
 }

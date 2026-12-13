@@ -4,7 +4,7 @@
  * No model names live here: models are listed from the provider (or typed in by an admin),
  * because model line-ups change faster than Homewick releases.
  */
-import type { EmberCapabilities, EmberProviderInfo, EmberProviderKind } from '@hearth/shared';
+import type { EmberCapabilities, EmberProviderInfo, EmberProviderKind } from '@homewick/shared';
 
 const caps = (c: Partial<EmberCapabilities>): EmberCapabilities => ({
   tools: true,

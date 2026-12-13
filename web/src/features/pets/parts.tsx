@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronLeft } from 'lucide-react';
-import type { ID, Pet } from '@hearth/shared';
+import type { ID, Pet } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, EmptyState } from '../../ui';

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { GoogleCalendarInfo, GoogleImportRange, GoogleImportResult, GoogleSyncOptionsInput, GoogleSyncStatus, ID } from '@hearth/shared';
+import type { GoogleCalendarInfo, GoogleImportRange, GoogleImportResult, GoogleSyncOptionsInput, GoogleSyncStatus, ID } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { isPrivateUrl } from './util';
 
@@ -27,7 +27,7 @@ function useApplyStatus() {
   };
 }
 
-/** "Also send Hearth changes to Google" and the import range. */
+/** "Also send Homewick changes to Google" and the import range. */
 export function useGoogleOptions() {
   const apply = useApplyStatus();
   return useMutation({
@@ -57,7 +57,7 @@ export function useDismissConflicts() {
 /**
  * Google only sends people back to an address that starts with https:// on a
  * public domain name (or to localhost, for trying things out). Says which rule
- * the address Hearth would use breaks, or null when it should be accepted.
+ * the address Homewick would use breaks, or null when it should be accepted.
  */
 export function redirectProblem(redirectUri: string): 'not-https' | 'not-public' | null {
   let url: URL;

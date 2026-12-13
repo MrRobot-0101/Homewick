@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
-import type { RenewalView, RenewedInput } from '@hearth/shared';
+import type { RenewalView, RenewedInput } from '@homewick/shared';
 import { Button, Field, Modal, TextInput, toast, toastError } from '../../ui';
 import { useMarkRenewed } from './api';
 import { isDate, longDate, money, nextDateAfter, parseAmount, savingLine, sinceWord, useToday } from './format';

@@ -1,4 +1,4 @@
-import type { LocalEventStatus } from '@hearth/shared';
+import type { LocalEventStatus } from '@homewick/shared';
 import { addDays } from '../../../core/util.js';
 import { hash } from '../text.js';
 import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';
@@ -148,7 +148,7 @@ export function createEventIngest(deps: EventIngestDeps) {
       store.save({ ...next, contentHash: contentHashNext, sequence: existing.sequence + 1, updatedAt: at });
       return { before, after: 'cancelled', changed: true };
     }
-    const base = canonicalFromLinks(eventId, existing?.uid ?? `${eventId}@hearth`, active);
+    const base = canonicalFromLinks(eventId, existing?.uid ?? `${eventId}@homewick`, active);
     const status = base.status;
     const ch = contentHash(base);
     if (existing && existing.contentHash === ch) return { before, after: status, changed: false };

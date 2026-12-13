@@ -6,7 +6,7 @@ import type {
   SmartHomeSummary,
   SmartHomeView,
   SmartSetupThing,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { initialCycle, observeDoor, observePower, observeStateWord, readStateWord, shownState, tickCycle, type CycleTiming } from './appliances.js';
 import { createTracker, type SavedCommand } from './commands.js';
@@ -22,7 +22,7 @@ import { smarthomeRuntime } from './index.js';
 
 /* ──────────────────────────────── Plumbing ─────────────────────────────── */
 
-// Each test starts a fake Home Assistant and a whole Hearth: allow for a busy machine running every suite at once.
+// Each test starts a fake Home Assistant and a whole Homewick: allow for a busy machine running every suite at once.
 vi.setConfig({ testTimeout: 20_000 });
 
 const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.super-secret-long-lived-token.c2lnbmF0dXJl';
@@ -70,9 +70,9 @@ interface House {
   maya: { id: string; cookie: string };
   view(cookie?: string): Promise<SmartHomeView>;
   setup(): Promise<SmartHomeSetup>;
-  /** A thing's Hearth id by its name in the set-up. */
+  /** A thing's Homewick id by its name in the set-up. */
   id(name: string): Promise<string>;
-  /** Wait until Hearth's cache has caught up with a change made in the fake. */
+  /** Wait until Homewick's cache has caught up with a change made in the fake. */
   settled(entityId: string, state: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -221,7 +221,7 @@ describe('appliance cycle detection', () => {
     expect(shownState(s)).toBe('running');
     const end = tickCycle(s, cfg, T0 + 44 * MIN);
     expect(end.map((e) => e.type)).toEqual(['finished']);
-    // "Finished at" is when the power dropped, not when Hearth became sure.
+    // "Finished at" is when the power dropped, not when Homewick became sure.
     expect(end[0].at).toBe(T0 + 40 * MIN);
     expect(s.finishedAt).toBe(T0 + 40 * MIN);
     expect(shownState(s)).toBe('finished');
@@ -420,7 +420,7 @@ describe('energy maths', () => {
   it("works out today's share of a meter that never resets", () => {
     const day = (d: string) => Date.parse(`${d}T00:00:00.000Z`);
     const at = (d: string, hhmm: string) => Date.parse(`${d}T${hhmm}:00.000Z`);
-    // Hearth starts watching at 10:00: it can only count from then.
+    // Homewick starts watching at 10:00: it can only count from then.
     let m = meterStep(null, 18000, '2026-12-07', at('2026-12-07', '10:00'), day('2026-12-07'));
     expect(meterToday(m)).toBe(0);
     expect(m.fromMidnight).toBe(false);
@@ -431,7 +431,7 @@ describe('energy maths', () => {
     m = meterStep(m, 18005.2, '2026-12-08', at('2026-12-08', '00:05'), day('2026-12-08'));
     expect(m.fromMidnight).toBe(true);
     expect(meterToday(m)).toBeCloseTo(0.2, 6);
-    // Hearth was off overnight: do not blame today for yesterday evening.
+    // Homewick was off overnight: do not blame today for yesterday evening.
     const stale = meterStep(meterStep(null, 100, '2026-12-07', at('2026-12-07', '15:00'), day('2026-12-07')), 109, '2026-12-08', at('2026-12-08', '09:00'), day('2026-12-08'));
     expect(meterToday(stale)).toBe(0);
     expect(stale.fromMidnight).toBe(false);
@@ -908,7 +908,7 @@ describe('allow-list', () => {
     for (const id of ['person.alex', 'device_tracker.alex_phone', 'lock.front_door', 'alarm_control_panel.house_alarm', 'light.kitchen_spotlights', 'switch.tv_plug', 'climate.living_room', 'camera.driveway', 'zone.home', 'nonsense']) {
       expect(svc.state(id), id).toBeNull();
     }
-    // A room the admin hid: neither what Hearth found there, nor anything else Home Assistant puts there.
+    // A room the admin hid: neither what Homewick found there, nor anything else Home Assistant puts there.
     const garden = (await h.setup()).rooms.find((r) => r.name === 'Garden')!;
     expect(svc.state('sensor.garden_temperature')).not.toBeNull();
     await h.t.api('PATCH', `/api/smarthome/rooms/${garden.id}`, { hidden: true });
@@ -1684,7 +1684,7 @@ describe('door and window alerts', () => {
     const h = track(await house());
     const send = stubNotify(h.t);
     await alerts(h, { everyoneLeft: true });
-    // Alex (the only one home) hides: the others are all out, so as far as Hearth may say, everyone has left.
+    // Alex (the only one home) hides: the others are all out, so as far as Homewick may say, everyone has left.
     await h.t.api('PUT', '/api/smarthome/presence/me', { shown: false });
     h.rt.now = () => new Date(Date.now() + 10 * 60_000);
     await h.rt.tick();
@@ -1752,7 +1752,7 @@ describe('the token only ever goes to the address it was saved with', () => {
     expect(JSON.stringify(read.body)).not.toContain(TOKEN);
     const saved = await h.t.api('PATCH', '/api/settings', { integrations: { ...read.body.integrations, homeAssistantUrl: trap.url } });
     expect(saved.status).toBe(200);
-    // Whatever happens next — a tick, a reconnect, a restart of the connection — Hearth stays put.
+    // Whatever happens next — a tick, a reconnect, a restart of the connection — Homewick stays put.
     await h.rt.tick();
     h.rt.connect();
     await h.rt.tick();
@@ -2088,7 +2088,7 @@ describe('when Home Assistant misbehaves', () => {
     // Everyone sees it is pending on the lights themselves; only the sender can follow the command.
     expect((await h.view(h.sam.cookie)).lights.find((l) => l.name === 'Kitchen spotlights')?.confirmation).toBe('pending');
     expect((await as(h.t, h.sam.cookie, 'GET', `/api/smarthome/commands/${id}`)).status).toBe(404);
-    // The lights do go off: Hearth sees it and settles on "confirmed".
+    // The lights do go off: Homewick sees it and settles on "confirmed".
     for (const light of ['light.kitchen_spotlights', 'light.living_room_ceiling', 'light.mayas_bedroom']) if (h.ha.get(light)?.state === 'on') h.ha.set(light, 'off');
     await waitFor(async () => (await h.t.api('GET', `/api/smarthome/commands/${id}`)).body.outcome === 'confirmed', 'confirmed');
     expect((await h.view()).lights.find((l) => l.name === 'Kitchen spotlights')?.confirmation).toBeNull();
@@ -2114,7 +2114,7 @@ describe('when Home Assistant misbehaves', () => {
     expect(saved()).toMatchObject([{ id, expect: [{ thingId: light, entityId: 'light.kitchen_spotlights', name: 'Kitchen spotlights', what: 'turn off' }] }]);
     expect(JSON.stringify(saved())).not.toContain(TOKEN);
 
-    // Hearth stops before it is confirmed, and starts again: a new tracker reads the note back.
+    // Homewick stops before it is confirmed, and starts again: a new tracker reads the note back.
     const calls = h.ha.calls.length;
     h.rt.commands.close();
     h.rt.commands = createTracker({
@@ -2202,7 +2202,7 @@ describe('when Home Assistant misbehaves', () => {
     await waitFor(() => h.rt.client?.states.get('climate.living_room')?.attributes.preset_mode === 'boost', 'boost');
     const room = (await h.setup()).rooms.find((r) => r.name === 'Living room')!;
     await h.t.api('PATCH', `/api/smarthome/rooms/${room.id}`, { hidden: true });
-    // An hour on, Home Assistant refuses the attempt. Hearth remembers it, but does not send it again.
+    // An hour on, Home Assistant refuses the attempt. Homewick remembers it, but does not send it again.
     skew = 61 * 60_000;
     h.ha.failServices(500);
     await h.rt.tick();
@@ -2213,7 +2213,7 @@ describe('when Home Assistant misbehaves', () => {
     const reverts = () => h.ha.calls.filter((c) => c.data.preset_mode === 'none').length;
     expect(reverts()).toBe(1);
     expect(h.ha.get('climate.living_room')?.attributes.preset_mode).toBe('boost');
-    // After a few minutes Hearth stops waiting and asks the grown-ups to check the heating themselves.
+    // After a few minutes Homewick stops waiting and asks the grown-ups to check the heating themselves.
     skew = 67 * 60_000;
     await h.rt.tick();
     await h.rt.idle();

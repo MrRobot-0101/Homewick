@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Bin, BinCollection, BinOverride, CouncilBinsStatus, CouncilInfo, Holiday, HouseholdSettings, IsoDate, SettingsPatch } from '@hearth/shared';
+import type { Bin, BinCollection, BinOverride, CouncilBinsStatus, CouncilInfo, Holiday, HouseholdSettings, IsoDate, SettingsPatch } from '@homewick/shared';
 import { api, qs } from '../../../lib/api';
 import { useEntitled } from '../../../lib/licence';
 import { useUpdateSettings } from '../../../lib/hooks';

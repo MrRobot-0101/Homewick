@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Plus, RefreshCw } from 'lucide-react';
-import type { VehicleDetail, VehicleKeyDate, VehicleKeyDateInput, VehicleKeyDateKind } from '@hearth/shared';
+import type { VehicleDetail, VehicleKeyDate, VehicleKeyDateInput, VehicleKeyDateKind } from '@homewick/shared';
 import { Button, Card, Field, Modal, SectionTitle, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { ApiRequestError } from '../../lib/api';
 import { calls, useAct, useDvlaStatus } from './api';

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CalendarClock, Undo2 } from 'lucide-react';
-import type { Bin, BinCollection, BinOverride, Holiday, ID, IsoDate } from '@hearth/shared';
+import type { Bin, BinCollection, BinOverride, Holiday, ID, IsoDate } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { Button, Field, IconButton, Modal, SegmentedControl, Select, TextInput, toast, toastError } from '../../../ui';
 import { collectionDates } from './binSchedule';

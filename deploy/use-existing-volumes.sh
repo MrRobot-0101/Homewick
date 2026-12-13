@@ -1,18 +1,18 @@
 #!/bin/sh
-# Switching an existing Docker Compose install to the 0.9 compose.yaml.
+# Switching an existing Docker Compose install to the 0.8.7 compose.yaml.
 #
-# Before 0.9 the compose.yaml called its service "hearth" and its volumes "hearth-data" and
-# "hearth-backups". The 0.9 file uses Homewick names, so on its own it would start with new,
+# Before 0.8.7 the compose.yaml called its service "hearth" and its volumes "hearth-data" and
+# "hearth-backups". The 0.8.7 file uses Homewick names, so on its own it would start with new,
 # empty volumes. Run this once, in the folder with compose.yaml, before "docker compose up": it
 # finds your existing volumes and writes compose.override.yaml, which Docker Compose reads
-# along with compose.yaml, so the 0.9 file uses them. The volumes are marked "external": Compose
+# along with compose.yaml, so the 0.8.7 file uses them. The volumes are marked "external": Compose
 # attaches them by name and never creates, empties or removes them. Nothing is copied, renamed
 # or deleted.
 #
 #   sh deploy/use-existing-volumes.sh            # project named after this folder, as Compose does
 #   sh deploy/use-existing-volumes.sh -p NAME    # if you run Compose with -p NAME or COMPOSE_PROJECT_NAME
 #
-# Full steps: "Switching to the 0.9 compose.yaml" in docs/INSTALL.md.
+# Full steps: "Switching to the 0.8.7 compose.yaml" in docs/INSTALL.md.
 set -eu
 
 project="${COMPOSE_PROJECT_NAME:-}"
@@ -38,7 +38,7 @@ volume_exists() { docker volume inspect "$1" >/dev/null 2>&1; }
 # True when a volume holds anything at all (and when it can't be looked into: never treated as empty).
 volume_has_files() { out=$(docker run --rm --entrypoint sh -v "$1":/v:ro "$image" -c 'ls -A /v' 2>/dev/null) || return 0; [ -n "$out" ]; }
 # True when a data volume holds a household: family members in its database, or any photos or
-# attachments. A volume made by starting the 0.9 compose.yaml by mistake has a database with nobody
+# attachments. A volume made by starting the 0.8.7 compose.yaml by mistake has a database with nobody
 # in it yet. (Also true when it can't be looked into.)
 volume_has_household() {
   out=$(docker run --rm --entrypoint node -w /app/server -v "$1":/v "$image" -e '
@@ -70,7 +70,7 @@ if ! volume_exists "$old_data"; then
     say "Run this again with -p and the part before _hearth-data, e.g.  sh deploy/use-existing-volumes.sh -p homewick"
     exit 1
   fi
-  say "No existing Homewick volume ($old_data) was found, so there is nothing to carry over: the 0.9 compose.yaml starts a new household."
+  say "No existing Homewick volume ($old_data) was found, so there is nothing to carry over: the 0.8.7 compose.yaml starts a new household."
   exit 0
 fi
 
@@ -84,17 +84,17 @@ fi
 
 if volume_exists "$new_data" && volume_has_household "$new_data"; then
   say "Both $old_data and $new_data hold a household, so this script won't choose between them."
-  say "See \"Switching to the 0.9 compose.yaml\" in docs/INSTALL.md."
+  say "See \"Switching to the 0.8.7 compose.yaml\" in docs/INSTALL.md."
   exit 2
 fi
 if volume_exists "$old_backups" && volume_exists "$new_backups" && volume_has_files "$new_backups"; then
   say "Both $old_backups and $new_backups hold backups, so this script won't choose between them."
-  say "See \"Switching to the 0.9 compose.yaml\" in docs/INSTALL.md."
+  say "See \"Switching to the 0.8.7 compose.yaml\" in docs/INSTALL.md."
   exit 2
 fi
 
 lines=$(
-  echo "# Written by deploy/use-existing-volumes.sh: the 0.9 compose.yaml uses this install's volumes"
+  echo "# Written by deploy/use-existing-volumes.sh: the 0.8.7 compose.yaml uses this install's volumes"
   echo "# from before 0.9. \"external\": Compose attaches them by name and never creates or removes them."
   echo "volumes:"
   echo "  homewick-data:"

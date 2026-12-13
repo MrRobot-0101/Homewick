@@ -14,7 +14,7 @@
  * need a connection and say so.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import type { ID, List, ListInput, ListItem, ListItemBase, ListItemInput, ListItemPatch, ListWithItems } from '@hearth/shared';
+import type { ID, List, ListInput, ListItem, ListItemBase, ListItemInput, ListItemPatch, ListWithItems } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { addLabel, isHeld, isTempId, outbox, TEMP_PREFIX, type Change } from '../../lib/outbox';
 import { queryClient as qc } from '../../lib/queryClient';

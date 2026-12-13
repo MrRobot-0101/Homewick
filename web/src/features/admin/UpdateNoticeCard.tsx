@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleArrowUp, ExternalLink, X } from 'lucide-react';
-import type { UpdateNotice } from '@hearth/shared';
+import type { UpdateNotice } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Card, IconButton, toastError } from '../../ui';

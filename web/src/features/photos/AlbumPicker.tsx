@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, ImageIcon, Plus } from 'lucide-react';
-import type { Album, ID } from '@hearth/shared';
+import type { Album, ID } from '@homewick/shared';
 import { Button, LoadingBlock, Modal } from '../../ui';
 import { useAlbums } from './data';
 import { albumDateShort, albumYear, photoCountLabel } from './format';

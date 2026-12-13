@@ -5,6 +5,7 @@ import { displayServerHealthy, displayRefreshDelay, recoveryAllowed } from '../.
 test('kiosk health checks reject a proxy sign-in page, HTTP errors and malformed health replies', async () => {
   const response = (value: Response): typeof fetch => async () => value;
   assert.equal(await displayServerHealthy(response(Response.json({ ok: true, name: 'hearth' }))), true);
+  assert.equal(await displayServerHealthy(response(Response.json({ ok: true, name: 'homewick' }))), true);
   for (const value of [
     new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
     Response.json({ ok: true, name: 'proxy' }),

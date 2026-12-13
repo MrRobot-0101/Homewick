@@ -18,7 +18,7 @@ import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
-import type { ApiError, HouseholdSettings, SettingsPatch } from '@hearth/shared';
+import type { ApiError, HouseholdSettings, SettingsPatch } from '@homewick/shared';
 import { loadConfig, type Config } from './core/config.js';
 import { parseTrustProxy, redactFeedUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
@@ -90,7 +90,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (state === 'fresh' && !config.demo) {
       app.log.warn(
         `No household data in ${config.dataDir} yet, so this is a new household. If you expected an existing one, stop Homewick now: ` +
-          'its data folder or volume is not attached (see "Switching to the 0.9 compose.yaml" in docs/INSTALL.md).',
+          'its data folder or volume is not attached (see "Switching to the 0.8.7 compose.yaml" in docs/INSTALL.md).',
       );
     }
   }
@@ -205,6 +205,9 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   registerIdempotency(app);
   bus.attach(app);
 
+  // The API name stays "hearth" for now: Android apps from before 0.8.7 only connect to a server that answers it.
+  // The web app (display recovery) and the Android app from 0.8.7 accept "homewick" as well, so it can change once
+  // those are in use.
   app.get('/api/health', { config: { public: true } }, async () => ({ ok: true, name: 'hearth' }));
 
   // A wall display gets its own panels and nothing private (core/devices.ts).
@@ -214,7 +217,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'validation', 'Expected an object');
     const { parentPin, ...body } = raw;
     // Household security settings (child PINs) are a parent's decision, confirmed with their PIN now.
-    if (body.security !== undefined) app.hearthAuth.confirmParent(req, parentPin);
+    if (body.security !== undefined) app.homewickAuth.confirmParent(req, parentPin);
     const patch = withoutMaskedSecrets(body);
     if ('disabledModules' in patch) patch.disabledModules = cleanModuleKeys(patch.disabledModules);
     const next = app.settings.patch(patch);

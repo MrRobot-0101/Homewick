@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react';
-import { MEDICINE_NOTE, type ID, type Medicine } from '@hearth/shared';
+import { MEDICINE_NOTE, type ID, type Medicine } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useSettings } from '../../lib/hooks';
 import { timeLabel } from '../pets/format';

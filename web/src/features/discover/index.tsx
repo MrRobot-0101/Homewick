@@ -3,7 +3,7 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'reac
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { BadgePercent, CalendarDays, Heart, Lightbulb, RefreshCw, Settings2, Tag, Ticket, TicketCheck, Trees, UtensilsCrossed, Wine } from 'lucide-react';
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { IconButton, LoadingBlock, Page, SegmentedControl, toast, toastError } from '../../ui';
@@ -72,7 +72,7 @@ const DAYS_OUT_OPTIONS = [
   },
 ];
 
-/** Days Out: local days out, plus Hearth's weather-and-calendar ideas and the household's deal feeds. */
+/** Days Out: local days out, plus Homewick's weather-and-calendar ideas and the household's deal feeds. */
 function DaysOut({ onAdd }: { onAdd: (d: CalendarDraft) => void }) {
   const navigate = useNavigate();
   const [params, setParams] = useUrlState();

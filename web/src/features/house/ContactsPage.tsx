@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Globe, Mail, Phone, Plus, Siren, Star, ThumbsDown, ThumbsUp } from 'lucide-react';
-import type { HouseContact, HouseContactInput } from '@hearth/shared';
+import type { HouseContact, HouseContactInput } from '@homewick/shared';
 import { Button, EmptyState, Field, LoadingBlock, Modal, SegmentedControl, TextInput, confirmDialog } from '../../ui';
 import { houseApi, useAct, useContacts } from './api';
 import { TRADES, orNull, shortMonth, telHref, useToday, webHref } from './format';

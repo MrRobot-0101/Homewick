@@ -3,7 +3,7 @@
  * no database. These are estimates: lenders charge interest daily and round in their own ways,
  * so their figures will differ by a few pounds.
  */
-import type { HouseAllowanceYear, HouseFixStage, IsoDate } from '@hearth/shared';
+import type { HouseAllowanceYear, HouseFixStage, IsoDate } from '@homewick/shared';
 import { addMonths, daysBetween } from './common.js';
 
 /** Monthly interest rate as a fraction, from an annual percentage. */
@@ -95,7 +95,7 @@ function addDaysIso(date: IsoDate, days: number): IsoDate {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-/* ───────────────────────────── Hearth's balance estimate ───────────────────────────── */
+/* ───────────────────────────── Homewick's balance estimate ───────────────────────────── */
 
 export interface BalanceEstimateInput {
   /** The lender's last figure (or the original loan on the day the mortgage started). Taken as the balance at the end of that day. */
@@ -130,7 +130,7 @@ export interface BalanceEstimate {
 const monthOf = (date: IsoDate) => date.slice(0, 7);
 
 /**
- * What is owed today, worked out by Hearth: from the lender's last figure, one month at a time — interest
+ * What is owed today, worked out by Homewick: from the lender's last figure, one month at a time — interest
  * on what is owed (monthly compounding), then that month's payment (the one ticked off as paid, else the
  * usual one) — with overpayments taken off on the day they were made. Null when it cannot be worked out
  * (a repayment mortgage with no payment and no end date). An estimate: lenders charge interest daily.

@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { BucketCategory, BucketListItem, BucketSeason, ID } from '@hearth/shared';
+import type { BucketCategory, BucketListItem, BucketSeason, ID } from '@homewick/shared';
 import { badRequest, forbidden, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { isRealDate } from './dates.js';
 import { memberViewer, todayFor, viewerOf, type Viewer } from './state.js';

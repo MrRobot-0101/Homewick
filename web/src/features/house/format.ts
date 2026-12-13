@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { HouseItemCategory, HouseMeterKind, HousePaymentMethod, HouseProjectStatus, HouseQuoteJob, HouseUtilityKind, IsoDate, MoveKind, MoveStage } from '@hearth/shared';
+import type { HouseItemCategory, HouseMeterKind, HousePaymentMethod, HouseProjectStatus, HouseQuoteJob, HouseUtilityKind, IsoDate, MoveKind, MoveStage } from '@homewick/shared';
 import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');

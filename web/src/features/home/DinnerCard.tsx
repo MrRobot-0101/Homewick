@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ChefHat, Hourglass, Snowflake } from 'lucide-react';
-import type { InventoryItem } from '@hearth/shared';
+import type { InventoryItem } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { dayName, useMealsToday } from './areas';
 import { HomeCard } from './parts';

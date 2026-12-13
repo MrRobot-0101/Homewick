@@ -3,14 +3,14 @@
  *
  *   cd server && node --import tsx src/modules/smarthome/fake/cli.ts --port 8169 --token my-test-token --live
  *
- * Then connect Hearth to http://localhost:8169 with that token.
+ * Then connect Homewick to http://localhost:8169 with that token.
  *
  * A second, unauthenticated port (--control, default port + 1) drives the house from a script:
  *   POST /set    {"entity_id":"binary_sensor.front_door","state":"on","attributes":{}}
  *   POST /drop   cut every socket          POST /refuse {"refuse":true}   POST /down {"down":true}
  *   POST /slow {"ms":10000}   answer service calls late    POST /ignore {"ignore":true}   accept service calls but change nothing (a device that never confirms)
  *   GET  /calls  every service call received so far
- * It listens on 127.0.0.1 only. Development and tests only — never part of a running Hearth.
+ * It listens on 127.0.0.1 only. Development and tests only — never part of a running Homewick.
  */
 import http from 'node:http';
 import { startFakeHomeAssistant } from './server.js';

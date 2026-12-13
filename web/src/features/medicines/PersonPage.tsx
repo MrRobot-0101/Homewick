@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, PackagePlus, Pencil, Plus, ShieldCheck, Undo2 } from 'lucide-react';
-import type { Medicine, MedicinePerson } from '@hearth/shared';
+import type { Medicine, MedicinePerson } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useMemberMap, useTimeFormatter } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, TextInput, toast } from '../../ui';

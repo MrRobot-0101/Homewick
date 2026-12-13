@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { AppNotification, ID, NotificationPrefs } from '@hearth/shared';
+import type { AppNotification, ID, NotificationPrefs } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId } from '../../core/util.js';
 

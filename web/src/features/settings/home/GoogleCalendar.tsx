@@ -32,7 +32,7 @@ const formatNames = (names: string[]): string => (names.length <= 1 ? (names[0] 
 
 /**
  * "Google Calendar": brings the signed-in adult's own Google calendars into
- * Hearth (which is also what Samsung Calendar shows), and sends Hearth changes
+ * Homewick (which is also what Samsung Calendar shows), and sends Homewick changes
  * back only when they switch that on.
  */
 /** `inGuide`: shown in the setup guide, so the one-time set-up appears in place and Google brings you back to the guide. */

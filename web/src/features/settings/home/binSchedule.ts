@@ -1,6 +1,6 @@
 import { RRule } from 'rrule';
 import { addDays, parseISO } from 'date-fns';
-import type { Bin, IsoDate } from '@hearth/shared';
+import type { Bin, IsoDate } from '@homewick/shared';
 import { toIso } from './util';
 
 export type WeekdayCode = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';

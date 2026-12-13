@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { PALETTES, resolveAppearance, type AppearanceChoice, type HouseholdAppearance, type MemberPrefs, type PaletteId, type SchemeChoice } from '@hearth/shared';
+import { PALETTES, resolveAppearance, type AppearanceChoice, type HouseholdAppearance, type MemberPrefs, type PaletteId, type SchemeChoice } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useUpdateSettings } from '../../lib/hooks';

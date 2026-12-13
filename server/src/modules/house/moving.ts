@@ -30,7 +30,7 @@ import type {
   MoveView,
   MovingState,
   SearchHit,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { badRequest, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ADULT, agendaItem, daysBetween, idParam, inRange, insertRow, jsonNumbers, tidyReminders, updateRow, zDate, zName, zReminders, zText, type HouseCtx } from './common.js';

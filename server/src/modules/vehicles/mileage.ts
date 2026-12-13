@@ -1,5 +1,5 @@
 /** Mileage tracking: odometer readings in, miles per month and year and a projection out. Pure maths. */
-import type { IsoDate, VehicleMileageStats } from '@hearth/shared';
+import type { IsoDate, VehicleMileageStats } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { addMonths, daysBetween, monthOf, monthStart, nextMonth } from './dates.js';
 

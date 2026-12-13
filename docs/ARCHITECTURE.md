@@ -28,16 +28,16 @@ docs              This file + setup guides
 
 ### Module shape
 
-`server/src/modules/<name>/index.ts` default-exports a `HearthModule`
+`server/src/modules/<name>/index.ts` default-exports a `HomewickModule`
 (`core/types.ts`): `{ name, migrations, register(app) }`. Split into more files
 inside your module folder as you like.
 
 ```ts
 import { z } from 'zod';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { newId, nowIso, notFound, parse } from '../../core/util.js';
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'lists',
   migrations: [{ id: 'lists-001-init', sql: `CREATE TABLE lists (...);` }],
   register(app) {
@@ -113,14 +113,14 @@ admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH 
 `DELETE /api/auth/display-links/:id`, `DELETE /api/members/:id`, `POST /api/calendar/export/rotate`, `DELETE /api/calendar/export`,
 `POST /api/discover/feeds/household/rotate`, `DELETE /api/discover/feeds/household`, `POST`/`DELETE /api/discover/feeds/personal`, `DELETE /api/discover/feeds/personal/:memberId`, `PATCH /api/members/:id` when it changes a role or someone else's PIN, and
 `PATCH /api/settings` when it changes `security`. A session only works from the trusted device it started on
-(`hearth_device` cookie); in tests use `t.deviceCookie`, `t.newDevice()` and `t.pairDisplay(name)`.
+(`homewick_device` cookie); in tests use `t.deviceCookie`, `t.newDevice()` and `t.pairDisplay(name)`.
 
 ### Platform routes (core)
 
 Shared by every area. The services behind them (`app.services.activity`,
 `.trash`, `.search`, `.health`; contract in `PlatformServices`, `core/types.ts`)
 are created before modules register, so a module can register handlers and
-providers in `register()`; call them with `?.`. Types are from `@hearth/shared`
+providers in `register()`; call them with `?.`. Types are from `@homewick/shared`
 (`household.ts`, `admin.ts`, `attachments.ts`).
 
 | Route | Who | Body → result |
@@ -182,13 +182,13 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 | Path | What |
 | --- | --- |
 | `homewick.db` (+ `-wal`, `-shm`) | The SQLite database: every record, settings and keys. Migrations are recorded in `_migrations`. |
-| `hearth.db`, `database-migration.json` | Installs from before 0.9 only: the original database, left unchanged when it was copied to `homewick.db` (`core/datafile.ts`), and the record of that copy. |
+| `hearth.db`, `database-migration.json` | Installs from before 0.8.7 only: the original database, left unchanged when it was copied to `homewick.db` (`core/datafile.ts`), and the record of that copy. |
 | `photos/<albumId>/<photoId>.original.<ext>` | The photo as uploaded. Location is removed on the way out unless its private album keeps it. |
 | `photos/<albumId>/<photoId>.display.webp`, `.thumb.webp` | Renditions (about 1920 px and 400 px). |
 | `attachments/<id>.file` | An attached document, byte for byte (no extension; the type is in the database). |
 | `attachments/<id>.thumb.jpg` | Preview, pictures only. |
 | `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
-| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.9 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
+| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.8.7 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
 
 Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
 `BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
@@ -196,7 +196,7 @@ time), `BACKUP_KEEP_NIGHTLY` (7), `BACKUP_KEEP_WEEKLY` (4). All but the folder
 can be changed by an admin; those choices are kept in `backup_settings` and
 win over the environment.
 
-### Feature routes (the contract — types named are from `@hearth/shared`)
+### Feature routes (the contract — types named are from `@homewick/shared`)
 
 **calendar** (`modules/calendar`, topics `events`, `categories`, `feeds`)
 - `GET /api/categories` → `Category[]` · `POST` (adult) · `PATCH /api/categories/:id` (adult) · `DELETE /api/categories/:id` (adult; events fall back to no category). Seeds sensible defaults (Family, School, Work, Health, Sports & clubs, Social, Travel, Birthdays…).
@@ -252,7 +252,7 @@ win over the environment.
 - Services: `weather`, `geocode`, `bins`, `holidays`.
 - A `Bin` may carry `fromCouncil`, `datesUntil` and `knownDates`, and a `BinCollection` may carry `estimated` — all optional, present only when they apply (see "Bin days from the council" below). `Bin.rrule` may be `''` for a bin that gets its dates from the council.
 
-**home → bin days from the council** (`modules/home/council`, topic `bins`; types in the "Council bin days" section of `@hearth/shared`)
+**home → bin days from the council** (`modules/home/council`, topic `bins`; types in the "Council bin days" section of `@homewick/shared`)
 
 | Route | Who | Body → result |
 | --- | --- | --- |
@@ -371,11 +371,11 @@ without a connection are kept too, and sent when it is back. Three parts; types 
 - `outbox.send(change)` replaces `api.post/patch/delete` for a change that is safe to keep for later.
   A `Change` is `{ method, path, body, label, topic, effect, mergeKey? }`: `label` is plain words for the
   person ("Tick off “Milk” on Shopping"), `effect` says what it does in terms screens understand
-  (`list.add`, `list.patch`, `chore.tick`, `pet.fed`). It is written to IndexedDB (`hearth-outbox`)
+  (`list.add`, `list.patch`, `chore.tick`, `pet.fed`). It is written to IndexedDB (`homewick-outbox`)
   first, then sent. `send` resolves with the server's answer, or `null` when it is waiting; it rejects
   with `ApiRequestError` when refused straight away (roll back as before), or `HeldChangeError`
   (`isHeld(err)`) when it is kept for review (roll back, no toast: the outbox explains it).
-- Changes go one at a time, oldest first, each with a client-made request id in `X-Hearth-Request-Id`
+- Changes go one at a time, oldest first, each with a client-made request id in `X-Homewick-Request-Id`
   (the same id on every attempt). No answer, a 5xx, 408, 429 or `request_in_progress`: stop, keep the
   rest in order, try again after 5 s doubling to a minute, and at once on `online`, on the app becoming
   visible and when the live stream reconnects. 401 / `pin_required`: wait for sign-in. 409
@@ -410,10 +410,10 @@ own conflict rule) and the rest of the household modules. To queue another actio
 idempotent with the request id, safe to apply late, and given an `effect` plus an overlay.
 
 **Server: request ids (`core/idempotency.ts`).** A signed-in `POST|PUT|PATCH|DELETE` under `/api/` with
-`X-Hearth-Request-Id` (16–64 of `A-Za-z0-9_-`; anything else is `400`) has its successful (2xx) answer
+`X-Homewick-Request-Id` (16–64 of `A-Za-z0-9_-`; anything else is `400`) has its successful (2xx) answer
 stored in `request_log` for 14 days (`REQUEST_ID_KEEP_DAYS`; pruned hourly as answers are stored). A
 repeat from the same member (or display session), method and URL gets the stored status and body plus
-`X-Hearth-Replayed: 1` without running the route; the same id for anything else is `422
+`X-Homewick-Replayed: 1` without running the route; the same id for anything else is `422
 request_id_reused`; a copy still being handled is `409 request_in_progress`. Refused requests are not
 stored (they changed nothing). The hook runs after sign-in checks, so a revoked session is never
 replayed to. Requests without the header are untouched. `request_log` is left out of the export.
@@ -535,7 +535,7 @@ long-lived token; nothing about the home leaves the house except to that address
 ## Sign-in, step-up and wall displays
 
 (Owned by core auth: `server/src/core/auth.ts`, `server/src/core/devices.ts`,
-`web/src/features/auth/`. Types in `@hearth/shared` under "Auth & members".)
+`web/src/features/auth/`. Types in `@homewick/shared` under "Auth & members".)
 
 **Who may sign in.** Admins and adults always have a PIN (6–12 digits, hashed
 with scrypt; common, repeated, sequential and birthday PINs are refused for
@@ -563,7 +563,7 @@ PIN for that one action:
    `{ token, expiresAt, member }`. It works from any signed-in session (it is
    `displayWritable`), shares the sign-in rate limits, and needs a member who
    has a PIN.
-2. It repeats the action with the header `X-Hearth-Step-Up: <token>`. A token is
+2. It repeats the action with the header `X-Homewick-Step-Up: <token>`. A token is
    good for **one** request, within **2 minutes**, from the **same session** that
    asked for it.
 3. The route asks core who is acting:
@@ -697,23 +697,21 @@ All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md]
 - **Admin API** (`ember-admin.ts`, `usage.ts`) and the web pages in `web/src/features/ember-admin/`.
 - **Upgrade** (`upgrade.ts`): an existing 0.5 Anthropic key becomes a provider without being copied, and children start off.
 
-## Names kept from before the rename
+## Names from before the rename
 
-Homewick was called Hearth while it was built. The product's name, settings, files and
-Docker defaults are Homewick everywhere a household or operator sees them. A few technical
-identifiers keep the old spelling on purpose, because changing them would sign people out,
-break installed apps and calendar subscriptions, or strand existing installs. Tests pin
-them (`server/src/test/brand-identifiers.test.ts`, `server/src/core/datafile.test.ts`).
+Homewick was called Hearth while it was built. From 0.8.7 everything uses Homewick names. Where
+something stored on a device, in a calendar, in Google or on disk still has the old name, the old
+one is read as well, and usually moved to the new one, so nothing breaks. Tests pin this
+(`server/src/test/brand-identifiers.test.ts`, `server/src/core/datafile.test.ts` and the tests
+named in the table).
 
-| Kept as it is | Why |
+Still named `hearth`, on purpose:
+
+| Kept | Why |
 | --- | --- |
-| `hearth_session`, `hearth_device`, `hearth_device_request` cookies | Renaming signs everyone out and unpairs wall displays and trusted devices. |
-| ICS `PRODID`, `…@hearth` UIDs, `hearth.ics` | Calendar apps would show every event twice. |
-| `name: "hearth"` in `/api/health` | The Android app and uptime checks look for it. |
-| `X-Hearth-*` request headers, `hearth-*` browser storage keys, IndexedDB and cache names, the `hearthAuth`/`hearthDevice`/`hearthDisplay` app objects | Shared with installed web and Android apps already on people's devices. |
-| `@hearth/*` package names, `HearthModule` and other code names | Internal only; never shown. |
-| `hearth-energy-price-cap` price cap file format, `.hearth-demo` marker | Existing files in that format keep working. |
-| `'hearth'` values stored in the database (e.g. Google Calendar sync origins) | Stored data. |
+| `name: "hearth"` in `/api/health` | Android apps from before 0.8.7 only connect to a server that answers it. The web app and the Android app from 0.8.7 accept `"homewick"` too, so it can change in a later release. |
+| UIDs for imported events that had none (`hearth-<hash>`) | Stored: a file imported again later must match what it brought in before. |
+| `'hearth'` values stored in the database (e.g. Google Calendar sync origins), the SQL of migrations already applied, Discover UIDs already stored (`…@hearth`) | Stored data and history. New ones use Homewick names. |
 
 Read as well as the new name, so existing installs keep working:
 
@@ -725,4 +723,11 @@ Read as well as the new name, so existing installs keep working:
 | `hearth-backup-…` folders, `hearth.db` inside, manifest format `hearth-backup` | `homewick-backup-…`, `homewick.db`, `homewick-backup` | `core/backup.ts`, `core/restore.ts` |
 | Compose service `hearth`, volumes `hearth-data`/`hearth-backups` | `homewick`, `homewick-data`/`homewick-backups` | Old compose files keep working. Switching attaches the old volumes as `external` in `compose.override.yaml` (`deploy/use-existing-volumes.sh`, docs/INSTALL.md). |
 | `deploy/hearth.service` (user `hearth`, `/opt/hearth`, `/var/lib/hearth`) | `deploy/homewick.service` | Units already installed need no change. |
+| `hearth_session`, `hearth_device`, `hearth_device_request` cookies | `homewick_…` | `core/auth.ts`, `core/trust.ts`: an old cookie is still accepted and copied to the new name, so nobody is signed out and nothing is unpaired. The old one is left to expire, so going back to an earlier release keeps people signed in; signing out clears both. |
+| `X-Hearth-Request-Id`, `X-Hearth-Step-Up` request headers | `X-Homewick-…` | `core/idempotency.ts`, `core/auth.ts`: accepted from web apps still open since the update. |
+| `hearth-*` / `hearth.*` keys in browser storage | `homewick-*` / `homewick.*` | Renamed once by the script at the top of `web/index.html`, before anything reads them. |
+| IndexedDB `hearth-outbox`, caches `hearth-api`, `hearth-media`, `hearth-share-target` | `homewick-…` | Waiting changes are moved to the new outbox (`web/src/lib/outbox/storage.ts`); the old caches are deleted (`web/src/sw.ts`). |
+| ICS `PRODID` `-//Hearth//…`, `…@hearth` UIDs, `hearth.ics` | `-//Homewick//…`, `…@homewick`, `homewick.ics` | Re-importing an export from before 0.8.7 still updates instead of duplicating (`modules/calendar/feeds.ts`). Calendar apps subscribed to the feed see new event ids once. |
+| `hearthId` on Google Calendar events | `homewickId` | `modules/gcal/sync.ts` reads both. New Google event ids have no prefix (Google allows only a–v and 0–9). |
+| `hearth-energy-price-cap` file format, `.hearth-demo` marker | `homewick-…` | Both names accepted. |
 

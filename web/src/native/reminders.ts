@@ -11,7 +11,7 @@
  * changes while the app is open, every 15 minutes, and each time the app comes
  * back to the foreground.
  */
-import type { UpcomingReminder } from '@hearth/shared';
+import type { UpcomingReminder } from '@homewick/shared';
 import { PREF, plugins, prefGet, prefSet, quietApi, warn, type LocalNotificationExtra, type LocalNotificationInput, type StoredLocalNotification } from './capacitor';
 
 /** How far ahead to schedule. Further-out reminders are picked up by a later sync. */

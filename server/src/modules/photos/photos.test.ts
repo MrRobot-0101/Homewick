@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type Sharp } from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Album, AlbumWithPhotos, Photo } from '@hearth/shared';
+import type { Album, AlbumWithPhotos, Photo } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { exifDateToIso, thumbSize } from './imaging.js';
 import { anniversaryIn, memoryWindows, pickSlideshow, recencyWeight } from './selection.js';
@@ -440,7 +440,7 @@ describe('photos: rejecting things that are not photos', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(res.body[0]).toMatchObject({ width: 120, height: 80 });
-    expect(res.headers['x-hearth-skipped']).toBe('2');
+    expect(res.headers['x-homewick-skipped']).toBe('2');
     expect(filesIn(albumDir(t, album.id))).toHaveLength(3);
     expect(filesIn(path.join(t.app.config.dataDir, 'photos', '.tmp'))).toEqual([]);
   });
@@ -452,7 +452,7 @@ describe('photos: rejecting things that are not photos', () => {
     ]);
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
-    expect(res.headers['x-hearth-skipped']).toBe('1');
+    expect(res.headers['x-homewick-skipped']).toBe('1');
 
     const alone = await upload(t, album.id, [{ name: 'huge.jpg', type: 'image/jpeg', data: Buffer.alloc(40 * 1024 * 1024 + 1024, 1) }]);
     expect(alone.status).toBe(400);

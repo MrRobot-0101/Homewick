@@ -3,9 +3,9 @@ import fsp from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Album, AlbumWithPhotos, Photo, SearchHit, SessionRole, Visibility } from '@hearth/shared';
+import type { Album, AlbumWithPhotos, Photo, SearchHit, SessionRole, Visibility } from '@homewick/shared';
 import { whoDid } from '../../core/platform/names.js';
-import type { Actor, HearthModule } from '../../core/types.js';
+import type { Actor, HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, forbidden, httpError, isIsoDate, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import { withoutLocation } from '../attachments/location.js';
 import { storageQuota } from '../attachments/quota.js';
@@ -237,7 +237,7 @@ function nothingImportedMessage(skipped: { label: string; reason: string }[]): s
 
 /* ───────────────────────────── Module ───────────────────────────── */
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'photos',
   migrations: [
     {
@@ -614,7 +614,7 @@ const mod: HearthModule = {
       }
 
       app.bus.publish('albums');
-      if (skipped.length) reply.header('x-hearth-skipped', String(skipped.length));
+      if (skipped.length) reply.header('x-homewick-skipped', String(skipped.length));
       const n = imported.length;
       record(req, 'created', PHOTO_RECORD, imported[0].photoId, album, `${whoDid(app, req)} added ${n === 1 ? 'a photo' : `${n} photos`} to “${album.title}”`, `/photos/${album.id}`);
       quota.afterUpload();

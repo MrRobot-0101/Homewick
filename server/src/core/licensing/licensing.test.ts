@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FEATURE_INFO, FEATURE_MATRIX, PLUS_FEATURES, type LicenceSummary } from '@hearth/shared';
+import { FEATURE_INFO, FEATURE_MATRIX, PLUS_FEATURES, type LicenceSummary } from '@homewick/shared';
 import { buildApp } from '../../app.js';
 import { tripsClock } from '../../modules/trips/store.js';
 import zlib from 'node:zlib';

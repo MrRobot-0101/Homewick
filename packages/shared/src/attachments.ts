@@ -65,7 +65,7 @@ export interface AttachmentPatch {
 
 /** One line of the storage breakdown. */
 export interface StorageUsageLine {
-  /** Area key ("photos", "house", "trips"…) or member id (null = someone who has left, or Hearth itself). */
+  /** Area key ("photos", "house", "trips"…) or member id (null = someone who has left, or Homewick itself). */
   key: string | null;
   /** Plain words for an area ("Photos", "Our home"); null for a person (the app shows their name). */
   label: string | null;
@@ -91,7 +91,7 @@ export interface StorageUsage {
   byArea: StorageUsageLine[];
   /** Biggest first. */
   byMember: StorageUsageLine[];
-  /** Largest single file Hearth takes, in bytes (40 MB). */
+  /** Largest single file Homewick takes, in bytes (40 MB). */
   maxFileBytes: number;
 }
 

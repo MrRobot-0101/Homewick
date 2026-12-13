@@ -4,7 +4,7 @@
  */
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import type { CostCategory, IsoDate } from '@hearth/shared';
+import type { CostCategory, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { localDate } from '../../core/util.js';
 

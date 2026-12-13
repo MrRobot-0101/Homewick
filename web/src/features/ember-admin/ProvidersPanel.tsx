@@ -1,7 +1,7 @@
 /** AI providers: add, edit, test, and the models each one offers (with the admin's prices). */
 import { useState } from 'react';
 import { Cloud, HardDrive, Pencil, PlugZap, RefreshCw, Trash2 } from 'lucide-react';
-import type { EmberAdminState, EmberModel, EmberProvider, EmberProviderInput, EmberProviderKind } from '@hearth/shared';
+import type { EmberAdminState, EmberModel, EmberProvider, EmberProviderInput, EmberProviderKind } from '@homewick/shared';
 import { Button, Checkbox, EmptyState, Field, IconButton, Modal, Select, TextInput, confirmDialog, toast } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel, Pill, SecretInput } from '../settings/components';

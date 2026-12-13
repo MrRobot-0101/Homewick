@@ -15,14 +15,14 @@
  */
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, LockKeyhole } from 'lucide-react';
-import type { ApiError, Member, StepUpGrant } from '@hearth/shared';
+import type { ApiError, Member, StepUpGrant } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, Field, Modal, TextInput } from '../../ui';
 import './auth.css';
 
-export const STEP_UP_HEADER = 'X-Hearth-Step-Up';
+export const STEP_UP_HEADER = 'X-Homewick-Step-Up';
 
 /** The calls a step-up action may make: the same shape as `api`, with the one-time header added. */
 export type StepUpClient = Pick<typeof api, 'post' | 'patch' | 'put' | 'delete'>;

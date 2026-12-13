@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Trash2 } from 'lucide-react';
-import type { Bin, BinInput } from '@hearth/shared';
+import type { Bin, BinInput } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { Button, ColorPicker, EmojiPicker, Field, Modal, Switch, TextArea, TextInput, toast, toastError } from '../../../ui';
 import { BIN_COLORS, BIN_ICONS, BIN_PRESETS, INTERVALS, WEEKDAYS, buildRrule, describeSchedule, describeSimple, nextWeekdayOnOrAfter, parseSimple, scheduledDates, weekdayOf, type BinPreset, type WeekInterval, type WeekdayCode } from './binSchedule';

@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format, formatDistanceToNowStrict, parseISO } from 'date-fns';
-import type { IsoDate, VehicleFuel, VehicleKeyDate, VehicleKeyDateKind, VehicleSummary } from '@hearth/shared';
+import type { IsoDate, VehicleFuel, VehicleKeyDate, VehicleKeyDateKind, VehicleSummary } from '@homewick/shared';
 import { parseTypedNumber } from '../../lib/typedNumber';
 
 export const iso = (d: Date): IsoDate => format(d, 'yyyy-MM-dd');

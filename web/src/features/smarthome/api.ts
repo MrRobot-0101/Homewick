@@ -25,7 +25,7 @@ import type {
   SmartRoomPatch,
   SmartScene,
   SmartThingPatch,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from '../../lib/api';
 import { toast, toastError } from '../../ui';
 
@@ -35,7 +35,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * A slow device: the instruction went out but Home Assistant had not confirmed it in time. That is
- * never shown as success — the person sees "Confirmation pending" and then, once Hearth has seen the
+ * never shown as success — the person sees "Confirmation pending" and then, once Homewick has seen the
  * device's real state, whether it worked, did not, or could not be confirmed. Nothing is sent again.
  */
 export async function followCommand(result: SmartCommandResult | undefined | null, label: string): Promise<SmartConfirmation | null> {

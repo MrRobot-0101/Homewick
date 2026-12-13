@@ -13,7 +13,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { CalendarEvent, DateIdea, DateNearbyEvent, DateNightPlan, DateSlot, DateSuggestion, EventOccurrence, ID, IsoDate, NearbyEvent } from '@hearth/shared';
+import type { CalendarEvent, DateIdea, DateNearbyEvent, DateNightPlan, DateSlot, DateSuggestion, EventOccurrence, ID, IsoDate, NearbyEvent } from '@homewick/shared';
 import { addDays, badRequest, httpError, keyedQueue, localDate, localTime, newId, notFound, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
 import type { Actor } from '../../core/types.js';
 import { daysBetween, isRealDate } from './dates.js';

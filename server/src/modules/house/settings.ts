@@ -3,7 +3,7 @@
  * for a new home.
  */
 import { z } from 'zod';
-import type { HouseChecklistItem, HouseSettings } from '@hearth/shared';
+import type { HouseChecklistItem, HouseSettings } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { badRequest, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ADULT, addMonths, idParam, zDate, zName, type HouseCtx } from './common.js';

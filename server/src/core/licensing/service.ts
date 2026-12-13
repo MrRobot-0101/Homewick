@@ -35,7 +35,7 @@ import {
   type LicenceProblem,
   type LicenceSummary,
   type PlusRequiredDetails,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { Migration } from '../types.js';
 import { HttpError } from '../util.js';
 import { resolveTrust, trustedKeys, type LicenceTrust, type TrustedKey } from './keys.js';

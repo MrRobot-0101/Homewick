@@ -1,12 +1,12 @@
 /**
  * The house changes for production: meter readings with times, sources, duplicates, meter changes and
  * corrections (decision 35); the address on the wall display (37); the mortgage's lender figures kept
- * apart from Hearth's estimate, payments and the overpayment allowance (39); and the platform hooks —
+ * apart from Homewick's estimate, payments and the overpayment allowance (39); and the platform hooks —
  * Recently deleted, the activity log and search — with who may see what.
  */
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ActivityPage, DeletedItem, HouseEmergencyInfo, HouseMeter, HouseMortgageView, HouseSettings, SearchResults } from '@hearth/shared';
+import type { ActivityPage, DeletedItem, HouseEmergencyInfo, HouseMeter, HouseMortgageView, HouseSettings, SearchResults } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { houseCtx } from './common.js';
 import { addressForDisplay } from './contacts.js';
@@ -193,7 +193,7 @@ describe('the address on the wall display (decision 37)', () => {
 
 /* ────────────────────────────────── Mortgage ────────────────────────────────── */
 
-describe('the mortgage: the lender’s figures and Hearth’s estimate (decision 39)', () => {
+describe('the mortgage: the lender’s figures and Homewick’s estimate (decision 39)', () => {
   const base: BalanceEstimateInput = {
     start: { date: '2026-01-01', balance: 120_000 },
     rate: 6,
@@ -263,7 +263,7 @@ describe('the mortgage: the lender’s figures and Hearth’s estimate (decision
     expect((await t.api<HouseMortgageView>('GET', url)).body.payments).toEqual([expect.objectContaining({ date: '2026-12-01', amount: 1_169.18 })]);
     expect((await t.api('POST', `${url}/payments`, { date: '2026-12-25' })).status).toBe(400); // the future
 
-    // An overpayment lowers Hearth's estimate, never the lender's figure.
+    // An overpayment lowers Homewick's estimate, never the lender's figure.
     const over = await t.api<HouseMortgageView>('POST', `${url}/overpayments`, { amount: 19_500, date: '2026-12-02' });
     expect(over.body.balance).toBe(200_000);
     expect(over.body.balances.every((b) => b.source === 'statement')).toBe(true);

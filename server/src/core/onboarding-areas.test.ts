@@ -1,10 +1,10 @@
 /**
- * "Which areas to use" (the last guided-setup step, Settings → Areas of Hearth): switching an area off
+ * "Which areas to use" (the last guided-setup step, Settings → Areas of Homewick): switching an area off
  * hides it everywhere — its routes, search, Ember's tools, the wall display, the agenda — and keeps
  * its data; switching it back on brings everything back.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { HouseholdSettings, ModuleKey } from '@hearth/shared';
+import type { HouseholdSettings, ModuleKey } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
 import { MODULE_KEYS } from './modules.js';

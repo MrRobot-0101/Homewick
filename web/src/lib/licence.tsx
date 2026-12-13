@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Lock, Sparkles } from 'lucide-react';
-import { FEATURE_INFO, type FeatureAccess, type FeatureId, type LicenceSummary } from '@hearth/shared';
+import { FEATURE_INFO, type FeatureAccess, type FeatureId, type LicenceSummary } from '@homewick/shared';
 import { api, ApiRequestError } from './api';
 import { useAuth } from './auth';
 import './licence.css';

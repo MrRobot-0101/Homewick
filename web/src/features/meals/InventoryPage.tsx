@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { Check, Plus, Trash2 } from 'lucide-react';
-import type { DateKind, InventoryInput, InventoryItem, StorePlace } from '@hearth/shared';
+import type { DateKind, InventoryInput, InventoryItem, StorePlace } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { PlusBadge, usePlusLocked } from '../../lib/licence';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';

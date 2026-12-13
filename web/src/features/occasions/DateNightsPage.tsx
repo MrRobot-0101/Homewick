@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { format, parseISO } from 'date-fns';
 import { CalendarCheck, CalendarPlus, Check, ExternalLink, Pencil, Plus, Trash2, X } from 'lucide-react';
-import type { DateIdea, DateSlot, ID } from '@hearth/shared';
+import type { DateIdea, DateSlot, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers, useTimeFormatter } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';

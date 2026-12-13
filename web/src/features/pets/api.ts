@@ -36,7 +36,7 @@ import type {
   PetWeight,
   PetWeightInput,
   PetsToday,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { isHeld, outbox, type Change } from '../../lib/outbox';
 import { toastError } from '../../ui';

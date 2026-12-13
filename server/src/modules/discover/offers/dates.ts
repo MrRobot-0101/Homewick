@@ -3,7 +3,7 @@
  * "September 20, 2026". A date without a year is the next one on or after `ref` (the email's date).
  * Deterministic; returns null rather than guess.
  */
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 
 const MONTHS: Record<string, number> = {
   jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,

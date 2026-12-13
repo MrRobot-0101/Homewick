@@ -4,8 +4,8 @@
  *
  * Everything under /api/money is for adults only (children and wall displays get 403).
  * All amounts are pounds with at most two decimals (the server keeps whole pence).
- * Hearth never connects to a bank: every figure is typed in by the family or reported by
- * another part of Hearth through the household registry (`CostItem`).
+ * Homewick never connects to a bank: every figure is typed in by the family or reported by
+ * another part of Homewick through the household registry (`CostItem`).
  */
 import type { ID, IsoDate, IsoDateTime } from './index.js';
 import type { CostCategory, CostFrequency, CostKind } from './household.js';
@@ -14,7 +14,7 @@ import type { CostCategory, CostFrequency, CostKind } from './household.js';
 export type RegularCostFrequency = Exclude<CostFrequency, 'one-off'>;
 
 /**
- * A cost anywhere in Hearth: `"<module>:<CostItem.id>"`, e.g. "money:pay-abc" (a regular payment),
+ * A cost anywhere in Homewick: `"<module>:<CostItem.id>"`, e.g. "money:pay-abc" (a regular payment),
  * "money:goal-abc" (a savings goal's monthly contribution), "renewals:abc", "vehicles:finance-abc".
  */
 export type MoneyCostRef = string;
@@ -63,7 +63,7 @@ export interface MoneyIncome {
   frequency: RegularCostFrequency;
   /** Day of the month it arrives (1–31), for monthly, quarterly and yearly income. */
   payDay: number | null;
-  /** The next pay date, when Hearth can work it out. */
+  /** The next pay date, when Homewick can work it out. */
   nextDate: IsoDate | null;
   /** Normalised to a month. */
   monthly: number;
@@ -124,7 +124,7 @@ export interface RegularPayment {
   /** When someone last decided it is still worth having. */
   lastReviewed: IsoDate | null;
   /**
-   * The cost elsewhere in Hearth that this payment is the same thing as (a renewal, the mortgage
+   * The cost elsewhere in Homewick that this payment is the same thing as (a renewal, the mortgage
    * reported by Our home…). That one is then left out of every total so it counts once.
    */
   linked: { module: string; id: string } | null;
@@ -175,7 +175,7 @@ export type MoneyCommitmentKind =
   | 'energy'
   /** A savings goal's monthly contribution. */
   | 'goal'
-  /** Reported by another part of Hearth (Our home, Vehicles, Pets, Trips, Occasions, Meals…). */
+  /** Reported by another part of Homewick (Our home, Vehicles, Pets, Trips, Occasions, Meals…). */
   | 'module';
 
 /** Another cost, pointed at from this one ("counted once — also in Vehicles"). */
@@ -234,7 +234,7 @@ export interface MoneyPriceChangeInput {
 }
 
 /**
- * One regular or expected cost, from anywhere in Hearth, as Money counts it.
+ * One regular or expected cost, from anywhere in Homewick, as Money counts it.
  * GET /api/money/commitments → MoneyCommitment[] (biggest monthly cost first)
  * GET /api/money/commitments/detail?ref= → MoneyCommitmentDetail
  * PUT /api/money/commitments/prefs?ref= (MoneyCommitmentPrefsInput) → MoneyCommitment — for costs Money does not own
@@ -263,7 +263,7 @@ export interface MoneyCommitment {
   url: string;
   /** True when the figure is an estimate rather than something the family typed in. */
   estimated: boolean;
-  /** How firm the figure is: a bill or contract, Hearth's estimate, something planned, or a spending limit. */
+  /** How firm the figure is: a bill or contract, Homewick's estimate, something planned, or a spending limit. */
   costKind: CostKind;
   /** The real-world bill it is ("car-insurance", "broadband"…), when its area says so. */
   subject: string | null;
@@ -376,7 +376,7 @@ export interface MoneyBudgetCategory {
   planned: number;
   /** Spending limits the family set elsewhere (Meals' weekly food budget, Occasions' present budgets). */
   allowance: number;
-  /** Hearth's estimates (energy use, home charging). */
+  /** Homewick's estimates (energy use, home charging). */
   estimated: number;
   /** allowance + estimated: what logged spending replaces (never adds to). */
   expected: number;
@@ -398,7 +398,7 @@ export interface MoneyBudgetMonth {
   /** "YYYY-MM" */
   month: string;
   isCurrent: boolean;
-  /** False for a past month Hearth has no saved budget for (only the spending log is shown). */
+  /** False for a past month Homewick has no saved budget for (only the spending log is shown). */
   hasBudget: boolean;
   income: { id: ID; memberId: ID | null; label: string; monthly: number }[];
   categories: MoneyBudgetCategory[];
@@ -702,7 +702,7 @@ export interface MoneyForecastMonth {
   costs: number;
   /** …of which bills and contracts (firm). */
   committed: number;
-  /** …of which Hearth's estimates. */
+  /** …of which Homewick's estimates. */
   estimated: number;
   /** …of which planned (could still change). */
   planned: number;
@@ -768,7 +768,7 @@ export interface MoneySummary {
   used: number;
   /** Bills and contracts this month (and savings contributions). */
   committed: number;
-  /** Hearth's estimates this month. */
+  /** Homewick's estimates this month. */
   estimated: number;
   /** Planned costs due this month. */
   planned: number;
@@ -796,7 +796,7 @@ export type BuiltinMoneyCategory = CostCategory;
 
 /**
  * Every "these are the same bill" / "these are different bills" decision, so it can be undone.
- * Hearth never merges on its own when it is not sure: it suggests (MoneyAlert kind "lookalike") and the
+ * Homewick never merges on its own when it is not sure: it suggests (MoneyAlert kind "lookalike") and the
  * family decides. Merging only ever points one record at the other (the canonical one is kept where it
  * lives); nothing is copied or deleted, so undoing it puts things back exactly.
  * GET /api/money/merges → MoneyMergeEntry[] (newest first) · POST /api/money/merges/:id/undo → MoneyMergeEntry

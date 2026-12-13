@@ -85,7 +85,7 @@ going under **Settings → Backups** (admins only).
   `BACKUP_KEEP_NIGHTLY` and `BACKUP_KEEP_WEEKLY` set the starting values), and
   the two newest backups made before an update. The newest good backup is never
   removed. Homewick only ever removes folders it
-  made itself (`homewick-backup-…`, and `homewick-backup-…` from before 0.9); anything else in the folder is left alone.
+  made itself (`homewick-backup-…`, and `hearth-backup-…` from before 0.8.7); anything else in the folder is left alone.
 - **Switching it off:** Settings → Backups → *Back up every night*, or
   `BACKUP_ENABLED=0` for a new install. If you back up another way (the
   methods below, or a NAS), Homewick can't see those copies; the Backups page
@@ -120,7 +120,7 @@ docker compose run --rm --no-deps --user root homewick sh -c '
   B=/backups/homewick-backup-2026-12-07-023112
   test -f "$B/verified.json"
   find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
-  # homewick.db, or hearth.db in a backup made before 0.9
+  # homewick.db, or hearth.db in a backup made before 0.8.7
   cp "$(ls "$B"/homewick.db "$B"/hearth.db 2>/dev/null | head -n 1)" /data/homewick.db
   [ -d "$B/photos" ] && cp -a "$B/photos" /data/
   [ -d "$B/attachments" ] && cp -a "$B/attachments" /data/
@@ -163,7 +163,7 @@ print `ok`, and `sha256sum` of each file should match `manifest.json`.
 | `photos/` | One folder per album. Each photo is stored three times: the original as it was uploaded (`….original.jpg` and so on), a screen-sized copy (`….display.webp`) and a thumbnail (`….thumb.webp`) |
 | `backups/` | Homewick's own nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose does). Leave it out of the copies below: `tar … --exclude=./backups` |
 | `attachments/` | Files attached to things in Homewick: receipts, warranties, manuals, booking confirmations, vet letters, policy documents, recipe photos. Each file is stored as it was uploaded, with a small preview image for pictures |
-| `hearth.db`, `database-migration.json` | Only on installs from before 0.9: the original database, kept unchanged, and the record of it being copied to `homewick.db`. See [The database file](#the-database-file) |
+| `hearth.db`, `database-migration.json` | Only on installs from before 0.8.7: the original database, kept unchanged, and the record of it being copied to `homewick.db`. See [The database file](#the-database-file) |
 
 That is all of it. There is nothing stored anywhere else, and nothing in the
 cloud.
@@ -180,7 +180,7 @@ phones. **Treat a backup as carefully as you treat Homewick itself.**
 
 ### The database file
 
-Before 0.9 the database was called `hearth.db`. The first time 0.9 or later starts on a data folder that only
+Before 0.8.7 the database was called `hearth.db`. The first time 0.8.7 or later starts on a data folder that only
 has `hearth.db`, it:
 
 1. checks `hearth.db` with SQLite's integrity check, and that there is room for a copy;
@@ -191,7 +191,7 @@ has `hearth.db`, it:
 
 `hearth.db` is never changed or deleted: it stays as the copy's original, which is also what an earlier release
 opens if you go back to it. If anything fails, nothing is changed and Homewick does not start; the log says why.
-Before it updates the database, the new version also makes its usual verified **Before updating to 0.9** backup.
+Before it updates the database, the new version also makes its usual verified **Before updating to 0.8.7** backup.
 
 On later starts Homewick uses `homewick.db`, but only while `hearth.db` is still exactly the file it copied. It
 does not start, and changes nothing, if:
@@ -204,7 +204,7 @@ It never picks one for you, so a new or empty `homewick.db` can never stand in f
 says which file is which. Move the one you don't want out of the data folder (keep it somewhere safe, don't
 delete it) and start again: with `homewick.db` moved aside, `hearth.db` is copied afresh.
 
-Once you are happy with 0.9 or later you can keep `hearth.db` as an extra copy or move it out of the data
+Once you are happy with 0.8.7 or later you can keep `hearth.db` as an extra copy or move it out of the data
 folder yourself; Homewick never removes it. It is not included in Homewick's own backups.
 
 ### Why you cannot just copy the folder while Homewick is running
@@ -230,12 +230,12 @@ So there are two safe ways to back up:
 
 | How you installed | Data folder |
 | --- | --- |
-| Docker Compose (the default) | A Docker volume called `homewick-data`, shown as `<folder>_homewick-data` by `docker volume ls`. Inside the container it is `/data`. With a `compose.yaml` from before 0.9: `hearth-data`, shown as `<folder>_hearth-data` |
+| Docker Compose (the default) | A Docker volume called `homewick-data`, shown as `<folder>_homewick-data` by `docker volume ls`. Inside the container it is `/data`. With a `compose.yaml` from before 0.8.7: `hearth-data`, shown as `<folder>_hearth-data` |
 | Docker Compose with a folder instead of a volume (the `./data:/data` option in `compose.yaml`) | The `data` folder next to `compose.yaml` |
-| Node.js with the systemd unit from `deploy/homewick.service` | `/var/lib/homewick/data` (`/var/lib/hearth/data` if you installed before 0.9) |
+| Node.js with the systemd unit from `deploy/homewick.service` | `/var/lib/homewick/data` (`/var/lib/hearth/data` if you installed before 0.8.7) |
 | Node.js started by hand with `npm start` | The `data` folder inside the Homewick folder, unless `DATA_DIR` says otherwise |
 
-If you are not sure, it is the folder that contains `homewick.db` (or `hearth.db`, before 0.9).
+If you are not sure, it is the folder that contains `homewick.db` (or `hearth.db`, before 0.8.7).
 
 ## The simple way: stop, copy, start
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, History, Monitor, Settings, UserX } from 'lucide-react';
-import type { ActivityEntry, Member } from '@hearth/shared';
+import type { ActivityEntry, Member } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { useAreas } from '../../shell/areas';
 import { Avatar, Button, EmptyState, LoadingBlock, Select } from '../../ui';

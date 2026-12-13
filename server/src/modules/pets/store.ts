@@ -1,5 +1,5 @@
 /**
- * Reading side of the pets module: rows → the shapes in `@hearth/shared` (pets.ts), filtered for
+ * Reading side of the pets module: rows → the shapes in `@homewick/shared` (pets.ts), filtered for
  * whoever is asking, plus the registry providers (agenda, costs). Writes live in routes.ts.
  */
 import type { FastifyInstance } from 'fastify';
@@ -37,7 +37,7 @@ import type {
   PetWeight,
   PetsToday,
   SessionRole,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, localDate, localTime, notFound, weekday } from '../../core/util.js';
 import {
   SPECIES,

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, PiggyBank, Plus, TrendingUp } from 'lucide-react';
-import type { RenewalView } from '@hearth/shared';
+import type { RenewalView } from '@homewick/shared';
 import { useModuleEnabled } from '../../shell/areas';
 import { Button, SectionTitle } from '../../ui';
 import { useCategories, useCommitment } from '../money/api';

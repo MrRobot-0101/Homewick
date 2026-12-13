@@ -1,5 +1,5 @@
 /** Homewick Cloud: Ember is provided by Homewick Cloud, which picks the model and sets the allowance. */
-import type { EmberAdminState, EmberCloudAllowance } from '@hearth/shared';
+import type { EmberAdminState, EmberCloudAllowance } from '@homewick/shared';
 import { LoadingBlock } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { Notice, Panel, Pill } from '../settings/components';

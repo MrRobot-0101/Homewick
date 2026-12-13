@@ -12,7 +12,7 @@
  *
  * A council that has a built-in provider always uses it.
  */
-import type { CouncilAddress, CouncilCollection, CouncilFailureReason, CouncilFields, IsoDate } from '@hearth/shared';
+import type { CouncilAddress, CouncilCollection, CouncilFailureReason, CouncilFields, IsoDate } from '@homewick/shared';
 import { isRealDate } from '../common.js';
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -40,7 +40,7 @@ export interface ProviderContext {
 }
 
 /**
- * A council Hearth can look up by itself. To add one: write a file in
+ * A council Homewick can look up by itself. To add one: write a file in
  * ./builtin that exports one of these, and add it to the list in
  * ./builtin/index.ts. Nothing else needs to change — the picker, the set-up
  * screens, the nightly refresh and the tests' harness all work from this.

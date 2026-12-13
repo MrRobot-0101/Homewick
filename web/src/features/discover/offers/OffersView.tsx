@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { IdCard, Plus, Search, SlidersHorizontal, Tag, Ticket } from 'lucide-react';
-import type { Offer, OfferKind, OfferQuery } from '@hearth/shared';
+import type { Offer, OfferKind, OfferQuery } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Checkbox, EmptyState, Field, LoadingBlock, SegmentedControl, Select, TextInput } from '../../../ui';
 import { FilterChips } from '../FilterChips';

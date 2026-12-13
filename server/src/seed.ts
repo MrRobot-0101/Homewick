@@ -14,7 +14,7 @@
  *                        offers, and Ember's simulated replies. Used by the private preview.
  *
  * Safety: demo data never goes into a real household's folder. The seed only runs when the data
- * folder is empty, or already marked as a demo folder (the `.hearth-demo` file it writes first).
+ * folder is empty, or already marked as a demo folder (the `.homewick-demo` file it writes first).
  * Any other folder is refused. On a demo folder that already has a household it leaves everything
  * as it is. It never deletes or overwrites data.
  *
@@ -198,7 +198,7 @@ import type {
   WishlistClaimInput,
   WishlistItem,
   WishlistItemInput,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { buildApp } from './app.js';
 import { loadConfig } from './core/config.js';
 import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
@@ -231,11 +231,11 @@ const warnings: string[] = [];
 /** The session and trusted-device cookies a response set. */
 const cookieFrom = (res: { cookies: { name: string; value: string }[] }): string =>
   res.cookies
-    .filter((x) => (x.name === 'hearth_session' || x.name === 'hearth_device') && x.value)
+    .filter((x) => (x.name === 'homewick_session' || x.name === 'homewick_device') && x.value)
     .map((x) => `${x.name}=${x.value}`)
     .join('; ');
 /** Just the trusted-device part (the household computer the seed sets up on). */
-const deviceOf = (cookie: string): string => cookie.split('; ').filter((p) => p.startsWith('hearth_device=')).join('; ');
+const deviceOf = (cookie: string): string => cookie.split('; ').filter((p) => p.startsWith('homewick_device=')).join('; ');
 
 function describeFailure(method: string, url: string, status: number, raw: string): string {
   let message = raw.slice(0, 200);

@@ -1,7 +1,7 @@
 /** Recurrence: building, reading and describing RRULE strings, and expanding a series locally for optimistic updates. */
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { RRule, Weekday, type Options } from 'rrule';
-import type { CalendarEvent, EventOccurrence } from '@hearth/shared';
+import type { CalendarEvent, EventOccurrence } from '@homewick/shared';
 import { dayKey, joinList, parseDay } from './dates';
 
 export type RepeatFreq = 'none' | 'daily' | 'weekdays' | 'weekly' | 'fortnightly' | 'monthly' | 'yearly' | 'custom';

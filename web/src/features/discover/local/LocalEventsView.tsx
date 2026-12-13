@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarSearch, Search, Settings2, SlidersHorizontal } from 'lucide-react';
-import type { LocalEvent, LocalEventCategory, LocalEventQuery, LocalEventWhen } from '@hearth/shared';
+import type { LocalEvent, LocalEventCategory, LocalEventQuery, LocalEventWhen } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { isPlusRequired, PlusNotice, useFeature } from '../../../lib/licence';

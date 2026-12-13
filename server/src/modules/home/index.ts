@@ -1,4 +1,4 @@
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { binMigrations, registerBins } from './bins.js';
 import { councilMigrations, registerCouncil } from './council/index.js';
 import { registerGeocode } from './geocode.js';
@@ -10,7 +10,7 @@ import { registerWeather, weatherMigrations } from './weather.js';
  * out when (entered by hand, or fetched from the council — see ./council), and
  * bank / school holidays. Topics: `weather`, `bins`, `holidays`.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'home',
   migrations: [...weatherMigrations, ...binMigrations, ...holidayMigrations, ...councilMigrations],
   register(app) {

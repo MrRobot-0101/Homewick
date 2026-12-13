@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, CalendarPlus, ChevronRight, ExternalLink, Luggage, Ticket, Trash2, Wallet } from 'lucide-react';
-import type { TripDetail } from '@hearth/shared';
+import type { TripDetail } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, confirmDialog, SectionTitle, toast, toastError } from '../../ui';
 import { deleteTrip as deleteTripNow, useTripCalendar } from './api';

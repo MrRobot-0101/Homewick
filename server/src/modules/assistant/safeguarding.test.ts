@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AppNotification, AssistantStreamEvent, Conversation, SafeguardingChild, SafeguardingTranscript } from '@hearth/shared';
+import type { AppNotification, AssistantStreamEvent, Conversation, SafeguardingChild, SafeguardingTranscript } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { getRuntime } from '../notifications/index.js';
 import { pruneEmber } from './jobs.js';

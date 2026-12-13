@@ -14,7 +14,7 @@ import { simulatedPlaceSearch, simulatedPostcodeLookup } from './demo-places.js'
 import { addDays, localDate, zonedToUtc } from './util.js';
 
 const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-hearth-simulated': 'demo' } });
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-homewick-simulated': 'demo' } });
 
 /** A local answer for `url`, or null when the demo has none (the guard then refuses it). */
 export function demoFixture(url: URL): Response | null {

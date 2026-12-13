@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EventOccurrence, GeocodeResult, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@hearth/shared';
+import type { EventOccurrence, GeocodeResult, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
 import type { Services } from '../../core/types.js';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { createLocationEngine } from './engine.js';
@@ -502,13 +502,13 @@ describe('travel estimates', () => {
 
   it('matches saved places by name and builds sensible geocoder queries', () => {
     const places = [
-      { name: 'Home', address: '1 Hearth Lane' },
+      { name: 'Home', address: '1 Homewick Lane' },
       { name: 'School', address: '' },
       { name: 'Tesco Eastville', address: '' },
       { name: 'Swimming pool', address: '' },
     ];
     expect(matchPlaceByName('school', places)?.name).toBe('School');
-    expect(matchPlaceByName('1 Hearth Lane', places)?.name).toBe('Home');
+    expect(matchPlaceByName('1 Homewick Lane', places)?.name).toBe('Home');
     expect(matchPlaceByName('School field (bring boots)', places)?.name).toBe('School');
     expect(matchPlaceByName('Tesco', places)?.name).toBe('Tesco Eastville');
     expect(matchPlaceByName('Preschool', places)).toBeNull();

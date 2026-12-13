@@ -5,14 +5,14 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { MoneyCalendarItem } from '@hearth/shared';
+import type { MoneyCalendarItem } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useModuleEnabled } from '../../shell/areas';
 import type { DayDecor, DecorLookup } from './data';
 import { dayKey, type ViewRange } from './dates';
 
-const KEY = 'hearth-calendar-bills';
+const KEY = 'homewick-calendar-bills';
 
 export interface BillsLayer {
   /** May this person see bills at all (a grown-up, with Money on)? */

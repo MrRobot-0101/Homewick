@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Plus, ThumbsUp } from 'lucide-react';
-import type { MoneyCommitment } from '@hearth/shared';
+import type { MoneyCommitment } from '@homewick/shared';
 import { AvatarStack, Button, Card, EmptyState, SectionTitle, toast, toastError } from '../../ui';
 import { useMarkReviewed, useSubscriptions } from './api';
 import { costPath, dayLabel, daysUntil, dueLabel, gbp, gbp0, longDate, priceEach } from './format';

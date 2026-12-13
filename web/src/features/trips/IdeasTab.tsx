@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { CalendarPlus, ExternalLink, Heart, Pencil, Plus } from 'lucide-react';
-import type { TripDetail, TripIdea, TripIdeaInput } from '@hearth/shared';
+import type { TripDetail, TripIdea, TripIdeaInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, IconButton, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { PlusBadge, PlusLock } from '../../lib/licence';

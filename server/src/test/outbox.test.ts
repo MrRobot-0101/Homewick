@@ -4,7 +4,7 @@
  * request ids and conflict answers are exercised end to end.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ChoreOccurrence, EditConflict, List, ListItem, ListWithItems, PetFeed } from '@hearth/shared';
+import type { ChoreOccurrence, EditConflict, List, ListItem, ListWithItems, PetFeed } from '@homewick/shared';
 import {
   canReapply,
   cancelTempAdd,

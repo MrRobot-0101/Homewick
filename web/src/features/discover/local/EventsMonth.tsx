@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { addMonths, format, parseISO } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { IsoDate, LocalEvent } from '@hearth/shared';
+import type { IsoDate, LocalEvent } from '@homewick/shared';
 import { IconButton, LoadingBlock } from '../../../ui';
 import { shortDay } from '../format';
 import { LocalEventCard } from './LocalEventCard';

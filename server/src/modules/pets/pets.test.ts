@@ -14,7 +14,7 @@ import type {
   PetWalkSlot,
   PetWalkWeek,
   PetsToday,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { petsRuntime } from './index.js';
 import {

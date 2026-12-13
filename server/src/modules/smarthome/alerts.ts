@@ -2,11 +2,11 @@
  * Door and window alerts: something left open, everyone out with something open, and the
  * bedtime check. Evaluated when a door, window, lock or person changes and on every tick.
  *
- * Hearth keeps its own episodes rather than trusting Home Assistant's `last_changed`, which
+ * Homewick keeps its own episodes rather than trusting Home Assistant's `last_changed`, which
  * moves when someone goes from one zone to another, when a sensor briefly drops out, and when
  * Home Assistant restarts:
  *  - "open since" per door, window, garage door and lock: starts when it is first seen open,
- *    ends only when it is seen closed (or is left out of Hearth);
+ *    ends only when it is seen closed (or is left out of Homewick);
  *  - "everyone left at": starts when every matched person is seen away, ends only when someone
  *    is seen home.
  * "No signal" (`unavailable`/`unknown`) never starts or ends an episode. Each alert's dedupe
@@ -15,7 +15,7 @@
  * Alerts go to the grown-ups unless the family picked people, and always to named members —
  * never to wall displays, and never to children unless someone chose them.
  */
-import type { ID, SmartAlertSettings, SmartOpening } from '@hearth/shared';
+import type { ID, SmartAlertSettings, SmartOpening } from '@homewick/shared';
 import { localDate, localTime } from '../../core/util.js';
 import { isAvailable, readOpening, readPerson } from './read.js';
 import type { Runtime } from './runtime.js';
@@ -35,7 +35,7 @@ export function listOf(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** When Hearth first saw each open thing open (ms), by thing id. */
+/** When Homewick first saw each open thing open (ms), by thing id. */
 export function openSince(rt: Runtime): Record<ID, number> {
   return rt.store.kv<Record<ID, number>>('openSince', () => ({}));
 }
@@ -92,7 +92,7 @@ export function everyoneAwaySince(rt: Runtime): number | null {
   return rt.store.kv<number | null>('everyoneLeftAt', () => null);
 }
 
-/** Everything that is open or unlocked right now among the things the family included; `since` is when Hearth first saw it open. */
+/** Everything that is open or unlocked right now among the things the family included; `since` is when Homewick first saw it open. */
 export function openThings(rt: Runtime): SmartOpening[] {
   const since = openSince(rt);
   return rt.store

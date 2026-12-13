@@ -501,8 +501,8 @@
         return false;
       }
     }
-    // "hearth" is the server's fixed API name (kept so existing servers and scripts still match).
-    return !!data && data.ok === true && data.name === 'hearth';
+    // The server's API name: "homewick", or "hearth" on servers that have not switched yet.
+    return !!data && data.ok === true && (data.name === 'homewick' || data.name === 'hearth');
   }
 
   function looksLikeHtml(body) {

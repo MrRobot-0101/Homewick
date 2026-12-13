@@ -14,7 +14,7 @@ import type {
   ID,
   ListWithItems,
   WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { composeRules, findClashes, gatherFacts, parseAiBriefing, toEv } from './briefing.js';
@@ -77,7 +77,7 @@ function fakeModel(script: ScriptedTurn[]) {
 /* ─────────────────── Stand-ins for modules that may not be built yet ─────────────────── */
 
 /**
- * Ember's tools call Hearth's own routes. Where the calendar or lists module has
+ * Ember's tools call Homewick's own routes. Where the calendar or lists module has
  * registered its real routes they are used; otherwise this in-memory stand-in
  * answers with contract-shaped data so the round-trip is still deterministic.
  */

@@ -5,7 +5,7 @@
  */
 import { useCallback, useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { OfferCalendarItem } from '@hearth/shared';
+import type { OfferCalendarItem } from '@homewick/shared';
 import { api, qs } from '../../../lib/api';
 import { useModuleEnabled } from '../../../shell/areas';
 import type { DayDecor, DecorLookup } from '../../calendar/data';

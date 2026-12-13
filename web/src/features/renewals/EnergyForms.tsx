@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { EnergyReference, EnergyTariff, EnergyTariffInput } from '@hearth/shared';
+import type { EnergyReference, EnergyTariff, EnergyTariffInput } from '@homewick/shared';
 import { Button, Field, Modal, SegmentedControl, Switch, TextInput, toast, toastError } from '../../ui';
 import { useSaveManualReference, useSaveTariff, type ManualReferenceInput } from './api';
 import { isDate, parseAmount } from './format';

@@ -2,7 +2,7 @@ import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactN
 import { NavLink, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { CloudOff, Lock } from 'lucide-react';
-import type { CostKind, ID, Member } from '@hearth/shared';
+import type { CostKind, ID, Member } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { useFeature } from '../../lib/licence';
 import { Avatar, Button, EmptyState, LoadingBlock, Page, TextInput } from '../../ui';
@@ -95,7 +95,7 @@ export function Pill({ tone = 'quiet', children, icon }: { tone?: Tone; children
 
 /**
  * How firm a figure is, in a word, for anything that is not a plain bill: "Estimate" (worked out by
- * Hearth), "Planned" (intended, could change) or "Budget" (a spending limit set elsewhere, such as
+ * Homewick), "Planned" (intended, could change) or "Budget" (a spending limit set elsewhere, such as
  * the weekly food budget in Meals). Bills and contracts get no pill.
  */
 export const KIND_PILL: Record<CostKind, { label: string; tone: Tone; meaning: string } | null> = {

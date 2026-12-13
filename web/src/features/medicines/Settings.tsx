@@ -1,4 +1,4 @@
-import type { ID, MedicinePerson, MedicineSettingsInput } from '@hearth/shared';
+import type { ID, MedicinePerson, MedicineSettingsInput } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Card, Checkbox, Field, Select, Switch, toast } from '../../ui';
 import { medicinesApi, useMedicinesAction } from './api';

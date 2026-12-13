@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, CalendarPlus, CalendarX, Pencil, Phone, Plus } from 'lucide-react';
-import type { ID, PetAppointment, PetAppointmentInput, PetProfile, PetRecord, PetRecordInput, PetRecordKind } from '@hearth/shared';
+import type { ID, PetAppointment, PetAppointmentInput, PetProfile, PetRecord, PetRecordInput, PetRecordKind } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, SegmentedControl, Switch, TextArea, TextInput, confirmDialog, toast } from '../../../ui';

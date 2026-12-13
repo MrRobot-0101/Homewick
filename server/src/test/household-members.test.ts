@@ -9,7 +9,7 @@
  * is still there.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GiftIdea, PetWalkDue, PlannedMeal, SmartHomeView, TripDetail } from '@hearth/shared';
+import type { GiftIdea, PetWalkDue, PlannedMeal, SmartHomeView, TripDetail } from '@homewick/shared';
 import { smarthomeRuntime } from '../modules/smarthome/index.js';
 import { startFakeHomeAssistant, type FakeHomeAssistant } from '../modules/smarthome/fake/server.js';
 import { allRoutes, as, family, fillPath, ok, plus, today, type Family } from './scenario-kit.js';

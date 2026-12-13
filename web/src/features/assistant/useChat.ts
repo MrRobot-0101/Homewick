@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AssistantAction, ChatMessage, ConversationWithMessages, EmberPendingAction, ID } from '@hearth/shared';
+import type { AssistantAction, ChatMessage, ConversationWithMessages, EmberPendingAction, ID } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { assistantKeys } from './data';
 import { ChatStreamError, isAbortError, streamChat } from './stream';

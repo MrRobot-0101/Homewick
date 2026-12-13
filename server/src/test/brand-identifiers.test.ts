@@ -1,16 +1,18 @@
 /**
- * Homewick rebrand: the visible name changed, the technical identifiers did not.
+ * Homewick rebrand: names, and how sign-ins and calendars carry over from the old "hearth" ones.
  *
- * Installed apps, calendar subscriptions, sign-ins and paired wall displays all depend on the old
- * identifiers, so these tests pin them: the ICS PRODID and UIDs, the session cookie, the health
- * endpoint's name, the PWA manifest's id and start_url, and the Android app id and resource names.
+ * From 0.8.7 the cookies, ICS PRODID and UIDs, and calendar file name use Homewick names. A sign-in from
+ * before keeps working (its old cookies are moved to the new names), exports from before are still
+ * recognised on re-import, and the health endpoint still answers "hearth" for Android apps from before
+ * 0.8.7. Also pinned: the PWA manifest's id and start_url, and the Android app id and resource names.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PRODUCT } from '@hearth/shared';
-import { COOKIE } from '../core/auth.js';
+import { PRODUCT } from '@homewick/shared';
+import { COOKIE, LEGACY_COOKIE } from '../core/auth.js';
+import { DEVICE_COOKIE, LEGACY_DEVICE_COOKIE } from '../core/trust.js';
 import { buildIcs } from '../modules/calendar/ics.js';
 import { buildFeed } from '../modules/discover/feeds/ics.js';
 import { createTestApp, type TestApp } from './helpers.js';
@@ -33,7 +35,7 @@ describe('brand wording', () => {
   });
 });
 
-describe('calendar feeds keep their identity', () => {
+describe('calendar feeds use Homewick names', () => {
   let t: TestApp;
   beforeAll(async () => {
     t = await createTestApp();
@@ -42,7 +44,7 @@ describe('calendar feeds keep their identity', () => {
     await t.close();
   });
 
-  it('keeps the PRODID and @hearth UIDs, and names the calendar after the household', async () => {
+  it('uses the Homewick PRODID and @homewick UIDs, and names the calendar after the household', async () => {
     const made = await t.api<{ id: string }>('POST', '/api/events', {
       title: 'Swimming',
       allDay: false,
@@ -55,28 +57,28 @@ describe('calendar feeds keep their identity', () => {
     const res = await t.app.inject({ method: 'GET', url: new URL(info.body.icsUrl).pathname });
     expect(res.statusCode).toBe(200);
     const lines = unfold(res.body);
-    expect(lines).toContain('PRODID:-//Hearth//Family Hub//EN');
-    expect(lines).toContain(`UID:${made.body.id}@hearth`);
+    expect(lines).toContain('PRODID:-//Homewick//Family Hub//EN');
+    expect(lines).toContain(`UID:${made.body.id}@homewick`);
     expect(lines).toContain('X-WR-CALNAME:Test Family');
-    // The file name subscribers may have saved is unchanged too.
-    expect(res.headers['content-disposition']).toBe('inline; filename="hearth.ics"');
+    expect(res.headers['content-disposition']).toBe('inline; filename="homewick.ics"');
+    expect(res.body).not.toMatch(/hearth/i);
   });
 
   it('falls back to the product name, not Hearth, when the household has no name', () => {
     const lines = unfold(buildIcs({ name: '', timezone: 'Europe/London', events: [], categories: [], members: [], birthdayCategoryId: null }));
     expect(lines).toContain('X-WR-CALNAME:Homewick');
     expect(lines.filter((l) => l.startsWith('NAME:')).every((l) => l === 'NAME:Homewick')).toBe(true);
-    expect(lines).toContain('PRODID:-//Hearth//Family Hub//EN');
+    expect(lines).toContain('PRODID:-//Homewick//Family Hub//EN');
   });
 
-  it('keeps the Discover feeds’ PRODID', () => {
+  it('uses the Homewick PRODID for Discover feeds', () => {
     const lines = unfold(buildFeed({ name: 'Homewick: Member days', description: 'Found by Homewick Discover', timezone: 'Europe/London', items: [] }));
-    expect(lines).toContain('PRODID:-//Hearth//Discover//EN');
+    expect(lines).toContain('PRODID:-//Homewick//Discover//EN');
     expect(lines).toContain('X-WR-CALNAME:Homewick: Member days');
   });
 });
 
-describe('sign-ins and monitoring keep their names', () => {
+describe('sign-ins carry over to the new cookie names', () => {
   let t: TestApp;
   beforeAll(async () => {
     t = await createTestApp();
@@ -85,14 +87,32 @@ describe('sign-ins and monitoring keep their names', () => {
     await t.close();
   });
 
-  it('uses the hearth_session cookie, so nobody is signed out and no wall display loses its pairing', async () => {
-    expect(COOKIE).toBe('hearth_session');
-    expect(t.cookie).toMatch(/(^|; )hearth_session=.+/);
+  it('signs in with the homewick_session and homewick_device cookies', async () => {
+    expect([COOKIE, DEVICE_COOKIE]).toEqual(['homewick_session', 'homewick_device']);
+    expect(t.cookie).toMatch(/(^|; )homewick_session=.+/);
+    expect(t.cookie).toMatch(/(^|; )homewick_device=.+/);
     const me = await t.app.inject({ method: 'GET', url: '/api/auth/status', headers: { cookie: t.cookie } });
     expect((me.json() as { session: unknown }).session).not.toBeNull();
   });
 
-  it('still answers the health check as "hearth" (the Android app and uptime checks look for it)', async () => {
+  it('keeps a sign-in from before 0.8.7: the old cookies still work and are copied to the new names', async () => {
+    expect([LEGACY_COOKIE, LEGACY_DEVICE_COOKIE]).toEqual(['hearth_session', 'hearth_device']);
+    // The same credentials, as a browser signed in before 0.8.7 holds them.
+    const old = t.cookie.replace(/(^|; )homewick_session=/, '$1hearth_session=').replace(/(^|; )homewick_device=/, '$1hearth_device=');
+    expect(old).not.toMatch(/homewick_/);
+    const res = await t.app.inject({ method: 'GET', url: '/api/members', headers: { cookie: old } });
+    expect(res.statusCode).toBe(200);
+    const set = res.cookies;
+    expect(set.find((c) => c.name === 'homewick_session')?.value).toBe(/hearth_session=([^;]+)/.exec(old)![1]);
+    expect(set.find((c) => c.name === 'homewick_device')?.value).toBe(/hearth_device=([^;]+)/.exec(old)![1]);
+    // The old ones are left to expire by themselves, so going back to an earlier release keeps people signed in.
+    for (const name of ['hearth_session', 'hearth_device']) expect(set.find((c) => c.name === name), name).toBeUndefined();
+    // Signing out clears both names.
+    const out = await t.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: old } });
+    expect(out.cookies.filter((c) => c.value === '').map((c) => c.name).sort()).toEqual(expect.arrayContaining(['hearth_session', 'homewick_session']));
+  });
+
+  it('still answers the health check as "hearth": Android apps from before 0.8.7 only connect to that', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/health' });
     expect(res.json()).toMatchObject({ ok: true, name: 'hearth' });
   });
@@ -155,7 +175,7 @@ describe('Android app', () => {
         if (e.isDirectory()) walk(r);
         else if (/\.(java|xml|ts|mjs|js|json|html|css|gradle)$/.test(e.name)) {
           read(r).split('\n').forEach((line, i) => {
-            if (/hearth/i.test(line.replace(/data\.name === 'hearth'|"hearth" is the server's fixed API name/g, ''))) found.push(`${r}:${i + 1}`);
+            if (/hearth/i.test(line.replace(/data\.name === 'hearth'|"hearth" on servers that have not switched yet/g, ''))) found.push(`${r}:${i + 1}`);
           });
         }
       }

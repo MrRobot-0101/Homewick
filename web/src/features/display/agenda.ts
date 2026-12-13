@@ -11,7 +11,7 @@
  *  - the family typed the same thing into the calendar by hand: an event or holiday on the same
  *    day whose title is the same words, or contains them whole ("Christmas" / "Christmas Day").
  */
-import type { AgendaItem, EventOccurrence, Holiday, IsoDate } from '@hearth/shared';
+import type { AgendaItem, EventOccurrence, Holiday, IsoDate } from '@homewick/shared';
 import { occursOn } from './time';
 
 /** Lower-case words only: emoji, punctuation and the kind of apostrophe do not make two titles different. */

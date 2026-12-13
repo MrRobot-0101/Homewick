@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Plus, Zap } from 'lucide-react';
-import type { EnergyComparison, RenewalView } from '@hearth/shared';
+import type { EnergyComparison, RenewalView } from '@homewick/shared';
 import { useModuleEnabled } from '../../shell/areas';
 import { Button, EmptyState, LoadingBlock, Page, SectionTitle, toast, toastError } from '../../ui';
 import { useEnergyComparison, useRenewals, useUpdateRenewal } from './api';

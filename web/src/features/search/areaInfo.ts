@@ -16,7 +16,7 @@ const OTHERS: Record<string, { label: string; icon: LucideIcon }> = {
 
 /**
  * Name and icon of the area a record belongs to ("lists" → Lists). Attached files read as Files; core things
- * (sign-ins, settings) read as Hearth.
+ * (sign-ins, settings) read as Homewick.
  */
 export function areaInfo(module: string): AreaInfo {
   const index = AREAS.findIndex((a) => a.module === module || a.to === `/${module}`);

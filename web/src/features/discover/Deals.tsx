@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { Clock, ExternalLink, MapPin, Tag } from 'lucide-react';
-import type { Deal, DealKind } from '@hearth/shared';
+import type { Deal, DealKind } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { Button, Card, EmptyState, LoadingBlock } from '../../ui';

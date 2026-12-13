@@ -19,7 +19,7 @@ import type {
   SmartSetupCandidate,
   SmartSetupThing,
   SmartSolar,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { AuthContext } from '../../core/types.js';
 import { heatingRange } from './access.js';
 import { listOf, openSince } from './alerts.js';

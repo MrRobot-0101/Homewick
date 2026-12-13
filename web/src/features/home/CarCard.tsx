@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { BatteryCharging, BatteryMedium, CalendarClock, Zap } from 'lucide-react';
 import clsx from 'clsx';
-import type { VehicleSummary } from '@hearth/shared';
+import type { VehicleSummary } from '@homewick/shared';
 import { inDays, useVehicleSummary } from './areas';
 import { HomeCard } from './parts';
 

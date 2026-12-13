@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
-import type { VehicleDetail } from '@hearth/shared';
+import type { VehicleDetail } from '@homewick/shared';
 import { Button, Card, Field, IconButton, SectionTitle, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { ApiRequestError } from '../../lib/api';
 import { calls, useAct } from './api';

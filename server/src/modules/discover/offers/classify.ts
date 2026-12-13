@@ -2,7 +2,7 @@
  * Deterministic offer rules: which kinds an offer is, the saving it states, the cost for two.
  * Keywords only, no AI. Every figure is computed from prices the offer itself gives.
  */
-import type { OfferKind } from '@hearth/shared';
+import type { OfferKind } from '@homewick/shared';
 
 const RULES: { kind: OfferKind; re: RegExp }[] = [
   { kind: 'ballot', re: /\bballots?\b|\bprize draw\b|\benter (?:the|our) draw\b|\bchance to win\b|\bwin (?:a pair of |two |2 )?tickets\b/i },

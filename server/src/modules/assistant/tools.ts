@@ -1,7 +1,7 @@
 /**
  * Ember's tools.
  *
- * Every tool is a thin wrapper over Hearth's own HTTP routes, called in-process
+ * Every tool is a thin wrapper over Homewick's own HTTP routes, called in-process
  * with the caller's session headers — so each permission and privacy rule is
  * enforced by the same code that serves the app. Tools speak household-local
  * time and names (not UTC and IDs) to the model, keep results small, and report
@@ -37,7 +37,7 @@ import type {
   Suggestion,
   TravelEstimate,
   WeatherForecast,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { daysBetween, fmtTime, isoLocal, oneLine, parseWhen, plural, shortDate, type ParsedWhen } from './format.js';
 import type { LlmTool } from './model.js';
@@ -162,7 +162,7 @@ export interface ApiResult<T> {
 
 export type Query = Record<string, string | number | undefined | null>;
 
-/** Call one of Hearth's own routes as the person Ember is talking to. Never throws. */
+/** Call one of Homewick's own routes as the person Ember is talking to. Never throws. */
 export async function call<T>(
   ctx: ToolContext,
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
@@ -1515,7 +1515,7 @@ const TOOL_DEFS: ToolDef[] = [
             estimatedYearlyCost: pounds(r.annualCost),
             ...(r.saving >= 0 ? { cheaperBy: pounds(r.saving) } : { dearerBy: pounds(-r.saving) }),
             ...(r.asOf ? { asOf: r.asOf } : {}),
-            // The price cap is a reference, never the household's own tariff; say when Hearth's figures are old.
+            // The price cap is a reference, never the household's own tariff; say when Homewick's figures are old.
             ...(r.source === 'price-cap' ? { isTheOfgemCapNotTheirTariff: true, ...(r.basis ? { capFiguresFor: r.basis } : {}), ...(r.periodTo ? { capPeriodEnds: r.periodTo } : {}) } : {}),
             ...(r.stale ? { outOfDate: 'These price-cap figures are for a period that has ended; say so and suggest checking Ofgem.' } : {}),
           })),
@@ -1610,7 +1610,7 @@ function notOffered(tool: ToolDef, who: Audience): string | null {
 /**
  * The tools offered to the person asking: nothing from an area the household has switched off, and
  * nothing that is only for grown-ups when a child is asking. This keeps the request small and the
- * choice clear — it is not the security boundary: every tool calls Hearth's own routes as that
+ * choice clear — it is not the security boundary: every tool calls Homewick's own routes as that
  * person, and the routes decide.
  */
 export function toolsFor(who: Audience): LlmTool[] {

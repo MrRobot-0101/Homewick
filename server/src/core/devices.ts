@@ -8,7 +8,7 @@
  *   lists, the areas it may not use listed as switched off, and nothing private (location, keys).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { DEFAULT_PALETTE, isPaletteId, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@hearth/shared';
+import { DEFAULT_PALETTE, isPaletteId, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@homewick/shared';
 import { layoutNow, layoutPlan, readLayouts } from './layouts.js';
 import { cleanModuleKeys, MODULE_KEYS } from './modules.js';
 import { cleanDisplayPanels, sanitiseSettings } from './settings.js';
@@ -16,7 +16,7 @@ import { entitled } from './licensing/index.js';
 
 /* ───────────────────────────── Device names ───────────────────────────── */
 
-/** "Chrome on Android", "Safari on iPhone", "Hearth app on Android", "Firefox on Windows". */
+/** "Chrome on Android", "Safari on iPhone", "Homewick app on Android", "Firefox on Windows". */
 export function describeDevice(userAgent: string): { kind: DeviceSession['kind']; device: string } {
   const ua = userAgent || '';
   const os = /iPhone/.test(ua)
@@ -94,7 +94,7 @@ export interface DisplayAccess {
 
 /** Which wall display is asking (null for a member's phone or browser, or when signed out). */
 export function displayAccess(req: FastifyRequest): DisplayAccess | null {
-  return req.auth?.role === 'display' ? (req.hearthDisplay ?? null) : null;
+  return req.auth?.role === 'display' ? (req.homewickDisplay ?? null) : null;
 }
 
 /** May this display use the area at all? (Always true for members.) */
@@ -188,6 +188,6 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
 declare module 'fastify' {
   interface FastifyRequest {
     /** The wall display asking, set by core auth (use `displayAccess(req)`). */
-    hearthDisplay: DisplayAccess | null;
+    homewickDisplay: DisplayAccess | null;
   }
 }

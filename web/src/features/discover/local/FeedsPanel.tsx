@@ -1,5 +1,5 @@
 import { Copy, Link2, RefreshCw, Trash2 } from 'lucide-react';
-import type { DiscoverFeedLink } from '@hearth/shared';
+import type { DiscoverFeedLink } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, LoadingBlock, SectionTitle, toast } from '../../../ui';
 import { QueryError } from '../states';

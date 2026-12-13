@@ -1,4 +1,4 @@
-import type { ApiError, AssistantStreamEvent, ChatInput } from '@hearth/shared';
+import type { ApiError, AssistantStreamEvent, ChatInput } from '@homewick/shared';
 
 /** A failure worth showing to the person as Ember's own words. */
 export class ChatStreamError extends Error {}
@@ -86,7 +86,7 @@ export async function streamChat(input: ChatInput, signal: AbortSignal, onEvent:
     } catch {
       /* not JSON */
     }
-    if (res.status === 401 && body?.error === 'unauthenticated') window.dispatchEvent(new Event('hearth:unauthenticated'));
+    if (res.status === 401 && body?.error === 'unauthenticated') window.dispatchEvent(new Event('homewick:unauthenticated'));
     throw new ChatStreamError(body?.message || (res.status === 404 ? "I'm not quite set up on this Homewick yet." : 'Something went wrong on my side.'));
   }
 

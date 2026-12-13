@@ -8,10 +8,14 @@ import { api } from '../lib/api';
 import {
   API_CACHE,
   MEDIA_CACHE,
+  LEGACY_CACHES,
+  LEGACY_MSG_NAVIGATE,
   MSG_CLEAR_PRIVATE,
   MSG_NAVIGATE,
   MSG_SKIP_WAITING,
   SHARE_CACHE,
+  LEGACY_SHARE_MODIFIED_HEADER,
+  LEGACY_SHARE_NAME_HEADER,
   SHARE_MODIFIED_HEADER,
   SHARE_NAME_HEADER,
   SHARE_PREFIX,
@@ -149,7 +153,7 @@ export function registerServiceWorker(): void {
 
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     const data = event.data as Partial<NavigateMessage> | null;
-    if (data?.type === MSG_NAVIGATE && typeof data.url === 'string') navigateInApp(data.url);
+    if ((data?.type === MSG_NAVIGATE || (data?.type as string | undefined) === LEGACY_MSG_NAVIGATE) && typeof data?.url === 'string') navigateInApp(data.url);
   });
 
   const register = async () => {
@@ -178,7 +182,7 @@ export async function clearOfflineData(): Promise<void> {
 export async function forgetOfflineCopies(urls: string[]): Promise<void> {
   if (typeof caches === 'undefined' || !urls.length) return;
   try {
-    for (const name of [API_CACHE, MEDIA_CACHE]) {
+    for (const name of [API_CACHE, MEDIA_CACHE, ...LEGACY_CACHES]) {
       if (!(await caches.has(name))) continue;
       const cache = await caches.open(name);
       await Promise.all(urls.map((url) => cache.delete(url)));
@@ -206,11 +210,11 @@ async function readSharedFiles(): Promise<File[]> {
       const type = response.headers.get('Content-Type') || blob.type || 'application/octet-stream';
       let name = `shared-${files.length + 1}`;
       try {
-        name = decodeURIComponent(response.headers.get(SHARE_NAME_HEADER) ?? '') || name;
+        name = decodeURIComponent(response.headers.get(SHARE_NAME_HEADER) ?? response.headers.get(LEGACY_SHARE_NAME_HEADER) ?? '') || name;
       } catch {
         /* keep the fallback name */
       }
-      const lastModified = Number(response.headers.get(SHARE_MODIFIED_HEADER)) || Date.now();
+      const lastModified = Number(response.headers.get(SHARE_MODIFIED_HEADER) ?? response.headers.get(LEGACY_SHARE_MODIFIED_HEADER)) || Date.now();
       files.push(new File([blob], name, { type, lastModified }));
     }
     await caches.delete(SHARE_CACHE);
@@ -241,7 +245,7 @@ interface BeforeInstallPromptEvent extends Event {
   readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-/** True when Hearth is running as an installed app (home-screen icon) rather than in a browser tab. */
+/** True when Homewick is running as an installed app (home-screen icon) rather than in a browser tab. */
 export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: minimal-ui)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -301,7 +305,7 @@ export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unava
   }
 }
 
-/** `const { canInstall, installed, promptInstall } = useInstallPrompt()` — drives an "Install Hearth" button. */
+/** `const { canInstall, installed, promptInstall } = useInstallPrompt()` — drives an "Install Homewick" button. */
 export function useInstallPrompt(): InstallState & { promptInstall: typeof promptInstall } {
   const state = useSyncExternalStore(
     subscribeInstall,
@@ -317,7 +321,7 @@ export function useInstallPrompt(): InstallState & { promptInstall: typeof promp
 export type PushUnsupportedReason =
   /** Not https (or localhost): browsers only allow push on secure pages. */
   | 'insecure'
-  /** iPhone/iPad in Safari: push only works once Hearth is added to the Home Screen. */
+  /** iPhone/iPad in Safari: push only works once Homewick is added to the Home Screen. */
   | 'ios-needs-install'
   /** A development build, where no service worker is registered. */
   | 'no-service-worker'

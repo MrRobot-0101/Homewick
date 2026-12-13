@@ -16,7 +16,7 @@ import type {
   HouseProject,
   HouseSummary,
   HouseUtility,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { addMonths, daysBetween, houseCtx, isRealDate, monthsUntil, nextDayOfMonth, wholeMonthsBetween } from './common.js';
 import { looksPrivate } from './contacts.js';
@@ -645,7 +645,7 @@ describe('mortgage', () => {
 
     const overview = await t.api<HouseMortgageOverview>('GET', '/api/house/mortgage');
     expect(overview.body.property).toMatchObject({ value: 250_000, valuedOn: TODAY, purchasePrice: 245_000 });
-    // Nothing paid since the lender's figure on 1 December, so Hearth's estimate is the same.
+    // Nothing paid since the lender's figure on 1 December, so Homewick's estimate is the same.
     expect(overview.body.totals).toEqual({ balance: 197_950.4, estimatedBalance: 197_950.4, monthlyPayment: 1169.18, ltv: 79.2, equity: 52_049.6 });
     expect(overview.body.nextFixEnd).toMatchObject({ partId: part.body.id, date: '2028-06-01', stage: 'ok' });
   });
@@ -656,7 +656,7 @@ describe('mortgage', () => {
     expect(second.body).toMatchObject({ name: 'Mortgage part 2', balance: 30_000, balanceDate: TODAY, fixStage: 'window', allowanceYear: 'calendar' });
     await t.api('PUT', '/api/house/mortgage/property', { value: 240_000 });
     const overview = await t.api<HouseMortgageOverview>('GET', '/api/house/mortgage');
-    // The second part has no rate, so Hearth cannot estimate the total (and does not pretend to).
+    // The second part has no rate, so Homewick cannot estimate the total (and does not pretend to).
     expect(overview.body.totals).toEqual({ balance: 180_000, estimatedBalance: null, monthlyPayment: 1150, ltv: 75, equity: 60_000 });
     expect(overview.body.nextFixEnd).toMatchObject({ partId: second.body.id, daysLeft: 100, stage: 'window' });
     const summary = await t.api<HouseSummary>('GET', '/api/house/summary');
@@ -674,7 +674,7 @@ describe('mortgage', () => {
     const first = await t.api<HouseMortgageView>('POST', `${url}/overpayments`, { date: '2026-09-15', amount: 5000, note: 'Bonus' });
     expect(first.body.allowance).toMatchObject({ used: 5000, remaining: 15_000, warning: null });
     // The lender's figure is never made up: it stays the loan until a statement is entered. The
-    // overpayment comes off Hearth's estimate instead (a bit more than £5,000, as less interest builds up).
+    // overpayment comes off Homewick's estimate instead (a bit more than £5,000, as less interest builds up).
     expect(first.body).toMatchObject({ balance: 200_000, balanceDate: '2026-06-01' });
     expect(first.body.balances).toEqual([]);
     expect(before - first.body.estimatedBalance!).toBeGreaterThan(5000);

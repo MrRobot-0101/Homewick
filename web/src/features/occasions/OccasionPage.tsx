@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Bell, Pencil, Plus, Wallet } from 'lucide-react';
-import type { GiftRecipient, GiftRecipientGroup, ID, OccasionGiftsView } from '@hearth/shared';
+import type { GiftRecipient, GiftRecipientGroup, ID, OccasionGiftsView } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, toast, toastError } from '../../ui';

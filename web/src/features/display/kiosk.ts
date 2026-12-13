@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError } from '../../lib/api';
-import type { PaletteId } from '@hearth/shared';
+import type { PaletteId } from '@homewick/shared';
 import { pinAppearance } from '../../lib/theme';
 import type { DisplayMode } from './layout';
 import { displayServerHealthy, displayRefreshDelay } from './recovery';

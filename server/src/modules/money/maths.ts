@@ -4,7 +4,7 @@
  * Money is kept in whole pence everywhere inside the module and only turned into pounds
  * (two decimals) at the edge, so sums never drift by fractions of a penny.
  */
-import type { CostFrequency, SavingsGoalStatus, IsoDate } from '@hearth/shared';
+import type { CostFrequency, SavingsGoalStatus, IsoDate } from '@homewick/shared';
 
 /* ─────────────────────────────────── Pence ─────────────────────────────────── */
 

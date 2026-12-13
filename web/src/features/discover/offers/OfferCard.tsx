@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { BadgeCheck, Bookmark, BookmarkCheck, CalendarClock, CircleHelp, Clock, EyeOff, IdCard, MapPin, Sparkles, Ticket } from 'lucide-react';
-import type { Offer } from '@hearth/shared';
+import type { Offer } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Card, IconButton, useHeadingTag } from '../../../ui';
 import { KIND_EMOJI, KIND_LABELS, useOfferActions } from './data';

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Globe, Heart, PenLine, Plus, Search, Sparkles } from 'lucide-react';
-import type { RecipeImportResult } from '@hearth/shared';
+import type { RecipeImportResult } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, Checkbox, Chip, EmptyState, Field, LoadingBlock, Modal, Page, TextInput, toast, toastError } from '../../ui';
 import { importRecipe, useAddStarters, useRecipes, useStarterRecipes, useSuggestions, useSuitability } from './api';
@@ -188,7 +188,7 @@ export function RecipesPage() {
   );
 }
 
-/** Paste a link; Hearth reads the recipe off the page for you to check. Nothing is saved until you say so. */
+/** Paste a link; Homewick reads the recipe off the page for you to check. Nothing is saved until you say so. */
 function ImportModal({ onClose, onFound, onWrite }: { onClose: () => void; onFound: (r: RecipeImportResult) => void; onWrite: () => void }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);

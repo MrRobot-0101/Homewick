@@ -2,23 +2,23 @@
  * Google Calendar import and (optional) two-way sync.
  *
  * Each adult can connect their own Google account (OAuth authorization-code
- * flow) and bring chosen Google calendars into Hearth (by default 3 months
- * back to 12 months ahead). Hearth only writes to Google once that adult
- * switches on "Also send Hearth changes to Google". Samsung Calendar
+ * flow) and bring chosen Google calendars into Homewick (by default 3 months
+ * back to 12 months ahead). Homewick only writes to Google once that adult
+ * switches on "Also send Homewick changes to Google". Samsung Calendar
  * and Google Calendar on an Android phone both show the Google account's
  * calendars, so this covers both.
  *
  *   google.ts    the only code that talks to Google (plain fetch, injectable)
- *   mapping.ts   Google event ⇄ Hearth event (times, all-day, repeat rules)
+ *   mapping.ts   Google event ⇄ Homewick event (times, all-day, repeat rules)
  *   store.ts     accounts + tokens, linked calendars, event ↔ Google event rows
  *   sync.ts      the engine: pull with sync tokens, queued push, conflicts — read its header
  *   routes.ts    /api/gcal/*
  *   state.ts     per-app state; tests script `fetch` and the clock through it
  *
  * Needs a Google OAuth client (Settings → Integrations) and an https address
- * for Hearth: see docs/INTEGRATIONS.md.
+ * for Homewick: see docs/INTEGRATIONS.md.
  */
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { calendarHooks } from '../calendar/hooks.js';
 import { revokeToken } from './google.js';
 import { registerRoutes } from './routes.js';
@@ -31,7 +31,7 @@ export { gcalState };
 /** How often each linked calendar is checked for changes made at Google. */
 const PULL_EVERY_MS = 5 * 60_000;
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'gcal',
   migrations,
   register(app) {
@@ -67,7 +67,7 @@ const mod: HearthModule = {
     });
 
     // A member removed: their Google account and links went with them (the tokens are gone from here).
-    // Read-only events that came only from their calendars are kept as ordinary Hearth events, not left
+    // Read-only events that came only from their calendars are kept as ordinary Homewick events, not left
     // stranded as read-only copies of a calendar nobody follows any more.
     const strandedEvents = app.db.prepare(
       `SELECT id FROM calendar_events WHERE source = 'feed' AND feed_id IS NULL AND id NOT IN (SELECT event_id FROM gcal_event_links)`,

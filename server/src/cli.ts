@@ -1,5 +1,5 @@
 /**
- * Hearth's command line, for the person who looks after the server.
+ * Homewick's command line, for the person who looks after the server.
  *
  *   node --import tsx src/cli.ts reset-pin "<name>"
  *
@@ -12,7 +12,7 @@
  * device, so a household whose parents have lost every trusted device (or forgotten their PINs) can get
  * back in. Only someone who can run commands on the server can make one: knowing the household's
  * address is never enough. For anyone else it is an ordinary reset link, and a parent still approves
- * the device it is opened on. It works while Hearth is running. See "Recovery" in docs/SECURITY.md.
+ * the device it is opened on. It works while Homewick is running. See "Recovery" in docs/SECURITY.md.
  */
 import fs from 'node:fs';
 import path from 'node:path';

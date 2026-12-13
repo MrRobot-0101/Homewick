@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { differenceInCalendarDays, format, formatDistanceToNowStrict } from 'date-fns';
-import type { ActivityPage, ID, PlatformRetention } from '@hearth/shared';
+import type { ActivityPage, ID, PlatformRetention } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 
 export interface ActivityFilters {

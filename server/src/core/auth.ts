@@ -22,7 +22,7 @@ import type {
   Session,
   SessionRole,
   StepUpGrant,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import type { AuthContext, Migration } from './types.js';
 import { badRequest, forbidden, httpError, isTimeZone, newId, notFound, nowIso, originOf, parse, secureCookie, TIME_ZONE_MESSAGE } from './util.js';
 import { moduleForPath } from './modules.js';
@@ -35,7 +35,9 @@ import { isDemoDataDir, networkGuardActive } from './demo.js';
 
 export { hashPin, isWeakPin, verifyPin } from './pins.js';
 
-export const COOKIE = 'hearth_session';
+export const COOKIE = 'homewick_session';
+/** The session cookie's name before 0.8.7: still accepted once, then replaced by COOKIE (nobody is signed out). */
+export const LEGACY_COOKIE = 'hearth_session';
 /** A phone or browser that has not been used for this long is signed out. */
 export const SESSION_IDLE_DAYS = 60;
 /** …and every sign-in ends after this long, used or not. */
@@ -52,7 +54,9 @@ export const RESET_HOURS = 24;
 export const RECOVERY_MINUTES = 30;
 /** A step-up token is good for one request within this long. */
 export const STEP_UP_MS = 2 * 60_000;
-export const STEP_UP_HEADER = 'x-hearth-step-up';
+export const STEP_UP_HEADER = 'x-homewick-step-up';
+/** Sent by web apps from before 0.8.7 that are still open or cached. */
+export const LEGACY_STEP_UP_HEADER = 'x-hearth-step-up';
 /** Areas that are for grown-ups only, all of them (see "Privacy rules" in docs/ARCHITECTURE.md). */
 const ADULT_AREAS: ReadonlySet<ModuleKey> = new Set<ModuleKey>(['money', 'vehicles', 'renewals']);
 const DAY = 86_400_000;
@@ -328,12 +332,12 @@ function identify(req: FastifyRequest, opts: { adult?: boolean }, consume: boole
     if (opts.adult && member.role === 'child') throw forbidden('Only a grown-up can do that');
     return { memberId: member.id, role: member.role, name: member.name, viaDisplay: false };
   }
-  if (req.hearthDisplay && !req.hearthDisplay.config.allowStepUp) {
+  if (req.homewickDisplay && !req.homewickDisplay.config.allowStepUp) {
     throw httpError(403, 'step_up_off', 'This can’t be done on this display. Use your phone instead.');
   }
-  const raw = req.headers[STEP_UP_HEADER];
+  const raw = req.headers[STEP_UP_HEADER] ?? req.headers[LEGACY_STEP_UP_HEADER];
   const token = Array.isArray(raw) ? raw[0] : raw;
-  const store = app.hearthAuth.stepUps;
+  const store = app.homewickAuth.stepUps;
   const key = token ? sha256(token) : '';
   const entry = key ? store.get(key) : undefined;
   if (!entry || entry.sessionId !== auth.sessionId || entry.expiresAt < Date.now()) {
@@ -349,7 +353,7 @@ function identify(req: FastifyRequest, opts: { adult?: boolean }, consume: boole
 
 /**
  * Who is doing this sensitive action? On a phone or browser: the signed-in member. On a wall display:
- * the member whose step-up token came with the request in `X-Hearth-Step-Up` — used up by this call,
+ * the member whose step-up token came with the request in `X-Homewick-Step-Up` — used up by this call,
  * so call it once, before changing anything. Throws 403 `step_up_required` without a valid token,
  * `step_up_off` when the display does not allow it, and `forbidden` for a child when `adult` is set.
  */
@@ -392,7 +396,7 @@ export function registerAuth(app: FastifyInstance): void {
     stepUps: new Map(),
     confirmParent: (req, pin) => confirmParent(req, pin),
   };
-  app.decorate('hearthAuth', internals);
+  app.decorate('homewickAuth', internals);
 
   const memberRow = (id: string) => q.member.get(id) as MemberRow | undefined;
   const allMembers = () => (q.members.all() as MemberRow[]).map(toMember);
@@ -474,7 +478,7 @@ export function registerAuth(app: FastifyInstance): void {
     req.auth = { sessionId: id, role, memberId };
     if (displayLinkId) {
       const link = q.displayLink.get(displayLinkId) as { id: string; name: string; config: string } | undefined;
-      req.hearthDisplay = link ? { id: link.id, name: link.name, config: parseConfig(link.config) } : null;
+      req.homewickDisplay = link ? { id: link.id, name: link.name, config: parseConfig(link.config) } : null;
     }
   }
 
@@ -487,8 +491,9 @@ export function registerAuth(app: FastifyInstance): void {
   const devices = createDeviceStore(app);
 
   function resolve(req: FastifyRequest, reply: FastifyReply): AuthContext | null {
-    req.hearthDevice = devices.fromRequest(req);
-    // A reverse proxy in front of Hearth may use the Authorization header for its own purposes,
+    req.homewickDevice = devices.fromRequest(req);
+    if (req.homewickDevice) devices.carryOver(req, reply);
+    // A reverse proxy in front of Homewick may use the Authorization header for its own purposes,
     // so a bearer token that is not one of ours falls back to the session cookie instead of failing.
     const lookup = (token: string | undefined): SessionRow | null => {
       if (!token || token.length > 100) return null;
@@ -504,9 +509,17 @@ export function registerAuth(app: FastifyInstance): void {
     const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
     let s = lookup(bearer);
     let fromCookie = false;
+    let legacyToken: string | undefined;
     if (!s) {
       s = lookup(req.cookies[COOKIE]);
       fromCookie = Boolean(s);
+    }
+    if (!s && req.cookies[LEGACY_COOKIE]) {
+      s = lookup(req.cookies[LEGACY_COOKIE]);
+      if (s) {
+        fromCookie = true;
+        legacyToken = req.cookies[LEGACY_COOKIE];
+      }
     }
     if (!s) return null;
 
@@ -517,25 +530,26 @@ export function registerAuth(app: FastifyInstance): void {
       trust.expireOld();
       device = devices.byId(device.id);
     }
-    if (device?.status === 'pending' && device.requested_via === 'migrated' && !req.hearthDevice) {
+    if (device?.status === 'pending' && device.requested_via === 'migrated' && !req.homewickDevice) {
       // Signed in before trusted devices, and not an admin's own: signed out here, this browser now waits for
       // an admin's approval (it is told so, and collects its credential once approved).
       trust.adoptMigrated(req, reply, device);
       q.deleteSession.run(s.id);
       reply.clearCookie(COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_COOKIE, { path: '/' });
       return null;
     }
     if (!device || device.status !== 'approved') {
       q.deleteSession.run(s.id);
       return null;
     }
-    if (!device.token_hash && device.requested_via === 'migrated' && !req.hearthDevice) {
+    if (!device.token_hash && device.requested_via === 'migrated' && !req.homewickDevice) {
       // Signed in before trusted devices existed: an admin's own (still to be confirmed with their PIN), or one an
       // admin has approved since. This session vouches for its browser, once: the credential goes to it.
       devices.issue(req, reply, device.id);
-      req.hearthDevice = devices.byId(device.id) ?? null;
+      req.homewickDevice = devices.byId(device.id) ?? null;
       activity(req, { action: 'device-kept', recordType: 'device', recordId: device.id, summary: `${device.kind === 'display' ? 'A wall display' : deviceOf(req)} signed in before trusted devices ${unverifiedMigrated(device) ? 'is waiting for its admin to confirm their PIN on it' : 'was kept as a trusted device, as an admin approved'}`, memberId: s.member_id });
-    } else if (req.hearthDevice?.id !== device.id) {
+    } else if (req.homewickDevice?.id !== device.id) {
       return null;
     }
     if (unverifiedMigrated(device)) {
@@ -549,13 +563,18 @@ export function registerAuth(app: FastifyInstance): void {
       }
     }
 
+    // Signed in before 0.8.7: the same sign-in carries on under the new cookie name. The old cookie is left to
+    // expire by itself, so going back to an earlier release keeps people signed in (signing out clears both).
+    if (legacyToken) {
+      setSessionCookie(req, reply, legacyToken, s.display_link_id ? new Date(Date.now() + DISPLAY_COOKIE_DAYS * DAY) : memberExpiry(s.created_at, Date.parse(s.last_seen_at)));
+    }
     if (Date.now() - Date.parse(s.last_seen_at) > 3_600_000) {
       const now = Date.now();
       const expires = s.display_link_id ? new Date(now + DISPLAY_COOKIE_DAYS * DAY) : memberExpiry(s.created_at, now);
       q.touchSession.run(new Date(now).toISOString(), expires.toISOString(), String(req.ip ?? '').slice(0, 64), s.id);
       devices.touch(device.id);
       // Keep a wall display's cookie fresh so the browser never drops it.
-      if (fromCookie && s.display_link_id) setSessionCookie(req, reply, req.cookies[COOKIE]!, expires);
+      if (fromCookie && s.display_link_id) setSessionCookie(req, reply, legacyToken ?? req.cookies[COOKIE]!, expires);
     }
     if (s.role === 'display') {
       const link = s.display_link_id ? (q.displayLink.get(s.display_link_id) as { id: string; name: string; config: string } | undefined) : undefined;
@@ -563,7 +582,7 @@ export function registerAuth(app: FastifyInstance): void {
         q.deleteSession.run(s.id);
         return null;
       }
-      req.hearthDisplay = { id: link.id, name: link.name, config: parseConfig(link.config) };
+      req.homewickDisplay = { id: link.id, name: link.name, config: parseConfig(link.config) };
     } else if (device.kind === 'display') {
       // A member session never lives on a wall display.
       q.deleteSession.run(s.id);
@@ -598,7 +617,7 @@ export function registerAuth(app: FastifyInstance): void {
     const row = memberRow(auth.memberId);
     if (!row || row.role === 'child' || !row.pin_hash) return null;
     if (row.pin_status === 'weak') return 'change';
-    if (row.pin_status === 'legacy' || unverifiedMigrated(req.hearthDevice)) return 'confirm';
+    if (row.pin_status === 'legacy' || unverifiedMigrated(req.homewickDevice)) return 'confirm';
     return null;
   };
 
@@ -634,8 +653,8 @@ export function registerAuth(app: FastifyInstance): void {
 
   /* ─────────────── Global guard for /api and /media ─────────────── */
   app.decorateRequest('auth', null);
-  app.decorateRequest('hearthDisplay', null);
-  app.decorateRequest('hearthDevice', null);
+  app.decorateRequest('homewickDisplay', null);
+  app.decorateRequest('homewickDevice', null);
   app.addHook('onRequest', async (req, reply) => {
     req.auth = resolve(req, reply);
     const path = req.url.split('?')[0] ?? '';
@@ -648,7 +667,7 @@ export function registerAuth(app: FastifyInstance): void {
     const cfg = req.routeOptions.config ?? {};
     if (cfg.public) {
       // Place search is for the first-run setup page; after that only trusted devices may use it.
-      if (path === '/api/geocode' && setupComplete() && ((!req.auth && !req.hearthDevice) || unverifiedMigrated(req.hearthDevice))) throw httpError(401, 'unauthenticated', 'Please sign in');
+      if (path === '/api/geocode' && setupComplete() && ((!req.auth && !req.homewickDevice) || unverifiedMigrated(req.homewickDevice))) throw httpError(401, 'unauthenticated', 'Please sign in');
       return;
     }
     if (!req.auth) throw httpError(401, 'unauthenticated', 'Please sign in');
@@ -661,7 +680,7 @@ export function registerAuth(app: FastifyInstance): void {
     if ((role === 'child' || role === 'display') && area && ADULT_AREAS.has(area)) throw forbidden('Only a grown-up can do that');
     if (role === 'display') {
       if (write && !cfg.displayWritable) throw forbidden('The wall display is read-only here');
-      const d = req.hearthDisplay;
+      const d = req.homewickDisplay;
       if (d && area && d.config.areas !== null && !d.config.areas.includes(area)) {
         throw httpError(403, 'display_area_off', 'This display isn’t set up to show that');
       }
@@ -674,7 +693,7 @@ export function registerAuth(app: FastifyInstance): void {
     // On an admin's device from before trusted devices that they have not yet confirmed: nothing at all beyond
     // confirming the PIN or signing out (not even the live stream, which says what changed in the household).
     if (pinUpdateOf(req)) {
-      const kept = unverifiedMigrated(req.hearthDevice);
+      const kept = unverifiedMigrated(req.homewickDevice);
       const allowedNow = path === '/api/auth/logout' || path === '/api/auth/pin-upgrade' || (path === '/api/stream' && !kept);
       const guarded = write || cfg.admin || cfg.adult || (area && ADULT_AREAS.has(area)) || path.startsWith('/api/security/') || path.startsWith('/api/auth/') || kept;
       if (!allowedNow && guarded) throw httpError(403, 'pin_update_required', 'Please update your PIN first.');
@@ -700,7 +719,7 @@ export function registerAuth(app: FastifyInstance): void {
     const auth = req.auth;
     if (!auth) return null;
     const row = auth.memberId ? memberRow(auth.memberId) : undefined;
-    const d = req.hearthDisplay;
+    const d = req.homewickDisplay;
     const update = pinUpdateOf(req);
     return {
       role: auth.role,
@@ -867,9 +886,9 @@ export function registerAuth(app: FastifyInstance): void {
       };
     }
     // The demo household is made up and resets itself: any visitor's browser is trusted at once (`demoAutoTrust`).
-    if (app.config.demo && !req.hearthDevice && demoAutoTrust()) trust.approveHere(req, reply, { via: 'demo', requestedBy: null });
+    if (app.config.demo && !req.homewickDevice && demoAutoTrust()) trust.approveHere(req, reply, { via: 'demo', requestedBy: null });
     const device = trust.standing(req, reply);
-    const here = req.hearthDevice;
+    const here = req.homewickDevice;
     if (!here) return untrustedStatus(true, device);
     // A trusted wall display signs itself back in (its sessions are its own).
     if (here.kind === 'display' && !req.auth && here.display_link_id && q.displayLink.get(here.display_link_id)) {
@@ -938,7 +957,7 @@ export function registerAuth(app: FastifyInstance): void {
 
   /** A device the household has approved for people (not a wall display), or a refusal saying why. */
   const memberDevice = (req: FastifyRequest): DeviceRow => {
-    const here = req.hearthDevice;
+    const here = req.homewickDevice;
     if (!here) throw httpError(403, 'device_not_trusted', 'This device needs a parent’s approval before anyone can sign in here.');
     if (here.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Sign in on your own phone or computer.');
     return here;
@@ -960,7 +979,7 @@ export function registerAuth(app: FastifyInstance): void {
     // An admin has just proved their PIN on this device: from before trusted devices, it is now trusted.
     if (unverifiedMigrated(here) && row.role === 'admin') {
       trust.verifyMigrated(here, row.id);
-      req.hearthDevice = devices.byId(here.id) ?? null;
+      req.homewickDevice = devices.byId(here.id) ?? null;
     }
     startSession(req, reply, row.role, row.id, null, here.id);
     activity(req, { action: 'signed-in', recordType: 'member', recordId: row.id, summary: `${row.name} signed in on ${deviceOf(req)}`, memberId: row.id });
@@ -972,6 +991,7 @@ export function registerAuth(app: FastifyInstance): void {
   app.post('/api/auth/logout', async (req, reply) => {
     if (req.auth) q.deleteSession.run(req.auth.sessionId);
     reply.clearCookie(COOKIE, { path: '/' });
+    reply.clearCookie(LEGACY_COOKIE, { path: '/' });
     return { ok: true };
   });
 
@@ -984,9 +1004,9 @@ export function registerAuth(app: FastifyInstance): void {
     if (!row?.pin_hash) throw badRequest('There is no PIN to update');
     checkPin(req, row, body.currentPin, 'updating PIN');
     // On their own device from before trusted devices, an admin's PIN is what keeps it trusted.
-    if (unverifiedMigrated(req.hearthDevice) && row.role === 'admin') {
-      trust.verifyMigrated(req.hearthDevice!, row.id);
-      req.hearthDevice = devices.byId(req.hearthDevice!.id) ?? null;
+    if (unverifiedMigrated(req.homewickDevice) && row.role === 'admin') {
+      trust.verifyMigrated(req.homewickDevice!, row.id);
+      req.homewickDevice = devices.byId(req.homewickDevice!.id) ?? null;
     }
     const now = memberRow(row.id)!;
     if (body.newPin) {
@@ -1005,7 +1025,7 @@ export function registerAuth(app: FastifyInstance): void {
   /* Step-up: someone identifies themselves on a wall display for one sensitive action. */
   app.post('/api/auth/step-up', { config: { displayWritable: true } }, async (req): Promise<StepUpGrant> => {
     const body = parse(z.object({ memberId: z.string().max(60), pin: z.string().max(12) }), req.body);
-    if (req.hearthDisplay && !req.hearthDisplay.config.allowStepUp) {
+    if (req.homewickDisplay && !req.homewickDisplay.config.allowStepUp) {
       throw httpError(403, 'step_up_off', 'This can’t be done on this display. Use your phone instead.');
     }
     const row = memberRow(body.memberId);
@@ -1058,7 +1078,7 @@ export function registerAuth(app: FastifyInstance): void {
       pin: pinAsk(inv, row),
       childPinsRequired: app.settings.get().security?.childPinsRequired === true,
       // Whether this device will need a parent's approval after joining (it does unless it is trusted already).
-      needsApproval: !req.hearthDevice && inv.kind !== 'recovery',
+      needsApproval: !req.homewickDevice && inv.kind !== 'recovery',
       member: row ? { id: row.id, name: row.name, color: row.color, avatar: row.avatar, hasPin: Boolean(row.pin_hash), role: row.role } : null,
       // "Someone new": the role an admin chose for them. The join page shows it; it cannot change it.
       newRole: row ? null : inviteRole(inv),
@@ -1067,7 +1087,7 @@ export function registerAuth(app: FastifyInstance): void {
 
   app.post('/api/auth/join', { config: { public: true } }, async (req, reply): Promise<JoinResult> => {
     const body = parse(z.object({ code: z.string().max(40), member: memberInput.optional(), pin: pinSchema.optional() }), req.body);
-    if (req.hearthDevice?.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Open the link on your own phone or computer.');
+    if (req.homewickDevice?.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Open the link on your own phone or computer.');
     const inv = liveInvite(body.code);
     // Someone's existing PIN is checked first, outside the transaction below, so a wrong one stays in the activity log.
     const invited = inv.member_id ? memberRow(inv.member_id) : undefined;
@@ -1116,7 +1136,7 @@ export function registerAuth(app: FastifyInstance): void {
     })();
     app.bus.publish('members');
 
-    let here = req.hearthDevice;
+    let here = req.homewickDevice;
     // A recovery link comes from the server's own command line: whoever holds it controls the server.
     if (!here && inv.kind === 'recovery') {
       here = trust.approveHere(req, reply, { via: 'recovery', requestedBy: member.id });
@@ -1180,7 +1200,10 @@ export function registerAuth(app: FastifyInstance): void {
     if (!s || (auth.role !== 'admin' && s.member_id !== auth.memberId)) throw notFound('No such device');
     q.deleteSession.run(s.id);
     app.bus.drop?.([s.id]);
-    if (s.id === auth.sessionId) reply.clearCookie(COOKIE, { path: '/' });
+    if (s.id === auth.sessionId) {
+      reply.clearCookie(COOKIE, { path: '/' });
+      reply.clearCookie(LEGACY_COOKIE, { path: '/' });
+    }
     const owner = s.member_id ? memberRow(s.member_id) : undefined;
     const label = s.display_link_id ? 'a wall display' : `${owner ? `${owner.name}'s ` : ''}${describeDevice(s.user_agent).device}`;
     activity(req, { action: 'signed-out-device', recordType: 'session', recordId: s.id, summary: `${label} was signed out` });
@@ -1274,7 +1297,7 @@ export function registerAuth(app: FastifyInstance): void {
   });
 
   app.get('/api/auth/display', async (req): Promise<DisplayInfo> => {
-    const d: DisplayAccess | null = req.auth?.role === 'display' ? req.hearthDisplay : null;
+    const d: DisplayAccess | null = req.auth?.role === 'display' ? req.homewickDisplay : null;
     if (!d) throw forbidden('Only a wall display can ask this');
     return effectiveDisplay(d, scheduleIfEntitled(app, app.settings.get()), readLayouts(db));
   });
@@ -1289,7 +1312,7 @@ export function registerAuth(app: FastifyInstance): void {
         ? (db.prepare('SELECT id, name FROM display_links WHERE key_hash = ?').get(sha256(req.query.key)) as { id: string; name: string } | undefined)
         : undefined;
     if (!link) throw httpError(401, 'bad_display_key', 'This display link is no longer valid');
-    if (!req.hearthDevice) trust.request(req, reply, { via: 'display-link', kind: 'display', requestedBy: null, displayLinkId: link.id });
+    if (!req.homewickDevice) trust.request(req, reply, { via: 'display-link', kind: 'display', requestedBy: null, displayLinkId: link.id });
     return reply.redirect('/');
   });
 
@@ -1467,6 +1490,6 @@ export function createResetLink(db: FastifyInstance['db'], memberId: ID, origin:
 declare module 'fastify' {
   interface FastifyInstance {
     /** Core auth's own state (step-up tokens). */
-    hearthAuth: AuthInternals;
+    homewickAuth: AuthInternals;
   }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { Check, Heart, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
-import type { BucketCategory, BucketListInput, BucketListItem, BucketSeason, ID } from '@hearth/shared';
+import type { BucketCategory, BucketListInput, BucketListItem, BucketSeason, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, AvatarStack, Button, Card, EmptyState, Field, IconButton, LoadingBlock, MemberPicker, Modal, Page, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';

@@ -26,8 +26,8 @@ import type {
   MedicinesTodayPerson,
   Member,
   SessionRole,
-} from '@hearth/shared';
-import { MEDICINE_FOLLOW_UP_MINUTES, MEDICINE_UNDO_MINUTES } from '@hearth/shared';
+} from '@homewick/shared';
+import { MEDICINE_FOLLOW_UP_MINUTES, MEDICINE_UNDO_MINUTES } from '@homewick/shared';
 import { localDate, localTime, notFound } from '../../core/util.js';
 import { doseState, jsonList, limitsOf, nextAllowedAt, scheduledOn } from './logic.js';
 

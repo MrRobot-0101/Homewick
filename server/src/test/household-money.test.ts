@@ -10,7 +10,7 @@
  * each bill once; the agenda must show each once on its day; reminders must go out once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgendaItem, AppNotification, CostItem, MoneyForecast, MoneySummary, RunningCosts } from '@hearth/shared';
+import type { AgendaItem, AppNotification, CostItem, MoneyForecast, MoneySummary, RunningCosts } from '@homewick/shared';
 import { runDailyReminders } from '../modules/renewals/index.js';
 import { renewalsState } from '../modules/renewals/state.js';
 import { as, family, noonOn, ok, plus, today, type Family } from './scenario-kit.js';

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import type { AgendaItem, CostItem, ID, IsoDate, OccasionSearchResult, SearchHit } from '@hearth/shared';
-import type { HearthModule } from '../../core/types.js';
+import type { AgendaItem, CostItem, ID, IsoDate, OccasionSearchResult, SearchHit } from '@homewick/shared';
+import type { HomewickModule } from '../../core/types.js';
 import { registerArchive, type ArchiveStore } from './archive.js';
 import { BUCKET_FILES, registerBucket, type BucketStore } from './bucket.js';
 import { shortDate, yearOf } from './dates.js';
@@ -309,7 +309,7 @@ export function tidyOccasions(app: FastifyInstance): number {
  * It is enforced in one place — `canSee()` in gifts.ts — and every route reads presents through it.
  * Notes on occasions have their own rule, in notes.ts.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'occasions',
   migrations,
   register(app) {

@@ -3,7 +3,7 @@
  * other OpenAI-compatible server. Differences between them are handled by capabilities, not guesses:
  * a model without tool calling is sent no tools; a provider without usage reporting gives estimates.
  */
-import type { EmberProviderKind, EmberProviderLocation } from '@hearth/shared';
+import type { EmberProviderKind, EmberProviderLocation } from '@homewick/shared';
 import { PROVIDER_CATALOG } from './catalog.js';
 import { providerFetch, readJson, sseEvents, type EndpointCheck } from './endpoint.js';
 import {

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { guardRecordsExist } from '../attachments/guard.js';
 import { createPetJobs } from './jobs.js';
 import { createPetsPlatform } from './platform.js';
@@ -28,7 +28,7 @@ export function petsRuntime(app: FastifyInstance): PetsRuntime {
  * is reported to the household agenda, which sends those reminders; what the pets cost goes to
  * the cost registry. Only time-of-day nudges (a feed, a dose, a walk) run from this module's own job.
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'pets',
   migrations: petMigrations,
   register(app) {

@@ -6,7 +6,7 @@ import sharp, { type Sharp } from 'sharp';
  * Taking a picture's location out on its way to someone, without touching the stored file.
  *
  * Phones write where a photo was taken into its EXIF "GPS" block (and sometimes into XMP as text).
- * Hearth keeps every upload exactly as it came in and removes the location whenever a picture is
+ * Homewick keeps every upload exactly as it came in and removes the location whenever a picture is
  * served, unless the person who owns it chose to keep it (a private album's setting, or the
  * uploader of an attachment). Renditions made by sharp (thumbnails, display copies, converted HEIC)
  * never carry metadata in the first place.

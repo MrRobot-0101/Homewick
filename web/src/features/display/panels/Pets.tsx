@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { Check } from 'lucide-react';
 import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ID, IsoDate, Member, PetDoseDue, PetMedication, PetsToday } from '@hearth/shared';
+import type { ID, IsoDate, Member, PetDoseDue, PetMedication, PetsToday } from '@homewick/shared';
 import { ApiRequestError } from '../../../lib/api';
 import { useMembers, useTimeFormatter } from '../../../lib/hooks';
 import { useStepUp } from '../../auth/StepUpDialog';

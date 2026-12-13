@@ -11,17 +11,17 @@
  * The start threshold sits above the stop threshold, so a machine idling between the two
  * neither starts a new cycle nor ends the current one.
  *
- * Watching a state sensor: a cycle starts on a word Hearth knows means "running" (or, when
+ * Watching a state sensor: a cycle starts on a word Homewick knows means "running" (or, when
  * the admin has ticked which of the sensor's own states mean running, on one of those) and
  * finishes when the sensor reaches a known idle or finished word (or, with ticked states, any
- * other state). A word Hearth does not recognise neither starts nor ends a cycle — Miele's
+ * other state). A word Homewick does not recognise neither starts nor ends a cycle — Miele's
  * "on" or "programmed" and Home Connect's "error" must not produce a "finished" message.
  * "unavailable"/"unknown" are always ignored — a Wi-Fi drop is not the end of the wash.
  *
  * "Finished at …" is kept until the next cycle is under way, the door is opened, or twelve
  * hours pass.
  */
-import type { SmartApplianceConfig, SmartApplianceState } from '@hearth/shared';
+import type { SmartApplianceConfig, SmartApplianceState } from '@homewick/shared';
 
 export type CyclePhase = 'idle' | 'starting' | 'running' | 'pausing' | 'finished';
 
@@ -86,7 +86,7 @@ export const stateKey = (state: string): string => state.trim().toLowerCase().re
 
 /**
  * How a state sensor's word reads: null = it tells us nothing (ignore it).
- * `running`: the sensor's own states the admin ticked as "running" (empty = Hearth's own list).
+ * `running`: the sensor's own states the admin ticked as "running" (empty = Homewick's own list).
  * `binary`: an on/off sensor ("on" = running).
  */
 export function readStateWord(state: string, opts: { running?: string[]; binary?: boolean } = {}): 'running' | 'idle' | 'finished' | null {

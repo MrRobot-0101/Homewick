@@ -1,8 +1,8 @@
 {
-  "name": "hearth",
+  "name": "homewick",
   "private": true,
   "license": "Elastic-2.0",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "description": "Hearth — a self-hosted family calendar, lists, chores, photos and wall display",
   "workspaces": [
     "packages/shared",

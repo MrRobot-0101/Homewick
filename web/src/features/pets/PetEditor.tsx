@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Pet, PetInput, PetSex, PetSpecies } from '@hearth/shared';
+import type { Pet, PetInput, PetSex, PetSpecies } from '@homewick/shared';
 import { Button, Checkbox, ColorPicker, EmojiPicker, Field, Modal, SegmentedControl, Select, Switch, TextArea, TextInput, confirmDialog, toast } from '../../ui';
 import { useMembers } from '../../lib/hooks';
 import { petsApi, usePetsAction } from './api';

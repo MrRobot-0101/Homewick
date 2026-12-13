@@ -1,6 +1,6 @@
 /** Shared request validation for the money module. */
 import { z } from 'zod';
-import type { IsoDate } from '@hearth/shared';
+import type { IsoDate } from '@homewick/shared';
 import { badRequest } from '../../core/util.js';
 import { dayOfMonth, FREQUENCIES, isRealDate, nextDayOfMonth, REGULAR_FREQUENCIES } from './maths.js';
 

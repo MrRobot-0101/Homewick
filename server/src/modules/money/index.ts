@@ -1,4 +1,4 @@
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { guardRecordsExist } from '../attachments/guard.js';
 import { registerBudget } from './budget.js';
 import { createEngine } from './engine.js';
@@ -15,7 +15,7 @@ import { registerViews } from './views.js';
  * running costs and a twelve-month forecast. Adults only throughout. Topic: `money`.
  *
  * Costs come from three places: the family's own regular payments (kept here), the renewals
- * module, and whatever the other modules report into the household registry. Hearth never
+ * module, and whatever the other modules report into the household registry. Homewick never
  * connects to a bank — every figure is typed in or estimated, and estimates are marked.
  *
  *   maths.ts      pence, frequencies, schedules, splits, debt simplification, goal progress (pure)
@@ -28,7 +28,7 @@ import { registerViews } from './views.js';
  *   views.ts      upcoming, subscriptions, contracts, running costs, forecast, summary + alerts
  *   providers.ts  what Money reports to the household registry (costs and agenda)
  */
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'money',
   migrations: moneyMigrations,
   register(app) {

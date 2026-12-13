@@ -16,7 +16,7 @@ const MAX_ITEMS = 3;
  * Today-page card: the renewals that want attention now (overdue, due soon or
  * in their shop-around window) and a line about energy when it is worth a
  * look. Grown-ups only; renders nothing when all is quiet, while loading, or
- * if this part of Hearth cannot be reached.
+ * if this part of Homewick cannot be reached.
  */
 export function RenewalsCard() {
   const { isAdult } = useAuth();

@@ -1,5 +1,5 @@
 /**
- * Every DVLA look-up goes through here, so that Hearth stays a polite, light user of DVLA's
+ * Every DVLA look-up goes through here, so that Homewick stays a polite, light user of DVLA's
  * Vehicle Enquiry Service whoever (or whatever) is asking:
  *
  *  - a cache: an answer for a registration is kept for a day (per key), so the add-a-car form, the
@@ -14,7 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { DvlaLookup } from '@hearth/shared';
+import type { DvlaLookup } from '@homewick/shared';
 import { lookupVehicle, normaliseRegistration } from './dvla.js';
 import { stateKeys, vehiclesState } from './state.js';
 

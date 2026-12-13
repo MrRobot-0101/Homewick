@@ -6,7 +6,7 @@
  * Everything here is a pure function of what Home Assistant reported, so it is easy to test
  * and safe to re-run: a re-scan never overrides a choice an admin has made.
  */
-import type { SmartApplianceInput, SmartApplianceKind, SmartEnergyRole, SmartThingKind } from '@hearth/shared';
+import type { SmartApplianceInput, SmartApplianceKind, SmartEnergyRole, SmartThingKind } from '@homewick/shared';
 import type { HaEntityEntry, HaState } from './ha.js';
 
 export interface Classified {

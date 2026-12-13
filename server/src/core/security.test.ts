@@ -11,7 +11,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import type { AuthStatus, Member, TrustedDevicesView } from '@hearth/shared';
+import type { AuthStatus, Member, TrustedDevicesView } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly as deviceOnlyOf, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { authMigrations, createResetLink, hashPin, RECOVERY_MINUTES } from './auth.js';
@@ -256,7 +256,7 @@ describe('existing households: PIN update on the next visit', () => {
       .run(id, status, memberId, status === 'approved' ? '2026-01-01' : null, expires);
     t.app.db.prepare(`UPDATE sessions SET device_id = ? WHERE member_id = ?`).run(id, memberId);
   };
-  const sessionOnly = (cookie: string) => cookie.split('; ').filter((p) => p.startsWith('hearth_session=')).join('; ');
+  const sessionOnly = (cookie: string) => cookie.split('; ').filter((p) => p.startsWith('homewick_session=')).join('; ');
 
   it('an admin’s browser from before is kept only once they confirm their PIN on it; a copy elsewhere never works', async () => {
     const jo = await t.addMember({ name: 'Jo', role: 'admin' });
@@ -266,7 +266,7 @@ describe('existing households: PIN update on the next visit', () => {
 
     // Still signed in, but nothing at all until the PIN is confirmed, even with a PIN that meets today's rules.
     const status = await laptop.status();
-    expect(laptop.jar).toContain('hearth_device=');
+    expect(laptop.jar).toContain('homewick_device=');
     expect(status.body.session).toMatchObject({ member: { id: jo.member.id }, pinUpdate: 'confirm' });
     for (const url of ['/api/lists', '/api/members', '/api/security/devices', '/api/calendar/export', '/api/settings', '/api/stream', '/api/notifications']) {
       expect((await laptop.send('GET', url)).body.error, url).toBe('pin_update_required');
@@ -280,7 +280,7 @@ describe('existing households: PIN update on the next visit', () => {
     // A copy of the session on another browser is refused.
     expect((await new Browser(t.app, sessionOnly(jo.cookie)).send('GET', '/api/lists')).status).toBe(401);
     // Nobody else may sign in on it in the meantime.
-    expect((await new Browser(t.app, laptop.jar.split('; ').filter((p) => p.startsWith('hearth_device=')).join('; ')).send('POST', '/api/auth/login', { memberId: sam.member.id, pin: TEST_PIN })).body.error).toBe(
+    expect((await new Browser(t.app, laptop.jar.split('; ').filter((p) => p.startsWith('homewick_device=')).join('; ')).send('POST', '/api/auth/login', { memberId: sam.member.id, pin: TEST_PIN })).body.error).toBe(
       'device_not_trusted',
     );
 
@@ -317,7 +317,7 @@ describe('existing households: PIN update on the next visit', () => {
     expect(t.app.db.prepare(`SELECT pin_hash, (SELECT decided_at FROM devices WHERE id = 'mig-x') AS decided FROM members WHERE id = ?`).get(jo.member.id)).toEqual({ pin_hash: null, decided: null });
     // Its session is gone, and nobody can sign in there without a PIN.
     expect(t.app.db.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE member_id = ?`).get(jo.member.id)).toEqual({ n: 0 });
-    const device = laptop.jar.split('; ').filter((p) => p.startsWith('hearth_device=')).join('; ');
+    const device = laptop.jar.split('; ').filter((p) => p.startsWith('homewick_device=')).join('; ');
     if (device) expect((await new Browser(t.app, device).send('POST', '/api/auth/login', { memberId: jo.member.id })).body.error).toBe('device_not_trusted');
   });
 
@@ -328,8 +328,8 @@ describe('existing households: PIN update on the next visit', () => {
     const phone = new Browser(t.app, sessionOnly(sam.cookie), PHONE);
 
     expect((await phone.send('GET', '/api/members')).status).toBe(401);
-    expect(phone.jar).not.toContain('hearth_session=');
-    expect(phone.jar).toContain('hearth_device_request=');
+    expect(phone.jar).not.toContain('homewick_session=');
+    expect(phone.jar).toContain('homewick_device_request=');
     const waiting = await phone.status();
     expect(waiting.body).toMatchObject({ householdName: '', members: [], device: { status: 'pending', via: 'migrated' } });
 
@@ -343,7 +343,7 @@ describe('existing households: PIN update on the next visit', () => {
     expect((await new Browser(t.app, kit.cookie).send('POST', '/api/security/devices/mig-x/approve', { parentPin: TEST_PIN })).status).toBe(403);
     expect((await t.api('POST', '/api/security/devices/mig-x/approve', { parentPin: TEST_PIN })).status).toBe(200);
     expect((await phone.status()).body.device.status).toBe('approved');
-    expect(phone.jar).toContain('hearth_device=');
+    expect(phone.jar).toContain('homewick_device=');
     expect((await phone.send('POST', '/api/auth/login', { memberId: sam.member.id, pin: TEST_PIN })).status).toBe(200);
   });
 
@@ -353,7 +353,7 @@ describe('existing households: PIN update on the next visit', () => {
     expect((await t.api('POST', '/api/security/devices/mig-x/approve', { parentPin: TEST_PIN })).status).toBe(200);
     const phone = new Browser(t.app, sessionOnly(sam.cookie), PHONE);
     expect((await phone.send('GET', '/api/members')).status).toBe(200);
-    expect(phone.jar).toContain('hearth_device=');
+    expect(phone.jar).toContain('homewick_device=');
   });
 
   it('a wall display from before waits for an admin, then shows the dashboard again', async () => {
@@ -366,7 +366,7 @@ describe('existing households: PIN update on the next visit', () => {
     t.app.db
       .prepare(`INSERT INTO sessions (id, token_hash, role, member_id, display_link_id, device_id, created_at, last_seen_at, expires_at) VALUES ('sd', ?, 'display', NULL, ?, 'mig-d', ?, ?, ?)`)
       .run(crypto.createHash('sha256').update(token).digest('hex'), link.body.id, new Date().toISOString(), new Date().toISOString(), expires);
-    const screen = new Browser(t.app, `hearth_session=${token}`);
+    const screen = new Browser(t.app, `homewick_session=${token}`);
     expect((await screen.status()).body.device).toMatchObject({ status: 'pending', kind: 'display', via: 'migrated' });
     expect((await t.api('POST', '/api/security/devices/mig-d/approve', { parentPin: TEST_PIN })).status).toBe(200);
     const after = await screen.status();
@@ -432,10 +432,10 @@ describe('a device the household has not approved', () => {
   });
 
   it('a session cookie copied from a trusted device does not work on it', async () => {
-    const sessionOnly = t.cookie.split('; ').filter((p) => p.startsWith('hearth_session=')).join('; ');
+    const sessionOnly = t.cookie.split('; ').filter((p) => p.startsWith('homewick_session=')).join('; ');
     expect((await new Browser(t.app, sessionOnly).send('GET', '/api/members')).status).toBe(401);
     // A made-up device cookie is no better.
-    expect((await new Browser(t.app, `${sessionOnly}; hearth_device=made-up`).send('GET', '/api/members')).status).toBe(401);
+    expect((await new Browser(t.app, `${sessionOnly}; homewick_device=made-up`).send('GET', '/api/members')).status).toBe(401);
   });
 
   it('asking with a name and PIN: the same answer for an unknown name and a wrong PIN', async () => {
@@ -511,8 +511,8 @@ describe('trusted-device approval', () => {
     const requestCookie = phone.jar;
     const approved = await phone.status();
     expect(approved.body.device.status).toBe('approved');
-    expect(phone.jar).toContain('hearth_device=');
-    expect(phone.jar).not.toContain('hearth_device_request=');
+    expect(phone.jar).toContain('homewick_device=');
+    expect(phone.jar).not.toContain('homewick_device_request=');
     expect((await new Browser(t.app, requestCookie).status()).body.device.status).toBe('none');
     expect(approved.body.members.map((m) => m.name).sort()).toEqual(['Alex', 'Maya', 'Sam']);
     expect((await phone.send('POST', '/api/auth/login', { memberId: sam.member.id, pin: TEST_PIN })).status).toBe(200);
@@ -685,7 +685,7 @@ describe('pairing a phone or a wall display with a code', () => {
     expect(login.status).toBe(403);
     expect(login.body.error).toBe('display_device');
     // Its session is restored by the device credential alone (a display has nobody to sign it in).
-    const deviceOnly = wall.jar.split('; ').filter((p) => p.startsWith('hearth_device=')).join('; ');
+    const deviceOnly = wall.jar.split('; ').filter((p) => p.startsWith('homewick_device=')).join('; ');
     const restarted = new Browser(t.app, deviceOnly);
     expect((await restarted.status()).body.session?.role).toBe('display');
   });
@@ -698,7 +698,7 @@ describe('pairing a phone or a wall display with a code', () => {
     const wall = new Browser(t.app);
     const res = await wall.send('GET', `/api/auth/display-login?key=${key}`);
     expect(res.status).toBe(302);
-    expect(wall.jar).not.toContain('hearth_session=');
+    expect(wall.jar).not.toContain('homewick_session=');
     expect((await wall.status()).body.device).toMatchObject({ status: 'pending', via: 'display-link', kind: 'display' });
     const id = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests[0]!.id;
     await t.api('POST', `/api/security/devices/${id}/approve`, { parentPin: TEST_PIN });
@@ -815,7 +815,7 @@ describe('child profiles and device approvals are independent', () => {
     expect(joined.status).toBe(200);
     expect(joined.body.session).toBeNull();
     expect(joined.body.device).toMatchObject({ status: 'pending', via: 'invite' });
-    expect(phone.jar).not.toContain('hearth_session=');
+    expect(phone.jar).not.toContain('homewick_session=');
     const req = (await t.api<TrustedDevicesView>('GET', '/api/security/devices')).body.requests[0]!;
     expect(req.requestedBy?.name).toBe('Gran');
     await t.api('POST', `/api/security/devices/${req.id}/approve`, { parentPin: TEST_PIN });
@@ -953,7 +953,7 @@ describe('one household’s devices mean nothing to another', () => {
       expect((await send({ origin: 'https://ralph.homewick.app', 'sec-fetch-site': 'same-origin' })).statusCode).toBe(200);
       // The device cookie only travels with the household's own pages.
       const pair = await new Browser(t.app).send('POST', '/api/auth/device/request', { via: 'code' });
-      expect(String(pair.res.headers['set-cookie'])).toMatch(/hearth_device_request=[^;]+;.*HttpOnly;.*SameSite=Strict/i);
+      expect(String(pair.res.headers['set-cookie'])).toMatch(/homewick_device_request=[^;]+;.*HttpOnly;.*SameSite=Strict/i);
     } finally {
       await t.close();
     }
@@ -1099,13 +1099,13 @@ describe('a reverse proxy’s word is taken only from a proxy Homewick trusts', 
         payload: { householdName: 'Test Family', member: { name: 'Alex', pin: TEST_PIN }, locationName: 'Bristol', latitude: 51.4545, longitude: -2.5879, timezone: 'Europe/London' },
       });
       expect(setup.statusCode).toBe(200);
-      const set = setup.cookies.filter((c) => c.name.startsWith('hearth_'));
-      expect(set.map((c) => c.name).sort()).toEqual(['hearth_device', 'hearth_session']);
+      const set = setup.cookies.filter((c) => c.name.startsWith('homewick_'));
+      expect(set.map((c) => c.name).sort()).toEqual(['homewick_device', 'homewick_session']);
       for (const c of set) expect(c.secure, c.name).toBe(true);
       const member = (setup.json() as { member: Member }).member;
       const lan = await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '192.168.1.50', headers: { host: '192.168.1.10:3000', cookie: deviceOnlyOf(cookieFrom(setup)) }, payload: { memberId: member.id, pin: TEST_PIN } });
       expect(lan.statusCode).toBe(200);
-      expect(lan.cookies.find((c) => c.name === 'hearth_session')?.secure).toBeFalsy();
+      expect(lan.cookies.find((c) => c.name === 'homewick_session')?.secure).toBeFalsy();
     } finally {
       await app.close();
       fs.rmSync(dir, { recursive: true, force: true });

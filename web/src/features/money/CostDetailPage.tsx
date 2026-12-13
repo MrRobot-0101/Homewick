@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, ExternalLink, Pencil, ThumbsUp, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
-import type { MoneyCommitmentDetail, MoneyCommitmentPrefsInput, MoneyPriceChange } from '@hearth/shared';
+import type { MoneyCommitmentDetail, MoneyCommitmentPrefsInput, MoneyPriceChange } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useMemberMap } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, SectionTitle, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
@@ -50,7 +50,7 @@ export function ChangeLine({ change, unit }: { change: MoneyPriceChange; unit: s
   );
 }
 
-/** The extras Hearth keeps about a cost that lives in another part of the app. */
+/** The extras Homewick keeps about a cost that lives in another part of the app. */
 function PrefsCard({ c }: { c: MoneyCommitmentDetail }) {
   const save = useSavePrefs();
   const [notice, setNotice] = useState('');
@@ -192,7 +192,7 @@ function CountingNotes({ c }: { c: MoneyCommitmentDetail }) {
   );
 }
 
-/** /money/costs/:ref — one regular cost, wherever in Hearth it comes from. */
+/** /money/costs/:ref — one regular cost, wherever in Homewick it comes from. */
 export function CostDetailPage() {
   const { ref: raw = '' } = useParams();
   const ref = decodeURIComponent(raw);

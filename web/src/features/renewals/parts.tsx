@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { CloudOff, ExternalLink } from 'lucide-react';
-import type { ID, RenewalKind, RenewalStage } from '@hearth/shared';
+import type { ID, RenewalKind, RenewalStage } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState } from '../../ui';
 import { kindMeta, stagePill, type StageTone } from './kinds';

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, CircleAlert, CircleCheck, CircleMinus, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
-import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput } from '@hearth/shared';
+import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, Field, LoadingBlock, Select, Switch, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
@@ -19,7 +19,7 @@ const HEALTH: Record<BackupOverview['health'], { tone: Tone; label: string }> = 
   off: { tone: 'neutral', label: 'Switched off' },
 };
 
-/** Settings → Backups: Hearth's own nightly backups, the checks on them, and what they hold. */
+/** Settings → Backups: Homewick's own nightly backups, the checks on them, and what they hold. */
 export function BackupsSection() {
   const qc = useQueryClient();
   const q = useQuery({

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleMinus } from 'lucide-react';
-import type { IntegrationHealth, IntegrationStatus } from '@hearth/shared';
+import type { IntegrationHealth, IntegrationStatus } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, LoadingBlock } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';

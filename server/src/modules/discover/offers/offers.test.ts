@@ -1,6 +1,6 @@
 import zlib from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@hearth/shared';
+import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { displayCookie } from '../../../test/scenario-kit.js';
 import { fixtureFetch, testContext } from '../sources/testing.js';
@@ -533,7 +533,7 @@ describe('offers ingest', () => {
     const ingest = createOffersIngest(store, () => TODAY);
     expect(ingest([memberDay()], meta('member-test'))).toMatchObject({ added: 1 });
     const first = store.bySourceKey('member-test', memberDay().sourceOfferId)!;
-    expect(first.uid).toMatch(/^[a-f0-9]{24}@hearth$/);
+    expect(first.uid).toMatch(/^[a-f0-9]{24}@homewick$/);
     expect(first.sequence).toBe(0);
     expect(ingest([memberDay()], meta('member-test'))).toMatchObject({ unchanged: 1 });
     expect(ingest([memberDay({ eventEnd: '2027-03-21' })], meta('member-test'))).toMatchObject({ updated: 1 });
@@ -775,7 +775,7 @@ describe('offers and memberships over HTTP', () => {
     expect(releases.status).toBe(200);
     expect(releases.text).toMatch(/BEGIN:VCALENDAR/);
     expect(releases.text).toMatch(/DTSTART;TZID=Europe\/London:20270115T090000/);
-    expect(releases.text).toMatch(/UID:[a-f0-9]{24}@hearth/);
+    expect(releases.text).toMatch(/UID:[a-f0-9]{24}@homewick/);
     expect(releases.text).toMatch(/BEGIN:VTIMEZONE/);
     const ballots = await as(null, 'GET', pathOf('offers-ballots'));
     expect(ballots.text).toMatch(/DTSTART;VALUE=DATE:20261214/);

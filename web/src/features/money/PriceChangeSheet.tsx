@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CostFrequency } from '@hearth/shared';
+import type { CostFrequency } from '@homewick/shared';
 import { Button, Field, Modal, SegmentedControl, TextInput, toast, toastError } from '../../ui';
 import { useAddPriceChange } from './api';
 import { gbp, isDate, parseAmount, todayIso } from './format';

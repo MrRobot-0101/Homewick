@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { PriceEntry, RecipeCost, RecipeIngredient } from '@hearth/shared';
+import type { PriceEntry, RecipeCost, RecipeIngredient } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { notFound, nowIso, parse } from '../../core/util.js';
 import { ROUGH_PRICES, type RoughPrice } from './data.js';

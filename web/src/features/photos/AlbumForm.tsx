@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, format, isValid, parseISO } from 'date-fns';
-import type { Album, AlbumInput, CalendarEvent, EventOccurrence, ID } from '@hearth/shared';
+import type { Album, AlbumInput, CalendarEvent, EventOccurrence, ID } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Button, Field, Modal, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';

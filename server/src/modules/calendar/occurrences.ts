@@ -1,5 +1,5 @@
 /** Expanding stored events (and member birthdays) into concrete occurrences. */
-import type { CalendarEvent, EventOccurrence, ID, Member } from '@hearth/shared';
+import type { CalendarEvent, EventOccurrence, ID, Member } from '@homewick/shared';
 import { zonedToUtc } from '../../core/util.js';
 import { expand, isOccurrence } from './recurrence.js';
 import { publicEvent, type EventRecord } from './store.js';

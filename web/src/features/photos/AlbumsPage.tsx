@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Camera, ChevronRight, ImageIcon, Images, Lock, Mountain, Plus, Sun, UploadCloud } from 'lucide-react';
-import type { Album, ID, Photo } from '@hearth/shared';
+import type { Album, ID, Photo } from '@homewick/shared';
 import { takeSharedFiles } from '../../pwa';
 import { Button, LoadingBlock, Page, SectionTitle, confirmDialog, toast } from '../../ui';
 import { AlbumForm } from './AlbumForm';

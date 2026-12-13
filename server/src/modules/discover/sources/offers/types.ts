@@ -3,7 +3,7 @@
  * Leave a field out when the source does not state it. Prices are what the provider says; the genuine-saving
  * check (offers/saving.ts) decides separately whether a saving is confirmed.
  */
-import type { IsoDate, OfferKind } from '@hearth/shared';
+import type { IsoDate, OfferKind } from '@homewick/shared';
 import type { SourceAdapter } from '../types.js';
 
 export interface SourcedOffer {

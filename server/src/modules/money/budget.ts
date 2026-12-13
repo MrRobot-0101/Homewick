@@ -1,10 +1,10 @@
 /**
  * The joint monthly budget: money in, budget categories with a monthly limit, the costs from
- * everywhere in Hearth (regular ones normalised to a month, one-offs in the month they are due),
+ * everywhere in Homewick (regular ones normalised to a month, one-offs in the month they are due),
  * and the quick "spent" log.
  *
  * Each category keeps its costs apart by how firm they are. Bills and contracts and planned costs
- * are added up; a spending limit set elsewhere (Meals' weekly food budget) and Hearth's estimates
+ * are added up; a spending limit set elsewhere (Meals' weekly food budget) and Homewick's estimates
  * are what the month is expected to cost, and real spending logged in the category replaces them
  * rather than adding to them:  used = committed + planned + max(allowance + estimated, spent).
  *
@@ -14,7 +14,7 @@
  */
 import { z } from 'zod';
 import type { FastifyRequest } from 'fastify';
-import type { CostKind, MoneyBudgetCategory, MoneyBudgetMonth, MoneyBudgetMonthSummary, MoneyIncome, IsoDate, MoneyCategory, MoneySpend } from '@hearth/shared';
+import type { CostKind, MoneyBudgetCategory, MoneyBudgetMonth, MoneyBudgetMonthSummary, MoneyIncome, IsoDate, MoneyCategory, MoneySpend } from '@homewick/shared';
 import { badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { inTrial, PRIVATE_LABEL, PRIVATE_REF, reachOf, SURPRISE_CATEGORY, SURPRISE_LABEL, SURPRISE_REF, type Engine, type PrivateTo } from './engine.js';
 import { keepDeleted, logActivity, moneyChange, nameOf, textChange } from './hooks.js';

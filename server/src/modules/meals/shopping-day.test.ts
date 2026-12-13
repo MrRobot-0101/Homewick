@@ -3,7 +3,7 @@
  * without adding anything twice.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { List, ListItem, ListWithItems, MealSettings, Recipe, ShoppingAddResult, ShoppingPlan } from '@hearth/shared';
+import type { List, ListItem, ListWithItems, MealSettings, Recipe, ShoppingAddResult, ShoppingPlan } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { shopWindow } from './shopping.js';
 import { mealsState } from './state.js';

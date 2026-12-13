@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { LocateFixed, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import type { GeocodeResult, Place, PlaceInput, PlaceKind } from '@hearth/shared';
+import type { GeocodeResult, Place, PlaceInput, PlaceKind } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock, Modal, Select, Spinner, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { DEFAULT_RADIUS_M, PLACE_ICONS, PLACE_KINDS, searchAddress, useDeletePlace, usePlaces, useSavePlace } from './data';

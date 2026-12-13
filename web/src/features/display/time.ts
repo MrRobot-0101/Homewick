@@ -8,7 +8,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { addDays, format, parseISO } from 'date-fns';
-import type { EventOccurrence, IsoDate } from '@hearth/shared';
+import type { EventOccurrence, IsoDate } from '@homewick/shared';
 
 const MINUTE = 60_000;
 const listeners = new Set<() => void>();

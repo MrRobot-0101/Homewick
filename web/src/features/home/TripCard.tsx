@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { ChevronRight } from 'lucide-react';
-import type { TripSummary } from '@hearth/shared';
+import type { TripSummary } from '@homewick/shared';
 import { useTimeFormatter } from '../../lib/hooks';
 import { Card } from '../../ui';
 import { inDays, pounds, useNextTrip } from './areas';

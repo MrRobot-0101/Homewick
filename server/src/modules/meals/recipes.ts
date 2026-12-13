@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { FoodFlag, ID, IsoDate, Recipe, RecipeFlags, RecipeImportResult, RecipeIngredient, RecipeInput, RecipeSummary, ShopSection, StarterRecipe } from '@hearth/shared';
+import type { FoodFlag, ID, IsoDate, Recipe, RecipeFlags, RecipeImportResult, RecipeIngredient, RecipeInput, RecipeSummary, ShopSection, StarterRecipe } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { badRequest, forbidden, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { guessSection, SECTION_IDS, STARTER_RECIPES, type StarterDef } from './data.js';

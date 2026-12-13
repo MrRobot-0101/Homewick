@@ -1,6 +1,6 @@
 /** Tables, row mapping and queries for the calendar module. */
 import type Database from 'better-sqlite3';
-import type { CalendarEvent, CalendarFeed, Category, ID } from '@hearth/shared';
+import type { CalendarEvent, CalendarFeed, Category, ID } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
 import { lastOccurrence } from './recurrence.js';

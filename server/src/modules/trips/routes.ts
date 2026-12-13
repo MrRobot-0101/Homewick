@@ -17,7 +17,7 @@ import type {
   TripSpend,
   TripSummary,
   TripTraveller,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { badRequest, forbidden, httpError, keyedQueue, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { countryList, daysBetween, isRealDate, longDate } from './rules.js';
 import { snapshotTrip, trashPut, tripsActivity } from './platform.js';
@@ -174,7 +174,7 @@ const spendFields = {
 const spendSchema = z.object(spendFields).partial();
 
 /**
- * Hearth never keeps passport (or licence, or visa) numbers. A run of 8 or more digits, or a letter or two
+ * Homewick never keeps passport (or licence, or visa) numbers. A run of 8 or more digits, or a letter or two
  * followed by 7 or more digits, looks like one: the save is refused with a friendly word rather than stored.
  */
 export const looksLikeDocumentNumber = (value: string): boolean => /(^|[^A-Za-z0-9])([A-Za-z]{1,2}\s?)?\d(?:[\s-]?\d){6,}([^A-Za-z0-9]|$)/.test(value);
@@ -251,7 +251,7 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
 
   /* ───────── The family calendar, reached through its own routes as the person asking ───────── */
 
-  /** Call another part of Hearth's API in-process, with the caller's own session (so its rules apply to them). */
+  /** Call another part of Homewick's API in-process, with the caller's own session (so its rules apply to them). */
   async function asCaller(req: FastifyRequest, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object): Promise<{ status: number; body: any }> {
     const headers: Record<string, string> = {};
     if (typeof req.headers.cookie === 'string') headers.cookie = req.headers.cookie;

@@ -1,11 +1,11 @@
 /**
- * A shared offer link → a draft. Hearth reads the page only on sites whose terms were checked and allow it
+ * A shared offer link → a draft. Homewick reads the page only on sites whose terms were checked and allow it
  * (`LINK_POLICIES`), and then only public metadata: OpenGraph tags and schema.org JSON-LD (Offer, Product,
  * Event). Everything else is saved with what the person types. Never signs in, never sends cookies.
  * No site is read at present: Wowcher was the only one allowed, and its terms allow extracts for personal,
  * non-commercial use only, so it was withdrawn (core/providers). A site is added back only with a licence.
  */
-import type { IsoDate, OfferDraft, OfferLinkImportResult } from '@hearth/shared';
+import type { IsoDate, OfferDraft, OfferLinkImportResult } from '@homewick/shared';
 import { parsePrice } from '../deals.js';
 import { decodeEntities, htmlToText, truncate } from '../text.js';
 import { classifyOffer, groupSizeFrom, percentSaved, statedPercent } from './classify.js';
@@ -168,7 +168,7 @@ export function draftFromPage(html: string, url: URL): OfferDraft {
   return draft;
 }
 
-/** A link Hearth will not read: the draft keeps only the address, and says why. */
+/** A link Homewick will not read: the draft keeps only the address, and says why. */
 export function unreadLink(url: string, reason: string): OfferLinkImportResult {
   const d = emptyDraft(url, 'link');
   d.notes.push(reason);

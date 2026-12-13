@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Check, Clock, Undo2 } from 'lucide-react';
-import type { PetDoseDue, PetFeed, PetWalkDue } from '@hearth/shared';
+import type { PetDoseDue, PetFeed, PetWalkDue } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { Button, IconButton, toast, useHeadingTag } from '../../ui';

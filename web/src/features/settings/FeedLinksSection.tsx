@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Copy, Link2, RotateCcw, Trash2 } from 'lucide-react';
-import type { DiscoverFeedLinksView } from '@hearth/shared';
+import type { DiscoverFeedLinksView } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { Button, LoadingBlock, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';

@@ -1,4 +1,4 @@
-import type { DiscoverAreaInfo, LocalEventCategory, LocalEventStatus } from '@hearth/shared';
+import type { DiscoverAreaInfo, LocalEventCategory, LocalEventStatus } from '@homewick/shared';
 import { haversineKm } from '../ticketmaster.js';
 import { decodeEntities } from '../text.js';
 

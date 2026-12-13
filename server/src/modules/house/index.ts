@@ -1,4 +1,4 @@
-import type { HearthModule } from '../../core/types.js';
+import type { HomewickModule } from '../../core/types.js';
 import { commonMigrations, createCtx } from './common.js';
 import { contactsMigrations, registerContacts } from './contacts.js';
 import { inventoryMigrations, registerInventory } from './inventory.js';
@@ -36,7 +36,7 @@ export const ATTACHMENT_TABLES: Record<string, string> = {
   'house.move': 'house_moves',
 };
 
-const mod: HearthModule = {
+const mod: HomewickModule = {
   name: 'house',
   migrations: [
     ...commonMigrations,

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import clsx from 'clsx';
 import { CalendarCheck, PartyPopper } from 'lucide-react';
-import type { FreeDay, IsoDate, WeatherDay } from '@hearth/shared';
+import type { FreeDay, IsoDate, WeatherDay } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
 import { Card, Spinner } from '../../ui';

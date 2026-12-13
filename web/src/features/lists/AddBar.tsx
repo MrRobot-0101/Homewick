@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
 import { CornerDownLeft, Plus, RotateCcw } from 'lucide-react';
-import type { ID, ListItem, ListWithItems } from '@hearth/shared';
+import type { ID, ListItem, ListWithItems } from '@homewick/shared';
 import { toast } from '../../ui';
 import { addOrRevive, useSuggestions } from './data';
 import { ADD_PLACEHOLDER, nearDuplicate, splitShoppingText, useDebounced } from './util';

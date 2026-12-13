@@ -12,7 +12,7 @@ import type {
   LocalEvent,
   LocalEventCategory,
   LocalEventPage,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { addDays, badRequest, forbidden, httpError, isIsoDate, keyedQueue, notFound, nowIso, originOf, parse } from '../../../core/util.js';
 import { entitled } from '../../../core/licensing/index.js';
 import { plusRequired } from '../../../core/licensing/service.js';
@@ -322,7 +322,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
   /** Create (or replace: the old address stops working) the admin's own personalised feed. */
   app.post('/api/discover/feeds/personal', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
     const memberId = memberOnly(req);
-    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     const had = !!tokens.member(memberId);
     if (!had && !canCreate()) throw plusRequired('discover.localIntegrations', false);
     tokens.rotate('member', memberId, true);
@@ -332,7 +332,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   app.delete('/api/discover/feeds/personal', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
     const memberId = memberOnly(req);
-    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     tokens.rotate('member', memberId, false);
     feedEvent(req, 'discover-feed-revoked', `${parent.name} switched off their personal Discover calendar link`);
     return feedsInfo(req);
@@ -340,7 +340,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   // Someone else's personal link (made before links were admin-only, or by another admin): an admin can switch it off.
   app.delete<{ Params: { memberId: string } }>('/api/discover/feeds/personal/:memberId', { config: { admin: true } }, async (req): Promise<{ ok: true }> => {
-    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     const who = app.listMembers().find((m) => m.id === req.params.memberId);
     if (!who) throw notFound('No such family member');
     tokens.rotate('member', who.id, false);
@@ -350,7 +350,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   // New household addresses (the old ones stop working at once), or turning them back on: an admin, with their PIN.
   app.post('/api/discover/feeds/household/rotate', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
-    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     if (!tokens.liveHousehold() && !canCreate()) throw plusRequired('discover.localIntegrations', false);
     tokens.rotate('household', null, true);
     feedEvent(req, 'discover-feed-rotated', `${parent.name} made new household Discover calendar links; the old ones stopped working`);
@@ -360,7 +360,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
 
   // Turn the household addresses off until an admin makes new ones (personal links are not affected).
   app.delete('/api/discover/feeds/household', { config: { admin: true } }, async (req): Promise<DiscoverFeedsInfo> => {
-    const parent = app.hearthAuth.confirmParent(req, pinOf(req));
+    const parent = app.homewickAuth.confirmParent(req, pinOf(req));
     tokens.rotate('household', null, false);
     feedEvent(req, 'discover-feed-revoked', `${parent.name} switched the household Discover calendar links off`);
     app.bus.publish('discover');

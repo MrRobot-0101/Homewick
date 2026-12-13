@@ -25,7 +25,7 @@ import type {
   TripSummary,
   TripTraveller,
   TripTravellerInput,
-} from '@hearth/shared';
+} from '@homewick/shared';
 import { api } from '../../lib/api';
 
 /* Every key starts with the 'trips' topic so realtime invalidation reaches it. */
@@ -66,7 +66,7 @@ export function useTravellers() {
   return useQuery({ queryKey: ['trips', 'travellers'], queryFn: () => api.get<TripTraveller[]>('/api/trips/travellers') });
 }
 
-/** Countries Hearth knows a passport rule for. They never change while the app is open. */
+/** Countries Homewick knows a passport rule for. They never change while the app is open. */
 export function useCountries() {
   return useQuery({ queryKey: ['trips', 'countries'], queryFn: () => api.get<TripCountry[]>('/api/trips/countries'), staleTime: Infinity });
 }

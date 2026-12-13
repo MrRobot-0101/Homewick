@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarPlus, Copy, IdCard, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { Membership, MembershipPreset, MembershipType, OfferPrefs } from '@hearth/shared';
+import type { Membership, MembershipPreset, MembershipType, OfferPrefs } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { useEntitled } from '../../../lib/licence';
 import { useMembers } from '../../../lib/hooks';

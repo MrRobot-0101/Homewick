@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { addMonths } from 'date-fns';
 import clsx from 'clsx';
 import { ChevronRight, GraduationCap, Landmark, Plus, Trash2 } from 'lucide-react';
-import type { Holiday, SchoolHoliday } from '@hearth/shared';
+import type { Holiday, SchoolHoliday } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, EmptyState, Field, LoadingBlock, Modal, TextInput, confirmDialog, toast } from '../../../ui';
 import { SettingsSection } from '../SettingsSection';

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronDown, ChevronLeft, ChevronRight, Lock, Pencil, Plus } from 'lucide-react';
-import type { MoneyBudgetCategory, MoneyBudgetMonth } from '@hearth/shared';
+import type { MoneyBudgetCategory, MoneyBudgetMonth } from '@homewick/shared';
 import { useMemberMap } from '../../lib/hooks';
 import { Button, Card, Chip, IconButton, SectionTitle } from '../../ui';
 import { useBudget, useBudgetMonths, useCategories, useIncomes, useSpends } from './api';

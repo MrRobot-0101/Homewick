@@ -12,7 +12,7 @@
  *   free:  part of Homewick Free, whatever the surrounding area.
  *   remove: Free may still disconnect it and delete stored credentials (DELETE only); otherwise as `all`.
  */
-import type { FeatureId } from '@hearth/shared';
+import type { FeatureId } from '@homewick/shared';
 
 export type RuleMode = 'write' | 'all' | 'free' | 'remove';
 

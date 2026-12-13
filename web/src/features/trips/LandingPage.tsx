@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { BookUser, ChevronRight, Luggage, Plus, Wallet } from 'lucide-react';
-import type { TripSummary } from '@hearth/shared';
+import type { TripSummary } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Button, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';
