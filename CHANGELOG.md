@@ -1,5 +1,11 @@
 # What's new in Homewick
 
+## 0.8.6
+
+- Much shorter wording across the app: setup guides, long hints and "how it works" notes are gone, and warnings are kept but shorter.
+- Integration settings (Google Calendar, Home Assistant, Ticketmaster, AI providers, DVLA) link straight to where you get a key.
+- The sample demo guides visitors to Kate, Maya and the plan choices.
+
 ## 0.8.5
 
 - Tick off shopping items on Today, and set a shopping day so meal plans fill the shopping list in one tap.
