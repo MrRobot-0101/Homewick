@@ -153,7 +153,7 @@ export async function fetchCalendarText(address: string): Promise<string> {
     await assertPublic(url);
     const headers: Record<string, string> = {
       accept: 'text/calendar, text/plain;q=0.8, */*;q=0.5',
-      'user-agent': 'Hearth/1.0 (calendar subscription)',
+      'user-agent': 'Homewick/1.0 (calendar subscription)',
     };
     // fetch() refuses URLs with embedded credentials; pass them as Basic auth instead.
     const target = new URL(url);

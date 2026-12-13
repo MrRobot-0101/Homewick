@@ -1,5 +1,16 @@
 # What's new in Homewick
 
+## Unreleased
+
+- Homewick's files and settings now use the Homewick name: the database is `homewick.db`, backups are
+  `homewick-backup-…`, exports are `homewick-export-…`, and settings are `HOMEWICK_…` (the `HEARTH_…` names
+  still work).
+- Updating from an earlier version copies `hearth.db` to `homewick.db` the first time it starts, checks the
+  copy, and keeps `hearth.db` unchanged. Older backups can still be restored.
+- The `compose.yaml` for new installs uses a `homewick` service and `homewick-data`/`homewick-backups`
+  volumes. Existing installs can keep their current `compose.yaml`; to switch, see "Switching to the 0.9
+  compose.yaml" in docs/INSTALL.md.
+
 ## 0.8.6
 
 - Much shorter wording across the app: setup guides, long hints and "how it works" notes are gone, and warnings are kept but shorter.

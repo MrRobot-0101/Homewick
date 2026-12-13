@@ -3,10 +3,11 @@
  * creates the people from this list, the sign-in page lists them (with their PINs) on a demo
  * server, and the preview supervisor and the server agree on when the next reset is.
  *
- * Nothing here is used unless HEARTH_DEMO=1.
+ * Nothing here is used unless HOMEWICK_DEMO=1.
  */
 import type { DemoGuide, Role } from '@hearth/shared';
 import { addDays, localDate, zonedToUtc } from './util.js';
+import { envValue } from './env.js';
 
 export interface DemoPerson {
   key: 'kate' | 'tom' | 'maya' | 'finn';
@@ -34,13 +35,13 @@ export const DEFAULT_RESET_HOURS = 6;
 /**
  * Hours between resets, or null for none.
  *
- *   HEARTH_DEMO_RESET_HOURS  unset → 6; 0 or "off" → no resets; 1 to 24 → that many hours.
+ *   HOMEWICK_DEMO_RESET_HOURS  unset → 6; 0 or "off" → no resets; 1 to 24 → that many hours.
  *
  * The older HEARTH_DEMO_RESET (0/1, nightly) is no longer read: a preview.env copied from the
  * earlier example (which had HEARTH_DEMO_RESET=0) still gets the six-hourly reset.
  */
 export function demoResetHours(env: NodeJS.ProcessEnv = process.env): number | null {
-  const raw = (env.HEARTH_DEMO_RESET_HOURS ?? '').trim().toLowerCase();
+  const raw = (envValue('HOMEWICK_DEMO_RESET_HOURS', env) ?? '').trim().toLowerCase();
   if (raw === '') return DEFAULT_RESET_HOURS;
   if (raw === '0' || raw === 'off' || raw === 'no' || raw === 'false') return null;
   const n = Number(raw);

@@ -87,7 +87,7 @@ function vapidSubject(app: FastifyInstance): string {
   if (fromEnv && /^(mailto:|https:\/\/)/.test(fromEnv)) return fromEnv;
   const pub = app.config.publicUrl;
   if (pub.startsWith('https://') && !/^https:\/\/localhost([:/]|$)/.test(pub)) return pub;
-  return 'mailto:hearth@hearth.invalid';
+  return 'mailto:homewick@homewick.invalid';
 }
 
 function loadOrCreateVapid(store: Store): VapidKeys {

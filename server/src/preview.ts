@@ -1,17 +1,17 @@
 /**
- * The demo entrypoint (HEARTH_DEMO=1): a small supervisor around the
+ * The demo entrypoint (HOMEWICK_DEMO=1): a small supervisor around the
  * ordinary server, for a demo household only.
  *
- *   1. Refuses to run unless HEARTH_DEMO=1, and refuses a data folder that is neither empty nor
+ *   1. Refuses to run unless HOMEWICK_DEMO=1, and refuses a data folder that is neither empty nor
  *      marked as a demo folder (the server and the seed check this too).
  *   2. Seeds the showcase household into an EMPTY data folder (`seed.ts --profile showcase`).
- *      HEARTH_DEMO_SETUP=1 skips the seed, so the welcome and first-run set-up screens show instead.
+ *      HOMEWICK_DEMO_SETUP=1 skips the seed, so the welcome and first-run set-up screens show instead.
  *   3. Starts the server (`index.ts`) and passes stop signals on to it.
- *   4. Every HEARTH_DEMO_RESET_HOURS hours (default 6, on the clock from midnight in TZ, default
+ *   4. Every HOMEWICK_DEMO_RESET_HOURS hours (default 6, on the clock from midnight in TZ, default
  *      Europe/London: 00:00, 06:00, 12:00, 18:00) it stops the server, empties the demo data folder,
- *      seeds it again and starts the server. HEARTH_DEMO_RESET_HOURS=0 turns the resets off.
+ *      seeds it again and starts the server. HOMEWICK_DEMO_RESET_HOURS=0 turns the resets off.
  *
- *   cd server && HEARTH_DEMO=1 DATA_DIR=/tmp/homewick-preview node --import tsx src/preview.ts
+ *   cd server && HOMEWICK_DEMO=1 DATA_DIR=/tmp/homewick-preview node --import tsx src/preview.ts
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './core/config.js';
 import { DEMO_MARKER, isDemoDataDir, isEmptyDir } from './core/demo.js';
 import { demoResetHours, nextDemoResetAt } from './core/demo-household.js';
+import { envValue } from './core/env.js';
+import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './core/datafile.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.extname(fileURLToPath(import.meta.url)) || '.ts';
@@ -28,7 +30,7 @@ const log = (message: string) => console.log(`[preview] ${message}`);
 /** Should the seed run on this folder? Only when it is empty, or a demo folder whose seed never got as far as the database. */
 export function needsSeed(dataDir: string): boolean {
   if (isEmptyDir(dataDir)) return true;
-  return isDemoDataDir(dataDir) && !fs.existsSync(path.join(dataDir, 'hearth.db'));
+  return isDemoDataDir(dataDir) && ![DB_FILE_NAME, LEGACY_DB_FILE_NAME].some((f) => fs.existsSync(path.join(dataDir, f)));
 }
 
 /** Empty a demo data folder for the regular reset. Refuses anything not marked as a demo folder. */
@@ -48,8 +50,8 @@ const exitOf = (child: ChildProcess): Promise<number> =>
   new Promise((resolve) => child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0))));
 
 async function seedIfNeeded(dataDir: string): Promise<void> {
-  if (process.env.HEARTH_DEMO_SETUP === '1') {
-    log('HEARTH_DEMO_SETUP=1: not seeding, so the welcome and set-up screens show.');
+  if (envValue('HOMEWICK_DEMO_SETUP') === '1') {
+    log('HOMEWICK_DEMO_SETUP=1: not seeding, so the welcome and set-up screens show.');
     return;
   }
   if (!needsSeed(dataDir)) {
@@ -62,8 +64,8 @@ async function seedIfNeeded(dataDir: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (process.env.HEARTH_DEMO !== '1') {
-    console.error('[preview] The preview runs the demo household only: set HEARTH_DEMO=1.');
+  if (envValue('HOMEWICK_DEMO') !== '1') {
+    console.error('[preview] The preview runs the demo household only: set HOMEWICK_DEMO=1.');
     process.exit(1);
   }
   const dataDir = loadConfig().dataDir;
@@ -101,7 +103,7 @@ async function main(): Promise<void> {
   await seedIfNeeded(dataDir);
   start();
 
-  if (everyHours === null) log('Resets are off (HEARTH_DEMO_RESET_HOURS=0): the demo data stays until the volume is emptied.');
+  if (everyHours === null) log('Resets are off (HOMEWICK_DEMO_RESET_HOURS=0): the demo data stays until the volume is emptied.');
   else {
     const schedule = (): void => {
       const at = nextDemoResetAt(tz, everyHours, new Date());

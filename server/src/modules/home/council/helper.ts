@@ -248,7 +248,7 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
       }
       let workDir: string;
       try {
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-council-'));
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-council-'));
       } catch (err) {
         resolve({ code: null, stdout: '', stderr: '', spawnError: err as NodeJS.ErrnoException, timedOut: false, overflowed: false });
         return;

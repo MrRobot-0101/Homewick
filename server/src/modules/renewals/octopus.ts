@@ -13,7 +13,7 @@
  */
 import { DEFAULT_GSP_REGION, GSP_REGIONS, OCTOPUS_API } from './data.js';
 
-const USER_AGENT = 'Hearth/0.1 (self-hosted family hub)';
+const USER_AGENT = 'Homewick/0.1 (self-hosted family hub)';
 const TIMEOUT_MS = 8_000;
 const MAX_PRODUCT_PAGES = 3;
 

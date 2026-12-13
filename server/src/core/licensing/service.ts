@@ -4,7 +4,7 @@
  * Settings → Licence page.
  *
  * Where the answer comes from, in order:
- *   1. Demo mode (HEARTH_DEMO=1): the synthetic showcase household has every feature. Demo mode refuses any
+ *   1. Demo mode (HOMEWICK_DEMO=1): the synthetic showcase household has every feature. Demo mode refuses any
  *      data folder that is not an empty or demo folder (core/demo.ts), so it can never unlock a real household.
  *   2. A stored signed licence, verified again every time the state is worked out (at start, on import, and
  *      each minute so a trial ends on time). A Homewick Cloud licence (managed hosting only, bound to this
@@ -148,7 +148,7 @@ export interface CloudOptions {
   installationId: string;
   licenceFile: string;
   statusFile: string;
-  /** Whether first-run setup asks for a setup code (HEARTH_SETUP_TOKEN); reported to the Cloud engine. */
+  /** Whether first-run setup asks for a setup code (HOMEWICK_SETUP_TOKEN); reported to the Cloud engine. */
   setupCodeRequired?: boolean;
   /**
    * HOMEWICK_CLOUD_RESTORE=1: the host restarts Homewick when it exits with code 75 and keeps BACKUP_DIR on the

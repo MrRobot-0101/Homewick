@@ -45,12 +45,12 @@ function tmp(): string {
 }
 
 /** A database file on its own, without the app: for checking the steps one at a time. */
-const fileDb = (dataDir: string) => openDb(loadConfig({ dataDir, dbFile: path.join(dataDir, 'hearth.db') }));
+const fileDb = (dataDir: string) => openDb(loadConfig({ dataDir, dbFile: path.join(dataDir, 'homewick.db') }));
 
 const cookieOf = (res: { cookies: { name: string; value: string }[] }) => cookieFrom(res);
 
 async function open(dataDir: string, extra: { allowDowngrade?: boolean } = {}): Promise<FastifyInstance> {
-  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web'), ...extra });
+  const app = await buildApp({ dataDir, dbFile: path.join(dataDir, 'homewick.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web'), ...extra });
   apps.push(app);
   return app;
 }
@@ -79,7 +79,7 @@ async function household(): Promise<{ dataDir: string; cookie: string; adminId: 
 
 /** Pretend the household was last run by `version` (null: by 0.4 or earlier, which recorded nothing). */
 function lastRunBy(dataDir: string, version: string | null, backup: string | null = null): void {
-  const db = new Database(path.join(dataDir, 'hearth.db'));
+  const db = new Database(path.join(dataDir, 'homewick.db'));
   if (version === null) db.prepare('DELETE FROM backup_settings WHERE key = ?').run(VERSION_KEY);
   else {
     const record: VersionRecord = { version, previous: null, updatedAt: new Date().toISOString(), backup, seenBy: [] };
@@ -89,7 +89,7 @@ function lastRunBy(dataDir: string, version: string | null, backup: string | nul
 }
 
 function stored(dataDir: string): { record: VersionRecord | null; migrations: number; runs: { kind: string; state: string; name: string; message: string }[] } {
-  const db = new Database(path.join(dataDir, 'hearth.db'), { readonly: true });
+  const db = new Database(path.join(dataDir, 'homewick.db'), { readonly: true });
   try {
     return {
       record: readVersionRecord(db),
@@ -158,7 +158,7 @@ describe('starting on a household', () => {
     expect((await verifyBackup(path.join(dataDir, 'backups', b.name))).ok).toBe(true);
     expect(b.manifest.tables.pets).toBe(1);
     // The copy is the household as the older version left it.
-    const copy = new Database(path.join(dataDir, 'backups', b.name, 'hearth.db'), { readonly: true });
+    const copy = new Database(path.join(dataDir, 'backups', b.name, 'homewick.db'), { readonly: true });
     expect(readVersionRecord(copy)?.version).toBe('0.3.0');
     copy.close();
 
@@ -223,7 +223,7 @@ describe('starting on a household', () => {
     recordStartup(db, prepared);
     expect(readVersionRecord(db)).toMatchObject({ version: CURRENT, previous: 'unknown', backup: name });
     expect(updateNotice(readVersionRecord(db), 'someone')).toMatchObject({ version: SHORT, from: null, backupName: name });
-    const copy = new Database(path.join(backupDir, name, 'hearth.db'), { readonly: true });
+    const copy = new Database(path.join(backupDir, name, 'homewick.db'), { readonly: true });
     expect((copy.prepare('PRAGMA table_info(t_things)').all() as { name: string }[]).map((c) => c.name)).toEqual(['id', 'name']);
     copy.close();
     db.close();
@@ -275,7 +275,7 @@ describe('starting on a household', () => {
     const res = spawnSync(tsx, ['src/index.ts'], { cwd: serverDir, env, encoding: 'utf8', timeout: 60_000 });
     expect(res.status).toBe(1);
     expect(res.stderr).toContain('has not started: it could not make the backup');
-    const after = new Database(path.join(dataDir, 'hearth.db'), { readonly: true });
+    const after = new Database(path.join(dataDir, 'homewick.db'), { readonly: true });
     expect((after.prepare('SELECT COUNT(*) AS n FROM _migrations').get() as { n: number }).n).toBe(backupMigrations.length);
     after.close();
   }, 70_000);

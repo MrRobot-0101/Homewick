@@ -1,5 +1,5 @@
 /**
- * Demo mode (`HEARTH_DEMO=1`): the synthetic showcase household for previews and screenshots.
+ * Demo mode (`HOMEWICK_DEMO=1`): the synthetic showcase household for previews and screenshots.
  *
  * Isolation is by design, not by convention:
  *  - the server refuses to start on a data folder that is neither empty nor marked as a demo
@@ -18,13 +18,14 @@ import net from 'node:net';
 import path from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
 import { demoFixture } from './demo-fixtures.js';
+import { envValue } from './env.js';
 
 /** The words shown wherever the demo is visible. */
 export const DEMO_LABEL = 'Demo household — integrations are simulated';
 /** The file that marks a data folder as holding demo data only. Real installs never write or read it. */
 export const DEMO_MARKER = '.hearth-demo';
 
-export const demoEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.HEARTH_DEMO === '1';
+export const demoEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => envValue('HOMEWICK_DEMO', env) === '1';
 
 export class DemoDataDirError extends Error {
   constructor(dir: string) {

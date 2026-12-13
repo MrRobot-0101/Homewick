@@ -308,7 +308,7 @@ export interface Scheduler {
 declare module 'fastify' {
   interface FastifyInstance {
     config: Config;
-    /** Which reverse proxies' X-Forwarded-* headers are believed (HEARTH_TRUST_PROXY, core/proxy.ts). */
+    /** Which reverse proxies' X-Forwarded-* headers are believed (HOMEWICK_TRUST_PROXY, core/proxy.ts). */
     proxyTrust: ProxyTrust;
     db: Database.Database;
     bus: Bus;

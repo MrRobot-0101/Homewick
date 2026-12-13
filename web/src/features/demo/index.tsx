@@ -1,7 +1,7 @@
 /**
  * Demo mode in the web app: the badge that says so on every screen, and the small "Simulated"
  * label shown next to anything that would normally come from an outside service. Both only
- * appear when the server says it is a demo (`AuthStatus.demo`, HEARTH_DEMO=1); on a real
+ * appear when the server says it is a demo (`AuthStatus.demo`, HOMEWICK_DEMO=1); on a real
  * install they render nothing.
  */
 import { useEffect } from 'react';

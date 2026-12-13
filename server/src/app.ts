@@ -2,7 +2,7 @@ import { cleanModuleKeys, jobModule, prefsMigrations, registerModules } from './
 import { layoutMigrations, registerLayouts } from './core/layouts.js';
 import { createRegistry, registerRegistry } from './core/registry.js';
 import { healthMigrations, registerHealth } from './core/health.js';
-import { backupDirFor, backupMigrations, registerBackup } from './core/backup.js';
+import { appVersion, backupDirFor, backupMigrations, registerBackup } from './core/backup.js';
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
 import { applyPendingRestore, finishRestore, revertRestore } from './core/restore.js';
 import { registerExport } from './core/export.js';
@@ -23,6 +23,8 @@ import { loadConfig, type Config } from './core/config.js';
 import { parseTrustProxy, redactFeedUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
 import { openDb, runMigrations } from './core/db.js';
+import { DB_FILE_NAME, prepareDatabaseFile } from './core/datafile.js';
+import { legacyEnvUse } from './core/env.js';
 import { createBus } from './core/bus.js';
 import { createSettingsStore, sanitiseSettings, settingsMigrations, appearanceMigrations, withoutMaskedSecrets } from './core/settings.js';
 import { authMigrations, registerAuth } from './core/auth.js';
@@ -45,7 +47,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (config.dbFile !== ':memory:' && path.resolve(path.dirname(config.dbFile)) !== path.resolve(config.dataDir)) prepareDemoDataDir(path.dirname(config.dbFile));
     installNetworkGuard();
   }
-  // Forwarded headers are believed only from the proxies HEARTH_TRUST_PROXY lists (core/proxy.ts); a value
+  // Forwarded headers are believed only from the proxies HOMEWICK_TRUST_PROXY lists (core/proxy.ts); a value
   // that cannot be used stops the server here, before it listens.
   const proxyTrust = parseTrustProxy(config.trustProxy);
   const app = Fastify({
@@ -79,6 +81,21 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   const jobTable: string[] = [];
   // Every background job by name (recorded even when jobs are disabled), for the same audit.
   app.decorate('jobTable', jobTable as readonly string[]);
+
+  // An install from before the rename has hearth.db: copy it to homewick.db (and check the copy) before anything
+  // opens the database. Refuses, changing nothing, when it can't be sure which file is the household's (core/datafile.ts).
+  if (config.dbFile === path.join(config.dataDir, DB_FILE_NAME)) {
+    const state = await prepareDatabaseFile(config.dataDir, { log: app.log, appVersion: appVersion() });
+    // Said once, on the very first start: an existing install whose data volume was not attached looks just like this.
+    if (state === 'fresh' && !config.demo) {
+      app.log.warn(
+        `No household data in ${config.dataDir} yet, so this is a new household. If you expected an existing one, stop Homewick now: ` +
+          'its data folder or volume is not attached (see "Switching to the 0.9 compose.yaml" in docs/INSTALL.md).',
+      );
+    }
+  }
+  const { legacy: legacyEnv } = legacyEnvUse();
+  if (legacyEnv.length) app.log.info(`Using ${legacyEnv.join(', ')}: these older names still work; the HOMEWICK_ names are preferred (see .env.example).`);
 
   const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...licensingMigrations, ...providerMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
   // Homewick Cloud: a restore an admin asked for is carried out now, before the database opens (core/restore.ts).

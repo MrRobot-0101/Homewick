@@ -1,5 +1,5 @@
 /**
- * Which reverse proxies Homewick believes (HEARTH_TRUST_PROXY).
+ * Which reverse proxies Homewick believes (HOMEWICK_TRUST_PROXY).
  *
  * A proxy in front of Homewick says who the real client is (`X-Forwarded-For`), how they connected
  * (`X-Forwarded-Proto`) and which address they used (`X-Forwarded-Host`). Anyone can send those headers,
@@ -47,7 +47,7 @@ const plain = (address: string): string => {
   return m ? m[1]! : address;
 };
 
-/** Parse and check HEARTH_TRUST_PROXY. Throws TrustProxyError naming the first entry it cannot use. */
+/** Parse and check HOMEWICK_TRUST_PROXY. Throws TrustProxyError naming the first entry it cannot use. */
 export function parseTrustProxy(raw: string | undefined): ProxyTrust {
   const text = (raw ?? '').trim() || DEFAULT_TRUST_PROXY;
   const entries = text.split(',').map((s) => s.trim()).filter(Boolean);
@@ -58,13 +58,13 @@ export function parseTrustProxy(raw: string | undefined): ProxyTrust {
     if (lower === 'none') continue;
     if (['all', '*', 'true', '1', 'yes', 'any', '0.0.0.0/0', '::/0'].includes(lower)) {
       throw new TrustProxyError(
-        `HEARTH_TRUST_PROXY=${entry} would believe every address, so anyone could pretend to be anyone. ` +
+        `HOMEWICK_TRUST_PROXY=${entry} would believe every address, so anyone could pretend to be anyone. ` +
           'List the address of your reverse proxy instead (for example 192.168.1.20), or leave it unset. See "Reverse proxies" in docs/SECURITY.md.',
       );
     }
     if (lower === 'docker' || lower === 'private') {
       throw new TrustProxyError(
-        `HEARTH_TRUST_PROXY=${entry} is no longer accepted: it would believe every device in that range. ` +
+        `HOMEWICK_TRUST_PROXY=${entry} is no longer accepted: it would believe every device in that range. ` +
           'List the address of your reverse proxy instead (for example 172.30.57.10 for the Compose file\'s Caddy or Pangolin connector, or 192.168.1.20). See "Reverse proxies" in docs/SECURITY.md.',
       );
     }
@@ -80,7 +80,7 @@ export function parseTrustProxy(raw: string | undefined): ProxyTrust {
     const prefix = prefixText === undefined ? max : /^\d{1,3}$/.test(prefixText) ? Number(prefixText) : NaN;
     if (!type || !Number.isInteger(prefix) || prefix < 1 || prefix > max) {
       throw new TrustProxyError(
-        `HEARTH_TRUST_PROXY has "${entry}", which is not an address, a range, loopback or none. ` + 'See "Reverse proxies" in docs/SECURITY.md.',
+        `HOMEWICK_TRUST_PROXY has "${entry}", which is not an address, a range, loopback or none. ` + 'See "Reverse proxies" in docs/SECURITY.md.',
       );
     }
     if (prefix === max) list.addAddress(addr, type);

@@ -358,7 +358,7 @@ describe('council bins: running the helper', () => {
       expect(Object.keys(call.env).sort()).toEqual(['HOME', 'LANG', 'PATH', 'TZ']);
       expect(JSON.stringify(call.env)).not.toMatch(/secret-for-the-test|ANTHROPIC|TICKETMASTER/);
       expect(call.env.HOME).toBe(call.cwd);
-      expect(path.basename(call.cwd)).toMatch(/^hearth-council-/);
+      expect(path.basename(call.cwd)).toMatch(/^homewick-council-/);
       expect(fs.existsSync(call.cwd)).toBe(false); // removed afterwards
       expect(call.env.LANG).toBe('C.UTF-8');
     }

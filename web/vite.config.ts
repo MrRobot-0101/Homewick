@@ -4,8 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 import legacyCss from './scripts/legacy-css';
 
-// Dev: Vite serves the app and proxies the API to the Hearth server.
-const api = process.env.HEARTH_API ?? 'http://localhost:4000';
+// Dev: Vite serves the app and proxies the API to the Homewick server (HOMEWICK_API, or the older HEARTH_API).
+const api = process.env.HOMEWICK_API ?? process.env.HEARTH_API ?? 'http://localhost:4000';
 
 /*
  * The oldest browsers the build supports: Chrome / Android System WebView 89 (the Android app's WebView;

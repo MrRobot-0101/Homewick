@@ -10,7 +10,7 @@
 import type { AgileRate } from './charging.js';
 
 export const OCTOPUS_API = 'https://api.octopus.energy/v1';
-const USER_AGENT = 'Hearth/0.1 (self-hosted family hub)';
+const USER_AGENT = 'Homewick/0.1 (self-hosted family hub)';
 const TIMEOUT_MS = 8_000;
 const MAX_PAGES = 4;
 

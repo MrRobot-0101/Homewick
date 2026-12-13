@@ -126,7 +126,7 @@ export function SetupPage() {
   const [place, setPlace] = useState('');
   const [picked, setPicked] = useState<GeocodeResult | null>(null);
   const [busy, setBusy] = useState(false);
-  // Only asked for when whoever installed Homewick set one (HEARTH_SETUP_TOKEN): the server says so.
+  // Only asked for when whoever installed Homewick set one (HOMEWICK_SETUP_TOKEN): the server says so.
   const [needsCode, setNeedsCode] = useState(Boolean(status.setupCodeRequired));
   const [setupToken, setSetupToken] = useState('');
 

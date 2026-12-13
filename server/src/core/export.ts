@@ -2,7 +2,7 @@
  * Household export: everything the family has entered, for an admin to download and keep or take elsewhere.
  *
  * `GET /api/admin/export?photos=none|display|original&documents=0|1&keepLocation=0|1` (admins) streams
- * `hearth-export-YYYY-MM-DD.tar.gz`, written with node's zlib and the small tar writer below (no extra
+ * `homewick-export-YYYY-MM-DD.tar.gz`, written with node's zlib and the small tar writer below (no extra
  * dependencies):
  *
  *   README.txt         what each file is
@@ -359,7 +359,7 @@ ${skipped.length ? `\nFiles left out because they couldn't be read or cleaned:\n
 /** The household as one JSON document, CSVs, and (optionally) files. */
 export async function* exportEntries(app: FastifyInstance, o: ExportOptions): AsyncGenerator<TarSource> {
   const when = nowIso();
-  const root = `hearth-export-${localDate(app.settings.get().timezone || 'Europe/London')}`;
+  const root = `homewick-export-${localDate(app.settings.get().timezone || 'Europe/London')}`;
   const secrets = knownSecrets(app);
   const tables: Record<string, Row[]> = {};
   for (const t of tableNames(app)) {
@@ -369,7 +369,7 @@ export async function* exportEntries(app: FastifyInstance, o: ExportOptions): As
   const settings = sanitiseSettings(app.settings.get(), false);
   const { integrations, ...household } = settings;
   const doc = {
-    format: 'hearth-export',
+    format: 'homewick-export',
     formatVersion: 1,
     exportedAt: when,
     appVersion: appVersion(),
@@ -478,7 +478,7 @@ export function registerExport(app: FastifyInstance): void {
     });
     reply
       .header('content-type', 'application/gzip')
-      .header('content-disposition', `attachment; filename="hearth-export-${day}.tar.gz"`)
+      .header('content-disposition', `attachment; filename="homewick-export-${day}.tar.gz"`)
       .header('cache-control', 'no-store')
       .header('x-content-type-options', 'nosniff');
     return reply.send(source.pipe(gzip));
