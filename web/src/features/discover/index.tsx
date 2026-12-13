@@ -107,7 +107,7 @@ const sectionLoading = <LoadingBlock label="Loading…" />;
 /** Discover — local events from official listings, days out, food and drink, offers and free tickets. */
 export default function DiscoverFeature() {
   const qc = useQueryClient();
-  const { isAdult, role } = useAuth();
+  const { isAdult, role, status } = useAuth();
   const location = useLocation();
   const [params] = useUrlState();
   const [draft, setDraft] = useState<CalendarDraft | null>(null);
@@ -133,7 +133,7 @@ export default function DiscoverFeature() {
       actions={
         <span className="lev-actions">
           {isAdult && daysOut && (
-            <IconButton label="Refresh ideas" variant="solid" className={clsx('dsc-refresh', refresh.isPending && 'is-spinning')} disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+            <IconButton label="Refresh ideas" variant="solid" className={clsx('dsc-refresh', refresh.isPending && 'is-spinning')} disabled={status.demo || refresh.isPending} onClick={() => refresh.mutate()}>
               <RefreshCw size={20} />
             </IconButton>
           )}

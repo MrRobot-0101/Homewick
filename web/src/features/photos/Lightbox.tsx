@@ -1,3 +1,4 @@
+import { useDemo } from '../demo';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
@@ -77,6 +78,7 @@ function Caption({ photo }: { photo: Photo }) {
 }
 
 export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPhotos; photoId: ID; onClose: () => void; onGo: (id: ID) => void }) {
+  const demo = useDemo();
   const photos = album.photos;
   const index = photos.findIndex((p) => p.id === photoId);
   const photo: Photo | undefined = photos[index];
@@ -490,25 +492,25 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
             {index + 1} of {photos.length}
           </span>
         </div>
-        <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={`${photo.originalUrl}${photo.originalUrl.includes('?') ? '&' : '?'}download=1`} download aria-label="Download original" title="Download original">
+        {!demo && <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={`${photo.originalUrl}${photo.originalUrl.includes('?') ? '&' : '?'}download=1`} download aria-label="Download original" title="Download original">
           <Download size={21} />
-        </a>
-        {rights.photo(photo) && (
+        </a>}
+        {!demo && rights.photo(photo) && (
           <IconButton label="Delete photo" onClick={remove}>
             <Trash2 size={21} />
           </IconButton>
         )}
-        <Menu
+        {!demo && <Menu
           label="More"
           items={[
             { label: isCover ? 'This is the album cover' : 'Set as album cover', icon: <ImageIcon size={18} />, onSelect: setAsCover, disabled: isCover },
             ...(rights.photo(photo) ? [{ label: 'Move to another album', icon: <FolderInput size={18} />, onSelect: () => setMoving(true) }] : []),
           ]}
-        />
+        />}
       </header>
 
       <footer className="ph-lb__bottom">
-        <Caption key={photo.id} photo={photo} />
+        {demo ? <span>{photo.caption}</span> : <Caption key={photo.id} photo={photo} />}
         <div className="ph-lb__meta">
           <div className="ph-lb__facts">
             <span>{taken}</span>
@@ -519,7 +521,7 @@ export function Lightbox({ album, photoId, onClose, onGo }: { album: AlbumWithPh
               </span>
             )}
           </div>
-          <button type="button" className={clsx('ph-lb__fav', photo.favorite && 'is-on')} aria-pressed={photo.favorite} title="Favourites show on the wall display" onClick={toggleFavourite}>
+          <button disabled={demo} type="button" className={clsx('ph-lb__fav', 'demo-locked', photo.favorite && 'is-on')} aria-pressed={photo.favorite} title="Favourites show on the wall display" onClick={toggleFavourite}>
             <Heart size={18} fill={photo.favorite ? 'currentColor' : 'none'} />
             <span>{photo.favorite ? 'On the wall display' : 'Show on the wall display'}</span>
           </button>

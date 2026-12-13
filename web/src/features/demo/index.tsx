@@ -4,7 +4,7 @@
  * appear when the server says it is a demo (`AuthStatus.demo`, HEARTH_DEMO=1); on a real
  * install they render nothing.
  */
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import './demo.css';
@@ -85,5 +85,18 @@ export function SimulatedTag({ label = 'Simulated', title }: { label?: string; t
     <span className="demo-tag" title={title ?? `${label}: made-up data for the demo.`}>
       {label}
     </span>
+  );
+}
+
+/** Keep the controls visible and readable. Native disabled also stops keyboard activation. */
+export function DemoReadOnly({ children, message }: { children: ReactNode; message: string }) {
+  if (!useDemo()) return <>{children}</>;
+  return (
+    <>
+      <p className="demo-note">{message}</p>
+      <fieldset disabled className="demo-readonly" aria-label="Read-only demo">
+        {children}
+      </fieldset>
+    </>
   );
 }

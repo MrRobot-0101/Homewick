@@ -32,13 +32,14 @@ function FeedRow({ feed }: { feed: DiscoverFeedLink }) {
 
 /** Calendar subscriptions: the household feed, one per category, and each person's own (revocable) feed. */
 export function FeedsPanel() {
-  const { isAdmin, role } = useAuth();
+  const { isAdmin, role, status } = useAuth();
   const member = role !== null && role !== 'display';
   // Feed addresses are credentials: only admins see or manage them (the server refuses everyone else).
-  const feeds = useFeeds(isAdmin);
+  const feeds = useFeeds(isAdmin && !status.demo);
   const actions = useFeedActions();
 
   if (!member) return null;
+  if (status.demo) return <p className="demo-note">Calendar feed links are disabled in the demo.</p>;
   if (!isAdmin) {
     return (
       <section className="lev-section">

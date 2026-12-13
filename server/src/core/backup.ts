@@ -734,6 +734,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   db.prepare(`UPDATE backup_restore_tests SET state = 'failed', finished_at = ?, message = 'Homewick stopped before this test finished' WHERE state = 'running'`).run(nowIso());
 
   function settings(): BackupSettings {
+    if (app.config.demo) return { ...defaults, enabled: false };
     if (cloud) return managedSettings;
     const row = q.getSetting.get('settings') as { value: string } | undefined;
     if (!row) return defaults;
@@ -1079,7 +1080,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   if (cloud && control.quotaBytes === null) app.log.warn('HOMEWICK_BACKUP_QUOTA_BYTES is not set: backups are kept for 7 days with no allowance');
   controls.set(app, control);
 
-  app.scheduler.every('backup-nightly', 10 * 60_000, () => tick(), { runAtStart: false });
+  if (!app.config.demo) app.scheduler.every('backup-nightly', 10 * 60_000, () => tick(), { runAtStart: false });
 
   app.get('/api/admin/backups', { config: { admin: true } }, async (): Promise<BackupOverview> => overview());
 

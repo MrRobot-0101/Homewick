@@ -895,7 +895,7 @@ async function main(): Promise<number> {
     markDemoDataDir(dataDir, profile);
   }
 
-  app = await buildApp({ disableJobs: true });
+  app = await buildApp({ disableJobs: true }, 'seed');
   await app.ready();
 
   const status = await call<AuthStatus>('GET', '/api/auth/status');

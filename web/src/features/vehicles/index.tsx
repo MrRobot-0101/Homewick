@@ -1,3 +1,4 @@
+import { DemoReadOnly } from '../demo';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, Page } from '../../ui';
@@ -32,7 +33,7 @@ export default function VehiclesFeature() {
   return (
     <Routes>
       <Route index element={<ListPage />} />
-      <Route path="charging" element={<ChargingSetupPage />} />
+      <Route path="charging" element={<DemoReadOnly message="Integration settings are read-only in the shared demo."><ChargingSetupPage /></DemoReadOnly>} />
       <Route path=":id" element={<VehiclePage />} />
       <Route path="*" element={<Navigate to="/vehicles" replace />} />
     </Routes>

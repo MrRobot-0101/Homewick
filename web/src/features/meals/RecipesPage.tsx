@@ -17,7 +17,7 @@ function sinceText(days: number | null): string {
 
 /** The family's recipe library. */
 export function RecipesPage() {
-  const { isAdult, isDisplay, me } = useAuth();
+  const { isAdult, isDisplay, me, status } = useAuth();
   const navigate = useNavigate();
   const recipes = useRecipes();
   const suitability = useSuitability();
@@ -145,7 +145,7 @@ export function RecipesPage() {
               <strong>Write one in</strong>
             </span>
           </button>
-          <button type="button" onClick={() => { setMenu(false); setImporting(true); }}>
+          <button type="button" disabled={status.demo} className="demo-locked" title={status.demo ? "Imports are disabled in the demo" : undefined} onClick={() => { setMenu(false); setImporting(true); }}>
             <Globe size={20} aria-hidden />
             <span>
               <strong>Bring one in from a website</strong>

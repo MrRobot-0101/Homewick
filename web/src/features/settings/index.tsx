@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
+import { DemoReadOnly } from '../demo';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Page } from '../../ui';
@@ -165,9 +166,15 @@ interface SectionPageProps {
 /** Back link (phones), icon + title + one-line description, then the section's panels. Also enforces who may open it. */
 function SectionPage({ slug, children, title, description, back = { to: '/settings', label: 'Settings' } }: SectionPageProps) {
   const section = findSection(slug) as SectionDef;
-  const { isAdmin, isAdult } = useAuth();
+  const { isAdmin, isAdult, status } = useAuth();
   const allowed = canOpen(section, { isAdmin, isAdult });
   const heading = title ?? section.title;
+  const privateSection = status.demo && ['devices', 'feed-links'].includes(slug);
+  const preview = !['help', 'about', 'activity', 'profile'].includes(slug);
+  const message = slug === 'backups'
+    ? 'Backups, scheduling and restores are disabled in the shared demo.'
+    : slug === 'export' ? 'Household downloads are disabled in the shared demo.'
+    : 'Settings are read-only in the shared demo.';
   const subPage = back.to !== '/settings';
 
   useEffect(() => {
@@ -193,7 +200,11 @@ function SectionPage({ slug, children, title, description, back = { to: '/settin
         </div>
       </header>
       <SettingsPageTitleContext.Provider value={heading}>
-        <div className="set-page__body">{allowed ? children : <LockedSection section={section} />}</div>
+        <div className="set-page__body">
+          {!allowed ? <LockedSection section={section} /> : privateSection ? (
+            <Notice icon={<Lock size={18} />}>Private devices and feed links are unavailable in the shared demo.</Notice>
+          ) : preview ? <DemoReadOnly message={message}>{children}</DemoReadOnly> : children}
+        </div>
       </SettingsPageTitleContext.Provider>
     </article>
   );

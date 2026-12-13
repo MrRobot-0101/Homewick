@@ -1,3 +1,4 @@
+import { DemoReadOnly } from '../demo';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useFeature } from '../../lib/licence';
 import { EmptyState, Page } from '../../ui';
@@ -18,8 +19,8 @@ export default function SmarthomeFeature() {
   return (
     <Routes>
       <Route index element={<Dashboard />} />
-      <Route path="setup" element={<Setup />} />
-      <Route path="access" element={<Access />} />
+      <Route path="setup" element={<DemoReadOnly message="Integration settings are read-only in the shared demo."><Setup /></DemoReadOnly>} />
+      <Route path="access" element={<DemoReadOnly message="Integration settings are read-only in the shared demo."><Access /></DemoReadOnly>} />
       <Route path="*" element={<Navigate to="/smarthome" replace />} />
     </Routes>
   );

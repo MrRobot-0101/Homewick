@@ -10,6 +10,7 @@ import { Avatar, Button, ColorPicker, EmojiPicker, Field, SWATCHES, TextInput, c
 import { AVATAR_OPTIONS } from '../auth/AuthPages';
 import { SettingsSection } from './SettingsSection';
 import { FormGroup, Notice, Panel, Pill, PinField, SaveRow, pinProblem, useDraft } from './components';
+import { DemoReadOnly } from '../demo';
 import { DevicesSection } from './DevicesSection';
 import { useSettings } from '../../lib/hooks';
 
@@ -31,13 +32,15 @@ const toDraft = (m: Member): ProfileDraft => ({ name: m.name, avatar: m.avatar, 
 
 /** "Me": my own details, PIN, devices, and signing out. (Colours and light or dark: AppearanceSection.) */
 export function ProfileSection() {
-  const { me } = useAuth();
+  const { me, status } = useAuth();
   if (!me) return null;
   return (
     <>
-      <DetailsForm me={me} />
-      <PinPanel me={me} />
-      <DevicesSection mine />
+      <DemoReadOnly message="Profiles and PINs are read-only in the shared demo.">
+        <DetailsForm me={me} />
+        <PinPanel me={me} />
+        {!status.demo && <DevicesSection mine />}
+      </DemoReadOnly>
       <SignOutPanel me={me} />
     </>
   );

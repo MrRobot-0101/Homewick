@@ -1,3 +1,4 @@
+import { useDemo } from '../demo';
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { format, isSameDay, isToday, isYesterday } from 'date-fns';
@@ -75,6 +76,7 @@ function TypingDots() {
 
 /** A proposed action. Nothing happens until the person taps Confirm; Ember can never confirm for them. */
 function ConfirmCardView({ card, onConfirm, onCancel }: { card: ConfirmCard; onConfirm: () => void; onCancel: () => void }) {
+  const demo = useDemo();
   const open = card.state === 'waiting' || card.state === 'working';
   return (
     <li className="ember-msg ember-msg--ember">
@@ -87,8 +89,8 @@ function ConfirmCardView({ card, onConfirm, onCancel }: { card: ConfirmCard; onC
         {open && <p className="ember-confirm__summary">{card.pending.summary}</p>}
         {open ? (
           <div className="ember-confirm__buttons">
-            <Button size="sm" variant="primary" icon={<Check size={15} />} loading={card.state === 'working'} onClick={onConfirm}>
-              Confirm
+            <Button size="sm" variant="primary" icon={<Check size={15} />} disabled={demo} loading={card.state === 'working'} onClick={onConfirm}>
+              {demo ? 'Disabled in demo' : 'Confirm'}
             </Button>
             <Button size="sm" variant="ghost" icon={<X size={15} />} disabled={card.state === 'working'} onClick={onCancel}>
               Cancel

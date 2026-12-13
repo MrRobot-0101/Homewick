@@ -21,6 +21,7 @@ import { ZodError } from 'zod';
 import type { ApiError, HouseholdSettings, SettingsPatch } from '@hearth/shared';
 import { loadConfig, type Config } from './core/config.js';
 import { parseTrustProxy, redactFeedUrl } from './core/proxy.js';
+import { registerDemoAccess } from './core/demo-access.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
 import { openDb, runMigrations } from './core/db.js';
 import { createBus } from './core/bus.js';
@@ -35,8 +36,10 @@ import { modules } from './modules/index.js';
 /** A %-escape of a character that never needs one (RFC 3986 unreserved: letters, digits, - . _ ~). */
 const ESCAPED_UNRESERVED = /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|2[de]|5f|7e)/i;
 
-export async function buildApp(overrides: Partial<Config> = {}): Promise<FastifyInstance> {
+export async function buildApp(overrides: Partial<Config> = {}, purpose: 'serve' | 'seed' = 'serve'): Promise<FastifyInstance> {
   const config = loadConfig(overrides);
+  // Only the offline seed process uses injected requests to populate the fixtures.
+  const demoVisitor = config.demo && purpose !== 'seed';
   if (config.demo) {
     // Before anything touches the folder or the network: a demo never opens a real household's data
     // and never talks to the outside world (core/demo.ts).
@@ -58,7 +61,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
             serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, url: redactFeedUrl(req.url) }) },
           },
     trustProxy: (address: string) => proxyTrust.trusts(address),
-    bodyLimit: 2 * 1024 * 1024,
+    bodyLimit: demoVisitor ? 16 * 1024 : 2 * 1024 * 1024,
   });
   // One spelling per address. The router decodes %-escapes before it matches a route, but the sign-in,
   // licensing and area checks read the address as sent, so "/%61pi/members" would reach /api/members
@@ -70,6 +73,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     const pathname = q === -1 ? target : target.slice(0, q);
     if (pathname.includes('#') || ESCAPED_UNRESERVED.test(pathname)) throw httpError(400, 'bad_address', 'That address isn’t written the usual way.');
   });
+  if (demoVisitor) registerDemoAccess(app);
   // Every API route as registered, so a test can check each one against the licensing rules (core/licensing).
   const routeTable: { method: string; url: string }[] = [];
   app.addHook('onRoute', (r) => {
@@ -82,7 +86,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
 
   const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...licensingMigrations, ...providerMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
   // Homewick Cloud: a restore an admin asked for is carried out now, before the database opens (core/restore.ts).
-  const restoring = config.cloud
+  const restoring = config.cloud && !config.demo
     ? await applyPendingRestore({ dataDir: config.dataDir, dbFile: config.dbFile, backupDir: backupDirFor(config.dataDir), knownMigrations: migrations.map((m) => m.id), log: app.log })
     : null;
   const giveUpRestore = async (err: unknown) => {

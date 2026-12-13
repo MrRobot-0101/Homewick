@@ -49,7 +49,7 @@ const COPY: Record<Section, { empty: string; count: [string, string] }> = {
 };
 
 export function OffersView({ section }: { section: Section }) {
-  const { isAdult } = useAuth();
+  const { isAdult, status } = useAuth();
   const [params, setParams] = useUrlState();
   const kinds = KIND_FILTERS[section];
   const kind = oneOf(params.get('kind'), kinds.map((k) => k.value), 'all');
@@ -100,7 +100,7 @@ export function OffersView({ section }: { section: Section }) {
           <TextInput type="search" aria-label="Search offers" placeholder="Search offers" defaultValue={qText} onChange={(e) => setParams({ q: e.target.value.trim() || null })} />
         </form>
         {isAdult && (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+          <Button variant="primary" icon={<Plus size={18} />} disabled={status.demo} className="demo-locked" title={status.demo ? "Imports are disabled in the demo" : undefined} onClick={() => setAdding(true)}>
             Add an offer
           </Button>
         )}
@@ -185,7 +185,7 @@ export function OffersView({ section }: { section: Section }) {
             filtered ? (
               <Button onClick={() => setParams({ kind: null, min: null, near: null, eligible: null, saved: null, budget: null, from: null, to: null, q: null })}>Clear filters</Button>
             ) : isAdult ? (
-              <Button variant="primary" onClick={() => setAdding(true)}>
+              <Button variant="primary" disabled={status.demo} className="demo-locked" title={status.demo ? "Imports are disabled in the demo" : undefined} onClick={() => setAdding(true)}>
                 Add an offer
               </Button>
             ) : undefined
@@ -210,7 +210,7 @@ export function OffersView({ section }: { section: Section }) {
       )}
 
       <OfferSheet offer={open} onClose={() => setParams({ offer: null })} />
-      {isAdult && <ImportSheet open={adding} onClose={() => setAdding(false)} defaults={section === 'free-tickets' ? { kinds: ['free-tickets'] } : undefined} />}
+      {isAdult && !status.demo && <ImportSheet open={adding} onClose={() => setAdding(false)} defaults={section === 'free-tickets' ? { kinds: ['free-tickets'] } : undefined} />}
     </div>
   );
 }

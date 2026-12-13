@@ -1,3 +1,4 @@
+import { DemoReadOnly } from '../demo';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, Page } from '../../ui';
@@ -32,7 +33,7 @@ export default function RenewalsFeature() {
   return (
     <Routes>
       <Route index element={<ListPage />} />
-      <Route path="energy" element={<EnergyPage />} />
+      <Route path="energy" element={<DemoReadOnly message="Integration settings are read-only in the shared demo."><EnergyPage /></DemoReadOnly>} />
       <Route path=":id" element={<DetailPage />} />
       <Route path="*" element={<Navigate to="/renewals" replace />} />
     </Routes>

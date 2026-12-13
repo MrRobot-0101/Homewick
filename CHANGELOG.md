@@ -1,5 +1,9 @@
 # What's new in Homewick
 
+## Unreleased
+
+- The shared demo disables backups, restores, uploads, imports, exports and sensitive settings. Visitors can still browse sample photos and try everyday features. Demo requests and live connections now have limits.
+
 ## 0.8.6
 
 - Much shorter wording across the app: setup guides, long hints and "how it works" notes are gone, and warnings are kept but shorter.

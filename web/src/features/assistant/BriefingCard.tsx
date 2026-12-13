@@ -10,7 +10,7 @@ import { Ember, type EmberMood } from './Ember';
 import { MarkdownLite } from './MarkdownLite';
 import { assistantKeys, briefingKindNow, timeAgo, useNow } from './data';
 import './briefing.css';
-import { SimulatedTag } from '../demo';
+import { SimulatedTag, useDemo } from '../demo';
 
 const TITLES: Record<BriefingKind, string> = {
   morning: 'Your morning briefing',
@@ -43,6 +43,7 @@ function useVmin(fraction: number): number {
 }
 
 function BriefingPanel() {
+  const demo = useDemo();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const now = useNow();
@@ -84,7 +85,7 @@ function BriefingPanel() {
           </Title>
           <span>{refresh.isPending ? 'Having a fresh look…' : timeAgo(b.createdAt, now)}</span>
         </div>
-        <IconButton label="Refresh briefing" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+        <IconButton label="Refresh briefing" onClick={() => refresh.mutate()} disabled={demo || refresh.isPending}>
           <RefreshCw size={19} className={clsx(refresh.isPending && 'ember-briefing__spin')} />
         </IconButton>
       </header>

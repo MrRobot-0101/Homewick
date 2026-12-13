@@ -721,12 +721,14 @@ export function registerAuth(app: FastifyInstance): void {
   /** Check a PIN with the limits applied. Throws 429 while locked and 401 for a wrong PIN. */
   function checkPin(req: FastifyRequest, row: MemberRow, pin: string | undefined, what = 'sign-in'): void {
     const ipKey = `ip:${req.ip}`;
-    const waitMember = perMember.lockedFor(row.id);
+    // The public sample PIN is shared. One visitor must not lock the account for everyone.
+    const memberKey = app.config.demo ? `${ipKey}:${row.id}` : row.id;
+    const waitMember = perMember.lockedFor(memberKey);
     const waitClient = perClient.lockedFor(ipKey);
     const wait = Math.max(waitMember, waitClient);
     if (wait > 0) throw httpError(429, 'locked', `Too many wrong PINs. Try again in ${waitText(wait)}.`);
     if (pin && row.pin_hash && verifyPin(pin, row.pin_hash)) {
-      perMember.succeed(row.id);
+      perMember.succeed(memberKey);
       perClient.succeed(ipKey, false);
       // The only moment the PIN itself is known: note whether it meets today's rules (never the PIN).
       if (row.role !== 'child') {
@@ -735,7 +737,7 @@ export function registerAuth(app: FastifyInstance): void {
       }
       return;
     }
-    const lockedMember = perMember.fail(row.id);
+    const lockedMember = perMember.fail(memberKey);
     const lockedClient = perClient.fail(ipKey);
     activity(req, {
       action: 'pin-failed',
@@ -756,7 +758,7 @@ export function registerAuth(app: FastifyInstance): void {
       throw httpError(429, 'locked', `Too many wrong PINs. Try again in ${waitText(locked)}.`);
     }
     // Say so before the pause, not only after it.
-    const left = Math.min(perMember.triesLeft(row.id), perClient.triesLeft(ipKey));
+    const left = Math.min(perMember.triesLeft(memberKey), perClient.triesLeft(ipKey));
     throw httpError(401, 'wrong_pin', left === 1 ? 'That PIN is not right. One more wrong try and signing in pauses for a while.' : 'That PIN is not right');
   }
 

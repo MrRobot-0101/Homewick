@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Settings2 } from 'lucide-react';
 import type { DiscoverMemberPrefs, LocalEventCategory } from '@hearth/shared';
+import { DemoReadOnly } from '../../demo';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Card, Chip, Field, LoadingBlock, SectionTitle, Select, Switch, TextInput, toast } from '../../../ui';
@@ -24,8 +25,10 @@ export function DiscoverSettings() {
         <ArrowLeft size={18} aria-hidden="true" />
         <span>Back to Discover</span>
       </Link>
-      {isAdult && <HouseholdPrefs />}
-      {member && <MyPrefs />}
+      <DemoReadOnly message="Discover settings are read-only in the shared demo.">
+        {isAdult && <HouseholdPrefs />}
+        {member && <MyPrefs />}
+      </DemoReadOnly>
       <FeedsPanel />
       {isAdmin && (
         <section className="lev-section">

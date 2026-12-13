@@ -53,7 +53,8 @@ const call = async <T = any>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 beforeAll(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-demo-on-'));
-  app = await buildApp({ demo: true, dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') });
+  const config = { demo: true, dataDir, dbFile: path.join(dataDir, 'hearth.db'), disableJobs: true, webDist: path.join(dataDir, 'no-web') };
+  app = await buildApp(config, 'seed');
   await app.ready();
   const setup = await app.inject({
     method: 'POST',
@@ -69,6 +70,11 @@ beforeAll(async () => {
   });
   expect(setup.statusCode, setup.body).toBe(200);
   cookie = cookieFrom(setup);
+  const sync = await call<{ sources: { label: string }[] }>('POST', '/api/discover/admin/sync');
+  expect(sync.body.sources.map((s) => s.label)).toEqual(['Simulated', 'Simulated']);
+  await app.close();
+  app = await buildApp(config);
+  await app.ready();
 }, 30_000);
 
 afterAll(async () => {
@@ -104,11 +110,14 @@ describe('demo mode', () => {
 
   it('fails closed for a household that is not the sample one, even in demo mode', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-demo-real-'));
-    const other = await buildApp({ demo: true, dataDir: dir, dbFile: path.join(dir, 'hearth.db'), disableJobs: true, webDist: path.join(dir, 'no-web') });
+    const config = { demo: true, dataDir: dir, dbFile: path.join(dir, 'hearth.db'), disableJobs: true, webDist: path.join(dir, 'no-web') };
+    let other = await buildApp(config, 'seed');
     try {
       await other.ready();
       const setup = await other.inject({ method: 'POST', url: '/api/auth/setup', payload: { householdName: 'The Patels', member: { name: 'Priya', pin: TEST_PIN } } });
       expect(setup.statusCode).toBe(200);
+      await other.close();
+      other = await buildApp(config);
       const visitor = await other.inject({ method: 'GET', url: '/api/auth/status' });
       expect(visitor.json()).toMatchObject({ device: { status: 'none' }, members: [] });
     } finally {
@@ -142,12 +151,12 @@ describe('demo mode', () => {
       expect(res.raw).toContain('demo_locked');
     }
     expect((await call('POST', `/api/members/${kate.id}/reset-pin`)).status).toBe(403);
-    // Everything else about them can still be changed.
-    expect((await call('PATCH', `/api/members/${kate.id}`, { avatar: '🦉' })).status).toBe(200);
+    // Visitors cannot replace shared sample avatars either.
+    expect((await call('PATCH', `/api/members/${kate.id}`, { avatar: '🦉' })).status).toBe(403);
   });
 
-  it('shows only the fictional town: areas, feeds, councils and membership presets', async () => {
-    for (const url of ['/api/discover/areas', '/api/discover/feeds', '/api/discover/memberships']) {
+  it('shows only the fictional town: areas, councils and membership presets', async () => {
+    for (const url of ['/api/discover/areas', '/api/discover/memberships']) {
       const res = await call('GET', url);
       expect(res.status, `${url}: ${res.raw.slice(0, 200)}`).toBe(200);
     }
@@ -199,9 +208,7 @@ describe('demo mode', () => {
   }, 30_000);
 
   it('Discover shows simulated sources whose events and offers are marked "Sample (demo)"', async () => {
-    const sync = await call<{ sources: { id: string; label: string }[] }>('POST', '/api/discover/admin/sync');
-    expect(sync.status, sync.raw.slice(0, 300)).toBe(200);
-    expect(sync.body.sources.map((s) => s.label)).toEqual(['Simulated', 'Simulated']);
+    expect((await call('POST', '/api/discover/admin/sync')).status).toBe(403);
     const local = await call<{ events: unknown[] }>('GET', '/api/discover/local');
     expect(local.body.events.length).toBeGreaterThan(0);
     for (const e of local.body.events) expect(JSON.stringify(e)).toContain(SAMPLE_MARK);
@@ -223,6 +230,66 @@ describe('demo mode', () => {
     expect(builtIn.raw).not.toContain('Simulated reply');
     expect(SIMULATED_NOTE).toContain('Simulated');
   }, 30_000);
+
+  it('locks privileged actions before body parsing, even for the signed-in sample admin', async () => {
+    expect((await call('GET', '/api/admin/backups')).body.settings.enabled).toBe(false);
+    expect(app.jobTable).not.toContain('backup-nightly');
+    for (const [method, url] of [
+      ['POST', '/api/admin/backups/run?repeat=1'], ['POST', '/api/admin/backups/restore-test'],
+      ['POST', '/api/admin/backups/restore'], ['PUT', '/api/admin/backups/settings'],
+      ['POST', '/api/auth/setup'], ['POST', '/api/auth/invites'], ['POST', '/api/security/devices/pair'],
+      ['PATCH', '/api/settings'], ['POST', '/api/notifications/test'], ['POST', '/api/push/subscriptions'],
+      ['POST', '/api/assistant/pending/id/confirm'], ['POST', '/api/discover/offers/import/email'],
+      ['POST', '/api/meals/recipes/import'], ['POST', '/api/location'], ['DELETE', '/api/photos/id'],
+      ['GET', '/api/admin/export?photos=all'], ['HEAD', '/api/admin/export'],
+      ['GET', '/api/auth/devices'], ['GET', '/api/security/devices'], ['GET', '/api/calendar/export'],
+      ['GET', '/api/discover/feeds'], ['GET', '/ical/sample.ics'], ['GET', '/media/photos/id/original'],
+    ] as const) {
+      const res = await app.inject({ method, url, headers: { cookie, 'content-type': 'application/json' },
+        ...(['GET', 'HEAD'].includes(method) ? {} : { payload: 'malformed' }) });
+      expect(res.statusCode, url).toBe(403);
+      if (method !== 'HEAD') expect(res.json().error, url).toBe('demo_locked');
+    }
+    expect(app.db.prepare('SELECT COUNT(*) AS n FROM backup_runs').get()).toEqual({ n: 0 });
+  });
+
+  it('rejects every multipart request before file processing, including ordinary write routes', async () => {
+    for (const url of ['/api/albums/id/photos', '/api/attachments', '/api/calendar/import', '/api/lists']) {
+      const res = await app.inject({ method: 'POST', url, headers: { cookie, 'content-type': 'multipart/form-data; boundary=test' }, payload: 'incomplete' });
+      expect(res.statusCode, url).toBe(403);
+      expect(res.json().error).toBe('demo_locked');
+    }
+  });
+
+  it('keeps small interactions available and bounds request size and bursts across sessions', async () => {
+    expect((await call('POST', '/api/lists', { name: 'Test', type: 'shopping' })).status).toBe(200);
+    expect((await call('POST', '/api/lists', { name: 'x'.repeat(17_000) })).status).toBe(413);
+    const post = () => app.inject({ method: 'POST', url: '/api/notifications/read', remoteAddress: '192.0.2.2', headers: { cookie }, payload: {} });
+    for (let i = 0; i < 30; i++) expect((await post()).statusCode).not.toBe(429);
+    const limited = await post();
+    expect(limited.statusCode).toBe(429);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await call('GET', '/api/lists')).status).toBe(200);
+  });
+
+  it('limits new demo devices without stopping an existing visitor checking their session', async () => {
+    const visit = (jar = '') => app.inject({ method: 'GET', url: '/api/auth/status', remoteAddress: '192.0.2.3', headers: { cookie: jar } });
+    const visitor = await visit();
+    for (let i = 1; i < 10; i++) expect((await visit()).statusCode).toBe(200);
+    expect((await visit()).statusCode).toBe(429);
+    expect((await visit(cookieFrom(visitor))).statusCode).toBe(200);
+  });
+
+  it('keeps a wrong-PIN pause local to the visitor address on a shared sample account', async () => {
+    const visitor = await app.inject({ method: 'GET', url: '/api/auth/status' });
+    const memberId = visitor.json().members[0].id;
+    const signIn = (remoteAddress: string, pin: string) => app.inject({
+      method: 'POST', url: '/api/auth/login', remoteAddress, headers: { cookie: cookieFrom(visitor) }, payload: { memberId, pin },
+    });
+    for (let i = 0; i < 5; i++) await signIn('192.0.2.4', '000000');
+    expect((await signIn('192.0.2.4', TEST_PIN)).statusCode).toBe(429);
+    expect((await signIn('192.0.2.5', TEST_PIN)).statusCode).toBe(200);
+  });
 
   it('refuses fetch, sockets and DNS to anywhere outside this machine', async () => {
     await expect(fetch('https://example.com/')).rejects.toBeInstanceOf(DemoNetworkBlockedError);

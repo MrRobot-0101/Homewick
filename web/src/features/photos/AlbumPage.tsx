@@ -1,3 +1,4 @@
+import { useDemo } from '../demo';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -177,6 +178,7 @@ function SelectionBar({
 }
 
 export function AlbumPage() {
+  const demo = useDemo();
   const { albumId = '' } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -209,18 +211,18 @@ export function AlbumPage() {
 
   const addFiles = useCallback(
     (files: File[]) => {
-      if (!albumId || !files.length) return;
+      if (demo || !albumId || !files.length) return;
       const accepted = enqueueUploads(albumId, files);
       if (accepted === 0) toast("Those don't look like photos", 'error');
       else if (accepted < files.length) toast(`${plural(files.length - accepted, 'file')} skipped — only photos can be added`);
     },
-    [albumId],
+    [albumId, demo],
   );
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(e.target.files ?? []));
     e.target.value = ''; // so the same photo can be picked again
   };
-  const dropping = useFileDrop(addFiles, Boolean(album) && !photoId);
+  const dropping = useFileDrop(addFiles, !demo && Boolean(album) && !photoId);
 
   /* ───────── Selection ───────── */
 
@@ -249,10 +251,11 @@ export function AlbumPage() {
   );
 
   const startWith = useCallback((photo: Photo) => {
+    if (demo) return;
     setSelecting(true);
     setSelected(new Set([photo.id]));
     lastToggled.current = photo.id;
-  }, []);
+  }, [demo]);
 
   // A different album starts with a clean slate.
   useEffect(() => stopSelecting(), [albumId, stopSelecting]);
@@ -393,22 +396,22 @@ export function AlbumPage() {
           <SelectionBar album={album} chosen={chosen} onDone={stopSelecting} onSelectAll={() => setSelected(new Set(photos.map((p) => p.id)))} />
         ) : (
           <>
-            <Button variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
+            <Button disabled={demo} className="demo-locked" variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
               Add photos
             </Button>
             {photos.length > 0 && (
-              <IconButton label="Select photos" onClick={() => setSelecting(true)}>
+              <IconButton disabled={demo} label="Select photos" onClick={() => setSelecting(true)}>
                 <ListChecks size={22} />
               </IconButton>
             )}
-            <Menu
+            {!demo && <Menu
               label="Album options"
               items={[
                 { label: 'Edit album', icon: <Pencil size={18} />, onSelect: () => setEditing(true) },
                 // A child can't delete a family album, only one of their own with only their photos in it.
                 ...(rights.album(album, photos) ? [{ label: 'Delete album', icon: <Trash2 size={18} />, onSelect: onDeleteAlbum, danger: true }] : []),
               ]}
-            />
+            />}
           </>
         )}
       </div>
@@ -420,8 +423,9 @@ export function AlbumPage() {
         </div>
       )}
 
-      <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={onPick} />
-      <UploadPanel albumId={album.id} />
+      {demo && <p className="demo-note">You can browse the sample photos. Uploads and changes are disabled in the demo.</p>}
+      <input disabled={demo} ref={fileInput} type="file" accept="image/*" multiple hidden onChange={onPick} />
+      {!demo && <UploadPanel albumId={album.id} />}
 
 
       {photos.length === 0 ? (
@@ -430,7 +434,7 @@ export function AlbumPage() {
           title="No photos in here yet"
           body={album.private ? 'Only you will see them.' : 'Everyone in the family will see them.'}
           action={
-            <Button variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
+            <Button disabled={demo} className="demo-locked" variant="primary" icon={<ImagePlus size={18} />} onClick={() => fileInput.current?.click()}>
               Add photos
             </Button>
           }

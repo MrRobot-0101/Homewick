@@ -325,6 +325,26 @@ refuses to start on a data folder that holds data and is not marked as a demo
 (it never opens a real household), and if anything above stops holding while it
 runs, devices need approval as in any household and the log says why.
 
+The sample PINs are public. The server blocks backups, restores, uploads,
+imports, exports, new feed links, invitations, device management, manual
+source syncs and changes to administrative settings, even for the sample
+admin. The scheduled backup job is off. Only the offline seed process can
+populate the demo with photos. Use the preview supervisor to seed an empty
+demo volume and reset it regularly (every six hours by default).
+
+The demo is shared. Visitors can change sample records such as events and
+shopping lists and read conversations in the same sample account. Keep real
+people's data and credentials out of the demo. Resets discard changes.
+
+Demo API requests have a 16 KiB body limit. Per minute, each client address
+can make 30 ordinary changes, send 10 Ember messages, try 10 sign-ins and
+register 10 new browsers. Limits also apply across the server. A busy demo
+returns HTTP 429 with a Retry-After header. Live updates are capped at 12
+connections per address and 200 per server. Behind a reverse proxy, configure
+`HEARTH_TRUST_PROXY` for the actual proxy addresses so visitors do not all
+share a limit. Also cap request sizes, connections and traffic at the proxy
+to protect bandwidth before requests reach Homewick.
+
 ## Other protections
 
 - **Cross-site requests.** Every change must come from the household's own

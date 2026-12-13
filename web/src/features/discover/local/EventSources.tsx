@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { ArrowLeft, ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
 import type { DiscoverSourceStatus } from '@hearth/shared';
+import { DemoReadOnly } from '../../demo';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, EmptyState, Field, LoadingBlock, SectionTitle, Switch, TextArea, TextInput } from '../../../ui';
 import { QueryError } from '../states';
@@ -40,47 +41,49 @@ export function EventSources() {
         <ArrowLeft size={18} aria-hidden="true" />
         <span>Discover settings</span>
       </Link>
-      <Card className="lev-stats">
-        <dl>
-          <div>
-            <dt>Upcoming events</dt>
-            <dd className="tabular">{o.upcomingEvents}</dd>
-          </div>
-          <div>
-            <dt>Duplicates merged</dt>
-            <dd className="tabular">{o.duplicatesRemoved}</dd>
-          </div>
-          <div>
-            <dt>Requests today</dt>
-            <dd className="tabular">{o.apiCallsToday}</dd>
-          </div>
-          <div>
-            <dt>AI calls</dt>
-            <dd className="tabular">{o.aiCalls}</dd>
-          </div>
-        </dl>
-        <p className="muted">
-          Each source is checked every {Math.round(o.syncIntervalMinutes / 60)} hours. No AI is used.
-        </p>
-        <Button variant="primary" icon={<RefreshCw size={18} className={clsx(o.running.length > 0 && 'lev-spin')} />} loading={actions.syncAll.isPending} onClick={() => actions.syncAll.mutate()}>
-          {o.running.length ? 'Collecting…' : 'Sync all now'}
-        </Button>
-      </Card>
+      <DemoReadOnly message="Source settings and manual sync are disabled in the demo.">
+        <Card className="lev-stats">
+          <dl>
+            <div>
+              <dt>Upcoming events</dt>
+              <dd className="tabular">{o.upcomingEvents}</dd>
+            </div>
+            <div>
+              <dt>Duplicates merged</dt>
+              <dd className="tabular">{o.duplicatesRemoved}</dd>
+            </div>
+            <div>
+              <dt>Requests today</dt>
+              <dd className="tabular">{o.apiCallsToday}</dd>
+            </div>
+            <div>
+              <dt>AI calls</dt>
+              <dd className="tabular">{o.aiCalls}</dd>
+            </div>
+          </dl>
+          <p className="muted">
+            Each source is checked every {Math.round(o.syncIntervalMinutes / 60)} hours. No AI is used.
+          </p>
+          <Button variant="primary" icon={<RefreshCw size={18} className={clsx(o.running.length > 0 && 'lev-spin')} />} loading={actions.syncAll.isPending} onClick={() => actions.syncAll.mutate()}>
+            {o.running.length ? 'Collecting…' : 'Sync all now'}
+          </Button>
+        </Card>
 
-      {groups.map(([title, list]) =>
-        list.length ? (
-          <section key={title} className="lev-section">
-            <SectionTitle>{title}</SectionTitle>
-            <ul className="lev-srclist">
-              {list.map((s) => (
-                <li key={s.id}>
-                  <SourceCard s={s} running={o.running.includes(s.id)} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null,
-      )}
+        {groups.map(([title, list]) =>
+          list.length ? (
+            <section key={title} className="lev-section">
+              <SectionTitle>{title}</SectionTitle>
+              <ul className="lev-srclist">
+                {list.map((s) => (
+                  <li key={s.id}>
+                    <SourceCard s={s} running={o.running.includes(s.id)} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null,
+        )}
+      </DemoReadOnly>
     </div>
   );
 }

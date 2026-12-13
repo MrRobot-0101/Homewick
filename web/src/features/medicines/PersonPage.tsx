@@ -1,3 +1,4 @@
+import { useDemo } from '../demo';
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, PackagePlus, Pencil, Plus, ShieldCheck, Undo2 } from 'lucide-react';
@@ -22,6 +23,7 @@ const STATUS: Record<Medicine['status'], { label: string; tone: Tone }> = {
 
 /** One person's medicines: the full list, their log, and their settings (carers, reminders). */
 export function PersonPage() {
+  const demo = useDemo();
   const { memberId = '' } = useParams();
   const q = useMedicinePerson(memberId);
   const members = useMemberMap();
@@ -89,9 +91,9 @@ export function PersonPage() {
           <strong>Keep a copy</strong>
           <p className="pets-hint">Every medicine and log.</p>
         </div>
-        <a className="h-btn h-btn--secondary h-btn--md" href={medicinesApi.exportUrl(memberId)} download>
+        {demo ? <Button className="demo-locked" disabled>Download disabled in demo</Button> : <a className="h-btn h-btn--secondary h-btn--md" href={medicinesApi.exportUrl(memberId)} download>
           <Download size={18} aria-hidden /> Download
-        </a>
+        </a>}
       </Card>
 
       {editing && <MedicineEditor memberId={memberId} whose={whose(memberId)} med={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}

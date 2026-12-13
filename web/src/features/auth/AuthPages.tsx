@@ -104,7 +104,7 @@ function DemoGuideNote({ guide }: { guide: DemoGuide }) {
         <p>Wall display: sign in as the admin, then Settings → Wall display.</p>
       )}
       <p>
-        A shared demo with made-up data. Please leave out personal details.{' '}
+        Other visitors can see changes and chats. Leave out personal details. Uploads, backups and admin changes are disabled.{' '}
         {guide.resetEveryHours && guide.nextResetAt
           ? `Resets every ${guide.resetEveryHours === 1 ? 'hour' : `${guide.resetEveryHours} hours`}, next at ${resetTime(guide.nextResetAt, guide.timezone)}.`
           : 'Changes stay until the demo is reset.'}

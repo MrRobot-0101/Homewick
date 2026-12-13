@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { CircleAlert, MoreVertical, Paperclip, Plus, RotateCw, X } from 'lucide-react';
 import type { Attachment, ID } from '@hearth/shared';
 import { ApiRequestError } from '../../lib/api';
+import { useDemo } from '../demo';
 import { useAuth } from '../../lib/auth';
 import { Button, IconButton, SectionTitle, Spinner, toast } from '../../ui';
 import { useAttachmentCount, useAttachments } from './api';
@@ -48,7 +49,7 @@ export interface AttachmentsProps {
  * vet and insurance paperwork only the files a grown-up has shared with them.
  */
 export function Attachments(props: AttachmentsProps) {
-  const { role } = useAuth();
+  const { role, status } = useAuth();
   const { ownerType, ownerId, compact = false } = props;
   // The server lets grown-ups change files; a child only where the area has opened a record to them.
   const readOnly = props.readOnly === true || (role === 'child' && !props.childrenMayChange);
@@ -63,7 +64,7 @@ export function Attachments(props: AttachmentsProps) {
     );
   }
   if (ownerId === null) {
-    if (readOnly) return null;
+    if (readOnly || status.demo) return null;
     return (
       <Frame heading={heading} compact={compact}>
         <p className="attachments__note">Save first, then you can add files.</p>
@@ -137,13 +138,15 @@ function Loaded({
   ownerType,
   ownerId,
   heading,
-  readOnly = false,
+  readOnly: originalReadOnly = false,
   accept = DEFAULT_ACCEPT,
   labels = [],
   compact = false,
   emptyHint,
 }: Omit<AttachmentsProps, 'ownerId' | 'title'> & { ownerId: ID; heading: string | null }) {
   const { role } = useAuth();
+  const demo = useDemo();
+  const readOnly = originalReadOnly || demo;
   const q = useAttachments(ownerType, ownerId);
   const uploads = useUploads(ownerType, ownerId);
   const [adding, setAdding] = useState(false);
@@ -157,7 +160,8 @@ function Loaded({
   const files = q.data ?? [];
   const preview = files.find((a) => a.id === previewId && isImage(a)) ?? null;
   const details = files.find((a) => a.id === detailsId) ?? null;
-  const canAdd = !readOnly && !q.isError;
+  const showAdd = !originalReadOnly && !q.isError;
+  const canAdd = showAdd && !demo;
   const offersCamera = /image/i.test(accept);
 
   const closeAdd = () => {
@@ -244,8 +248,8 @@ function Loaded({
   } else if (compact) {
     body = (
       <div className="attachments__strip">
-        {canAdd && (
-          <button type="button" className="attachments-tile attachments-tile--lg attachments-tile--add" aria-label="Add a file" title="Add a file" onClick={() => setAdding(true)}>
+        {showAdd && (
+          <button disabled={demo} type="button" className="demo-locked attachments-tile attachments-tile--lg attachments-tile--add" aria-label="Add a file" title="Add a file" onClick={() => setAdding(true)}>
             <Plus size={24} aria-hidden />
           </button>
         )}
@@ -318,14 +322,15 @@ function Loaded({
       dragging={dragging}
       drop={drop}
       action={
-        canAdd && !compact ? (
-          <Button icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+        showAdd && !compact ? (
+          <Button disabled={demo} className="demo-locked" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
             Add
           </Button>
         ) : undefined
       }
     >
       {body}
+      {demo && showAdd && <p className="attachments__note">File uploads are disabled in the demo.</p>}
       {dragging && <p className="attachments__dropnote">Drop to add</p>}
 
       {canAdd && (

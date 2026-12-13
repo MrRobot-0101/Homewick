@@ -128,7 +128,7 @@ const LAYERS: { key: keyof OfferPrefs['layers']; label: string; description: str
 
 /** Settings → Memberships: the family's memberships, offer preferences, calendar layers and feeds. */
 export function MembershipsSection() {
-  const { isAdult, isAdmin, isDisplay } = useAuth();
+  const { isAdult, isAdmin, isDisplay, status } = useAuth();
   const members = useMembers();
   const info = useMemberships(!isDisplay);
   const prefs = useOfferPrefs();
@@ -136,7 +136,7 @@ export function MembershipsSection() {
   const localIntegrations = useEntitled('discover.localIntegrations');
   const prices = usePriceChecks(!isDisplay && localIntegrations);
   // Feed addresses are credentials: admins only.
-  const feeds = useDiscoverFeeds(isAdmin && localIntegrations);
+  const feeds = useDiscoverFeeds(isAdmin && !status.demo && localIntegrations);
   const actions = useMembershipActions();
   const offerActions = useOfferActions();
   const [form, setForm] = useState<FormState | null>(null);

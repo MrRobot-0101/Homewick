@@ -1,3 +1,4 @@
+import { useDemo } from '../demo';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Camera, ChevronRight, ImageIcon, Images, Lock, Mountain, Plus, Sun, UploadCloud } from 'lucide-react';
@@ -117,6 +118,7 @@ function AlbumCard({ album }: { album: Album }) {
 }
 
 function FirstAlbum({ onNew }: { onNew: () => void }) {
+  const demo = useDemo();
   return (
     <div className="ph-first">
       <div className="ph-first__art" aria-hidden>
@@ -131,7 +133,7 @@ function FirstAlbum({ onNew }: { onNew: () => void }) {
         </span>
       </div>
       <h2>Start the family album</h2>
-      <Button variant="primary" size="lg" icon={<Plus size={20} />} onClick={onNew}>
+      <Button disabled={demo} className="demo-locked" variant="primary" size="lg" icon={<Plus size={20} />} onClick={onNew}>
         Create your first album
       </Button>
     </div>
@@ -203,6 +205,7 @@ function SharedIntake({ files, onFinished }: { files: File[]; onFinished: () => 
 }
 
 function useSharedFiles(): [File[], () => void] {
+  const demo = useDemo();
   const [params, setParams] = useSearchParams();
   const requested = params.get('shared') === '1';
   const [files, setFiles] = useState<File[]>([]);
@@ -215,7 +218,8 @@ function useSharedFiles(): [File[], () => void] {
       if (!live) return;
       sharedRequest = null;
       const images = taken.filter(isImageFile);
-      if (images.length) setFiles(images);
+      if (demo) toast('Photo uploads are disabled in the demo.');
+      else if (images.length) setFiles(images);
       else if (taken.length) toast('Only photos can be added to albums', 'error');
       // Drop the flag so a refresh or the back button doesn't ask again.
       setParams(
@@ -230,7 +234,7 @@ function useSharedFiles(): [File[], () => void] {
     return () => {
       live = false;
     };
-  }, [requested, setParams]);
+  }, [demo, requested, setParams]);
 
   return [files, () => setFiles([])];
 }
@@ -238,6 +242,7 @@ function useSharedFiles(): [File[], () => void] {
 /* ───────── Page ───────── */
 
 export function AlbumsPage() {
+  const demo = useDemo();
   const navigate = useNavigate();
   const q = useAlbums();
   const [creating, setCreating] = useState(false);
@@ -261,12 +266,12 @@ export function AlbumsPage() {
       title="Photos"
       subtitle={subtitle}
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setCreating(true)}>
+        <Button disabled={demo} className="demo-locked" variant="primary" icon={<Plus size={18} />} onClick={() => setCreating(true)}>
           New album
         </Button>
       }
     >
-      <UploadsInFlight albums={albums} />
+      {demo ? <p className="demo-note">Albums are read-only in the shared demo.</p> : <UploadsInFlight albums={albums} />}
 
       {q.isLoading && <LoadingBlock label="Fetching your albums…" />}
 
