@@ -1,31 +1,25 @@
-# Demo security update for Homewick 0.8.6
+This demo-only update blocks backups, restores, file uploads, imports, exports and sensitive settings. It limits repeated requests and live connections. Ordinary sample interactions remain shared. This is a standalone build of [a2f8c72](https://github.com/MrRobot-0101/Homewick/commit/a2f8c72ee1ebac70cedb67ac11e6b0d4b4302b8e) on the public 0.8.6 runtime. Production image tags are unchanged.
 
-This standalone build uses the public Homewick 0.8.6 runtime with the demo changes in commit `a2f8c72`. It runs the showcase supervisor and sets `HEARTH_DEMO=1`. Keep the demo on its own volumes. Never point it at a real household.
+## Update an existing demo
 
-## Update an existing preview
-
-Run these commands in the folder containing `docker-compose.preview.yml` and `preview.env` on your Docker host. The updater needs Docker Compose v2, curl and sha256sum.
+Run this in the folder containing `docker-compose.preview.yml` and `preview.env` on the Docker host. It needs Docker Compose v2, curl and sha256sum.
 
 ```sh
-curl -fL https://github.com/MrRobot-0101/Homewick/releases/download/demo-0.8.6-a2f8c72/update-demo.sh -o update-demo.sh
-sh update-demo.sh
+curl -fsSL https://raw.githubusercontent.com/MrRobot-0101/Homewick/demo/0.8.6-a2f8c72/deploy/demo/update-demo.sh -o update-demo.sh && sh update-demo.sh
 ```
 
-The updater checks the download, installs the image locally and starts only the `homewick-preview` service. It keeps the original volumes, port, URL and reset schedule. The normal demo reset still clears sample changes. Keep `HEARTH_DEMO_SETUP=0` for the seeded showcase.
+The [updater](https://github.com/MrRobot-0101/Homewick/blob/demo/0.8.6-a2f8c72/deploy/demo/update-demo.sh) checks the existing demo container and the bundle checksum. Docker chooses the pinned Linux amd64 or arm64 base and copies in the compiled interface and server changes. No npm install or GitHub Actions run is required. The updater recreates only the preview service, checks its health and verifies the demo restrictions. Existing volumes and the normal demo reset schedule stay in place. Leave `HEARTH_DEMO_SETUP=0` for the sample household.
 
-The image is local. To keep it selected for subsequent Compose runs, set the following in `preview.env` and use `up -d --pull never` without running `compose pull`.
-
-```dotenv
-PREVIEW_IMAGE=homewick-demo:0.8.6-a2f8c72
-```
+For future Compose commands, set `PREVIEW_IMAGE=homewick-demo:0.8.6-a2f8c72` in `preview.env` and use `up -d --pull never`. This local image is unavailable through `compose pull`.
 
 ## Manual installation
 
-The release includes a small Docker build context with the compiled web app and patched server files. Check it against the published SHA256SUMS before building. Docker picks the Linux amd64 or arm64 runtime using the pinned multi-platform digest. No npm installation is needed.
+Download the [Docker build bundle](https://raw.githubusercontent.com/MrRobot-0101/Homewick/demo/0.8.6-a2f8c72/deploy/demo/homewick-demo-build.tar.gz) into the preview folder. Use only the dedicated demo volumes.
 
 ```sh
-docker build -t homewick-demo:0.8.6-a2f8c72 - < homewick-demo-build.tar.gz
+echo 'ef11b0fa03074d0245caf4fbb3ee41d93e5359b36a3ee7e2e203ab7c7a9313aa  homewick-demo-build.tar.gz' | sha256sum -c - &&
+docker build -t homewick-demo:0.8.6-a2f8c72 - < homewick-demo-build.tar.gz &&
 PREVIEW_IMAGE=homewick-demo:0.8.6-a2f8c72 docker compose -p homewick-preview --env-file preview.env -f docker-compose.preview.yml up -d --pull never --no-deps homewick-preview
 ```
 
-Check that **Back up now** and **Add photos** are disabled. The app may still display 0.8.6. The image revision label identifies the patched build. The demo remains shared, so keep personal information out of sample records and chats. See [demo protections](SECURITY.md#the-demo-household) for proxy settings and limits.
+Check **Back up now** and **Add photos** are greyed out. Homewick may still display 0.8.6. The image revision label identifies the patched build. Keep personal information out of sample records and chats. See [demo protections](https://github.com/MrRobot-0101/Homewick/blob/demo-0.8.6-a2f8c72/docs/SECURITY.md#the-demo-household) for proxy settings and limits.
