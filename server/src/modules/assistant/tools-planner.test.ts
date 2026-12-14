@@ -48,6 +48,15 @@ describe('plan_my_day and change_plan', () => {
     expect(JSON.parse(changed.content).result).toMatch(/free|unchanged|Saves/);
   });
 
+  it('stops when the household switches planning in chat off', async () => {
+    const ctx = ctxFor(t.cookie, t.admin.id, 'admin');
+    await t.api('PUT', '/api/discover/planner/settings', { modelAssist: false });
+    const out = await runTool('plan_my_day', { words: 'Saturday' }, ctx);
+    await t.api('PUT', '/api/discover/planner/settings', { modelAssist: true });
+    expect(out.isError).toBe(true);
+    expect(out.content).toMatch(/switched off/);
+  });
+
   it('refuses fields outside the schema (the model cannot slip in its own places or prices)', async () => {
     const ctx = ctxFor(t.cookie, t.admin.id, 'admin');
     const out = await runTool('plan_my_day', { words: 'Saturday', placeId: 'invented:1', priceMinor: 1 }, ctx);

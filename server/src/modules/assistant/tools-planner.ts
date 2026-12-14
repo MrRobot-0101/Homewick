@@ -20,6 +20,11 @@ const CHANGES = ['swap-lunch', 'less-walking', 'cheaper', 'bring-the-dog', 'rain
 // Formats are checked by the planner's routes (zod) after the schema check here.
 const HHMM = { type: 'string' as const, maxLength: 5, description: 'Local time, HH:mm.' };
 
+async function allowed(ctx: Parameters<ToolDef['run']>[1]) {
+  const info = need(await call<{ settings: { modelAssist: boolean } }>(ctx, 'GET', '/api/discover/planner'), 'planner');
+  if (!info.settings.modelAssist) throw new ToolError('Planning in chat is switched off for this household. Plans still work in Discover → Plan my day.');
+}
+
 const pounds = (minor: number) => `£${(minor / 100).toFixed(minor % 100 ? 2 : 0)}`;
 
 /** What the model may see of one option: listing details only where the provider allows AI use. */
@@ -81,6 +86,7 @@ export const PLANNER_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     async run(input: Record<string, unknown>, ctx) {
+      await allowed(ctx);
       const request: Record<string, unknown> = {};
       if (input.date) request.date = input.date;
       if (input.start || input.end) request.window = { start: (input.start as string) ?? '09:30', end: (input.end as string) ?? '18:00' };
@@ -121,6 +127,7 @@ export const PLANNER_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     async run(input: { plan: string; option?: string; change: string }, ctx) {
+      await allowed(ctx);
       const current = need(await call<Plan>(ctx, 'GET', `/api/discover/plans/${encodeURIComponent(input.plan)}`), 'plan');
       if (input.option && !current.options.some((o) => o.id === input.option)) throw new ToolError('That option is not part of this plan.');
       const r = need(await call<PlanEditResult>(ctx, 'POST', `/api/discover/plans/${encodeURIComponent(input.plan)}/edit`, { body: { kind: input.change, version: current.version, optionId: input.option ?? current.chosenOptionId ?? undefined } }), 'change');

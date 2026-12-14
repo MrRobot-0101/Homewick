@@ -411,12 +411,12 @@ export function mealRank(p: PlannerPlace, input: EngineInput, leg: PlanTravelLeg
 
 function extraChoices(after: PlannerPlace, input: EngineInput, exclude: Set<string>): PlannerPlace[] {
   const at = point(after)!;
-  const mainGroup = after.categories.some((c) => WALKING.has(c));
+  const mainGroup = after.categories.some((c) => WALKING.has(c) || c === 'accessible-route');
   return input.places
     .filter((p) => !exclude.has(p.id) && !isMealPlace(p) && !p.event && excludedBecause(p, input, 'extra') === null)
     .filter((p) => p.fee === 'free' || (p.prices.find((x) => x.basis === 'adult' || x.basis === 'person')?.amountMinor ?? Infinity) <= 600)
     .filter((p) => p.typicalMinutes.min <= 90)
-    .filter((p) => p.categories.some((c) => WALKING.has(c)) !== mainGroup || p.categories.includes('scenic'))
+    .filter((p) => p.categories.some((c) => WALKING.has(c) || c === 'accessible-route') !== mainGroup)
     .map((p) => ({ p, leg: estimateLeg(at, point(p)!, input.request.transport) }))
     .filter((x) => x.leg.minutes <= EXTRA_MAX_FROM_LAST)
     .sort((a, b) => scorePlace(b.p, input) - scorePlace(a.p, input) || a.p.id.localeCompare(b.p.id))
@@ -535,7 +535,7 @@ export function explain(b: Built, input: EngineInput): string {
   const shared = p.categories.find((c) => input.taste.shared.includes(c));
   const parts: string[] = [];
   if (shared) parts.push(`${who(input)} enjoy ${CATEGORY_LABEL[shared] ?? shared}`);
-  else if (b.option.novelty === 'new' && (input.request.novelty === 'new' || input.effects.novelty === 'new')) parts.push(`Something different: ${p.categories[0] ? `${CATEGORY_LABEL[p.categories[0]] ?? p.categories[0]} you have not tried yet` : 'new to you'}`);
+  else if (b.option.novelty === 'new' && (input.request.novelty === 'new' || input.effects.novelty === 'new')) parts.push(`Something different for ${partySize(input.party) === 2 ? 'you both' : partySize(input.party) === 1 ? 'you' : 'everyone'}`);
   else if (input.weather?.rainChance !== null && input.weather && input.weather.rainChance >= 60 && p.indoor) parts.push('It is indoors, so the rain will not matter');
   else if (p.fee === 'free') parts.push('It is free to get in');
   else parts.push(`It suits ${partySize(input.party) === 2 ? 'two' : 'your group'}`);

@@ -49,11 +49,21 @@ export function demoPlaces(now = new Date()): PlannerPlace[] {
   const b = fixtureBundle();
   // Keep the demo's dates current: freshness is relative to today, and the flying display is on the coming Saturday.
   for (const f of b.freshness) f.staleAfter = new Date(now.getTime() + 7 * 86_400_000).toISOString();
+  const day = now.getUTCDay();
+  const sat = new Date(now.getTime() + (((6 - day + 7) % 7) || 7) * 86_400_000).toISOString().slice(0, 10);
+  for (const i of b.items) {
+    if (i.type === 'event' && i.start && i.end) {
+      // Same local clock time on the coming Saturday (12:00/13:00 UTC is 13:00 in winter; the demo accepts the hour's drift in summer).
+      i.start = `${sat}${i.start.slice(10)}`;
+      i.end = `${sat}${i.end.slice(10)}`;
+    }
+  }
   return placesFromBundle(b, now).map((p) => ({
     ...p,
     id: p.id.replace(/^fixture:/, 'demo:'),
     provider: 'demo',
     providerLabel: 'Sample data',
+    name: p.name.replace(/\bFylde\b/g, 'Wendle'),
     latitude: p.latitude === null ? null : Math.round((p.latitude + dLat) * 10_000) / 10_000,
     longitude: p.longitude === null ? null : Math.round((p.longitude + dLon) * 10_000) / 10_000,
     town: p.town ? (DEMO_TOWNS[p.town] ?? p.town) : null,
