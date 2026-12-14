@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { addDays, addMinutes, format, parseISO } from 'date-fns';
 import type { Category, ID, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 import { EVENT_CATEGORY_LABEL, KIND_LABEL, isIsoDate, priceRange, safeUrl, toIso } from './format';
@@ -67,6 +68,17 @@ export function draftFromEvent(ev: NearbyEvent): CalendarDraft {
     categoryHints: [EVENT_CATEGORY_LABEL[ev.category].toLowerCase(), ...EVENT_HINTS[ev.category]],
     audience: null,
   };
+}
+
+// Use a loaded show's actual start time and venue from either Today or Discover.
+export function suggestionDraft(qc: QueryClient, s: Suggestion): CalendarDraft {
+  if (s.nearbyEventId) {
+    for (const [, list] of qc.getQueriesData<NearbyEvent[]>({ queryKey: ['discover', 'events'] })) {
+      const nearby = list?.find((event) => event.id === s.nearbyEventId);
+      if (nearby) return draftFromSuggestion(s, nearby);
+    }
+  }
+  return draftFromSuggestion(s);
 }
 
 /** `nearby` is the event a suggestion wraps, when we happen to have it loaded. */

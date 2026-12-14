@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CalendarDays, CalendarPlus, ExternalLink, Lightbulb, Sparkles, ThumbsDown, Users } from 'lucide-react';
-import type { IsoDate, NearbyEvent, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
+import { CalendarDays, CalendarPlus, Lightbulb, Sparkles, ThumbsDown, Users } from 'lucide-react';
+import type { IsoDate, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, Card, Chip, EmptyState, LoadingBlock, toastError } from '../../ui';
 import { showActionToast } from './actionToast';
 import { CoverImage, type CoverTint } from './CoverImage';
 import { useSuggestions } from './data';
-import { draftFromSuggestion, type CalendarDraft } from './drafts';
+import { suggestionDraft, type CalendarDraft } from './drafts';
+import { SuggestionLinks } from './SuggestionLinks';
 import { FilterChips } from './FilterChips';
-import { AUDIENCE_LABEL, KIND_COLOR, KIND_EMOJI, KIND_LABEL, isIsoDate, safeUrl, shortDay, toIso } from './format';
+import { AUDIENCE_LABEL, KIND_COLOR, KIND_EMOJI, KIND_LABEL, isIsoDate, shortDay, toIso } from './format';
 import { QueryError } from './states';
 import { oneOf, useUrlState } from './urlState';
 import { WeatherOutlook } from './WeatherOutlook';
@@ -112,18 +113,6 @@ export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => 
     });
   };
 
-  const add = (s: Suggestion) => {
-    // If this idea wraps a show we already have loaded, use its real start time and venue.
-    let nearby: NearbyEvent | undefined;
-    if (s.nearbyEventId) {
-      for (const [, list] of qc.getQueriesData<NearbyEvent[]>({ queryKey: ['discover', 'events'] })) {
-        nearby = list?.find((e) => e.id === s.nearbyEventId);
-        if (nearby) break;
-      }
-    }
-    onAdd(draftFromSuggestion(s, nearby));
-  };
-
   const today = toIso(new Date());
   const visible = (suggestions.data ?? []).filter((s) => !hidden.has(s.id));
   const total = suggestions.data?.length ?? 0;
@@ -152,7 +141,7 @@ export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => 
         <ul className="dsc-grid dsc-grid--ideas">
           {visible.map((s, i) => (
             <li key={s.id} className={clsx(i === 0 && visible.length > 2 && 'dsc-grid__lead')}>
-              <SuggestionCard suggestion={s} lead={i === 0 && visible.length > 2} today={today} onAdd={() => add(s)} onDismiss={() => dismiss(s)} />
+              <SuggestionCard suggestion={s} lead={i === 0 && visible.length > 2} today={today} onAdd={() => onAdd(suggestionDraft(qc, s))} onDismiss={() => dismiss(s)} />
             </li>
           ))}
         </ul>
@@ -162,11 +151,6 @@ export function ForYou({ onAdd, onPickDay }: { onAdd: (draft: CalendarDraft) => 
 }
 
 function SuggestionCard({ suggestion: s, lead, today, onAdd, onDismiss }: { suggestion: Suggestion; lead: boolean; today: IsoDate; onAdd: () => void; onDismiss: () => void }) {
-  const links = s.links
-    .map((l) => ({ label: l.label.trim() || 'More info', url: safeUrl(l.url) }))
-    .filter((l): l is { label: string; url: string } => l.url !== null)
-    .slice(0, MAX_LINKS);
-
   return (
     <Card padded={false} className={clsx('dsc-card dsc-idea', lead && 'dsc-idea--lead')}>
       <CoverImage src={s.imageUrl} emoji={s.icon || KIND_EMOJI[s.kind]} tint={KIND_TINT[s.kind]} className="dsc-idea__cover">
@@ -196,17 +180,7 @@ function SuggestionCard({ suggestion: s, lead, today, onAdd, onDismiss }: { sugg
 
         {s.description && <p className="dsc-card__text">{s.description}</p>}
 
-        {links.length > 0 && (
-          <div className="dsc-links">
-            {links.map((l) => (
-              <a key={`${l.label}|${l.url}`} className="dsc-textlink" href={l.url} target="_blank" rel="noopener noreferrer">
-                {l.label}
-                <ExternalLink size={14} aria-hidden="true" />
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            ))}
-          </div>
-        )}
+        <SuggestionLinks suggestion={s} limit={MAX_LINKS} />
 
         <div className="dsc-card__actions">
           <Button variant="primary" icon={<CalendarPlus size={18} />} onClick={onAdd}>
