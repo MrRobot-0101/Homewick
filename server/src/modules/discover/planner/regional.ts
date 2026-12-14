@@ -99,7 +99,7 @@ interface BundlePage {
 }
 
 /** Backoff per contract error code, minutes. */
-const BACKOFF: Record<string, number> = { unauthorised: 60, not_entitled: 24 * 60, unknown_cell: 24 * 60, contract_unsupported: 10 * 24 * 60, rate_limited: 5, unavailable: 15, bad_request: 10 * 24 * 60 };
+const BACKOFF: Record<string, number> = { unauthorised: 60, not_entitled: 6 * 60, unknown_cell: 24 * 60, contract_unsupported: 10 * 24 * 60, rate_limited: 5, unavailable: 15, bad_request: 10 * 24 * 60 };
 
 export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl: typeof fetch = (...a) => globalThis.fetch(...a)) {
   const db = app.db;

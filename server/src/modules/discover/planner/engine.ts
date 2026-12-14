@@ -535,7 +535,7 @@ export function explain(b: Built, input: EngineInput): string {
   const shared = p.categories.find((c) => input.taste.shared.includes(c));
   const parts: string[] = [];
   if (shared) parts.push(`${who(input)} enjoy ${CATEGORY_LABEL[shared] ?? shared}`);
-  else if (b.option.novelty === 'new' && (input.request.novelty === 'new' || input.effects.novelty === 'new')) parts.push(`Something different for ${partySize(input.party) === 2 ? 'you both' : partySize(input.party) === 1 ? 'you' : 'everyone'}`);
+  else if (b.option.novelty === 'new' && (input.request.novelty === 'new' || input.effects.novelty === 'new')) parts.push(`${cap(CATEGORY_LABEL[p.categories[0] ?? ''] ?? 'Somewhere')}: something different for ${partySize(input.party) === 2 ? 'you both' : partySize(input.party) === 1 ? 'you' : 'everyone'}`);
   else if (input.weather?.rainChance !== null && input.weather && input.weather.rainChance >= 60 && p.indoor) parts.push('It is indoors, so the rain will not matter');
   else if (p.fee === 'free') parts.push('It is free to get in');
   else parts.push(`It suits ${partySize(input.party) === 2 ? 'two' : 'your group'}`);
@@ -547,6 +547,8 @@ export function explain(b: Built, input: EngineInput): string {
   const sentence = (time ? `${parts[0]} and ${time}` : parts[0]!) + eat;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1) + '.';
 }
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function clockWords(minutes: number): string {
   const h = Math.floor(minutes / 60);
