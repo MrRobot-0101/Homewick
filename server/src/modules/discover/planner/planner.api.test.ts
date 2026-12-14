@@ -280,3 +280,14 @@ describe('when someone leaves', () => {
     }
   });
 });
+
+describe('where from', () => {
+  it('refuses a trip base the person cannot see, and plans fairly for two areas', async () => {
+    const bad = await t.api('POST', '/api/discover/plans/preview', { text: FLAGSHIP, request: { origin: { kind: 'trip', label: 'Somewhere', latitude: 53.8, longitude: -3.0, tripId: 'nosuchtrip' } } });
+    expect(bad.status).toBe(400);
+    const lytham = { kind: 'area' as const, label: 'Lytham', latitude: 53.74, longitude: -2.96, tripId: null };
+    const p = (await t.api('POST', '/api/discover/plans/preview', { text: FLAGSHIP, request: { meetArea: lytham, modes: ['meet-halfway'] } })).body as Plan;
+    expect(p.request.meetArea).toMatchObject({ label: 'Lytham' });
+    for (const o of p.options) expect(o.stops[0]!.travelFromPrevious!.minutes).toBeLessThanOrEqual(45);
+  });
+});

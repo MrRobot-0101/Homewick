@@ -5,6 +5,7 @@ import type { PlanMode, PlanModeInfo, PlanRequestPatch, PlanTravelMode } from '@
 import { useAuth } from '../../../lib/auth';
 import { Button, Checkbox, Chip, Field, MemberPicker, Modal, Select, TextArea, TextInput } from '../../../ui';
 import { usePlannerInfo, useStartPlan } from './data';
+import { AreaPicker } from './AreaPicker';
 
 const GROUP_LABEL: Record<PlanModeInfo['group'], string> = {
   discovery: 'Find something new', company: 'Who is going', time: 'When', money: 'Money', weather: 'Weather and energy', further: 'Going further', memories: 'Memories',
@@ -89,6 +90,8 @@ export function ShortForm({ value, onChange }: { value: PlanRequestPatch; onChan
           <TextInput aria-label="Other children" inputMode="numeric" value={value.guests?.children ?? 0} onChange={(e) => set({ guests: { adults: value.guests?.adults ?? 0, children: Number(e.target.value) || 0, childAges: value.guests?.childAges ?? [] } })} />
         </span>
       </Field>
+      <AreaPicker label="Starting from (if not home)" value={value.origin} allowTrips onChange={(o) => set({ origin: o ?? undefined })} />
+      <AreaPicker label="Meet halfway with someone from" value={value.meetArea} onChange={(o) => set({ meetArea: o })} />
       <div className="pln-needs" role="group" aria-label="Needs">
         <Checkbox checked={!!req.dog} onChange={(v) => setReq('dog', v)} label="Bringing the dog" />
         <Checkbox checked={!!req.stepFree} onChange={(v) => setReq('stepFree', v)} label="Step-free" />

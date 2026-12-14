@@ -128,3 +128,5 @@
 @media (prefers-reduced-motion: reduce) {
   .pln-more svg { transition: none; }
 }
+.pln-area { display: flex; flex-direction: column; gap: var(--space-1); grid-column: 1 / -1; }
+.pln-area p { margin: 0; }

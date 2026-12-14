@@ -340,6 +340,11 @@ export function PlanView() {
             </p>
           )}
           <Timeline plan={p} option={option} editable={open} onLock={(s) => run({ kind: s.locked ? 'unlock' : 'lock', optionId: option.id, stopId: s.id })} onSwapTo={(s, placeId) => run({ kind: 'swap-stop', optionId: option.id, stopId: s.id, placeId })} />
+          {p.request.modes.includes('weekend-away') && (
+            <p className="pln-note">
+              Staying over? <Link to="/trips">Turn this into a trip</Link> to add bookings, packing and the second day. Nothing is created until you save it there.
+            </p>
+          )}
           {option.rainyAlternative && <p className="pln-note">If it rains: {option.rainyAlternative.title} is indoors and fits the same day.</p>}
           <MoneyBreakdown option={option} budgetMinor={p.request.budgetMinor} />
           {(option.checks.length > 0 || option.uncertainty.length > 0) && (

@@ -191,6 +191,7 @@
     "GET /api/discover/offers/prices": "Plus: discover.localIntegrations",
     "GET /api/discover/personalisation": "Free",
     "GET /api/discover/planner": "Free",
+    "GET /api/discover/planner/areas": "Free",
     "GET /api/discover/plans": "Free",
     "GET /api/discover/plans/:id": "Free",
     "GET /api/discover/plans/:id/alternatives": "Free",

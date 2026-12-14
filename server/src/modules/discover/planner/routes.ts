@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
-import { forbidden, parse } from '../../../core/util.js';
+import { badRequest, forbidden, parse } from '../../../core/util.js';
 import type { EventService } from '../events/service.js';
 import type { ideaHistory } from '../preferences.js';
 import type { SourceRunner } from '../sources/runner.js';
@@ -119,12 +119,41 @@ export function registerPlanner(app: FastifyInstance, deps: { events: EventServi
     return planner.settings();
   });
 
+  /** Approximate areas for "start from", "meet halfway" and a trip base: rounded to about 1 km, never stored as given. */
+  app.get('/api/discover/planner/areas', async (req) => {
+    viewer(req);
+    const { q } = parse(z.object({ q: z.string().trim().min(2).max(80) }), req.query);
+    const found = (await app.services.geocode?.search(q).catch(() => [])) ?? [];
+    return found.slice(0, 5).map((g) => ({ label: g.name.split(',')[0]!.trim(), latitude: Math.round(g.latitude * 100) / 100, longitude: Math.round(g.longitude * 100) / 100 }));
+  });
+
+  /** A trip base may only be used by someone who can see that trip. */
+  const checkTrip = async (req: FastifyRequest, body: { request?: { origin?: { kind?: string; tripId?: string | null } } }) => {
+    const o = body.request?.origin;
+    if (o?.kind !== 'trip') return;
+    if (!o.tripId) throw badRequest('origin: choose which trip');
+    const res = await app.inject({ method: 'GET', url: `/api/trips/${encodeURIComponent(o.tripId)}`, headers: { cookie: req.headers.cookie ?? '' } });
+    if (res.statusCode !== 200) throw badRequest('origin: that trip is not one you can see');
+  };
+
   /* ── Plans ── */
-  app.post('/api/discover/plans/preview', async (req): Promise<Plan> => planner.preview(parse(startSchema, req.body ?? {}), viewer(req), req));
-  app.post('/api/discover/plans', async (req): Promise<Plan> => planner.start(parse(startSchema, req.body ?? {}), viewer(req), req));
+  app.post('/api/discover/plans/preview', async (req): Promise<Plan> => {
+    const body = parse(startSchema, req.body ?? {});
+    await checkTrip(req, body);
+    return planner.preview(body, viewer(req), req);
+  });
+  app.post('/api/discover/plans', async (req): Promise<Plan> => {
+    const body = parse(startSchema, req.body ?? {});
+    await checkTrip(req, body);
+    return planner.start(body, viewer(req), req);
+  });
   app.get('/api/discover/plans', async (req): Promise<PlanSummary[]> => planner.list(viewer(req)));
   app.get('/api/discover/plans/:id', async (req): Promise<Plan> => planner.get(params(req), viewer(req)));
-  app.post('/api/discover/plans/:id/edit', async (req): Promise<PlanEditResult> => planner.edit(params(req), parse(editSchema, req.body), viewer(req), req));
+  app.post('/api/discover/plans/:id/edit', async (req): Promise<PlanEditResult> => {
+    const body = parse(editSchema, req.body);
+    await checkTrip(req, body);
+    return planner.edit(params(req), body, viewer(req), req);
+  });
   app.post('/api/discover/plans/:id/undo', async (req): Promise<Plan> => planner.undo(params(req), parse(z.object({ version: z.number().int().min(1) }), req.body).version, viewer(req)));
   app.get('/api/discover/plans/:id/alternatives', async (req) => {
     const qy = parse(z.object({ optionId: z.string().max(40), stopId: z.string().max(40) }), req.query);
