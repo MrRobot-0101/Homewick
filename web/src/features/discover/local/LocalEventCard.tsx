@@ -1,3 +1,4 @@
+import { useIdeaTap } from '../personalisation';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarCheck, CalendarDays, CalendarPlus, Clock, Eye, EyeOff, Heart, MapPin, Ticket } from 'lucide-react';
@@ -17,6 +18,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
   const canAct = role !== null && role !== 'display';
   const fmt = useTimeFormatter();
   const mark = useMark();
+  const tap = useIdeaTap();
   const main = mainCategory(e);
   const time = localTimes(e, fmt);
   const where = [e.venue, e.town && !e.venue.includes(e.town) ? e.town : null].filter(Boolean).join(' · ');
@@ -45,7 +47,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
           {e.dateNight && <span className="lev-badge">Date night</span>}
         </span>
         <Title className="dsc-card__title">
-          <Link to={detail} className="lev-card__link">
+          <Link to={detail} onClick={() => tap(e.categories)} className="lev-card__link">
             {e.title}
           </Link>
         </Title>
@@ -99,7 +101,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
             <span>Official page</span>
           </a>
         )}
-        <Link className="h-btn h-btn--ghost h-btn--md" to={detail}>
+        <Link className="h-btn h-btn--ghost h-btn--md" to={detail} onClick={() => tap(e.categories)}>
           <span>Details</span>
         </Link>
         {canAct && (

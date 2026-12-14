@@ -9,6 +9,7 @@
 import type { FreeDay, LocalEvent, LocalEventPage } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, shortDate } from './format.js';
+import { formatMoney } from '../discover/text.js';
 import { DAY, ToolError, call, need, registerTools, requireDate, type ToolDef } from './tools.js';
 
 /** Kept in step with LocalEventCategory in packages/shared/src/discover.ts. */
@@ -37,8 +38,8 @@ const FREE_DAYS_MAX = 62;
 function price(e: LocalEvent): string | undefined {
   if (e.free) return 'Free';
   if (e.priceMin === null) return undefined;
-  const from = `£${e.priceMin % 1 ? e.priceMin.toFixed(2) : e.priceMin}`;
-  return e.priceMax !== null && e.priceMax !== e.priceMin ? `${from}–£${e.priceMax % 1 ? e.priceMax.toFixed(2) : e.priceMax}` : `from ${from}`;
+  const from = formatMoney(e.priceMin, e.currency);
+  return e.priceMax !== null && e.priceMax !== e.priceMin ? `${from}–${formatMoney(e.priceMax, e.currency)}` : `from ${from}`;
 }
 
 export const DISCOVER_TOOLS: ToolDef[] = [
@@ -120,6 +121,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
         events = events.filter((e) => freeDays!.get(e.startDate) === true);
       }
 
+      const people = input.people !== undefined || input.budget !== undefined ? Math.round(input.people ?? 2) : null;
       const shown = events.slice(0, LIMIT);
       return {
         data: {
@@ -132,10 +134,12 @@ export const DISCOVER_TOOLS: ToolDef[] = [
             day: shortDate(e.startDate),
             date: e.startDate,
             ...(e.endDate !== e.startDate ? { until: e.endDate } : {}),
-            ...(e.allDay ? {} : { start: isoLocal(ctx.tz, e.start) }),
+            ...(e.allDay || !e.startTime ? {} : { start: isoLocal(ctx.tz, e.start) }),
             where: oneLine([e.venue, e.town].filter(Boolean).join(', '), 90) || undefined,
             ...(e.distanceKm !== null ? { distanceKm: Math.round(e.distanceKm), ...(e.distanceApprox ? { distanceIsApprox: true } : {}) } : {}),
-            ...(price(e) ? { price: price(e) } : {}),
+            price: price(e) ?? 'Unknown',
+            ...(people && !e.free && e.priceMin !== null ? { estimatedPartyFrom: formatMoney(e.priceMin * people, e.currency), people } : {}),
+            availability: e.status === 'cancelled' || e.status === 'postponed' ? e.status : 'Check with venue',
             categories: e.categories,
             ...(freeDays?.has(e.startDate) ? { familyCalendarFree: freeDays.get(e.startDate) } : {}),
             ...(e.saved ? { saved: true } : {}),

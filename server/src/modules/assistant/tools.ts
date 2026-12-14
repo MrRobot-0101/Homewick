@@ -1172,11 +1172,14 @@ const TOOL_DEFS: ToolDef[] = [
     description: "Homewick's own ideas for things to do, built from the weather, free days, holidays, nearby events, deals and the family's interests. Best first. Use it for \"what shall we do this weekend?\".",
     schema: {
       type: 'object',
-      properties: { audience: { type: 'string', enum: AUDIENCES, description: 'Who the idea is for.' } },
+      properties: {
+        audience: { type: 'string', enum: AUDIENCES, description: 'Who the idea is for.' },
+        focus: { type: 'string', enum: ['all', 'home', 'shops'], description: 'Home for indoor activities like a jigsaw. Shops gives nearby map searches, not verified businesses.' },
+      },
       additionalProperties: false,
     },
-    async run(input: { audience?: string }, ctx) {
-      const data = need(await call<Suggestion[]>(ctx, 'GET', '/api/discover/suggestions', { query: { audience: input.audience } }), 'suggestions');
+    async run(input: { audience?: string; focus?: string }, ctx) {
+      const data = need(await call<Suggestion[]>(ctx, 'GET', '/api/discover/suggestions', { query: { audience: input.audience, focus: input.focus } }), 'suggestions');
       // A suggestion built round a nearby (Ticketmaster) event carries that listing: left out unless its licence allows AI use.
       const nearbyOk = ctx.app.providers.sourceAllowsAi('ticketmaster');
       const suggestions = (Array.isArray(data) ? data : []).filter((s) => nearbyOk || !s.nearbyEventId);
@@ -1186,6 +1189,7 @@ const TOOL_DEFS: ToolDef[] = [
             title: oneLine(s.title, 100),
             kind: s.kind,
             audience: s.audience,
+            ...(s.planning ? { planning: s.planning } : {}),
             ...(s.description ? { description: oneLine(s.description, 180) } : {}),
             ...(s.reason ? { why: oneLine(s.reason, 140) } : {}),
             ...(s.date ? { date: s.date, day: shortDate(s.date) } : {}),

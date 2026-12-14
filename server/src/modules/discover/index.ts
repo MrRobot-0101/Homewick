@@ -40,7 +40,7 @@ const eventsQuery = z.object({
 });
 const dealsQuery = z.object({ kind: z.preprocess(blankToUndefined, z.enum(DEAL_KINDS).optional()) });
 const freeDaysQuery = z.object({ from: bound, to: bound });
-const suggestionsQuery = z.object({ audience: z.preprocess(blankToUndefined, z.enum(AUDIENCES).optional()) });
+const suggestionsQuery = z.object({ focus: z.enum(['all', 'home', 'shops']).optional(), audience: z.preprocess(blankToUndefined, z.enum(AUDIENCES).optional()) });
 const dismissParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,95}$/, 'Not a suggestion id') });
 
 const mod: HomewickModule = {
@@ -94,9 +94,27 @@ const mod: HomewickModule = {
 
     app.get('/api/discover/suggestions', async (req): Promise<Suggestion[]> => {
       const q = parse(suggestionsQuery, req.query);
-      const list = await service.suggestions(q.audience ?? null);
+      const list = await service.suggestions(q.audience ?? null, q.focus, req.auth?.memberId);
       // Evenings out for the grown-ups ("just the two of you") are not offered to the children.
       return req.auth?.role === 'child' ? list.filter((s) => s.audience !== 'couple') : list;
+    });
+
+    app.get('/api/discover/personalisation', async (req) => {
+      const member = req.auth?.memberId;
+      return { available: !!member && !app.config.demo, enabled: !!member && service.history.enabled(member) };
+    });
+
+    app.put('/api/discover/personalisation', async (req) => {
+      const { enabled } = parse(z.object({ enabled: z.boolean() }), req.body);
+      if (req.auth?.memberId) service.history.setEnabled(req.auth.memberId, enabled);
+      return { ok: true };
+    });
+
+    app.post('/api/discover/suggestions/:id/open', async (req) => {
+      const { id } = parse(dismissParams, req.params);
+      if (!id.startsWith('idea-')) throw badRequest('Unknown idea');
+      if (req.auth?.memberId) service.history.open(req.auth.memberId, id.slice(5));
+      return { ok: true };
     });
 
     app.post('/api/discover/suggestions/:id/dismiss', async (req): Promise<{ ok: true }> => {

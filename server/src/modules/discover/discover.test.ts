@@ -17,6 +17,8 @@ import { CATALOGUE } from './catalogue.js';
 import { analyseDays } from './days.js';
 import { classifyDeal, locationFromTitle, parseDealFeed, parsePrice } from './deals.js';
 import { isPrivateAddress, parsePublicUrl, safeFetchText, UnsafeUrlError } from './safeFetch.js';
+import { preferences } from './preferences.js';
+import { offerCost } from './party-cost.js';
 import { buildSuggestions, dayLabel, stem } from './suggestions.js';
 import { htmlToText } from './text.js';
 import { buildTicketmasterUrl, classifyEvent, dedupeEvents, fetchTicketmasterEvents, mapEvent, pickImage, type TmEvent } from './ticketmaster.js';
@@ -1334,6 +1336,41 @@ describe('discover API', () => {
       expect((await t.api('GET', '/api/discover/suggestions?audience=dogs')).status).toBe(400);
     });
 
+    it('learns only from shared or personal local entries, once per series, without copying titles', () => {
+      const entry = { source: 'local' as const, id: 'series', title: 'PRIVATE jigsaw club', memberIds: ['me'] };
+      const scores = preferences('me', [entry, entry], []);
+      expect(scores.jigsaw).toBe(7);
+      expect(JSON.stringify(scores)).not.toContain('PRIVATE');
+      expect(preferences('someone', [entry], [])).toEqual({});
+      expect(preferences('someone', [{ ...entry, memberIds: [] }], [])).toEqual(scores);
+      expect(preferences('me', [{ ...entry, source: 'feed' }], [])).toEqual({});
+    });
+
+    it('isolates personal rankings, limits daily taps and clears them on opt-out', async () => {
+      stubFetch({});
+      const other = await t.addMember({ name: 'Alex', role: 'adult' });
+      const query = '?focus=shops';
+      const score = async () => (await get(query)).find((s) => s.id === 'idea-bookshop')!.score;
+      const initial = await score();
+      const tap = () => t.api('POST', '/api/discover/suggestions/idea-bookshop/open');
+      expect((await tap()).status).toBe(200);
+      const learned = await score();
+      expect(learned).toBeGreaterThan(initial);
+      await tap();
+      expect(await score()).toBe(learned);
+      const otherIdeas = await t.app.inject({ method: 'GET', url: '/api/discover/suggestions' + query, headers: { cookie: other.cookie } });
+      expect(otherIdeas.json().find((s: Suggestion) => s.id === 'idea-bookshop').score).toBe(initial);
+      expect((await t.api('POST', '/api/discover/suggestions/idea-madeup/open')).status).toBe(400);
+      await t.api('PUT', '/api/discover/personalisation', { enabled: false });
+      await tap();
+      expect(await score()).toBe(initial);
+      await t.api('PUT', '/api/discover/personalisation', { enabled: true });
+      expect(await score()).toBe(initial);
+      const past = addDays(TODAY, -10);
+      t.app.services.events = { occurrences: () => [occurrence({ id: 'x', title: 'Bookshop club', allDay: true, start: past, end: past })] };
+      expect(await score()).toBeGreaterThan(initial);
+    });
+
     it('hides dismissed suggestions for about thirty days and fills the gap', async () => {
       stubFetch({});
       await addFamily();
@@ -1483,6 +1520,35 @@ describe('suggestion engine', () => {
   };
   const days = (occurrences: EventOccurrence[] | null = [], holidays: Holiday[] = []) =>
     analyseDays(TODAY, addDays(TODAY, 41), 'Europe/London', occurrences, holidays);
+
+  it('keeps a fresh option when familiar topics would fill the shortlist', () => {
+    const boosts = Object.fromEntries(CATALOGUE.filter((t) => t.kind === 'at-home' && t.key !== 'paper-plane').map((t) => [t.key, 16]));
+    const list = buildSuggestions({ ...base, days: days(), focus: 'home', weather: null, boosts });
+    expect(list.some((s) => s.id === 'idea-paper-plane')).toBe(true);
+  });
+
+  it('prices whole vouchers and leaves unknown units unpriced', () => {
+    const offer = { pricePer: 'group' as const, groupSize: 2, discountedPrice: 12.50, free: false };
+    expect(offerCost(offer, 3)).toBe(25);
+    expect(offerCost({ ...offer, pricePer: null }, 3)).toBeNull();
+    expect(offerCost({ ...offer, free: true }, 3)).toBe(0);
+  });
+
+  it('keeps a matched aquarium deal attributable and drops expired claims', () => {
+    const deal = {
+      id: 'fish', source: 'Example', title: 'Aquarium admission', kind: 'day-out' as const, description: '',
+      price: 12, wasPrice: 16, currency: 'GBP', url: 'https://example.org/fish', imageUrl: null,
+      location: 'Bristol', publishedAt: null, expiresAt: null,
+    };
+    const input = { ...base, settings: { ...base.settings, interests: ['aquariums'] }, days: days(), weather: forecast('wet') };
+    const list = buildSuggestions({ ...input, deals: [deal] });
+    expect(list.filter((s) => s.dealId === deal.id)).toHaveLength(1);
+    expect(list.find((s) => s.id === 'idea-aquarium')).toMatchObject({
+      dealId: deal.id, planning: { cost: '£12', saving: '25% off advertised, unverified', source: 'Example · Bristol' },
+    });
+    const expired = buildSuggestions({ ...input, deals: [{ ...deal, expiresAt: '2000-01-01T00:00:00Z' }] });
+    expect(JSON.stringify(expired)).not.toContain(deal.url);
+  });
 
   it('is deterministic', () => {
     const input = { ...base, days: days(), weather: forecast('sunny') };

@@ -7,6 +7,7 @@ import type {
   NearbyEventCategory,
   Suggestion,
   SuggestionAudience,
+  SuggestionFocus,
   SuggestionKind,
   WeatherDay,
   WeatherForecast,
@@ -39,6 +40,8 @@ export interface EngineInput {
   dismissed: ReadonlySet<string>;
   /** Restrict to one audience (suggestions for "anyone" always qualify). */
   audience?: SuggestionAudience | null;
+  focus?: SuggestionFocus;
+  boosts?: Record<string, number>;
 }
 
 /** How far ahead dated ideas are placed. */
@@ -160,7 +163,7 @@ export function stem(word: string): string {
   return w;
 }
 
-function wordsOf(text: string): string[] {
+export function wordsOf(text: string): string[] {
   return normaliseKey(text)
     .split(' ')
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w))
@@ -378,6 +381,8 @@ const hasClockTime = (iso: string, ctx: Ctx): boolean => {
 /* ───────────────────────────── Catalogue ideas ─────────────────────────── */
 
 interface Placement {
+  nearbyEventId: string | null;
+  dealId: string | null;
   date: IsoDate;
   score: number;
   reason: string;
@@ -537,21 +542,26 @@ function placeIdea(t: IdeaTemplate, day: DayInfo, ctx: Ctx, interest: InterestHi
   const links = templateLinks(t, ctx);
   const topics: string[] = interest.label ? [`interest:${interest.label}`] : [];
   let tail = '';
+  let nearbyEventId: string | null = null;
+  let dealId: string | null = null;
   if (t.eventCategory) {
     topics.push(`category:${t.eventCategory}`);
     const showing = ctx.events.find(
       (e) => e.date === day.date && e.category === t.eventCategory && (!evening || !hasClockTime(e.start, ctx) || localHourOf(e.start, ctx) >= 17),
     );
     if (showing) {
+      nearbyEventId = showing.id;
       score += 8;
       links.unshift({ label: `${truncate(showing.title, 50)}${showing.venue ? ` at ${showing.venue}` : ''}`, url: showing.url });
       tail = ` — ${showing.title} is on${showing.venue ? ` at ${showing.venue}` : ''}`;
     }
   }
-  if (t.dealPattern) {
+  // A keyword match alone cannot establish that a deal applies to a particular show.
+  if (!nearbyEventId && t.dealPattern) {
     // Night-away deals belong to the night-away suggestions, not to a day out or an evening.
     const deal = ctx.deals.find((d) => d.kind !== 'night-away' && t.dealPattern!.test(d.title));
     if (deal) {
+      dealId = deal.id;
       score += 6;
       links.unshift({ label: dealLabel(deal), url: deal.url });
       topics.push(`deal:${deal.id}`);
@@ -561,7 +571,7 @@ function placeIdea(t: IdeaTemplate, day: DayInfo, ctx: Ctx, interest: InterestHi
 
   let reason = sentence(head ?? `One for ${dayLabel(day.date, today)}`, clauses) + (tail || forecastNote);
   if (interest.label) reason += `. A good match for your interest in ${interest.label}`;
-  return { date: day.date, score, reason, links, topics };
+  return { date: day.date, score, reason, links, topics, nearbyEventId, dealId };
 }
 
 /** For an idea with no suitable day in the next fortnight: keep it as an undated standby. */
@@ -600,6 +610,8 @@ function standbyIdea(t: IdeaTemplate, ctx: Ctx, interest: InterestHit): Candidat
 function ideaCandidates(ctx: Ctx): Candidate[] {
   const out: Candidate[] = [];
   for (const t of CATALOGUE) {
+    if (ctx.input.focus === 'home' && t.kind !== 'at-home') continue;
+    if (ctx.input.focus === 'shops' && !t.shop) continue;
     if (t.kind === 'night-away') continue; // handled by nightAwayCandidates
     if (!audienceMatches(t.audience, ctx.input.audience)) continue;
     if (ctx.input.dismissed.has(`idea-${t.key}`)) continue;
@@ -628,13 +640,13 @@ function ideaCandidates(ctx: Ctx): Candidate[] {
           icon: t.icon,
           imageUrl: null,
           links: p.links,
-          nearbyEventId: null,
-          dealId: null,
+          nearbyEventId: p.nearbyEventId,
+          dealId: p.dealId,
           score: p.score,
           generatedBy: 'rules',
         },
         topics: p.topics,
-        claims: [],
+        claims: p.dealId ? [p.dealId] : [],
       });
     }
   }
@@ -1030,7 +1042,7 @@ function dealCandidates(ctx: Ctx, weekends: Weekend[], attached: ReadonlySet<str
  * kind, on the same day or on the same theme, so the list is varied rather
  * than five walks on Saturday.
  */
-function select(candidates: Candidate[]): Suggestion[] {
+function select(candidates: Candidate[], focused: boolean, boosts: Record<string, number> = {}): Suggestion[] {
   const chosen: { candidate: Candidate; score: number }[] = [];
   const usedIds = new Set<string>();
   const claimed = new Set<string>();
@@ -1057,15 +1069,21 @@ function select(candidates: Candidate[]): Suggestion[] {
 
   const pickRound = (respectCaps: boolean, limit: number) => {
     while (chosen.length < limit) {
+      // Keep room in a personalised shortlist for something outside the learned topics.
+      const familiar = (s: Suggestion) => s.id.startsWith('idea-') && !!boosts[s.id.slice(5)];
+      const explore = chosen.length === 5 && chosen.every(({ candidate }) => familiar(candidate.suggestion));
       let best: { candidate: Candidate; score: number } | null = null;
+      let alternative: { candidate: Candidate; score: number } | null = null;
       for (const c of candidates) {
         const s = c.suggestion;
         if (usedIds.has(s.id)) continue;
         if (c.claims.some((id) => claimed.has(id))) continue;
         if (respectCaps && (kindCount.get(s.kind) ?? 0) >= KIND_CAPS[s.kind]) continue;
         const score = adjusted(c);
+        if (explore && !familiar(s) && (!alternative || score > alternative.score)) alternative = { candidate: c, score };
         if (!best || score > best.score || (score === best.score && tieKey(c) < tieKey(best.candidate))) best = { candidate: c, score };
       }
+      if (alternative) best = alternative;
       if (!best) break;
       chosen.push(best);
       usedIds.add(best.candidate.suggestion.id);
@@ -1074,7 +1092,7 @@ function select(candidates: Candidate[]): Suggestion[] {
     }
   };
 
-  pickRound(true, MAX_SUGGESTIONS);
+  pickRound(!focused, MAX_SUGGESTIONS);
   if (chosen.length < MIN_SUGGESTIONS) pickRound(false, MIN_SUGGESTIONS);
 
   return chosen
@@ -1082,11 +1100,48 @@ function select(candidates: Candidate[]): Suggestion[] {
     .sort((a, b) => b.score - a.score || (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.id.localeCompare(b.id));
 }
 
-/** Build the household's suggestions: 8–14 varied ideas, best first. */
+function planning(s: Suggestion, ctx: Ctx): Suggestion['planning'] {
+  if (s.id === 'idea-jigsaw') return { cost: 'Free with your own puzzle', availability: '20 minutes at home' };
+  if (CATALOGUE.some((t) => t.shop && s.id === `idea-${t.key}`)) {
+    return { availability: 'Search nearby and check opening hours, prices and stock before you go.' };
+  }
+  const deal = ctx.deals.find((d) => d.id === s.dealId);
+  if (deal) {
+    const percent = discountPercent(deal);
+    const expiry = deal.expiresAt ? `Offer ends ${localDate(ctx.input.timezone, new Date(deal.expiresAt))}. ` : '';
+    return {
+      source: [deal.source, deal.location].filter(Boolean).join(' · '),
+      cost: deal.price === null ? 'Price unknown' : formatMoney(deal.price, deal.currency),
+      saving: percent > 0 ? `${percent}% off advertised, unverified` : undefined,
+      availability: `${expiry}Check valid dates and availability with the seller.`,
+    };
+  }
+  const event = ctx.events.find((e) => e.id === s.nearbyEventId);
+  if (event) {
+    return {
+      source: [event.source, event.venue, event.city].filter(Boolean).join(' · '),
+      cost: event.priceFrom === null ? 'Price unknown' : `From ${formatMoney(event.priceFrom, event.currency)}`,
+      availability: 'Check ticket availability with the venue.',
+    };
+  }
+}
+
 export function buildSuggestions(input: EngineInput): Suggestion[] {
   const ctx = buildContext(input);
-  const weekends = freeWeekends(ctx);
-  const nightsAway = nightAwayCandidates(ctx, weekends);
-  const attachedDeals = new Set(nightsAway.flatMap((c) => c.claims));
-  return select([...ideaCandidates(ctx), ...nightsAway, ...eventCandidates(ctx), ...dealCandidates(ctx, weekends, attachedDeals)]);
+  const focused = !!input.focus && input.focus !== 'all';
+  const candidates = ideaCandidates(ctx);
+  if (!focused) {
+    const weekends = freeWeekends(ctx);
+    const nights = nightAwayCandidates(ctx, weekends);
+    const attached = new Set(nights.flatMap((c) => c.claims));
+    candidates.push(...nights, ...eventCandidates(ctx), ...dealCandidates(ctx, weekends, attached));
+  }
+  // Rotate alternatives daily, while leaving calendar, weather and explicit interests in charge.
+  for (const { suggestion: s } of candidates) {
+    if (!s.id.startsWith('idea-')) continue;
+    const boost = input.boosts?.[s.id.slice(5)] ?? 0;
+    const variety = parseInt(hash(ctx.today + s.id, 2), 16) % 6;
+    s.score += boost + (focused || !ctx.interests.length ? variety : 0);
+  }
+  return select(candidates, focused, input.boosts).map((s) => ({ ...s, planning: planning(s, ctx) }));
 }

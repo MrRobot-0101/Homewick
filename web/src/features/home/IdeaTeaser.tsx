@@ -1,3 +1,4 @@
+import { useIdeaTap } from '../discover/personalisation';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { format, isValid, parseISO } from 'date-fns';
@@ -22,6 +23,7 @@ function dayLabel(date: string | null): string | null {
 
 /** The two best suggestions right now, as a nudge towards Discover. */
 export function IdeaTeaser() {
+  const tap = useIdeaTap();
   const qc = useQueryClient();
   const q = useSuggestions(null);
   // Keep the exact suggestion the visitor tapped, even if the feed changes while it is open.
@@ -41,7 +43,7 @@ export function IdeaTeaser() {
               const when = dayLabel(idea.date);
               return (
                 <li key={idea.id}>
-                  <button type="button" className="home-idea" aria-haspopup="dialog" onClick={() => setSelected(idea)}>
+                  <button type="button" className="home-idea" aria-haspopup="dialog" onClick={() => { tap(idea.id); setSelected(idea); }}>
                     <span className="home-idea__icon" aria-hidden>
                       {idea.icon || '✨'}
                     </span>

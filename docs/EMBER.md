@@ -174,6 +174,20 @@ Ember works through tools, always as the person asking and with their own permis
 - There are no tools for databases, shell commands, code, arbitrary web requests, or medical records.
 - *Every tool* lets you switch individual tools off. Each tool also has an hourly limit.
 
+## Planning things to do
+
+Try asking “What could the four of us do this Saturday within 15 km for £40 altogether?” or “What can we do at home with no extra spending?” Ember can use the same ranked ideas you see in Discover and, where permitted, search local listings and offers. Shop suggestions open a map search. Check opening hours and stock with the shop.
+
+Ticket totals use the lowest listed price for each person. Group estimates round up to whole vouchers. Check whether multiple vouchers are allowed. A pound budget excludes paid listings with a different currency or an unknown party cost. Provider discounts may be unverified. A clear calendar or a valid offer window cannot confirm seats or stock.
+
+### Personalised ideas
+
+Under **Discover → Days out → Ideas → Personalised ideas**, each signed-in member can turn off learning and clear their taps. Personalisation is on by default for member accounts outside the public demo. Shared displays use general suggestions.
+
+- Homewick matches built-in activity keywords against local calendar titles involving you or the whole household, from the past 45 days through the next six weeks. It counts each series once and skips birthdays and subscribed feeds. Busy times still guide scheduling when learning is off.
+- Opening an idea, following its link, starting a calendar draft or opening a supported event or offer can count towards an activity topic. The household database records a member ID, a built-in topic and a local date once per topic per day. Ranking uses the last 30 days. Scheduled housekeeping removes older taps. Backups may retain older records.
+- Ranking runs on the Homewick server. The suggestion tool can share the resulting ideas with your configured AI provider. It does not include tap history or the calendar titles used to rank them. Calendar questions use separate tools.
+
 ## Privacy, memory and retention
 
 - **What a provider receives:**

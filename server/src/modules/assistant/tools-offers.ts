@@ -10,6 +10,8 @@
 import type { FreeDay, MembershipsInfo, Offer, OfferPage } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, shortDate } from './format.js';
+import { offerCost } from '../discover/party-cost.js';
+import { formatMoney } from '../discover/text.js';
 import { DAY, ToolError, call, need, registerTools, requireDate, type ToolDef } from './tools.js';
 
 /** Kept in step with OfferKind in packages/shared/src/discover.ts. */
@@ -29,14 +31,18 @@ export function weekendRange(today: string, next: boolean): { from: string; to: 
   return { from, to: addDays(next ? addDays(sat, 7) : sat, 1) };
 }
 
-function money(n: number): string {
-  return `£${n % 1 ? n.toFixed(2) : n}`;
+function partyEstimate(o: Offer, people: number | null) {
+  if (!people || o.free) return {};
+  const total = offerCost(o, people);
+  if (total === null) return { estimatedPartyCost: 'Unknown' };
+  const from = /^from$/i.test(o.priceText ?? '') ? 'from ' : '';
+  return { estimatedPartyCost: from + formatMoney(total, o.currency), people };
 }
 
 function priceOf(o: Offer): string | undefined {
   if (o.free) return 'Free';
   if (o.discountedPrice === null) return undefined;
-  const base = money(o.discountedPrice);
+  const base = formatMoney(o.discountedPrice, o.currency);
   const from = o.priceText && /^from$/i.test(o.priceText) ? 'from ' : '';
   if (o.pricePer === 'person') return `${from}${base} per person`;
   if (o.pricePer === 'group' && o.groupSize) return `${from}${base} for ${o.groupSize}`;
@@ -51,7 +57,7 @@ function savingOf(o: Offer): Record<string, unknown> {
   else if (o.saving.status === 'no-saving') out.noSaving = o.saving.note;
   else if (o.standardPrice !== null || o.percentSaved !== null) {
     out.savingNotChecked = o.saving.note; // "Needs confirmation – standard price not checked"
-    if (o.standardPrice !== null) out.providersOwnWasPrice = money(o.standardPrice);
+    if (o.standardPrice !== null) out.providersOwnWasPrice = formatMoney(o.standardPrice, o.currency);
     if (o.percentSaved !== null) out.providersStatedPercentOff = o.percentSaved;
   }
   return out;
@@ -147,6 +153,7 @@ export const OFFER_TOOLS: ToolDef[] = [
         }
       }
 
+      const people = input.people !== undefined || input.budget !== undefined ? Math.round(input.people ?? 2) : null;
       const shown = offers.slice(0, LIMIT);
       return {
         data: {
@@ -159,7 +166,11 @@ export const OFFER_TOOLS: ToolDef[] = [
             kinds: o.kinds,
             ...(o.membershipKey ? { needsMembership: o.membershipName, familyHasIt: o.eligible } : {}),
             verification: o.verification === 'verified' ? 'verified' : 'needs checking (not confirmed with the provider)',
-            ...(priceOf(o) ? { price: priceOf(o) } : {}),
+            price: priceOf(o) ?? 'Unknown',
+            ...partyEstimate(o, people),
+            availability: 'Check with provider',
+            ...(o.bookFrom ? { usableFrom: o.bookFrom } : {}),
+            ...(o.bookUntil ? { usableUntil: o.bookUntil } : {}),
             ...savingOf(o),
             where: oneLine([o.venue, o.town].filter(Boolean).join(', '), 90) || undefined,
             ...(o.distanceKm !== null ? { distanceKm: Math.round(o.distanceKm), ...(o.distanceApprox ? { distanceIsApprox: true } : {}) } : {}),

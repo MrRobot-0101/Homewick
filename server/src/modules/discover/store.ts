@@ -40,6 +40,18 @@ export const discoverMigrations: Migration[] = [
   ...sourceMigrations,
   ...eventMigrations,
   ...offersMigrations,
+  {
+    id: 'discover-011-idea-preferences',
+    sql: `
+      CREATE TABLE discover_idea_taps (
+        member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        idea TEXT NOT NULL,
+        day TEXT NOT NULL,
+        PRIMARY KEY (member_id, idea, day)
+      );
+      CREATE TABLE discover_opt_out (member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE);
+    `,
+  },
 ];
 
 export interface EventWindow {

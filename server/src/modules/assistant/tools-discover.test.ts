@@ -60,6 +60,17 @@ describe('Ember: find_local_events', () => {
     await t.close();
   });
 
+  it('keeps at-home ideas separate from nearby searches for the same household', async () => {
+    const ctx = ctxFor(t.cookie, t.admin.id, 'admin');
+    const ideas = async (focus: string) => JSON.parse((await runTool('get_suggestions', { focus }, ctx)).content).suggestions;
+    const home = await ideas('home');
+    expect(home).toContainEqual(expect.objectContaining({ title: 'Do a jigsaw', planning: expect.objectContaining({ cost: 'Free with your own puzzle' }) }));
+    expect(home.every((s: { kind: string }) => s.kind === 'at-home')).toBe(true);
+    const shops = await ideas('shops');
+    expect(shops).toHaveLength(8);
+    expect(shops.every((s: { link: string }) => s.link.includes('/maps/search/'))).toBe(true);
+  });
+
   it('is offered with the Discover area', () => {
     expect(toolsFor({ app: t.app, role: 'adult' }).map((x) => x.name)).toContain('find_local_events');
   });
@@ -70,6 +81,7 @@ describe('Ember: find_local_events', () => {
     expect(r.isError).toBe(false);
     const radio = r.data.events.find((e: { title: string }) => e.title === 'Radio Days: a Tribute Night');
     expect(radio).toMatchObject({ date: '2027-05-06', source: 'Larkmoor Town Hall', url: expect.stringContaining('events.example') });
+    expect(radio).toMatchObject({ people: 2, estimatedPartyFrom: '£72.16', availability: 'Check with venue' });
     expect(radio.price).toMatch(/^£36\.08/);
     // Suggestions only: links to the Discover page, never "added" or "booked".
     for (const a of r.actions) expect(a.kind).toBe('link');

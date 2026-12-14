@@ -6,6 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ID, IsoDate, Membership, Offer, OfferCalendarItem, OfferKind, OfferPrefs, OfferQuery, SessionRole } from '@homewick/shared';
 import { localDate } from '../../../core/util.js';
+import { offerCost } from '../party-cost.js';
 import { normaliseKey } from '../text.js';
 import { lastUsefulDay } from './ingest.js';
 import { haversineKm, placeIn } from './places.js';
@@ -206,9 +207,8 @@ export function listOffers(ctx: OffersContext, viewer: Viewer, q: OfferQuery): {
     if (q.minPercent !== undefined && !((o.percentSaved ?? (o.free ? 100 : 0)) >= q.minPercent)) continue;
     if (!withinReach(o, ctx, q.maxDistanceKm)) continue;
     if (q.budget !== undefined) {
-      const each = o.free ? 0 : o.pricePer === 'group' && o.groupSize ? (o.discountedPrice ?? Infinity) / o.groupSize : (o.discountedPrice ?? Infinity);
-      const total = o.pricePer === 'group' && o.groupSize && o.groupSize >= people ? (o.discountedPrice ?? Infinity) : each * people;
-      if (!(total <= q.budget)) continue;
+      const total = offerCost(o, people);
+      if (total === null || (!o.free && o.currency !== 'GBP') || total > q.budget) continue;
     }
     if (q.from || q.to) {
       const u = usable(o);

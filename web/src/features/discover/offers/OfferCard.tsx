@@ -1,3 +1,4 @@
+import { useIdeaTap } from '../personalisation';
 import clsx from 'clsx';
 import { BadgeCheck, Bookmark, BookmarkCheck, CalendarClock, CircleHelp, Clock, EyeOff, IdCard, MapPin, Sparkles, Ticket } from 'lucide-react';
 import type { Offer } from '@homewick/shared';
@@ -60,6 +61,7 @@ export function OfferCard({ offer: o, onOpen }: { offer: Offer; onOpen: (o: Offe
   const Title = useHeadingTag();
   const { isDisplay, me } = useAuth();
   const actions = useOfferActions();
+  const tap = useIdeaTap();
   const price = priceText(o);
   const lead = o.kinds.find((k) => KIND_EMOJI[k]) ?? o.kinds[0];
   const dist = distanceText(o);
@@ -88,7 +90,7 @@ export function OfferCard({ offer: o, onOpen }: { offer: Offer; onOpen: (o: Offe
           )}
         </div>
         <Title className="dsc-card__title">
-          <button type="button" className="ofr-card__link" onClick={() => onOpen(o)}>
+          <button type="button" className="ofr-card__link" onClick={() => { tap(o.kinds); onOpen(o); }}>
             {o.title}
           </button>
         </Title>
@@ -154,7 +156,7 @@ export function OfferCard({ offer: o, onOpen }: { offer: Offer; onOpen: (o: Offe
         </ul>
       </div>
       <div className="dsc-card__actions ofr-card__actions">
-        <button type="button" className="h-btn h-btn--secondary h-btn--md" onClick={() => onOpen(o)}>
+        <button type="button" className="h-btn h-btn--secondary h-btn--md" onClick={() => { tap(o.kinds); onOpen(o); }}>
           <span>Details</span>
         </button>
         {canMark && !o.saved && (
