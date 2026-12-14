@@ -4,6 +4,7 @@ import type { Migration } from '../../core/types.js';
 import { sourceMigrations } from './sources/state.js';
 import { eventMigrations } from './events/store.js';
 import { offersMigrations } from './offers/store.js';
+import { plannerMigrations } from './planner/store.js';
 
 export const discoverMigrations: Migration[] = [
   {
@@ -52,6 +53,7 @@ export const discoverMigrations: Migration[] = [
       CREATE TABLE discover_opt_out (member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE);
     `,
   },
+  ...plannerMigrations,
 ];
 
 export interface EventWindow {

@@ -7,7 +7,7 @@
  * A routing provider can be plugged in (`RouteProvider`); its answers are labelled `route`. None is built in, so
  * self-hosted households need no extra service.
  */
-import type { PlanTravelLeg, TravelMode } from '@homewick/shared';
+import type { PlanTravelLeg, PlanTravelMode } from '@homewick/shared';
 
 export interface Point {
   latitude: number;
@@ -16,11 +16,11 @@ export interface Point {
 
 export interface RouteProvider {
   /** Minutes and km by the given mode, or null when unknown. Must never throw. */
-  route(from: Point, to: Point, mode: TravelMode, departAt: Date): Promise<{ minutes: number; km: number } | null>;
+  route(from: Point, to: Point, mode: PlanTravelMode, departAt: Date): Promise<{ minutes: number; km: number } | null>;
 }
 
 /** Detour factor (road distance over straight line), average speed km/h, fixed minutes (parking, waiting). */
-const PROFILE: Record<TravelMode, { detour: number; kmh: number; fixed: number }> = {
+const PROFILE: Record<PlanTravelMode, { detour: number; kmh: number; fixed: number }> = {
   car: { detour: 1.35, kmh: 42, fixed: 8 },
   'public-transport': { detour: 1.4, kmh: 20, fixed: 12 },
   walk: { detour: 1.25, kmh: 4.5, fixed: 0 },
@@ -37,9 +37,9 @@ export function haversineKm(a: Point, b: Point): number {
 }
 
 /** An estimated leg. Under 400 m on foot is treated as a short walk even when the household drives. */
-export function estimateLeg(from: Point, to: Point, mode: TravelMode): PlanTravelLeg {
+export function estimateLeg(from: Point, to: Point, mode: PlanTravelMode): PlanTravelLeg {
   const straight = haversineKm(from, to);
-  const effective: TravelMode = straight < 0.4 ? 'walk' : mode;
+  const effective: PlanTravelMode = straight < 0.4 ? 'walk' : mode;
   const p = PROFILE[effective];
   const km = straight * p.detour;
   const minutes = Math.max(effective === 'walk' ? 2 : 5, Math.round((km / p.kmh) * 60 + p.fixed));
@@ -47,7 +47,7 @@ export function estimateLeg(from: Point, to: Point, mode: TravelMode): PlanTrave
 }
 
 /** How far the household could get in `minutes` by `mode`, straight-line km (for search radius and region cells). */
-export function reachKm(minutes: number, mode: TravelMode): number {
+export function reachKm(minutes: number, mode: PlanTravelMode): number {
   const p = PROFILE[mode];
   return Math.max(1, ((Math.max(0, minutes - p.fixed) / 60) * p.kmh) / p.detour);
 }
@@ -64,7 +64,7 @@ export function midpoint(a: Point, b: Point): Point {
   return { latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2 };
 }
 
-export function directionsUrl(to: Point, mode: TravelMode): string {
+export function directionsUrl(to: Point, mode: PlanTravelMode): string {
   const travelmode = mode === 'public-transport' ? 'transit' : mode === 'cycle' ? 'bicycling' : mode === 'walk' ? 'walking' : 'driving';
   return `https://www.google.com/maps/dir/?api=1&destination=${to.latitude.toFixed(5)},${to.longitude.toFixed(5)}&travelmode=${travelmode}`;
 }

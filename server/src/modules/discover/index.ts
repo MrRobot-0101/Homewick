@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Deal, FreeDay, NearbyEvent, Suggestion } from '@homewick/shared';
+import { registerPlanner } from './planner/routes.js';
 import type { HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, isIsoDate, localDate, parse } from '../../core/util.js';
 import { createDiscoverService } from './service.js';
@@ -143,6 +144,8 @@ const mod: HomewickModule = {
       upcomingEvents: () => localEvents.service.store.countUpcoming(localEvents.service.today()),
     });
     localEvents.attach(sources);
+    // Plan my day (0.9.0): one planner for every Discover experience, under /api/discover.
+    registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources });
     // Offers & memberships (offers/routes.ts): the offers ingest, routes, feeds and Ember data.
     registerOffers(app, sources);
   },

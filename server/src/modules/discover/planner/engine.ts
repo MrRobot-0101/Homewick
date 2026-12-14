@@ -10,7 +10,7 @@
  *    Sparse results give fewer plans, never padding.
  * 5. If nothing fits, find the smallest useful change for the household to choose, plus clearly labelled fallbacks.
  */
-import type { PlanCostLine, PlanNoFit, PlanOption, PlanRequest, PlanStop, PlanTravelLeg, PlanWeather, TravelMode } from '@homewick/shared';
+import type { PlanCostLine, PlanNoFit, PlanOption, PlanRequest, PlanStop, PlanTravelLeg, PlanWeather, PlanTravelMode } from '@homewick/shared';
 import { createHash } from 'node:crypto';
 import { addDays, zonedToUtc } from '../../../core/util.js';
 import { entryCost, faresCost, fuelCost, mealCost, parkingCost, partySize, pounds, summarise, type Party } from './costs.js';
@@ -142,7 +142,7 @@ function legLimit(input: EngineInput): number {
   return input.request.maxTravelMinutes ?? 45;
 }
 
-function legTo(from: Point, to: Point, mode: TravelMode): PlanTravelLeg {
+function legTo(from: Point, to: Point, mode: PlanTravelMode): PlanTravelLeg {
   return estimateLeg(from, to, mode);
 }
 

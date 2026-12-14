@@ -3,6 +3,7 @@ import { icsFeeds } from './events/icsfeeds.js';
 import { skiddleFeed } from './events/skiddle-feed.js';
 import { ticketmaster } from './events/ticketmaster.js';
 import { OFFER_SOURCES } from './offers/index.js';
+import { osmPlaces } from './places/osm.js';
 
 /**
  * Every Discover source, in the order they run. Adding a source = one file + one line here
@@ -14,6 +15,9 @@ import { OFFER_SOURCES } from './offers/index.js';
  */
 export const EVENT_SOURCES: SourceAdapter[] = [ticketmaster, skiddleFeed, icsFeeds] as SourceAdapter[];
 
+/** Permanent places for Plan my day (0.9.0). */
+export const PLACE_SOURCES: SourceAdapter[] = [osmPlaces] as SourceAdapter[];
+
 export function allSources(): SourceAdapter[] {
-  return [...EVENT_SOURCES, ...OFFER_SOURCES];
+  return [...EVENT_SOURCES, ...OFFER_SOURCES, ...PLACE_SOURCES];
 }

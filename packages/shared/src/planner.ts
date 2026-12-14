@@ -11,7 +11,7 @@ import type { ID, IsoDate, IsoDateTime } from './index.js';
 /** "HH:mm", household-local. */
 export type ClockTime = string;
 
-export type TravelMode = 'car' | 'public-transport' | 'walk' | 'cycle';
+export type PlanTravelMode = 'car' | 'public-transport' | 'walk' | 'cycle';
 
 /**
  * Every planning mode changes real constraints, ranking or behaviour (see `server/src/modules/planner/modes.ts`).
@@ -106,7 +106,7 @@ export interface PlanRequest {
   budgetMinor: number | null;
   /** Longest acceptable journey each way, minutes. Null = the household default. */
   maxTravelMinutes: number | null;
-  transport: TravelMode;
+  transport: PlanTravelMode;
   origin: PlanOrigin;
   /** Meet halfway: the other party's approximate area. */
   meetArea: PlanOrigin | null;
@@ -164,7 +164,7 @@ export interface PlanMoney {
 export interface PlanTravelLeg {
   minutes: number;
   km: number;
-  mode: TravelMode;
+  mode: PlanTravelMode;
   /** `estimate`: straight-line distance with a detour factor and average speed. Never a guarantee. */
   basis: 'route' | 'estimate';
 }
@@ -293,10 +293,12 @@ export interface Plan {
   updatedAt: IsoDateTime;
 }
 
+export type PlanRequestPatch = Partial<Omit<PlanRequest, 'requirements'>> & { requirements?: Partial<PlanRequirements> };
+
 export interface PlanStartInput {
   /** A sentence ("Saturday, two of us, £60 all in…") or the short form, or both (the form wins where both say something). */
   text?: string;
-  request?: Partial<PlanRequest>;
+  request?: PlanRequestPatch;
   /** Save straight away as a private draft. */
   save?: boolean;
 }
@@ -330,7 +332,7 @@ export interface PlanEditInput {
   /** For `swap-stop`: a specific replacement from the alternatives list. */
   placeId?: string;
   /** For `request`: change the request and replan, keeping locked stops. */
-  request?: Partial<PlanRequest>;
+  request?: PlanRequestPatch;
 }
 
 export interface PlanEditResult {
@@ -408,7 +410,7 @@ export interface TasteExplicit {
   foodDislikes: string[];
   /** Usual spend per outing for the whole party, pence. */
   usualSpendMinor: number | null;
-  transport: TravelMode | null;
+  transport: PlanTravelMode | null;
   maxTravelMinutes: number | null;
   crowds: 'avoid' | 'dont-mind' | null;
   energy: 'easy' | 'moderate' | 'active' | null;
@@ -545,7 +547,7 @@ export interface PlannerSettings {
   proactive: boolean;
   /** Default longest journey each way, minutes. */
   defaultMaxTravelMinutes: number;
-  defaultTransport: TravelMode;
+  defaultTransport: PlanTravelMode;
   /** Fuel or charging estimate, pence per mile (from Vehicles when set). */
   pencePerMile: number;
   /** A manually chosen leisure allowance per month, pence. Never read from bank data. */

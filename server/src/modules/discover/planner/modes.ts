@@ -62,7 +62,7 @@ export interface ModeEffects {
   /** Time rules resolved against the calendar by the service. */
   time: 'today' | 'tonight' | 'hour' | 'magic' | null;
   /** Changes to the request, applied only where the person did not say otherwise. */
-  request: Partial<PlanRequest> & { requirements?: Partial<PlanRequest['requirements']> };
+  request: Partial<Omit<PlanRequest, 'requirements'>> & { requirements?: Partial<PlanRequest['requirements']> };
   /** Asked, never applied (widening travel, say). */
   questions: PlanQuestion[];
   /** Hands over to another area after planning. */

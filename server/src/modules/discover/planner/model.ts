@@ -3,7 +3,7 @@
  * household's own OpenStreetMap source, Discover's local events, built-in ideas, or saved ideas.
  * Text fields are provider data: shown as text, never treated as instructions.
  */
-import type { TravelMode } from '@homewick/shared';
+import type { PlanTravelMode } from '@homewick/shared';
 
 export type PlaceKind = 'place' | 'event' | 'seasonal' | 'at-home' | 'lead';
 export type Tri = 'yes' | 'leashed' | 'limited' | 'no' | 'unknown';
@@ -88,4 +88,4 @@ export function isMealPlace(p: PlannerPlace): boolean {
   return p.categories.some((c) => MEAL.has(c)) && !p.categories.some((c) => c === 'animals' || c === 'museum');
 }
 
-export const TRANSPORT_LABEL: Record<TravelMode, string> = { car: 'by car', 'public-transport': 'by bus or train', walk: 'on foot', cycle: 'by bike' };
+export const TRANSPORT_LABEL: Record<PlanTravelMode, string> = { car: 'by car', 'public-transport': 'by bus or train', walk: 'on foot', cycle: 'by bike' };

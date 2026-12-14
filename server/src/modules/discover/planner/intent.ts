@@ -7,7 +7,7 @@
  * for the defaults and shown as an assumption the person can change. When Ember's model is allowed to help, its
  * structured reading is validated against the same schema and only fills what this reader left empty.
  */
-import type { ID, IsoDate, PlanMode, PlanRequest, TravelMode } from '@homewick/shared';
+import type { ID, IsoDate, PlanMode, PlanRequest, PlanTravelMode } from '@homewick/shared';
 import { addDays, weekday } from '../../../core/util.js';
 import { KM_PER_MILE, reachKm } from './travel.js';
 
@@ -105,7 +105,7 @@ const MODE_WORDS: [RegExp, PlanMode][] = [
   [/\bour year\b/, 'our-year-together'],
 ];
 
-export function readIntent(raw: string, today: IsoDate, members: IntentMember[], me: ID | null, transport: TravelMode): Intent {
+export function readIntent(raw: string, today: IsoDate, members: IntentMember[], me: ID | null, transport: PlanTravelMode): Intent {
   const text = raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ');
   const patch: Partial<PlanRequest> = {};
   const said = new Set<string>();
