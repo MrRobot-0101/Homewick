@@ -35,7 +35,7 @@ function bundleFor(cell: string) {
 }
 
 function stubRegional() {
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const headers = Object.fromEntries(Object.entries((init?.headers as Record<string, string>) ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
     if (url.startsWith('https://regional.example.test/')) {

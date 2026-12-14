@@ -42,6 +42,7 @@ export const JOB_FEATURES: Readonly<Record<string, FeatureId>> = {
  * audit test fails on a new job in neither, so a premium job cannot quietly run unrestricted.
  */
 export const FREE_JOBS: Readonly<Record<string, string>> = {
+  'discover-planner': 'Plan my day: proactive suggestions and learning housekeeping; the regional catalogue refresh only runs when Homewick Cloud configures it',
   'agenda-reminders': 'event and to-do reminders (essential)',
   'notifications-reminders': 'reminder delivery (essential)',
   'pets-nudges': 'feeding, walk and medicine reminders (essential)',

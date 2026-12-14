@@ -5,6 +5,13 @@ import { computeDays, toFreeDay } from './days.js';
 import { fetchDealFeed } from './deals.js';
 import { UnsafeUrlError } from './safeFetch.js';
 import { ideaHistory, preferences } from './preferences.js';
+import { categoriesFor } from './planner/taste.js';
+import { CATALOGUE } from './catalogue.js';
+
+const ideaTopics = (key: string): string[] => {
+  const t = CATALOGUE.find((x) => x.key === key);
+  return t ? categoriesFor([t.title, ...t.keywords].join(' ')) : [];
+};
 import { DiscoverStore } from './store.js';
 import { buildSuggestions, EVENT_HORIZON_DAYS, WEEKEND_HORIZON_DAYS } from './suggestions.js';
 import { hash } from './text.js';
@@ -297,7 +304,15 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     let boosts: Record<string, number> = {};
     const days = await computeDays(
       app, today, addDays(today, WEEKEND_HORIZON_DAYS - 1),
-      viewer ? (events) => { boosts = preferences(viewer, events, history.taps(viewer)); } : undefined,
+      viewer
+        ? (events) => {
+            const { reset, forgotten } = history.usable(viewer);
+            const kept = reset ? events.filter((e) => e.updatedAt > reset) : events;
+            boosts = preferences(viewer, kept, reset ? [] : history.taps(viewer));
+            // A forgotten topic stays forgotten here too.
+            if (forgotten.size) for (const key of Object.keys(boosts)) if (ideaTopics(key).some((c) => forgotten.has(c))) delete boosts[key];
+          }
+        : undefined,
     );
     const members = app.listMembers().map((m) => ({ role: m.role, birthday: m.birthday }));
 

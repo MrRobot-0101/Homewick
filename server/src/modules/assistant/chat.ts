@@ -27,6 +27,7 @@ import './tools-household.js';
 import './tools-discover.js';
 // Adds the offers tool (Discover → Exclusive Offers and Free Tickets). Suggestions only; never codes.
 import './tools-offers.js';
+import './tools-planner.js';
 import './tools-memory.js';
 import { memoryContext, memoryOn, styleContext } from './memory.js';
 import { ALERTING, alertGrownUps } from './safeguarding.js';

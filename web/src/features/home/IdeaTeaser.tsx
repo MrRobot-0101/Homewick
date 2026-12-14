@@ -11,6 +11,8 @@ import { useSuggestions } from '../discover/data';
 import { suggestionDraft, type CalendarDraft } from '../discover/drafts';
 import { SuggestionLinks } from '../discover/SuggestionLinks';
 import '../discover/discover.css';
+import { PlanToday } from '../discover/plan/PlanToday';
+import { useAuth } from '../../lib/auth';
 import { HomeCard, SkeletonCard } from './parts';
 
 const IDEAS_SHOWN = 2;
@@ -24,6 +26,8 @@ function dayLabel(date: string | null): string | null {
 /** The two best suggestions right now, as a nudge towards Discover. */
 export function IdeaTeaser() {
   const tap = useIdeaTap();
+  const { me, isDisplay } = useAuth();
+  const planner = !!me && !isDisplay;
   const qc = useQueryClient();
   const q = useSuggestions(null);
   // Keep the exact suggestion the visitor tapped, even if the feed changes while it is open.
@@ -36,8 +40,9 @@ export function IdeaTeaser() {
 
   return (
     <>
-      {ideas.length > 0 && (
+      {(ideas.length > 0 || planner) && (
         <HomeCard title="Something to do" link={{ to: '/discover/days-out?view=ideas', label: 'More ideas' }} className="home-ideas">
+          <PlanToday />
           <ul className="home-ideas__list">
             {ideas.map((idea) => {
               const when = dayLabel(idea.date);

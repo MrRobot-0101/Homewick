@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { BadgePercent, CalendarDays, Heart, Lightbulb, RefreshCw, Settings2, Tag, Ticket, TicketCheck, Trees, UtensilsCrossed, Wine } from 'lucide-react';
+import { BadgePercent, CalendarDays, Heart, Lightbulb, RefreshCw, Settings2, Sparkles, Tag, Ticket, TicketCheck, Trees, UtensilsCrossed, Wine } from 'lucide-react';
 import type { IsoDate } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -12,6 +12,8 @@ import { AddToCalendarSheet } from './AddToCalendarSheet';
 import { Deals } from './Deals';
 import type { CalendarDraft } from './drafts';
 import { ForYou } from './ForYou';
+import { PlanHub } from './plan/PlanHub';
+import { PlanView } from './plan/PlanView';
 import { DiscoverSettings } from './local/DiscoverSettings';
 import { EventDetail } from './local/EventDetail';
 import { EventSources } from './local/EventSources';
@@ -29,6 +31,7 @@ const FreeTickets = lazy(() => import('./offers/FreeTickets'));
 
 /** Discover's sections, in the family's order. `path` is relative to /discover. */
 const SECTIONS: { path: string; label: string; icon: ReactNode }[] = [
+  { path: 'plan', label: 'Plan my day', icon: <Sparkles size={16} aria-hidden="true" /> },
   { path: '', label: "What's On", icon: <Ticket size={16} aria-hidden="true" /> },
   { path: 'days-out', label: 'Days Out', icon: <Trees size={16} aria-hidden="true" /> },
   { path: 'food-drink', label: 'Food & Drink', icon: <UtensilsCrossed size={16} aria-hidden="true" /> },
@@ -146,7 +149,7 @@ export default function DiscoverFeature() {
       }
     >
       <nav className="lev-nav" aria-label="Discover sections">
-        {SECTIONS.filter((s) => role !== 'child' || s.path !== 'date-nights').map((s) => (
+        {SECTIONS.filter((s) => (role !== 'child' || s.path !== 'date-nights') && (member || s.path !== 'plan')).map((s) => (
           <NavLink key={s.path} to={s.path ? `/discover/${s.path}` : '/discover'} end className={({ isActive }) => clsx('lev-nav__link', isActive && 'is-active')}>
             {s.icon}
             <span>{s.label}</span>
@@ -156,6 +159,8 @@ export default function DiscoverFeature() {
 
       <Routes>
         <Route index element={legacy ? <LegacyTab /> : <LocalEventsView section="whats-on" />} />
+        <Route path="plan" element={member ? <PlanHub /> : <Navigate to="/discover" replace />} />
+        <Route path="plan/:id" element={member ? <PlanView /> : <Navigate to="/discover" replace />} />
         <Route path="days-out" element={<DaysOut onAdd={setDraft} />} />
         <Route path="food-drink" element={<LocalEventsView section="food-drink" />} />
         <Route

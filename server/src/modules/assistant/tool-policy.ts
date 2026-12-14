@@ -112,6 +112,9 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   find_offers: read('discover', false),
   get_deals: read('discover', false),
   get_suggestions: read('discover', true),
+  // Plan my day: saves a private draft only; the calendar is confirmed in the app by a grown-up.
+  plan_my_day: read('discover', false, undefined, 20),
+  change_plan: read('discover', false, undefined, 40),
   // Places and locations: other people's whereabouts are never for children
   get_family_locations: read('places', false, 'location', 30),
   get_travel_estimate: read('places', false, 'location'),

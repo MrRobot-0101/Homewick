@@ -185,7 +185,7 @@ describe('admin source routes', () => {
     expect(res.body.aiCalls).toBe(0);
     expect(res.body.syncIntervalMinutes).toBe(360);
     const ids = res.body.sources.map((s: { id: string }) => s.id);
-    expect(ids).toEqual(['ticketmaster', 'skiddle-feed', 'icsfeeds', 'awin']);
+    expect(ids).toEqual(['ticketmaster', 'skiddle-feed', 'icsfeeds', 'awin', 'osm-places']);
     // Withdrawn: the Skiddle Events API and the Wowcher website reader are gone from the list.
     expect(ids).not.toContain('skiddle');
     expect(ids).not.toContain('wowcher');

@@ -36,11 +36,30 @@ export function ideaHistory(app: FastifyInstance) {
   const db = app.db;
   const today = () => localDate(app.settings.get().timezone);
   const cutoff = () => addDays(today(), -29);
+  // 0.9.0: the household's learning switch and the member's own planner setting (What Ember knows about me)
+  // are stricter controls that also apply here.
+  const householdOff = () => {
+    const row = db.prepare("SELECT value FROM planner_settings WHERE key = 'settings'").get() as { value: string } | undefined;
+    try {
+      return row ? (JSON.parse(row.value) as { learning?: boolean }).learning === false : false;
+    } catch {
+      return false;
+    }
+  };
   function enabled(member: string) {
-    return !app.config.demo && !db.prepare('SELECT 1 FROM discover_opt_out WHERE member_id = ?').get(member);
+    if (app.config.demo || householdOff()) return false;
+    const taste = db.prepare('SELECT learning FROM planner_taste WHERE member_id = ?').get(member) as { learning: number } | undefined;
+    return taste?.learning !== 0 && !db.prepare('SELECT 1 FROM discover_opt_out WHERE member_id = ?').get(member);
+  }
+  /** Calendar history from before a "clear what Ember learned" is never used again; nor anything about a forgotten topic. */
+  function usable(member: string) {
+    const reset = (db.prepare('SELECT reset_at FROM planner_taste WHERE member_id = ?').get(member) as { reset_at: string | null } | undefined)?.reset_at ?? null;
+    const forgotten = new Map((db.prepare('SELECT topic, forgotten_at FROM planner_taste_topics WHERE member_id = ? AND forgotten_at IS NOT NULL').all(member) as { topic: string; forgotten_at: string }[]).map((r) => [r.topic, r.forgotten_at]));
+    return { reset, forgotten };
   }
   return {
     enabled,
+    usable,
     setEnabled: db.transaction((member: string, on: boolean) => {
       if (app.config.demo) return;
       if (on) db.prepare('DELETE FROM discover_opt_out WHERE member_id = ?').run(member);
