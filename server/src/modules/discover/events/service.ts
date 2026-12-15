@@ -239,7 +239,7 @@ export function createEventService(app: FastifyInstance) {
       }
       if (q.budget !== undefined) {
         const people = Math.max(1, q.people ?? 2);
-        if (!e.free && (e.priceMin === null || e.priceMin * people > q.budget)) continue;
+        if (!e.free && (e.priceMin === null || e.currency !== 'GBP' || Math.round(e.priceMin * 100) * people / 100 > q.budget)) continue;
       }
       out.push(toLocal(e, m, cal.get(e.id) ?? null, home));
     }

@@ -1,5 +1,31 @@
 # What's new in Homewick
 
+## 0.9.0: Ember plans time together
+
+- **Plan my day** (Discover, and on Today): say what you want ("Saturday, two of us, £60 all in, no more than
+  45 minutes each way, home by five") or pick the details. Up to three plans that really fit, each with a plain
+  reason, a timeline (leave and home times, travel, opening hours, breaks), directions, official links and an
+  itemised cost for everyone going, with confirmed prices, estimates and unknowns kept apart.
+- Change one thing: swap lunch, less walking, make it cheaper, bring the dog, what if it rains. Lock the stops you
+  love; undo any change. If nothing else fits, the plan stays as it was and says why.
+- Save a private draft, share it, vote, then preview and add it to the calendar. Adding twice never makes two
+  entries. Nothing is ever booked or paid for.
+- After the day, say how it went if you like: "Didn't go", "Been before", "Would go back", "Never suggest again".
+  A cancelled outing never counts against anything.
+- Modes for every kind of plan: Surprise me, Family time, Date night, Meet halfway, Bring the dog, Make the most
+  of today, We've got an hour, Magic window, On a budget, Free days out, Rainy day, Stay at home, Mystery day
+  out and more, each changing what is planned.
+- **Settings → What Ember knows about me**: what you have told Ember, what it has picked up, and controls to
+  correct, pin, forget, pause or clear it. Learning can be switched off for you or the whole household.
+- Challenges (12 dates, ten free family outings, an adventure every season…) that count only outings you mark
+  "We went", and Remember when / Our year together, for you only.
+- One quiet suggestion at a time on Today ("Saturday looks free"), with quiet hours, how often, and "Stop
+  suggesting this". Never on the wall display.
+- Ember can plan in chat (`plan_my_day`, `change_plan`); everything still works without any AI.
+- New optional place source: OpenStreetMap places (off until an admin switches it on). On Homewick Cloud, a
+  shared regional catalogue can be switched on by the operator.
+- Upgrading: new tables only; nothing existing is changed or removed. A backup is taken first, as always.
+
 ## 0.8.7
 
 - Homewick's files and settings now use the Homewick name: the database is `homewick.db`, backups are

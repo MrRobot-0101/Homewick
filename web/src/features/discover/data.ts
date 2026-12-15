@@ -1,13 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Deal, DealKind, FreeDay, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, WeatherForecast } from '@homewick/shared';
+import type { Deal, DealKind, FreeDay, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, SuggestionFocus, WeatherForecast } from '@homewick/shared';
+import { useAuth } from '../../lib/auth';
 import { api, qs } from '../../lib/api';
 
 /* Every key starts with the realtime Topic it depends on. */
 
-export function useSuggestions(audience: SuggestionAudience | null) {
+export function useSuggestions(audience: SuggestionAudience | null, focus: SuggestionFocus = 'all') {
+  const { me } = useAuth();
   return useQuery({
-    queryKey: ['discover', 'suggestions', audience ?? 'all'],
-    queryFn: () => api.get<Suggestion[]>(`/api/discover/suggestions${qs({ audience })}`),
+    queryKey: ['discover', 'suggestions', audience ?? 'all', focus, me?.id],
+    queryFn: () => api.get<Suggestion[]>(`/api/discover/suggestions${qs({ audience, focus: focus === 'all' ? undefined : focus })}`),
     staleTime: 5 * 60_000,
   });
 }

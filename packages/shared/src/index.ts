@@ -1081,7 +1081,11 @@ export interface Deal {
 export type SuggestionKind = 'day-out' | 'evening' | 'night-away' | 'at-home' | 'event' | 'deal';
 export type SuggestionAudience = 'family' | 'couple' | 'kids' | 'anyone';
 
+export type SuggestionFocus = 'all' | 'home' | 'shops';
+
 export interface Suggestion {
+  /** Source-specific guidance, separate from household calendar availability. */
+  planning?: { cost?: string; saving?: string; source?: string; availability: string };
   id: string;
   kind: SuggestionKind;
   audience: SuggestionAudience;
@@ -1815,3 +1819,4 @@ export * from './offline.js';
 export * from './widgets.js';
 export * from './ember.js';
 export * from './licence.js';
+export * from './planner.js';

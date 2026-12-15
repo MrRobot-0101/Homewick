@@ -1,0 +1,955 @@
+{
+ "contract": "regional-catalogue/1.0",
+ "cell": "gctf",
+ "generatedAt": "2026-12-14T06:00:00Z",
+ "freshness": [
+  {
+   "provider": "fixture",
+   "fetchedAt": "2026-12-14T05:12:00Z",
+   "staleAfter": "2026-12-21T05:12:00Z",
+   "status": "fresh"
+  },
+  {
+   "provider": "builtin-seasonal",
+   "fetchedAt": "2026-12-14T05:12:00Z",
+   "staleAfter": "2027-01-03T00:00:00Z",
+   "status": "fresh"
+  }
+ ],
+ "items": [
+  {
+   "id": "fixture:owlbrook",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Owlbrook Wildlife Park (fictional)",
+   "categories": [
+    "animals",
+    "park"
+   ],
+   "location": {
+    "lat": 53.8462,
+    "lon": -2.9873,
+    "accuracy": "exact",
+    "town": "Poulton-le-Fylde",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/owlbrook",
+   "website": "https://example.org/fylde/owlbrook",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Mo-Su 10:00-16:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 150,
+    "max": 210,
+    "basis": "provider"
+   },
+   "indoor": false,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 1450,
+     "currency": "GBP",
+     "basis": "adult",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+     "amountMinor": 950,
+     "currency": "GBP",
+     "basis": "child",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+     "amountMinor": 400,
+     "currency": "GBP",
+     "basis": "parking",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "no",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:northshore-dunes",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Northshore Dunes Walk (fictional)",
+   "categories": [
+    "walk",
+    "beach",
+    "scenic"
+   ],
+   "location": {
+    "lat": 53.8601,
+    "lon": -3.0472,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/northshore-dunes",
+   "website": "https://example.org/fylde/northshore-dunes",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 60,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "free",
+   "prices": [],
+   "dogs": "yes",
+   "wheelchair": "limited",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:prom-level-route",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Level Prom Route (fictional)",
+   "categories": [
+    "accessible-route",
+    "scenic",
+    "walk"
+   ],
+   "location": {
+    "lat": 53.8251,
+    "lon": -3.0549,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/prom-level-route",
+   "website": "https://example.org/fylde/prom-level-route",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 30,
+    "max": 60,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "free",
+   "prices": [
+    {
+     "amountMinor": 300,
+     "currency": "GBP",
+     "basis": "parking",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "leashed",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:seagate-lantern",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Seagate Lantern Café (fictional)",
+   "categories": [
+    "cafe",
+    "food"
+   ],
+   "location": {
+    "lat": 53.8433,
+    "lon": -2.9921,
+    "accuracy": "exact",
+    "town": "Poulton-le-Fylde",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/seagate-lantern",
+   "website": "https://example.org/fylde/seagate-lantern",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Mo-Sa 09:00-16:30; Su 10:00-15:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 45,
+    "max": 60,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 1100,
+     "currency": "GBP",
+     "basis": "person",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "yes",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": false,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:windmill-kitchen",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Windmill Corner Kitchen (fictional)",
+   "categories": [
+    "cafe",
+    "food"
+   ],
+   "location": {
+    "lat": 53.8389,
+    "lon": -2.9802,
+    "accuracy": "exact",
+    "town": "Poulton-le-Fylde",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/windmill-kitchen",
+   "website": "https://example.org/fylde/windmill-kitchen",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Tu-Su 11:00-15:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 45,
+    "max": 75,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 1400,
+     "currency": "GBP",
+     "basis": "person",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "no",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:tidewatch",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Tidewatch Fish Kitchen (fictional)",
+   "categories": [
+    "food"
+   ],
+   "location": {
+    "lat": 53.819,
+    "lon": -3.053,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/tidewatch",
+   "website": "https://example.org/fylde/tidewatch",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Mo-Su 11:30-20:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 40,
+    "max": 60,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 950,
+     "currency": "GBP",
+     "basis": "person",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "leashed",
+   "wheelchair": "limited",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:tram-hall",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Fylde Tram Heritage Hall (fictional)",
+   "categories": [
+    "museum",
+    "heritage",
+    "rainy-day"
+   ],
+   "location": {
+    "lat": 53.8302,
+    "lon": -3.0388,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/tram-hall",
+   "website": "https://example.org/fylde/tram-hall",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "We-Su 10:00-16:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 75,
+    "max": 120,
+    "basis": "provider"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 800,
+     "currency": "GBP",
+     "basis": "adult",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+     "amountMinor": 400,
+     "currency": "GBP",
+     "basis": "child",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "no",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:saltmarsh-aquarium",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Saltmarsh Aquarium (fictional)",
+   "categories": [
+    "animals",
+    "rainy-day"
+   ],
+   "location": {
+    "lat": 53.7409,
+    "lon": -2.9662,
+    "accuracy": "exact",
+    "town": "Lytham",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/saltmarsh-aquarium",
+   "website": "https://example.org/fylde/saltmarsh-aquarium",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Mo-Su 10:00-17:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 90,
+    "max": 150,
+    "basis": "provider"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 1795,
+     "currency": "GBP",
+     "basis": "adult",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+     "amountMinor": 1295,
+     "currency": "GBP",
+     "basis": "child",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "no",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:hollins-wood",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Hollins Wood (fictional)",
+   "categories": [
+    "woodland",
+    "walk",
+    "picnic"
+   ],
+   "location": {
+    "lat": 53.8697,
+    "lon": -2.9611,
+    "accuracy": "exact",
+    "town": "Poulton-le-Fylde",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/hollins-wood",
+   "website": "https://example.org/fylde/hollins-wood",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 45,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "free",
+   "prices": [],
+   "dogs": "yes",
+   "wheelchair": "no",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:starfield",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Starfield Dark Sky Lay-by (fictional)",
+   "categories": [
+    "stargazing",
+    "scenic"
+   ],
+   "location": {
+    "lat": 53.9312,
+    "lon": -2.879,
+    "accuracy": "exact",
+    "town": "Pilling",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/starfield",
+   "website": "https://example.org/fylde/starfield",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 45,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "free",
+   "prices": [],
+   "dogs": "yes",
+   "wheelchair": "limited",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:crafty-kiln",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Crafty Kiln Studio (fictional)",
+   "categories": [
+    "workshop",
+    "rainy-day"
+   ],
+   "location": {
+    "lat": 53.815,
+    "lon": -3.027,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/crafty-kiln",
+   "website": "https://example.org/fylde/crafty-kiln",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Sa 10:00-15:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 90,
+    "max": 120,
+    "basis": "provider"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 2500,
+     "currency": "GBP",
+     "basis": "person",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "no",
+   "wheelchair": "yes",
+   "ageMin": 8,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:briar-lane-farm",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Briar Lane Farm (fictional)",
+   "categories": [
+    "farm",
+    "animals"
+   ],
+   "location": {
+    "lat": 53.889,
+    "lon": -2.941,
+    "accuracy": "exact",
+    "town": "Hambleton",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/briar-lane-farm",
+   "website": "https://example.org/fylde/briar-lane-farm",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Mar-Oct Mo-Su 10:00-16:00",
+   "seasonalMonths": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+   ],
+   "typicalMinutes": {
+    "min": 90,
+    "max": 150,
+    "basis": "provider"
+   },
+   "indoor": false,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 700,
+     "currency": "GBP",
+     "basis": "adult",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+     "amountMinor": 500,
+     "currency": "GBP",
+     "basis": "child",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "leashed",
+   "wheelchair": "limited",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:bayside-pool",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Bayside Leisure Pool (fictional)",
+   "categories": [
+    "swimming",
+    "sport",
+    "rainy-day"
+   ],
+   "location": {
+    "lat": 53.8,
+    "lon": -3.045,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/bayside-pool",
+   "website": "https://example.org/fylde/bayside-pool",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Mo-Su 08:00-20:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 60,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 550,
+     "currency": "GBP",
+     "basis": "adult",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+     "amountMinor": 350,
+     "currency": "GBP",
+     "basis": "child",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "no",
+   "wheelchair": "yes",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:pier-arcade-museum",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Pier Arcade Museum (fictional)",
+   "categories": [
+    "museum",
+    "rainy-day"
+   ],
+   "location": {
+    "lat": 53.813,
+    "lon": -3.056,
+    "accuracy": "exact",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/pier-arcade-museum",
+   "website": "https://example.org/fylde/pier-arcade-museum",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "temporarily-closed",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 60,
+    "max": 120,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 600,
+     "currency": "GBP",
+     "basis": "adult",
+     "evidence": "official-site",
+     "checkedAt": "2026-12-10T10:00:00Z"
+    }
+   ],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:old-lifeboat-house",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Old Lifeboat House (fictional)",
+   "categories": [
+    "heritage",
+    "museum"
+   ],
+   "location": {
+    "lat": 53.923,
+    "lon": -3.01,
+    "accuracy": "exact",
+    "town": "Fleetwood",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/old-lifeboat-house",
+   "website": "https://example.org/fylde/old-lifeboat-house",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": "Sa,Su 11:00-15:00",
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 45,
+    "max": 75,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   }
+  },
+  {
+   "id": "fixture:bowland-edge",
+   "type": "place",
+   "provider": "fixture",
+   "name": "Bowland Edge Viewpoint (fictional)",
+   "categories": [
+    "scenic",
+    "walk"
+   ],
+   "location": {
+    "lat": 53.99,
+    "lon": -2.52,
+    "accuracy": "exact",
+    "town": "Dunsop Bridge",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/bowland-edge",
+   "website": "https://example.org/fylde/bowland-edge",
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 90,
+    "max": 180,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "free",
+   "prices": [],
+   "dogs": "yes",
+   "wheelchair": "no",
+   "ageMin": null,
+   "parking": {
+    "available": true,
+    "feeKnown": true
+   }
+  },
+  {
+   "id": "fixture:owlbrook-flying-2026-12-19",
+   "type": "event",
+   "provider": "fixture",
+   "name": "Birds of prey flying display (fictional)",
+   "categories": [
+    "animals"
+   ],
+   "location": {
+    "lat": 53.8462,
+    "lon": -2.9873,
+    "accuracy": "exact",
+    "town": "Poulton-le-Fylde",
+    "postcode": null
+   },
+   "evidenceUrl": "https://example.org/fylde/owlbrook/flying",
+   "website": null,
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "allDay": false,
+   "start": "2026-12-19T13:00:00Z",
+   "end": "2026-12-19T13:45:00Z",
+   "placeId": "fixture:owlbrook",
+   "priceIncluded": true,
+   "provenance": [
+    {
+     "provider": "fixture",
+     "providerItemId": "owlbrook-flying-2026-12-19",
+     "url": "https://example.org/fylde/owlbrook/flying"
+    }
+   ]
+  },
+  {
+   "id": "builtin-seasonal:winter-lights",
+   "type": "seasonal",
+   "provider": "builtin-seasonal",
+   "name": "Winter lights along the seafront",
+   "categories": [
+    "scenic",
+    "walk"
+   ],
+   "location": {
+    "lat": 53.8175,
+    "lon": -3.0357,
+    "accuracy": "area",
+    "town": "Blackpool",
+    "postcode": null
+   },
+   "evidenceUrl": null,
+   "website": null,
+   "lastCheckedAt": "2026-12-14T05:12:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": null,
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "fromDate": "2026-12-01",
+   "toDate": "2027-01-03",
+   "note": "Seasonal: check the official listing for dates and times."
+  }
+ ],
+ "next": null
+}

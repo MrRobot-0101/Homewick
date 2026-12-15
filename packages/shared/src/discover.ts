@@ -9,7 +9,7 @@ import type { ID, IsoDate, IsoDateTime } from './index.js';
 
 /* ─────────────────────────── Sources (framework) ───────────────────────── */
 
-export type DiscoverSourceKind = 'events' | 'offers';
+export type DiscoverSourceKind = 'events' | 'offers' | 'places';
 
 /** How a source is read, for the admin page. */
 export type DiscoverSourceMethod = 'api' | 'feed' | 'structured-data' | 'manual';

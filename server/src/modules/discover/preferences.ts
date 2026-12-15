@@ -1,0 +1,83 @@
+import type { FastifyInstance } from 'fastify';
+import type { EventOccurrence } from '@homewick/shared';
+import { addDays, badRequest, localDate } from '../../core/util.js';
+import { CATALOGUE } from './catalogue.js';
+import { wordsOf } from './suggestions.js';
+
+const topics = new Map(CATALOGUE.map((t) => [t.key, new Set(t.keywords.flatMap(wordsOf))]));
+const vocabulary = new Set([...topics.values()].flatMap((words) => [...words]));
+type CalendarItem = Pick<EventOccurrence, 'source' | 'memberIds' | 'id' | 'title'>;
+
+/** Derive scores locally. Never return calendar text or expand a recurring series into multiple votes. */
+export function preferences(member: string, events: CalendarItem[], taps: { idea: string; days: number }[]) {
+  const calendar = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const event of events) {
+    if (event.source !== 'local' || seen.has(event.id) || (event.memberIds.length && !event.memberIds.includes(member))) continue;
+    seen.add(event.id);
+    for (const word of new Set(wordsOf(event.title))) {
+      if (vocabulary.has(word)) calendar.set(word, (calendar.get(word) ?? 0) + 1);
+    }
+  }
+  const scores: Record<string, number> = {};
+  for (const [idea, words] of topics) {
+    const matches = Math.max(0, ...[...words].map((word) => calendar.get(word) ?? 0));
+    let score = matches ? 5 + Math.min(matches, 3) * 2 : 0;
+    for (const tap of taps) {
+      if (tap.idea === idea) score += 6 + Math.min(tap.days, 3) * 2;
+      else if ([...words].some((w) => topics.get(tap.idea)?.has(w))) score += 3;
+    }
+    if (score) scores[idea] = Math.min(16, score);
+  }
+  return scores;
+}
+
+export function ideaHistory(app: FastifyInstance) {
+  const db = app.db;
+  const today = () => localDate(app.settings.get().timezone);
+  const cutoff = () => addDays(today(), -29);
+  // 0.9.0: the household's learning switch and the member's own planner setting (What Ember knows about me)
+  // are stricter controls that also apply here.
+  const householdOff = () => {
+    const row = db.prepare("SELECT value FROM planner_settings WHERE key = 'settings'").get() as { value: string } | undefined;
+    try {
+      return row ? (JSON.parse(row.value) as { learning?: boolean }).learning === false : false;
+    } catch {
+      return false;
+    }
+  };
+  function enabled(member: string) {
+    if (app.config.demo || householdOff()) return false;
+    const taste = db.prepare('SELECT learning FROM planner_taste WHERE member_id = ?').get(member) as { learning: number } | undefined;
+    return taste?.learning !== 0 && !db.prepare('SELECT 1 FROM discover_opt_out WHERE member_id = ?').get(member);
+  }
+  /** Calendar history from before a "clear what Ember learned" is never used again; nor anything about a forgotten topic. */
+  function usable(member: string) {
+    const reset = (db.prepare('SELECT reset_at FROM planner_taste WHERE member_id = ?').get(member) as { reset_at: string | null } | undefined)?.reset_at ?? null;
+    const forgotten = new Map((db.prepare('SELECT topic, forgotten_at FROM planner_taste_topics WHERE member_id = ? AND forgotten_at IS NOT NULL').all(member) as { topic: string; forgotten_at: string }[]).map((r) => [r.topic, r.forgotten_at]));
+    return { reset, forgotten };
+  }
+  return {
+    enabled,
+    usable,
+    setEnabled: db.transaction((member: string, on: boolean) => {
+      if (app.config.demo) return;
+      if (on) db.prepare('DELETE FROM discover_opt_out WHERE member_id = ?').run(member);
+      else {
+        db.prepare('INSERT OR IGNORE INTO discover_opt_out VALUES (?)').run(member);
+        db.prepare('DELETE FROM discover_idea_taps WHERE member_id = ?').run(member);
+      }
+    }),
+    open(member: string, idea: string) {
+      if (!topics.has(idea)) throw badRequest('Unknown idea');
+      if (enabled(member)) db.prepare('INSERT OR IGNORE INTO discover_idea_taps VALUES (?, ?, ?)').run(member, idea, today());
+    },
+    taps(member: string) {
+      return db.prepare('SELECT idea, COUNT(*) AS days FROM discover_idea_taps WHERE member_id = ? AND day >= ? GROUP BY idea')
+        .all(member, cutoff()) as { idea: string; days: number }[];
+    },
+    prune() {
+      db.prepare('DELETE FROM discover_idea_taps WHERE day < ?').run(cutoff());
+    },
+  };
+}

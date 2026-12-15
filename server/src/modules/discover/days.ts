@@ -117,15 +117,16 @@ export function analyseDays(
 const FIXED_BANK_HOLIDAYS: Record<string, string> = { '12-25': 'Christmas Day', '12-26': 'Boxing Day', '01-01': 'New Year’s Day' };
 
 /** Gather calendar occurrences and holidays through the cross-module services (both optional) and analyse the range. */
-export async function computeDays(app: FastifyInstance, from: IsoDate, to: IsoDate): Promise<DayInfo[]> {
+export async function computeDays(app: FastifyInstance, from: IsoDate, to: IsoDate, learn?: (events: EventOccurrence[]) => void): Promise<DayInfo[]> {
   const timezone = app.settings.get().timezone;
   let occurrences: EventOccurrence[] | null = null;
   try {
     const events = app.services.events;
-    if (events) occurrences = events.occurrences(from, to);
+    if (events) occurrences = events.occurrences(learn ? addDays(from, -45) : from, to);
   } catch (err) {
     app.log.warn({ err }, 'discover: could not read calendar occurrences');
   }
+  learn?.(Array.isArray(occurrences) ? occurrences : []);
   let holidays: Holiday[] = [];
   try {
     holidays = (await app.services.holidays?.between(from, to)) ?? [];

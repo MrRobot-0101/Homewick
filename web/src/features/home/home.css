@@ -281,7 +281,7 @@ a.home-memory:hover { text-decoration: none; box-shadow: var(--shadow-2); transf
 /* ───────── Ideas ───────── */
 
 .home-ideas__list { display: flex; flex-direction: column; gap: 2px; margin: 0 calc(var(--space-2) * -1); }
-.home-idea { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border-radius: var(--radius-md); color: var(--text); transition: background 0.15s; }
+.home-idea { width: 100%; text-align: start; font: inherit; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border-radius: var(--radius-md); color: var(--text); transition: background 0.15s; }
 .home-idea:hover { text-decoration: none; background: var(--surface-2); }
 .home-idea__icon { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: var(--radius-md); background: var(--warning-soft); font-size: var(--text-xl); line-height: 1; }
 .home-idea__body { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }

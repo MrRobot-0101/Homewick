@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { addDays, addMinutes, format, parseISO } from 'date-fns';
 import type { Category, ID, IsoDate, NearbyEvent, NearbyEventCategory, Suggestion, SuggestionAudience, SuggestionKind } from '@homewick/shared';
 import { EVENT_CATEGORY_LABEL, KIND_LABEL, isIsoDate, priceRange, safeUrl, toIso } from './format';
@@ -69,6 +70,17 @@ export function draftFromEvent(ev: NearbyEvent): CalendarDraft {
   };
 }
 
+// Use a loaded show's actual start time and venue from either Today or Discover.
+export function suggestionDraft(qc: QueryClient, s: Suggestion): CalendarDraft {
+  if (s.nearbyEventId) {
+    for (const [, list] of qc.getQueriesData<NearbyEvent[]>({ queryKey: ['discover', 'events'] })) {
+      const nearby = list?.find((event) => event.id === s.nearbyEventId);
+      if (nearby) return draftFromSuggestion(s, nearby);
+    }
+  }
+  return draftFromSuggestion(s);
+}
+
 /** `nearby` is the event a suggestion wraps, when we happen to have it loaded. */
 export function draftFromSuggestion(s: Suggestion, nearby?: NearbyEvent): CalendarDraft {
   const links = s.links
@@ -85,7 +97,8 @@ export function draftFromSuggestion(s: Suggestion, nearby?: NearbyEvent): Calend
   }
 
   const date = isIsoDate(s.date) ? s.date : toIso(new Date());
-  const timed = s.kind === 'evening';
+  const puzzle = s.id === 'idea-jigsaw';
+  const timed = puzzle || s.kind === 'evening';
   return {
     key: `suggestion:${s.id}`,
     title: s.title,
@@ -93,7 +106,7 @@ export function draftFromSuggestion(s: Suggestion, nearby?: NearbyEvent): Calend
     endDate: s.kind === 'night-away' ? toIso(addDays(parseISO(date), 1)) : date,
     allDay: !timed,
     startTime: timed ? '19:00' : DEFAULT_START,
-    endTime: timed ? '22:00' : DEFAULT_END,
+    endTime: puzzle ? '19:20' : timed ? '22:00' : DEFAULT_END,
     location: '',
     description,
     categoryHints: hints,

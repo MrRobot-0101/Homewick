@@ -1,3 +1,4 @@
+import { PlannerSettings } from '../plan/PlannerSettings';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Settings2 } from 'lucide-react';
@@ -27,6 +28,7 @@ export function DiscoverSettings() {
       {isAdult && <HouseholdPrefs />}
       {member && <MyPrefs />}
       <FeedsPanel />
+      {isAdmin && <PlannerSettings />}
       {isAdmin && (
         <section className="lev-section">
           <SectionTitle>Event sources</SectionTitle>

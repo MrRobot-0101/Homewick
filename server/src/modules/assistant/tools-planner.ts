@@ -1,0 +1,143 @@
+/**
+ * Ember tools for Plan my day.
+ *
+ * The model reads the request into typed fields (validated against the schema here, then again by the planner's
+ * routes) and words the answer. Every place, time, price and distance comes from the household server's planner:
+ * the tool returns those figures, never asks the model to make them up, and it leaves out the details of any
+ * listing whose provider does not allow AI use (the app shows those details locally instead). Adding to the
+ * calendar is never done here: the tool links to the plan, where a grown-up previews and confirms it.
+ */
+import type { Plan, PlanEditResult, PlanOption } from '@homewick/shared';
+import { oneLine } from './format.js';
+import { ToolError, call, need, registerTools, type ToolDef } from './tools.js';
+
+const MODES = [
+  'surprise-me', 'try-something-new', 'hidden-gems', 'worth-the-drive', 'new-to-the-area', 'date-night', 'family-time', 'everyone-wins',
+  'special-occasion', 'bring-the-dog', 'make-the-most-of-today', 'something-tonight', 'got-an-hour', 'perfect-timing', 'magic-window',
+  'on-a-budget', 'free-days-out', 'deal-hunter', 'last-chance', 'rainy-day', 'plan-b', 'take-it-easy', 'stay-at-home', 'road-trip', 'mystery-day-out', 'been-there-before',
+];
+const CHANGES = ['swap-lunch', 'less-walking', 'cheaper', 'bring-the-dog', 'rain'];
+// Formats are checked by the planner's routes (zod) after the schema check here.
+const HHMM = { type: 'string' as const, maxLength: 5, description: 'Local time, HH:mm.' };
+
+async function allowed(ctx: Parameters<ToolDef['run']>[1]) {
+  const info = need(await call<{ settings: { modelAssist: boolean } }>(ctx, 'GET', '/api/discover/planner'), 'planner');
+  if (!info.settings.modelAssist) throw new ToolError('Planning in chat is switched off for this household. Plans still work in Discover → Plan my day.');
+}
+
+const pounds = (minor: number) => `£${(minor / 100).toFixed(minor % 100 ? 2 : 0)}`;
+
+/** What the model may see of one option: listing details only where the provider allows AI use. */
+export function forModel(o: PlanOption) {
+  const restricted = o.stops.some((s) => s.kind !== 'home' && !s.details.aiAllowed);
+  const title = (s: PlanOption['stops'][number]) => (s.hidden ? 'a mystery stop' : s.details.aiAllowed ? oneLine(s.title, 80) : 'a stop from local listings (shown in the app)');
+  return {
+    option: o.id,
+    title: restricted && !o.stops[0]?.details.aiAllowed ? 'A plan built round local listings' : oneLine(o.title, 80),
+    why: oneLine(o.reason, 160),
+    leave: o.leaveAt,
+    home: o.returnAt,
+    stops: o.stops.filter((s) => s.kind !== 'home').map((s) => `${s.start}–${s.end} ${title(s)}${s.travelFromPrevious ? ` (about ${s.travelFromPrevious.minutes} min ${s.travelFromPrevious.basis === 'estimate' ? 'estimated ' : ''}travel)` : ''}`),
+    total: pounds(o.money.confirmedMinor + o.money.estimatedMinor) + (o.money.estimatedMinor ? ' including estimates' : ''),
+    unknownCosts: o.money.unknown.length,
+    withinBudget: o.money.withinBudget,
+    stillToCheck: o.checks.filter((c) => o.stops.every((s) => s.details.aiAllowed || !c.includes(s.title))).slice(0, 3),
+    uncertain: o.uncertainty.slice(0, 3),
+  };
+}
+
+function summary(p: Plan) {
+  return {
+    plan: p.id,
+    assumptions: p.assumptions.map((a) => `${a.label}: ${a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
+    questions: p.questions.map((q) => q.question),
+    options: p.options.map(forModel),
+    ...(p.noFit ? { nothingFits: p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => `${f.title} (${f.kind === 'at-home' ? 'at home' : f.kind === 'saved' ? 'saved idea' : 'a lead: check details'})`) } : {}),
+    note: 'Use only these figures. Nothing is booked. The family reviews and adds it to the calendar in the app.',
+  };
+}
+
+export const PLANNER_TOOLS: ToolDef[] = [
+  {
+    name: 'plan_my_day',
+    label: 'Planning…',
+    area: 'discover',
+    description:
+      "Plan an outing or a day for the family with Homewick's planner: up to three feasible plans with times, travel, opening hours and an itemised cost for the actual party. Fill in what the person said; leave out anything they did not say (the planner uses their profile and calendar, and shows its assumptions). Answer with the best plan in a sentence or two and its reason, then the others briefly. Never invent places, prices, times or distances. Saves a private draft and links to it.",
+    schema: {
+      type: 'object',
+      properties: {
+        words: { type: 'string', maxLength: 500, description: "The person's request in their own words." },
+        date: { type: 'string', maxLength: 10, description: 'The day, YYYY-MM-DD.' },
+        start: HHMM,
+        end: { ...HHMM, description: 'When they need to be home, HH:mm.' },
+        adults: { type: 'integer', minimum: 1, maximum: 20, description: 'Grown-ups going, including the person asking.' },
+        children: { type: 'integer', minimum: 0, maximum: 20 },
+        budgetPounds: { type: 'number', minimum: 0, maximum: 10000, description: 'All in, for everyone going.' },
+        maxMinutesEachWay: { type: 'integer', minimum: 5, maximum: 240 },
+        transport: { type: 'string', enum: ['car', 'public-transport', 'walk', 'cycle'] },
+        dog: { type: 'boolean' },
+        stepFree: { type: 'boolean' },
+        lessWalking: { type: 'boolean' },
+        indoors: { type: 'boolean' },
+        somethingNew: { type: 'boolean', description: 'They asked for something different.' },
+        modes: { type: 'array', items: { type: 'string', enum: MODES }, maxItems: 3 },
+      },
+      additionalProperties: false,
+    },
+    async run(input: Record<string, unknown>, ctx) {
+      await allowed(ctx);
+      const request: Record<string, unknown> = {};
+      if (input.date) request.date = input.date;
+      if (input.start || input.end) request.window = { start: (input.start as string) ?? '09:30', end: (input.end as string) ?? '18:00' };
+      if (input.adults !== undefined || input.children !== undefined) {
+        // The person asking goes; the rest are guests the planner prices as adults or children.
+        request.memberIds = ctx.memberId ? [ctx.memberId] : [];
+        request.guests = { adults: Math.max(0, (input.adults as number ?? 1) - 1), children: (input.children as number) ?? 0, childAges: [] };
+      }
+      if (input.budgetPounds !== undefined) request.budgetMinor = Math.round((input.budgetPounds as number) * 100);
+      if (input.maxMinutesEachWay !== undefined) request.maxTravelMinutes = input.maxMinutesEachWay;
+      if (input.transport) request.transport = input.transport;
+      const reqs: Record<string, boolean> = {};
+      for (const [k, v] of [['dog', 'dog'], ['stepFree', 'stepFree'], ['lessWalking', 'lessWalking'], ['indoors', 'indoorOnly']] as const) if (input[k] !== undefined) reqs[v] = input[k] as boolean;
+      if (Object.keys(reqs).length) request.requirements = reqs;
+      if (input.somethingNew) request.novelty = 'new';
+      if (Array.isArray(input.modes)) request.modes = input.modes;
+      const p = need(await call<Plan>(ctx, 'POST', '/api/discover/plans', { body: { text: (input.words as string) ?? undefined, request } }), 'plan');
+      return {
+        data: summary(p),
+        actions: [{ kind: 'link' as const, label: p.options.length ? 'Open the plan' : 'See what would help', url: `/discover/plan/${encodeURIComponent(p.id)}` }],
+      };
+    },
+  },
+  {
+    name: 'change_plan',
+    label: 'Changing the plan…',
+    area: 'discover',
+    description:
+      'Change one thing in a plan made with plan_my_day: swap lunch, less walking, cheaper, bring the dog, or what if it rains. Keeps stops the family locked. If nothing valid fits, the plan stays as it was and the result says why: tell them that plainly.',
+    schema: {
+      type: 'object',
+      properties: {
+        plan: { type: 'string', maxLength: 40, description: 'The plan id from plan_my_day.' },
+        option: { type: 'string', maxLength: 40, description: 'Which option (from plan_my_day). Default: the chosen one.' },
+        change: { type: 'string', enum: CHANGES },
+      },
+      required: ['plan', 'change'],
+      additionalProperties: false,
+    },
+    async run(input: { plan: string; option?: string; change: string }, ctx) {
+      await allowed(ctx);
+      const current = need(await call<Plan>(ctx, 'GET', `/api/discover/plans/${encodeURIComponent(input.plan)}`), 'plan');
+      if (input.option && !current.options.some((o) => o.id === input.option)) throw new ToolError('That option is not part of this plan.');
+      const r = need(await call<PlanEditResult>(ctx, 'POST', `/api/discover/plans/${encodeURIComponent(input.plan)}/edit`, { body: { kind: input.change, version: current.version, optionId: input.option ?? current.chosenOptionId ?? undefined } }), 'change');
+      const chosen = r.plan.options.find((o) => o.id === (input.option ?? r.plan.chosenOptionId)) ?? r.plan.options[0];
+      return {
+        data: { changed: r.changed, result: oneLine(r.message, 240), plan: chosen ? forModel(chosen) : null },
+        actions: [{ kind: 'link' as const, label: 'Open the plan', url: `/discover/plan/${encodeURIComponent(input.plan)}` }],
+      };
+    },
+  },
+];
+
+registerTools(PLANNER_TOOLS);

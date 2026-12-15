@@ -15,9 +15,10 @@ export type ProviderId =
   | 'ticketmaster'
   | 'wowcher'
   | 'awin'
-  | 'ics-feeds';
+  | 'ics-feeds'
+  | 'osm-overpass';
 
-export type ProviderCategory = 'weather' | 'geocoding' | 'postcodes' | 'holidays' | 'events' | 'offers';
+export type ProviderCategory = 'weather' | 'geocoding' | 'postcodes' | 'holidays' | 'events' | 'offers' | 'places';
 
 /**
  * - approved: the published terms allow this use (commercial included), with the conditions recorded here.

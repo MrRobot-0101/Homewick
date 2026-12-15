@@ -12,6 +12,8 @@ here is in **Settings → Ember AI**.
 - [Safeguarding](#safeguarding)
 - [Blocked words and phrases](#blocked-words-and-phrases)
 - [Tool permissions](#tool-permissions)
+- [Plan my day](#plan-my-day)
+- [What Ember knows about me](#what-ember-knows-about-me)
 - [Privacy, memory and retention](#privacy-memory-and-retention)
 - [Usage, activity and diagnostics](#usage-activity-and-diagnostics)
 - [Homewick Cloud: managed Ember](#homewick-cloud-managed-ember)
@@ -173,6 +175,104 @@ Ember works through tools, always as the person asking and with their own permis
   heating; locks, alarms and garage doors are never available.
 - There are no tools for databases, shell commands, code, arbitrary web requests, or medical records.
 - *Every tool* lets you switch individual tools off. Each tool also has an hourly limit.
+
+## Planning things to do
+
+Try asking “What could the four of us do this Saturday within 15 km for £40 altogether?” or “What can we do at home with no extra spending?” Ember can use the same ranked ideas you see in Discover and, where permitted, search local listings and offers. Shop suggestions open a map search. Check opening hours and stock with the shop.
+
+Ticket totals use the lowest listed price for each person. Group estimates round up to whole vouchers. Check whether multiple vouchers are allowed. A pound budget excludes paid listings with a different currency or an unknown party cost. Provider discounts may be unverified. A clear calendar or a valid offer window cannot confirm seats or stock.
+
+### Personalised ideas
+
+Under **Discover → Days out → Ideas → Personalised ideas**, each signed-in member can turn off learning and clear their taps. Personalisation is on by default for member accounts outside the public demo. Shared displays use general suggestions.
+
+- Homewick matches built-in activity keywords against local calendar titles involving you or the whole household, from the past 45 days through the next six weeks. It counts each series once and skips birthdays and subscribed feeds. Busy times still guide scheduling when learning is off.
+- Opening an idea, following its link, starting a calendar draft or opening a supported event or offer can count towards an activity topic. The household database records a member ID, a built-in topic and a local date once per topic per day. Ranking uses the last 30 days. Scheduled housekeeping removes older taps. Backups may retain older records.
+- Ranking runs on the Homewick server. The suggestion tool can share the resulting ideas with your configured AI provider. It does not include tap history or the calendar titles used to rank them. Calendar questions use separate tools.
+
+## Plan my day
+
+**Discover → Plan my day**, the box on **Today**, or ask Ember ("plan our Saturday"). It works without any AI:
+the planner runs on your Homewick server.
+
+1. **Ask.** A sentence ("Saturday, two of us, £60 all in, no more than 45 minutes each way, home by five") or the
+   short form. People, day, time, budget, journey limit, how you travel and needs (dog, step-free, less walking,
+   indoors) are read; anything you did not say comes from your profile, Settings or the calendar and is shown as an
+   assumption you can change. Questions are only asked when the answer changes the plans.
+2. **Choose.** Up to three plans, best first, each with a reason ("You both enjoy wildlife and this fits before
+   your 5 pm plans"). Fewer when fewer fit. A reason never quotes a private calendar entry or anyone's feedback.
+3. **Check the timeline.** Leave and home times, travel between stops, how long you stay, a meal if the day spans
+   one, opening hours, parking, access, dogs, weather, directions, official links and where each detail came from
+   and when it was checked. Costs are for everyone going, in pence: **confirmed** (a listed price), **estimate**
+   (fuel at your pence-per-mile, a typical lunch, an adult price used for a child) and **not known**. Unknown is
+   never counted as free, and a plan with unknowns is never called "within budget".
+4. **Change one thing.** Swap lunch, less walking, make it cheaper, bring the dog, what if it rains, or swap or
+   remove a stop. Lock stops you want to keep. Every change recalculates travel, hours and totals; **Undo** steps
+   back. If nothing valid fits, the plan is unchanged and says why.
+5. **Agree and add it.** A plan starts as your private draft. Share it with people in the household; they can
+   vote (nobody sees who said no). A grown-up previews the calendar entry: Homewick rechecks availability and
+   sources first and lists anything that changed. Confirming adds one calendar entry; trying again never adds a
+   second. Nothing is booked, bought or moved for you.
+6. **Afterwards (optional).** We went / Didn't go / It was cancelled, then Would go back, Been before, Liked it,
+   Not for us (and why) or Never suggest again. A calendar entry alone never counts as going, and a cancelled
+   outing never counts as a dislike. "Too expensive" changes price, not the kind of thing.
+
+**When nothing fits** Homewick shows the smallest change that would help (a slightly higher budget, a longer
+journey, a later return, another day) for you to choose, and clearly labelled fallbacks: an at-home idea, a saved
+idea, or a lead to check yourself. Age limits, access needs, the dog and things you ruled out are never relaxed.
+
+**Where places come from.** Discover's local listings (with their own licences), built-in at-home ideas, your
+bucket list, and, when switched on, **OpenStreetMap places** (Discover → sources; off until an admin switches it
+on; © OpenStreetMap contributors, ODbL). On Homewick Cloud the operator can switch on a shared **regional
+catalogue**: your server asks it only for public places in a coarse area (about 40 by 20 km), never for anything
+about your household. Journey times are estimates from distance unless stated otherwise: always check your route.
+
+**Modes** change what is planned: Surprise me, Try something new, Hidden gems, Worth the drive (asks before a
+longer journey), New to the area, Date night and Special occasion (grown-ups; special occasions stay private and
+show as "Plans" on the calendar), Family time, Everyone wins, Meet halfway, Bring the dog, Make the most of today,
+Something tonight, We've got an hour, Perfect timing, Magic window (the next time everyone going is free), On a
+budget, Free days out, Deal hunter (only offers that match the place and your party), Last chance, Rainy day,
+Plan B, Take it easy, Stay at home, Road trip, While we're there (around a trip), Weekend away (handed to Trips),
+Mystery day out (one stop at a time; cost, travel and access shown up front; grown-ups can reveal everything),
+Been there before. **Remember when** and **Our year together** list outings you marked "We went", for you only.
+
+**Challenges** (Plan my day → Challenges): 12 dates, explore your county, ten free family outings, an adventure
+every season, a milestone list or your own. Household or just you. Progress comes from "We went" and your own
+ticks only. Hide a challenge and bring it back any time. Nothing is shared or published.
+
+**Suggestions on Today**: at most one at a time, with a reason and Show me / Cheaper / Another weekend / Stop
+suggesting this. Weekly by default, quiet hours 21:00–08:00, never on the wall display, notifications only if you
+switch them on (Settings → What Ember knows about me). Dismissing works on every device.
+
+**Ember and AI.** In chat, Ember turns your words into the planner's fields and words the answer; the planner
+supplies every place, time, distance and price, and its figures are checked before Ember sees them. Details of
+listings whose provider does not allow AI use are left out of what Ember receives (the app shows them). Ember
+never adds a plan to the calendar.
+
+**Children** can plan and vote; a grown-up adds plans to the calendar. Date night and special occasions are
+grown-ups only. **Wall displays** never show plans, profiles or suggestions.
+
+## What Ember knows about me
+
+**Settings → What Ember knows about me**, for each member, private to them (admins do not see it).
+
+- **What you told Ember** comes first: interests, food likes and dislikes, usual spend, how you get about,
+  longest journey, crowds, energy, comfortable walking, access needs, a dog, memberships (names only, never
+  numbers or log-ins), routines and favourite seasons. Access needs and memberships are only ever what you choose.
+- **What Ember picked up**: topics from your feedback, saves, plans, ideas you opened and matching calendar
+  activities (the rules under "Personalised ideas" above). Shown in words (a little, some, a lot), with where each
+  came from. Correct, pin or forget any of them. Weak signals fade over 180 days; doing nothing is never read as a
+  dislike.
+- **Trip and plan settings** (a dog on one outing, a budget for one day) apply to that plan only.
+- **Pause** learning for 30 days, **clear** everything learned (your own choices stay), or switch learning **off**
+  (nothing recorded; what was learned is not used anywhere: plans, Discover, Ember tools, suggestions or background
+  jobs). An admin can switch learning off for the household (Discover planner settings).
+- **Clearing really clears.** After you clear or forget, the same old taps, calendar entries and feedback are not
+  used to learn it again; only newer activity counts.
+- **Retention.** Ideas you opened: 30 days. Saves, plans and feedback: 180 days, fading. Plans and feedback are
+  kept until you delete them. Removing a member removes all of theirs. Backups made before you cleared something
+  keep their copy until they are replaced (daily backups: 7 days; any you keep yourself: until you delete them).
+- None of this leaves your Homewick server: not to AI providers, not to Homewick Cloud.
 
 ## Privacy, memory and retention
 

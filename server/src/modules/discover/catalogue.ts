@@ -42,6 +42,7 @@ export interface IdeaTemplate {
   icon: string;
   kind: Exclude<SuggestionKind, 'event' | 'deal'>;
   audience: SuggestionAudience;
+  shop?: boolean;
   setting: IdeaSetting;
   time: IdeaTime;
   /** 1–12; omit for all year. */
@@ -71,7 +72,31 @@ export interface IdeaTemplate {
   base: number;
 }
 
+function browse(key: string, title: string, description: string, icon: string, mapQuery: string, keywords: string[]): IdeaTemplate {
+  return { key, title, description, icon, kind: 'day-out', setting: 'indoor', audience: 'anyone', time: 'half', shop: true, base: 44, mapQuery, keywords };
+}
+
+function stayIn(key: string, title: string, description: string, icon: string, keywords: string[]): IdeaTemplate {
+  return { key, title, description, icon, kind: 'at-home', setting: 'home', audience: 'anyone', time: 'half', base: 46, keywords };
+}
+
 export const CATALOGUE: IdeaTemplate[] = [
+  browse('records', 'Go record digging', 'Pick a record with a great cover and make a playlist inspired by it when you get home.', '🎧', 'record shops', ['music', 'vinyl', 'records']),
+  browse('bakery', 'Plan a bakery taste test', 'Choose a local bakery, agree a budget and share one new bake to compare notes.', '🥐', 'independent bakery', ['baking', 'cakes', 'food']),
+  browse('plants', 'Scout a windowsill garden', 'Take a photo of your windowsill and ask which herbs would suit its light.', '🌱', 'plant nursery', ['gardening', 'herbs', 'plants']),
+  browse('art-shop', 'Pick a colour palette', 'Look for three colours that go together, then try them in a sketch using supplies at home.', '🎨', 'art supplies shop', ['painting', 'art', 'drawing']),
+  browse('farm-shop', 'Build a seasonal menu', 'See what is grown nearby and plan a meal around a single seasonal ingredient.', '🥕', 'farm shop', ['cooking', 'food', 'farms']),
+  stayIn('photo-hunt', 'Try a colour photo hunt', 'Pick a colour, find five things in that shade around the house and take a close-up of each.', '📷', ['photography', 'colours', 'art']),
+  stayIn('music-quiz', 'Name that tune', 'Shuffle a favourite playlist. See how many songs you can recognise from the first five seconds.', '🎵', ['music', 'quiz', 'singing']),
+  stayIn('paper-town', 'Build a tiny town', 'Turn clean packaging into miniature houses. Draw roads on scrap paper and give every street a name.', '🏠', ['crafts', 'building', 'models']),
+  stayIn('drawing', 'Draw without looking down', 'Pick an object and draw it without looking at the paper. Try again with your other hand.', '✏️', ['art', 'drawing', 'sketching']),
+  stayIn('reading', 'Take a reading break', 'Choose a book from the shelf, make a favourite drink and read one chapter somewhere cosy.', '📚', ['books', 'reading', 'quiet']),
+  stayIn('treasure', 'Hide a tiny treasure', 'Choose a household object to hide and write a trail of clues, with a riddle at the end.', '🗺️', ['puzzles', 'riddles', 'games']),
+  stayIn('bird-count', 'Run a window bird count', 'Spend ten minutes watching from the window. Sketch each different bird and tally repeat visitors.', '🐦', ['nature', 'birds', 'wildlife']),
+  stayIn('paper-plane', 'Try a paper plane test', 'Fold two different planes from scrap paper. Mark a landing zone and see which design lands closest.', '🛩️', ['science', 'crafts', 'planes']),
+  stayIn('story', 'Write a six-line mystery', 'Start with a missing key. Add a clue on each line and save a surprise for the last one.', '🔑', ['writing', 'reading', 'mystery']),
+  stayIn('stretch', 'Take a gentle stretch break', 'Put on two calming songs. Roll your shoulders and stretch gently within a comfortable range.', '🧘', ['yoga', 'fitness', 'stretching']),
+  stayIn('pantry', 'Invent a cupboard picnic', 'Choose three snacks you already have and lay out an indoor picnic on a blanket.', '🧺', ['food', 'picnics', 'cooking']),
   /* ───────────────────────── Outdoor days out ───────────────────────── */
   {
     key: 'coastal-walk',
@@ -673,6 +698,74 @@ export const CATALOGUE: IdeaTemplate[] = [
     base: 51,
   },
   {
+    key: 'theme-park',
+    title: 'Plan a theme park day',
+    description: 'Choose three favourite rides each. Check opening dates, height limits and ticket prices before travelling.',
+    icon: '🎢',
+    kind: 'day-out',
+    audience: 'anyone',
+    setting: 'outdoor',
+    time: 'day',
+    keywords: ['theme parks', 'rides', 'rollercoasters'],
+    mapQuery: 'theme parks',
+    base: 44,
+  },
+  {
+    key: 'car-show',
+    title: 'Explore a motor museum',
+    description: 'Find the oldest vehicle on display and pick the one you would take on a road trip.',
+    icon: '🚗',
+    kind: 'day-out',
+    audience: 'anyone',
+    setting: 'indoor',
+    time: 'half',
+    keywords: ['cars', 'motoring', 'vehicles', 'museums'],
+    mapQuery: 'motor museum',
+    base: 44,
+  },
+  {
+    key: 'bookshop',
+    shop: true,
+    title: 'Browse an independent bookshop',
+    description: 'Pick a book for each other based on the cover. Read the first page and swap recommendations.',
+    icon: '📖',
+    kind: 'day-out',
+    audience: 'anyone',
+    setting: 'indoor',
+    time: 'half',
+    keywords: ['books', 'reading', 'shopping', 'bookshops'],
+    mapQuery: 'independent bookshop',
+    base: 46,
+  },
+  {
+    key: 'charity-shop',
+    shop: true,
+    title: 'Charity shop treasure hunt',
+    description: 'Look for a second-hand jigsaw, a board game and the strangest mug. Set a spending limit or just browse.',
+    icon: '🔎',
+    kind: 'day-out',
+    audience: 'anyone',
+    setting: 'indoor',
+    time: 'half',
+    keywords: ['bargains', 'shopping', 'vintage', 'jigsaws', 'games'],
+    mapQuery: 'charity shops',
+    base: 46,
+  },
+  {
+    key: 'game-shop',
+    shop: true,
+    title: 'Find a tabletop game to try',
+    description: 'Look for a local games shop and ask whether they run demos or beginner sessions.',
+    icon: '🎲',
+    kind: 'day-out',
+    audience: 'anyone',
+    setting: 'indoor',
+    time: 'half',
+    keywords: ['board games', 'shopping', 'tabletop', 'cards'],
+    mapQuery: 'board game shops',
+    base: 45,
+  },
+  {
     key: 'library',
     title: 'Library and bookshop browse',
     description: 'Everyone chooses a book, then find a corner to start reading them.',
@@ -778,6 +871,18 @@ export const CATALOGUE: IdeaTemplate[] = [
     time: 'half',
     keywords: ['baking', 'cooking', 'cakes', 'food', 'bake off'],
     base: 49,
+  },
+  {
+    key: 'jigsaw',
+    title: 'Do a jigsaw',
+    description: 'Start with a puzzle you already own. Spend 20 minutes finding corners and building the border on a tray so you can put it away between sessions.',
+    icon: '🧩',
+    kind: 'at-home',
+    audience: 'anyone',
+    setting: 'home',
+    time: 'evening',
+    keywords: ['jigsaw', 'jigsaws', 'puzzles', 'quiet', 'games'],
+    base: 53,
   },
   {
     key: 'board-games',

@@ -849,8 +849,9 @@ describe('offers and memberships over HTTP', () => {
     expect(all.content).not.toMatch(/"code"/);
     const data = JSON.parse(all.content);
     expect(data.familyMemberships).toContain('Defence Discount Service');
-    const spa = await runTool('find_offers', { search: 'Pamper Package' }, admin);
+    const spa = await runTool('find_offers', { search: 'Pamper Package', people: 3 }, admin);
     const pamper = JSON.parse(spa.content).offers[0];
+    expect(pamper).toMatchObject({ people: 3, estimatedPartyCost: '£117', availability: 'Check with provider' });
     expect(pamper.savingNotChecked).toBe(NOT_CHECKED_NOTE);
     expect(pamper.providersOwnWasPrice).toBe('£80');
     expect(pamper.savingConfirmed).toBeUndefined();

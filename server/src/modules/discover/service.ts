@@ -1,9 +1,17 @@
 import type { FastifyInstance } from 'fastify';
-import type { Deal, FreeDay, HouseholdSettings, ID, IsoDate, NearbyEvent, Suggestion, SuggestionAudience, WeatherForecast } from '@homewick/shared';
+import type { Deal, FreeDay, HouseholdSettings, ID, IsoDate, NearbyEvent, Suggestion, SuggestionAudience, SuggestionFocus, WeatherForecast } from '@homewick/shared';
 import { addDays, localDate, nowIso } from '../../core/util.js';
 import { computeDays, toFreeDay } from './days.js';
 import { fetchDealFeed } from './deals.js';
 import { UnsafeUrlError } from './safeFetch.js';
+import { ideaHistory, preferences } from './preferences.js';
+import { categoriesFor } from './planner/taste.js';
+import { CATALOGUE } from './catalogue.js';
+
+const ideaTopics = (key: string): string[] => {
+  const t = CATALOGUE.find((x) => x.key === key);
+  return t ? categoriesFor([t.title, ...t.keywords].join(' ')) : [];
+};
 import { DiscoverStore } from './store.js';
 import { buildSuggestions, EVENT_HORIZON_DAYS, WEEKEND_HORIZON_DAYS } from './suggestions.js';
 import { hash } from './text.js';
@@ -51,7 +59,8 @@ export interface DiscoverService {
   nearbyEvents(from: IsoDate, to: IsoDate): Promise<NearbyEvent[]>;
   deals(): Promise<Deal[]>;
   freeDays(from: IsoDate, to: IsoDate): Promise<FreeDay[]>;
-  suggestions(audience: SuggestionAudience | null): Promise<Suggestion[]>;
+  history: ReturnType<typeof ideaHistory>;
+  suggestions(audience: SuggestionAudience | null, focus?: SuggestionFocus, member?: ID | null): Promise<Suggestion[]>;
   dismiss(suggestionId: string, memberId: ID | null): void;
   /** Forget what is cached and fetch everything again. Never throws. */
   refresh(): Promise<void>;
@@ -61,6 +70,7 @@ export interface DiscoverService {
 
 export function createDiscoverService(app: FastifyInstance): DiscoverService {
   const store = new DiscoverStore(app.db);
+  const history = ideaHistory(app);
   const eventFailures = new Map<string, number>();
   const eventInflight = new Map<string, Promise<Loaded<NearbyEvent>>>();
   const feedInflight = new Map<string, Promise<Loaded<Deal>>>();
@@ -286,11 +296,24 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     }
   }
 
-  async function suggestions(audience: SuggestionAudience | null): Promise<Suggestion[]> {
+  async function suggestions(audience: SuggestionAudience | null, focus: SuggestionFocus = 'all', member: ID | null = null): Promise<Suggestion[]> {
     const s = app.settings.get();
     const now = new Date();
     const today = localDate(s.timezone, now);
-    const days = await computeDays(app, today, addDays(today, WEEKEND_HORIZON_DAYS - 1));
+    const viewer = member && history.enabled(member) ? member : null;
+    let boosts: Record<string, number> = {};
+    const days = await computeDays(
+      app, today, addDays(today, WEEKEND_HORIZON_DAYS - 1),
+      viewer
+        ? (events) => {
+            const { reset, forgotten } = history.usable(viewer);
+            const kept = reset ? events.filter((e) => e.updatedAt > reset) : events;
+            boosts = preferences(viewer, kept, reset ? [] : history.taps(viewer));
+            // A forgotten topic stays forgotten here too.
+            if (forgotten.size) for (const key of Object.keys(boosts)) if (ideaTopics(key).some((c) => forgotten.has(c))) delete boosts[key];
+          }
+        : undefined,
+    );
     const members = app.listMembers().map((m) => ({ role: m.role, birthday: m.birthday }));
 
     // Everything cheap and local goes into the cache key, so calendar, member and settings changes show up at once.
@@ -298,6 +321,10 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
       JSON.stringify([
         generation,
         audience,
+        focus,
+        viewer,
+        boosts,
+        !!eventProvider(s),
         today,
         days.map((d) => [d.free, d.eveningFree, d.holiday, d.calendarKnown]),
         members,
@@ -309,7 +336,11 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     const cached = suggestionCache.get(cacheKey);
     if (cached && now.getTime() - cached.at < SUGGESTION_TTL_MS) return cached.value;
 
-    const [weather, events, dealList] = await Promise.all([forecast(), nearbyEvents(...defaultEventWindow(today)), deals()]);
+    const [weather, events, dealList] = await Promise.all([
+      forecast(),
+      focus === 'all' ? nearbyEvents(...defaultEventWindow(today)) : [],
+      focus === 'all' ? deals() : [],
+    ]);
     const dismissed = store.dismissedIds(new Date(now.getTime() - DISMISS_DAYS * DAY).toISOString());
     const value = buildSuggestions({
       now,
@@ -321,6 +352,8 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
       events,
       deals: dealList,
       dismissed,
+      boosts,
+      focus,
       audience,
     });
     // nearbyEvents()/deals() may have bumped the generation; the key computed above is then simply never hit again.
@@ -356,6 +389,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
   }
 
   async function runJob(): Promise<void> {
+    history.prune();
     if (!entitled(app, 'discover.localIntegrations')) return;
     const s = app.settings.get();
     const today = localDate(s.timezone);
@@ -366,5 +400,5 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     if (events.changed || dealList.changed) announce();
   }
 
-  return { nearbyEvents, deals, freeDays, suggestions, dismiss, refresh, runJob };
+  return { history, nearbyEvents, deals, freeDays, suggestions, dismiss, refresh, runJob };
 }

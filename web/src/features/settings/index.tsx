@@ -14,6 +14,7 @@ import { MembershipsSection } from '../discover/offers/MembershipsSection';
 import { canOpen, findSection, inChildMenu, SECTION_GROUPS, type SectionDef } from './sections';
 import { AdminOnlyNotice, Notice, useMediaQuery } from './components';
 import { ProfileSection } from './ProfileSection';
+import { EmberKnowsSection } from './EmberKnowsSection';
 import { AppearanceSection } from './AppearanceSection';
 import { FamilySection } from './FamilySection';
 import { HouseholdSection } from './HouseholdSection';
@@ -60,6 +61,7 @@ export default function SettingsFeature() {
           <Routes>
             <Route index element={null} />
             <Route path="profile" element={<SectionPage slug="profile"><ProfileSection /></SectionPage>} />
+            <Route path="ember-knows" element={<SectionPage slug="ember-knows"><EmberKnowsSection /></SectionPage>} />
             <Route path="appearance" element={<SectionPage slug="appearance"><AppearanceSection /></SectionPage>} />
             <Route path="layout" element={<SectionPage slug="layout"><LayoutSection /></SectionPage>} />
             <Route path="areas" element={<SectionPage slug="areas"><AreasSection /></SectionPage>} />

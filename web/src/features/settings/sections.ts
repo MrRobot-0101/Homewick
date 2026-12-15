@@ -58,6 +58,7 @@ export const SECTION_GROUPS: SectionGroup[] = [
       { slug: 'appearance', title: 'Appearance', description: 'Colours, and light or dark', icon: Palette, access: 'everyone' },
       { slug: 'layout', title: 'Shortcuts and Today', description: 'Favourites and your Today page', icon: SlidersHorizontal, access: 'everyone' },
       { slug: 'notifications', title: 'Notifications', description: 'What you get told about', icon: Bell, access: 'everyone' },
+      { slug: 'ember-knows', title: 'What Ember knows about me', description: 'Your interests, what was learned, and suggestions', icon: Sparkles, access: 'everyone' },
       { slug: 'location', title: 'Location', description: 'Location sharing and saved places', icon: MapPin, access: 'everyone' },
       { slug: 'ember', title: 'Ember', description: 'Briefings and nudges from Ember', icon: Flame, access: 'everyone' },
     ],

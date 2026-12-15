@@ -69,6 +69,30 @@ const MINUTE = 1;
 const HOUR = 60 * MINUTE;
 
 export const PROVIDERS: ProviderDefinition[] = [
+  /* ───────────────────────────────────── Places ───────────────────────────────────── */
+  {
+    id: 'osm-overpass',
+    label: 'OpenStreetMap places (Overpass API)',
+    category: 'places',
+    homepage: 'https://wiki.openstreetmap.org/wiki/Overpass_API',
+    hosts: ['overpass-api.de'],
+    sourceIds: ['osm-places'],
+    licence: {
+      status: 'approved',
+      summary:
+        'Permanent places (parks, beaches, woods, museums, viewpoints, cafés) from OpenStreetMap, under the Open Database Licence 1.0: commercial use, caching and sharing allowed with attribution, and any database made from it stays under ODbL. ' +
+        'The public Overpass instance asks for light use (well under 10,000 requests and 1 GB a day) and an identifying User-Agent. Plans and AI answers may use the data; "© OpenStreetMap contributors" is shown wherever it appears. ' +
+        'Live coverage not yet verified from a Homewick server: the adapter is marked unverified.',
+      documentation: ['https://www.openstreetmap.org/copyright', 'https://opendatacommons.org/licenses/odbl/1-0/', 'https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances', 'https://dev.overpass-api.de/overpass-doc/en/preface/commons.html'],
+      reviewedOn: '2026-12-14',
+    },
+    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 7 * 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
+    attribution: { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
+    rateLimit: { summary: 'At most one area query a day per household, under the public instance\'s fair-use limits.', minIntervalMinutes: 24 * HOUR },
+    requestIdentification: 'The Homewick User-Agent.',
+    // A new outbound host: an admin switches it on deliberately.
+    enabledByDefault: false,
+  },
   /* ───────────────────────────────────── Weather ───────────────────────────────────── */
   {
     id: 'met-norway',
