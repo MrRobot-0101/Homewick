@@ -38,6 +38,8 @@ export type ProviderState =
   | 'awaiting-approval'
   | 'not-for-commercial-use'
   | 'not-for-this-deployment'
+  /** Homewick Cloud fetches it once for every household (keys, feeds and agreements held centrally): nothing runs or is set up here. */
+  | 'provided-by-cloud'
   | 'withdrawn';
 
 export interface ProviderAttribution {

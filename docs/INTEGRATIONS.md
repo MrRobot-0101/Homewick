@@ -113,6 +113,14 @@ never in anything sent to a browser:
 | `HOMEWICK_AWIN_API_KEY`, `HOMEWICK_AWIN_FEED_IDS` | The Awin publisher feed key and the approved advertisers' feed ids (comma-separated numbers). |
 | `HOMEWICK_SKIDDLE_FEED_URLS` | The feed addresses issued under the Skiddle affiliate agreement (comma- or space-separated). |
 
+### On Homewick Cloud: fetched centrally
+
+Ticketmaster, the Skiddle affiliate feeds and Awin are fetched once by Homewick Cloud for every household, under
+Homewick's own keys, feeds and agreements. On a Cloud household (`HOMEWICK_CLOUD=1`) these three never make a request
+from the household itself, whatever is set above, and show as "Provided by Homewick Cloud". Settings leaves out
+their switches, the Ticketmaster key box and the Anthropic key box (Ember on Cloud uses Homewick's own AI gateway).
+Discover never asks a Cloud household for a key. A self-hosted server is unchanged.
+
 ### Requests, caching and back-off
 
 Every request names Homewick, its version and the operator contact in its User-Agent, and carries no
@@ -198,7 +206,8 @@ are different everywhere, so you type those in yourself under
 commercial use, which Homewick does not yet have, so this never runs on Homewick
 Cloud or on a server marked `HOMEWICK_COMMERCIAL=1`. A self-hosted household can
 still use its own free key for its own use. Ticketmaster listings are not given
-to Ember's AI or read aloud.
+to Ember's AI or read aloud. On Homewick Cloud, events come from Homewick Cloud itself and there is no key box
+(see [On Homewick Cloud](#on-homewick-cloud-fetched-centrally)).
 
 With a Ticketmaster key, the Discover page shows concerts,
 theatre, sport and family events near home, and Homewick's ideas for free days

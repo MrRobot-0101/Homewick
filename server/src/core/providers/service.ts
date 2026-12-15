@@ -66,6 +66,7 @@ const STATE_MESSAGES: Record<ProviderState, string> = {
   'awaiting-approval': 'Awaiting provider agreement.',
   'not-for-commercial-use': 'Not licensed for commercial use.',
   'not-for-this-deployment': 'Not licensed for this server.',
+  'provided-by-cloud': 'Provided by Homewick Cloud for every household: nothing to set up here.',
   withdrawn: 'No longer used.',
 };
 
@@ -102,6 +103,8 @@ export function evaluate(def: ProviderDefinition, inputs: ProviderInputs): Evalu
   const blocked = (state: ProviderState, message = STATE_MESSAGES[state]): Evaluation => ({ state, message, switchable: false });
 
   if (status === 'withdrawn') return blocked('withdrawn');
+  // Fetched centrally by Homewick Cloud: no local requests, keys or switches on a Cloud household.
+  if (cloud && def.cloudProvided) return blocked('provided-by-cloud');
   if (cloud ? !perm.cloud : !perm.selfHosted) return blocked('not-for-this-deployment');
 
   const licensedCommercially =

@@ -4,6 +4,9 @@
 
 - Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours
   later, and an area the catalogue is still preparing is retried after the 15 minutes it asks for.
+- Homewick Cloud: Ticketmaster, Skiddle and Awin are fetched centrally by Homewick Cloud, so a Cloud household no
+  longer sees their switches, the Ticketmaster or Anthropic key boxes, or "Add a Ticketmaster key" in Discover, and
+  never calls them itself. Self-hosted is unchanged.
 - Discover settings → Plan my day: **Refresh now** next to the regional catalogue line, with when it last updated
   and how many places it has.
 - The showcase demo now shows Plan my day in use: a family Saturday on the calendar, a date night Tom has voted on,

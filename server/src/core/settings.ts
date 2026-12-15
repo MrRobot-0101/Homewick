@@ -150,9 +150,11 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     return {
       ...merged,
       integrationStatus: {
-        ticketmaster: Boolean(merged.integrations.ticketmasterApiKey),
+        // On Homewick Cloud, events come from Cloud itself: a household key is never used there.
+        ticketmaster: !config.cloud && Boolean(merged.integrations.ticketmasterApiKey),
         ai: Boolean(merged.integrations.anthropicApiKey),
         dealFeeds: merged.integrations.dealFeeds.length,
+        providedByCloud: Boolean(config.cloud),
       },
     };
   }
