@@ -256,17 +256,27 @@ export function registerPlanner(app: FastifyInstance, deps: { events: EventServi
   app.get('/api/discover/regional', admin, async () => cache.status());
   app.post('/api/discover/regional/refresh', admin, async () => {
     const s = planner.settings();
-    await cache.refresh(planner.homeOrigin(), reachKm(s.defaultMaxTravelMinutes + 15, s.defaultTransport));
+    await cache.refresh(planner.homeOrigin(), reachKm(s.defaultMaxTravelMinutes + 15, s.defaultTransport), true);
     return cache.status();
   });
 
-  /* ── Background work: regional refresh (bounded, jittered), proactive suggestions, housekeeping. ── */
-  const jitter = Math.floor(Math.random() * 20 * 60_000);
+  /* ── Background work ── */
+  // The regional catalogue: checked every 15 minutes from shortly after start-up, fetching only areas that are due
+  // (first fetch, the 6-hourly refresh, or a retry time the catalogue gave). The first check waits 30 s to 2.5 min,
+  // so households restarted together (a fleet upgrade) do not all ask at once. Does nothing unless configured.
+  let started = false;
+  app.scheduler.every('discover-regional', cache.TICK_MS, async () => {
+    if (!cache.config || cache.config.mode === 'off') return;
+    if (!started) {
+      started = true;
+      await new Promise((r) => setTimeout(r, 30_000 + Math.floor(Math.random() * 120_000)));
+    }
+    const s = planner.settings();
+    await cache.refresh(planner.homeOrigin(), reachKm(s.defaultMaxTravelMinutes + 15, s.defaultTransport)).catch((err) => app.log.warn({ err: (err as Error).message }, 'planner: regional refresh failed'));
+  }, { runAtStart: true });
+
+  // Proactive suggestions and learning housekeeping, every 6 hours.
   app.scheduler.every('discover-planner', cache.REFRESH_MS, async () => {
-    const home = planner.homeOrigin();
-    const km = reachKm(planner.settings().defaultMaxTravelMinutes + 15, planner.settings().defaultTransport);
-    await new Promise((r) => setTimeout(r, jitter));
-    await cache.refresh(home, km).catch((err) => app.log.warn({ err: (err as Error).message }, 'planner: regional refresh failed'));
     await proactive.job();
     app.db.prepare('DELETE FROM planner_signals WHERE day < ?').run(new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10));
   });

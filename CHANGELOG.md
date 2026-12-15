@@ -1,7 +1,11 @@
 # What's new in Homewick
 
-## Unreleased
+## 0.9.1
 
+- Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours
+  later, and an area the catalogue is still preparing is retried after the 15 minutes it asks for.
+- Discover settings → Plan my day: **Refresh now** next to the regional catalogue line, with when it last updated
+  and how many places it has.
 - The showcase demo now shows Plan my day in use: a family Saturday on the calendar, a date night Tom has voted on,
   Tom's own rainy-day draft, a past outing with a memory (Remember when / Our year together), challenges with
   progress, Kate's and Tom's stated interests, sample "What Ember picked up" topics and one sample suggestion on

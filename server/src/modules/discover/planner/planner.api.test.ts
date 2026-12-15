@@ -101,7 +101,8 @@ describe('the regional catalogue client', () => {
   it('keeps planning on local data when the service is down', async () => {
     regionalDown = true;
     const r = await t.api('POST', '/api/discover/regional/refresh');
-    expect(r.body.lastError).toBe('unavailable');
+    expect(r.body.lastError).toMatch(/^unavailable/);
+    expect(r.body.lastSuccessAt).not.toBeNull(); // settings still says when the catalogue last updated
     const p = (await t.api('POST', '/api/discover/plans/preview', { text: FLAGSHIP })).body as Plan;
     expect(p.options.length).toBeGreaterThan(0); // the cached bundle is still within its permitted cache time
   });

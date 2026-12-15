@@ -26,6 +26,25 @@ const MAX_BYTES = 6 * 1024 * 1024;
 const MAX_PAGES = 8;
 const MAX_CELLS = 12;
 const REFRESH_MS = 6 * 3_600_000;
+/** How often the client looks for areas that are due (a fetch happens only when one is). */
+export const TICK_MS = 15 * 60_000;
+
+export interface CellState {
+  fetched_at: string | null;
+  last_error: string | null;
+  next_try_at: string | null;
+}
+
+/**
+ * Is an area due a fetch? Never fetched: yes. Waiting out a back-off or a "not ready, try in 15 minutes": only once
+ * that time has passed. Fetched fine: again after the normal refresh interval.
+ */
+export function cellDue(state: CellState | undefined, nowMs: number, refreshMs = REFRESH_MS): boolean {
+  if (!state) return true;
+  if (state.next_try_at) return Date.parse(state.next_try_at) <= nowMs;
+  if (state.last_error || !state.fetched_at) return true;
+  return nowMs - Date.parse(state.fetched_at) >= refreshMs;
+}
 
 export function geohash(lat: number, lon: number, precision = 4): string {
   const la = [-90, 90];
@@ -117,8 +136,6 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
       ON CONFLICT(cell) DO UPDATE SET etag = excluded.etag, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at, stale_after = excluded.stale_after, last_error = excluded.last_error, next_try_at = excluded.next_try_at`),
     count: db.prepare("SELECT COUNT(*) AS n FROM planner_places WHERE cell != 'local'"),
   };
-  let lastSuccessAt: string | null = null;
-  let lastError: string | null = null;
 
   /* ── The household's own OSM source ── */
 
@@ -162,10 +179,11 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
 
   /* ── The regional catalogue ── */
 
-  async function fetchCell(cell: string): Promise<void> {
+  async function fetchCell(cell: string, force: boolean): Promise<void> {
     if (!config) return;
-    const state = q.state.get(cell) as { etag: string | null; next_try_at: string | null } | undefined;
-    if (state?.next_try_at && Date.parse(state.next_try_at) > Date.now()) return;
+    const state = q.state.get(cell) as (CellState & { etag: string | null }) | undefined;
+    // "Refresh now" asks at once; the timer only asks when the area is due.
+    if (!force && !cellDue(state, Date.now())) return;
     const from = localDate(app.settings.get().timezone);
     const to = addDays(from, 62);
     const items: RegionalItem[] = [];
@@ -226,37 +244,41 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
           q.putState.run({ cell, etag, fetched_at: at.toISOString(), expires_at: null, stale_after: staleAfter, last_error: null, next_try_at: null });
         })();
       }
-      lastSuccessAt = at.toISOString();
-      lastError = null;
       app.services.health?.report('regional-catalogue', { label: 'Regional catalogue', status: 'ok', ok: true, message: config.mode === 'shadow' ? 'Fetching (shadow mode: not used for plans yet)' : 'Working', verified: false });
     } catch (err) {
       const code = (err as { code?: string }).code ?? (err instanceof Error && err.name === 'TimeoutError' ? 'unavailable' : 'unavailable');
       const retry = (err as { retry?: number | null }).retry;
       const wait = retry ? Math.max(1, Math.ceil(retry / 60)) : BACKOFF[code] ?? 15;
-      lastError = code;
-      q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: null, expires_at: null, stale_after: null, last_error: code, next_try_at: new Date(Date.now() + wait * 60_000).toISOString() });
+      // Keep the last good fetch time: settings shows when the catalogue last updated even while an area is retrying.
+      q.putState.run({ cell, etag: state?.etag ?? null, fetched_at: state?.fetched_at ?? null, expires_at: null, stale_after: (state as { stale_after?: string | null } | undefined)?.stale_after ?? null, last_error: code, next_try_at: new Date(Date.now() + wait * 60_000).toISOString() });
       app.services.health?.report('regional-catalogue', { label: 'Regional catalogue', status: code === 'unauthorised' || code === 'not_entitled' ? 'error' : 'warning', ok: false, message: `Not available (${code}); using local sources`, verified: false });
     }
   }
 
-  async function refresh(origin: { latitude: number; longitude: number } | null, km: number): Promise<void> {
+  async function refresh(origin: { latitude: number; longitude: number } | null, km: number, force = false): Promise<void> {
     q.expire.run(now().toISOString());
     if (!config || config.mode === 'off' || !origin) return;
-    for (const cell of cellsAround(origin.latitude, origin.longitude, km)) await fetchCell(cell);
+    for (const cell of cellsAround(origin.latitude, origin.longitude, km)) await fetchCell(cell, force);
   }
 
+  /** From the stored per-area state, so it survives a restart. */
   function status(): RegionalStatus {
+    const states = q.states.all() as (CellState & { cell: string })[];
+    const ok = states.map((x) => x.fetched_at).filter((x): x is string => !!x).sort().pop() ?? null;
+    // Outside the catalogue's coverage is not a problem worth showing.
+    const failing = states.filter((x) => x.last_error && x.last_error !== 'unknown_cell');
+    const covered = states.filter((x) => x.last_error !== 'unknown_cell');
     return {
       mode: config?.mode ?? 'off',
       configured: !!config,
-      lastSuccessAt,
-      lastError,
-      cells: (q.states.all() as unknown[]).length,
+      lastSuccessAt: ok,
+      lastError: !failing.length ? null : failing.length === covered.length ? failing[0]!.last_error : `${failing[0]!.last_error} (${failing.length} of ${covered.length} areas)`,
+      cells: states.length,
       items: (q.count.get() as { n: number }).n,
     };
   }
 
-  return { ingestLocal, near, refresh, status, config, REFRESH_MS };
+  return { ingestLocal, near, refresh, status, config, REFRESH_MS, TICK_MS };
 }
 
 export type PlaceCache = ReturnType<typeof placeCache>;
