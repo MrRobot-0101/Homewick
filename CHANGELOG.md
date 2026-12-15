@@ -8,7 +8,9 @@
   Today. All fixed samples: the demo never learns from visitors, and wall displays still show nothing personal.
 - Fix: "Ten free family outings" now counts days with no entry fees even when lunch, parking or travel cost something.
 
-## 0.9.0: Ember plans time together
+## 0.9.0
+
+**Ember plans time together.**
 
 - **Plan my day** (Discover, and on Today): say what you want ("Saturday, two of us, £60 all in, no more than
   45 minutes each way, home by five") or pick the details. Up to three plans that really fit, each with a plain
