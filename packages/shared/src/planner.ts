@@ -454,6 +454,8 @@ export interface TasteProfile {
   /** Shown under "How long this is kept". */
   retention: string;
   onboarded: boolean;
+  /** Demo only: the learned topics are fixed samples; nothing is learned from visitors. */
+  sample?: boolean;
 }
 
 export type TasteExplicitInput = Partial<TasteExplicit>;

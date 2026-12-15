@@ -1,5 +1,13 @@
 # What's new in Homewick
 
+## Unreleased
+
+- The showcase demo now shows Plan my day in use: a family Saturday on the calendar, a date night Tom has voted on,
+  Tom's own rainy-day draft, a past outing with a memory (Remember when / Our year together), challenges with
+  progress, Kate's and Tom's stated interests, sample "What Ember picked up" topics and one sample suggestion on
+  Today. All fixed samples: the demo never learns from visitors, and wall displays still show nothing personal.
+- Fix: "Ten free family outings" now counts days with no entry fees even when lunch, parking or travel cost something.
+
 ## 0.9.0: Ember plans time together
 
 - **Plan my day** (Discover, and on Today): say what you want ("Saturday, two of us, £60 all in, no more than

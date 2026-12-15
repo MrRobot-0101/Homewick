@@ -69,7 +69,16 @@ export interface TasteDeps {
   calendar(): EventOccurrence[] | null;
   deleteTaps(member: ID): void;
   now(): Date;
+  /** The public demo: show fixed sample topics, learn nothing. */
+  demo?: () => boolean;
 }
+
+/** What the demo shows under "What Ember picked up": fixed samples, the same for every visitor. */
+const DEMO_TOPICS: InferredTopic[] = [
+  { topic: 'animals', label: 'wildlife', strength: 'strong', from: ['feedback', 'plans'], pinned: true, lastSeen: null },
+  { topic: 'walk', label: 'walks', strength: 'some', from: ['calendar', 'saved'], pinned: false, lastSeen: null },
+  { topic: 'museum', label: 'museums', strength: 'light', from: ['opened'], pinned: false, lastSeen: null },
+];
 
 export function tasteService(d: TasteDeps) {
   const { store } = d;
@@ -202,6 +211,7 @@ export function tasteService(d: TasteDeps) {
         'Opens are kept 30 days; saves, plans and feedback count for 180 days and fade. Clearing removes them from Homewick now. ' +
         'Backups made before you cleared them keep their copy until those backups are replaced (7 days for daily backups, longer for any you keep yourself).',
       onboarded: row?.onboarded === 1,
+      ...(d.demo?.() ? { inferred: DEMO_TOPICS.map((t) => ({ ...t, lastSeen: addDays(d.today(), t.strength === 'strong' ? -9 : -16) })), sample: true } : {}),
     };
   }
 

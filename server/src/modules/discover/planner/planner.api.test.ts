@@ -306,3 +306,19 @@ describe('where from', () => {
     for (const o of p.options) expect(o.stops[0]!.travelFromPrevious!.minutes).toBeLessThanOrEqual(45);
   });
 });
+
+describe('ten free outings', () => {
+  it('counts a day with no entry fees even when lunch and parking cost something', async () => {
+    const today = localDate('Europe/London');
+    const c = (await t.api('POST', '/api/discover/challenges', { template: 'ten-free-outings', startDate: addDays(today, -30) })).body as { id: string };
+    const p = (await t.api('POST', '/api/discover/plans', { text: 'Next Sunday, two of us, somewhere with no entry fees, with lunch', request: { modes: ['free-days-out'] } })).body as Plan;
+    expect(p.options.length).toBeGreaterThan(0);
+    const o = p.options[0]!;
+    expect(o.stops.filter((s) => s.kind === 'activity').every((s) => o.money.lines.filter((l) => l.stopId === s.id && !l.label.startsWith('Parking at ')).every((l) => l.amountMinor === 0))).toBe(true);
+    const past = addDays(today, -3);
+    t.app.db.prepare("UPDATE planner_plans SET status = 'confirmed', plan_date = ?, request = json_set(request, '$.date', ?), confirmed_option = json_extract(body, '$.options[0]') WHERE id = ?").run(past, past, p.id);
+    await t.api('POST', `/api/discover/plans/${p.id}/feedback`, { outcome: 'went' });
+    const after = ((await t.api('GET', '/api/discover/challenges')).body as { id: string; progress: number }[]).find((x) => x.id === c.id)!;
+    expect(after.progress).toBe(1);
+  });
+});

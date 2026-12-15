@@ -123,12 +123,15 @@ export function challengeService(app: FastifyInstance) {
       if (r.dismissed || !canSee(r, member) || plan.date < r.start_date || (r.end_date && plan.date > r.end_date)) continue;
       const existing = q.entries.all(r.id) as { town: string | null; date: string; plan_id: string | null }[];
       const town = option.stops.find((s) => s.kind === 'activity')?.town ?? null;
-      const entryCost = option.money.lines.filter((l) => l.stopId !== null).reduce((a, l) => a + (l.amountMinor ?? 1), 0);
+      // "Free" means no entry fees: lunch, parking and travel are not part of it.
+      const activities = new Set(option.stops.filter((x) => x.kind === 'activity').map((x) => x.id));
+      const entryLines = option.money.lines.filter((l) => l.stopId !== null && activities.has(l.stopId) && !l.label.startsWith('Parking at '));
+      const entryCost = entryLines.reduce((a, l) => a + (l.amountMinor ?? 1), 0);
       let counts = false;
       switch (r.template) {
         case 'twelve-dates': counts = plan.request.modes.includes('date-night') || (adults === 2 && children === 0); break;
         case 'explore-your-county': counts = !!town && !existing.some((e) => e.town === town); break;
-        case 'ten-free-outings': counts = entryCost === 0 && option.money.unknown.filter((u) => !/^Parking|Fuel|fares/i.test(u)).length === 0; break;
+        case 'ten-free-outings': counts = entryLines.length > 0 && entryCost === 0; break;
         case 'seasonal-adventures': counts = !existing.some((e) => season(e.date) === season(plan.date)); break;
         case 'custom': counts = true; break;
         case 'milestones': counts = false; break;

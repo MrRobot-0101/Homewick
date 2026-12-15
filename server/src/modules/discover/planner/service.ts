@@ -71,6 +71,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     },
     deleteTaps: (member) => db.prepare('DELETE FROM discover_idea_taps WHERE member_id = ?').run(member),
     now: () => new Date(),
+    demo: () => app.config.demo,
   });
 
   /* ─────────────────────────── People ─────────────────────────── */
