@@ -49,6 +49,7 @@ export interface RegionalItem {
 const PROVIDER_LABEL: Record<string, string> = {
   'osm-overpass': 'OpenStreetMap',
   'builtin-seasonal': 'Homewick',
+  datathistle: 'Data Thistle',
   fixture: 'Sample data',
   demo: 'Sample data',
 };
