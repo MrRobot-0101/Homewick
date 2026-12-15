@@ -13,6 +13,7 @@ const TOKEN = 'test-regional-token-0123456789abcdefghijklmnop';
 let t: TestApp;
 let calls: { url: string; headers: Record<string, string> }[] = [];
 let regionalDown = false;
+let uplinkBusy = false;
 
 const nextSaturday = () => {
   const today = localDate('Europe/London');
@@ -40,6 +41,7 @@ function stubRegional() {
     const headers = Object.fromEntries(Object.entries((init?.headers as Record<string, string>) ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
     if (url.startsWith('https://regional.example.test/')) {
       calls.push({ url, headers });
+      if (uplinkBusy) return new Response(JSON.stringify({ error: 'Uplink busy; retry shortly' }), { status: 503, headers: { 'retry-after': '1' } });
       if (regionalDown) return new Response(JSON.stringify({ error: { code: 'unavailable', message: 'down' } }), { status: 503 });
       const cell = /regions\/([0-9a-z]{4})\/bundle/.exec(url)![1]!;
       if (cell !== 'gctf') return new Response(JSON.stringify({ error: { code: 'unknown_cell', message: 'no' } }), { status: 404 });
@@ -69,6 +71,7 @@ afterAll(async () => {
 });
 afterEach(() => {
   regionalDown = false;
+  uplinkBusy = false;
 });
 
 const FLAGSHIP = 'Next Saturday, two of us, £60 all in, no more than 45 minutes each way. Something different, and we need to be home by five.';
@@ -84,6 +87,15 @@ describe('the regional catalogue client', () => {
       expect(c.headers['homewick-contract']).toBe('regional-catalogue/1.0');
       expect(c.url).not.toMatch(/53\.82|-3\.04|Alex|member/i);
     }
+  });
+
+  it('waits only as long as a relay asks when it is briefly busy (Retry-After)', async () => {
+    t.app.db.prepare('UPDATE planner_regional SET next_try_at = NULL').run();
+    uplinkBusy = true;
+    await t.api('POST', '/api/discover/regional/refresh');
+    const row = t.app.db.prepare("SELECT next_try_at, last_error FROM planner_regional WHERE cell = 'gctf'").get() as { next_try_at: string; last_error: string };
+    expect(row.last_error).toBe('unavailable');
+    expect(Date.parse(row.next_try_at) - Date.now()).toBeLessThanOrEqual(61_000);
   });
 
   it('keeps planning on local data when the service is down', async () => {
@@ -170,8 +182,11 @@ describe('the £60 Saturday', () => {
     const confirmed = a.body as Plan;
     expect(confirmed.status).toBe('confirmed');
     const date = saved.request.date;
-    const events = (await t.api('GET', `/api/events?from=${date}&to=${addDays(date, 1)}`)).body as { title: string; description: string }[];
-    expect(events.filter((e) => e.description.includes(preview.confirmKey.slice(0, 8)))).toHaveLength(1);
+    const events = (await t.api('GET', `/api/events?from=${date}&to=${addDays(date, 1)}`)).body as { id: string; title: string; description: string }[];
+    const ours = events.filter((e) => e.description.includes(preview.confirmKey.slice(0, 8)));
+    expect(ours).toHaveLength(1);
+    // Leave the calendar as it was: later tests plan the same Saturday and would plan round this entry.
+    expect((await t.api('DELETE', `/api/events/${ours[0]!.id}`)).status).toBe(200);
   });
 
   it('keeps the last confirmed plan when the calendar write fails', async () => {

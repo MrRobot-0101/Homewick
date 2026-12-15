@@ -192,6 +192,9 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
             code = typeof e.error?.code === 'string' && e.error.code in BACKOFF ? e.error.code : 'unavailable';
             retry = typeof e.error?.retryAfterSeconds === 'number' ? e.error.retryAfterSeconds : null;
           } catch { /* not JSON */ }
+          // A relay in between (the Homewick Cloud uplink) may answer with only a Retry-After header: honour it.
+          const header = Number(res.headers.get('retry-after'));
+          if (retry === null && Number.isFinite(header) && header > 0) retry = Math.min(header, 6 * 3600);
           throw Object.assign(new Error(code), { code, retry });
         }
         const len = Number(res.headers.get('content-length') ?? 0);
