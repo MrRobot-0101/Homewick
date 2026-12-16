@@ -36,12 +36,34 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
   // Each open stream and the session it belongs to, so a revoked device's streams can be closed at once.
   const clients = new Map<FastifyReply, Listener>();
   let heartbeat: NodeJS.Timeout | null = null;
+  /** A stream whose reader has fallen this far behind (a tablet gone off the wifi) is closed; the app reconnects. */
+  const MAX_BUFFERED = 64 * 1024;
+  /** Streams one session may hold open at once (tabs on one device); the oldest is closed beyond this. */
+  const MAX_PER_SESSION = 6;
+  const drop = (c: FastifyReply) => {
+    clients.delete(c);
+    try {
+      c.raw.end();
+    } catch {
+      /* already gone */
+    }
+  };
+  /** Write to one stream; a stream that is gone or not reading is dropped, and never stops the others. */
+  const send = (c: FastifyReply, frame: string) => {
+    const raw = c.raw;
+    if (raw.destroyed || raw.writableEnded || raw.writableLength > MAX_BUFFERED) return drop(c);
+    try {
+      raw.write(frame);
+    } catch {
+      drop(c);
+    }
+  };
 
   return {
     publish(topic: Topic) {
       const msg: StreamMessage = { topic };
       const frame = `data: ${JSON.stringify(msg)}\n\n`;
-      for (const [c, who] of clients) if (mayHear(who, topic)) c.raw.write(frame);
+      for (const [c, who] of clients) if (mayHear(who, topic)) send(c, frame);
     },
     attach(app) {
       app.get('/api/stream', (req, reply) => {
@@ -53,26 +75,29 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
           'X-Accel-Buffering': 'no',
         });
         reply.raw.write('retry: 3000\n\n');
-        clients.set(reply, { sessionId: req.auth?.sessionId ?? null, role: req.auth?.role ?? null, areas: req.homewickDisplay?.config.areas ?? null });
+        // Notice a peer that vanished without closing (no FIN): the operating system probes the idle connection.
+        req.raw.socket?.setKeepAlive(true, 30_000);
+        const sessionId = req.auth?.sessionId ?? null;
+        if (sessionId) {
+          const mine = [...clients].filter(([, w]) => w.sessionId === sessionId).map(([c]) => c);
+          for (const old of mine.slice(0, Math.max(0, mine.length - (MAX_PER_SESSION - 1)))) drop(old);
+        }
+        clients.set(reply, { sessionId, role: req.auth?.role ?? null, areas: req.homewickDisplay?.config.areas ?? null });
         req.raw.on('close', () => clients.delete(reply));
       });
       heartbeat = setInterval(() => {
-        for (const c of clients.keys()) c.raw.write(': ping\n\n');
+        for (const c of [...clients.keys()]) send(c, ': ping\n\n');
       }, 25_000);
       heartbeat.unref();
     },
     close() {
       if (heartbeat) clearInterval(heartbeat);
-      for (const c of clients.keys()) c.raw.end();
-      clients.clear();
+      for (const c of [...clients.keys()]) drop(c);
     },
     drop(sessionIds) {
       const gone = new Set(sessionIds);
       for (const [c, who] of clients) {
-        if (who.sessionId && gone.has(who.sessionId)) {
-          c.raw.end();
-          clients.delete(c);
-        }
+        if (who.sessionId && gone.has(who.sessionId)) drop(c);
       }
     },
   };

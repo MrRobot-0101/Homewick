@@ -80,6 +80,12 @@ export const migrations: Migration[] = [
       CREATE TABLE calendar_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `,
   },
+  {
+    // A date range is found from its end: past events (most of a calendar after a few years) are skipped at once,
+    // not read and set aside on every request.
+    id: 'calendar-002-range-index',
+    sql: `CREATE INDEX IF NOT EXISTS calendar_events_end ON calendar_events (end_ms, start_ms);`,
+  },
 ];
 
 /* ───────────────────────────── Categories ───────────────────────────── */

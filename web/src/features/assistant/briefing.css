@@ -38,3 +38,9 @@
 
 /* "Read more" scrolls itself into view when the briefing opens: keep it clear of the phone's bottom bar (and demo band). */
 .ember-briefing__more { scroll-margin-bottom: calc(var(--nav-height) + var(--safe-bottom) + 12px); }
+
+/* On a wall display the flame stays still: its loops would keep the screen redrawing all day, every day. */
+.ember-briefing-display .ember,
+.ember-briefing-display .ember * {
+  animation: none !important;
+}

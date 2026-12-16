@@ -244,9 +244,17 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
     });
   };
   useEffect(() => {
-    // Content arrives and fits itself after the first paint (fonts, photos, data), so look again for a little while.
-    const id = window.setInterval(() => checkOverflow.current(), 1000);
-    return () => window.clearInterval(id);
+    // Content arrives and fits itself after the first paint (fonts, photos, data): look every second for the first
+    // minute, then every ten seconds (new data can still make a panel overflow later in the day).
+    let n = 0;
+    let id = 0;
+    const tick = () => {
+      checkOverflow.current();
+      n += 1;
+      id = window.setTimeout(tick, n < 60 ? 1000 : 10_000);
+    };
+    id = window.setTimeout(tick, 1000);
+    return () => window.clearTimeout(id);
   }, []);
 
   // What makes today special, for the line under the clock.

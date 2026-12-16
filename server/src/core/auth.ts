@@ -416,10 +416,32 @@ export function registerAuth(app: FastifyInstance): void {
     stepUps: new Map(),
     confirmParent: (req, pin) => confirmParent(req, pin),
   };
+  // Every statement here that changes a member also forgets the members read this turn.
+  for (const k of ['insertMember', 'setPin', 'setPinStatus'] as const) {
+    const stmt = q[k];
+    const run = stmt.run.bind(stmt);
+    (stmt as { run: typeof run }).run = ((...args: Parameters<typeof run>) => {
+      forgetMembers();
+      return run(...args);
+    }) as typeof run;
+  }
   app.decorate('homewickAuth', internals);
 
   const memberRow = (id: string) => q.member.get(id) as MemberRow | undefined;
-  const allMembers = () => (q.members.all() as MemberRow[]).map(toMember);
+  // The household's members are read many times while one request or job runs (the money forecast asks over a
+  // hundred times). They are read once per turn of the event loop and kept until it ends, or until this file
+  // changes a member, whichever comes first: never stale across requests.
+  let membersNow: Member[] | null = null;
+  const forgetMembers = () => {
+    membersNow = null;
+  };
+  const allMembers = (): Member[] => {
+    if (!membersNow) {
+      membersNow = (q.members.all() as MemberRow[]).map(toMember);
+      setImmediate(forgetMembers);
+    }
+    return [...membersNow];
+  };
 
   app.decorate('listMembers', allMembers);
   app.decorate('getMember', (id: string) => {
@@ -1005,6 +1027,8 @@ export function registerAuth(app: FastifyInstance): void {
       const want = Buffer.from(tidy(app.config.setupToken));
       if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
         for (const key of [from, 'all']) setupMisses.set(key, [...recent(key), Date.now()]);
+        if (setupMisses.size > 20_000) for (const [k, v] of setupMisses) if (k !== 'all' && !v.some((t) => t > hour)) setupMisses.delete(k);
+        if (setupMisses.size > 20_000) setupMisses.clear();
         throw httpError(403, 'setup_token', app.config.cloud ? 'Enter the setup code from your welcome email.' : 'Enter the setup code. It is in the server’s log, or ask whoever installed Homewick.');
       }
     }
@@ -1475,6 +1499,7 @@ export function registerAuth(app: FastifyInstance): void {
       pinStatus,
       row.id,
     );
+    forgetMembers();
     if (roleChange) {
       db.prepare('UPDATE sessions SET role = ? WHERE member_id = ?').run(body.role, row.id);
       activity(req, { action: 'role-changed', recordType: 'member', recordId: row.id, summary: `${row.name} is now ${role === 'admin' ? 'an admin' : role === 'adult' ? 'a grown-up' : 'a child'}` });
@@ -1527,6 +1552,7 @@ export function registerAuth(app: FastifyInstance): void {
     }
     const ids = (db.prepare('SELECT id FROM sessions WHERE member_id = ?').all(row.id) as { id: string }[]).map((r) => r.id);
     db.prepare('DELETE FROM members WHERE id = ?').run(row.id);
+    forgetMembers();
     app.bus.drop?.(ids);
     for (const listener of removedListeners) {
       try {
@@ -1549,6 +1575,8 @@ export function registerAuth(app: FastifyInstance): void {
     // Request tokens nobody came back for (the browser's cookie lasts two days).
     db.prepare(`UPDATE devices SET request_hash = NULL WHERE status IN ('rejected', 'expired', 'revoked') AND COALESCE(decided_at, expires_at) < ?`).run(new Date(now - 3 * DAY).toISOString());
     db.prepare('DELETE FROM invites WHERE expires_at < ?').run(new Date(now - 7 * DAY).toISOString());
+    // Devices turned down, expired or removed are listed for 30 days (Settings → Trusted devices); after 90 they go.
+    db.prepare(`DELETE FROM devices WHERE status IN ('rejected', 'expired', 'revoked') AND COALESCE(decided_at, expires_at, requested_at) < ?`).run(new Date(now - 90 * DAY).toISOString());
   });
 }
 

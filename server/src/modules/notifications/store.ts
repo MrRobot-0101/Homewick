@@ -54,6 +54,11 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    // The unread badge, which every open app asks for, counts only unread notifications.
+    id: 'notifications-002-unread-index',
+    sql: `CREATE INDEX IF NOT EXISTS notifications_unread ON notifications (member_id) WHERE read_at IS NULL;`,
+  },
 ];
 
 /* ───────────────────────────── Preferences ───────────────────────────── */

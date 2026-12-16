@@ -28,6 +28,7 @@ import type {
   WeatherForecast,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
+import { liveStreamOpen } from '../../lib/realtime';
 import { outbox } from '../../lib/outbox';
 import { choreTickChange } from '../chores/api';
 import { useListItemToggle as useListItemToggleIn } from '../lists/data';
@@ -36,8 +37,15 @@ import { addDaysIso } from './time';
 
 const MIN = 60_000;
 
-/** Poll every `ms`, even when the kiosk browser thinks the tab is in the background. */
-const poll = (ms: number) => ({ refetchInterval: ms, refetchIntervalInBackground: true, staleTime: Math.min(ms / 2, 30_000) });
+/**
+ * Poll every `ms`, even when the kiosk browser thinks the tab is in the background. While the live stream is
+ * connected every change arrives through it, so the poll is only a safety net and runs every 5 minutes at most.
+ */
+const poll = (ms: number) => ({
+  refetchInterval: () => (liveStreamOpen() ? Math.max(ms, 5 * MIN) : ms),
+  refetchIntervalInBackground: true,
+  staleTime: Math.min(ms / 2, 30_000),
+});
 
 /** Other modules may be half-built or return an error body; never trust the shape of a list. */
 function asList<T>(value: unknown): T[] {

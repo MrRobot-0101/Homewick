@@ -123,11 +123,29 @@ export function localTime(tz: string, at: Date = new Date()): string {
   return `${pad(p.hour)}:${pad(p.minute)}`;
 }
 
+/**
+ * Offsets, remembered per time zone and quarter hour. Asking Intl is slow (it formats a date each time) and calendar
+ * work asks thousands of times a minute; a zone's offset only ever changes on a quarter-hour boundary (every zone in
+ * use today is a whole number of quarter hours from UTC and changes its clocks on the hour or half hour).
+ */
+const QUARTER_HOUR = 15 * 60_000;
+const offsetCache = new Map<string, number>();
+const OFFSET_CACHE_MAX = 20_000;
+
 /** Offset (ms) to add to UTC to get wall-clock time in tz at the given instant. */
 export function tzOffsetMs(tz: string, at: Date): number {
-  const p = localParts(tz, at);
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  return asUtc - Math.floor(at.getTime() / 1000) * 1000;
+  const t = at.getTime();
+  if (!Number.isFinite(t)) return 0;
+  const bucket = Math.floor(t / QUARTER_HOUR);
+  const key = `${tz}|${bucket}`;
+  const known = offsetCache.get(key);
+  if (known !== undefined) return known;
+  const start = new Date(bucket * QUARTER_HOUR);
+  const p = localParts(tz, start);
+  const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - start.getTime();
+  if (offsetCache.size >= OFFSET_CACHE_MAX) offsetCache.clear();
+  offsetCache.set(key, offset);
+  return offset;
 }
 
 /** The UTC instant of a wall-clock date ("YYYY-MM-DD") and time ("HH:mm") in tz. DST-safe. */

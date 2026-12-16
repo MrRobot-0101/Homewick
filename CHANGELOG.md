@@ -15,6 +15,23 @@
   Today. All fixed samples: the demo never learns from visitors, and wall displays still show nothing personal.
 - Fix: "Ten free family outings" now counts days with no entry fees even when lunch, parking or travel cost something.
 
+**Performance and long-running servers** (from a review and a 20-minute soak of about 500,000 requests: no memory
+leak, no file handles left open, no errors)
+
+- The database writes far less often (`synchronous=NORMAL` with its write-ahead log, which is safe), keeps its
+  write-ahead file small, waits rather than fails when briefly busy, and keeps its query statistics up to date.
+  An idle server no longer writes every minute. Gentler on an SD card.
+- Faster as the years add up: calendar ranges, list counts, the unread badge and a pet's last dose now use
+  indexes, and meal history is counted in the database. A year of a busy calendar loads about twice as fast, and
+  the minute-by-minute reminder check takes less than half the time.
+- Background jobs never run twice at once, and those that run at start-up are spread out. Limits on sign-in
+  attempts from many addresses are tidied on a timer with a ceiling, so a flood cannot grow memory.
+- Live updates: a tablet that drops off the wifi is let go quickly, and one device can hold at most six streams.
+- Logs: one line per failed or slow request instead of two per request, and Docker's log for Homewick is rotated
+  (10 MB × 3). The nightly backup check is quicker.
+- Wall display: Ember's flame stays still there (its animation kept the screen redrawing all day), and the display
+  checks for changes every 5 minutes instead of every minute while its live connection is up.
+
 **Security and privacy** (from a full review of the app)
 
 - **PIN guessing.** Wrong PINs are now counted for each person on each device: five pause that person on that

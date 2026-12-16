@@ -377,7 +377,7 @@ export const MAX_CATCH_UP_MS = 2 * 60 * 60_000;
  */
 export async function runReminderTick(app: FastifyInstance, now: Date = new Date()): Promise<DueReminder[]> {
   const rt = getRuntime(app);
-  const stored = rt.store.getState(LAST_TICK_KEY);
+  const stored = lastTickHeld.get(app) ?? rt.store.getState(LAST_TICK_KEY);
   let last = stored ? Date.parse(stored) : NaN;
   // First ever run, or the clock went backwards: just cover the last minute.
   if (!Number.isFinite(last) || last > now.getTime()) last = now.getTime() - MINUTE;
@@ -387,9 +387,18 @@ export async function runReminderTick(app: FastifyInstance, now: Date = new Date
   for (const r of due) {
     await rt.send({ kind: r.kind, title: r.title, body: r.body, url: r.url, memberIds: [r.memberId], dedupeKey: r.id, pref: r.pref });
   }
-  rt.store.setState(LAST_TICK_KEY, now.toISOString());
+  // Held in memory each minute; written down when something was sent, or every ten minutes. After a restart the
+  // catch-up may look back a little further, and the dedupe keys stop anything being sent twice.
+  lastTickHeld.set(app, now.toISOString());
+  const written = lastTickWritten.get(app) ?? 0;
+  if (due.length || now.getTime() - written >= 10 * MINUTE) {
+    rt.store.setState(LAST_TICK_KEY, now.toISOString());
+    lastTickWritten.set(app, now.getTime());
+  }
   return due;
 }
+const lastTickHeld = new WeakMap<FastifyInstance, string>();
+const lastTickWritten = new WeakMap<FastifyInstance, number>();
 
 export const NOTIFICATION_RETENTION_DAYS = 60;
 

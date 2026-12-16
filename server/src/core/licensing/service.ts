@@ -227,6 +227,8 @@ export function createEntitlements(
 
   /* Clock: the latest time this server has seen. A trial cannot be stretched by setting the clock back. */
   let highWater = Number(stateValue('clock_high_water') ?? 0);
+  let storedHighWater = highWater;
+  const HIGH_WATER_WRITE_S = 10 * 60;
   let lastSeen = { wall: wallClock(), mono: performance.now() };
   const observe = () => {
     const now = wallClock();
@@ -237,7 +239,12 @@ export function createEntitlements(
     const plausible = highWater === 0 || now - lastSeen.wall <= elapsed + JUMP_TOLERANCE_S;
     if (plausible && now > highWater) {
       highWater = now;
-      putState.run('clock_high_water', String(highWater));
+      // Kept in memory as it moves; written down every few minutes, not every time it is read (a write a minute,
+      // for ever, on an SD card). A restart loses at most that much, far less than the tolerance for clock jumps.
+      if (highWater - storedHighWater >= HIGH_WATER_WRITE_S) {
+        putState.run('clock_high_water', String(highWater));
+        storedHighWater = highWater;
+      }
     }
     lastSeen = { wall: now, mono };
     return now;

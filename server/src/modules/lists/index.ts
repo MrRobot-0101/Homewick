@@ -208,6 +208,14 @@ const mod: HomewickModule = {
           (lower(hex(randomblob(7))), 'To-do', 'todo', '✅', '#4A6FC4', 1, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       `,
     },
+    {
+      // Item counts per list, and to-dos given to someone with a due date, without reading every ticked item ever.
+      id: 'lists-003-indexes',
+      sql: `
+        CREATE INDEX IF NOT EXISTS list_items_open ON list_items (list_id, done);
+        CREATE INDEX IF NOT EXISTS list_items_assigned_due ON list_items (due_date) WHERE done = 0 AND assignee_id IS NOT NULL;
+      `,
+    },
   ],
 
   register(app) {

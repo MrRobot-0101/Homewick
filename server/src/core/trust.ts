@@ -396,7 +396,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     }
     list.push(now);
     asks.set(key, list);
-    if (asks.size > 5000) for (const [k, v] of asks) if (!v.some((t) => now - t < DAY)) asks.delete(k);
+    if (asks.size > MAX_TRACKED * 1.5) trim(asks);
     return false;
   };
   /** Pending requests a household can hold at once (expired ones, and browsers from before trusted devices, do not count). */
@@ -428,8 +428,31 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       b.fails = [];
     }
     untrusted.set(key, b);
-    if (untrusted.size > 5000) for (const [k, v] of untrusted) if (v.lockUntil < now && now - v.lastAt > DAY) untrusted.delete(k);
+    if (untrusted.size > MAX_TRACKED * 1.5) trim(untrusted);
   };
+
+  // Tidied on a timer, not on each request: entries whose windows have passed go, and a hard ceiling keeps a flood
+  // from many addresses from growing memory (the oldest entries go first; the household-wide limits still apply).
+  const MAX_TRACKED = 20_000;
+  const trim = <V>(map: Map<string, V>) => {
+    if (map.size <= MAX_TRACKED) return;
+    for (const k of map.keys()) {
+      map.delete(k);
+      if (map.size <= MAX_TRACKED) break;
+    }
+  };
+  const sweep = () => {
+    const now = Date.now();
+    for (const [k, v] of asks) if (!v.some((t) => now - t < 3_600_000)) asks.delete(k);
+    for (const [k, v] of untrusted) if (v.lockUntil < now && now - v.lastAt > DAY) untrusted.delete(k);
+    for (const [k, v] of codeMisses) if (v.until < now) codeMisses.delete(k);
+    trim(asks);
+    trim(untrusted);
+    trim(codeMisses);
+  };
+  const sweeper = setInterval(sweep, 5 * 60_000);
+  sweeper.unref();
+  app.addHook('onClose', async () => clearInterval(sweeper));
 
   /* ───────────── Routes for the device that is asking ───────────── */
 
