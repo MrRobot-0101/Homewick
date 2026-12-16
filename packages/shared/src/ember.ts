@@ -176,10 +176,12 @@ export interface EmberConfig {
     /** Off: only local providers are used for anyone. */
     allowCloud: boolean;
     /**
-     * "Let Ember see allergies and diets". Off (the default): meal tools leave out allergies, diets and the
-     * warnings about them. Switched on only through the dietary consent route, by an admin.
+     * "Let people share their allergies and diets with Ember". A household-wide gate, on by default. It never
+     * shares anything by itself: allergies and diets reach Ember only for the grown-ups who agreed for themselves,
+     * recorded in EmberDietaryConsent. Children's are never shared. Off: nobody's are sent, and no new
+     * agreement can be given; the records are kept, and count again if an admin switches it back on.
      */
-    shareDietary: boolean;
+    dietaryOptIn: boolean;
   };
   briefings: {
     /** Let the AI write briefings (otherwise they are written by Homewick's rules, at no cost). */
@@ -216,9 +218,68 @@ export interface EmberConsentState {
   needed: boolean;
   /** An admin should read the note (an existing set-up carried over, or the note has changed since they agreed). */
   notice: boolean;
-  /** The separate yes for "Let Ember see allergies and diets", while that is on. */
-  dietary: Omit<EmberConsent, 'kind'> | null;
-  dietaryVersion: string;
+}
+
+/**
+ * A grown-up's own yes to sharing their allergies and diets with Ember (special category health information, so
+ * explicit consent from the person themselves). Kept on the household's own server. The latest record for each
+ * person is kept, withdrawn or not; every change is also in Ember's activity log.
+ *
+ * Children's allergies and diets are never shared with Ember, for now: nobody can agree for a child, and a record
+ * for someone who is a child never counts, until how a parent's or guardian's authority is checked has been signed
+ * off. Nobody can agree for another grown-up either, an admin included.
+ */
+export interface EmberDietaryConsent {
+  /** Whose allergies and diets. */
+  memberId: ID;
+  /** Always `self`: a grown-up for themselves. Nothing else is ever written or counted. */
+  basis: 'self';
+  givenBy: ID;
+  /** Kept in case they later leave the household. */
+  givenByName: string;
+  /** The version of the consent text agreed to (EMBER_DIETARY_CONSENT_VERSION). Only the current version counts. */
+  version: string;
+  /** The text says where it goes, so it only counts on the same kind of server. */
+  hosting: 'cloud' | 'self-hosted';
+  at: IsoDateTime;
+  withdrawnAt: IsoDateTime | null;
+  withdrawnBy: ID | null;
+  withdrawnByName: string | null;
+}
+
+/** One person, as the person asking sees them, in GET /api/assistant/dietary-sharing. */
+export interface EmberDietaryPerson {
+  memberId: ID;
+  name: string;
+  role: 'admin' | 'adult' | 'child';
+  /** Their allergies and diets are sent to Ember's meal tools now. */
+  sharing: boolean;
+  /** The latest record, whether it counts or not (withdrawn, an older text, another kind of server). */
+  record: EmberDietaryConsent | null;
+  /** The person asking may agree for them: only a grown-up, for themselves. */
+  canGive: boolean;
+  /** The person asking may stop it: only for themselves. */
+  canWithdraw: boolean;
+}
+
+/**
+ * GET /api/assistant/dietary-sharing. Everyone sees themselves and the children (whose are never shared); admins
+ * also see whether each grown-up shares (yes or no, never their record).
+ */
+export interface EmberDietaryState {
+  /** The household gate (EmberConfig.privacy.dietaryOptIn). */
+  allowed: boolean;
+  /** An admin has agreed to Ember's own privacy note: without it nothing is sent to any AI, so nothing can be agreed here. */
+  emberAgreed: boolean;
+  version: string;
+  hosting: 'cloud' | 'self-hosted';
+  people: EmberDietaryPerson[];
+}
+
+/** POST /api/assistant/dietary-sharing/:memberId, for the person asking only. */
+export interface EmberDietaryConsentInput {
+  version: string;
+  accept: true;
 }
 
 /** A member's Ember access, as the admin sets it. */

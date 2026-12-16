@@ -4,8 +4,8 @@
  *
  *  - never a date of birth. A child's age in whole years (for age-appropriate suggestions), no age for a
  *    grown-up, and "birthday on 3 May" (no year) when the birthday is within the days the prompt already lists;
- *  - allergies and diets only when an admin has switched on "Let Ember see allergies and diets" (consent.ts),
- *    and then only in the meal tools' results, never in the prompt.
+ *  - allergies and diets only for the grown-ups who agreed to share their own, never a child's (consent.ts and
+ *    dietary-consent.ts), and then only in the meal tools' results, never in the prompt.
  *
  * The same rules apply to local models: it keeps one behaviour to test, and a household can mix providers.
  */
@@ -59,9 +59,13 @@ export function personFacts(member: Pick<Member, 'role' | 'birthday'>, today: Is
   return out;
 }
 
-/** Sent with meal data while allergies and diets are not shared. */
+/** Sent with meal data while nobody's allergies and diets are shared. */
 export const DIETARY_NOT_SHARED =
   'Allergies and diets are not shared with you in this household, so you cannot tell whether a meal suits anyone. Never say a meal is safe or suitable. Whenever you suggest, plan or talk about food, remind the person to check the ingredients against the family’s allergies and diets on the Meals page.';
+
+/** Sent with meal data when only some people have agreed to share their allergies and diets. Names only who agreed. */
+export const dietaryPartlyShared = (names: string[]): string =>
+  `Allergies and diets are shared with you only for ${names.join(', ')}, who agreed to it. For everyone else they are not shared, so you cannot tell whether a meal suits them. Never say a meal is safe or suitable. Whenever you suggest, plan or talk about food, remind the person to check the ingredients against the family’s allergies and diets on the Meals page.`;
 
 /** Words in a free-text food note that say something about someone's health, belief or body. */
 const HEALTH_WORDS =

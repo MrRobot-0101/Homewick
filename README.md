@@ -89,7 +89,8 @@ Homewick itself at no cost. Add an AI provider in **Settings → Ember AI** and 
 this weekend?", "add milk to the shopping list". It works with OpenAI, Anthropic, Google Gemini, DeepSeek,
 Groq, OpenRouter, any OpenAI-compatible service, or a model on your own network (Ollama, LM Studio). Admins set
 spending limits, choose who can use it (children only once approved, with extra safeguards) and see usage and
-costs. It asks before it changes anything. See [docs/EMBER.md](docs/EMBER.md) and the
+costs. It asks before it changes anything. It sees a grown-up's allergies and diets only if they agreed themselves,
+and never a child's. See [docs/EMBER.md](docs/EMBER.md) and the
 [AI disclaimer](#ai-disclaimer).
 
 ### Privacy and customisation
@@ -223,7 +224,9 @@ Ember is off until a household admin reads its privacy note and agrees. When an 
 used, the message, the recent chat, family members' names and roles, children's ages in years, your town and
 the details needed to answer are processed by that provider, under its privacy policy and terms of service.
 On Homewick Cloud that provider is Anthropic, in the United States. Dates of birth, the household name and
-medicines are never sent, and allergies and diets only if an admin switches that on.
+medicines are never sent. Allergies and diets are sent only for grown-ups who have agreed to share their own,
+never on an admin's say-so for someone else, and never for children. Anyone who agreed can stop it at any time
+in Meals → Who eats what.
 [docs/EMBER.md](docs/EMBER.md#privacy-memory-and-retention) has the full list.
 
 Whilst Homewick aims to provide appropriate safeguards, no AI system can guarantee completely accurate or

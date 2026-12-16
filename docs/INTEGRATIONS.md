@@ -575,9 +575,9 @@ for that person to tap Confirm.
 
 **What is never sent:** dates of birth; the household name; people's medicines; the addresses saved
 for your home and your places; vehicle registrations; photos and files; PINs; API keys; anyone's
-coordinates; the contents of lists or events that nobody asked about. **Allergies and diets** are not
-sent unless an admin switches on **Let Ember see allergies and diets** and agrees to it separately;
-then they are sent only with meal questions. The Money area and the smart home are not sent unless an
+coordinates; the contents of lists or events that nobody asked about. **Allergies and diets** are sent
+only for grown-ups who have agreed to share their own, never for children, and then only with meal
+questions. The Money area and the smart home are not sent unless an
 admin opens them to Ember. Anything typed into a chat, an event, a list or a note is sent as it is when
 Ember needs it, so an address typed into an event's place goes with that event. If someone asks "where is Tom?" and Tom shares his location with the family,
 Ember is given a **place label** ("At School", "Near home") and how long ago, never coordinates.

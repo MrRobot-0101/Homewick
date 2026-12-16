@@ -86,16 +86,6 @@ export function useAgreeToEmber() {
   });
 }
 
-/** An admin agrees to share allergies and diets with Ember (health information: its own yes). */
-export function useAgreeToDietary() {
-  const invalidate = useInvalidate();
-  return useMutation({
-    mutationFn: ({ version }: { version: string }) => api.post<EmberConsentState>('/api/admin/ember/consent/dietary', { version, accept: true }),
-    onSuccess: () => void invalidate(),
-    onError: toastError,
-  });
-}
-
 export function useProviderMutations() {
   const invalidate = useInvalidate();
   const done = (message: string) => () => {

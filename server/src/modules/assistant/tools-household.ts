@@ -86,8 +86,8 @@ import type {
 } from '@homewick/shared';
 import { addDays, weekday } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, plural, shortDate } from './format.js';
-import { DIETARY_NOT_SHARED, plainDislike } from './minimise.js';
-import { dietaryShared } from './consent.js';
+import { DIETARY_NOT_SHARED, dietaryPartlyShared, plainDislike } from './minimise.js';
+import { dietarySharers } from './consent.js';
 import { assistantState } from './state.js';
 import {
   AREA_LABELS,
@@ -174,8 +174,35 @@ const link = (label: string, url: string, kind: AssistantAction['kind'] = 'link'
 /** How Occasions words an age ("Turning 9"). With the birthday's day it would give away the year of birth. */
 const TURNING = /^Turning \d+$/;
 
-/** Is "Let Ember see allergies and diets" on, with its consent recorded? Off unless an admin agreed (consent.ts). */
-const sharesDietary = (ctx: ToolContext): boolean => dietaryShared(assistantState(ctx.app).ember);
+/**
+ * Whose allergies and diets Ember may be told: only the people with their own current yes (consent.ts,
+ * dietary-consent.ts). Read afresh for every tool call, so a withdrawal applies from the next request.
+ *  - `has(id)`: this person's own allergies, diets, health-like dislikes and the warnings about them may be sent;
+ *  - `everyone`: every member of the family has agreed, so free text nobody can attribute (a meal's note, a
+ *    request's note, the planner's notes) may be sent even when it reads like a health note;
+ *  - `covers(eaterIds)`: everyone eating a meal (everyone, when nobody is named) has agreed, for what is about the
+ *    eaters as a group (the allergy check, why a meal was left out).
+ */
+interface Dietary {
+  has: (id: ID) => boolean;
+  any: boolean;
+  everyone: boolean;
+  covers: (eaterIds: ID[]) => boolean;
+  names: string[];
+}
+
+function dietaryOf(ctx: ToolContext): Dietary {
+  const ids = dietarySharers(ctx.app, assistantState(ctx.app).ember);
+  const family = ctx.app.listMembers();
+  const everyone = family.length > 0 && family.every((m) => ids.has(m.id));
+  return {
+    has: (id) => ids.has(id),
+    any: ids.size > 0,
+    everyone,
+    covers: (eaterIds) => (eaterIds.length ? eaterIds.every((id) => ids.has(id)) : everyone),
+    names: family.filter((m) => ids.has(m.id)).map((m) => m.name),
+  };
+}
 
 const NO_INPUT: ToolDef['schema'] = { type: 'object', properties: {}, additionalProperties: false };
 
@@ -196,10 +223,11 @@ const ALLERGY_WORDS = {
 const NEVER_SAFE = 'Never tell anyone a meal is safe or allergy-free: say what is known (allergen found, labels checked by a grown-up, or ingredients not known) and to check the labels before serving.';
 
 /**
- * `dietary` false (allergies and diets not shared with Ember): the warnings and the allergy check are left out, and
- * so is a note that reads like a health note ("no nuts for Sam").
+ * Warnings only about people who agreed to share; the allergy check only when everyone eating agreed; a note that
+ * reads like a health note ("no nuts for Sam") only when the whole family agreed, as nobody can tell whom it is about.
  */
-function mealLite(m: PlannedMeal, names: Map<ID, string>, dietary: boolean): Record<string, unknown> {
+function mealLite(m: PlannedMeal, names: Map<ID, string>, dietary: Dietary): Record<string, unknown> {
+  const warnings = m.warnings.filter((w) => dietary.has(w.memberId));
   return {
     date: m.date,
     day: shortDate(m.date),
@@ -209,9 +237,9 @@ function mealLite(m: PlannedMeal, names: Map<ID, string>, dietary: boolean): Rec
     ...(m.eaterIds.length ? { for: m.eaterIds.map((id) => names.get(id) ?? 'someone') } : m.unassigned ? { for: 'nobody yet — the person it was for has left; a grown-up can choose who is eating' } : {}),
     ...(m.recipe?.totalMinutes ? { minutes: m.recipe.totalMinutes } : {}),
     ...(m.estimatedCost !== null ? { roughCost: gbp(m.estimatedCost) } : {}),
-    ...(m.note && (dietary || plainDislike(m.note)) ? { note: oneLine(m.note, 100) } : {}),
-    ...(dietary && m.warnings.length ? { warnings: m.warnings.map((w) => oneLine(w.message, 120)) } : {}),
-    ...(dietary && m.safetyNote && m.allergyInfo ? { allergyCheck: ALLERGY_WORDS[m.allergyInfo] } : {}),
+    ...(m.note && (dietary.everyone || plainDislike(m.note)) ? { note: oneLine(m.note, 100) } : {}),
+    ...(warnings.length ? { warnings: warnings.map((w) => oneLine(w.message, 120)) } : {}),
+    ...(m.safetyNote && m.allergyInfo && dietary.covers(m.unassigned ? [] : m.eaterIds) ? { allergyCheck: ALLERGY_WORDS[m.allergyInfo] } : {}),
   };
 }
 
@@ -225,20 +253,22 @@ function foodLite(i: Pick<InventoryItem, 'name' | 'place' | 'quantity' | 'unit' 
   };
 }
 
-const requestLite = (r: MealRequest, names: Map<ID, string>, dietary: boolean) => ({
+const requestLite = (r: MealRequest, names: Map<ID, string>, dietary: Dietary) => ({
   meal: oneLine(r.title, 100),
   askedBy: whoIs(names, r.memberId) ?? 'someone',
-  ...(r.note && (dietary || plainDislike(r.note)) ? { note: oneLine(r.note, 100) } : {}),
+  ...(r.note && (dietary.everyone || plainDislike(r.note)) ? { note: oneLine(r.note, 100) } : {}),
 });
 
-/** The standing rule sent with meal data: the allergy rule when allergies are shared, else that they are not. */
-/** Dislikes Ember may see: all of them when dietary needs are shared, else only the ones that are plainly not health notes. */
-const dislikesFor = (dislikes: string[], dietary: boolean): string[] => (dietary ? dislikes : dislikes.filter(plainDislike)).slice(0, 12);
+/** Dislikes Ember may see: all of them for someone who agreed to share, else only the ones that are plainly not health notes. */
+const dislikesFor = (dislikes: string[], shared: boolean): string[] => (shared ? dislikes : dislikes.filter(plainDislike)).slice(0, 12);
 
 /** Why a meal was not planned, when the real reason would say who has an allergy or a diet. */
 const LEFT_OUT_NOT_SHARED = 'Left out by Homewick’s own allergy and diet check. The reason is shown on the Meals page; you are not told it.';
 
-const dietaryRule = (dietary: boolean): Record<string, string> => (dietary ? { allergyRule: NEVER_SAFE } : { dietaryNeeds: DIETARY_NOT_SHARED });
+/** What Ember is told about the people whose allergies and diets it is not given. Nothing when everyone agreed. */
+const notShared = (dietary: Dietary): Record<string, string> => (dietary.everyone ? {} : { dietaryNeeds: dietary.any ? dietaryPartlyShared(dietary.names) : DIETARY_NOT_SHARED });
+/** The standing rule sent with meal data: the allergy rule when some allergies are shared, and what is not shared. */
+const dietaryRule = (dietary: Dietary): Record<string, string> => ({ ...(dietary.any ? { allergyRule: NEVER_SAFE } : {}), ...notShared(dietary) });
 
 const recipes = (ctx: ToolContext): Promise<RecipeSummary[]> =>
   memo(ctx, 'meals.recipes', async () => arr(need(await call<RecipeSummary[]>(ctx, 'GET', '/api/meals/recipes'), 'meals')));
@@ -479,7 +509,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     },
     async run(input: { view?: 'week' | 'today' | 'use_it_up'; weekStart?: string }, ctx) {
       const names = memberNames(ctx);
-      const dietary = sharesDietary(ctx);
+      const dietary = dietaryOf(ctx);
       if (input.view === 'today') {
         const t = need(await call<MealsToday>(ctx, 'GET', '/api/meals/today'), 'meals');
         return {
@@ -501,7 +531,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         const items = arr(u.items);
         return {
           data: {
-            ...(dietary ? {} : dietaryRule(false)),
+            ...notShared(dietary),
             needsUsing: items.slice(0, 25).map(foodLite),
             ...(items.length === 0 ? { note: 'Nothing in the house needs using up soon.' } : {}),
             recipesThatUseIt: arr(u.recipes)
@@ -510,7 +540,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
                 recipe: oneLine(r.recipe.title, 100),
                 uses: r.uses.slice(0, 6),
                 ...(r.recipe.totalMinutes ? { minutes: r.recipe.totalMinutes } : {}),
-                ...(dietary && r.warnings.length ? { warnings: r.warnings.map((w) => oneLine(w.message, 120)) } : {}),
+                ...(r.warnings.some((w) => dietary.has(w.memberId)) ? { warnings: r.warnings.filter((w) => dietary.has(w.memberId)).map((w) => oneLine(w.message, 120)) } : {}),
               })),
           },
         };
@@ -561,9 +591,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const c = need(await call<PlanningContext>(ctx, 'GET', '/api/meals/planning-context', { query: { weekStart } }), 'meal planning');
       const eaterNames = new Map(arr(c.eaters).map((e) => [e.id, e.name]));
       const titles = new Map(arr(c.recipes).map((r) => [r.id, r.title]));
-      const dietary = sharesDietary(ctx);
-      // Allergies and diets not shared: a recipe that does not suit someone is not offered at all, so nothing says whom.
-      const offered = dietary ? arr(c.recipes) : arr(c.recipes).filter((r) => r.unsuitableFor.length === 0);
+      const dietary = dietaryOf(ctx);
+      // A recipe that does not suit someone who has not agreed to share is not offered at all, so nothing says whom.
+      const offered = arr(c.recipes).filter((r) => r.unsuitableFor.every((id) => dietary.has(id)));
       // Recipes that suit everyone first, favourites before the rest: if the list is long, the tail matters least.
       const sorted = [...offered].sort(
         (a, b) => a.unsuitableFor.length - b.unsuitableFor.length || Number(b.favourite || b.favouriteOf.length > 0) - Number(a.favourite || a.favouriteOf.length > 0) || a.title.localeCompare(b.title),
@@ -581,10 +611,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
           eaters: arr(c.eaters).map((e) => ({
             name: e.name,
             ...(e.role === 'child' ? { child: true } : {}),
-            // Health information: only with "Let Ember see allergies and diets" on (consent.ts).
-            ...(dietary && (e.allergies.length || e.otherAllergies.length) ? { allergies: [...e.allergies, ...e.otherAllergies] } : {}),
-            ...(dietary && e.diets.length ? { diets: e.diets } : {}),
-            ...(dislikesFor(e.dislikes, dietary).length ? { dislikes: dislikesFor(e.dislikes, dietary) } : {}),
+            // Health information: only for someone with their own current yes (consent.ts).
+            ...(dietary.has(e.id) && (e.allergies.length || e.otherAllergies.length) ? { allergies: [...e.allergies, ...e.otherAllergies] } : {}),
+            ...(dietary.has(e.id) && e.diets.length ? { diets: e.diets } : {}),
+            ...(dislikesFor(e.dislikes, dietary.has(e.id)).length ? { dislikes: dislikesFor(e.dislikes, dietary.has(e.id)) } : {}),
             ...(e.favouriteRecipeIds.length ? { favourites: e.favouriteRecipeIds.map((id) => titles.get(id)).filter(Boolean).slice(0, 8) } : {}),
           })),
           recipes: sorted.slice(0, LIMIT).map((r) => ({
@@ -596,7 +626,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(r.contains.length ? { contains: r.contains } : {}),
             ...(r.allergyInfo === 'verified' ? { labels: 'checked by a grown-up' } : r.allergyInfo === 'unknown' ? { labels: 'ingredients not known' } : {}),
             ingredients: r.ingredients.slice(0, 6),
-            ...(dietary && r.unsuitableFor.length ? { doesNotSuit: r.unsuitableFor.map((id) => eaterNames.get(id) ?? 'someone') } : {}),
+            ...(r.unsuitableFor.length ? { doesNotSuit: r.unsuitableFor.map((id) => eaterNames.get(id) ?? 'someone') } : {}),
           })),
           ...(sorted.length > LIMIT ? { recipesNote: `Showing ${LIMIT} of ${sorted.length} recipes.` } : {}),
           ...(sorted.length === 0 ? { recipesNote: 'The family has no saved recipes yet — a grown-up can add some (or the starter set) under Meals → Recipes.' } : {}),
@@ -654,9 +684,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       ctx,
     ) {
       const replace = input.replace === true;
-      const dietary = sharesDietary(ctx);
-      // Not shared: a line from the planner is passed on only when it says nothing about allergies or diets.
-      const sayable = (line: string): boolean => dietary || plainDislike(line);
+      const dietary = dietaryOf(ctx);
+      // The planner's lines name no one Ember can check: passed on only when they say nothing about allergies or diets, or everyone agreed.
+      const sayable = (line: string): boolean => dietary.everyone || plainDislike(line);
       const reasons = new Map<string, string>();
       let drafts: ProposedMealInput[];
       let plannerNotes: string[] = [];
@@ -701,6 +731,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         }
       }
 
+      // Who was to eat each meal (nobody named: everyone), to tell whether Ember may hear why one was left out.
+      const eatersOf = new Map(drafts.map((d) => [`${d.date}|${d.slot ?? 'dinner'}`, d.eaterIds ?? []]));
+      const told = (date: string, slot: string): boolean => dietary.covers(eatersOf.get(`${date}|${slot}`) ?? []);
       // Allergy clashes are always skipped by the server and reported back; they are never written.
       const result = need(await call<ApplyPlanResult>(ctx, 'POST', '/api/meals/plan/apply', { body: { meals: drafts, replace, skipAllergyConflicts: true } }), 'meal planning');
       const names = memberNames(ctx);
@@ -710,19 +743,21 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         day: shortDate(s.date),
         slot: s.slot,
         meal: oneLine(s.title, 100),
-        why: dietary ? oneLine(s.reason, 200) : LEFT_OUT_NOT_SHARED,
+        why: told(s.date, s.slot) ? oneLine(s.reason, 200) : LEFT_OUT_NOT_SHARED,
         // Free text (or a recipe with no ingredients) cannot be checked, so it is not planned for someone with an allergy.
-        ...(dietary && UNCHECKED.test(s.reason) ? { note: 'Homewick could not check this one against the allergies, so it was not planned. A grown-up can still add it on the Meals page, where the warning is shown.' } : {}),
+        ...(told(s.date, s.slot) && UNCHECKED.test(s.reason) ? { note: 'Homewick could not check this one against the allergies, so it was not planned. A grown-up can still add it on the Meals page, where the warning is shown.' } : {}),
       }));
       for (const meal of arr(result.applied)) {
         // Belt and braces: if a meal that clashes with an allergy was written all the same, take it out again.
         const allergy = meal.warnings.find((w) => w.kind === 'allergy');
         if (allergy) {
           await call(ctx, 'DELETE', `/api/meals/plan/${enc(meal.id)}`);
-          leftOut.push({ date: meal.date, day: shortDate(meal.date), slot: meal.slot, meal: oneLine(meal.title, 100), why: dietary ? oneLine(allergy.message, 200) : LEFT_OUT_NOT_SHARED });
+          leftOut.push({ date: meal.date, day: shortDate(meal.date), slot: meal.slot, meal: oneLine(meal.title, 100), why: dietary.has(allergy.memberId) ? oneLine(allergy.message, 200) : LEFT_OUT_NOT_SHARED });
         } else applied.push(meal);
       }
       const dietWarnings = arr(result.warnings).filter((w) => w.kind === 'diet' && applied.some((m) => m.date === w.date && m.slot === w.slot));
+      const sharedWarnings = dietWarnings.filter((w) => dietary.has(w.memberId));
+      const otherWarnings = dietWarnings.length - sharedWarnings.length;
 
       const actions: AssistantAction[] = [];
       if (applied.length === 1) {
@@ -744,11 +779,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(reasons.get(`${m.date}|${m.slot}`) ? { why: oneLine(reasons.get(`${m.date}|${m.slot}`) as string, 140) } : {}),
           })),
           ...(leftOut.length ? { leftOut, tell: 'Tell the person which meals were left out and why. Do not say they were planned.' } : {}),
-          ...(dietary ? {} : dietaryRule(false)),
-          ...(dietWarnings.length
-            ? dietary
-              ? { dietWarnings: dietWarnings.map((w) => ({ date: w.date, meal: oneLine(w.title, 80), warning: oneLine(w.message, 140) })) }
-              : { checkOnTheMealsPage: `Homewick has a warning about ${plural(dietWarnings.length, 'meal')} it planned. Tell the person to look at the Meals page, where the warnings are shown.` }
+          ...notShared(dietary),
+          ...(sharedWarnings.length ? { dietWarnings: sharedWarnings.map((w) => ({ date: w.date, meal: oneLine(w.title, 80), warning: oneLine(w.message, 140) })) } : {}),
+          ...(otherWarnings
+            ? { checkOnTheMealsPage: `Homewick has ${plural(otherWarnings, sharedWarnings.length ? 'other warning' : 'warning')} about meals it planned. Tell the person to look at the Meals page, where the warnings are shown.` }
             : {}),
           ...(plannerNotes.length ? { notes: plannerNotes } : {}),
           ...costLine,
