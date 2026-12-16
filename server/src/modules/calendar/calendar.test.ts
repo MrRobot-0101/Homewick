@@ -1123,12 +1123,12 @@ describe('ICS export', () => {
     });
     expect(back.find((e) => e.uid === `${camp.id}@homewick`)).toMatchObject({ allDay: true, start: '2026-07-10', end: '2026-07-12' });
 
-    // Importing our own export updates rather than duplicates.
+    // Importing our own export neither duplicates nor changes the events that are already here.
     const reimport = await upload(res.body);
-    expect(reimport.body).toEqual({ imported: 3, added: 0, updated: 3 });
-    // So does an export from before 0.8.7, whose UIDs end in @hearth.
+    expect(reimport.body).toEqual({ imported: 0, added: 0, updated: 0 });
+    // Nor does an export from before 0.8.7, whose UIDs end in @hearth.
     const older = await upload(res.body.replace(/@homewick/g, '@hearth'));
-    expect(older.body).toEqual({ imported: 3, added: 0, updated: 3 });
+    expect(older.body).toEqual({ imported: 0, added: 0, updated: 0 });
     expect((await list('2026-07-10', '2026-07-10')).filter((o) => o.title.startsWith('Camping'))).toHaveLength(1);
   });
 
@@ -1296,5 +1296,105 @@ describe('notifications', () => {
     };
     const res = await t.api('POST', '/api/events', { title: 'Still fine', start: '2027-06-10T14:00:00.000Z', end: '2027-06-10T14:30:00.000Z' });
     expect(res.status).toBe(200);
+  });
+});
+
+/* ──────────────────────── Who can see and change what ───────────────────── */
+
+describe('access by role', () => {
+  const secret = 'https://calendar.example.com/private-SECRETTOKEN/basic.ics';
+
+  it('shows a subscribed calendar’s address to grown-ups only, and never repeats it in an error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (..._args: any[]) => { throw new Error(`connect failed for ${secret}`); }));
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const display = await displayCookie();
+    const made = await t.api<CalendarFeed>('POST', '/api/calendar/feeds', { name: 'School', url: secret });
+    expect(made.body.lastError).toMatch(/^Could not reach/);
+
+    for (const [who, cookie] of [['admin', t.cookie], ['adult', adult.cookie]] as const) {
+      const feeds = (await as(cookie)<CalendarFeed[]>('GET', '/api/calendar/feeds')).body;
+      expect(feeds[0], who).toMatchObject({ name: 'School', url: secret });
+    }
+    for (const [who, cookie] of [['child', child.cookie], ['display', display]] as const) {
+      const res = await as(cookie)<CalendarFeed[]>('GET', '/api/calendar/feeds');
+      expect(res.status, who).toBe(200);
+      expect(res.body[0], who).toMatchObject({ id: made.body.id, name: 'School', eventCount: 0 });
+      expect(res.body[0], who).not.toHaveProperty('url');
+      expect(res.body[0].lastError, who).toBe('This calendar could not be read.');
+      expect(JSON.stringify(res.body), who).not.toContain('SECRETTOKEN');
+    }
+    // "Sync now" answers with the same row, so it follows the same rule.
+    const synced = await as(child.cookie)<CalendarFeed>('POST', `/api/calendar/feeds/${made.body.id}/sync`);
+    expect(synced.status).toBe(200);
+    expect(JSON.stringify(synced.body)).not.toContain('SECRETTOKEN');
+    expect(synced.body).not.toHaveProperty('url');
+  });
+
+  it('lets a child change only an event they made or are named on, like deleting', async () => {
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const base = { start: '2026-07-01T10:00:00.000Z', end: '2026-07-01T11:00:00.000Z' };
+    const grownUps = (await as(adult.cookie)<CalendarEvent>('POST', '/api/events', { title: 'Dentist', ...base })).body;
+    const named = (await as(adult.cookie)<CalendarEvent>('POST', '/api/events', { title: 'Swimming', memberIds: [sam.member.id], ...base })).body;
+    const mine = (await as(sam.cookie)<CalendarEvent>('POST', '/api/events', { title: 'Sleepover', ...base })).body;
+
+    // A grown-up's event: no change, and no way of adding themselves so as to delete it afterwards.
+    const take = await as(sam.cookie)('PATCH', `/api/events/${grownUps.id}`, { title: 'x', memberIds: [sam.member.id] });
+    expect(take.status).toBe(403);
+    expect((await as(sam.cookie)('DELETE', `/api/events/${grownUps.id}`)).status).toBe(403);
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${grownUps.id}`)).body).toMatchObject({ title: 'Dentist', memberIds: [] });
+    expect((await as(kit.cookie)('PATCH', `/api/events/${named.id}`, { title: 'x' })).status).toBe(403);
+
+    expect((await as(sam.cookie)('PATCH', `/api/events/${named.id}`, { title: 'Swim club' })).status).toBe(200);
+    expect((await as(sam.cookie)('PATCH', `/api/events/${mine.id}`, { title: 'Sleepover at Kit’s' })).status).toBe(200);
+    // Grown-ups change anything; a wall display cannot write at all.
+    expect((await as(adult.cookie)('PATCH', `/api/events/${grownUps.id}`, { title: 'Dentist 2' })).status).toBe(200);
+    expect((await t.api('PATCH', `/api/events/${named.id}`, { title: 'Swimming' })).status).toBe(200);
+    expect((await as(await displayCookie())('PATCH', `/api/events/${grownUps.id}`, { title: 'x' })).status).toBe(403);
+  });
+
+  it('never lets an import replace an event it did not bring in, and writes it to the activity log', async () => {
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const handmade = await create({ title: 'Parents’ evening', start: '2026-07-02T17:00:00.000Z', end: '2026-07-02T18:00:00.000Z' });
+    const file = (uid: string, title: string) =>
+      ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTART:19990101T100000Z', 'DTEND:19990101T110000Z', `SUMMARY:${title}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+
+    // Naming an event by Homewick's own id changes nothing (and adds no copy).
+    for (const [who, cookie] of [['child', sam.cookie], ['adult', adult.cookie], ['admin', t.cookie]] as const) {
+      expect((await upload(file(`${handmade.id}@homewick`, 'gone'), cookie)).body, who).toEqual({ imported: 0, added: 0, updated: 0 });
+    }
+    expect((await t.api<CalendarEvent>('GET', `/api/events/${handmade.id}`)).body).toMatchObject({ title: 'Parents’ evening', start: '2026-07-02T17:00:00.000Z' });
+
+    // What a grown-up imported is theirs: a child cannot refresh it, the grown-up can.
+    expect((await upload(file('club@school', 'Chess club'), adult.cookie)).body).toEqual({ imported: 1, added: 1, updated: 0 });
+    expect((await upload(file('club@school', 'Hijacked'), sam.cookie)).body).toEqual({ imported: 0, added: 0, updated: 0 });
+    expect((await upload(file('club@school', 'Chess club (Weds)'), adult.cookie)).body).toEqual({ imported: 1, added: 0, updated: 1 });
+    // A child's own import stays theirs to refresh.
+    expect((await upload(file('mine@school', 'Choir'), sam.cookie)).body).toEqual({ imported: 1, added: 1, updated: 0 });
+    expect((await upload(file('mine@school', 'Choir (Thurs)'), sam.cookie)).body).toEqual({ imported: 1, added: 0, updated: 1 });
+    expect((await list('1999-01-01', '1999-01-02')).map((o) => o.title).sort()).toEqual(['Chess club (Weds)', 'Choir (Thurs)']);
+
+    const log = (await t.api<{ entries: { summary: string }[] }>('GET', '/api/activity?module=calendar')).body.entries.map((i) => i.summary);
+    expect(log).toEqual(expect.arrayContaining(['Jo imported 1 event from a calendar file', 'Sam imported 1 event from a calendar file']));
+  });
+
+  it('tells a wall display the day of a birthday, never the year or an age', async () => {
+    const sam = await t.api('POST', '/api/members', { parentPin: TEST_PIN, name: 'Sam', role: 'child', birthday: '2018-03-14' });
+    const display = await displayCookie();
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+
+    const seen = (await as(display)<EventOccurrence[]>('GET', '/api/events?from=2026-03-01&to=2026-03-31')).body.filter((o) => o.source === 'birthday');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ title: "🎂 Sam's birthday", start: '2026-03-14', end: '2026-03-14', occurrenceStart: '2026-03-14', description: '' });
+    expect(JSON.stringify(seen)).not.toContain('2018');
+    expect((await as(display)('GET', `/api/events/birthday-${sam.body.id}`)).status).toBe(404);
+
+    // Everyone else is unchanged.
+    const full = (await as(adult.cookie)<EventOccurrence[]>('GET', '/api/events?from=2026-03-01&to=2026-03-31')).body.find((o) => o.source === 'birthday')!;
+    expect(full).toMatchObject({ start: '2018-03-14', description: 'Sam turns 8' });
+    expect((await as(adult.cookie)('GET', `/api/events/birthday-${sam.body.id}`)).status).toBe(200);
   });
 });

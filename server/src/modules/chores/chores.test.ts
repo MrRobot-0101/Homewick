@@ -10,8 +10,12 @@ beforeEach(async () => {
   t = await createTestApp();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await t.close();
 });
+
+/** Pretend it is this moment (the clock only): ticks are only accepted for today and a short while back. */
+const clock = (iso: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(iso) });
 
 /** Inject as someone other than the admin. */
 async function as<T = any>(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) {
@@ -377,6 +381,7 @@ describe('schedule', () => {
 
 describe('completing chores', () => {
   it('completes, is idempotent, and can be undone', async () => {
+    clock('2026-02-03T12:00:00Z');
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 3 });
     const publish = vi.spyOn(t.app.bus, 'publish');
 
@@ -418,6 +423,7 @@ describe('completing chores', () => {
   });
 
   it('rejects dates the chore is not due on, bad input and unknown chores', async () => {
+    clock('2026-04-13T12:00:00Z');
     const weekly = await createChore({ title: 'Mow', rrule: 'FREQ=WEEKLY', startDate: '2026-04-06' });
     const oneOff = await createChore({ title: 'Gutters', startDate: '2026-04-10' });
 
@@ -438,6 +444,7 @@ describe('completing chores', () => {
   });
 
   it('lets an adult say who did it, but a child only ever ticks as themselves', async () => {
+    clock('2026-02-03T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const kit = await t.addMember({ name: 'Kit', role: 'child' });
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
@@ -466,6 +473,7 @@ describe('completing chores', () => {
   });
 
   it('lets a wall display tick chores off for a named member', async () => {
+    clock('2026-02-03T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const display = await displayCookie();
     const anyone = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
@@ -495,6 +503,7 @@ describe('completing chores', () => {
   });
 
   it('tracks each assignee of a multi-assignee fixed chore separately', async () => {
+    clock('2026-08-02T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const kit = await t.addMember({ name: 'Kit', role: 'child' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
@@ -546,6 +555,7 @@ describe('completing chores', () => {
   });
 
   it('tells grown-ups when a child finishes a chore, and survives a broken notifier', async () => {
+    clock('2026-02-04T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
@@ -585,6 +595,7 @@ describe('leaderboard', () => {
   let cal: { member: Member; cookie: string };
 
   beforeEach(async () => {
+    clock('2026-02-03T12:00:00Z');
     bea = await t.addMember({ name: 'Bea', role: 'adult' });
     cal = await t.addMember({ name: 'Cal', role: 'child' });
   });
