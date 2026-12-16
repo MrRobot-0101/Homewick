@@ -770,7 +770,8 @@ the family calendar for everyone, like any other event.
   switch on), for events that came from Google and for events Homewick sent
   there.
 - **Not sent to Google:** events that were already in Homewick before you
-  connected; events imported from a `.ics` file (unless you later edit one);
+  connected, or imported from a `.ics` file, until one of them is changed in
+  Homewick (then it goes, if it matches the rule above);
   events from subscribed calendar links; birthdays; and events that do not
   include a connected adult. An event that came from one person's Google
   calendar is never copied into another person's.
