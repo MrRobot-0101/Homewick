@@ -102,12 +102,28 @@ function walk(headers: Map<string, string>, body: string, out: { text: string[];
   else if (type.startsWith('text/plain')) out.text.push(decodePart(headers, body));
 }
 
+/**
+ * Is this block made only of header lines ("Name: value") and their folded continuations (lines starting with a
+ * space or tab)? Checked one line at a time, so the work grows with the length of the text and no faster.
+ */
+export function isHeaderBlock(block: string): boolean {
+  const lines = block.split(/\r?\n/);
+  if (lines[lines.length - 1] === '') lines.pop();
+  if (lines.length === 0) return false;
+  let seenHeader = false;
+  for (const line of lines) {
+    if (/^[\w-]+:/.test(line)) seenHeader = true;
+    else if (!seenHeader || !/^[ \t]/.test(line)) return false;
+  }
+  return true;
+}
+
 /** Read a raw .eml or plain pasted text. */
 export function parseEmail(raw: string): ParsedEmail {
   const input = raw.replace(/^﻿/, '');
   const split = /\r?\n\r?\n/.exec(input);
   const headBlock = split ? input.slice(0, split.index) : '';
-  const looksLikeEml = !!split && /^(?:[\w-]+:.*(?:\r?\n[ \t].*)*\r?\n?)+$/.test(headBlock) && /^(?:subject|from|mime-version|content-type|received|date|to|return-path|delivered-to):/im.test(headBlock);
+  const looksLikeEml = !!split && isHeaderBlock(headBlock) && /^(?:subject|from|mime-version|content-type|received|date|to|return-path|delivered-to):/im.test(headBlock);
   if (!looksLikeEml) {
     const isHtml = /<(?:html|body|table|div|p|a)\b/i.test(input);
     const firstLine = (isHtml ? htmlToText(input) : input).trim().split(/\r?\n/)[0] ?? '';
