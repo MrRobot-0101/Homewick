@@ -7,7 +7,7 @@ import type { AuthStatus, DeviceSession, DisplayInfo, DisplayLink, HouseholdSett
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
-import { isWeakPin, Limiter, requireStepUp } from './auth.js';
+import { isWeakPin, Limiter, requireStepUp, storedCode } from './auth.js';
 import { plusLicence, TEST_KEYS } from '../test/licence-fixtures.js';
 
 // Every PIN check is a deliberate scrypt hash, so these tests are slower than most.
@@ -339,17 +339,19 @@ describe('wrong-PIN limits', () => {
     expect(JSON.stringify(lines)).not.toContain('1357');
   });
 
-  it('locks a client address that tries many people', async () => {
+  it('pauses a device that tries many people, wherever it connects from', async () => {
     const people: Member[] = [];
     for (const name of ['A', 'B', 'C', 'D']) people.push((await t.addMember({ name, role: 'adult' })).member);
     const from = { 'x-forwarded-for': '203.0.113.9' };
+    const other = await t.newDevice();
     let last = 0;
     for (let i = 0; i < 15; i++) last = (await login(t, people[i % 4]!.id, '1357', from)).status;
     expect(last).toBe(429);
-    // That address is paused for everyone, including the admin with the right PIN…
+    // That device is paused for everyone, including the admin with the right PIN, and changing address does not help…
     expect((await login(t, t.admin.id, TEST_PIN, from)).status).toBe(429);
-    // …while another address is not.
-    expect((await login(t, t.admin.id, TEST_PIN, { 'x-forwarded-for': '198.51.100.4' })).status).toBe(200);
+    expect((await login(t, t.admin.id, TEST_PIN, { 'x-forwarded-for': '198.51.100.4' })).status).toBe(429);
+    // …while another trusted device is not (core/pin-limits.test.ts covers the rest).
+    expect((await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: other.cookie }, payload: { memberId: t.admin.id, pin: TEST_PIN } })).statusCode).toBe(200);
   });
 
   it('escalates: each lock lasts twice as long as the one before', () => {
@@ -422,7 +424,7 @@ describe('PIN reset links', () => {
     const first = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).body;
     const second = (await t.api<PinResetLink>('POST', `/api/members/${sam.member.id}/reset-pin`, { parentPin: TEST_PIN })).body;
     expect((await call(t.app, null, 'GET', `/api/auth/invites/${first.code}`)).status).toBe(410);
-    t.app.db.prepare('UPDATE invites SET expires_at = ? WHERE code = ?').run(new Date(Date.now() - 1000).toISOString(), second.code);
+    t.app.db.prepare('UPDATE invites SET expires_at = ? WHERE code = ?').run(new Date(Date.now() - 1000).toISOString(), storedCode(second.code));
     expect((await call(t.app, null, 'POST', '/api/auth/join', { code: second.code, pin: '739104' })).status).toBe(410);
     expect((await login(t, sam.member.id, TEST_PIN)).status).toBe(200);
   });

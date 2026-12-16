@@ -14,7 +14,7 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import type { AuthStatus, Member, TrustedDevicesView } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import { createTestApp, cookieFrom, deviceOnly as deviceOnlyOf, TEST_PIN, type TestApp } from '../test/helpers.js';
-import { authMigrations, createResetLink, hashPin, RECOVERY_MINUTES } from './auth.js';
+import { authMigrations, createResetLink, hashPin, RECOVERY_MINUTES, storedCode } from './auth.js';
 import { isDatePin, isWeakPin, pinProblem, verifyPin } from './pins.js';
 import { TrustProxyError } from './proxy.js';
 import { newPairCode, normaliseCode } from './trust.js';
@@ -845,7 +845,7 @@ describe('child profiles and device approvals are independent', () => {
   it('an older "someone new" invite with no role saved makes a child, never a grown-up', async () => {
     const invite = await t.api('POST', '/api/auth/invites', { parentPin: TEST_PIN });
     // As an invite made before the role was saved.
-    t.app.db.prepare('UPDATE invites SET role = NULL WHERE code = ?').run(invite.body.code);
+    t.app.db.prepare('UPDATE invites SET role = NULL WHERE code = ?').run(storedCode(invite.body.code));
     expect((await new Browser(t.app).send('GET', `/api/auth/invites/${invite.body.code}`)).body.newRole).toBe('child');
     const joined = await new Browser(t.app, '', PHONE).send('POST', '/api/auth/join', { code: invite.body.code, member: { name: 'Sam', role: 'adult' }, pin: '739104' });
     expect(joined.status).toBe(200);
@@ -1037,12 +1037,12 @@ describe('first parent, first device, and recovery', () => {
     expect(minutes).toBeLessThanOrEqual(RECOVERY_MINUTES);
     expect(recovery.code.length).toBeGreaterThanOrEqual(22);
     // Past its time it does nothing.
-    app.db.prepare('UPDATE invites SET expires_at = ? WHERE code = ?').run(new Date(Date.now() - 1000).toISOString(), recovery.code);
+    app.db.prepare('UPDATE invites SET expires_at = ? WHERE code = ?').run(new Date(Date.now() - 1000).toISOString(), storedCode(recovery.code));
     expect((await new Browser(app, '', PHONE).send('POST', '/api/auth/join', { code: recovery.code, pin: '918273' })).status).toBe(410);
     // The app's own reset link for an admin is an ordinary reset: the device it is opened on still needs approving.
     const jo = await first.send('POST', '/api/members', { name: 'Jo', role: 'admin', pin: '582913', parentPin: '739104' });
     const reset = await first.send('POST', `/api/members/${jo.body.id}/reset-pin`, { parentPin: '739104' });
-    expect((app.db.prepare('SELECT kind FROM invites WHERE code = ?').get(reset.body.code) as { kind: string }).kind).toBe('reset');
+    expect((app.db.prepare('SELECT kind FROM invites WHERE code = ?').get(storedCode(reset.body.code)) as { kind: string }).kind).toBe('reset');
     const joined = await new Browser(app, '', PHONE).send('POST', '/api/auth/join', { code: reset.body.code, pin: '918273' });
     expect(joined.body.session).toBeNull();
     expect(joined.body.device.status).toBe('pending');

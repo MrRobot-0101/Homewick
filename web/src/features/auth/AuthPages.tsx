@@ -217,7 +217,7 @@ export function SetupPage() {
             hint={
               status.cloud
                 ? 'It is in your Homewick Cloud welcome email.'
-                : 'Ask whoever installed Homewick.'
+                : 'It is in the server’s log, printed when Homewick starts. Or ask whoever installed Homewick.'
             }
           >
             <TextInput value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" required />

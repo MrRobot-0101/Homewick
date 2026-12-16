@@ -941,7 +941,8 @@ async function main(): Promise<number> {
       longitude: HOME.longitude,
       timezone: TZ,
     };
-    const res = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: setup });
+    // A server started for seeding may have made itself a setup code: the seed is run by whoever runs the server.
+    const res = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { ...setup, ...(app.config.setupToken ? { setupToken: app.config.setupToken } : {}) } });
     if (res.statusCode !== 200) {
       console.error(`Could not create the household: ${describeFailure('POST', '/api/auth/setup', res.statusCode, res.body)}`);
       return 1;

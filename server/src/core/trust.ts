@@ -169,6 +169,8 @@ export interface DeviceStore {
   fromRequest(req: FastifyRequest): DeviceRow | null;
   /** A trusted device still holding the cookie under its name from before 0.8.7: give it the new name too. */
   carryOver(req: FastifyRequest, reply: FastifyReply): void;
+  /** Send a trusted device its cookie again, with a full life from now. */
+  renew(req: FastifyRequest, reply: FastifyReply): void;
   /** Issue this device its credential (a new cookie); the old credential, if any, stops working. */
   issue(req: FastifyRequest, reply: FastifyReply, id: string): void;
   touch(id: string): void;
@@ -200,12 +202,20 @@ export function createDeviceStore(app: FastifyInstance): DeviceStore {
       const token = req.cookies[DEVICE_COOKIE] ?? req.cookies[LEGACY_DEVICE_COOKIE];
       if (!token || token.length > 100) return null;
       const row = q.byToken.get(sha256(token)) as DeviceRow | undefined;
-      return row && row.status === 'approved' ? row : null;
+      if (!row || row.status !== 'approved') return null;
+      // A browser from before trusted devices that its admin never confirmed is trusted only for its transition
+      // time, whether or not the tidy-up has run since.
+      if (row.requested_via === 'migrated' && !row.decided_at && row.expires_at && row.expires_at < nowIso()) return null;
+      return row;
     },
     carryOver(req, reply) {
       // The old cookie stays until it expires, so going back to an earlier release keeps the device trusted.
       const old = req.cookies[LEGACY_DEVICE_COOKIE];
       if (old && !req.cookies[DEVICE_COOKIE]) setCookie(req, reply, DEVICE_COOKIE, old, DEVICE_COOKIE_DAYS);
+    },
+    renew(req, reply) {
+      const held = req.cookies[DEVICE_COOKIE];
+      if (held && held.length <= 100) setCookie(req, reply, DEVICE_COOKIE, held, DEVICE_COOKIE_DAYS);
     },
     issue(req, reply, id) {
       const token = randomToken();
@@ -254,8 +264,26 @@ export interface Trust {
   verifyMigrated(device: DeviceRow, memberId: ID): void;
   /** Mark requests, and devices from before trusted devices, whose time is up as expired. */
   expireOld(): void;
+  /** Throws 429 if `request` would be refused for this device right now. Changes nothing. */
+  ensureCanRequest(req: FastifyRequest): void;
   /** Approve a device for setup or recovery (the household's own server vouched for it) and issue its credential. */
   approveHere(req: FastifyRequest, reply: FastifyReply, opts: { via: 'setup' | 'recovery' | 'demo'; requestedBy: ID | null; kind?: 'member' | 'display' }): DeviceRow;
+}
+
+/**
+ * The key an address is counted under. One home or phone connection has a single IPv4 address but a whole block
+ * of IPv6 ones (a /64), so IPv6 addresses are counted by their block: changing the last half of the address does
+ * not give anyone a fresh allowance.
+ */
+export function clientKey(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  const [head = '', tail = ''] = ip.toLowerCase().split('%')[0]!.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const full = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${full.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
@@ -354,6 +382,11 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   /* ───────────── Limits on asking (no PINs involved: just stop floods) ───────────── */
   const asks = new Map<string, number[]>();
+  /** Would one more ask go over the limit? Counts nothing. */
+  const atLimit = (key: string, limit: number, windowMs: number) => {
+    const now = Date.now();
+    return (asks.get(key) ?? []).filter((t) => now - t < windowMs).length >= limit;
+  };
   const tooMany = (key: string, limit: number, windowMs: number) => {
     const now = Date.now();
     const list = (asks.get(key) ?? []).filter((t) => now - t < windowMs);
@@ -368,25 +401,34 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   };
   /** Pending requests a household can hold at once (expired ones, and browsers from before trusted devices, do not count). */
   const MAX_PENDING = 30;
-  const pendingCount = () => (db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending' AND requested_via != 'migrated'`).get() as { n: number }).n;
+  // Pairing codes are not counted here: anyone can ask for one, nobody is told, and each lasts ten minutes. They
+  // have a ceiling of their own, so a flood of them can never use up the room for requests a parent has to answer.
+  const pendingCount = () => (db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending' AND requested_via NOT IN ('migrated', 'code')`).get() as { n: number }).n;
+  const MAX_PENDING_CODES = 200;
+  const pendingCodes = () => (db.prepare(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending' AND requested_via = 'code'`).get() as { n: number }).n;
 
   /* ───────────── Asking with a name and PIN (from a device nobody has approved) ───────────── */
   // These limits are separate from sign-in on trusted devices, so someone who only knows the address
   // cannot lock a parent out of their own phone by guessing.
-  type Bucket = { fails: number[]; lockUntil: number; level: number };
+  type Bucket = { fails: number[]; lockUntil: number; level: number; lastAt: number };
   const untrusted = new Map<string, Bucket>();
   const lockedFor = (key: string) => Math.max(0, (untrusted.get(key)?.lockUntil ?? 0) - Date.now());
-  const failUntrusted = (key: string, limit: number, baseMs: number) => {
+  /** `escalate: false` keeps every pause the same length (a brake on a flood, not a punishment that grows). */
+  const failUntrusted = (key: string, limit: number, baseMs: number, escalate = true) => {
     const now = Date.now();
-    const b = untrusted.get(key) ?? { fails: [], lockUntil: 0, level: 0 };
+    let b = untrusted.get(key) ?? { fails: [], lockUntil: 0, level: 0, lastAt: now };
+    // A quiet day forgets how far the pauses had grown.
+    if (now - b.lastAt > DAY && b.lockUntil < now) b = { fails: [], lockUntil: 0, level: 0, lastAt: now };
     b.fails = b.fails.filter((t) => now - t < 3_600_000);
     b.fails.push(now);
+    b.lastAt = now;
     if (b.fails.length >= limit) {
       b.lockUntil = now + Math.min(baseMs * 2 ** b.level, DAY);
-      b.level += 1;
+      if (escalate) b.level += 1;
       b.fails = [];
     }
     untrusted.set(key, b);
+    if (untrusted.size > 5000) for (const [k, v] of untrusted) if (v.lockUntil < now && now - v.lastAt > DAY) untrusted.delete(k);
   };
 
   /* ───────────── Routes for the device that is asking ───────────── */
@@ -400,12 +442,12 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if ((db.prepare('SELECT COUNT(*) AS n FROM members').get() as { n: number }).n === 0) throw httpError(409, 'not_setup', 'This household is not set up yet');
     if (store.fromRequest(req)) throw httpError(409, 'already_trusted', 'This device is already trusted');
     const body = parse(requestBody, req.body);
-    const ip = String(req.ip ?? '');
+    const ip = clientKey(String(req.ip ?? ''));
     expireOld();
     const pending = pendingCount();
 
     if (body.via === 'code') {
-      if (tooMany(`code:${ip}`, 10, 3_600_000) || tooMany('code:all', 120, 3_600_000) || pending >= MAX_PENDING) {
+      if (tooMany(`code:${ip}`, 10, 3_600_000) || tooMany('code:all', 600, 3_600_000) || pendingCodes() >= MAX_PENDING_CODES) {
         throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
       }
       const pairCode = newPairCode();
@@ -423,17 +465,22 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     // Checked here, not with the sign-in limits: a wrong guess from a device nobody has approved never
     // locks the person out of the devices they already use.
     let who: (typeof matches)[number] | null = null;
+    let checked = false;
     for (const m of matches) {
       if (lockedFor(`member:${m.id}`) > 0) continue;
+      checked = true;
       if (verifyPin(body.pin, m.pin_hash!)) {
         who = m;
         break;
       }
     }
-    if (!matches.length) verifyNothing(body.pin);
+    // The same work whether the name is unknown, known, or known and paused.
+    if (!checked) verifyNothing(body.pin);
     if (!who) {
       failUntrusted(ipKey, 5, 15 * 60_000);
-      failUntrusted('all', 30, 15 * 60_000);
+      // Across every address: a brake on a flood of guesses, short and never growing, so that people who only
+      // know the household's address cannot keep the name-and-PIN way in shut for everyone.
+      failUntrusted('all', 120, 5 * 60_000, false);
       for (const m of matches) failUntrusted(`member:${m.id}`, 5, 15 * 60_000);
       deps.activity(req, { action: 'device-request-refused', recordType: 'device', recordId: null, summary: `A device that is not trusted tried to sign in and was refused (${describeDevice(String(req.headers['user-agent'] ?? '')).device})`, memberId: null });
       throw httpError(401, 'not_recognised', 'That name and PIN were not recognised.');
@@ -646,7 +693,12 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   const standing: Trust['standing'] = (req, reply) => {
     const trusted = req.homewickDevice;
-    if (trusted) return { status: 'approved', kind: trusted.kind, via: trusted.requested_via, expiresAt: null };
+    if (trusted) {
+      // The app asks for its standing whenever it starts: the device's cookie is sent again with its full life,
+      // so a device in regular use stays trusted and one left unused for 400 days has to be approved again.
+      store.renew(req, reply);
+      return { status: 'approved', kind: trusted.kind, via: trusted.requested_via, expiresAt: null };
+    }
     const token = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (!token || token.length > 100) return { status: 'none' };
     expireOld();
@@ -706,10 +758,14 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       deps.activity(null, { action: 'device-approved', recordType: 'device', recordId: device.id, summary: `${memberName(memberId) ?? 'An admin'} confirmed their PIN on ${label(device)}, signed in before trusted devices: it stays trusted`, memberId });
       app.bus.publish('members');
     },
+    ensureCanRequest(req) {
+      expireOld();
+      if (pendingCount() >= MAX_PENDING || atLimit(`req:${clientKey(String(req.ip ?? ''))}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+    },
     request(req, reply, opts) {
       expireOld();
       const pending = pendingCount();
-      if (pending >= MAX_PENDING || tooMany(`req:${req.ip}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+      if (pending >= MAX_PENDING || tooMany(`req:${clientKey(String(req.ip ?? ''))}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
       const row = insertPending(req, reply, { ...opts, minutes: opts.minutes ?? REQUEST_MINUTES });
       deps.activity(req, {
         action: 'device-requested',
