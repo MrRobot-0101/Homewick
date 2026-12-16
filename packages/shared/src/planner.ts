@@ -458,6 +458,16 @@ export interface TasteProfile {
   onboarded: boolean;
   /** Demo only: the learned topics are fixed samples; nothing is learned from visitors. */
   sample?: boolean;
+  /** A child nobody has turned learning on for: only an admin can (Discover settings). Learning is off until then. */
+  needsParent?: boolean;
+}
+
+/** GET /api/discover/planner/children (admins): each child and whether an admin has turned learning on for them. */
+export interface ChildLearning {
+  memberId: ID;
+  name: string;
+  /** Off unless an admin turned it on. Off also removes what was learned and stops suggestions for that child. */
+  learning: boolean;
 }
 
 export type TasteExplicitInput = Partial<TasteExplicit>;

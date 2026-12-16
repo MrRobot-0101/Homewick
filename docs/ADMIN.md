@@ -316,8 +316,16 @@ connect one.
 
 ## Location sharing
 
-Location sharing is each person's own choice, in **Settings → Location**.
-Nobody can switch it on for someone else, admins included.
+Location sharing is each grown-up's own choice, in **Settings → Location**.
+Nobody can switch it on for another grown-up, admins included.
+
+**Children.** A child's sharing is off, and a child cannot switch it on
+themselves. An admin switches it on for them under **Settings → Location →
+Children**. The child is told with a notification, sees the sharing sign in
+the app, and can switch it off again at any time. Their phone still asks its
+own permission before it sends anything. To begin with only the grown-ups
+receive it. A child who was already sharing before 0.9.2 carries on until they
+or an admin switch it off.
 
 - **Who can see where I am:** **Everyone**, **Grown-ups**, **Chosen** (pick
   people) or **Only me**. The page lists exactly who receives it. Grown-ups

@@ -10,6 +10,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type {
+  ChildLocationSharing,
   EventOccurrence,
   ID,
   LocationAdminSettings,
@@ -450,8 +451,12 @@ export function createLocationEngine(app: FastifyInstance) {
       recipients: recipientsOf(memberId, p, now),
       lastSharedAt: last?.received_at ?? null,
       keptForHours: retentionHours(),
+      ...(isChild(memberId) && !p.sharing ? { needsParent: true } : {}),
     };
   }
+
+  const isChild = (memberId: ID): boolean => app.listMembers().find((m) => m.id === memberId)?.role === 'child';
+  const actorId = (a: Actor): ID | null => ('auth' in a ? (a.auth?.memberId ?? null) : a.memberId);
 
   const AUDIENCE_TEXT: Record<LocationShareWith, string> = {
     everyone: 'everyone in the family',
@@ -467,11 +472,15 @@ export function createLocationEngine(app: FastifyInstance) {
   }
 
   /**
-   * Change the caller's OWN prefs (there is no way to change anyone else's: nobody, an admin included, can
-   * switch on someone else's sharing). Turning sharing off, or pausing it, deletes the stored position at once.
+   * Change the caller's OWN prefs. Nobody, an admin included, can switch on another grown-up's sharing.
+   * Turning sharing off, or pausing it, deletes the stored position at once.
+   *
+   * Children (0.9.2): a child's sharing is off until an admin turns it on for them (`setChildSharing`), and a
+   * child cannot turn it on themselves. The child can always turn it off, pause it and choose who receives it.
    */
-  function setPrefs(memberId: ID, patch: LocationPrefsInput, actor: Actor = { memberId }, now = new Date()): LocationPrefs {
+  function setPrefs(memberId: ID, patch: LocationPrefsInput, actor: Actor = { memberId }, now = new Date(), byAdmin = false): LocationPrefs {
     const before = storedPrefs(memberId);
+    if (patch.sharing === true && !before.sharing && !byAdmin && isChild(memberId)) throw forbidden('A parent or guardian can turn on location sharing for you');
     const next: StoredPrefs = { ...before };
     if (patch.sharing !== undefined) next.sharing = patch.sharing;
     if (patch.travelMode !== undefined) next.travelMode = patch.travelMode;
@@ -513,6 +522,43 @@ export function createLocationEngine(app: FastifyInstance) {
     return getPrefs(memberId, now);
   }
 
+  /** GET /api/location/children (admins): each child and whether they share. Never where anyone is. */
+  function childSharing(now = new Date()): ChildLocationSharing[] {
+    return app
+      .listMembers()
+      .filter((m) => m.role === 'child')
+      .map((m) => {
+        const p = storedPrefs(m.id);
+        return { memberId: m.id, name: m.name, sharing: p.sharing, state: stateOf(p, now), shareWith: p.shareWith };
+      });
+  }
+
+  /**
+   * An admin turns one child's sharing on or off: the parents' and guardians' decision. Only ever for a child.
+   * The child is told (a notification, and the line in the activity log), sees the sharing sign in the app, and
+   * can turn it off again themselves. Their phone still asks its own permission before it sends a position.
+   */
+  function setChildSharing(childId: ID, on: boolean, actor: Actor, now = new Date()): ChildLocationSharing[] {
+    const child = app.listMembers().find((m) => m.id === childId);
+    if (!child) throw notFound('No such person');
+    if (child.role !== 'child') throw badRequest('Only a child\'s sharing can be turned on for them. Grown-ups choose for themselves.');
+    const before = storedPrefs(childId);
+    if (before.sharing !== on) {
+      setPrefs(childId, { sharing: on }, actor, now, true);
+      const by = app.listMembers().find((m) => m.id === actorId(actor))?.name ?? 'A parent or guardian';
+      void app.services.notify
+        ?.send({
+          kind: 'system',
+          title: on ? 'Location sharing is on' : 'Location sharing is off',
+          body: on ? `${by} turned on location sharing for you. You can turn it off in Settings → Location.` : `${by} turned off location sharing for you.`,
+          url: '/settings/location',
+          memberIds: [childId],
+        })
+        .catch(() => undefined);
+    }
+    return childSharing(now);
+  }
+
   /**
    * One line in the activity log when sharing is switched on, off, paused or resumed, or who receives it
    * changes. Never where anyone is. Seen only by the person and by those who receive (or received) it.
@@ -521,11 +567,15 @@ export function createLocationEngine(app: FastifyInstance) {
     const activity = app.services.activity;
     if (!activity) return;
     const name = app.listMembers().find((m) => m.id === memberId)?.name ?? 'Someone';
+    // An admin deciding for a child is named, so the line says who did it.
+    const who = actorId(actor);
+    const other = who && who !== memberId ? (app.listMembers().find((m) => m.id === who)?.name ?? null) : null;
     const audienceChanged = audienceText(before) !== audienceText(next);
     const displayChanged = before.showOnDisplay !== next.showOnDisplay;
     let summary: string | null = null;
     if (was !== now) {
-      if (now === 'on' && was === 'off') summary = `${name} turned on location sharing with ${audienceText(next)}`;
+      if (other) summary = now === 'off' ? `${other} turned off location sharing for ${name}` : `${other} turned on location sharing for ${name}, with ${audienceText(next)}`;
+      else if (now === 'on' && was === 'off') summary = `${name} turned on location sharing with ${audienceText(next)}`;
       else if (now === 'on') summary = `${name} resumed location sharing with ${audienceText(next)}`;
       else if (now === 'paused') summary = `${name} paused location sharing until ${localTime(app.settings.get().timezone, new Date(next.pausedUntil!))}`;
       else summary = `${name} turned off location sharing`;
@@ -1101,6 +1151,8 @@ export function createLocationEngine(app: FastifyInstance) {
   return {
     getPrefs,
     setPrefs,
+    childSharing,
+    setChildSharing,
     getSettings,
     setSettings,
     prune,

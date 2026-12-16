@@ -29,6 +29,8 @@ by the server on every request; the app only explains it.
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
 | Download the household export | yes, with PIN | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
+| See offers and deals | yes | yes | no | yes, never codes |
+| Turn on a child's location sharing, or learning about a child | yes | no | no (the child can turn either off) | no |
 
 "With PIN" means the admin types their own PIN for that action, in the same
 request (`parentPin`). Being signed in is not enough, so a phone left unlocked
@@ -379,7 +381,9 @@ can be tried and are put back when the demo resets.
   also checks the matched route as well as the path. Escapes that are needed
   (spaces, `/` inside a value, query strings) work as before.
 - **Offline data.** When a browser stops being trusted, the app clears its
-  cached household data and offline copies.
+  cached household data and offline copies. Medicines, Ember conversations
+  and memory, and locations and saved places are never kept for offline use,
+  and the server answers them with `Cache-Control: no-store`.
 - **Links that are spent once** (invites, reset and recovery links) are spent
   in the same database transaction that uses them. Their codes are stored as a
   hash, like sessions and device credentials, and are left out of the request

@@ -46,8 +46,24 @@ export function ideaHistory(app: FastifyInstance) {
       return false;
     }
   };
+  /**
+   * 0.9.2: nothing is learned about a child unless an admin has turned learning on for that child
+   * (discover_child_learning). True for a child nobody has done that for. Grown-ups are never locked.
+   */
+  function locked(member: string) {
+    const role = (db.prepare('SELECT role FROM members WHERE id = ?').get(member) as { role: string } | undefined)?.role;
+    return role === 'child' && !db.prepare('SELECT 1 FROM discover_child_learning WHERE member_id = ?').get(member);
+  }
+  /** Everything learned about one person, removed now: taps, signals, topics and place marks (never "never suggest again"). */
+  const forget = db.transaction((member: string) => {
+    db.prepare('DELETE FROM discover_idea_taps WHERE member_id = ?').run(member);
+    db.prepare('DELETE FROM planner_signals WHERE member_id = ?').run(member);
+    db.prepare('DELETE FROM planner_taste_topics WHERE member_id = ?').run(member);
+    db.prepare("DELETE FROM planner_place_marks WHERE member_id = ? AND mark <> 'never'").run(member);
+    db.prepare('DELETE FROM planner_proactive WHERE member_id = ?').run(member);
+  });
   function enabled(member: string) {
-    if (app.config.demo || householdOff()) return false;
+    if (app.config.demo || householdOff() || locked(member)) return false;
     const taste = db.prepare('SELECT learning FROM planner_taste WHERE member_id = ?').get(member) as { learning: number } | undefined;
     return taste?.learning !== 0 && !db.prepare('SELECT 1 FROM discover_opt_out WHERE member_id = ?').get(member);
   }
@@ -59,6 +75,16 @@ export function ideaHistory(app: FastifyInstance) {
   }
   return {
     enabled,
+    locked,
+    /** An admin's switch for one child. Off (the default) also removes what was learned about them. */
+    setChildLearning(child: string, on: boolean, by: string | null) {
+      if (app.config.demo) return;
+      if (on) db.prepare('INSERT OR IGNORE INTO discover_child_learning (member_id, enabled_by, enabled_at) VALUES (?, ?, ?)').run(child, by, new Date().toISOString());
+      else {
+        db.prepare('DELETE FROM discover_child_learning WHERE member_id = ?').run(child);
+        forget(child);
+      }
+    },
     usable,
     setEnabled: db.transaction((member: string, on: boolean) => {
       if (app.config.demo) return;

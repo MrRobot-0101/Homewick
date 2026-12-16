@@ -1,5 +1,28 @@
 # What's new in Homewick
 
+## 0.9.2
+
+**Privacy: children, and what a phone keeps** (from a data protection review)
+
+- **Offers and deals are for grown-ups.** A child's account is no longer shown Exclusive Offers, Free Tickets or
+  Deals, their ideas in Discover carry no deals, and search finds no offers for them. The server sends a child
+  none, whatever the app asks for.
+- **Nothing is learned about a child unless an admin turns it on.** "Learn from what I do" and suggestions on Today
+  are off for children. An admin can turn them on for each child in Discover settings → Plan my day; the child can
+  still turn learning off. **When you update, what Homewick had learned about each child is removed once** (opened
+  ideas, saves, plan and feedback signals, pinned topics, waiting suggestions). What a child told Ember themselves
+  is kept, and so is "never suggest again". Grown-ups are unchanged.
+- **A child's location: the parents and guardians decide.** A child can no longer turn on location sharing
+  themselves. An admin turns it on for them in Settings → Location → Children; the child is told, and can turn it
+  off at any time. A child who was already sharing carries on until they or an admin turn it off. Nobody can turn
+  on another grown-up's sharing, as before.
+- **Medicines, Ember conversations and locations are no longer kept on the phone for offline use.** Those pages
+  now need a connection. The server also tells browsers not to store them. Everything else works offline as before.
+- **Logs.** When one of Ember's own requests fails, the log names the path only, not what was asked.
+- **The README's Privacy section** now says what leaves your server (weather, notifications, Google Calendar sync,
+  AI providers, other integrations) and how Homewick Cloud differs. Three guides the docs pointed to but which
+  were missing now exist as short stubs.
+
 ## 0.9.1
 
 - Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours

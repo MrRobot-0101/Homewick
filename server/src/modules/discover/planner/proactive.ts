@@ -6,7 +6,8 @@
  * Respects: the household switch, each member's frequency (weekly by default), quiet hours, muted kinds,
  * a 21-day cooldown per kind, de-duplication (one row per member and key), and dismissal stored on the server so
  * it holds on every device. A suggestion built on learned interests is only made while that member's learning is
- * on. Never shown on a wall display.
+ * on. Never shown on a wall display. A child gets none until an admin has turned learning and suggestions on
+ * for that child (0.9.2).
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID, IsoDate, PlanRequest, ProactiveKind, ProactiveSettings, ProactiveSuggestion } from '@homewick/shared';
@@ -31,7 +32,7 @@ interface Row {
   dismissed_at: string | null;
 }
 
-export function proactiveService(app: FastifyInstance, planner: Planner, events: EventService) {
+export function proactiveService(app: FastifyInstance, planner: Planner, events: EventService, locked: (member: ID) => boolean = () => false) {
   const db = app.db;
   const q = {
     prefs: db.prepare('SELECT * FROM planner_proactive_prefs WHERE member_id = ?'),
@@ -50,7 +51,7 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
   function prefs(member: ID): ProactiveSettings {
     const r = q.prefs.get(member) as { frequency: ProactiveSettings['frequency']; quiet_start: string; quiet_end: string; muted: string; notify: number } | undefined;
     return {
-      enabled: planner.settings().proactive,
+      enabled: planner.settings().proactive && !locked(member),
       frequency: r?.frequency ?? 'weekly',
       quietStart: r?.quiet_start ?? '21:00',
       quietEnd: r?.quiet_end ?? '08:00',

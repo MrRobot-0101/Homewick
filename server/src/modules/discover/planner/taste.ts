@@ -7,6 +7,9 @@
  * not the topic. Learning off (the member's or the household's) means nothing is recorded and nothing learned is
  * used, everywhere: plans, Discover, Ember tools, proactive suggestions and background jobs.
  *
+ * Children (0.9.2): learning is off for a child until an admin turns it on for that child, and only an admin can.
+ * The child can still turn it off, pause it, and clear or forget things. See preferences.ts (`locked`).
+ *
  * Forgetting a topic or clearing everything leaves a marker, so the same old taps, calendar entries and feedback
  * cannot rebuild it straight away. Only newer activity counts after that.
  *
@@ -14,7 +17,7 @@
  * eligibility is inferred from private data, and no membership numbers or log-ins are stored.
  */
 import type { EventOccurrence, ID, InferredTopic, IsoDate, TasteAction, TasteExplicit, TasteProfile } from '@homewick/shared';
-import { addDays } from '../../../core/util.js';
+import { addDays, forbidden } from '../../../core/util.js';
 import { CATALOGUE } from '../catalogue.js';
 import { preferences } from '../preferences.js';
 import type { GroupTaste } from './engine.js';
@@ -64,7 +67,7 @@ export interface TasteDeps {
   today(): IsoDate;
   householdLearning(): boolean;
   /** The patch's per-member switch (discover_opt_out) and taps. */
-  history: { enabled(member: ID): boolean; taps(member: ID): { idea: string; days: number }[]; setEnabled(member: ID, on: boolean): void };
+  history: { enabled(member: ID): boolean; locked(member: ID): boolean; taps(member: ID): { idea: string; days: number }[]; setEnabled(member: ID, on: boolean): void };
   /** Calendar occurrences 45 days back through six weeks ahead (null when the calendar is unavailable). */
   calendar(): EventOccurrence[] | null;
   deleteTaps(member: ID): void;
@@ -211,6 +214,7 @@ export function tasteService(d: TasteDeps) {
         'Opens are kept 30 days; saves, plans and feedback count for 180 days and fade. Clearing removes them from Homewick now. ' +
         'Backups made before you cleared them keep their copy until those backups are replaced (7 days for daily backups, longer for any you keep yourself).',
       onboarded: row?.onboarded === 1,
+      ...(d.history.locked(member) ? { needsParent: true } : {}),
       ...(d.demo?.() ? { inferred: DEMO_TOPICS.map((t) => ({ ...t, lastSeen: addDays(d.today(), t.strength === 'strong' ? -9 : -16) })), sample: true } : {}),
     };
   }
@@ -258,6 +262,7 @@ export function tasteService(d: TasteDeps) {
         q.clearSignals.run(member);
         break;
       case 'learning-on':
+        if (d.history.locked(member)) throw forbidden('A parent or guardian can turn this on for you');
         saveRow(member, { learning: 1 });
         d.history.setEnabled(member, true);
         break;

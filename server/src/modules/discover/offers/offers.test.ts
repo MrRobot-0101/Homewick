@@ -1,6 +1,6 @@
 import zlib from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@homewick/shared';
+import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs, SearchResults } from '@homewick/shared';
 import { createTestApp, TEST_PIN, type TestApp, downloadExport } from '../../../test/helpers.js';
 import { displayCookie } from '../../../test/scenario-kit.js';
 import { fixtureFetch, testContext } from '../sources/testing.js';
@@ -693,8 +693,9 @@ describe('offers and memberships over HTTP', () => {
 
     // Children, the wall display and searches never see the code.
     const asChild = await as<Offer>(finn.cookie, 'GET', `/api/discover/offers/${id}`);
-    // A child learns nothing about a code, not even that one exists.
-    expect(asChild.body).toMatchObject({ hasCode: false, code: null });
+    // A child is not shown offers at all (0.9.2), so learns nothing about a code, not even that one exists.
+    expect(asChild.status).toBe(404);
+    expect(asChild.text).not.toContain('SWITCHON27');
     const asDisplay = await as<Offer>(display, 'GET', `/api/discover/offers/${id}`);
     expect(asDisplay.body.code).toBeNull();
     expect(asDisplay.text).not.toContain('SWITCHON27');
@@ -866,6 +867,31 @@ describe('offers and memberships over HTTP', () => {
     expect(weekendRange('2026-12-07', false)).toEqual({ from: '2026-12-12', to: '2026-12-13' });
     expect(weekendRange('2026-12-13', false)).toEqual({ from: '2026-12-13', to: '2026-12-13' });
     expect(weekendRange('2026-12-07', true)).toEqual({ from: '2026-12-19', to: '2026-12-20' });
+  });
+
+  it('shows a child no offers at all: lists are empty, one offer is not there, nothing can be saved, search finds none', async () => {
+    const all = (await t.api<OfferPage>('GET', '/api/discover/offers?limit=500')).body;
+    expect(all.total).toBeGreaterThan(0);
+    const id = all.offers[0]!.id;
+    for (const url of ['/api/discover/offers', '/api/discover/offers?limit=500', '/api/discover/offers?section=exclusive', '/api/discover/offers?section=free-tickets&includeExpired=1']) {
+      const page = await as<OfferPage>(finn.cookie, 'GET', url);
+      expect(page.status, url).toBe(200);
+      expect(page.body, url).toEqual({ offers: [], total: 0 });
+    }
+    expect((await as(finn.cookie, 'GET', `/api/discover/offers/${id}`)).status).toBe(404);
+    expect((await as(finn.cookie, 'POST', `/api/discover/offers/${id}/mark`, { saved: true })).status).toBe(403);
+    expect((await as(finn.cookie, 'GET', '/api/discover/offers/calendar?from=2026-12-01&to=2027-06-30')).body).toEqual([]);
+    expect((await as(finn.cookie, 'GET', '/api/discover/offers/prices')).body).toEqual([]);
+    // The same search finds offers for a grown-up and none for the child.
+    const word = encodeURIComponent('Larkmoor');
+    const grownUp = await as<SearchResults>(sam.cookie, 'GET', `/api/search?q=${word}`);
+    expect(grownUp.body.hits.some((h) => h.type === 'offer')).toBe(true);
+    const child = await as<SearchResults>(finn.cookie, 'GET', `/api/search?q=${word}`);
+    expect(child.status).toBe(200);
+    expect(child.body.hits.some((h) => h.type === 'offer')).toBe(false);
+    // Grown-ups are unaffected.
+    expect((await as<OfferPage>(sam.cookie, 'GET', '/api/discover/offers?limit=500')).body.total).toBe(all.total);
+    expect((await as(sam.cookie, 'GET', `/api/discover/offers/${id}`)).status).toBe(200);
   });
 
   it('includes codes in the admin export only', async () => {

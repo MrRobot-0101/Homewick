@@ -196,7 +196,8 @@ export async function call<T>(
     }
     return { ok, status: res.statusCode, data: parsed as T, message };
   } catch (err) {
-    ctx.app.log.warn({ err, url }, 'assistant tool request failed');
+    // The path only: a query string can carry what the person asked about (a search, a name, a date).
+    ctx.app.log.warn({ err, path }, 'assistant tool request failed');
     return { ok: false, status: 500, data: null as T, message: 'Something went wrong inside Homewick' };
   }
 }

@@ -3,8 +3,14 @@
  */
 
 /**
- * Never kept: live streams, anything about who is signed in, chat, attached files (large, and often private
+ * Never kept: live streams, anything about who is signed in, attached files (large, and often private
  * paperwork), downloads, secret feed addresses, and the admin and security areas.
+ *
+ * Nor the most private reads, which must not sit in a browser's storage on a phone that may be lost or shared:
+ * medicines (health), what was said to Ember and what it remembers, and where people and their saved places are.
+ * Those pages need a connection. Whether Ember is switched on, and a person's own Ember and sharing switches,
+ * ARE kept (`/api/assistant/status`, `/api/assistant/prefs`, `/api/location/prefs`): they hold no conversation and
+ * no position, and the app needs them to draw itself offline.
  *
  * The household's settings and its edition (`/api/settings`, `/api/licence`) ARE kept: every screen and the wall
  * display need them to work offline, and the server never puts a key or a token in either.
@@ -12,11 +18,13 @@
 export const API_NEVER_CACHED: RegExp[] = [
   /^\/api\/stream(\/|$)/,
   /^\/api\/auth\//,
-  /^\/api\/assistant\/chat(\/|$)/,
+  /^\/api\/assistant\/(?!(status|prefs)$)/,
   /^\/api\/push\//,
   /^\/api\/health$/,
   /^\/api\/attachments\/[^/]+\/(file|thumb)$/,
-  /^\/api\/medicines\/export$/,
+  /^\/api\/medicines(\/|$)/,
+  /^\/api\/location(\/(?!prefs$)|$)/,
+  /^\/api\/(places|place-reminders)(\/|$)/,
   /^\/api\/admin(\/|$)/,
   /^\/api\/licence\/./,
   /^\/api\/security(\/|$)/,

@@ -45,7 +45,7 @@ export const PORTAL_ORIGIN = 'https://licence.homewick.app';
 
 /**
  * Households that were using Homewick before licensing keep every feature during a transition period, so an
- * update never quietly takes anything away. The end date is a release decision (docs/licensing/MIGRATION.md):
+ * update never quietly takes anything away. The end date is a release decision (docs/licensing/migration.md):
  * null = not set yet, pending the owner's approval. Each household is offered a signed permanent Plus licence
  * through the licensing service during the transition (its existing "Grant permanent Plus" action).
  */
