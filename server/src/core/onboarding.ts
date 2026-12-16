@@ -23,7 +23,7 @@ export const onboardingMigrations: Migration[] = [
 ];
 
 // "Which parts to use" comes second, so a family switches off what it won't use before being asked to fill it in.
-export const ONBOARDING_STEPS: readonly OnboardingStepId[] = ['household', 'areas', 'family', 'permissions', 'property', 'vehicles', 'pets', 'dietary', 'integrations'];
+export const ONBOARDING_STEPS: readonly OnboardingStepId[] = ['household', 'areas', 'family', 'permissions', 'property', 'vehicles', 'pets', 'dietary', 'ember', 'integrations'];
 
 /** Steps that belong to a switchable area: hidden while that area is off. */
 const STEP_MODULE: Partial<Record<OnboardingStepId, string>> = { property: 'house', vehicles: 'vehicles', pets: 'pets', dietary: 'meals' };
@@ -81,6 +81,13 @@ export function registerOnboarding(app: FastifyInstance): void {
       }
       case 'areas':
         return s.disabledModules.length > 0;
+      case 'ember':
+        // Optional, and off unless an admin agrees: "has data" once someone has read the note and agreed.
+        try {
+          return !!app.db.prepare("SELECT 1 FROM ember_settings WHERE key = 'consent'").get();
+        } catch {
+          return false;
+        }
       default:
         return false;
     }

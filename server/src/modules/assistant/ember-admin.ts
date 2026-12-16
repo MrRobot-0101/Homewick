@@ -33,6 +33,8 @@ import { changesManagedSettings, managedByCloud } from './providers/cloud.js';
 import type { AssistantState } from './state.js';
 import { markAdminChanged } from './upgrade.js';
 import { usageSummary } from './usage.js';
+import { EMBER_DIETARY_CONSENT_VERSION, EMBER_DISCLAIMER_VERSION } from '@homewick/shared';
+import { CONSENT_REQUIRED, consentState, hasConsent, recordConsent, recordDietaryConsent } from './consent.js';
 
 const admin = { config: { admin: true } } as const;
 
@@ -64,6 +66,7 @@ const providerSchema = z
   .strict();
 
 const badRequest = (message: string) => httpError(400, 'invalid', message);
+const consentRequired = (message: string = CONSENT_REQUIRED) => httpError(409, 'consent_required', message);
 
 /** Drops routing references to a provider that is gone (or a model it no longer lists). */
 function pruneRefs(config: EmberConfig, rows: ProviderRow[]): EmberConfig {
@@ -241,6 +244,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const config = ember.config();
     return {
       managed: Boolean(cloud),
+      consent: consentState(app, ember),
       config,
       providers: ember.providers().map(publicProvider),
       catalog: catalog(),
@@ -282,15 +286,21 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
       access: z.object({ adultsByDefault: z.boolean() }).strict(),
       safeguarding: z.object({ providerModeration: z.boolean(), moderationProviderId: z.string().max(64).nullable(), requireModerationForChildren: z.boolean() }).strict(),
       tools: z.object({ money: z.boolean(), smarthome: z.boolean(), disabled: z.array(z.string().max(64)).max(100) }).strict(),
-      privacy: z.object({ memory: z.boolean(), retentionDays: z.number().int().min(1).max(3650).nullable(), allowCloud: z.boolean() }).strict(),
+      // shareDietary may be missing from an older page: it then stays as it is. It is only ever switched on by the consent route below.
+      privacy: z.object({ memory: z.boolean(), retentionDays: z.number().int().min(1).max(3650).nullable(), allowCloud: z.boolean(), shareDietary: z.boolean().optional() }).strict(),
       briefings: z.object({ aiWritten: z.boolean() }).strict(),
     })
     .strict();
 
   app.put('/api/admin/ember/config', admin, async (req): Promise<EmberConfig> => {
-    const next = parse(configSchema, req.body ?? {}) as EmberConfig;
+    const parsed = parse(configSchema, req.body ?? {});
+    const current = ember.config();
+    const next: EmberConfig = { ...parsed, privacy: { ...parsed.privacy, shareDietary: parsed.privacy.shareDietary ?? current.privacy.shareDietary } };
     // Homewick Cloud: the provider, model and spending limits are not the household's to change.
     if (cloud && changesManagedSettings(next, cloud)) throw managedByCloud();
+    // Ember is switched on, and allergies and diets are shared, only by agreeing to the note (the consent routes).
+    if (next.enabled && !current.enabled && !hasConsent(ember)) throw consentRequired();
+    if (next.privacy.shareDietary && !current.privacy.shareDietary) throw consentRequired('Sharing allergies and diets with Ember needs an admin to agree to it first.');
     const rows = ember.providers();
     const check = (r: EmberModelRef | null, what: string) => {
       if (!r) return;
@@ -305,12 +315,57 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     next.tools.disabled = next.tools.disabled.filter((id) => id in TOOL_POLICY);
     const before = ember.config();
     ember.saveConfig(next);
+    // Switched off: the yes is withdrawn with it, so switching it on again asks again.
+    if (before.privacy.shareDietary && !next.privacy.shareDietary) {
+      ember.saveDietaryConsent(null);
+      ember.log('settings', req.auth?.memberId ?? null, 'Stopped sharing allergies and diets with Ember');
+    }
     markAdminChanged(ember);
     const changed = (Object.keys(next) as (keyof EmberConfig)[]).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(before[k]));
     if (changed.length) ember.log('settings', req.auth?.memberId ?? null, `Changed Ember settings: ${changed.join(', ')}`);
     if (before.enabled !== next.enabled) ember.log('settings', req.auth?.memberId ?? null, next.enabled ? 'Switched Ember on for the household' : 'Switched Ember off for the household');
     app.bus.publish('assistant');
     return next;
+  });
+
+  /* ───────── Agreeing to the privacy note ───────── */
+
+  const agreeSchema = z.object({ version: z.string().max(40), accept: z.literal(true), enable: z.boolean().optional() }).strict();
+
+  /**
+   * An admin has read Ember's privacy note and agrees. `version` must be the note this server shows now, so
+   * nobody agrees to a page left open from before it changed. `enable` also switches Ember on for the household.
+   */
+  app.post('/api/admin/ember/consent', admin, async (req): Promise<EmberAdminState['consent']> => {
+    const input = parse(agreeSchema, req.body ?? {});
+    if (input.version !== EMBER_DISCLAIMER_VERSION) throw httpError(409, 'consent_outdated', 'Ember’s privacy note has changed. Read it again, then agree.');
+    const by = req.auth?.memberId ?? null;
+    recordConsent(app, ember, by);
+    ember.log('settings', by, `Agreed to Ember’s privacy note (version ${EMBER_DISCLAIMER_VERSION})`);
+    if (input.enable) {
+      const config = ember.config();
+      if (!config.enabled) {
+        ember.saveConfig({ ...config, enabled: true });
+        ember.log('settings', by, 'Switched Ember on for the household');
+      }
+    }
+    // Not markAdminChanged: agreeing is not a change to the set-up, so a key added in Settings → Integrations is still picked up.
+    app.bus.publish('assistant');
+    return consentState(app, ember);
+  });
+
+  /** "Let Ember see allergies and diets": health information, so it has its own explicit yes from an admin. */
+  app.post('/api/admin/ember/consent/dietary', admin, async (req): Promise<EmberAdminState['consent']> => {
+    const input = parse(agreeSchema.omit({ enable: true }), req.body ?? {});
+    if (input.version !== EMBER_DIETARY_CONSENT_VERSION) throw httpError(409, 'consent_outdated', 'This has changed. Read it again, then agree.');
+    if (!hasConsent(ember)) throw consentRequired();
+    const by = req.auth?.memberId ?? null;
+    recordDietaryConsent(app, ember, by);
+    const config = ember.config();
+    ember.saveConfig({ ...config, privacy: { ...config.privacy, shareDietary: true } });
+    ember.log('settings', by, 'Agreed to share allergies and diets with Ember');
+    app.bus.publish('assistant');
+    return consentState(app, ember);
   });
 
   /* ───────── Who may use Ember ───────── */

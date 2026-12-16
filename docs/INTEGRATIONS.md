@@ -552,12 +552,16 @@ it becomes an Anthropic provider in Settings → Ember AI, using the model in `A
 
 ### What is sent to an AI provider
 
-Only to the provider you choose, only when someone uses Ember, and only what it needs to answer:
+Nothing, until an admin has switched Ember on and agreed to its privacy note
+([EMBER.md](EMBER.md#switching-ember-on-the-privacy-note)). After that: only to the provider you choose
+(on Homewick Cloud, Anthropic in the United States, through the Homewick Cloud AI gateway), only when
+someone uses Ember, and only what it needs to answer:
 
 - Ember's standing instructions;
-- a short description of the household: its name, your home town or area, the date and time, the
-  interests you have listed, and the family members' first names, whether each is a grown-up or a
-  child, and birthdays if entered;
+- a short description of the household: your home town or area, the date and time, the interests you
+  have listed, and each family member's name as it is in Homewick, whether each is a grown-up or a
+  child, a child's age in whole years, and "birthday on 3 May" (no year) when a birthday is within the
+  next two weeks;
 - the message and the recent conversation;
 - the results of anything Ember looked up for this question. If you ask about the weekend, the
   weekend's events are sent; if you ask about the shopping list, that list is sent;
@@ -569,8 +573,13 @@ your home, and a person can choose **Only use AI on our own network** for themse
 Ember acts **as the person who is chatting**, with that person's permissions. Significant changes wait
 for that person to tap Confirm.
 
-**What is never sent:** photos; PINs; API keys; anyone's coordinates; the contents of lists or events
-that nobody asked about. If someone asks "where is Tom?" and Tom shares his location with the family,
+**What is never sent:** dates of birth; the household name; people's medicines; the addresses saved
+for your home and your places; vehicle registrations; photos and files; PINs; API keys; anyone's
+coordinates; the contents of lists or events that nobody asked about. **Allergies and diets** are not
+sent unless an admin switches on **Let Ember see allergies and diets** and agrees to it separately;
+then they are sent only with meal questions. The Money area and the smart home are not sent unless an
+admin opens them to Ember. Anything typed into a chat, an event, a list or a note is sent as it is when
+Ember needs it, so an address typed into an event's place goes with that event. If someone asks "where is Tom?" and Tom shares his location with the family,
 Ember is given a **place label** ("At School", "Near home") and how long ago, never coordinates.
 
 Each cloud provider handles this data under its own privacy policy and terms. If anyone in the family

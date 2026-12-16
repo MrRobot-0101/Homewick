@@ -175,11 +175,50 @@ export interface EmberConfig {
     retentionDays: number | null;
     /** Off: only local providers are used for anyone. */
     allowCloud: boolean;
+    /**
+     * "Let Ember see allergies and diets". Off (the default): meal tools leave out allergies, diets and the
+     * warnings about them. Switched on only through the dietary consent route, by an admin.
+     */
+    shareDietary: boolean;
   };
   briefings: {
     /** Let the AI write briefings (otherwise they are written by Homewick's rules, at no cost). */
     aiWritten: boolean;
   };
+}
+
+/**
+ * The record that an admin agreed to Ember's privacy note (packages/shared/src/ember-disclaimer.ts). Kept on the
+ * household's own server only.
+ *  - accepted: an admin read the note and agreed.
+ *  - existing-setup: a self-hosted household that had already added its own AI provider before 0.9.2. Ember
+ *    carries on, and admins are shown the note until one of them has read it.
+ *  - demo: a demo server, where Ember's replies are simulated and nothing is sent.
+ */
+export interface EmberConsent {
+  kind: 'accepted' | 'existing-setup' | 'demo';
+  /** The version of the note that was agreed to. */
+  version: string;
+  /** Where the household's server was running when they agreed. The note says where things go, so it only counts there. */
+  hosting: 'cloud' | 'self-hosted';
+  memberId: ID | null;
+  /** The admin's name when they agreed, kept in case they later leave the household. */
+  memberName: string | null;
+  at: IsoDateTime;
+}
+
+export interface EmberConsentState {
+  /** The version of the note this server shows now. */
+  disclaimerVersion: string;
+  hosting: 'cloud' | 'self-hosted';
+  record: EmberConsent | null;
+  /** Nobody has agreed: no AI model is used, and Ember cannot be switched on without agreeing. */
+  needed: boolean;
+  /** An admin should read the note (an existing set-up carried over, or the note has changed since they agreed). */
+  notice: boolean;
+  /** The separate yes for "Let Ember see allergies and diets", while that is on. */
+  dietary: Omit<EmberConsent, 'kind'> | null;
+  dietaryVersion: string;
 }
 
 /** A member's Ember access, as the admin sets it. */
@@ -220,6 +259,8 @@ export interface EmberStatus {
   /** Which company receives what this member types, or null when only local or built-in processing is used. */
   cloudProvider: string | null;
   reason?: string;
+  /** No admin has agreed to Ember's privacy note yet, so no AI model is used (built-in answers still work). */
+  consentNeeded?: boolean;
   simulated?: boolean;
   /** Homewick Cloud households only: whether this household's Ember allowance is used up, in words for the person. */
   cloud?: EmberCloudStatus;
@@ -434,6 +475,8 @@ export interface EmberAdminState {
    * and the allowance. Those settings (and spending limits) cannot be changed here.
    */
   managed: boolean;
+  /** Who agreed to Ember's privacy note, and whether an admin still needs to read it. */
+  consent: EmberConsentState;
   config: EmberConfig;
   providers: EmberProvider[];
   catalog: EmberProviderInfo[];

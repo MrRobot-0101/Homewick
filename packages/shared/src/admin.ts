@@ -146,7 +146,7 @@ export interface ExportSummary {
 
 /* ───────────── Guided setup ───────────── */
 
-export type OnboardingStepId = 'household' | 'family' | 'permissions' | 'property' | 'vehicles' | 'pets' | 'dietary' | 'integrations' | 'areas';
+export type OnboardingStepId = 'household' | 'family' | 'permissions' | 'property' | 'vehicles' | 'pets' | 'dietary' | 'ember' | 'integrations' | 'areas';
 
 export interface OnboardingStep {
   id: OnboardingStepId;

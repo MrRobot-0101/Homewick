@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Car, Cog, Dog, House, LayoutGrid, PlugZap, ShieldCheck, Users, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import { Car, Cog, Dog, Flame, House, LayoutGrid, PlugZap, ShieldCheck, Users, UtensilsCrossed, type LucideIcon } from 'lucide-react';
 import type { OnboardingStepId } from '@homewick/shared';
 
 export interface StepDef {
@@ -53,6 +53,13 @@ export const STEPS: Record<OnboardingStepId, StepDef> = {
     title: 'Food and allergies',
     icon: UtensilsCrossed,
     hasDataNote: 'Some preferences are saved.',
+  },
+  ember: {
+    id: 'ember',
+    title: 'Ember, the AI assistant',
+    icon: Flame,
+    intro: 'Optional, and off unless you switch it on.',
+    hasDataNote: 'An admin has read the privacy note and agreed.',
   },
   integrations: {
     id: 'integrations',

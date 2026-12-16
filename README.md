@@ -83,7 +83,8 @@ This overview includes Free and Plus features. New installations start on Free; 
 
 ### Ember
 
-Ember is the household helper. It writes a short briefing for the day, and answers everyday questions from
+Ember is the household helper, and it is optional: it is off until an admin switches it on and agrees to a
+short privacy note. It writes a short briefing for the day, and answers everyday questions from
 Homewick itself at no cost. Add an AI provider in **Settings → Ember AI** and it can also chat: "what's on
 this weekend?", "add milk to the shopping list". It works with OpenAI, Anthropic, Google Gemini, DeepSeek,
 Groq, OpenRouter, any OpenAI-compatible service, or a model on your own network (Ollama, LM Studio). Admins set
@@ -196,14 +197,18 @@ Homewick is developed and maintained by RalphTech with the assistance of AI deve
 Ember, Homewick's optional AI assistant, may provide inaccurate, incomplete or outdated information. Its
 responses should not be relied upon for medical, legal, financial or emergency decisions.
 
-When an external AI provider is configured, relevant information may be processed by that provider and is
-subject to its privacy policy and terms of service.
+Ember is off until a household admin reads its privacy note and agrees. When an external AI provider is
+used, the message, the recent chat, family members' names and roles, children's ages in years, your town and
+the details needed to answer are processed by that provider, under its privacy policy and terms of service.
+On Homewick Cloud that provider is Anthropic, in the United States. Dates of birth, the household name and
+medicines are never sent, and allergies and diets only if an admin switches that on.
+[docs/EMBER.md](docs/EMBER.md#privacy-memory-and-retention) has the full list.
 
 Whilst Homewick aims to provide appropriate safeguards, no AI system can guarantee completely accurate or
 appropriate responses. Parents and guardians are responsible for supervising children's use of AI features.
 
-Ember's AI features only run when an AI provider is added, and they switch off as soon as it is removed or
-switched off. Homewick's core functionality does not require an AI provider.
+Ember's AI features only run when an admin has agreed and an AI provider is added, and they switch off as
+soon as Ember or the provider is switched off or removed. Homewick's core functionality does not require an AI provider.
 
 ## Other notices
 

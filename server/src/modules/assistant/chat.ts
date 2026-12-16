@@ -33,6 +33,7 @@ import { memoryContext, memoryOn, styleContext } from './memory.js';
 import { ALERTING, alertGrownUps } from './safeguarding.js';
 import { entitled } from '../../core/licensing/index.js';
 import { PLUS_AI_MESSAGE } from './providers/index.js';
+import { CONSENT_MESSAGE, dietaryShared, hasConsent } from './consent.js';
 
 /** Longest message a person can send. */
 export const MAX_MESSAGE_CHARS = 4_000;
@@ -245,7 +246,8 @@ async function moderate(state: AssistantState, config: EmberConfig, text: string
   const required = child && config.safeguarding.requireModerationForChildren;
   const id = config.safeguarding.providerModeration ? config.safeguarding.moderationProviderId : null;
   const row = id ? state.ember.provider(id) : null;
-  const usable = row && row.enabled && (row.location === 'local' || allowCloud) ? row : null;
+  // The message goes to the moderation provider, so it waits for the same agreement as any other model call.
+  const usable = row && row.enabled && hasConsent(state.ember) && (row.location === 'local' || allowCloud) ? row : null;
   const adapter = usable ? state.providers.adapter(usable) : null;
   if (!adapter?.moderate) return required ? CHECK_UNAVAILABLE : null;
   try {
@@ -388,7 +390,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     await state.cloud?.currentModel();
     const chosen = route(state.providers, config, body.message, allowCloud);
     if (!chosen.calls.length) {
-      replyWith(state.ember.providers().length ? NO_MODEL_MESSAGE : DISABLED_MESSAGE);
+      replyWith(!hasConsent(ember) ? CONSENT_MESSAGE : state.ember.providers().length ? NO_MODEL_MESSAGE : DISABLED_MESSAGE);
       return;
     }
     const moderation = await moderate(state, config, body.message, access.child, allowCloud);
@@ -416,7 +418,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       calls: chosen.calls,
       // Built once per turn: the prompt must not change between the rounds of one tool loop.
       contextSystem: [
-        buildContext({ settings, members: app.listMembers(), me, now }),
+        buildContext({ settings, members: app.listMembers(), me, now, shareDietary: dietaryShared(ember) }),
         access.child ? '' : styleContext(personal),
         memoryOn(config, personal, access.child) ? memoryContext(ember.memories({ memberId, includeHousehold: true }), memberId) : '',
         verdict.outcome === 'care' ? careNote(access.child) : '',
