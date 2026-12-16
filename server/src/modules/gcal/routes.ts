@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { GoogleCalendarInfo, GoogleCalendarLink, GoogleImportResult, GoogleSyncStatus, ID } from '@homewick/shared';
+import type { GoogleCalendarInfo, GoogleCalendarLink, GoogleImportResult, GoogleSendPreview, GoogleSyncStatus, ID } from '@homewick/shared';
 import { badRequest, httpError, notFound, originOf, parse, secureCookie } from '../../core/util.js';
 import type { Store as CalendarStore } from '../calendar/store.js';
 import { CALENDAR_SCOPE, GoogleApiError, consentUrl, emailFromIdToken, exchangeCode, fetchEmail, isTransient, listCalendars, revokeToken, type GoogleCalendarEntry } from './google.js';
@@ -28,11 +28,12 @@ const linkInput = z.object({
   pushTarget: z.boolean().optional(),
   pushFamilyEvents: z.boolean().optional(),
 });
-const linksInput = z.object({ links: z.array(linkInput).max(50) });
+const linksInput = z.object({ links: z.array(linkInput).max(50), confirmSend: z.boolean().optional() });
 const connectInput = z.object({ returnTo: z.enum(['web', 'app']).optional(), page: z.enum(['calendars', 'setup']).optional() });
 const optionsInput = z
   .object({
     sendToGoogle: z.boolean().optional(),
+    confirmSendToGoogle: z.boolean().optional(),
     importPastMonths: z.number().int().min(0).max(IMPORT_PAST_MAX).optional(),
     importFutureMonths: z.number().int().min(1).max(IMPORT_FUTURE_MAX).optional(),
   })
@@ -43,6 +44,7 @@ const importInput = z
     futureMonths: z.number().int().min(1).max(IMPORT_FUTURE_MAX).optional(),
   })
   .strict();
+const previewQuery = z.object({ calendar: z.string().min(1).max(500).optional(), family: z.enum(['0', '1']).optional() }).strict();
 const dismissInput = z.object({ ids: z.array(z.string().min(1).max(64)).max(100).optional() }).strict();
 
 const canWrite = (accessRole: string | undefined): boolean => accessRole === 'owner' || accessRole === 'writer';
@@ -382,6 +384,16 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     });
     if (wanted.filter((w) => w.values.pushTarget).length > 1) throw badRequest('Only one calendar can take new Homewick events');
 
+    // While sending is on, more events leaving Homewick (a calendar newly taking new Homewick events, or newly
+    // taking whole-family ones) needs the member's say-so, after the preview (GET /api/gcal/send-preview).
+    const widened = account.sendToGoogle
+      ? wanted.find(({ before, values }) => values.pushTarget && (!before?.pushTarget || (values.pushFamily && !before.pushFamily)))
+      : undefined;
+    if (widened && body.confirmSend !== true) {
+      throw httpError(409, 'confirm_required', `Check which events would go to "${widened.values.name}" first, then confirm.`);
+    }
+    const widenedPreview = widened ? engine.previewSend(account.id, { googleCalendarId: widened.values.googleCalendarId, pushFamily: widened.values.pushFamily }) : null;
+
     await engine.idle();
     const added: Link[] = [];
     let eventsChanged = false;
@@ -408,6 +420,13 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     });
     app.bus.publish('feeds');
     if (eventsChanged) app.bus.publish('events');
+    if (widened && widenedPreview) {
+      logActivity(req, 'updated', `${nameOf(account.memberId)} chose which Homewick events go to Google Calendar "${widened.values.name}"`, [
+        { field: 'New Homewick events go to', from: widened.before?.pushTarget ? widened.values.name : null, to: widened.values.name },
+        { field: 'Whole-family events too', from: widened.before?.pushTarget && widened.before.pushFamily ? 'Yes' : 'No', to: widened.values.pushFamily ? 'Yes' : 'No' },
+        { field: 'Upcoming events matching, when confirmed', from: null, to: String(widenedPreview.total) },
+      ]);
+    }
 
     // Bring newly ticked calendars in straight away so the result (or the reason it failed) comes back with the answer.
     if (added.length > 0) {
@@ -423,9 +442,23 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
 
   /* ───────────────────── Import range and sending to Google ──────────────────── */
 
+  /** What would leave Homewick for the member's Google calendar if sending were on (or `calendar` took new events). */
+  app.get('/api/gcal/send-preview', { config: { adult: true } }, async (req): Promise<GoogleSendPreview> => {
+    const account = accountFor(req);
+    const query = parse(previewQuery, req.query ?? {});
+    if (query.calendar && !gs.linksOf(account.id).some((l) => l.googleCalendarId === query.calendar)) throw notFound('That calendar is not synced');
+    return engine.previewSend(account.id, query.calendar ? { googleCalendarId: query.calendar, pushFamily: query.family === '1' } : null);
+  });
+
   app.put('/api/gcal/options', { config: { adult: true } }, async (req): Promise<GoogleSyncStatus> => {
     const account = accountFor(req);
     const body = parse(optionsInput, req.body ?? {});
+    // Switching sending on lets events leave the household: only with the member's say-so, after the preview.
+    const switchingOn = body.sendToGoogle === true && !account.sendToGoogle;
+    if (switchingOn && body.confirmSendToGoogle !== true) {
+      throw httpError(409, 'confirm_required', 'Check which events would go to Google first, then confirm.');
+    }
+    const preview = switchingOn ? engine.previewSend(account.id) : null;
     const next = {
       sendToGoogle: body.sendToGoogle ?? account.sendToGoogle,
       importPastMonths: clampMonths(body.importPastMonths ?? account.importPastMonths, 3, IMPORT_PAST_MAX, 0),
@@ -437,6 +470,10 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     if (next.sendToGoogle !== account.sendToGoogle) {
       engine.applySendMode(account.id);
       changes.push({ field: 'Send Homewick changes to Google', from: account.sendToGoogle ? 'On' : 'Off', to: next.sendToGoogle ? 'On' : 'Off' });
+      if (preview) {
+        changes.push({ field: 'New Homewick events go to', from: null, to: preview.target ? `${preview.target.name}${preview.target.wholeFamily ? ', with whole-family events' : ''}` : 'No calendar chosen yet' });
+        changes.push({ field: 'Upcoming events matching, when confirmed', from: null, to: String(preview.total) });
+      }
     }
     if (next.importPastMonths !== account.importPastMonths || next.importFutureMonths !== account.importFutureMonths) {
       changes.push({

@@ -211,6 +211,7 @@
     "GET /api/events/:id": "Free",
     "GET /api/gcal/calendars": "Plus: calendar.googleSync",
     "GET /api/gcal/callback": "Plus: calendar.googleSync",
+    "GET /api/gcal/send-preview": "Plus: calendar.googleSync",
     "GET /api/gcal/status": "Free",
     "GET /api/geocode": "Free",
     "GET /api/health": "Free",

@@ -123,7 +123,7 @@ function ProviderRow({ p, busy, onToggle }: { p: ProviderInfo; busy: boolean; on
       <span className="set-row__icon">{p.state === 'active' ? <CircleCheck size={18} /> : <CircleMinus size={18} />}</span>
       <div className="set-row__main">
         <div className="set-row__title">
-          <span>{p.label}</span> <Pill tone={STATE_TONE[p.state]}>{p.state === 'active' ? 'Running' : 'Off'}</Pill> <Pill tone={licence.tone}>{licence.label}</Pill>
+          <span>{p.label}</span> <Pill tone={STATE_TONE[p.state]}>{p.state === 'active' ? 'Running' : p.state === 'not-for-this-deployment' ? 'Not available here' : 'Off'}</Pill> <Pill tone={licence.tone}>{licence.label}</Pill>
         </div>
         {p.state !== 'active' && (
           <div className="set-row__meta">

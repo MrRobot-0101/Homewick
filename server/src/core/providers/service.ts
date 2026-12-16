@@ -105,7 +105,8 @@ export function evaluate(def: ProviderDefinition, inputs: ProviderInputs): Evalu
   if (status === 'withdrawn') return blocked('withdrawn');
   // Fetched centrally by Homewick Cloud: no local requests, keys or switches on a Cloud household.
   if (cloud && def.cloudProvided) return blocked('provided-by-cloud');
-  if (cloud ? !perm.cloud : !perm.selfHosted) return blocked('not-for-this-deployment');
+  // Checked before the admin's switch, so a stored "on" can never bring it back here.
+  if (cloud ? !perm.cloud : !perm.selfHosted) return blocked('not-for-this-deployment', cloud && def.notOnCloud ? def.notOnCloud : undefined);
 
   const licensedCommercially =
     ((status === 'approved' || status === 'household-supplied') && perm.commercial) ||

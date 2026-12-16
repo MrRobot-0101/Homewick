@@ -717,6 +717,11 @@ export interface GoogleSyncConflict {
 /** PUT /api/gcal/options (adult) → GoogleSyncStatus. Months: past 0–24, future 1–36. */
 export interface GoogleSyncOptionsInput {
   sendToGoogle?: boolean;
+  /**
+   * Required (true) to switch sending ON: the member has seen GET /api/gcal/send-preview and agreed. Without it
+   * the server refuses with 409 `confirm_required`. Not needed to switch it off.
+   */
+  confirmSendToGoogle?: boolean;
   importPastMonths?: number;
   importFutureMonths?: number;
 }
@@ -755,6 +760,30 @@ export type GoogleCalendarLinkInput = Pick<GoogleCalendarLink, 'googleCalendarId
  */
 export interface GoogleLinksInput {
   links: GoogleCalendarLinkInput[];
+  /**
+   * While sending to Google is on, a change that lets more events leave Homewick (a calendar newly taking new
+   * Homewick events, or newly taking whole-family events) is refused (409 `confirm_required`) unless this is true:
+   * the member has seen GET /api/gcal/send-preview for it and agreed.
+   */
+  confirmSend?: boolean;
+}
+
+/**
+ * GET /api/gcal/send-preview (adult; optional `?calendar=<googleCalendarId>&family=1` to ask about a calendar that
+ * is not yet the one for new Homewick events). What would leave Homewick for the member's Google calendar:
+ * the same rule the sync uses, applied to upcoming events now.
+ */
+export interface GoogleSendPreview {
+  /** The calendar new Homewick events would go to; null when none is chosen (then only edits to Google's own events go back). */
+  target: { googleCalendarId: string; name: string; wholeFamily: boolean } | null;
+  /** Upcoming Homewick events that match the rule, soonest first (at most 50). `others`: other family members the event includes. */
+  events: { id: ID; title: string; start: string; end: string; allDay: boolean; repeats: boolean; others: number }[];
+  /** How many upcoming events match in all. */
+  total: number;
+  /** How far ahead "upcoming" looks, in months. */
+  months: number;
+  /** The member's calendars set to both ways. */
+  twoWayCalendars: string[];
 }
 
 /** POST /api/gcal/connect body. `returnTo: "app"` finishes on a page that hands back to the Android app. */
