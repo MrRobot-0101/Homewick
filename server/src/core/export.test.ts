@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTestApp, TEST_PIN, type TestApp } from '../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp, downloadExport } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
 import { tarEntryHeader, tarStream, toCsv } from './export.js';
 
@@ -46,8 +46,7 @@ function untar(buf: Buffer): Map<string, Buffer> {
 }
 
 async function download(query = '', cookie = t.cookie) {
-  const res = await t.app.inject({ method: 'GET', url: `/api/admin/export${query}`, headers: { cookie } });
-  return res;
+  return downloadExport(t.app, cookie, query);
 }
 
 const find = (files: Map<string, Buffer>, suffix: string) => [...files.entries()].find(([p]) => p.endsWith(suffix))?.[1];
@@ -206,5 +205,77 @@ describe('household export', () => {
     expect(summary.status).toBe(200);
     expect(summary.body.tables.some((x: { file: string }) => x.file === 'csv/calendar_events.csv')).toBe(true);
     expect((await download('?photos=everything')).statusCode).toBe(400);
+  });
+});
+
+describe('household export: what belongs to one person stays with them', () => {
+  const doc = async (cookie = t.cookie) => {
+    const res = await downloadExport(t.app, cookie);
+    expect(res.statusCode).toBe(200);
+    const files = untar(zlib.gunzipSync(res.rawPayload));
+    return { files, json: JSON.parse(find(files, '/household.json')!.toString()) as { tables: Record<string, Record<string, unknown>[]> }, text: zlib.gunzipSync(res.rawPayload).toString('utf8') };
+  };
+
+  it('needs the admin’s PIN, and a ticket works once and only for them', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/api/admin/export', headers: { cookie: t.cookie } })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: '/api/admin/export/ticket', headers: { cookie: t.cookie }, payload: {} })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await t.app.inject({ method: 'POST', url: '/api/admin/export/ticket', headers: { cookie: t.cookie }, payload: { parentPin: '000000' } })).statusCode).toBeGreaterThanOrEqual(400);
+    const asked = await t.app.inject({ method: 'POST', url: '/api/admin/export/ticket', headers: { cookie: t.cookie }, payload: { parentPin: TEST_PIN } });
+    const { ticket } = asked.json() as { ticket: string };
+    // Another admin cannot use it.
+    const other = await t.addMember({ name: 'Second admin', role: 'admin' });
+    expect((await t.app.inject({ method: 'GET', url: `/api/admin/export?ticket=${ticket}`, headers: { cookie: other.cookie } })).statusCode).toBe(403);
+    // Trying it spent it.
+    expect((await t.app.inject({ method: 'GET', url: `/api/admin/export?ticket=${ticket}`, headers: { cookie: t.cookie } })).statusCode).toBe(403);
+    const again = (await t.app.inject({ method: 'POST', url: '/api/admin/export/ticket', headers: { cookie: t.cookie }, payload: { parentPin: TEST_PIN } })).json() as { ticket: string };
+    expect((await t.app.inject({ method: 'GET', url: `/api/admin/export?ticket=${again.ticket}`, headers: { cookie: t.cookie } })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: `/api/admin/export?ticket=${again.ticket}`, headers: { cookie: t.cookie } })).statusCode).toBe(403);
+  });
+
+  it('leaves out another grown-up’s private album and private spending, and keeps the admin’s own', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const now = new Date().toISOString();
+    const album = t.app.db.prepare("INSERT INTO albums (id, title, description, date, event_id, cover_photo_id, created_by, created_at, private, private_to, keep_location) VALUES (?, ?, '', NULL, NULL, NULL, ?, ?, ?, ?, 0)");
+    album.run('alb-sam', 'Sam only: surprise party plans', sam.member.id, now, 1, sam.member.id);
+    album.run('alb-mine', 'Admin only: my album', t.admin.id, now, 1, t.admin.id);
+    album.run('alb-all', 'Everyone: summer', sam.member.id, now, 0, null);
+    const photo = t.app.db.prepare("INSERT INTO photos (id, album_id, caption, width, height, taken_at, favorite, uploaded_by, created_at, original_ext, original_mime, bytes) VALUES (?, ?, ?, 10, 10, NULL, 0, ?, ?, 'jpg', 'image/jpeg', 10)");
+    photo.run('ph-sam', 'alb-sam', 'Sam private caption', sam.member.id, now);
+    photo.run('ph-all', 'alb-all', 'Beach day', sam.member.id, now);
+    const spend = t.app.db.prepare('INSERT INTO money_spends (id, date, amount_pence, category, member_id, note, created_at, created_by, private) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)');
+    spend.run('sp-sam', '2026-12-01', 4500, 'gifts', 'Sam private spend note', now, sam.member.id, 1);
+    spend.run('sp-mine', '2026-12-01', 1200, 'gifts', 'Admin private spend note', now, t.admin.id, 1);
+    spend.run('sp-open', '2026-12-01', 900, 'food', 'Shared spend note', now, sam.member.id, 0);
+
+    const { json, text } = await doc();
+    expect(json.tables.albums!.map((a) => a.id).sort()).toEqual(['alb-all', 'alb-mine']);
+    expect(json.tables.photos!.map((p) => p.id)).toEqual(['ph-all']);
+    expect(json.tables.money_spends!.map((r) => r.id).sort()).toEqual(['sp-mine', 'sp-open']);
+    for (const hidden of ['surprise party plans', 'Sam private caption', 'Sam private spend note']) expect(text).not.toContain(hidden);
+    // With photos asked for, the private album's files are not there either.
+    const withPhotos = await downloadExport(t.app, t.cookie, '?photos=display');
+    expect([...untar(zlib.gunzipSync(withPhotos.rawPayload)).keys()].some((k) => k.includes('alb-sam'))).toBe(false);
+  });
+
+  it('leaves out what Ember knows about each person, unshared plans, notifications, medicine history and device records', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const now = new Date().toISOString();
+    const db = t.app.db;
+    db.prepare("INSERT INTO planner_taste (member_id, explicit, learning, paused_until, reset_at, onboarded, temporary, updated_at) VALUES (?, ?, 1, NULL, NULL, 1, '{}', ?)").run(sam.member.id, JSON.stringify({ interests: ['secret-hobby-topic'] }), now);
+    db.prepare("INSERT INTO planner_taste_topics (member_id, topic, pinned, forgotten_at, strength) VALUES (?, 'learned-topic-xyz', 0, NULL, 3)").run(sam.member.id);
+    const plan = db.prepare("INSERT INTO planner_plans (id, owner_id, status, title, plan_date, version, request, body, shared_with, private, event_id, confirmed_version, confirmed_option, created_at, updated_at) VALUES (?, ?, 'draft', ?, '2027-01-09', 1, '{}', '{}', ?, 0, NULL, NULL, NULL, ?, ?)");
+    plan.run('plan-sam-draft', sam.member.id, 'Sam unshared anniversary draft', '[]', now, now);
+    plan.run('plan-sam-shared', sam.member.id, 'Shared family Saturday', JSON.stringify([t.admin.id]), now, now);
+    plan.run('plan-mine', t.admin.id, 'Admin own draft', '[]', now, now);
+    db.prepare("INSERT INTO notifications (id, member_id, kind, title, body, url, dedupe_key, created_at, read_at) VALUES ('n1', ?, 'medicine', 'Time for Sertraline', '50 mg', '', NULL, ?, NULL)").run(sam.member.id, now);
+    db.prepare("INSERT INTO platform_activity (id, at, member_id, via_display, module, action, record_type, record_id, summary, changes, url, admin_only, adult_only, hidden_from, member_ids, former_member) VALUES ('act-med', ?, ?, 0, 'medicines', 'took', 'medicines.dose', 'd1', 'took Sertraline 50 mg', '[]', NULL, 0, 0, '[]', '[]', 0)").run(now, sam.member.id);
+    db.prepare("INSERT INTO platform_activity (id, at, member_id, via_display, module, action, record_type, record_id, summary, changes, url, admin_only, adult_only, hidden_from, member_ids, former_member) VALUES ('act-list', ?, ?, 0, 'lists', 'created', 'lists.item', 'i1', 'added milk to Shopping', '[]', NULL, 0, 0, '[]', '[]', 0)").run(now, sam.member.id);
+
+    const { json, text } = await doc();
+    for (const table of ['planner_taste', 'planner_taste_topics', 'planner_signals', 'planner_votes', 'planner_feedback', 'planner_places', 'notifications', 'devices']) expect(json.tables[table], table).toBeUndefined();
+    expect(json.tables.planner_plans!.map((p) => p.id).sort()).toEqual(['plan-mine', 'plan-sam-shared']);
+    expect(json.tables.platform_activity!.map((a) => a.id)).toContain('act-list');
+    expect(json.tables.platform_activity!.map((a) => a.id)).not.toContain('act-med');
+    for (const hidden of ['secret-hobby-topic', 'learned-topic-xyz', 'unshared anniversary draft', 'Sertraline', 'pair_code_hash', 'request_hash']) expect(text).not.toContain(hidden);
   });
 });

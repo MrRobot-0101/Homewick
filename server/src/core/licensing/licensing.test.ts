@@ -14,7 +14,7 @@ import { buildApp } from '../../app.js';
 import { tripsClock } from '../../modules/trips/store.js';
 import zlib from 'node:zlib';
 import { runMigrations } from '../db.js';
-import { cookieFrom, createTestApp, pairWithCode, TEST_PIN, type TestApp } from '../../test/helpers.js';
+import { cookieFrom, createTestApp, pairWithCode, TEST_PIN, type TestApp, downloadExport } from '../../test/helpers.js';
 import { plusClaims, plusLicence, signLicence, signRaw, TEST_KEYS, TEST_KID, trialClaims, trialLicence } from '../../test/licence-fixtures.js';
 import { loadStagingKeys, PRODUCTION_KEYS, resolveTrust, trustedKeys } from './keys.js';
 import { inspectLicence, LicenceError, TRIAL_SECONDS, verifyLicence } from './verify.js';
@@ -452,7 +452,7 @@ describe('essentials after a downgrade', () => {
     expect((await t.api('GET', `/api/trips/${trip.id}`)).status).toBe(200);
 
     // The full export includes Plus records, and backups run.
-    const exp = await t.app.inject({ method: 'GET', url: '/api/admin/export', headers: { cookie: t.cookie } });
+    const exp = await downloadExport(t.app, t.cookie);
     expect(exp.statusCode).toBe(200);
     const files = untarGz(exp.rawPayload);
     const doc = JSON.parse([...files.entries()].find(([k]) => k.endsWith('/household.json'))![1].toString());

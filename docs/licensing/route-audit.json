@@ -442,6 +442,7 @@
     "POST /api/admin/ember/providers/:id/test": "Plus: ember.aiProviders",
     "POST /api/admin/ember/rules": "Free",
     "POST /api/admin/ember/rules/test": "Free",
+    "POST /api/admin/export/ticket": "Free",
     "POST /api/admin/update-notice/dismiss": "Free",
     "POST /api/albums": "Free",
     "POST /api/albums/:id/photos": "Free",

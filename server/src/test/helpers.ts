@@ -55,6 +55,17 @@ export const cookieFrom = (res: { cookies: { name: string; value: string }[] }, 
   return [...jar].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ');
 };
 
+/**
+ * The household export as an admin downloads it: confirm with the PIN for a one-download ticket, then fetch.
+ * `query` is the rest of the query string ("?photos=display"), as before.
+ */
+export async function downloadExport(app: FastifyInstance, cookie: string, query = '', pin: string = TEST_PIN) {
+  const asked = await app.inject({ method: 'POST', url: '/api/admin/export/ticket', headers: { cookie }, payload: { parentPin: pin } });
+  if (asked.statusCode !== 200) return asked;
+  const ticket = (asked.json() as { ticket: string }).ticket;
+  return app.inject({ method: 'GET', url: `/api/admin/export${query}${query.includes('?') ? '&' : '?'}ticket=${ticket}`, headers: { cookie } });
+}
+
 /** Just the device cookie out of a Cookie header. */
 export const deviceOnly = (cookie: string): string => cookie.split(';').map((p) => p.trim()).filter((p) => p.startsWith('homewick_device=')).join('; ');
 
