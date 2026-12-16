@@ -5,7 +5,7 @@
  *   POST   /api/discover/memberships                    (adult, MembershipInput) → Membership
  *   PATCH  /api/discover/memberships/:id                (adult) → Membership
  *   DELETE /api/discover/memberships/:id                (adult) → { ok }
- *   GET    /api/discover/offers?…                       → OfferPage (codes only for grown-ups)
+ *   GET    /api/discover/offers?…                       → OfferPage (codes only for grown-ups; nothing for a child)
  *   GET    /api/discover/offers/:id                     → Offer
  *   POST   /api/discover/offers                         (adult, OfferInput) → Offer (imported / typed in)
  *   PATCH  /api/discover/offers/:id                     (adult, Partial<OfferInput>) → Offer (imported / typed-in offers)
@@ -184,6 +184,11 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
   const noDisplay = (v: Viewer) => {
     if (v.role === 'display') throw forbidden('Not available on a wall display');
   };
+  /**
+   * Offers are commercial (some are affiliate links), so a child's account is never shown one: lists come back
+   * empty, a single offer is "not there", and nothing can be saved. Whatever the app asks for.
+   */
+  const forChild = (v: Viewer) => v.role === 'child';
 
   /* ── Memberships ── */
 
@@ -269,6 +274,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
 
   app.get('/api/discover/offers', async (req): Promise<OfferPage> => {
     const q = parse(offersQuery, req.query);
+    if (forChild(viewerOf(req))) return { offers: [], total: 0 };
     return listOffers(ctx(), viewerOf(req), {
       section: q.section,
       kind: q.kind,
@@ -305,6 +311,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
 
   app.get('/api/discover/offers/calendar', async (req): Promise<OfferCalendarItem[]> => {
     const q = req.query as { from?: string; to?: string; layers?: string };
+    if (forChild(viewerOf(req))) return [];
     const from = q.from && isIsoDate(q.from) ? q.from : today();
     const to = q.to && isIsoDate(q.to) ? q.to : addDays(from, 60);
     if (to < from || to > addDays(from, 400)) throw badRequest('from and to must be dates, at most about a year apart');
@@ -317,6 +324,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
 
   app.get('/api/discover/offers/prices', async (req): Promise<OfferPriceCheck[]> => {
     noDisplay(viewerOf(req));
+    if (forChild(viewerOf(req))) return [];
     const names = new Map(app.listMembers().map((m) => [m.id, m.name]));
     return store.priceChecks().map((p) => ({ ...p, checkedByName: p.checkedBy ? (names.get(p.checkedBy) ?? null) : null }));
   });
@@ -387,6 +395,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
 
   app.get('/api/discover/offers/:id', async (req): Promise<Offer> => {
     const { id } = parse(idParams, req.params);
+    if (forChild(viewerOf(req))) throw notFound('No such offer');
     return viewOf(getRow(id), viewerOf(req));
   });
 
@@ -534,6 +543,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
     const v = viewerOf(req);
     noDisplay(v);
     if (!v.memberId) throw forbidden();
+    if (forChild(v)) throw forbidden('Offers are for grown-ups');
     const { id } = parse(idParams, req.params);
     getRow(id);
     const body = parse(z.object({ saved: z.boolean().optional(), hidden: z.boolean().optional() }), req.body);
@@ -545,7 +555,7 @@ export function registerOffers(app: FastifyInstance, runner: SourceRunner | null
   /* ── Search (titles and places only: never codes) ── */
 
   app.services.search?.provider(MODULE, (q, viewer) => {
-    if (viewer.role === 'display') return [];
+    if (viewer.role === 'display' || viewer.role === 'child') return [];
     const needle = normaliseKey(q);
     if (needle.length < 2) return [];
     const c = ctx();

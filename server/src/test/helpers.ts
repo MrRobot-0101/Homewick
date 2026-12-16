@@ -99,9 +99,9 @@ export async function agreeToEmber(app: FastifyInstance, adminCookie: string, en
   if (res.statusCode !== 200) throw new Error(`agreeing to Ember failed: ${res.body}`);
 }
 
-/** The admin agrees to "Let Ember see allergies and diets" (POST /api/admin/ember/consent/dietary). */
-export async function agreeToDietary(app: FastifyInstance, adminCookie: string): Promise<void> {
-  const res = await app.inject({ method: 'POST', url: '/api/admin/ember/consent/dietary', headers: { cookie: adminCookie }, payload: { version: EMBER_DIETARY_CONSENT_VERSION, accept: true } });
+/** A grown-up agrees to share their own allergies and diets with Ember (POST /api/assistant/dietary-sharing/:memberId). */
+export async function agreeToDietary(app: FastifyInstance, cookie: string, memberId: string): Promise<void> {
+  const res = await app.inject({ method: 'POST', url: `/api/assistant/dietary-sharing/${memberId}`, headers: { cookie }, payload: { version: EMBER_DIETARY_CONSENT_VERSION, accept: true } });
   if (res.statusCode !== 200) throw new Error(`agreeing to share allergies and diets failed: ${res.body}`);
 }
 

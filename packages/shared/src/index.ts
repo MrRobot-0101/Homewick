@@ -1395,7 +1395,8 @@ export interface LocationPrefs {
   travelMode: TravelMode;
   /**
    * Who receives my location. 'nobody' = used only for my own reminders (same as `visibleToFamily: false`).
-   * Only the member themself can change this, or turn sharing on.
+   * Only the member themself can change this. Only they can turn sharing on, unless they are a child: then
+   * only an admin can (PUT /api/location/children/:id).
    */
   shareWith?: LocationShareWith;
   /** With `shareWith: 'chosen'`: the people who receive it. */
@@ -1412,6 +1413,17 @@ export interface LocationPrefs {
   lastSharedAt?: IsoDateTime | null;
   /** Read-only: the most hours a position is kept (set by an admin). */
   keptForHours?: number;
+  /** Read-only: a child whose sharing is off. Only an admin can turn it on for them. */
+  needsParent?: boolean;
+}
+
+/** GET /api/location/children · PUT /api/location/children/:id `{ sharing }` (admins). Never where anyone is. */
+export interface ChildLocationSharing {
+  memberId: ID;
+  name: string;
+  sharing: boolean;
+  state: LocationSharingState;
+  shareWith: LocationShareWith;
 }
 
 export type LocationShareWith = 'everyone' | 'adults' | 'chosen' | 'nobody';

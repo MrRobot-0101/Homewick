@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EventOccurrence, GeocodeResult, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
+import type { ChildLocationSharing, EventOccurrence, GeocodeResult, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
 import type { Services } from '../../core/types.js';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { createLocationEngine } from './engine.js';
@@ -33,6 +33,12 @@ const call = async <T = any>(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 
 };
 
 const optIn = (cookie: string, prefs: Partial<LocationPrefs> = {}) => call<LocationPrefs>(cookie, 'PUT', '/api/location/prefs', { sharing: true, ...prefs });
+/** A child's sharing is turned on for them by an admin (0.9.1); then they choose the rest themselves. */
+const optInChild = async (child: { cookie: string; member: { id: string } }, prefs: Partial<LocationPrefs> = {}) => {
+  const allowed = await t.api('PUT', `/api/location/children/${child.member.id}`, { sharing: true });
+  if (allowed.status !== 200) throw new Error(`could not turn on sharing for the child: ${JSON.stringify(allowed.body)}`);
+  return call<LocationPrefs>(child.cookie, 'PUT', '/api/location/prefs', prefs);
+};
 const report = (cookie: string, point: { latitude: number; longitude: number }, extra: object = {}) =>
   call<{ location: MemberLocation | null }>(cookie, 'POST', '/api/location', { ...point, accuracyM: 20, ...extra });
 const family = (cookie: string) => call<MemberLocation[]>(cookie, 'GET', '/api/location/family');
@@ -477,7 +483,7 @@ describe('GET /api/location/family privacy', () => {
 
     await optIn(t.cookie, { shareWith: 'everyone', showOnDisplay: true }); // Alex: visible, and on the wall display
     await optIn(blake.cookie, { visibleToFamily: false }); // Blake: sharing, but private
-    await optIn(sam.cookie, { shareWith: 'everyone', showOnDisplay: true }); // Sam: visible, and on the wall display
+    await optInChild(sam, { shareWith: 'everyone', showOnDisplay: true }); // Sam: visible, and on the wall display
     // Kit never opted in.
     await report(t.cookie, north(20));
     await report(blake.cookie, north(700));
@@ -839,8 +845,77 @@ describe('time to leave', () => {
 
 /* ───────────── Safeguards: who receives it, pausing, retention, no covert tracking ───────────── */
 
-describe('nobody can switch on someone else’s sharing', () => {
-  it('has no way for an admin to change a child’s prefs, and the child stays off', async () => {
+describe('nobody can switch on another grown-up’s sharing; a child’s is the parents’ decision', () => {
+  it('a child’s sharing is off, the child cannot turn it on, and only an admin can', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const finn = await t.addMember({ name: 'Finn', role: 'child' });
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const url = `/api/location/children/${finn.member.id}`;
+
+    // Off to begin with, and the child cannot turn it on (alone or along with other changes).
+    expect((await call<LocationPrefs>(finn.cookie, 'GET', '/api/location/prefs')).body).toMatchObject({ sharing: false, state: 'off', needsParent: true });
+    expect((await optIn(finn.cookie)).status).toBe(403);
+    expect((await optIn(finn.cookie, { shareWith: 'everyone' })).status).toBe(403);
+    expect((await call(finn.cookie, 'PUT', '/api/location/prefs', { visibleToFamily: true })).status).toBe(200);
+    expect((await call<LocationPrefs>(finn.cookie, 'GET', '/api/location/prefs')).body.sharing).toBe(false);
+    expect((await report(finn.cookie, north(10))).body.location).toBeNull();
+    expect(storedPositions()).toBe(0);
+
+    // Not another child, not a grown-up who is not an admin, not a wall display: only an admin. And only for a child.
+    expect((await call(kit.cookie, 'PUT', url, { sharing: true })).status).toBe(403);
+    expect((await call(finn.cookie, 'PUT', url, { sharing: true })).status).toBe(403);
+    expect((await call(blake.cookie, 'PUT', url, { sharing: true })).status).toBe(403);
+    expect((await call(blake.cookie, 'GET', '/api/location/children')).status).toBe(403);
+    expect((await call(await displayCookie(), 'PUT', url, { sharing: true })).status).toBe(403);
+    expect((await t.api('PUT', `/api/location/children/${blake.member.id}`, { sharing: true })).status).toBe(400);
+    expect((await t.api('PUT', `/api/location/children/${t.admin.id}`, { sharing: true })).status).toBe(400);
+    expect((await t.api('PUT', '/api/location/children/nobody', { sharing: true })).status).toBe(404);
+    expect((await t.api('PUT', url, { sharing: true, shareWith: 'everyone' })).status).toBe(400);
+    expect((await call<LocationPrefs>(blake.cookie, 'GET', '/api/location/prefs')).body.sharing).toBe(false);
+    expect((await call<LocationPrefs>(finn.cookie, 'GET', '/api/location/prefs')).body.sharing).toBe(false);
+
+    // The admin turns it on: the child is told, shares with the grown-ups only, and it shows in the list.
+    sent = [];
+    const on = await t.api<ChildLocationSharing[]>('PUT', url, { sharing: true });
+    expect(on.status).toBe(200);
+    expect(on.body).toEqual([
+      { memberId: finn.member.id, name: 'Finn', sharing: true, state: 'on', shareWith: 'adults' },
+      { memberId: kit.member.id, name: 'Kit', sharing: false, state: 'off', shareWith: 'adults' },
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: 'system', title: 'Location sharing is on', memberIds: [finn.member.id], url: '/settings/location' });
+    expect(sent[0]!.body).toBe('Alex turned on location sharing for you. You can turn it off in Settings → Location.');
+    const mine = (await call<LocationPrefs>(finn.cookie, 'GET', '/api/location/prefs')).body;
+    expect(mine).toMatchObject({ sharing: true, state: 'on', shareWith: 'adults' });
+    expect(mine.needsParent).toBeUndefined();
+    expect(mine.recipients!.map((r) => r.memberId).sort()).toEqual([t.admin.id, blake.member.id].sort());
+    expect((await report(finn.cookie, north(10))).body.location).not.toBeNull();
+    // Turning on what is already on changes nothing and tells nobody again.
+    await t.api('PUT', url, { sharing: true });
+    expect(sent).toHaveLength(1);
+
+    // The child can pause and resume, choose who receives it, and turn it off. Off deletes the position at once.
+    expect((await call<LocationPrefs>(finn.cookie, 'PUT', '/api/location/prefs', { pauseMinutes: 60 })).body.state).toBe('paused');
+    expect((await call<LocationPrefs>(finn.cookie, 'PUT', '/api/location/prefs', { pauseMinutes: 0 })).body.state).toBe('on');
+    expect((await call<LocationPrefs>(finn.cookie, 'PUT', '/api/location/prefs', { shareWith: 'nobody' })).body.shareWith).toBe('nobody');
+    await report(finn.cookie, north(10));
+    expect(storedPositions()).toBe(1);
+    expect((await call<LocationPrefs>(finn.cookie, 'PUT', '/api/location/prefs', { sharing: false })).body).toMatchObject({ sharing: false, state: 'off', needsParent: true });
+    expect(storedPositions()).toBe(0);
+    // Having turned it off, the child cannot turn it back on: that is the admin's decision again.
+    expect((await optIn(finn.cookie)).status).toBe(403);
+
+    // An admin can turn it off too, and the child is told.
+    await t.api('PUT', url, { sharing: true });
+    await report(finn.cookie, north(10));
+    sent = [];
+    const off = await t.api<ChildLocationSharing[]>('PUT', url, { sharing: false });
+    expect(off.body.find((c) => c.memberId === finn.member.id)).toMatchObject({ sharing: false, state: 'off' });
+    expect(sent[0]).toMatchObject({ title: 'Location sharing is off', memberIds: [finn.member.id] });
+    expect(storedPositions()).toBe(0);
+  });
+
+  it('has no way for an admin to change anyone’s prefs through the prefs route, and the child stays off', async () => {
     const finn = await t.addMember({ name: 'Finn', role: 'child' });
     const display = await displayCookie();
     // The prefs route only ever changes the caller's own prefs; naming someone else is refused outright.
@@ -900,7 +975,7 @@ describe('who receives it', () => {
 
   it('lets a child hide their own location', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
-    await optIn(sam.cookie);
+    await optInChild(sam);
     await report(sam.cookie, north(20));
     expect((await family(t.cookie)).body.map((l) => l.memberId)).toEqual([sam.member.id]);
     expect((await call(sam.cookie, 'PUT', '/api/location/prefs', { shareWith: 'nobody' })).status).toBe(200);
@@ -949,7 +1024,7 @@ describe('who receives it, for someone who has not chosen', () => {
     expect((await family(display)).body).toEqual([]);
     // A child starting to share is seen by the grown-ups only too.
     const kit = await t.addMember({ name: 'Kit', role: 'child' });
-    expect((await optIn(kit.cookie)).body.recipients!.map((r) => r.memberId).sort()).toEqual([t.admin.id, blake.member.id].sort());
+    expect((await optInChild(kit)).body.recipients!.map((r) => r.memberId).sort()).toEqual([t.admin.id, blake.member.id].sort());
   });
 
   it('leaves everyone who already chose (sharing now or not) exactly as they were', async () => {

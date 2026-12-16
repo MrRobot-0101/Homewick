@@ -9,6 +9,7 @@ import type {
   EmberActivity,
   EmberConfig,
   EmberConsent,
+  EmberDietaryConsent,
   EmberMemory,
   EmberMemoryScope,
   EmberModel,
@@ -168,7 +169,7 @@ export const DEFAULT_CONFIG: EmberConfig = {
   access: { adultsByDefault: true },
   safeguarding: { providerModeration: false, moderationProviderId: null, requireModerationForChildren: false },
   tools: { money: false, smarthome: false, disabled: [] },
-  privacy: { memory: true, retentionDays: 90, allowCloud: true, shareDietary: false },
+  privacy: { memory: true, retentionDays: 90, allowCloud: true, dietaryOptIn: true },
   briefings: { aiWritten: false },
 };
 
@@ -256,6 +257,8 @@ function json<T>(raw: unknown, fallback: T): T {
 /** Deep-merge saved config over the defaults, so new settings get their default after an upgrade. */
 export function mergeConfig(saved: Partial<EmberConfig> | null): EmberConfig {
   const s = saved ?? {};
+  // `shareDietary`, the household-wide switch of early 0.9.1 builds, means nothing now (dietary-consent.ts).
+  const { shareDietary: _legacy, ...privacy } = (s.privacy ?? {}) as Partial<EmberConfig['privacy']> & { shareDietary?: unknown };
   return {
     ...DEFAULT_CONFIG,
     ...s,
@@ -264,7 +267,7 @@ export function mergeConfig(saved: Partial<EmberConfig> | null): EmberConfig {
     access: { ...DEFAULT_CONFIG.access, ...(s.access ?? {}) },
     safeguarding: { ...DEFAULT_CONFIG.safeguarding, ...(s.safeguarding ?? {}) },
     tools: { ...DEFAULT_CONFIG.tools, ...(s.tools ?? {}) },
-    privacy: { ...DEFAULT_CONFIG.privacy, ...(s.privacy ?? {}) },
+    privacy: { ...DEFAULT_CONFIG.privacy, ...privacy },
     briefings: { ...DEFAULT_CONFIG.briefings, ...(s.briefings ?? {}) },
   };
 }
@@ -349,12 +352,12 @@ export function createEmberStore(db: Database.Database) {
     saveConsent(c: EmberConsent | null): void {
       store.putJson('consent', c);
     },
-    /** The separate yes for sharing allergies and diets; null when it has not been given, or was withdrawn. */
-    dietaryConsent(): Omit<EmberConsent, 'kind'> | null {
-      return store.getJson<Omit<EmberConsent, 'kind'>>('dietaryConsent');
+    /** Each person's own yes to sharing their allergies and diets, by member id: the latest record, withdrawn or not (dietary-consent.ts). */
+    dietaryConsents(): Record<ID, EmberDietaryConsent> {
+      return store.getJson<Record<ID, EmberDietaryConsent>>('dietaryConsents') ?? {};
     },
-    saveDietaryConsent(c: Omit<EmberConsent, 'kind'> | null): void {
-      store.putJson('dietaryConsent', c);
+    saveDietaryConsent(c: EmberDietaryConsent): void {
+      store.putJson('dietaryConsents', { ...store.getJson<Record<ID, EmberDietaryConsent>>('dietaryConsents'), [c.memberId]: c });
     },
 
     /* ── providers ── */

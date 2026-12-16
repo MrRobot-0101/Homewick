@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
-import { badRequest, forbidden, parse } from '../../../core/util.js';
+import type { ChildLearning, Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
+import { badRequest, forbidden, notFound, parse } from '../../../core/util.js';
 import type { EventService } from '../events/service.js';
 import type { ideaHistory } from '../preferences.js';
 import type { SourceRunner } from '../sources/runner.js';
@@ -97,7 +97,7 @@ const challengeInput = z.object({
 export function registerPlanner(app: FastifyInstance, deps: { events: EventService; history: ReturnType<typeof ideaHistory>; runner: SourceRunner }) {
   const planner = createPlanner(app, { events: deps.events, history: deps.history, regionalPlaces: (p, km) => cache.near(p, km) });
   const cache = placeCache(app, planner.store);
-  const proactive = proactiveService(app, planner, deps.events);
+  const proactive = proactiveService(app, planner, deps.events, (member) => deps.history.locked(member));
   const challenges = challengeService(app);
   deps.runner.setIngest('places', (items, meta) => cache.ingestLocal(items as never, meta), () => (app.db.prepare("SELECT COUNT(*) AS n FROM planner_places WHERE cell = 'local'").get() as { n: number }).n);
 
@@ -117,6 +117,23 @@ export function registerPlanner(app: FastifyInstance, deps: { events: EventServi
   app.put('/api/discover/planner/settings', admin, async (req): Promise<PlannerSettings> => {
     planner.saveSettings(parse(plannerSettings, req.body));
     return planner.settings();
+  });
+
+  /**
+   * Children: nothing is learned about a child, and Ember suggests nothing to them unprompted, until an admin
+   * turns it on for that child here. Turning it off again removes what was learned about them.
+   */
+  const childLearning = (): ChildLearning[] =>
+    app.listMembers().filter((m) => m.role === 'child').map((m) => ({ memberId: m.id, name: m.name, learning: !deps.history.locked(m.id) }));
+  app.get('/api/discover/planner/children', admin, async (): Promise<ChildLearning[]> => childLearning());
+  app.put('/api/discover/planner/children/:id', admin, async (req): Promise<ChildLearning[]> => {
+    const child = app.listMembers().find((m) => m.id === params(req));
+    if (!child) throw notFound('No such person');
+    if (child.role !== 'child') throw badRequest('That switch is for children. Grown-ups choose for themselves in What Ember knows about me.');
+    const { learning } = parse(z.object({ learning: z.boolean() }), req.body);
+    deps.history.setChildLearning(child.id, learning, req.auth!.memberId);
+    app.bus.publish('discover');
+    return childLearning();
   });
 
   /** Approximate areas for "start from", "meet halfway" and a trip base: rounded to about 1 km, never stored as given. */

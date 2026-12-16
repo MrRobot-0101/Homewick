@@ -1,9 +1,11 @@
 /**
  * Location-aware smart reminders.
  *
- * Strictly opt-in per member (off by default) and only ever by the member
- * themself; each person chooses who receives it (everyone / the grown-ups /
- * chosen people / nobody) and can pause it. Only the last known position is
+ * Strictly opt-in per member (off by default). A grown-up's sharing is only
+ * ever switched on by that person. A child's is switched on by an admin (the
+ * parents and guardians decide); the child can always turn it off. Each person
+ * chooses who receives it (everyone / the grown-ups / chosen people / nobody)
+ * and can pause it. Only the last known position is
  * stored, for at most the household's retention time (24 hours unless an
  * admin changes it); opting out or pausing deletes it at once. Location never
  * goes into the activity log or search, and the wall display shows at most
@@ -11,12 +13,13 @@
  * `geo.ts` / `leave.ts` for the pure maths.
  */
 import { z } from 'zod';
-import type { LocationAdminSettings, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
+import type { ChildLocationSharing, LocationAdminSettings, LocationPrefs, MemberLocation, Place, PlaceReminder, TravelEstimate } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
 import { forbidden, parse } from '../../core/util.js';
 import { DEFAULT_PREFS, MAX_PAUSE_MINUTES, MAX_RETENTION_HOURS, MIN_RETENTION_HOURS, createLocationEngine, migrations } from './engine.js';
 
-// Strict: there is no field that names another member, so nobody (an admin included) can change someone else's sharing.
+// Strict: there is no field that names another member, so nobody can change someone else's sharing here.
+// The one exception is its own route below: an admin turning a child's sharing on or off.
 const prefsPatch = z
   .object({
     sharing: z.boolean().optional(),
@@ -82,6 +85,14 @@ const mod: HomewickModule = {
       if (!memberId) throw forbidden();
       return engine.setPrefs(memberId, parse(prefsPatch, req.body ?? {}), req);
     });
+
+    /* ── Children: the parents and guardians decide ── */
+
+    app.get('/api/location/children', { config: { admin: true } }, async (): Promise<ChildLocationSharing[]> => engine.childSharing());
+
+    app.put<{ Params: { id: string } }>('/api/location/children/:id', { config: { admin: true } }, async (req): Promise<ChildLocationSharing[]> =>
+      engine.setChildSharing(req.params.id, parse(z.object({ sharing: z.boolean() }).strict(), req.body ?? {}).sharing, req),
+    );
 
     /* ── Household settings: how long a position may be kept ── */
 

@@ -130,3 +130,4 @@
 }
 .pln-area { display: flex; flex-direction: column; gap: var(--space-1); grid-column: 1 / -1; }
 .pln-area p { margin: 0; }
+.provider-credit a { color: inherit; } .provider-credit a + a { margin-left: 0.35em; text-decoration: underline; }

@@ -50,6 +50,8 @@ export function EmberKnowsSection() {
         <h2 id="ek-learning" className="pln-h">Learning</h2>
         {!t.householdLearning ? (
           <p className="pln-note">Learning is switched off for this household. Plans use only what you tell Ember below.</p>
+        ) : t.needsParent ? (
+          <p className="pln-note">Learning is off for you. A parent or guardian can turn it on. Plans use only what you tell Ember below.</p>
         ) : (
           <Switch
             checked={t.learning}

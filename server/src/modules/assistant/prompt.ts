@@ -110,7 +110,7 @@ export interface ContextInput {
   /** The person Ember is talking to. */
   me: Member;
   now: Date;
-  /** "Let Ember see allergies and diets" is on, with its consent recorded. Default: not shared. */
+  /** Someone has their own current yes to sharing their allergies and diets (consent.ts). Default: nobody. Says nothing about whom. */
   shareDietary?: boolean;
 }
 
@@ -162,7 +162,7 @@ export function buildContext({ settings, members, me, now, shareDietary = false 
   lines.push('');
   lines.push(
     shareDietary
-      ? 'Allergies and diets: the meal tools give you what the family has saved, for the people eating. Use it only for meals, and do not bring it up elsewhere.'
+      ? 'Allergies and diets: the meal tools give you what has been saved, only for the people who agreed to share theirs; the results say for whom. For anyone else you are not told: never say a meal is safe or suitable for them, and remind the person to check the ingredients on the Meals page. Use it only for meals, and do not bring it up elsewhere.'
       : 'Allergies and diets: not shared with you. You do not know who has any. Never say a meal is safe or suitable for someone; when food comes up, remind the person to check the ingredients against the family’s allergies and diets on the Meals page.',
   );
   const off = settings.disabledModules ?? [];

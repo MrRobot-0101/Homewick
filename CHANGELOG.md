@@ -18,11 +18,44 @@
 - **No dates of birth.** Ember gets a child's age in whole years, no age for a grown-up, and "birthday on 3 May"
   without the year. It is no longer told "Turning 9" by Occasions.
 - **No household name** (often a surname) in chat or AI-written briefings.
-- **Allergies and diets are not shared with Ember** unless an admin switches on "Let Ember see allergies and
-  diets" and agrees to that separately. Off, Ember reminds people to check ingredients. Homewick's own meal check
-  still refuses a clashing meal either way.
+- **Allergies and diets are shared with Ember only for grown-ups who agree to share their own.** They can be
+  health information, so each grown-up decides for themselves, off until they switch it on, in Meals → Who eats
+  what or their Ember settings, after reading what is shared, with whom (on Homewick Cloud: Anthropic, in the
+  United States), why (meal suggestions and allergy warnings), that it is optional, and how to stop. An admin
+  cannot agree for another grown-up. Stopping is one tap and applies from the next message. Homewick records who
+  agreed, when and to which wording. Admins have a household switch, "Let people share their allergies and diets
+  with Ember", which can only turn sharing off for everyone. For everyone else, Ember is not told and reminds
+  people to check ingredients. Homewick's own meal check still refuses a clashing meal either way.
+- **Children's allergies and diets are never shared with Ember** for now: nobody can agree for a child, until how
+  a parent's or guardian's authority is checked has been signed off.
+- Ordinary dislikes ("mushrooms") are still shared as before. Diets stay with allergies, behind the yes, because
+  some diets say something about health or beliefs.
+- **If you ran a build of 0.9.1 from before its release** with "Let Ember see allergies and diets" on: that
+  household-wide agreement is not carried over. Nobody's allergies and diets are shared until each grown-up agrees,
+  and the activity history says so.
 - **No saved addresses or vehicle registrations.** Asked for the home address, Ember links to the In an emergency
   page. Saved places are sent by name only.
+
+**Privacy: children, and what a phone keeps** (from a data protection review)
+
+- **Offers and deals are for grown-ups.** A child's account is no longer shown Exclusive Offers, Free Tickets or
+  Deals, their ideas in Discover carry no deals, and search finds no offers for them. The server sends a child
+  none, whatever the app asks for.
+- **Nothing is learned about a child unless an admin turns it on.** "Learn from what I do" and suggestions on Today
+  are off for children. An admin can turn them on for each child in Discover settings → Plan my day; the child can
+  still turn learning off. **When you update, what Homewick had learned about each child is removed once** (opened
+  ideas, saves, plan and feedback signals, pinned topics, waiting suggestions). What a child told Ember themselves
+  is kept, and so is "never suggest again". Grown-ups are unchanged.
+- **A child's location: the parents and guardians decide.** A child can no longer turn on location sharing
+  themselves. An admin turns it on for them in Settings → Location → Children; the child is told, and can turn it
+  off at any time. A child who was already sharing carries on until they or an admin turn it off. Nobody can turn
+  on another grown-up's sharing, as before.
+- **Medicines, Ember conversations and locations are no longer kept on the phone for offline use.** Those pages
+  now need a connection. The server also tells browsers not to store them. Everything else works offline as before.
+- **Logs.** When one of Ember's own requests fails, the log names the path only, not what was asked.
+- **The README's Privacy section** now says what leaves your server (weather, notifications, Google Calendar sync,
+  AI providers, other integrations) and how Homewick Cloud differs. Three guides the docs pointed to but which
+  were missing now exist as short stubs.
 
 **Less leaves the house: OpenStreetMap on Cloud, and sending to Google**
 

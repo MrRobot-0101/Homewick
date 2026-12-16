@@ -75,11 +75,17 @@ const DAYS_OUT_OPTIONS = [
   },
 ];
 
+/** Offers and deals are for grown-ups: a child's account is not shown them (the server sends none either). */
+const GROWN_UP_SECTIONS = new Set(['offers', 'free-tickets', 'date-nights']);
+
 /** Days Out: local days out, plus Homewick's weather-and-calendar ideas and the household's deal feeds. */
 function DaysOut({ onAdd }: { onAdd: (d: CalendarDraft) => void }) {
   const navigate = useNavigate();
+  const { role } = useAuth();
+  const child = role === 'child';
   const [params, setParams] = useUrlState();
-  const view = oneOf(params.get('view'), DAYS_OUT_VIEWS, 'events');
+  const asked = oneOf(params.get('view'), DAYS_OUT_VIEWS, 'events');
+  const view = child && asked === 'deals' ? 'events' : asked;
   const showDay = (date: IsoDate) => {
     navigate(`/discover?when=dates&from=${date}&to=${date}`);
     window.scrollTo({ top: 0 });
@@ -87,7 +93,7 @@ function DaysOut({ onAdd }: { onAdd: (d: CalendarDraft) => void }) {
   return (
     <>
       <div className="dsc-tabs">
-        <SegmentedControl options={DAYS_OUT_OPTIONS} value={view} onChange={(next) => setParams({ view: next === 'events' ? null : next }, { push: true })} size="sm" />
+        <SegmentedControl options={child ? DAYS_OUT_OPTIONS.filter((o) => o.value !== 'deals') : DAYS_OUT_OPTIONS} value={view} onChange={(next) => setParams({ view: next === 'events' ? null : next }, { push: true })} size="sm" />
       </div>
       {view === 'events' && <LocalEventsView section="days-out" />}
       {view === 'ideas' && <ForYou onAdd={onAdd} onPickDay={showDay} />}
@@ -149,7 +155,7 @@ export default function DiscoverFeature() {
       }
     >
       <nav className="lev-nav" aria-label="Discover sections">
-        {SECTIONS.filter((s) => (role !== 'child' || s.path !== 'date-nights') && (member || s.path !== 'plan')).map((s) => (
+        {SECTIONS.filter((s) => (role !== 'child' || !GROWN_UP_SECTIONS.has(s.path)) && (member || s.path !== 'plan')).map((s) => (
           <NavLink key={s.path} to={s.path ? `/discover/${s.path}` : '/discover'} end className={({ isActive }) => clsx('lev-nav__link', isActive && 'is-active')}>
             {s.icon}
             <span>{s.label}</span>
@@ -166,17 +172,25 @@ export default function DiscoverFeature() {
         <Route
           path="offers"
           element={
-            <Suspense fallback={sectionLoading}>
-              <ExclusiveOffers />
-            </Suspense>
+            role === 'child' ? (
+              <Navigate to="/discover" replace />
+            ) : (
+              <Suspense fallback={sectionLoading}>
+                <ExclusiveOffers />
+              </Suspense>
+            )
           }
         />
         <Route
           path="free-tickets"
           element={
-            <Suspense fallback={sectionLoading}>
-              <FreeTickets />
-            </Suspense>
+            role === 'child' ? (
+              <Navigate to="/discover" replace />
+            ) : (
+              <Suspense fallback={sectionLoading}>
+                <FreeTickets />
+              </Suspense>
+            )
           }
         />
         <Route path="date-nights" element={role === 'child' ? <Navigate to="/discover" replace /> : <LocalEventsView section="date-nights" />} />

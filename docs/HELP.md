@@ -265,6 +265,9 @@ your pharmacist or doctor.
   with a relevant allergy.
 - **Children** can ask for a meal with **I'd like…**. A grown-up can put it in
   the plan or say "not this time".
+- **Ember sees your allergies and diets only if you agree.** Use the switch on
+  your card in **Who eats what**. Switch it off at any time; it applies from
+  the next message. Children's are never shared with Ember.
 
 ## Trips
 
