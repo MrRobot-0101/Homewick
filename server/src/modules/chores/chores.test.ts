@@ -673,3 +673,44 @@ describe('leaderboard', () => {
     expect((await schedule('2026-02-01', '2026-02-01'))[0]).toMatchObject({ done: true, doneBy: null });
   });
 });
+
+describe('ticking for a day', () => {
+  const url = (id: string) => `/api/chores/${id}/complete`;
+
+  it('takes a tick for today and a short while back, never for a day to come', async () => {
+    clock('2026-06-10T12:00:00Z');
+    const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-01-01', points: 100 });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const display = await displayCookie();
+
+    for (const [who, cookie] of [['child', sam.cookie], ['display', display]] as const) {
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-10' })).status, `${who} today`).toBe(200);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-03' })).status, `${who} a week ago`).toBe(200);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-02' })).status, `${who} eight days ago`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2020-01-01' })).status, `${who} years ago`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-11' })).status, `${who} tomorrow`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2035-05-05' })).status, `${who} far ahead`).toBe(400);
+    }
+    // Grown-ups can put right the last month, no further, and not the future.
+    for (const [who, cookie] of [['admin', t.cookie], ['adult', jo.cookie]] as const) {
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-05-12' })).status, `${who} a month ago`).toBe(200);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-05-01' })).status, `${who} too long ago`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-11' })).status, `${who} tomorrow`).toBe(400);
+    }
+    const board = await leaderboard('2000-01-01', '2100-01-01');
+    expect(board.find((e) => e.memberId === sam.member.id)).toMatchObject({ completed: 2, points: 200 });
+  });
+
+  it('puts a deleted chore back using only the columns the table has', async () => {
+    const chore = await createChore({ title: 'Mow', rrule: 'FREQ=WEEKLY', startDate: '2026-04-06', points: 4 });
+    expect((await t.api('DELETE', `/api/chores/${chore.id}`)).status).toBe(200);
+    const row = t.app.db.prepare("SELECT id, snapshot FROM platform_trash WHERE record_type = 'chores.chore'").get() as { id: string; snapshot: string };
+    const snapshot = JSON.parse(row.snapshot);
+    snapshot.chore['no_such_column'] = 1;
+    snapshot.chore['title) SELECT 1; --'] = 'x';
+    t.app.db.prepare('UPDATE platform_trash SET snapshot = ? WHERE id = ?').run(JSON.stringify(snapshot), row.id);
+    expect((await t.api('POST', `/api/trash/${row.id}/restore`)).status).toBe(200);
+    expect((await t.api<Chore[]>('GET', '/api/chores')).body.map((c) => [c.id, c.title, c.points])).toEqual([[chore.id, 'Mow', 4]]);
+  });
+});

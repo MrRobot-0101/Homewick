@@ -3,10 +3,17 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Attachment } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp as createBareApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { realRecord } from '../../test/records.js';
 import { contentDisposition, extensionOf, MAX_NAME_LENGTH, nameForMessage, sanitiseName, withExtension } from './names.js';
 import { isAdultOnly } from './index.js';
+
+/** Files only hang off records of an area that has registered itself: these tests use a made-up area, "demo". */
+async function createTestApp(): Promise<TestApp> {
+  const made = await createBareApp();
+  made.app.services.attachments!.guard!('demo.', () => true);
+  return made;
+}
 
 /* ───────────────────────────── Fixtures ───────────────────────────── */
 
@@ -785,6 +792,7 @@ describe('attachments: who may see what', () => {
     expect((await as(t, child, 'GET', open.thumbUrl!)).statusCode).toBe(200);
     expect((await as(t, child, 'GET', '/api/attachments/counts?ownerType=pets.record')).json()).toEqual({ r1: 1 });
     // Similar-looking prefixes are not caught by mistake.
+    t.app.services.attachments!.guard!('household.', () => true);
     expect((await as(t, child, 'GET', listUrl('household.note', 'r1'))).statusCode).toBe(200);
 
     // Adding, renaming and removing are for grown-ups unless the owning module says otherwise.

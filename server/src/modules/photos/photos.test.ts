@@ -315,11 +315,11 @@ describe('photos: upload, renditions and media', () => {
     expect(fs.existsSync(path.join(t.app.config.dataDir, 'etc'))).toBe(false);
   });
 
-  it('serves media with long-lived private caching and the right content type', async () => {
+  it('serves media with short private caching and the right content type', async () => {
     const res = await media(t, photos[0].thumbUrl);
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('image/webp');
-    expect(res.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(res.headers['cache-control']).toBe('private, max-age=3600');
     expect(Number(res.headers['content-length'])).toBe(res.rawPayload.length);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
 
