@@ -30,6 +30,7 @@ import {
   type NavigateMessage,
   type PushPayload,
 } from './pwa/shared';
+import { apiRequestIsCacheable, responseIsCacheable } from './pwa/cachePolicy';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
@@ -61,24 +62,14 @@ registerRoute(
 
 /* ───────────────────────────── Runtime caching ───────────────────────────── */
 
-/** Only real, complete answers are worth keeping (no errors, no partial content). */
+/** Only real, complete answers that are not marked no-store or as a download are worth keeping. */
 const okOnly = {
-  cacheWillUpdate: async ({ response }: { response: Response }) => (response.status === 200 ? response : null),
+  cacheWillUpdate: async ({ response }: { response: Response }) => (responseIsCacheable(response.status, response.headers) ? response : null),
 };
-
-/**
- * Live streams, anything about who is signed in, chat, attached files (large, and often private paperwork) and
- * a person's medicines download (their whole history, asked for once) are never cached.
- */
-const API_NEVER_CACHED = [/^\/api\/stream(\/|$)/, /^\/api\/auth\//, /^\/api\/assistant\/chat(\/|$)/, /^\/api\/push\//, /^\/api\/health$/, /^\/api\/attachments\/[^/]+\/(file|thumb)$/, /^\/api\/medicines\/export$/];
 
 registerRoute(
   ({ url, request, sameOrigin }) =>
-    sameOrigin &&
-    request.method === 'GET' &&
-    url.pathname.startsWith('/api/') &&
-    !API_NEVER_CACHED.some((re) => re.test(url.pathname)) &&
-    !(request.headers.get('accept') ?? '').includes('text/event-stream'),
+    sameOrigin && apiRequestIsCacheable({ method: request.method, pathname: url.pathname, destination: request.destination, accept: request.headers.get('accept') }),
   new NetworkFirst({
     cacheName: API_CACHE,
     networkTimeoutSeconds: 4,
@@ -227,6 +218,9 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 registerRoute(
   ({ url, sameOrigin }) => sameOrigin && url.pathname === SHARE_TARGET_PATH,
   async ({ request }) => {
+    // The OS share sheet sends no site context; a form posted from a web page does. Ignore those.
+    const site = request.headers.get('sec-fetch-site');
+    if (site === 'cross-site' || site === 'same-site') return Response.redirect(SHARE_LANDING_PATH.split('?')[0], 303);
     try {
       const form = await request.formData();
       const files = form.getAll('photos').filter((v): v is File => v instanceof File && v.size > 0 && v.type.startsWith('image/'));

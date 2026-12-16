@@ -8,6 +8,7 @@ import { useAuth } from '../../../lib/auth';
 import { Button, Card, EmptyState, Field, LoadingBlock, SectionTitle, Switch, TextArea, TextInput } from '../../../ui';
 import { QueryError } from '../states';
 import { useSourceActions, useSources } from './data';
+import { safeHref } from '../../../lib/safeLink';
 
 const STATUS_TEXT: Record<DiscoverSourceStatus['status'], string> = { ok: 'Working', warning: 'Needs attention', error: 'Failing', off: 'Off', unknown: 'Not run yet' };
 const METHOD_TEXT: Record<DiscoverSourceStatus['method'], string> = { api: 'Official API', feed: 'Feed', 'structured-data': 'Public pages (structured data)', manual: 'Entered by the family' };
@@ -100,7 +101,7 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
           <h3 className="lev-src__title">{s.label}</h3>
           <span className="lev-src__sub muted">
             {METHOD_TEXT[s.method]} ·{' '}
-            <a href={s.homepage} target="_blank" rel="noopener noreferrer">
+            <a href={safeHref(s.homepage)} target="_blank" rel="noopener noreferrer">
               website <ExternalLink size={12} aria-hidden="true" />
             </a>
           </span>

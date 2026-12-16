@@ -9,6 +9,7 @@ import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useCreatePlanItem, useDeletePlanItem, useUpdatePlanItem } from './api';
 import { dayLabel, dayLabelLong, isDate, linkHost, useToday } from './format';
 import { DayEntry } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 export interface PlanTarget {
   item?: TripPlanItem;
@@ -154,7 +155,7 @@ function Day({ trip, day, today, adult, onAdd, onOpen }: { trip: TripDetail; day
               <div key={entry.key} className="trips-day__entry">
                 <DayEntry entry={entry} onClick={tap} />
                 {entry.url && (
-                  <a className="trips-entry__link" href={entry.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${linkHost(entry.url)} in a new tab`}>
+                  <a className="trips-entry__link" href={safeHref(entry.url)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${linkHost(entry.url)} in a new tab`}>
                     <ExternalLink size={18} />
                   </a>
                 )}

@@ -12,6 +12,7 @@ import { costPath, dayLabel, dueLabel, frequencyEach, gbp, longDate, priceEach }
 import { PaymentEditor, paymentKindLabel, type PaymentTarget } from './PaymentEditor';
 import { PriceChangeSheet, type PriceChangeTarget } from './PriceChangeSheet';
 import { KindPill, LoadError, MoneyPage, PersonName, Pill, Stat, Tile } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 const Back = () => (
   <Link to="/money/costs" className="money-back">
@@ -299,7 +300,7 @@ export function CostDetailPage() {
             </Button>
           )}
           {c.cancelUrl && (
-            <a href={c.cancelUrl} target="_blank" rel="noreferrer noopener" className="h-btn h-btn--ghost">
+            <a href={safeHref(c.cancelUrl)} target="_blank" rel="noopener noreferrer" className="h-btn h-btn--ghost">
               Where to cancel <ExternalLink size={16} aria-hidden />
             </a>
           )}

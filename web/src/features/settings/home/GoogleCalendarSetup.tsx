@@ -117,7 +117,7 @@ export function GoogleCalendarSetup({ clientId, clientSecret }: { clientId: stri
         </form>
       </Panel>
       <p className="muted">
-        <a href={GOOGLE_CONSOLE} target="_blank" rel="noreferrer noopener">
+        <a href={GOOGLE_CONSOLE} target="_blank" rel="noopener noreferrer">
           Google Cloud console <ExternalLink size={13} aria-hidden />
         </a>{' '}
         · Web application OAuth client, Calendar API on, consent screen published. Full steps in <code>docs/INTEGRATIONS.md</code>.

@@ -30,6 +30,7 @@ const AttachmentsDemo = lazy(() => import('./features/attachments/Demo'));
 const FilePage = lazy(() => import('./features/attachments/FilePage'));
 const Settings = lazy(() => import('./features/settings'));
 const Search = lazy(() => import('./features/search'));
+import { readJoinCode } from './lib/joinCode';
 import { DisplayRecoveryBoundary } from './features/display/DisplayRecoveryBoundary';
 const Display = lazy(() => import('./features/display'));
 
@@ -41,7 +42,7 @@ export function App() {
   useAppearanceSync();
 
   // An invite or PIN reset link works whoever was signed in on this browser before.
-  if (pathname === '/join' && (!signedIn || new URLSearchParams(window.location.search).has('code'))) return <JoinPage />;
+  if (pathname === '/join' && (!signedIn || readJoinCode() !== null)) return <JoinPage />;
   if (!status.setupComplete) return <SetupPage />;
   // A device the household has not approved sees nothing but how to ask (the server sends nothing else).
   if (!signedIn) return status.device?.status === 'approved' && status.device.kind !== 'display' ? <LoginPage /> : <NewDevicePage />;

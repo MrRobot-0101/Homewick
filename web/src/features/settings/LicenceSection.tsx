@@ -9,6 +9,7 @@ import { SettingsSection } from './SettingsSection';
 import { copyText, CopyLink, ErrorNote, Notice, Panel, Pill } from './components';
 import { isNativeShell } from '../location/device';
 import './licence-section.css';
+import { safeHref } from '../../lib/safeLink';
 
 const dateText = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -103,7 +104,7 @@ function CloudLicence({ s }: { s: LicenceSummary }) {
             </div>
           </dl>
           <div className="set-buttons">
-            <a className="h-btn h-btn--secondary h-btn--md" href={a.portal.account} target="_blank" rel="noopener noreferrer">
+            <a className="h-btn h-btn--secondary h-btn--md" href={safeHref(a.portal.account)} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={16} aria-hidden /> Manage subscription and billing
             </a>
           </div>
@@ -220,11 +221,11 @@ function GetPlusPanel({ s }: { s: LicenceSummary }) {
       <Panel>
         <div className="set-buttons">
           {!trialUsed && (
-            <a className="h-btn h-btn--primary h-btn--md" href={a.portal.trial} target="_blank" rel="noopener noreferrer">
+            <a className="h-btn h-btn--primary h-btn--md" href={safeHref(a.portal.trial)} target="_blank" rel="noopener noreferrer">
               <Clock size={18} aria-hidden /> Start a free trial <ExternalLink size={14} aria-hidden />
             </a>
           )}
-          <a className={trialUsed ? 'h-btn h-btn--primary h-btn--md' : 'h-btn h-btn--secondary h-btn--md'} href={a.portal.plus} target="_blank" rel="noopener noreferrer">
+          <a className={trialUsed ? 'h-btn h-btn--primary h-btn--md' : 'h-btn h-btn--secondary h-btn--md'} href={safeHref(a.portal.plus)} target="_blank" rel="noopener noreferrer">
             <Sparkles size={18} aria-hidden /> Get Plus <ExternalLink size={14} aria-hidden />
           </a>
         </div>
@@ -343,7 +344,7 @@ function KeepLicencePanel({ s }: { s: LicenceSummary }) {
           <Button icon={<Copy size={18} />} onClick={copy} disabled={!licenceText}>
             Copy licence text
           </Button>
-          <a className="h-btn h-btn--ghost h-btn--md" href={s.admin!.portal.recover} target="_blank" rel="noopener noreferrer">
+          <a className="h-btn h-btn--ghost h-btn--md" href={safeHref(s.admin!.portal.recover)} target="_blank" rel="noopener noreferrer">
             <LifeBuoy size={18} aria-hidden /> Recover a licence <ExternalLink size={14} aria-hidden />
           </a>
         </div>

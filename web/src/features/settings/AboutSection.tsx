@@ -74,7 +74,7 @@ export function AboutSection() {
           </h2>
           <p className="set-about__tagline">{PRODUCT.tagline}</p>
           <p className="muted">
-            <a href={PRODUCT.url} target="_blank" rel="noreferrer">
+            <a href={PRODUCT.url} target="_blank" rel="noopener noreferrer">
               {PRODUCT.domain}
             </a>
           </p>

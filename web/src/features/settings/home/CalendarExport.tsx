@@ -10,6 +10,7 @@ import { SettingsSection } from '../SettingsSection';
 import { Callout, Panel, QueryError } from './parts';
 import { QrCode } from './QrCode';
 import { copyText, isPrivateUrl } from './util';
+import { safeHref } from '../../../lib/safeLink';
 
 const EXPORT_KEY = ['feeds', 'export'] as const;
 const GOOGLE_ADD_BY_URL = 'https://calendar.google.com/calendar/u/0/r/settings/addbyurl';
@@ -114,11 +115,11 @@ export function CalendarExport() {
                 </div>
               </div>
               <div className="hs-export__actions">
-                <a className="h-btn h-btn--secondary h-btn--md" href={info.webcalUrl}>
+                <a className="h-btn h-btn--secondary h-btn--md" href={/^webcal:\/\//i.test(info.webcalUrl) ? info.webcalUrl : safeHref(info.webcalUrl)}>
                   <CalendarPlus size={18} />
                   <span>Open in calendar app</span>
                 </a>
-                <a className="h-btn h-btn--secondary h-btn--md" href={GOOGLE_ADD_BY_URL} target="_blank" rel="noreferrer noopener">
+                <a className="h-btn h-btn--secondary h-btn--md" href={GOOGLE_ADD_BY_URL} target="_blank" rel="noopener noreferrer">
                   <ExternalLink size={18} />
                   <span>Add to Google Calendar</span>
                 </a>

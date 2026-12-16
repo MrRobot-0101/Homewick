@@ -20,7 +20,9 @@
  * [{"name":"…","value":"…"}], sent with the health check below, and from then
  * on added natively to every request the app makes to that server
  * (AccessHeaderProxy.java). They are secrets: never log them, never put them
- * in a URL, never send them anywhere but the address being connected to.
+ * in a URL, never send them anywhere but the address being connected to. They are saved
+ * together with the address they were entered for ("homewick.headersOrigin"), and are
+ * only ever sent to that address. A homewick:// link only fills in the address field.
  */
 (function () {
   'use strict';
@@ -29,6 +31,7 @@
   var KEY_LAST = 'homewick.lastServerUrl';
   var KEY_PENDING = 'homewick.pendingConnect';
   var KEY_HEADERS = 'homewick.headers';
+  var KEY_HEADERS_ORIGIN = 'homewick.headersOrigin';
   var HEALTH_TIMEOUT_MS = 8000;
 
   var cap = window.Capacitor;
@@ -47,6 +50,9 @@
   var headerRows = $('header-rows');
   var headerErrorBox = $('header-error');
   var busy = false;
+  // The address the saved headers were entered for, and whether anything on the header form was changed by hand since.
+  var headersOrigin = null;
+  var headersTouched = false;
 
   /* ───────── Small helpers ───────── */
 
@@ -275,9 +281,21 @@
     }
   }
 
-  function saveHeaders(headers) {
-    if (!headers.length) return prefRemove(KEY_HEADERS);
-    return prefSet(KEY_HEADERS, JSON.stringify(headers));
+  /** Saved together with the one address they may be sent to. */
+  function saveHeaders(headers, origin) {
+    if (!headers.length) return Promise.all([prefRemove(KEY_HEADERS), prefRemove(KEY_HEADERS_ORIGIN)]);
+    return prefSet(KEY_HEADERS, JSON.stringify(headers)).then(function () {
+      return prefSet(KEY_HEADERS_ORIGIN, origin);
+    });
+  }
+
+  /** Forget the saved headers (and the address they belonged to) and empty the form. */
+  function dropHeaders() {
+    headersOrigin = null;
+    headersTouched = false;
+    headerRows.textContent = '';
+    updateAdvancedTitle();
+    return saveHeaders([], '');
   }
 
   /** "Basic …" for a username and password (HTTP Basic), with non-English letters encoded as UTF-8. */
@@ -316,6 +334,7 @@
     el.setAttribute('autocorrect', 'off');
     el.setAttribute('spellcheck', 'false');
     el.addEventListener('input', function () {
+      headersTouched = true;
       if (!headerErrorBox.hidden) setHeaderError('');
       if (!errorBox.hidden) setError('');
     });
@@ -404,6 +423,7 @@
     remove.addEventListener('click', function () {
       if (busy) return;
       row.parentNode.removeChild(row);
+      headersTouched = true;
       setHeaderError('');
       updateAdvancedTitle();
     });
@@ -641,11 +661,13 @@
   function openServer(origin, path) {
     if (plugins.HomewickShell) {
       return plugins.HomewickShell.restart(path ? { startPath: path } : {}).catch(function () {
-        window.location.replace(origin + (path || '/'));
+        setBusy(false);
+        show('connect');
+        setError('The address is saved, but the app could not open it. Close Homewick and open it again.');
       });
     }
-    // Not inside the Homewick app (or a very old build of it): a plain redirect.
-    window.location.replace(origin + (path || '/'));
+    // Not inside the app (a desktop browser preview): a plain redirect. The app itself never navigates to a server this way.
+    if (!isNative) window.location.replace(origin + (path || '/'));
     return Promise.resolve();
   }
 
@@ -674,6 +696,7 @@
         return row.getAttribute('data-kind') === 'basic' || (nameEl && /^authorization$/i.test(nameEl.value.trim()));
       });
       if (!hasBasic) {
+        headersTouched = true;
         var basicRow = addHeaderRow('basic');
         basicRow.name.value = parsed.credentials.username;
         basicRow.value.value = parsed.credentials.password;
@@ -686,6 +709,15 @@
     var headers = collected.headers;
 
     var origins = parsed.origins;
+    // Saved headers belong to the address they were entered for. For any other address they are not sent:
+    // they are taken off the form, and whoever is connecting is asked to add them again if that address needs them.
+    if (headers.length && !headersTouched && headersOrigin && origins.indexOf(headersOrigin) === -1) {
+      var entered = headersOrigin.replace(/^https?:\/\//, '');
+      var wanted = origins[0].replace(/^https?:\/\//, '');
+      return dropHeaders().then(function () {
+        setError('The access header you saved was for ' + entered + ', so it was not sent to ' + wanted + '. If ' + wanted + ' also needs one, add it under Advanced. Then press Connect again.');
+      });
+    }
     var httpsOnly = headers.length > 0 && !parsed.explicitScheme;
     if (httpsOnly) {
       // Never guess at plain http with a secret on board: only an address typed with http:// gets it unencrypted.
@@ -696,8 +728,10 @@
 
     setBusy(true, 'Checking…');
     // Kept even if the check fails, so a half-finished set-up is still there after leaving the app to copy a value.
-    return saveHeaders(headers)
+    return saveHeaders(headers, origins[0])
       .then(function () {
+        headersOrigin = headers.length ? origins[0] : null;
+        headersTouched = false;
         return findServer(origins, headers);
       })
       .then(function (found) {
@@ -735,6 +769,7 @@
   /* ───────── A saved server that needs checking (only reached if the restart could not happen) ───────── */
 
   function openSaved(saved, headers) {
+    if (headersOrigin && headersOrigin !== saved) headers = [];
     $('checking-text').textContent = 'Opening Homewick…';
     show('checking');
     return checkHealth(saved, headers).then(function (verdict) {
@@ -760,11 +795,14 @@
   /** Back to the form, with the last address and any saved headers (values masked) ready to edit. */
   function changeServer() {
     return prefRemove(KEY_SERVER).then(function () {
-      return Promise.all([prefGet(KEY_LAST), prefGet(KEY_HEADERS)]).then(function (values) {
+      return Promise.all([prefGet(KEY_LAST), prefGet(KEY_HEADERS), prefGet(KEY_HEADERS_ORIGIN)]).then(function (values) {
         setBusy(false);
         setError('');
         setHeaderError('');
-        showHeaders(parseStoredHeaders(values[1]));
+        var stored = parseStoredHeaders(values[1]);
+        headersOrigin = stored.length ? values[2] || values[0] || null : null;
+        headersTouched = false;
+        showHeaders(stored);
         showConnectForm(values[0]);
         input.focus();
       });
@@ -774,8 +812,10 @@
   /* ───────── Wiring ───────── */
 
   /** Saved headers go on the form before anything else can read it. Resolves to the saved list. */
-  var headersReady = prefGet(KEY_HEADERS).then(function (json) {
-    var headers = parseStoredHeaders(json);
+  var headersReady = Promise.all([prefGet(KEY_HEADERS), prefGet(KEY_HEADERS_ORIGIN), prefGet(KEY_SERVER), prefGet(KEY_LAST)]).then(function (values) {
+    var headers = parseStoredHeaders(values[0]);
+    // Headers saved by an older version have no address: they belong to the server the app was last using.
+    headersOrigin = headers.length ? values[1] || values[2] || values[3] || null : null;
     showHeaders(headers);
     return headers;
   });
@@ -808,6 +848,7 @@
   $('add-header').addEventListener('click', function () {
     if (busy) return;
     setHeaderError('');
+    headersTouched = true;
     addHeaderRow('raw', '', '').name.focus();
   });
 
@@ -815,6 +856,7 @@
   $('add-pangolin').addEventListener('click', function () {
     if (busy) return;
     setHeaderError('');
+    headersTouched = true;
     var present = currentHeaderNames();
     var firstNew = null;
     ['P-Access-Token-Id', 'P-Access-Token'].forEach(function (name) {
@@ -830,14 +872,17 @@
     setHeaderError('');
     var existing = headerRows.querySelector('[data-kind="basic"] [data-field="name"]');
     if (existing) existing.focus();
-    else addHeaderRow('basic', '', '').name.focus();
+    else {
+      headersTouched = true;
+      addHeaderRow('basic', '', '').name.focus();
+    }
   });
 
   $('change-server').addEventListener('click', function () {
     changeServer();
   });
 
-  /** homewick://connect?url=… from a QR code or a message: fill it in and try it straight away. */
+  /** homewick://connect?url=… from a QR code or a message: only fills in the address. Nothing is sent until Connect is pressed. */
   function handleDeepLink(url) {
     if (typeof url !== 'string' || !/^homewick:\/\//i.test(url) || busy) return;
     var inner = null;
@@ -849,7 +894,8 @@
     if (!inner) return;
     show('connect');
     input.value = inner;
-    connect(inner);
+    setError('This address came from a link. Check that it is your Homewick, then press Connect.');
+    input.focus();
   }
 
   if (isNative) {
@@ -886,8 +932,9 @@
       var headers = values[3];
       if (pending) prefRemove(KEY_PENDING);
       if (saved) return openSaved(saved, headers);
+      // An address handed over by a link is only filled in. Pressing Connect is up to the person.
       showConnectForm(pending || last || '');
-      if (pending) return connect(pending);
+      if (pending) setError('This address came from a link. Check that it is your Homewick, then press Connect.');
       return undefined;
     })
     .catch(function () {

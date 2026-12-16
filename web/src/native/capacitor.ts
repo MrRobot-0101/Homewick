@@ -176,6 +176,8 @@ export function plugins(): Partial<NativePlugins> {
 export const PREF = {
   serverUrl: 'homewick.serverUrl',
   pendingConnect: 'homewick.pendingConnect',
+  headers: 'homewick.headers',
+  headersOrigin: 'homewick.headersOrigin',
   notificationsAsked: 'homewick.notificationsAsked',
   locationAsked: 'homewick.locationAsked',
 } as const;

@@ -35,7 +35,7 @@ export function IntegrationsSection() {
             current={s.integrations.ticketmasterApiKey}
             unlocks="Local events in Discover."
             how={
-              <a href="https://developer.ticketmaster.com" target="_blank" rel="noreferrer noopener">
+              <a href="https://developer.ticketmaster.com" target="_blank" rel="noopener noreferrer">
                 developer.ticketmaster.com <ExternalLink size={13} aria-hidden />
               </a>
             }
@@ -48,7 +48,7 @@ export function IntegrationsSection() {
             current={s.integrations.anthropicApiKey}
             unlocks="Powers Ember. More options in Settings → Ember AI."
             how={
-              <a href="https://console.anthropic.com" target="_blank" rel="noreferrer noopener">
+              <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">
                 console.anthropic.com <ExternalLink size={13} aria-hidden />
               </a>
             }

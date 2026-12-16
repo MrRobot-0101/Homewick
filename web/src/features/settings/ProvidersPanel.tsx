@@ -5,6 +5,7 @@ import { api } from '../../lib/api';
 import { LoadingBlock, Switch, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from './components';
+import { safeHref } from '../../lib/safeLink';
 
 export const providersQueryKey = ['settings', 'providers'] as const;
 
@@ -174,7 +175,7 @@ function ProviderRow({ p, busy, onToggle }: { p: ProviderInfo; busy: boolean; on
               <dd className="set-provider__docs">
                 {docs.map((doc) =>
                   isLink(doc) ? (
-                    <a key={doc} href={doc} target="_blank" rel="noreferrer noopener">
+                    <a key={doc} href={safeHref(doc)} target="_blank" rel="noopener noreferrer">
                       {doc.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')} <ExternalLink size={12} aria-hidden />
                     </a>
                   ) : (

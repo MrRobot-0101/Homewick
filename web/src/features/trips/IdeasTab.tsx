@@ -9,6 +9,7 @@ import { useCreateIdea, useDeleteIdea, useHeartIdea, usePromoteIdea, useUpdateId
 import { dayLabel, isDate, linkHost, money, parseAmount } from './format';
 import { dayOptions } from './ItineraryTab';
 import { People, Pill } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 /** Add an idea, or change one. */
 function IdeaEditor({ trip, target, onClose }: { trip: TripDetail; target: { idea?: TripIdea } | null; onClose: () => void }) {
@@ -245,7 +246,7 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
                   {idea.cost !== null && <Pill>about {money(idea.cost)}</Pill>}
                   {idea.plannedDate && <Pill tone="good">On the plan · {dayLabel(idea.plannedDate)}</Pill>}
                   {idea.url && (
-                    <a href={idea.url} target="_blank" rel="noopener noreferrer" className="trips-idea__link">
+                    <a href={safeHref(idea.url)} target="_blank" rel="noopener noreferrer" className="trips-idea__link">
                       <ExternalLink size={14} aria-hidden /> {linkHost(idea.url)}
                       <span className="sr-only">(opens in a new tab)</span>
                     </a>
