@@ -10,12 +10,25 @@ web/dev-dist
 # Household data and local environments never belong in an image
 data
 .dev-data
+backups
+**/backups
 *.db
 *.db-wal
 *.db-shm
+**/*.db
+**/*.db-wal
+**/*.db-shm
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+preview.env
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
 
 # Not needed at run time
 .git
@@ -43,4 +56,3 @@ server/private
 *.log
 *.apk
 *.aab
-*.keystore

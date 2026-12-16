@@ -17,3 +17,14 @@ android-app/node_modules/
 *.keystore
 # The private preview's own settings (copied from preview.env.example)
 preview.env
+# Household data, backups and keys never belong in the repository
+.env.*
+!.env.example
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.p12
+*.jks
