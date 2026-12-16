@@ -35,6 +35,8 @@
   Tom's own rainy-day draft, a past outing with a memory (Remember when / Our year together), challenges with
   progress, Kate's and Tom's stated interests, sample "What Ember picked up" topics and one sample suggestion on
   Today. All fixed samples: the demo never learns from visitors, and wall displays still show nothing personal.
+- Plan my day: plans that use Data Thistle event listings show its logo, linked to its site, and an "Add or update
+  an event" link, as its terms ask. Catalogue items from it are labelled "Data Thistle".
 - Fix: "Ten free family outings" now counts days with no entry fees even when lunch, parking or travel cost something.
 
 **Performance and long-running servers** (from a review and a 20-minute soak of about 500,000 requests: no memory
