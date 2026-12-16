@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import sharp, { type Metadata } from 'sharp';
+import { overPixelLimit, SHARP_INPUT, TOO_LARGE_REASON } from '../photos/limits.js';
 import { extensionOf } from './names.js';
 
 /**
@@ -87,7 +88,7 @@ const starts = (head: Buffer, bytes: number[] | string, at = 0): boolean => {
 /** ISO-BMFF `ftyp` brands used by HEIC/HEIF and AVIF stills. */
 const HEIF_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1', 'avif', 'avis']);
 
-function looksLikeImage(head: Buffer): boolean {
+export function looksLikeImage(head: Buffer): boolean {
   if (starts(head, [0xff, 0xd8, 0xff])) return true;
   if (starts(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return true;
   if (starts(head, 'GIF87a') || starts(head, 'GIF89a')) return true;
@@ -121,7 +122,9 @@ function isFilesystemError(err: unknown): boolean {
   return /\b(ENOSPC|EACCES|EROFS|EMFILE|ENOENT)\b|unable to open for write|No space left/i.test(String((err as Error | null)?.message ?? ''));
 }
 
-const open = (src: string) => sharp(src, { failOn: 'error' });
+const open = (src: string) => sharp(src, SHARP_INPUT);
+
+const overLimit = (err: unknown): boolean => /pixel limit/i.test(String((err as Error | null)?.message));
 
 /** Small JPEG preview: turned the right way up (EXIF), transparency on white, never enlarged. */
 export async function writeThumb(src: string, dest: string): Promise<void> {
@@ -143,7 +146,8 @@ async function inspectImage(src: string, thumbDest: string): Promise<Inspected> 
   let meta: Metadata;
   try {
     meta = await open(src).metadata();
-  } catch {
+  } catch (err) {
+    if (overLimit(err)) throw new UnsupportedFileError(TOO_LARGE_REASON);
     const head = await readHead(src, 12);
     const brand = head.toString('latin1', 8, 12);
     if (starts(head, 'ftyp', 4) && !brand.startsWith('avi')) throw new UnsupportedFileError(HEIC_REASON);
@@ -175,11 +179,13 @@ async function inspectImage(src: string, thumbDest: string): Promise<Inspected> 
       break;
   }
   if (!found) throw new UnsupportedFileError(NOT_ALLOWED);
+  if (overPixelLimit(meta)) throw new UnsupportedFileError(TOO_LARGE_REASON);
   if ((meta.width ?? 0) < 1 || (meta.height ?? 0) < 1) throw new UnsupportedFileError(DAMAGED);
   try {
     await writeThumb(src, thumbDest);
   } catch (err) {
     if (isFilesystemError(err)) throw err;
+    if (overLimit(err)) throw new UnsupportedFileError(TOO_LARGE_REASON);
     throw new UnsupportedFileError(heic ? HEIC_REASON : DAMAGED);
   }
   return { kind: found, hasThumb: true, needsJpeg: heic };

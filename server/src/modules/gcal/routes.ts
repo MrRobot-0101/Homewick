@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { GoogleCalendarInfo, GoogleCalendarLink, GoogleImportResult, GoogleSyncStatus, ID } from '@homewick/shared';
-import { badRequest, httpError, notFound, originOf, parse } from '../../core/util.js';
+import { badRequest, httpError, notFound, originOf, parse, secureCookie } from '../../core/util.js';
 import type { Store as CalendarStore } from '../calendar/store.js';
 import { CALENDAR_SCOPE, GoogleApiError, consentUrl, emailFromIdToken, exchangeCode, fetchEmail, isTransient, listCalendars, revokeToken, type GoogleCalendarEntry } from './google.js';
 import type { GcalState } from './state.js';
@@ -16,6 +16,9 @@ const FIRST_SYNC_WAIT_MS = 25_000;
 const SETTINGS_PATH = '/settings/calendars';
 /** The setup guide, when a connect was started from its "Connect services" step. */
 const SETUP_PATH = '/settings/setup';
+/** Held by the browser that pressed Connect, so only that browser can finish the connection. */
+const CONNECT_COOKIE = 'homewick_gcal_connect';
+const stateDigest = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
 
 const linkInput = z.object({
   googleCalendarId: z.string().min(1).max(500),
@@ -184,7 +187,7 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
 
   /* ─────────────────────────────── Connect ────────────────────────────── */
 
-  app.post('/api/gcal/connect', { config: { adult: true } }, async (req): Promise<{ url: string }> => {
+  app.post('/api/gcal/connect', { config: { adult: true } }, async (req, reply): Promise<{ url: string }> => {
     const body = parse(connectInput, req.body ?? {});
     const { clientId } = credentials();
     const memberId = req.auth!.memberId;
@@ -194,6 +197,11 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     const value = crypto.randomBytes(32).toString('base64url');
     const redirectUri = redirectUriFor(req);
     gs.insertState({ state: value, memberId, sessionId: req.auth!.sessionId, redirectUri, returnTo: body.returnTo ?? 'web', ...(body.page === 'setup' ? { page: 'setup' as const } : {}), expiresAt: now + STATE_TTL_MS });
+    // In a browser, the connection can only be finished by the browser that started it: a link passed to someone else does nothing.
+    // The phone app finishes in the system browser, which has no Homewick sign-in, so there the single-use `state` is what ties it.
+    if ((body.returnTo ?? 'web') === 'web') {
+      reply.setCookie(CONNECT_COOKIE, stateDigest(value), { path: '/api/gcal', httpOnly: true, sameSite: 'lax', secure: secureCookie(req), maxAge: STATE_TTL_MS / 1000 });
+    }
     const existing = gs.accountOf(memberId);
     return { url: consentUrl({ clientId, redirectUri, state: value, loginHint: existing?.email || undefined }) };
   });
@@ -216,6 +224,11 @@ export function registerRoutes(app: FastifyInstance, state: GcalState, cal: Cale
     if (!attempt || attempt.expiresAt < state.now()) return finish('web', 'error', 'expired');
     const { returnTo, memberId } = attempt;
     if (attempt.page === 'setup') back = SETUP_PATH;
+    if (returnTo === 'web') {
+      const held = typeof req.cookies?.[CONNECT_COOKIE] === 'string' ? req.cookies[CONNECT_COOKIE]! : '';
+      reply.clearCookie(CONNECT_COOKIE, { path: '/api/gcal' });
+      if (held !== stateDigest(given)) return finish('web', 'error', 'expired');
+    }
 
     const member = app.listMembers().find((m) => m.id === memberId);
     const stillSignedIn = Boolean(sessionAlive.get(attempt.sessionId, memberId, new Date(state.now()).toISOString()));

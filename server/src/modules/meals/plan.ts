@@ -329,7 +329,7 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
       slots: settings.slots,
       meals: forViewer(req, meals),
       // Costs are for the family, not a wall display.
-      cost: isDisplay(req) ? { estimated: 0, knownMeals: 0, plannedMeals: meals.length, rough: false, weeklyBudget: null, remaining: null, moneyWeekly: null } : { ...weekCost(meals, settings.weeklyBudget), moneyWeekly: moneyWeekly() },
+      cost: isDisplay(req) ? { estimated: 0, knownMeals: 0, plannedMeals: meals.length, rough: false, weeklyBudget: null, remaining: null, moneyWeekly: null } : { ...weekCost(meals, settings.weeklyBudget), moneyWeekly: isAdult(req) ? moneyWeekly() : null },
       requests: requestsFor(req),
       notices: isAdult(req) ? notices() : [],
     };
