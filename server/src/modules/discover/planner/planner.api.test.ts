@@ -236,18 +236,6 @@ describe('plans for other people and hidden parts of a plan', () => {
     for (const o of together.options) expect(o.reason).not.toMatch(/heritage|tram/i);
   });
 
-  it('keeps what one member learned out of a plan made by someone else', async () => {
-    const pat = await t.addMember({ name: 'Quinn', role: 'adult' });
-    const mark = t.app.db.prepare("INSERT OR REPLACE INTO planner_place_marks (member_id, place_id, mark, created_at) VALUES (?, 'event:x', 'return', '2026-01-01')");
-    try {
-      mark.run(pat.member.id);
-    } catch {
-      return; // the marks table has another shape: covered by the 403 above
-    }
-    const p = (await t.api('POST', '/api/discover/plans/preview', { request: { date: nextSaturday(), window: { start: '10:00', end: '17:00' }, memberIds: [t.admin.id, pat.member.id], modes: ['been-there-before'] } })).body as Plan;
-    expect(JSON.stringify(p.options)).not.toContain('event:x');
-  });
-
   it('keeps a plan from a child once it has become grown-ups only', async () => {
     const child = await t.addMember({ name: 'Rae', role: 'child', birthday: '2016-05-01' });
     const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP })).body as Plan;

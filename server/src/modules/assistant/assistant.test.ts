@@ -880,7 +880,7 @@ describe('assistant module', () => {
 
       // A grown-up set to local only never causes a cloud model call, whichever scope they ask for.
       const access = state.ember.access(t.admin.id);
-      state.ember.setAccess({ ...access, memberId: t.admin.id, enabled: true, localOnly: true });
+      state.ember.setAccess({ memberId: t.admin.id, enabled: true, dailyMessages: access.dailyMessages, groups: access.groups, localOnly: true, approvedBy: null, approvedAt: null });
       const res = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning', scope: 'household' });
       expect(res.body.generatedBy).toBe('rules');
       expect(model.requests).toHaveLength(0);
