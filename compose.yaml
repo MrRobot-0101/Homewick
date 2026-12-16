@@ -39,8 +39,17 @@ services:
       # below with a folder on another disk, e.g.
       #   - /mnt/usb/homewick-backups:/backups   (writable by uid 1000)
       BACKUP_DIR: /backups
+    # Plain http on this machine's port 4000, on every network interface. Behind
+    # Caddy (below) remove this whole "ports:" section, so the only way in is
+    # through Caddy. With "tailscale serve" or another proxy on this machine,
+    # publish on this machine only instead: "127.0.0.1:${HOMEWICK_PORT:-4000}:4000".
     ports:
       - "${HOMEWICK_PORT:-${HEARTH_PORT:-4000}}:4000"
+    # Extra container hardening. Left off because it has not been tried on every
+    # Docker set-up (the image runs as an ordinary user and needs no special
+    # permissions, so it is expected to work). To try it, remove the two "#":
+    # security_opt: ["no-new-privileges:true"]
+    # cap_drop: [ALL]
     volumes:
       # Everything Homewick stores (homewick.db, photos/ and attachments/). See docs/BACKUP.md.
       # To keep the data in a normal folder instead, replace the line below with e.g.
@@ -61,10 +70,13 @@ services:
   # 2. Save deploy/Caddyfile.example from the repository as deploy/Caddyfile
   #    next to this file, and put your domain in it.
   # 3. Set PUBLIC_URL=https://your-domain in .env.
-  # 4. Uncomment this service and the two caddy volumes at the bottom, then
-  #    docker compose up -d
-  # You can then remove the "ports:" section from the homewick service above so
-  # Homewick is only reachable through Caddy.
+  # 4. Uncomment this service, the two caddy volumes and the "networks:" block
+  #    at the bottom of this file, and set HOMEWICK_TRUST_PROXY=172.30.57.10
+  #    in .env (Caddy's fixed address on that network).
+  # 5. Remove the "ports:" section from the homewick service above, so Homewick
+  #    is only reachable through Caddy and not directly on port 4000.
+  # 6. docker compose down && docker compose up -d
+  #    (the data volumes are kept)
   #
   # caddy:
   #   image: caddy:2
@@ -80,6 +92,9 @@ services:
   #     - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
   #     - caddy-data:/data
   #     - caddy-config:/config
+  #   networks:
+  #     default:
+  #       ipv4_address: 172.30.57.10
 
   # ── Optional: a web browser for council bin days ───────────────────────────
   # Around 80 councils' websites only work in a real web browser. The set-up
@@ -104,8 +119,12 @@ services:
   # point at  http://homewick:4000  with no ports opened on your router.
   # 1. In the Pangolin dashboard create a site and copy its three values into
   #    .env: PANGOLIN_ENDPOINT, NEWT_ID, NEWT_SECRET.
-  # 2. Uncomment this service, then: docker compose up -d
-  # 3. Follow "Option 3: Pangolin" in docs/INSTALL.md.
+  # 2. Uncomment this service and the "networks:" block at the bottom of this
+  #    file, and set HOMEWICK_TRUST_PROXY=172.30.57.11 in .env (the connector's
+  #    fixed address on that network).
+  # 3. docker compose down && docker compose up -d
+  #    (the data volumes are kept)
+  # 4. Follow "Option 3: Pangolin" in docs/INSTALL.md.
   #
   # newt:
   #   image: fosrl/newt:latest
@@ -117,9 +136,33 @@ services:
   #     PANGOLIN_ENDPOINT: ${PANGOLIN_ENDPOINT}
   #     NEWT_ID: ${NEWT_ID}
   #     NEWT_SECRET: ${NEWT_SECRET}
+  #   networks:
+  #     default:
+  #       ipv4_address: 172.30.57.11
 
 volumes:
   homewick-data:
   homewick-backups:
   # caddy-data:
   # caddy-config:
+
+# ── Optional: a fixed network, so Homewick can tell which proxy is yours ─────
+# Needed for the Caddy and Pangolin set-ups above, and for "tailscale serve" or
+# another proxy on this machine when Homewick runs in Docker. It gives the
+# Compose network a fixed range, so the proxy has an address you can list in
+# HOMEWICK_TRUST_PROXY:
+#   172.30.57.10  Caddy (above)
+#   172.30.57.11  Pangolin's connector, newt (above)
+#   172.30.57.1   this machine, for a proxy such as "tailscale serve"
+# Every service in this file (Homewick included) joins this network. Uncomment
+# it (remove the "#" at the start of the lines below), then run
+# docker compose down && docker compose up -d. If 172.30.57.0/24 clashes with
+# a network you already use, pick another range and change every
+# HOMEWICK_TRUST_PROXY address to match. See "Reverse proxies" in docs/SECURITY.md.
+#
+# networks:
+#   default:
+#     ipam:
+#       config:
+#         - subnet: 172.30.57.0/24
+#           gateway: 172.30.57.1

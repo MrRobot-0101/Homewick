@@ -254,15 +254,19 @@ start with a message.
 | Set-up | `HOMEWICK_TRUST_PROXY` |
 |---|---|
 | Node.js route, proxy or `tailscale serve` on the same machine | leave unset (`loopback`) |
-| Docker, Caddy from `docker-compose.yml` | `172.30.57.10` |
-| Docker, Pangolin's connector (`newt`) from `docker-compose.yml` | `172.30.57.11` |
+| Docker, Caddy from `compose.yaml` | `172.30.57.10` |
+| Docker, Pangolin's connector (`newt`) from `compose.yaml` | `172.30.57.11` |
 | Docker, a proxy on the host (e.g. `tailscale serve`) | `172.30.57.1` (the network's gateway) |
 | A proxy elsewhere on the network (a NAS) | its address, e.g. `192.168.1.20` |
 
 The `172.30.57.x` addresses come from the optional `networks:` block at the
-bottom of `docker-compose.yml`, which gives the Compose network a fixed range
-and the optional proxies fixed addresses (turning it on needs
-`docker compose down` once; the data volumes are kept). For a proxy on the
+bottom of `compose.yaml` (uncomment it together with the proxy's own
+`networks:` lines in its service), which gives the Compose network the fixed
+range `172.30.57.0/24` and the optional Caddy and Pangolin services the
+addresses `172.30.57.10` and `172.30.57.11` (turning it on needs
+`docker compose down` once; the data volumes are kept). The gateway is
+`172.30.57.1`. When Caddy is used, also remove the `ports:` section from the
+`homewick` service, so Homewick is not reachable directly on port 4000. For a proxy on the
 host with Homewick in Docker, the gateway address is also where any other
 program on that machine connects from, so trust it only on a machine you
 control, and preferably publish Homewick's port on `127.0.0.1` only

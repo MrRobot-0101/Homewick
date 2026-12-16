@@ -247,8 +247,13 @@ internet and you do not need a domain name. It is free for personal use.
    **Docker route only:** Tailscale on the host reaches the Homewick container
    through Docker's network, not as "this machine", so tell Homewick to
    believe it: uncomment the `networks:` block at the bottom of
-   `compose.yaml`, set `HOMEWICK_TRUST_PROXY=172.30.57.1` in `.env`, and
-   run `docker compose down && docker compose up -d`. (The Node.js route needs
+   `compose.yaml` (it gives the Compose network the fixed range
+   `172.30.57.0/24`, whose gateway `172.30.57.1` is this machine), set
+   `HOMEWICK_TRUST_PROXY=172.30.57.1` in `.env`, and run
+   `docker compose down && docker compose up -d`. To keep plain `http://…:4000`
+   off your home network, change the `ports:` line in `compose.yaml` to
+   `"127.0.0.1:4000:4000"` (Tailscale on this machine still reaches it; a wall
+   display on the home network then needs the Tailscale address too). (The Node.js route needs
    nothing: Tailscale is on the same machine.)
 4. Put that address in `.env` as `PUBLIC_URL` and restart Homewick — see
    [below](#setting-public_url).
@@ -285,10 +290,12 @@ certificate for you automatically.
    ```
 
 4. Set `PUBLIC_URL=https://homewick.example.com` in `.env`.
-5. **Docker:** in `compose.yaml`, uncomment the `caddy` service, the
-   two `caddy-…` volumes and the `networks:` block at the bottom, set
-   `HOMEWICK_TRUST_PROXY=172.30.57.10` in `.env` (Caddy's fixed address), then
-   run `docker compose down && docker compose up -d`.
+5. **Docker:** in `compose.yaml`, uncomment the `caddy` service (including
+   its `networks:` lines), the two `caddy-…` volumes and the `networks:`
+   block at the bottom, and **remove the `ports:` section from the `homewick`
+   service** so Homewick is only reachable through Caddy, not directly on
+   port 4000. Set `HOMEWICK_TRUST_PROXY=172.30.57.10` in `.env` (Caddy's fixed
+   address on that network), then run `docker compose down && docker compose up -d`.
    **Node.js route:** install Caddy from its website, copy the file to
    `/etc/caddy/Caddyfile`, change `homewick:4000` to `127.0.0.1:4000` in it, and
    run `sudo systemctl reload caddy`.
@@ -308,8 +315,8 @@ router.
    already a Pangolin site, create one in the Pangolin dashboard and run its
    connector next to Homewick. `compose.yaml` has a commented-out `newt`
    service for this: put the three values the dashboard gives you into `.env`
-   (`PANGOLIN_ENDPOINT`, `NEWT_ID`, `NEWT_SECRET`), uncomment the service and
-   the `networks:` block at the bottom, set `HOMEWICK_TRUST_PROXY=172.30.57.11`
+   (`PANGOLIN_ENDPOINT`, `NEWT_ID`, `NEWT_SECRET`), uncomment the service
+   (including its `networks:` lines) and the `networks:` block at the bottom, set `HOMEWICK_TRUST_PROXY=172.30.57.11`
    in `.env` (the connector's fixed address), and run
    `docker compose down && docker compose up -d`. (Pangolin is moving from
    Newt to its `pangolin-cli` connector; use whichever your dashboard offers —
