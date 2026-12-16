@@ -206,7 +206,7 @@ export function registerHealth(app: FastifyInstance): HealthService {
       const i = app.settings.get().integrations;
       const c = app.config;
       out.push(i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.googleClientId, i.dvlaApiKey, i.homeAssistantToken);
-      out.push(c.anthropicApiKey, c.ticketmasterApiKey, c.aiGateway?.token, c.openMeteoApiKey, c.awinApiKey, ...(c.skiddleFeedUrls ?? []));
+      out.push(c.anthropicApiKey, c.ticketmasterApiKey, c.aiGateway?.token, c.providers?.openMeteoApiKey, c.providers?.awinApiKey, ...(c.providers?.skiddleFeedUrls ?? []));
     } catch {
       /* settings not ready yet */
     }

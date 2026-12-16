@@ -154,3 +154,44 @@ describe('Settings → Ember AI', () => {
     expect((await t.api('GET', '/api/admin/ember/usage?days=abc')).status).toBe(200);
   });
 });
+
+describe('provider keys and the public demo', () => {
+  const custom = { kind: 'custom', label: 'Mine', location: 'local', baseUrl: 'http://192.168.1.50:8000/v1', apiKey: 'sk-local-abcdefghijklmnop', models: [] };
+
+  it('clears a saved key when a custom provider is pointed somewhere else', async () => {
+    const created = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', custom);
+    expect(created.status).toBe(200);
+    const row = () => assistantState(t.app).ember.provider(created.body.id)!;
+    expect(row().apiKey).toBe(custom.apiKey);
+    // The same address (or a new label) keeps the key; the masked value sent back changes nothing.
+    await t.api('PUT', `/api/admin/ember/providers/${created.body.id}`, { label: 'Renamed', baseUrl: 'http://192.168.1.50:8000/v1/', apiKey: created.body.apiKey });
+    expect(row().apiKey).toBe(custom.apiKey);
+    // A new address without a new key does not carry the old key along.
+    const moved = await t.api('PUT', `/api/admin/ember/providers/${created.body.id}`, { baseUrl: 'http://192.168.1.51:9000/v1', apiKey: created.body.apiKey });
+    expect(moved.status).toBe(200);
+    expect(row().apiKey).toBe('');
+    // A new address with a new key is fine.
+    await t.api('PUT', `/api/admin/ember/providers/${created.body.id}`, { baseUrl: 'http://192.168.1.52:9000/v1', apiKey: 'sk-new-abcdefghijklmnop' });
+    expect(row().apiKey).toBe('sk-new-abcdefghijklmnop');
+  });
+
+  it('refuses to add, change, test or list models for providers on the demo', async () => {
+    const created = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', custom);
+    t.app.config.demo = true;
+    try {
+      for (const [method, url, body] of [
+        ['POST', '/api/admin/ember/providers', custom],
+        ['PUT', `/api/admin/ember/providers/${created.body.id}`, { label: 'x' }],
+        ['POST', `/api/admin/ember/providers/${created.body.id}/test`, undefined],
+        ['GET', `/api/admin/ember/providers/${created.body.id}/models`, undefined],
+        ['DELETE', `/api/admin/ember/providers/${created.body.id}`, undefined],
+      ] as const) {
+        const res = await t.api(method, url, body);
+        expect(res.status, `${method} ${url}`).toBe(403);
+        expect((res.body as { error: string }).error).toBe('demo');
+      }
+    } finally {
+      t.app.config.demo = false;
+    }
+  });
+});

@@ -75,4 +75,20 @@ describe('plan_my_day and change_plan', () => {
     expect(seen).toContain('local listings');
     void home;
   });
+
+  it('keeps restricted place names, learned taste and profile values out of what the model gets', () => {
+    const details = { openingHours: null, hoursNote: '', parking: null, access: null, dogs: null, indoor: null, website: null, bookingUrl: null, directionsUrl: null, evidenceUrl: null, attribution: null, source: 'Ticketmaster', lastCheckedAt: null, freshness: 'fresh' as const, speechAllowed: false };
+    const stop = (id: string, title: string, aiAllowed: boolean): PlanOption['stops'][number] => ({ id, kind: 'activity', placeId: id, title, category: 'theatre', start: '10:00', end: '11:00', travelFromPrevious: null, town: null, latitude: null, longitude: null, locked: false, checks: [], hidden: false, details: { ...details, aiAllowed } });
+    const option: PlanOption = {
+      id: 'o1', title: 'Day out', reason: 'You both enjoy wildlife.', reasonFromTaste: true, leaveAt: '10:00', returnAt: '12:00', checks: [], novelty: 'new', weather: null, rainyAlternative: null,
+      uncertainty: ['The journey to Open Park is an estimate close to your 45-minute limit', 'The journey to Secret Hall is an estimate close to your 45-minute limit', 'This visit misses Secret Hall at 14:00', 'Journey times are estimates from distance, not a route'],
+      money: { currency: 'GBP', confirmedMinor: 0, estimatedMinor: 0, unknown: [], lines: [], withinBudget: null },
+      stops: [stop('a', 'Open Park', true), stop('b', 'Secret Hall', false)],
+    };
+    const seen = JSON.stringify(forModel(option));
+    expect(seen).not.toContain('Secret Hall');
+    expect(seen).not.toContain('enjoy wildlife');
+    expect(seen).toContain('Open Park is an estimate');
+    expect(seen).toContain('Journey times are estimates');
+  });
 });

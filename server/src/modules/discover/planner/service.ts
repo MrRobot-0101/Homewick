@@ -367,7 +367,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const linked = new Map<string, PlannerPlace[]>();
     for (const p of places) if (p.event?.placeId) linked.set(p.event.placeId, [...(linked.get(p.event.placeId) ?? []), p]);
     const going = r.memberIds;
-    const groupTaste: GroupTaste = taste.group(going, Math.floor(Date.parse(r.date) / 86_400_000));
+    const groupTaste: GroupTaste = taste.group(going, Math.floor(Date.parse(r.date) / 86_400_000), viewer.memberId);
     const pt = party(r);
     const settingsNow = settings();
     const input: EngineInput = {
@@ -397,6 +397,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
   function guard(viewer: Viewer, r: PlanRequest) {
     if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Plans are personal: sign in as a member');
     if (viewer.role === 'child' && r.modes.some((m) => MODES.find((x) => x.mode === m)?.adultsOnly)) throw forbidden('That kind of plan is for grown-ups');
+    // A plan is made by someone going on it: planning "for" another member would read their profile through the ideas it picks.
+    if (r.memberIds.length && !r.memberIds.includes(viewer.memberId)) throw forbidden('Add yourself to the people going to plan this');
   }
 
   async function build(input: PlanStartInput, viewer: Viewer, req: FastifyRequest | null): Promise<{ request: PlanRequest; body: PlanBody }> {
@@ -414,7 +416,10 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   const body = (row: PlanRow): PlanBody => store.json<PlanBody>(row.body, { assumptions: [], questions: [], options: [], chosenOptionId: null, noFit: null, sources: [], checkedAt: row.updated_at, revealed: false });
   const shared = (row: PlanRow): ID[] => store.json<ID[]>(row.shared_with, []);
-  const canSee = (row: PlanRow, viewer: Viewer) => !!viewer.memberId && viewer.role !== 'display' && (row.owner_id === viewer.memberId || shared(row).includes(viewer.memberId));
+  const adultsOnlyPlan = (row: PlanRow) => store.request(row).modes.some((m) => MODES.find((x) => x.mode === m)?.adultsOnly);
+  // A grown-ups-only plan stays hidden from children even if it was shared with them before it became one.
+  const canSee = (row: PlanRow, viewer: Viewer) =>
+    !!viewer.memberId && viewer.role !== 'display' && (row.owner_id === viewer.memberId || (shared(row).includes(viewer.memberId) && !(viewer.role === 'child' && adultsOnlyPlan(row))));
 
   function visible(id: ID, viewer: Viewer): PlanRow {
     const row = store.plan(id);
@@ -440,7 +445,18 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const confirmed = row.confirmed_option ? store.json<PlanOption | null>(row.confirmed_option, null) : null;
     const eventGone = row.event_id ? !(app.services.calendar?.eventExists(row.event_id) ?? true) : false;
     const adult = viewer.role === 'admin' || viewer.role === 'adult';
-    const options = b.options.map((o) => ({ ...o, stops: o.stops.map((s) => (s.hidden && !(b.revealed && adult) ? hide(s) : s)) }));
+    const mask = (o: PlanOption): PlanOption => {
+      if (b.revealed && adult) return o;
+      const secret = o.stops.filter((s) => s.hidden);
+      if (!secret.length) return o;
+      // The surprise is also in the cost lines and notes ("Parking at <place>"): name the stop nowhere until it is revealed.
+      const ids = new Set(secret.map((s) => s.id));
+      let text = JSON.stringify({ ...o, money: { ...o.money, lines: o.money.lines.map((l) => (l.stopId && ids.has(l.stopId) ? { ...l, evidenceUrl: null } : l)) } });
+      for (const s of secret) if (s.title) text = text.split(JSON.stringify(s.title).slice(1, -1)).join('the mystery stop');
+      const out = JSON.parse(text) as PlanOption;
+      return { ...out, stops: o.stops.map((s) => (s.hidden ? hide(s) : s)) };
+    };
+    const options = b.options.map(mask);
     return {
       id: row.id,
       version: row.version,
@@ -457,7 +473,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       votes: votes(row, viewer, b.options),
       calendar: { eventId: eventGone ? null : row.event_id, confirmedVersion: row.confirmed_version, outOfDate: !!row.confirmed_version && row.version > row.confirmed_version },
       canUndo: !!store.q.lastHistory.get(row.id, row.version),
-      lastConfirmed: confirmed,
+      lastConfirmed: confirmed ? mask(confirmed) : null,
       checkedAt: b.checkedAt,
       sources: b.sources,
       createdAt: row.created_at,
@@ -543,7 +559,9 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       const kept = await keepLocked(option, rebuilt.request, viewer, req);
       const options = kept ? [kept, ...rebuilt.body.options.filter((o) => o.id !== kept.id && o.title !== kept.title)] : rebuilt.body.options;
       const nb = { ...rebuilt.body, options: options.slice(0, 3), chosenOptionId: options[0]?.id ?? null, revealed: b.revealed };
-      const next = update(row, { request: JSON.stringify(rebuilt.request), body: JSON.stringify(nb), title: titleOf(rebuilt.request, nb), plan_date: rebuilt.request.date }, row.version);
+      // Adding a grown-ups-only mode takes the plan away from any child it was shared with.
+      const keepShared = rebuilt.request.modes.some((m) => MODES.find((x) => x.mode === m)?.adultsOnly) ? shared(row).filter((m) => app.listMembers().find((x) => x.id === m)?.role !== 'child') : shared(row);
+      const next = update(row, { shared_with: JSON.stringify(keepShared), request: JSON.stringify(rebuilt.request), body: JSON.stringify(nb), title: titleOf(rebuilt.request, nb), plan_date: rebuilt.request.date }, row.version);
       return { plan: present(next, viewer), changed: true, message: nb.options.length ? 'Updated the plans for your changes.' : nb.noFit?.reason ?? 'Nothing fits those changes.' };
     }
     if (!option) throw badRequest('optionId: not one of this plan’s options');

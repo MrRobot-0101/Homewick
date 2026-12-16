@@ -223,6 +223,8 @@ export interface PlanOption {
   title: string;
   /** Plain words: "You both enjoy wildlife and this fits before your 5 pm plans." Never a private calendar title or anyone's feedback. */
   reason: string;
+  /** The reason was built from what the people going like. It stays on the household server: it is never sent to an AI provider. */
+  reasonFromTaste?: boolean;
   leaveAt: ClockTime;
   returnAt: ClockTime;
   stops: PlanStop[];

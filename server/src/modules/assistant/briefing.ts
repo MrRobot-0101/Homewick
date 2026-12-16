@@ -29,7 +29,7 @@ import { BRIEFING_MAX_TOKENS } from './model.js';
 import type { ChatRequest } from './providers/index.js';
 import { upgradeEmber } from './upgrade.js';
 import { BRIEFING_INSTRUCTIONS, EMBER_SYSTEM } from './prompt.js';
-import { checkOutput, DATA_CLOSE, DATA_OPEN, sanitiseDeep, wrapData, type SafetyAudience } from './safety/index.js';
+import { checkOutput, DATA_CLOSE, DATA_OPEN, sanitiseData, sanitiseDeep, wrapData, type SafetyAudience } from './safety/index.js';
 import type { AssistantState } from './state.js';
 import { entitled } from '../../core/licensing/index.js';
 
@@ -688,7 +688,7 @@ export async function composeAi(app: FastifyInstance, state: AssistantState, fac
     '',
     wrapData(JSON.stringify(clean.value)),
     '',
-    `For reference, a plain version built by rules has this headline: "${rules.headline}". Write your own in Ember's voice.`,
+    `For reference, a plain version built by rules has this headline: "${sanitiseData(rules.headline).content}". Write your own in Ember's voice.`,
   ].join('\n');
   const signal = AbortSignal.timeout(60_000);
 

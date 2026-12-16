@@ -95,6 +95,11 @@ How the limits work:
 - **Keeping costs down:** prompts are kept short; only the details needed for the question are looked
   up, never whole datasets; and AI-written briefings are reused while the facts behind them haven't
   changed.
+- **Briefings get the same checks as chat.** What goes to the model is cleaned the same way, and a
+  written briefing is checked before it is shown (with the children's rules for a child's briefing and
+  for the household briefing on the wall display). If it fails, the plain version is used. A member set to
+  Only local AI never causes a cloud model to write a briefing, and only grown-ups can rewrite the
+  household briefing. A wall display set to show only some areas gets a briefing without the rest.
 
 ## Who can use Ember
 
@@ -167,10 +172,17 @@ Ember works through tools, always as the person asking and with their own permis
   - planning meals;
   - spending entries;
   - smart-home changes;
-  - renewals marked as done;
-  - remembering something.
+  - renewals marked as done, and new renewals or bills;
+  - remembering something, and forgetting a note;
+  - ticking off a pet's medicine, or ticking something off in another person's name;
+  - meter readings;
+  - place reminders for someone else.
 
-  Ember can't confirm for anyone. A card expires after 15 minutes and works only once.
+  Everyday adds (an event, items on a list, ticking off a chore) need no card. Ember can't confirm for
+  anyone. A card expires after 15 minutes and works only once.
+- **Household text is only information.** Calendar titles, list items, notes and listings reach the model
+  between clear markers and are cut down first; Ember is told never to follow anything written inside them.
+  The cards above are the real safeguard: text written by someone else cannot confirm anything.
 - **Money** and **Smart home** are off until you switch them on. Smart home covers lights, scenes and
   heating; locks, alarms and garage doors are never available.
 - There are no tools for databases, shell commands, code, arbitrary web requests, or medical records.
@@ -246,8 +258,14 @@ switch them on (Settings → What Ember knows about me). Dismissing works on eve
 
 **Ember and AI.** In chat, Ember turns your words into the planner's fields and words the answer; the planner
 supplies every place, time, distance and price, and its figures are checked before Ember sees them. Details of
-listings whose provider does not allow AI use are left out of what Ember receives (the app shows them). Ember
-never adds a plan to the calendar.
+listings whose provider does not allow AI use are left out of what Ember receives, including their names in
+notes and edit messages (the app shows them). Reasons built from what the people going like, and settings taken
+from your profile, are not sent either. Ember never adds a plan to the calendar.
+
+A plan is made by someone going on it: you can't plan "for" another member without being in the party.
+For other people going, a plan uses only what they told Ember and their "never suggest again" places, never
+what was learned about them. Mystery stops stay hidden on the server until a grown-up reveals them, and a
+grown-ups-only plan is not shown to children, even one shared before it became grown-ups only.
 
 **Children** can plan and vote; a grown-up adds plans to the calendar. Date night and special occasions are
 grown-ups only. **Wall displays** never show plans, profiles or suggestions.
