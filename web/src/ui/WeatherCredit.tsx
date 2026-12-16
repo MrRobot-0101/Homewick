@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import type { WeatherForecast } from '@homewick/shared';
+import { safeHref } from '../lib/safeLink';
 
 /**
  * Who the forecast came from ("Weather data from MET Norway, CC BY 4.0"). The provider's licence asks for it
@@ -12,7 +13,7 @@ export function WeatherCredit({ forecast, className, link = true }: { forecast: 
   return (
     <span className={clsx('weather-credit', className)}>
       {link ? (
-        <a href={a.url} target="_blank" rel="noreferrer noopener">
+        <a href={safeHref(a.url)} target="_blank" rel="noopener noreferrer">
           {text}
         </a>
       ) : (

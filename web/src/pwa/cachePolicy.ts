@@ -1,0 +1,53 @@
+/**
+ * What the service worker may keep for offline use. Kept free of worker globals so it can be tested on its own.
+ */
+
+/**
+ * Never kept: live streams, anything about who is signed in, chat, attached files (large, and often private
+ * paperwork), downloads, secret feed addresses, and the admin, licence, security and settings areas.
+ */
+export const API_NEVER_CACHED: RegExp[] = [
+  /^\/api\/stream(\/|$)/,
+  /^\/api\/auth\//,
+  /^\/api\/assistant\/chat(\/|$)/,
+  /^\/api\/push\//,
+  /^\/api\/health$/,
+  /^\/api\/attachments\/[^/]+\/(file|thumb)$/,
+  /^\/api\/medicines\/export$/,
+  /^\/api\/admin(\/|$)/,
+  /^\/api\/licence/,
+  /^\/api\/security(\/|$)/,
+  /^\/api\/settings(\/|$)/,
+  /^\/api\/calendar\/(export|feeds)(\/|$)/,
+  /^\/api\/discover\/feeds(\/|$)/,
+  /^\/api\/display\/(links|pair)/,
+  /^\/api\/[^?]*\/(export|download|backup|backups)(\/|$)/,
+];
+
+export interface CacheableRequest {
+  method: string;
+  pathname: string;
+  /** `request.destination`: '' for fetch and XHR reads, anything else for navigations, downloads, images and so on. */
+  destination: string;
+  accept?: string | null;
+}
+
+/** Whether a same-origin API read may be answered from, and saved to, the offline cache. */
+export function apiRequestIsCacheable(req: CacheableRequest): boolean {
+  return (
+    req.method === 'GET' &&
+    req.destination === '' &&
+    req.pathname.startsWith('/api/') &&
+    !API_NEVER_CACHED.some((re) => re.test(req.pathname)) &&
+    !(req.accept ?? '').includes('text/event-stream')
+  );
+}
+
+/** Whether a response may be stored: complete, and not marked no-store or as a file to save. */
+export function responseIsCacheable(status: number, headers: { get(name: string): string | null }): boolean {
+  if (status !== 200) return false;
+  const cacheControl = (headers.get('cache-control') ?? '').toLowerCase();
+  if (/(^|[\s,])(no-store)([\s,=]|$)/.test(cacheControl)) return false;
+  if (/attachment/i.test(headers.get('content-disposition') ?? '')) return false;
+  return true;
+}

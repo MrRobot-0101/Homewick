@@ -5,6 +5,7 @@ import type { ID, RenewalKind, RenewalStage } from '@homewick/shared';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState } from '../../ui';
 import { kindMeta, stagePill, type StageTone } from './kinds';
+import { safeHref } from '../../lib/safeLink';
 
 /** The kind's emoji on a soft tile. */
 export function KindIcon({ kind, size = 'md' }: { kind: RenewalKind; size?: 'sm' | 'md' | 'lg' }) {
@@ -37,7 +38,7 @@ export function LinkList({ links }: { links: { label: string; url: string }[] })
         }
         return (
           <li key={link.url}>
-            <a className="rnw-link" href={link.url} target="_blank" rel="noopener noreferrer">
+            <a className="rnw-link" href={safeHref(link.url)} target="_blank" rel="noopener noreferrer">
               <span className="rnw-link__text">
                 <strong>{link.label}</strong>
                 <span>{host}</span>

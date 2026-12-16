@@ -7,6 +7,7 @@ import { useMarkReviewed, useSubscriptions } from './api';
 import { costPath, dayLabel, daysUntil, dueLabel, gbp, gbp0, longDate, priceEach } from './format';
 import { PaymentEditor, type PaymentTarget } from './PaymentEditor';
 import { Loaded, MoneyPage, NoBankNote, Pill, Stat, ChangeButton } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 function SubscriptionCard({ c }: { c: MoneyCommitment }) {
   const reviewed = useMarkReviewed();
@@ -61,7 +62,7 @@ function SubscriptionCard({ c }: { c: MoneyCommitment }) {
           Still worth it
         </Button>
         {c.cancelUrl && (
-          <a href={c.cancelUrl} target="_blank" rel="noreferrer noopener" className="h-btn h-btn--ghost h-btn--sm">
+          <a href={safeHref(c.cancelUrl)} target="_blank" rel="noopener noreferrer" className="h-btn h-btn--ghost h-btn--sm">
             Where to cancel <ExternalLink size={15} aria-hidden />
           </a>
         )}

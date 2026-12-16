@@ -11,6 +11,7 @@ import { isDate, longDate, pence, pounds } from './format';
 import { kindMeta } from './kinds';
 import { LinkList, LoadError, Pill } from './parts';
 import { CapStaleNote, PriceCapPanel, usePriceCap } from './PriceCap';
+import { safeHref } from '../../lib/safeLink';
 
 const OFGEM_CAP_URL = 'https://www.ofgem.gov.uk/energy-price-cap';
 
@@ -263,7 +264,7 @@ function ReferenceCard({ reference: ref, currentAnnualCost, exitFee, onEdit, onR
         </span>
         <span className="rnw-ref__links">
           {ref.url && (
-            <a href={ref.url} target="_blank" rel="noopener noreferrer" className="rnw-ref__link">
+            <a href={safeHref(ref.url)} target="_blank" rel="noopener noreferrer" className="rnw-ref__link">
               {ref.source === 'price-cap' ? 'Ofgem' : ref.source === 'supplier' ? 'Supplier’s site' : 'Open the quote'} <ExternalLink size={14} aria-hidden />
               <span className="sr-only">(opens in a new tab)</span>
             </a>

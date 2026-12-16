@@ -7,6 +7,7 @@ import { calls, useAct, useDvlaStatus } from './api';
 import { ago, dateLabel, isDate, kindInfo, KINDS, money, num, parseNum, str, todayIso } from './format';
 import { useAuth } from '../../lib/auth';
 import { Basis, DuePill, NumField, whenLine } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 const SOURCE_LABEL: Record<VehicleKeyDate['source'], string> = { dvla: 'From DVLA', calculated: 'Worked out from first registration', manual: 'Entered by you' };
 
@@ -368,7 +369,7 @@ function MotRule({ v }: { v: VehicleDetail }) {
       <p>{mot.rule}</p>
       <p className="veh-links">
         {mot.guidance.map((g) => (
-          <a key={g.url} href={g.url} target="_blank" rel="noopener noreferrer">
+          <a key={g.url} href={safeHref(g.url)} target="_blank" rel="noopener noreferrer">
             {g.label}
           </a>
         ))}

@@ -7,6 +7,7 @@ import { Button, Card, confirmDialog, SectionTitle, toast, toastError } from '..
 import { deleteTrip as deleteTripNow, useTripCalendar } from './api';
 import { dateLabel, dayLabelLong, deadlineLine, STATUS_LABEL, useToday } from './format';
 import { DayEntry, DocumentCheckRow, LevelIcon, People, Pill } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 /** Things that need doing, each a tap away from where it gets done. */
 function ToSort({ trip, adult }: { trip: TripDetail; adult: boolean }) {
@@ -106,7 +107,7 @@ function Passports({ trip, adult, onEdit }: { trip: TripDetail; adult: boolean; 
         )}
         {report.note && <p className="trips-passports__note">{report.note}</p>}
         {report.rule !== 'home' && (
-          <a className="trips-extlink" href={report.adviceUrl} target="_blank" rel="noopener noreferrer">
+          <a className="trips-extlink" href={safeHref(report.adviceUrl)} target="_blank" rel="noopener noreferrer">
             <span>
               <strong>Check the entry rules on GOV.UK</strong>
               <span>Rules change — this is a guide, not a guarantee</span>
