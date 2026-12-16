@@ -66,6 +66,20 @@ export function pageSecurityPolicy(indexHtml: string): string {
 /** A %-escape of a character that never needs one (RFC 3986 unreserved: letters, digits, - . _ ~). */
 const ESCAPED_UNRESERVED = /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|2[de]|5f|7e)/i;
 
+/**
+ * Reads that hold health data, what was said to Ember, or where someone is: answered with `Cache-Control: no-store`.
+ * The web app's offline cache leaves the same addresses out (web/src/pwa/cachePolicy.ts); this covers older apps
+ * still running an earlier service worker, and anything between the browser and Homewick.
+ */
+const NEVER_STORED: RegExp[] = [
+  /^\/api\/medicines(\/|$)/,
+  /^\/api\/assistant\/(?!(status|prefs)$)/,
+  /^\/api\/admin\/ember\/children(\/|$)/,
+  /^\/api\/location(\/(?!prefs$)|$)/,
+  /^\/api\/(places|place-reminders)(\/|$)/,
+];
+export const neverStored = (pathname: string): boolean => NEVER_STORED.some((re) => re.test(pathname));
+
 export async function buildApp(overrides: Partial<Config> = {}): Promise<FastifyInstance> {
   const config = loadConfig(overrides);
   if (config.demo) {
@@ -305,8 +319,10 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     // Only where the operator has said the household lives at an https address: a browser that has seen this
     // will not fall back to plain http for it.
     if (strictHttps && req.protocol === 'https' && !reply.hasHeader('strict-transport-security')) reply.header('strict-transport-security', 'max-age=15552000');
-    if (reply.hasHeader('content-security-policy')) return;
     const p = req.url.split('?')[0] ?? '';
+    // The most private reads are never kept by a browser, a proxy or the app's offline cache (web/src/pwa/cachePolicy.ts).
+    if (req.method === 'GET' && neverStored(p) && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    if (reply.hasHeader('content-security-policy')) return;
     if (p.startsWith('/api/') || p.startsWith('/ical/')) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
     // Uploaded files are answered by their own modules; the page, its scripts and the service worker get the page policy.
     else if (!p.startsWith('/media/')) reply.header('content-security-policy', pagePolicy);

@@ -17,9 +17,11 @@ import {
   useFamilyLocations,
   useLocationPrefs,
   useLocationSettings,
+  useChildSharing,
   useNow,
   useSaveLocationPrefs,
   useSaveLocationSettings,
+  useSetChildSharing,
 } from './data';
 import { PositionError, currentPosition, isNativeShell, toLocationUpdate, useDevicePermission, type DevicePermission } from './device';
 import { LoadProblem, LocNote } from './parts';
@@ -39,6 +41,7 @@ export function LocationSettings() {
       <SharingPanel />
       <PlacesManager />
       <PlaceRemindersManager />
+      {isAdmin && <ChildrenPanel />}
       {isAdmin && <RetentionPanel />}
     </div>
   );
@@ -121,6 +124,39 @@ function Recipients({ recipients, state, shareWith }: { recipients: LocationReci
         );
       })}
     </ul>
+  );
+}
+
+/** Admins only: a child's sharing is off until an admin turns it on here. The child can always turn it off. */
+function ChildrenPanel() {
+  const children = useChildSharing();
+  const set = useSetChildSharing();
+  if (!children.data?.length) return null;
+  return (
+    <section className="loc-block" aria-label="Children's location sharing">
+      <h2 className="loc-field__label">Children</h2>
+      <p className="loc-field__hint">
+        Off unless you turn it on. They are told when you do, they see the sharing sign, and they can turn it off themselves. Their phone still asks before it
+        sends anything. To begin with only the grown-ups receive it.
+      </p>
+      <div className="loc-controls">
+        {children.data.map((c) => (
+          <Switch
+            key={c.memberId}
+            checked={c.sharing}
+            disabled={set.isPending}
+            onChange={(sharing) =>
+              set.mutate(
+                { memberId: c.memberId, sharing },
+                { onSuccess: () => toast(sharing ? `Location sharing is on for ${c.name}` : `Location sharing is off for ${c.name}. Last position deleted`, 'success'), onError: toastError },
+              )
+            }
+            label={`${c.name} shares their location`}
+            description={c.state === 'paused' ? 'Paused by them for now' : c.sharing ? 'On' : 'Off: nothing is sent or stored'}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -293,11 +329,17 @@ function SharingPanel() {
       <div className="loc-controls">
         <Switch
           checked={prefs.sharing}
-          disabled={busy}
+          disabled={busy || !!prefs.needsParent}
           onChange={(on) => (on ? turnOn() : turnOff())}
           label="Share my location"
           description={state === 'on' ? 'Sending roughly where you are' : 'Nothing is sent or stored'}
         />
+
+        {prefs.needsParent && (
+          <LocNote title="A parent or guardian can turn this on for you">
+            If they do, you will be told, and you can turn it off again here.
+          </LocNote>
+        )}
 
         {!prefs.sharing && blocked && (
           <LocNote tone="warning" title="Location is blocked on this device">

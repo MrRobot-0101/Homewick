@@ -956,7 +956,12 @@ rules than everything else.
 
 - **Off until you switch it on.** Nobody's location is collected until that
   person turns on **Share my location** under **Settings → Location** on their
-  own device. Nobody else — not even an admin — can switch it on for them.
+  own device. Nobody else — not even an admin — can switch it on for another
+  grown-up.
+- **Children: the parents and guardians decide.** A child's sharing is off and
+  a child cannot switch it on. An admin switches it on for them under
+  **Settings → Location → Children**. The child is told, sees the sharing sign,
+  and can switch it off again whenever they like.
 - **Each person decides who sees it.** **Who can see where I am** offers
   everyone, the grown-ups, chosen people, or only you. It starts as the
   grown-ups only. With only you, Homewick still uses your location for your

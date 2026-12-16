@@ -98,6 +98,8 @@ costs. It asks before it changes anything. See [docs/EMBER.md](docs/EMBER.md) an
 - Admins can switch off any area the family does not need. Its data is kept.
 - Children, adults, admins and wall displays each see only what they should. Displays never show money,
   presents or anything marked for grown-ups.
+- Children are not shown offers or deals. Nothing is learned about a child's interests, and a child's location is
+  not shared, unless an admin turns that on for them. The child can always turn it off.
 - PINs for grown-ups, nightly verified backups and a full export.
 
 <p align="center">
@@ -181,11 +183,31 @@ Details, and exactly what each one sends, are in [docs/INTEGRATIONS.md](docs/INT
 
 ## Privacy
 
-Homewick is self-hosted. Your calendar, lists, photos and locations are stored on your own server and nowhere
-else. There is no telemetry and no analytics, and a Plus licence is checked offline on your own server: the project
-never hears from your install.
-Only the integrations you switch on talk to outside services, and the full list of what leaves the house is in
-[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+When you host Homewick yourself, your calendar, lists, photos and locations are stored on your own server. There
+is no telemetry and no analytics. A Plus licence is checked on your own server, which never contacts Homewick. If
+you start a trial or buy Plus, your browser opens Homewick's licence site, and that site is given your
+installation's ID.
+
+Some things do leave your server:
+
+- **Built in, with nothing to set up.** The weather forecast (your home's position goes to the forecast service),
+  looking up a place by name, bank holidays, and notifications to phones, which travel through your browser
+  maker's push service (Google, Mozilla, Apple or Microsoft). An admin can switch each data provider off in
+  **Settings → Integrations → Data providers**.
+- **Google Calendar sync, if you connect it.** The events you choose to sync are copied to Google: title, notes,
+  location, times and repeats. Events are read from the Google calendars you tick.
+- **Ember with an AI provider, if you add one.** What you ask, and the household information needed to answer,
+  goes to that provider. See the [AI disclaimer](#ai-disclaimer).
+- **Other integrations you switch on.** Event listings, deal feeds, energy prices, council bin days, the DVLA,
+  subscribed calendars and recipe import each ask an outside service for something.
+
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one and exactly what it sends.
+
+**Homewick Cloud is different.** It is hosting: your household's data is stored on Homewick Cloud's servers,
+not your own. Ember there uses Homewick Cloud's AI gateway, so what you ask Ember passes through it. Event
+listings and offers are fetched by Homewick Cloud for every household. Where the regional catalogue of places is
+switched on, it is asked only for public places in a coarse area (about 40 by 20 km), never for anything about
+your household.
 
 Use an `https://` address, give adults a PIN, keep invite and display links to yourselves, and prefer a
 private network such as Tailscale to opening Homewick to the whole internet.

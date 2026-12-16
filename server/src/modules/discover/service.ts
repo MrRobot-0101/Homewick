@@ -60,7 +60,8 @@ export interface DiscoverService {
   deals(): Promise<Deal[]>;
   freeDays(from: IsoDate, to: IsoDate): Promise<FreeDay[]>;
   history: ReturnType<typeof ideaHistory>;
-  suggestions(audience: SuggestionAudience | null, focus?: SuggestionFocus, member?: ID | null): Promise<Suggestion[]>;
+  /** `opts.deals: false` builds the ideas without the deal feeds (for a child's account). */
+  suggestions(audience: SuggestionAudience | null, focus?: SuggestionFocus, member?: ID | null, opts?: { deals?: boolean }): Promise<Suggestion[]>;
   dismiss(suggestionId: string, memberId: ID | null): void;
   /** Forget what is cached and fetch everything again. Never throws. */
   refresh(): Promise<void>;
@@ -296,7 +297,8 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     }
   }
 
-  async function suggestions(audience: SuggestionAudience | null, focus: SuggestionFocus = 'all', member: ID | null = null): Promise<Suggestion[]> {
+  async function suggestions(audience: SuggestionAudience | null, focus: SuggestionFocus = 'all', member: ID | null = null, opts: { deals?: boolean } = {}): Promise<Suggestion[]> {
+    const withDeals = opts.deals !== false;
     const s = app.settings.get();
     const now = new Date();
     const today = localDate(s.timezone, now);
@@ -322,6 +324,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
         generation,
         audience,
         focus,
+        withDeals,
         viewer,
         boosts,
         !!eventProvider(s),
@@ -339,7 +342,7 @@ export function createDiscoverService(app: FastifyInstance): DiscoverService {
     const [weather, events, dealList] = await Promise.all([
       forecast(),
       focus === 'all' ? nearbyEvents(...defaultEventWindow(today)) : [],
-      focus === 'all' ? deals() : [],
+      focus === 'all' && withDeals ? deals() : [],
     ]);
     const dismissed = store.dismissedIds(new Date(now.getTime() - DISMISS_DAYS * DAY).toISOString());
     const value = buildSuggestions({

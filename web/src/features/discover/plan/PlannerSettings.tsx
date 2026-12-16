@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { PlannerSettings as Settings } from '@homewick/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ChildLearning, PlannerSettings as Settings } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import type { RegionalStatus } from '@homewick/shared';
 import { Button, Card, Field, SectionTitle, Select, Switch, TextInput, toast, toastError } from '../../../ui';
@@ -22,6 +22,13 @@ export function PlannerSettings() {
     },
     onError: toastError,
   });
+  // Each child, and whether an admin has turned learning and suggestions on for them (off to begin with).
+  const children = useQuery({ queryKey: ['discover', 'planner', 'children'], queryFn: () => api.get<ChildLearning[]>('/api/discover/planner/children'), staleTime: 60_000 });
+  const setChild = useMutation({
+    mutationFn: (v: { memberId: string; learning: boolean }) => api.put<ChildLearning[]>(`/api/discover/planner/children/${encodeURIComponent(v.memberId)}`, { learning: v.learning }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['discover'] }),
+    onError: toastError,
+  });
   if (!info.data) return null;
   const s = info.data.settings;
   return (
@@ -30,6 +37,16 @@ export function PlannerSettings() {
       <Card>
         <Switch checked={s.learning} onChange={(learning) => save.mutate({ learning })} label="Learn from what people do" description="Off: nobody's activity is learned from or used. Each person's own choices still count." />
         <Switch checked={s.proactive} onChange={(proactive) => save.mutate({ proactive })} label="Suggestions on Today" description="At most one at a time, for each person who wants them." />
+        {(children.data ?? []).map((c) => (
+          <Switch
+            key={c.memberId}
+            checked={c.learning}
+            disabled={setChild.isPending}
+            onChange={(learning) => setChild.mutate({ memberId: c.memberId, learning })}
+            label={`Learn from what ${c.name} does, and suggest things to them`}
+            description="Off for children unless you turn it on. Off: nothing is learned about them, what was learned is removed, and they get no suggestions on Today."
+          />
+        ))}
         <Switch checked={s.modelAssist} onChange={(modelAssist) => save.mutate({ modelAssist })} label="Ember can plan in chat" description="Uses your Ember AI set-up. Plans work without it." />
         <Field label="Usual longest journey each way (minutes)">
           <TextInput inputMode="numeric" defaultValue={s.defaultMaxTravelMinutes} onBlur={(e) => { const n = Number(e.target.value); if (n >= 5 && n <= 240) save.mutate({ defaultMaxTravelMinutes: Math.round(n) }); }} />
