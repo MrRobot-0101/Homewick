@@ -11,6 +11,7 @@ import type {
   SessionRole,
 } from '@homewick/shared';
 import { addDays, localDate, weekday } from '../../../core/util.js';
+import { CATALOGUE_SOURCE_PREFIX, isCatalogueSource } from '../../../core/providers/service.js';
 import type { HomeContext } from '../sources/runner.js';
 import { ALL_CATEGORIES, CATEGORY_LABELS, distanceFrom, inAreas } from './model.js';
 import { eventFromVisibleLinks } from './ingest.js';
@@ -23,6 +24,24 @@ export interface Viewer {
 
 export const DEFAULT_RADIUS_KM = 40;
 const MAX_LIST = 500;
+
+/**
+ * Categories added after households could save a category list (0.9.2: cinema, workshops). A list saved before then
+ * never mentions them, so they count as chosen until the list is saved again (with `categoriesV`).
+ */
+const CATEGORIES_V = 2;
+const NEW_IN_V2: LocalEventCategory[] = ['cinema', 'workshops'];
+function savedCategories(stored: unknown, version: unknown): LocalEventCategory[] | null {
+  if (!Array.isArray(stored)) return null;
+  const list = (stored as LocalEventCategory[]).filter((c) => ALL_CATEGORIES.includes(c));
+  return version === CATEGORIES_V ? list : ALL_CATEGORIES.filter((c) => list.includes(c) || NEW_IN_V2.includes(c));
+}
+
+/** Providers whose terms ask for a visible credit where their listings appear (see web ProviderCredits). */
+const CREDITED = new Set(['datathistle']);
+
+/** Is this person a child, and is the event for adults only (the source says 18 or over)? */
+const adultsOnly = (ageMin: number | null | undefined): boolean => typeof ageMin === 'number' && ageMin >= 18;
 
 export const DEFAULT_MEMBER_PREFS: DiscoverMemberPrefs = {
   categories: [...ALL_CATEGORIES],
@@ -66,20 +85,47 @@ export function createEventService(app: FastifyInstance) {
 
   const visibleLinks = (eventId: string): LinkRow[] => store.links(eventId).filter((l) => app.providers.sourceVisible(l.sourceId));
 
-  function visible(e: EventRow | null): EventRow | null {
+  /** `feed`: for the calendar feeds, which leave the server, only listings whose provider allows that. */
+  function visible(e: EventRow | null, feed = false): EventRow | null {
     if (!e) return null;
     const all = store.links(e.id);
-    return eventFromVisibleLinks(e, all, all.filter((l) => app.providers.sourceVisible(l.sourceId)));
+    return eventFromVisibleLinks(e, all, all.filter((l) => (feed ? app.providers.sourceAllowsFeeds(l.sourceId) : app.providers.sourceVisible(l.sourceId))));
   }
 
-  /** Stored events in the window, as they may be shown here. */
-  function visibleBetween(from: string, to: string): EventRow[] {
+  /** Stored events in the window, as they may be shown here (or, with `feed`, put in a calendar feed). */
+  function visibleBetween(from: string, to: string, feed = false): EventRow[] {
     const out: EventRow[] = [];
     for (const raw of store.between(from, to)) {
-      const e = visible(raw);
+      const e = visible(raw, feed);
       if (e && e.endDate >= from && e.startDate <= to) out.push(e);
     }
     return out;
+  }
+
+  /** The youngest age any shown listing gives (the strictest wins). */
+  function ageMinOf(eventId: string): number | null {
+    const ages = visibleLinks(eventId).map((l) => l.data.ageMin).filter((n): n is number => typeof n === 'number');
+    return ages.length ? Math.max(...ages) : null;
+  }
+
+  /** Children are not shown events their listing says are for adults only. */
+  const childMaySee = (eventId: string, role: SessionRole | undefined): boolean => role !== 'child' || !adultsOnly(ageMinOf(eventId));
+
+  /** Upcoming events with a shown listing from the regional catalogue, and the providers among them that ask for a credit. */
+  function catalogueSummary(): { events: number; credits: string[] } {
+    const t = today();
+    const events = new Set<string>();
+    const credits = new Set<string>();
+    for (const sid of store.sourceIdsWithPrefix(CATALOGUE_SOURCE_PREFIX)) {
+      if (!app.providers.sourceVisible(sid)) continue;
+      for (const l of store.linksForSource(sid)) {
+        if (l.data.endDate < t) continue;
+        events.add(l.eventId);
+        const provider = sid.slice(CATALOGUE_SOURCE_PREFIX.length);
+        if (CREDITED.has(provider)) credits.add(provider);
+      }
+    }
+    return { events: events.size, credits: [...credits] };
   }
 
   const visibleGet = (id: string): EventRow | null => visible(store.get(id));
@@ -103,7 +149,7 @@ export function createEventService(app: FastifyInstance) {
         : { label: s.locationName || '', latitude: householdHome ? s.latitude : null, longitude: householdHome ? s.longitude : null, fromHousehold: true },
       radiusKm: typeof stored.radiusKm === 'number' ? stored.radiusKm : s.searchRadiusKm || DEFAULT_RADIUS_KM,
       areas: Array.isArray(stored.areas) ? stored.areas : [],
-      categories: Array.isArray(stored.categories) ? stored.categories.filter((c) => ALL_CATEGORIES.includes(c)) : [...ALL_CATEGORIES],
+      categories: savedCategories(stored.categories, (stored as { categoriesV?: number }).categoriesV) ?? [...ALL_CATEGORIES],
     };
   }
 
@@ -113,19 +159,24 @@ export function createEventService(app: FastifyInstance) {
     if (input.home !== undefined) next.customHome = input.home;
     if (input.radiusKm !== undefined) next.radiusKm = input.radiusKm;
     if (input.areas !== undefined) next.areas = [...new Set(input.areas.map((a) => a.trim()).filter(Boolean))];
-    if (input.categories !== undefined) next.categories = ALL_CATEGORIES.filter((c) => input.categories!.includes(c));
+    if (input.categories !== undefined) {
+      next.categories = ALL_CATEGORIES.filter((c) => input.categories!.includes(c));
+      next.categoriesV = CATEGORIES_V;
+    }
     store.savePrefs('household', next);
     return prefs();
   }
 
   function memberPrefs(memberId: string): DiscoverMemberPrefs {
-    return { ...DEFAULT_MEMBER_PREFS, ...(store.prefs<Partial<DiscoverMemberPrefs>>(`member:${memberId}`) ?? {}) };
+    const stored = store.prefs<Partial<DiscoverMemberPrefs> & { categoriesV?: number }>(`member:${memberId}`) ?? {};
+    const { categoriesV, ...rest } = stored;
+    return { ...DEFAULT_MEMBER_PREFS, ...rest, categories: savedCategories(rest.categories, categoriesV) ?? [...DEFAULT_MEMBER_PREFS.categories] };
   }
 
   function saveMemberPrefs(memberId: string, input: Partial<DiscoverMemberPrefs>): DiscoverMemberPrefs {
     const next = { ...memberPrefs(memberId), ...input };
     next.categories = ALL_CATEGORIES.filter((c) => next.categories.includes(c));
-    store.savePrefs(`member:${memberId}`, next);
+    store.savePrefs(`member:${memberId}`, { ...next, categoriesV: CATEGORIES_V });
     return next;
   }
 
@@ -178,6 +229,8 @@ export function createEventService(app: FastifyInstance) {
       status: e.status,
       statusNote: e.statusNote,
       sources: [...new Map(all.map((l) => [l.sourceId, { sourceId: l.sourceId, label: l.label, url: l.data.url }])).values()],
+      ageMin: ((ages) => (ages.length ? Math.max(...ages) : null))(shown.map((l) => l.data.ageMin).filter((n): n is number => typeof n === 'number')),
+      credits: [...new Set(shown.filter((l) => isCatalogueSource(l.sourceId)).map((l) => l.sourceId.slice(CATALOGUE_SOURCE_PREFIX.length)).filter((p) => CREDITED.has(p)))],
       firstSeenAt: e.firstSeenAt,
       updatedAt: e.updatedAt,
       sequence: e.sequence,
@@ -230,6 +283,7 @@ export function createEventService(app: FastifyInstance) {
       if (!q.includeHidden && m?.has('hidden') && !q.saved) continue;
       if (!q.includeCancelled && e.status === 'cancelled' && !m?.has('saved')) continue;
       if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) continue;
+      if (!childMaySee(e.id, viewer.role)) continue;
       if (!q.saved && !inScope(e, p, home, q.maxDistanceKm ?? p.radiusKm, q.area ? [q.area] : p.areas, p.categories)) continue;
       if (q.category && !e.categories.includes(q.category)) continue;
       if (q.free && !e.free) continue;
@@ -256,6 +310,7 @@ export function createEventService(app: FastifyInstance) {
     const e = visibleGet(id);
     if (!e) return null;
     if (viewer.role === 'child' && e.dateNight && !e.categories.includes('family')) return null;
+    if (!childMaySee(e.id, viewer.role)) return null;
     return toLocal(e, store.marks(viewer.memberId).get(id), liveCalendarLinks().get(id) ?? null, homeContext().home);
   }
 
@@ -265,7 +320,8 @@ export function createEventService(app: FastifyInstance) {
     const p = prefs();
     const home = homeContext().home;
     const marks = store.marks(memberId);
-    return visibleBetween(from, to).filter((e) => {
+    // Calendar feeds leave the server: only listings whose provider allows that.
+    return visibleBetween(from, to, true).filter((e) => {
       const m = marks.get(e.id);
       if (m?.has('hidden')) return false;
       if (mp.includeSaved && m?.has('saved')) return true;
@@ -280,7 +336,7 @@ export function createEventService(app: FastifyInstance) {
   function forHousehold(from: string, to: string, category?: LocalEventCategory): EventRow[] {
     const p = prefs();
     const home = homeContext().home;
-    return visibleBetween(from, to).filter((e) => inScope(e, p, home, p.radiusKm, p.areas, category ? [category] : p.categories) && (!category || e.categories.includes(category)));
+    return visibleBetween(from, to, true).filter((e) => inScope(e, p, home, p.radiusKm, p.areas, category ? [category] : p.categories) && (!category || e.categories.includes(category)));
   }
 
   function layer(from: string, to: string, viewer: Viewer): CalendarLayerEvent[] {
@@ -298,7 +354,7 @@ export function createEventService(app: FastifyInstance) {
     }));
   }
 
-  return { store, visibleGet, visibleLinks, visibleBetween, aiAllowed, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
+  return { store, visibleGet, visibleLinks, visibleBetween, aiAllowed, ageMinOf, catalogueSummary, prefs, savePrefs, memberPrefs, saveMemberPrefs, homeContext, list, get, forMember, forHousehold, layer, liveCalendarLinks, today, tz, toLocal };
 }
 
 export type EventService = ReturnType<typeof createEventService>;

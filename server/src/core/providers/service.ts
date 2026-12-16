@@ -50,7 +50,15 @@ export interface ProviderService {
   /** Content from this source may be given to an AI model / read aloud in a spoken briefing. */
   sourceAllowsAi(sourceId: string): boolean;
   sourceAllowsSpoken(sourceId: string): boolean;
+  /** Stored content from this source may go into the household's calendar feeds (ICS links that leave the server). */
+  sourceAllowsFeeds(sourceId: string): boolean;
   allowsAi(id: ProviderId): boolean;
+  /**
+   * Homewick Cloud's regional catalogue: its providers are not in this registry, because their rights travel with
+   * each item. Discover registers each catalogue source (`catalogue-<provider>`) with the rights its items carry
+   * (null to forget it). An unregistered catalogue source is never shown.
+   */
+  setCatalogueSource(sourceId: string, rights: CatalogueRights | null): void;
   /** The User-Agent that identifies Homewick (and how to reach its operator) to every provider. */
   userAgent(): string;
   approval(id: ProviderId): string | null;
@@ -127,6 +135,18 @@ export function evaluate(def: ProviderDefinition, inputs: ProviderInputs): Evalu
   return { state: 'active', message: STATE_MESSAGES.active, switchable: true };
 }
 
+/** What a catalogue source's items allow, combined (every item must allow it). */
+export interface CatalogueRights {
+  /** Switched on here (HOMEWICK_REGIONAL=on). Shadow mode: fetched, never shown. */
+  visible: boolean;
+  aiSummaries: boolean;
+  spokenBriefings: boolean;
+  redistribution: boolean;
+}
+
+export const CATALOGUE_SOURCE_PREFIX = 'catalogue-';
+export const isCatalogueSource = (sourceId: string): boolean => sourceId.startsWith(CATALOGUE_SOURCE_PREFIX);
+
 const patchSchema = z.object({ enabled: z.boolean() }).strict();
 
 export function createProviderService(app: FastifyInstance): ProviderService {
@@ -174,6 +194,9 @@ export function createProviderService(app: FastifyInstance): ProviderService {
     };
   };
 
+  const catalogue = new Map<string, CatalogueRights>();
+  const cat = (sourceId: string): CatalogueRights | null | undefined => (isCatalogueSource(sourceId) ? (catalogue.get(sourceId) ?? null) : undefined);
+
   const ua = `Homewick/${appVersion()} (+https://homewick.app/; ${config.providers.contact})`;
 
   const service: ProviderService = {
@@ -189,19 +212,35 @@ export function createProviderService(app: FastifyInstance): ProviderService {
       return evaluateId(def.id).state === 'active';
     },
     sourceVisible(sourceId) {
+      const c = cat(sourceId);
+      if (c !== undefined) return !!c && c.visible;
       const def = providerForSource(sourceId);
       if (!def) return !commercial;
       return evaluateId(def.id).state === 'active';
     },
     sourceAllowsAi(sourceId) {
+      const c = cat(sourceId);
+      if (c !== undefined) return !!c && c.visible && c.aiSummaries;
       const def = providerForSource(sourceId);
       if (!def) return !commercial;
       return def.permissions.aiSummaries && evaluateId(def.id).state === 'active';
     },
     sourceAllowsSpoken(sourceId) {
+      const c = cat(sourceId);
+      if (c !== undefined) return !!c && c.visible && c.spokenBriefings;
       const def = providerForSource(sourceId);
       if (!def) return !commercial;
       return def.permissions.spokenBriefings && evaluateId(def.id).state === 'active';
+    },
+    sourceAllowsFeeds(sourceId) {
+      const c = cat(sourceId);
+      if (c !== undefined) return !!c && c.visible && c.redistribution;
+      return service.sourceVisible(sourceId);
+    },
+    setCatalogueSource(sourceId, rights) {
+      if (!isCatalogueSource(sourceId)) throw new Error(`Not a catalogue source: ${sourceId}`);
+      if (rights) catalogue.set(sourceId, { ...rights });
+      else catalogue.delete(sourceId);
     },
     allowsAi: (id) => providerDefinition(id).permissions.aiSummaries && evaluateId(id).state === 'active',
     userAgent: () => ua,

@@ -17,6 +17,7 @@ something mentioned here, that's probably why.
 - [Money](#money)
 - [Pets' medicines](#pets-medicines)
 - [Meals and allergies](#meals-and-allergies)
+- [Discover: events near you](#discover-events-near-you)
 - [Trips](#trips)
 - [Our home](#our-home)
 - [Vehicles](#vehicles)
@@ -268,6 +269,26 @@ your pharmacist or doctor.
 - **Ember sees your allergies and diets only if you agree.** Use the switch on
   your card in **Who eats what**. Switch it off at any time; it applies from
   the next message. Children's are never shared with Ember.
+
+## Discover: events near you
+
+- **Discover → What's On** lists events near your home from the sources your
+  admin has switched on. On **Homewick Cloud** it also lists events from Homewick
+  Cloud's shared listings (today from Data Thistle, whose logo and **Add or
+  update an event** link appear with them).
+- **By category or by date.** On Homewick Cloud the list is grouped under
+  headings: Cinema, Family & kids, Workshops & classes, Music, comedy & theatre,
+  Community, Sport & exhibitions, Food & drink and Other. Choose **By date** for
+  one list in date order. The chips at the top show one category at a time.
+- **Each event** shows when and where (the venue and town), the price or
+  **Free**, an age limit when the listing gives one (for example **18+**), and a
+  link to its page. **Save**, **Hide** and **Add to calendar** work for every
+  event. Check the details with the organiser before you go.
+- **Nothing showing?** If Discover says it doesn't know where your home is, an
+  admin can set the home location in **Settings → Household**. Listings from
+  Homewick Cloud are checked when you open the list; an admin can choose
+  **Refresh now**. Homewick Cloud's listings cover about the next two weeks.
+- **Children** don't see events their listing says are for adults only.
 
 ## Trips
 

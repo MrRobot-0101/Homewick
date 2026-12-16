@@ -151,7 +151,7 @@ const mod: HomewickModule = {
     });
     localEvents.attach(sources);
     // Plan my day (0.9.0): one planner for every Discover experience, under /api/discover.
-    registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources });
+    registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources, ingestEvents: (items, meta) => localEvents.ingest(items, meta) });
     // Offers & memberships (offers/routes.ts): the offers ingest, routes, feeds and Ember data.
     registerOffers(app, sources);
   },

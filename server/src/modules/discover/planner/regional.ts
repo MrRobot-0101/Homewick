@@ -177,6 +177,26 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
     return out;
   }
 
+  /**
+   * Catalogue events still inside their provider's cache time, from these areas only (Discover's Events list).
+   * Nothing when the catalogue is not switched on here: shadow mode fetches but never shows.
+   */
+  function eventItems(cells: Set<string>): RegionalItem[] {
+    if (config?.mode !== 'on' || !cells.size) return [];
+    const byId = new Map<string, RegionalItem>();
+    for (const row of q.rows.all(now().toISOString()) as { cell: string; body: string }[]) {
+      if (row.cell === 'local' || !cells.has(row.cell)) continue;
+      let item: RegionalItem;
+      try {
+        item = JSON.parse(row.body) as RegionalItem;
+      } catch {
+        continue;
+      }
+      if (item?.type === 'event' && typeof item.id === 'string' && !byId.has(item.id)) byId.set(item.id, item);
+    }
+    return [...byId.values()];
+  }
+
   /* ── The regional catalogue ── */
 
   async function fetchCell(cell: string, force: boolean): Promise<void> {
@@ -278,7 +298,7 @@ export function placeCache(app: FastifyInstance, store: PlannerStore, fetchImpl:
     };
   }
 
-  return { ingestLocal, near, refresh, status, config, REFRESH_MS, TICK_MS };
+  return { ingestLocal, near, eventItems, refresh, status, config, REFRESH_MS, TICK_MS };
 }
 
 export type PlaceCache = ReturnType<typeof placeCache>;

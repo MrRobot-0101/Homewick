@@ -553,6 +553,22 @@ export interface RegionalStatus {
   items: number;
 }
 
+/** Discover's view of the regional catalogue's events (Homewick Cloud), for the Events list. */
+export interface CatalogueEventsStatus {
+  /** The catalogue is set up and switched on here. False on self-hosted servers, and in shadow mode. */
+  active: boolean;
+  /** The household has a home position (coordinates) to look near. */
+  hasHome: boolean;
+  /** The household's location name, when it has one. */
+  locationName: string | null;
+  /** When the catalogue last answered for this household's areas. */
+  lastSuccessAt: IsoDateTime | null;
+  /** Upcoming catalogue events now in Discover. */
+  events: number;
+  /** Providers whose terms require a credit where their listings appear (e.g. 'datathistle'). */
+  credits: string[];
+}
+
 export interface PlannerSettings {
   /** Household: planner learning allowed. */
   learning: boolean;
