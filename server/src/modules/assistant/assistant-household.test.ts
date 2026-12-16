@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { agreeToDietary, createTestApp, type TestApp } from '../../test/helpers.js';
 import { startFakeHomeAssistant } from '../smarthome/fake/server.js';
 import { smarthomeRuntime } from '../smarthome/index.js';
 // chat.ts adds the household tools to Ember's tool list when it loads, exactly as in the running server.
@@ -78,6 +78,8 @@ const names = (who: Pick<ToolContext, 'app' | 'role'>) => toolsFor(who).map((too
 
 beforeEach(async () => {
   t = await createTestApp();
+  // These tests cover the meal tools with "Let Ember see allergies and diets" on. Off, the default, is in ember-privacy.test.ts.
+  await agreeToDietary(t.app, t.cookie);
   alex = { id: t.admin.id, name: 'Alex', role: 'admin', cookie: t.cookie };
   const b = await t.addMember({ name: 'Bea', role: 'adult' });
   const s = await t.addMember({ name: 'Sam', role: 'child' });
@@ -551,7 +553,11 @@ describe('our home', () => {
     expect(mortgage.data.whatIf.payingExtra.interestSaved).toMatch(/^£/);
 
     const emergency = await ok(sam, 'get_emergency_info');
-    expect(emergency.data.address).toBe('12 Acorn Road, Bristol BS1 1AA');
+    // The address itself stays in Homewick: Ember points at the page, and the reply links to it.
+    expect(emergency.content).not.toContain('Acorn Road');
+    expect(emergency.content).not.toContain('BS1 1AA');
+    expect(emergency.data.address).toContain('In an emergency page');
+    expect(emergency.actions).toEqual([{ kind: 'link', label: 'Open In an emergency', url: '/house/emergency' }]);
     expect(emergency.data.numbers.some((n: { number: string }) => n.number === '999')).toBe(true);
   });
 });

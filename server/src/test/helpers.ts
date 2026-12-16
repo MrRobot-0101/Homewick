@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
-import type { Member } from '@homewick/shared';
+import { EMBER_DIETARY_CONSENT_VERSION, EMBER_DISCLAIMER_VERSION, type Member } from '@homewick/shared';
 import { buildApp } from '../app.js';
 import type { Config } from '../core/config.js';
 import { plusLicence, TEST_KEYS } from './licence-fixtures.js';
@@ -93,12 +93,28 @@ export async function pairDisplayOn(app: FastifyInstance, adminCookie: string, n
   return (await pairWithCode(app, adminCookie, 'display', { name })).cookie;
 }
 
+/** The admin reads Ember's privacy note, agrees and switches Ember on (POST /api/admin/ember/consent). */
+export async function agreeToEmber(app: FastifyInstance, adminCookie: string, enable = true): Promise<void> {
+  const res = await app.inject({ method: 'POST', url: '/api/admin/ember/consent', headers: { cookie: adminCookie }, payload: { version: EMBER_DISCLAIMER_VERSION, accept: true, enable } });
+  if (res.statusCode !== 200) throw new Error(`agreeing to Ember failed: ${res.body}`);
+}
+
+/** The admin agrees to "Let Ember see allergies and diets" (POST /api/admin/ember/consent/dietary). */
+export async function agreeToDietary(app: FastifyInstance, adminCookie: string): Promise<void> {
+  const res = await app.inject({ method: 'POST', url: '/api/admin/ember/consent/dietary', headers: { cookie: adminCookie }, payload: { version: EMBER_DIETARY_CONSENT_VERSION, accept: true } });
+  if (res.statusCode !== 200) throw new Error(`agreeing to share allergies and diets failed: ${res.body}`);
+}
+
 /**
  * A fresh in-memory household (timezone Europe/London, jobs disabled) with an admin signed in.
  * It has Homewick Plus (a test-signed licence) so feature tests see every feature; `edition: 'free'` leaves it on Free.
  * `config` overrides server settings (e.g. the Homewick Cloud AI gateway).
+ *
+ * Ember: a new household has Ember off until an admin agrees to its privacy note. Most tests are about what Ember
+ * does once it is on, so by default the admin agrees and switches it on here, through the real route.
+ * `ember: 'new'` leaves the household as first-run setup leaves it (Ember off, nobody has agreed).
  */
-export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: Partial<Config> } = {}): Promise<TestApp> {
+export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: Partial<Config>; ember?: 'agreed' | 'new' } = {}): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-test-'));
   const app = await buildApp({ dbFile: ':memory:', dataDir, disableJobs: true, webDist: path.join(dataDir, 'no-web'), licenceTestKeys: TEST_KEYS, ...opts.config });
   const setup = await app.inject({
@@ -118,6 +134,8 @@ export async function createTestApp(opts: { edition?: 'free' | 'plus'; config?: 
   const deviceCookie = deviceOnly(cookie);
   const admin = (setup.json() as { member: Member }).member;
   if ((opts.edition ?? 'plus') === 'plus') app.entitlements.importLicence(plusLicence(), admin.id);
+  // A demo's Ember is simulated and already on (nothing is sent anywhere), and a demo refuses changes to it.
+  if ((opts.ember ?? 'agreed') === 'agreed' && !opts.config?.demo) await agreeToEmber(app, cookie);
 
   const pairByCode = (kind: 'member' | 'display', extra: Record<string, unknown> = {}) => pairWithCode(app, cookie, kind, extra);
 

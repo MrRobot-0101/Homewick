@@ -40,6 +40,7 @@ import type {
 } from '@homewick/shared';
 import { addDays, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { daysBetween, fmtTime, isoLocal, oneLine, parseWhen, plural, shortDate, type ParsedWhen } from './format.js';
+import { personFacts } from './minimise.js';
 import type { LlmTool } from './model.js';
 import type { InjectFn } from './state.js';
 
@@ -500,7 +501,7 @@ const TOOL_DEFS: ToolDef[] = [
     name: 'get_family',
     label: "Checking who's who…",
     description:
-      'List the family members (name, role, birthday) and the calendar categories. Use it when you need to know who is in the household or which categories exist; the system context already lists member names.',
+      'List the family members (name, role, a child\'s age in years, and a birthday that is in the next two weeks) and the calendar categories. Dates of birth are never given. Use it when you need to know who is in the household or which categories exist; the system context already lists member names.',
     schema: { type: 'object', properties: {}, additionalProperties: false },
     async run(_input, ctx) {
       const cats = await categories(ctx);
@@ -509,7 +510,8 @@ const TOOL_DEFS: ToolDef[] = [
           members: members(ctx).map((m) => ({
             name: m.name,
             role: m.role,
-            ...(m.birthday ? { birthday: m.birthday } : {}),
+            // Never the date of birth (minimise.ts).
+            ...personFacts(m, ctx.today),
             ...(m.id === ctx.memberId ? { you: true } : {}),
           })),
           categories: cats.map((c) => c.name),
@@ -1256,13 +1258,14 @@ const TOOL_DEFS: ToolDef[] = [
   {
     name: 'list_places',
     label: 'Looking up your places…',
-    description: "The household's saved places (home, school, work, shops…). Use it before creating a place reminder, or when someone asks which places are set up.",
+    description: "The household's saved places (home, school, work, shops…) by name and kind. Addresses stay in Homewick. Use it before creating a place reminder, or when someone asks which places are set up.",
     schema: { type: 'object', properties: {}, additionalProperties: false },
     async run(_input, ctx) {
       const all = await places(ctx);
       return {
         data: {
-          places: all.slice(0, 50).map((p) => ({ name: p.name, kind: p.kind, ...(p.address ? { address: oneLine(p.address, 100) } : {}) })),
+          // Names and kinds only: a saved place's address is not something Ember needs.
+          places: all.slice(0, 50).map((p) => ({ name: p.name, kind: p.kind })),
         },
       };
     },

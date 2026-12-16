@@ -31,6 +31,7 @@ import { registerEmberMember } from './ember-member.js';
 import { upgradeEmber } from './upgrade.js';
 import { registerSafeguarding } from './safeguarding.js';
 import { entitled } from '../../core/licensing/index.js';
+import { hasConsent } from './consent.js';
 
 export { assistantState } from './state.js';
 export { runTick } from './jobs.js';
@@ -108,6 +109,8 @@ const mod: HomewickModule = {
         child: role === 'child',
         cloudProvider: calls[0] && calls[0].row.location === 'cloud' ? calls[0].row.label : null,
         ...(access?.reason ? { reason: access.reason } : !memberId ? { reason: 'Ember is for family members.' } : {}),
+        // No admin has agreed to the privacy note yet: no model is used (built-in answers still work).
+        ...(available && !hasConsent(state.ember) ? { consentNeeded: true } : {}),
         ...(app.config.demo ? { simulated: true } : {}),
         // Homewick Cloud: whether the household's allowance is used up. Never waits for the gateway.
         ...(state.cloud && available ? { cloud: state.cloud.status() } : {}),

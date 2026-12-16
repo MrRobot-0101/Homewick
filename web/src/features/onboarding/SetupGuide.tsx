@@ -11,7 +11,7 @@ import { AreasSection } from '../settings/AreasSection';
 import { FamilySection } from '../settings/FamilySection';
 import { HouseholdSection } from '../settings/HouseholdSection';
 import { STEPS } from './steps';
-import { DietaryStep, IntegrationsStep, PetsStep, PropertyStep, VehiclesStep } from './StepAreas';
+import { DietaryStep, EmberStep, IntegrationsStep, PetsStep, PropertyStep, VehiclesStep } from './StepAreas';
 import './onboarding.css';
 
 /** Steps that need Homewick Plus to add anything (on Free they can be looked at and skipped). */
@@ -171,6 +171,7 @@ function StepBody({ id }: { id: OnboardingStepId }) {
   if (id === 'vehicles') return <VehiclesStep />;
   if (id === 'pets') return <PetsStep />;
   if (id === 'dietary') return <DietaryStep />;
+  if (id === 'ember') return <EmberStep />;
   if (id === 'integrations') return <IntegrationsStep />;
   return null;
 }
