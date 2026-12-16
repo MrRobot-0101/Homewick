@@ -344,7 +344,10 @@ export function registerHealth(app: FastifyInstance): HealthService {
     if (!fwdHost) return;
     const peer = String(req.socket.remoteAddress ?? '').replace(/^::ffff:/i, '');
     if (!app.proxyTrust.trusts(req.socket.remoteAddress)) {
-      // Proxy headers from a connection Homewick does not believe: ignored (core/proxy.ts). Say so, once a minute at most.
+      // Proxy headers from a connection Homewick does not believe: ignored (core/proxy.ts). Say so, once a minute at most,
+      // and only when one of the household's own trusted devices came through it: anyone who can reach the port can
+      // send these headers, and the advice below must never name a stranger's machine as "your proxy".
+      if (!req.homewickDevice) return;
       const key = `untrusted:${peer}`;
       if (key === lastProxyKey && Date.now() - lastProxyAt < 60_000) return;
       lastProxyKey = key;
@@ -353,7 +356,7 @@ export function registerHealth(app: FastifyInstance): HealthService {
       report('pangolin', {
         status: 'warning',
         ok: false,
-        message: `Requests arrive through a proxy at ${peer.slice(0, 60)} that Homewick does not trust, so it cannot tell who is connecting or whether they use https. Add it to HOMEWICK_TRUST_PROXY if it is yours.`,
+        message: `One of your trusted devices reached Homewick through a proxy at ${peer.slice(0, 60)} that Homewick does not trust, so it cannot tell who is connecting or whether they use https. Add it to HOMEWICK_TRUST_PROXY if it is your reverse proxy.`,
         verified: false,
         detail: { publicHost: expected ?? '', untrustedProxy: peer.slice(0, 60) },
       });

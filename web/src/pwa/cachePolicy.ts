@@ -4,7 +4,10 @@
 
 /**
  * Never kept: live streams, anything about who is signed in, chat, attached files (large, and often private
- * paperwork), downloads, secret feed addresses, and the admin, licence, security and settings areas.
+ * paperwork), downloads, secret feed addresses, and the admin and security areas.
+ *
+ * The household's settings and its edition (`/api/settings`, `/api/licence`) ARE kept: every screen and the wall
+ * display need them to work offline, and the server never puts a key or a token in either.
  */
 export const API_NEVER_CACHED: RegExp[] = [
   /^\/api\/stream(\/|$)/,
@@ -15,9 +18,8 @@ export const API_NEVER_CACHED: RegExp[] = [
   /^\/api\/attachments\/[^/]+\/(file|thumb)$/,
   /^\/api\/medicines\/export$/,
   /^\/api\/admin(\/|$)/,
-  /^\/api\/licence/,
+  /^\/api\/licence\/./,
   /^\/api\/security(\/|$)/,
-  /^\/api\/settings(\/|$)/,
   /^\/api\/calendar\/(export|feeds)(\/|$)/,
   /^\/api\/discover\/feeds(\/|$)/,
   /^\/api\/display\/(links|pair)/,

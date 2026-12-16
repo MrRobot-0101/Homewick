@@ -398,8 +398,10 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
   function guard(viewer: Viewer, r: PlanRequest) {
     if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Plans are personal: sign in as a member');
     if (viewer.role === 'child' && r.modes.some((m) => MODES.find((x) => x.mode === m)?.adultsOnly)) throw forbidden('That kind of plan is for grown-ups');
-    // A plan is made by someone going on it: planning "for" another member would read their profile through the ideas it picks.
-    if (r.memberIds.length && !r.memberIds.includes(viewer.memberId)) throw forbidden('Add yourself to the people going to plan this');
+    // A child plans only days they are going on. A grown-up may plan a day for others (the children's day out with
+    // their grandparents): the ideas then draw only on what those people have told Ember, never on what it has
+    // learned about them (taste.group), so a plan cannot be used to read someone else's profile.
+    if (viewer.role === 'child' && r.memberIds.length && !r.memberIds.includes(viewer.memberId)) throw forbidden('Add yourself to the people going to plan this');
   }
 
   async function build(input: PlanStartInput, viewer: Viewer, req: FastifyRequest | null): Promise<{ request: PlanRequest; body: PlanBody }> {
@@ -455,7 +457,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       let text = JSON.stringify({ ...o, money: { ...o.money, lines: o.money.lines.map((l) => (l.stopId && ids.has(l.stopId) ? { ...l, evidenceUrl: null } : l)) } });
       for (const s of secret) if (s.title) text = text.split(JSON.stringify(s.title).slice(1, -1)).join('the mystery stop');
       const out = JSON.parse(text) as PlanOption;
-      return { ...out, stops: o.stops.map((s) => (s.hidden ? hide(s) : s)) };
+      // The stops come from the scrubbed copy, so a note on the stop itself ("Check parking near …") is covered too.
+      return { ...out, stops: out.stops.map((s) => (s.hidden ? hide(s) : s)) };
     };
     const options = b.options.map(mask);
     return {

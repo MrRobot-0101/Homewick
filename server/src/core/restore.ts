@@ -62,6 +62,8 @@ const PRESERVED_TABLES = [
   'backup_runs',
   'backup_restore_tests',
   'discover_feed_tokens',
+  // Wrong-PIN counts: a restore is not a way to get a fresh set of guesses.
+  'auth_pin_limits',
 ] as const;
 
 export const restoreRoot = (dataDir: string) => path.join(dataDir, 'restore');
@@ -342,6 +344,8 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
   if (!exists(prevDb)) throw new Error('the previous database is missing from the rollback folder');
   db.prepare('ATTACH DATABASE ? AS prev').run(prevDb);
   db.pragma('foreign_keys = OFF');
+  /** People who are in the backup but had since been removed. */
+  const returned: string[] = [];
   try {
     db.transaction(() => {
       for (const table of PRESERVED_TABLES) {
@@ -356,6 +360,16 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
       const memberCols = new Set(columns(db, 'prev', 'members'));
       for (const col of ['pin_hash', 'pin_status', 'role'].filter((c) => memberCols.has(c))) {
         db.exec(`UPDATE main.members SET ${q(col)} = (SELECT p.${q(col)} FROM prev.members p WHERE p.id = members.id) WHERE id IN (SELECT id FROM prev.members)`);
+      }
+      // Someone who has been removed from the household since the backup comes back with their records, but not
+      // with a way in: their PIN is cleared and an admin is no longer one. An admin sends them a PIN reset link
+      // (Settings → Family) if they are to sign in again, or removes them once more.
+      returned.push(...(db.prepare('SELECT name FROM main.members WHERE id NOT IN (SELECT id FROM prev.members)').all() as { name: string }[]).map((r) => r.name));
+      db.exec(`UPDATE main.members SET pin_hash = NULL, role = CASE WHEN role = 'admin' THEN 'adult' ELSE role END WHERE id NOT IN (SELECT id FROM prev.members)`);
+      // The family calendar's private address as it is now: one that was replaced or switched off stays that way.
+      if (columns(db, 'main', 'calendar_meta').length) {
+        db.exec(`DELETE FROM main.calendar_meta WHERE key = 'ical_token'`);
+        if (columns(db, 'prev', 'calendar_meta').length) db.exec(`INSERT INTO main.calendar_meta (key, value) SELECT key, value FROM prev.calendar_meta WHERE key = 'ical_token'`);
       }
       // References to people who are not in the restored household.
       db.exec(`DELETE FROM main.invites WHERE member_id IS NOT NULL AND member_id NOT IN (SELECT id FROM main.members)`);
@@ -395,6 +409,8 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
     requestedAt: applied.requestedAt,
     requestedBy: applied.requestedBy.name,
     finishedAt: nowIso(),
-    message: 'Restored. Everyone was signed out; PINs, trusted devices, displays and the Homewick Cloud licence were kept as they were.',
+    message:
+      'Restored. Everyone was signed out; PINs, trusted devices, displays, calendar feed addresses and the Homewick Cloud licence were kept as they were.' +
+      (returned.length ? ` ${returned.join(', ')} had been removed since this backup and ${returned.length === 1 ? 'is' : 'are'} back without a PIN: send a PIN reset link from Settings → Family, or remove them again.` : ''),
   });
 }

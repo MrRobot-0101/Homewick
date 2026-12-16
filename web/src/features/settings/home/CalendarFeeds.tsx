@@ -161,7 +161,8 @@ function FeedRow({ feed, category, canEdit, syncing, onSync, onEdit, onRemove }:
           {feed.memberIds.length > 0 && <AvatarStack memberIds={feed.memberIds} size={22} />}
         </div>
         <Meta>
-          <span>{hostOf(feed.url)}</span>
+          {/* Only grown-ups are sent a subscribed calendar's address. */}
+          {feed.url ? <span>{hostOf(feed.url)}</span> : null}
           <span>{plural(feed.eventCount, 'event')}</span>
           {category && <span>{category.name}</span>}
           <span>{syncing ? 'Checking now…' : feed.lastSyncedAt ? `Checked ${relativeTime(feed.lastSyncedAt)}` : 'Not checked yet'}</span>

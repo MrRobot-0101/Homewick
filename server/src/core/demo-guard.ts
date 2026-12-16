@@ -44,13 +44,24 @@ const ALLOWED_WRITES: RegExp[] = [/^\/api\/admin\/update-notice\/dismiss$/];
 const DEMO_DEVICE_DAYS = 1;
 const DEMO_DEVICE_LIMIT = 500;
 
+/**
+ * The seed script builds the sample household through the same routes a visitor uses, people and photos
+ * included, from inside the server process. While it does, the guard stands aside. Nothing a visitor can send
+ * reaches this: it is a function call in the server's own code, not a request.
+ */
+const paused = new WeakSet<FastifyInstance>();
+export function pauseDemoGuard(app: FastifyInstance): () => void {
+  paused.add(app);
+  return () => void paused.delete(app);
+}
+
 export function registerDemoGuard(app: FastifyInstance): void {
   if (!app.config.demo) return;
   const refuse = (message: string) => httpError(403, 'demo', message);
 
   app.addHook('onRequest', async (req) => {
     const path = req.url.split('?')[0] ?? '';
-    if (!path.startsWith('/api/')) return;
+    if (!path.startsWith('/api/') || paused.has(app)) return;
     // No file is ever taken in, whatever the route: nothing a visitor sends is stored on the demo's disk.
     if (/multipart\/form-data/i.test(String(req.headers['content-type'] ?? ''))) throw refuse('Files and photos can’t be added to the demo.');
     if (req.method === 'GET' || req.method === 'HEAD') {
@@ -63,7 +74,7 @@ export function registerDemoGuard(app: FastifyInstance): void {
 
   // The household's sign-in rules are part of who may sign in.
   app.addHook('preHandler', async (req) => {
-    if (req.method !== 'PATCH' || (req.url.split('?')[0] ?? '') !== '/api/settings') return;
+    if (paused.has(app) || req.method !== 'PATCH' || (req.url.split('?')[0] ?? '') !== '/api/settings') return;
     const body = req.body as Record<string, unknown> | null | undefined;
     if (body && typeof body === 'object' && 'security' in body) throw refuse('The demo’s sign-in rules stay as they are.');
   });

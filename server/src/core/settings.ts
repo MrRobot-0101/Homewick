@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration, SettingsStore } from './types.js';
-import { badRequest, isIsoDate, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
+import { badRequest, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
 
 export const settingsMigrations: Migration[] = [
   { id: 'core-settings-001', sql: `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);` },
@@ -115,7 +115,6 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
  */
 const line = (max: number) => z.string().max(max);
 const clock = z.string().refine((v) => HHMM.test(v), 'expected a time like 07:00');
-const isoDay = z.string().refine(isIsoDate, 'expected a date like 2026-12-25');
 
 const INTEGRATION_FIELDS = {
   ticketmasterApiKey: line(300),
@@ -141,7 +140,8 @@ const HOUSEHOLD_FIELDS = {
   timeFormat: z.enum(['12h', '24h']),
   searchRadiusKm: z.number().min(1).max(500),
   interests: z.array(line(80)).max(60),
-  schoolHolidays: z.array(z.object({ name: line(100), start: isoDay, end: isoDay })).max(80),
+  // Dates are read leniently where holidays are worked out (an entry that is not a real range is skipped there).
+  schoolHolidays: z.array(z.object({ name: line(100), start: line(20), end: line(20) })).max(80),
 };
 
 const DISPLAY_FIELDS = {

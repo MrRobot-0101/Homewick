@@ -75,6 +75,17 @@ a Raspberry Pi with the default name that is `http://raspberrypi.local:4000`.
 You should see "Welcome to Homewick". Fill it in, choosing a PIN, and you are the
 family admin. Every grown-up has a PIN; children's are optional.
 
+The page asks for a **setup code**, so that nobody else who can reach the address
+sets the household up before you do. Homewick prints the code in its log each time
+it starts, until the household is set up:
+
+```sh
+docker compose logs homewick | grep "Setup code"
+```
+
+Type it as shown (capitals and the dash do not matter). To choose your own code
+instead, set `HOMEWICK_SETUP_TOKEN` in `.env` before the first start.
+
 ### Where the data is
 
 Compose keeps everything in a Docker volume called `homewick-data` (shown as

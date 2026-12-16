@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProactiveSuggestion, TasteProfile } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../../test/helpers.js';
+import { pauseDemoGuard } from '../../../core/demo-guard.js';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -29,7 +30,10 @@ describe('demo showcase', () => {
     const shown = (await t.api('POST', `/api/discover/proactive/${s.id}`, { action: 'cheaper' })).body as { request: { date: string; modes: string[] } };
     expect(shown.request).toMatchObject({ date: s.id.slice(5), modes: ['on-a-budget'] });
     expect((await t.api('GET', '/api/discover/proactive')).body).toBeNull();
+    // Pairing a display is one of the things a demo visitor cannot do; the test sets one up as the seed would.
+    const resume = pauseDemoGuard(t.app);
     const display = (await t.pairDisplay('Hall')).cookie;
+    resume();
     expect((await t.app.inject({ method: 'GET', url: '/api/discover/proactive', headers: { cookie: display } })).statusCode).toBe(403);
   });
 });

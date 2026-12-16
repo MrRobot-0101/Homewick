@@ -1353,7 +1353,7 @@ describe('discover API', () => {
 
     it('isolates personal rankings, limits daily taps and clears them on opt-out', async () => {
       stubFetch({});
-      const other = await t.addMember({ name: 'Alex', role: 'adult' });
+      const other = await t.addMember({ name: 'Robin', role: 'adult' });
       const query = '?focus=shops';
       const score = async () => (await get(query)).find((s) => s.id === 'idea-bookshop')!.score;
       const initial = await score();

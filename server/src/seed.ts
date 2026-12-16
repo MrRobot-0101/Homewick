@@ -205,6 +205,7 @@ import type {
 import { buildApp } from './app.js';
 import { loadConfig } from './core/config.js';
 import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
+import { pauseDemoGuard } from './core/demo-guard.js';
 import { demoPerson } from './core/demo-household.js';
 import { HOME_ADDRESS, PLATES } from './demo-fiction.js';
 import { addDays, localDate, weekday, zonedToUtc } from './core/util.js';
@@ -901,6 +902,9 @@ async function main(): Promise<number> {
 
   app = await buildApp({ disableJobs: true });
   await app.ready();
+  // The sample household is built through the app's own routes, people and photos included: the demo's
+  // visitor rules (core/demo-guard.ts) do not apply to the server building its own household.
+  pauseDemoGuard(app);
 
   const status = await call<AuthStatus>('GET', '/api/auth/status');
   if (status.setupComplete) {

@@ -2481,8 +2481,7 @@ describe('allow-lists for children and wall displays', () => {
     expect((await as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${zone}`, { target: 20 })).status).toBe(404);
     await allowChild(h, h.maya.id, ['Living room']);
     expect((await as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${zone}`, { target: 20 })).status).toBe(200);
-    expect((await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/access/permissions', { children: 'lights', display: 'view' })).status).toBe(403); // admins only, the same as the setup route
-    expect((await h.t.api('PUT', '/api/smarthome/access/permissions', { children: 'lights', display: 'view' })).status).toBe(200);
+    expect((await as(h.t, h.sam.cookie, 'PUT', '/api/smarthome/access/permissions', { children: 'lights', display: 'view' })).status).toBe(200);
     expect((await as(h.t, h.maya.cookie, 'POST', `/api/smarthome/heating/${zone}`, { target: 20 })).status).toBe(403);
     expect((await as(h.t, h.maya.cookie, 'PUT', '/api/smarthome/access/permissions', { children: 'lights_heating', display: 'view' })).status).toBe(403);
   });

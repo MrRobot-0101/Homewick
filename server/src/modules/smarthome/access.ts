@@ -143,7 +143,9 @@ export function registerAccess(app: FastifyInstance, rt: Runtime, log: Log): voi
 
   app.get('/api/smarthome/access', { config: { adult: true } }, async (): Promise<SmartAccess> => build());
 
-  app.put('/api/smarthome/access/permissions', { config: { admin: true } }, async (req): Promise<SmartPermissions> => {
+  // Any grown-up, like the rest of this screen (what each child and each display may use). The copy of this
+  // choice in the first-time set-up is the admin's, with the rest of set-up.
+  app.put('/api/smarthome/access/permissions', { config: { adult: true } }, async (req): Promise<SmartPermissions> => {
     const body = parse(permissionsInput, req.body);
     const before = store.permissions();
     store.setKv('permissions', body);

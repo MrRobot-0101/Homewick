@@ -124,7 +124,8 @@ docker compose up -d
 ```
 
 Open `http://<the-server's-address>:4000` in a browser on the same network and set up your household. The
-first person becomes the admin.
+first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
+`docker compose logs homewick | grep "Setup code"`.
 
 Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
 file next to `compose.yaml`; [.env.example](.env.example) lists them.
