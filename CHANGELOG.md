@@ -30,6 +30,8 @@
   or was set to before this update: it would send the home's location to about 11 metres. Places on Cloud come only
   from the regional catalogue, which is asked about a broad area. Settings → Data providers and Discover → sources
   say why, with no switch. Places it fetched before stay hidden, not deleted. Self-hosted servers are unchanged.
+- **Weather and Ticketmaster get the home's location to about 1 km, not 11 metres** (two decimal places), on every
+  server. A forecast or a 40 km event search needs no more.
 - **Before "Also send Homewick changes to Google" goes on**, Homewick shows the rule in words (events that include
   you, even with other family members on them, and whole-family events if chosen) and the upcoming events that
   would go to Google right now, with a count, and waits for **Turn on**. The same check appears when a calendar

@@ -365,8 +365,8 @@ describe('home: weather (Open-Meteo, where the operator holds the commercial sub
     const [url] = urlsOf(fetchMock);
     expect(url.origin + url.pathname).toBe('https://customer-api.open-meteo.com/v1/forecast');
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      latitude: '51.4545',
-      longitude: '-2.5879',
+      latitude: '51.45',
+      longitude: '-2.59',
       timezone: 'Europe/London',
       current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day',
       hourly: 'temperature_2m,precipitation_probability,weather_code,is_day',
@@ -560,7 +560,7 @@ describe('home: weather (Open-Meteo, where the operator holds the commercial sub
     const moved = await t.app.services.weather!.forecast();
     expect(moved.locationName).toBe('Edinburgh');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(urlsOf(fetchMock)[1].searchParams.get('latitude')).toBe('55.9533');
+    expect(urlsOf(fetchMock)[1].searchParams.get('latitude')).toBe('55.95');
 
     // Back in Bristol within the TTL: the first answer is still good.
     await t.api('PATCH', '/api/settings', { locationName: 'Bristol', latitude: 51.4545, longitude: -2.5879 });
@@ -1056,7 +1056,7 @@ describe('home: weather (MET Norway, the default provider)', () => {
     const fetchMock = stubFetch({ 'api.met.no': () => metResponse() });
     const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
     const [url] = urlsOf(fetchMock);
-    expect(url.href).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=51.4545&lon=-2.5879');
+    expect(url.href).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=51.45&lon=-2.59');
     const init = (fetchMock.mock.calls[0] as unknown[])[1] as { headers: Record<string, string> };
     expect(init.headers['user-agent']).toMatch(/^Homewick\/\S+ \(\+https:\/\/homewick\.app\/; /);
     expect(fetchMock.mock.calls.every((c) => !String(c[0]).includes('open-meteo'))).toBe(true);

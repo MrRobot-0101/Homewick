@@ -25,7 +25,8 @@ type Units = HouseholdSettings['units'];
 
 export function buildMetUrl(latitude: number, longitude: number): string {
   // MET refuses more than 4 decimals (and caches better with fewer).
-  return `${MET_FORECAST_URL}?lat=${latitude.toFixed(4)}&lon=${longitude.toFixed(4)}`;
+  // Two decimal places: about 1 km. Enough for a forecast; the home's exact location never leaves the household.
+  return `${MET_FORECAST_URL}?lat=${latitude.toFixed(2)}&lon=${longitude.toFixed(2)}`;
 }
 
 /* ───────────────────────────── Symbols ───────────────────────────── */

@@ -168,8 +168,8 @@ Homewick no longer calls it; a server operator with an Open-Meteo commercial
 subscription can use that instead (see
 [Settings on the server](#settings-on-the-server-operator-only)).
 
-- **What is sent:** the coordinates of your home location, rounded to four
-  decimal places (about 10 metres), and nothing else.
+- **What is sent:** the coordinates of your home location, rounded to two
+  decimal places (about 1 km), and nothing else. The same applies to Open-Meteo.
 - **How often:** about every half an hour, and never before the forecast MET
   Norway last sent has expired; repeat requests ask "only if changed". If the
   internet is down, or MET Norway asks Homewick to slow down, Homewick carries on
@@ -246,7 +246,7 @@ how far you are happy to travel).
 
 ### What is sent
 
-Your home coordinates, the search radius and the range of dates, along with
+Your home coordinates rounded to about 1 km, the search radius and the range of dates, along with
 your key. Nothing about who is in the family or what is on your calendar.
 Homewick asks at most every six hours and reuses the answer in between.
 
