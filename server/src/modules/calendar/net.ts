@@ -4,56 +4,22 @@
  * A feed URL is typed in by a family member, and the server fetches it on a
  * timer, so it must never be usable to reach things on the home network or
  * the machine itself (SSRF): only http(s), no local/private hosts (checked on
- * the name, on what it resolves to, and again on every redirect), a time
+ * the name, on what it resolves to, and again on every redirect, with the
+ * connection made to the address that was checked), a time
  * limit and a size cap.
  */
-import { lookup } from 'node:dns/promises';
 import net from 'node:net';
 import { badRequest } from '../../core/util.js';
+import { hostOf, isPrivateAddress, OutboundBlockedError, outboundRequest } from '../../core/outbound.js';
 
-export const MAX_FEED_BYTES = 10 * 1024 * 1024;
+export { isPrivateAddress };
+
+/** A calendar is text and a few thousand events: 2 MB is far more than a real family or work calendar. Parsing is synchronous, so the cap also bounds how long it can hold up the server. */
+export const MAX_FEED_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
 const MAX_REDIRECTS = 5;
 
-const blocked = new net.BlockList();
-for (const [address, prefix] of [
-  ['0.0.0.0', 8], // "this network"
-  ['10.0.0.0', 8], // private
-  ['100.64.0.0', 10], // carrier-grade NAT
-  ['127.0.0.0', 8], // loopback
-  ['169.254.0.0', 16], // link-local, cloud metadata
-  ['172.16.0.0', 12], // private
-  ['192.0.0.0', 24], // protocol assignments
-  ['192.168.0.0', 16], // private
-  ['198.18.0.0', 15], // benchmarking
-  ['224.0.0.0', 4], // multicast
-  ['240.0.0.0', 4], // reserved, broadcast
-] as const) {
-  blocked.addSubnet(address, prefix, 'ipv4');
-}
-for (const [address, prefix] of [
-  ['::', 128], // unspecified
-  ['::1', 128], // loopback
-  ['64:ff9b:1::', 48], // local-use NAT64
-  ['fc00::', 7], // unique local
-  ['fe80::', 10], // link-local
-  ['ff00::', 8], // multicast
-] as const) {
-  blocked.addSubnet(address, prefix, 'ipv6');
-}
-
-/** True for loopback, private, link-local and other non-public addresses (IPv4-mapped IPv6 included). */
-export function isPrivateAddress(address: string): boolean {
-  const family = net.isIP(address);
-  if (family === 4) return blocked.check(address, 'ipv4');
-  if (family === 6) return blocked.check(address, 'ipv6');
-  return true; // not an address at all: refuse
-}
-
 const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.intranet', '.lan', '.home', '.corp', '.home.arpa', '.localdomain'];
-
-/** Hostname of a URL without IPv6 brackets or a trailing dot. */
-const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
 
 /** Reason a URL may not be fetched, judged from the URL alone; null when it looks public. */
 function refusal(url: URL): string | null {
@@ -83,24 +49,6 @@ export function normaliseFeedUrl(input: string): string {
   if (why) throw badRequest(why);
   url.hash = '';
   return url.toString();
-}
-
-/** Refuse (by throwing) a URL whose host is, or resolves to, a non-public address. */
-async function assertPublic(url: URL): Promise<void> {
-  const why = refusal(url);
-  if (why) throw new Error(why);
-  const host = hostOf(url);
-  if (net.isIP(host)) return;
-  let addresses: { address: string }[];
-  try {
-    addresses = await lookup(host, { all: true });
-  } catch {
-    throw new Error(`Could not find ${host}`);
-  }
-  if (addresses.length === 0) throw new Error(`Could not find ${host}`);
-  if (addresses.some((a) => isPrivateAddress(a.address))) {
-    throw new Error('Calendars on this device or the home network cannot be subscribed to');
-  }
 }
 
 interface ResponseLike {
@@ -150,7 +98,8 @@ export async function fetchCalendarText(address: string): Promise<string> {
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertPublic(url);
+    const why = refusal(url);
+    if (why) throw new Error(why);
     const headers: Record<string, string> = {
       accept: 'text/calendar, text/plain;q=0.8, */*;q=0.5',
       'user-agent': 'Homewick/1.0 (calendar subscription)',
@@ -166,9 +115,12 @@ export async function fetchCalendarText(address: string): Promise<string> {
 
     let res: ResponseLike;
     try {
-      // Redirects are followed by hand so each hop's host is vetted too.
-      res = (await fetch(target, { redirect: 'manual', headers, signal })) as ResponseLike;
+      // Redirects are followed by hand so each hop's host is vetted too, and the connection goes to the address that was checked.
+      res = (await outboundRequest(target, { headers, signal })) as ResponseLike;
     } catch (err) {
+      if (err instanceof OutboundBlockedError) {
+        throw new Error(err.kind === 'private' ? 'Calendars on this device or the home network cannot be subscribed to' : `Could not find ${err.host}`);
+      }
       const name = (err as { name?: string } | null)?.name;
       if (name === 'TimeoutError' || name === 'AbortError') throw new Error('The calendar took too long to answer');
       throw new Error(`Could not reach ${hostOf(url)}`);

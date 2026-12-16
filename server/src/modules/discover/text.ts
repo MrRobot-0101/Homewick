@@ -77,25 +77,83 @@ export function decodeEntities(input: string): string {
   });
 }
 
+/*
+ * Everything below reads text that came from somewhere else (a feed, a web page, a pasted email), so no
+ * pattern may rescan the rest of the input from every opening token when its closing token is missing:
+ * that is quadratic, and the server answers nothing while it runs. Closing tokens are looked for with
+ * `indexOf` / a search that is given up for good once it fails, and a tag may not contain "<" or run
+ * past a couple of thousand characters. Each field is also cut to a generous length before any cleaning.
+ */
+
+/** The longest field read before it is cleaned. Real titles and descriptions are far shorter; whole emails and pages pass their own limit. */
+export const MAX_FIELD_CHARS = 200_000;
+const MAX_TAG = 2000;
+
+/** Replace every `open … close` span (the markers included) using `keep` for what is left in its place. A span with no closing marker is left as it is, and the search stops there. */
+function replaceSpans(input: string, open: string, close: string, keep: (inner: string) => string): string {
+  let at = input.indexOf(open);
+  if (at < 0) return input;
+  let out = '';
+  let from = 0;
+  while (at >= 0) {
+    const end = input.indexOf(close, at + open.length);
+    if (end < 0) break;
+    out += input.slice(from, at) + keep(input.slice(at + open.length, end));
+    from = end + close.length;
+    at = input.indexOf(open, from);
+  }
+  return out + input.slice(from);
+}
+
 /** Remove CDATA wrappers, leaving their contents. */
 export function unwrapCdata(input: string): string {
-  return input.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  return replaceSpans(input, '<![CDATA[', ']]>', (inner) => inner);
 }
+
+/** Drop `<script>`, `<style>` and similar blocks with what is inside them. A block that is never closed is left for the tag stripping. */
+function dropBlocks(input: string): string {
+  const open = /<(script|style|noscript|iframe|svg)\b/gi;
+  const unclosed = new Set<string>();
+  let out = '';
+  let pos = 0;
+  for (let m = open.exec(input); m; m = open.exec(input)) {
+    const name = m[1].toLowerCase();
+    if (unclosed.has(name)) continue;
+    const close = new RegExp(`</${name}\\s*>`, 'gi');
+    close.lastIndex = m.index + m[0].length;
+    const c = close.exec(input);
+    if (!c) {
+      unclosed.add(name);
+      continue;
+    }
+    out += `${input.slice(pos, m.index)} `;
+    pos = c.index + c[0].length;
+    open.lastIndex = pos;
+  }
+  return out + input.slice(pos);
+}
+
+const BLOCK_TAGS = new RegExp(`<\\/?(?:br|p|div|li|ul|ol|tr|td|th|h[1-6]|blockquote|section|article)\\b[^<>]{0,${MAX_TAG}}>`, 'gi');
+const ANY_TAG = new RegExp(`<\\/?[a-z][^<>]{0,${MAX_TAG}}>`, 'gi');
+const DECLARATION = new RegExp(`<![^<>]{0,${MAX_TAG}}>`, 'g');
 
 /**
  * Turn a feed field (plain text, CDATA, real HTML or entity-escaped HTML) into
- * a single line of readable text. Never returns markup.
+ * a single line of readable text. Never returns markup. Only the first MAX_FIELD_CHARS characters are read.
  */
 export function htmlToText(raw: string): string {
-  let s = unwrapCdata(raw);
+  return htmlToTextUpTo(raw, MAX_FIELD_CHARS);
+}
+
+/** `htmlToText` reading up to `max` characters instead of the usual limit (a whole page or email rather than one field). */
+export function htmlToTextUpTo(raw: string, max: number): string {
+  let s = unwrapCdata(raw.slice(0, max));
   // Entity-escaped markup ("&lt;p&gt;…") only becomes tags after one decode.
   if (!/<[a-z!/]/i.test(s)) s = decodeEntities(s);
-  s = s
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|iframe|svg)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|h[1-6]|blockquote|section|article)\b[^>]*>/gi, ' ')
-    .replace(/<\/?[a-z][^>]*>/gi, '')
-    .replace(/<![^>]*>/g, ' ');
+  s = dropBlocks(replaceSpans(s, '<!--', '-->', () => ' '))
+    .replace(BLOCK_TAGS, ' ')
+    .replace(ANY_TAG, '')
+    .replace(DECLARATION, ' ');
   s = decodeEntities(s);
   return s
     .replace(/[\u0000-\u001f\u007f​‌‍﻿]/g, ' ')
@@ -112,13 +170,34 @@ export function truncate(text: string, max: number): string {
   return `${cut.replace(/[\s,;:.–—-]+$/, '')}…`;
 }
 
+const IMG_SRC = new RegExp(`<img\\b[^<>]{0,${MAX_TAG}}?\\bsrc\\s*=\\s*(?:"([^"]{1,${MAX_TAG}})"|'([^']{1,${MAX_TAG}})'|([^\\s<>]{1,${MAX_TAG}}))`, 'i');
+
 /** First `<img src>` found in a chunk of (possibly escaped) HTML. */
 export function firstImageSrc(rawHtml: string): string | null {
-  let s = unwrapCdata(rawHtml);
+  let s = unwrapCdata(rawHtml.slice(0, MAX_FIELD_CHARS));
   if (!/<img\b/i.test(s)) s = decodeEntities(s);
-  const m = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(s);
+  const m = IMG_SRC.exec(s);
   const src = m ? (m[1] ?? m[2] ?? m[3]) : null;
   return src ? decodeEntities(src.trim()) : null;
+}
+
+/**
+ * The text inside every `<script …>…</script>` whose opening tag matches `attrs`. A script that is never
+ * closed ends the search. Linear in the length of the page.
+ */
+export function scriptBodies(html: string, attrs: RegExp): string[] {
+  const out: string[] = [];
+  const open = new RegExp(`<script\\b([^<>]{0,${MAX_TAG}})>`, 'gi');
+  const close = /<\/script\s*>/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    if (!attrs.test(m[1])) continue;
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(html);
+    if (!c) break;
+    out.push(html.slice(open.lastIndex, c.index));
+    open.lastIndex = c.index + c[0].length;
+  }
+  return out;
 }
 
 /** Lower-case, accent-free, alphanumeric-only form used for de-duplication keys. */

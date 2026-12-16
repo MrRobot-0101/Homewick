@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import type { AppNotification, NotificationPrefs, UpcomingReminder } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
-import { nowIso, parse } from '../../core/util.js';
+import type { AuthContext } from '../../core/types.js';
+import { forbidden, nowIso, parse } from '../../core/util.js';
 import { createRuntime } from './service.js';
-import { migrations } from './store.js';
+import { isPushEndpoint } from './endpoints.js';
+import { migrations, type SubscriptionRow } from './store.js';
 import { dueReminders, pruneNotifications, runReminderTick } from './reminders.js';
 
 export { dueReminders, runReminderTick, pruneNotifications } from './reminders.js';
@@ -43,11 +45,15 @@ const subscribeSchema = z.object({
       .string()
       .url()
       .max(2048)
-      .refine((u) => u.startsWith('https://'), 'Push endpoints must be https'),
+      .refine((u) => u.startsWith('https://'), 'Push endpoints must be https')
+      .refine(isPushEndpoint, 'That is not a browser push service address'),
     expirationTime: z.number().nullable().optional(),
     keys: z.object({ p256dh: z.string().min(1).max(512), auth: z.string().min(1).max(512) }),
   }),
 });
+
+/** A subscription is its owner's: the member it was saved for, or the very session that saved it. */
+const ownsSubscription = (sub: SubscriptionRow, auth: AuthContext): boolean => (sub.member_id !== null && sub.member_id === auth.memberId) || sub.session_id === auth.sessionId;
 
 const endpointSchema = z.object({ endpoint: z.string().min(1).max(2048) });
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(64)).max(500).optional() });
@@ -75,6 +81,13 @@ const mod: HomewickModule = {
     // A touch wall display may subscribe too (it has no member, so it only hears household-wide news).
     app.post('/api/push/subscriptions', { config: { displayWritable: true } }, async (req) => {
       const { subscription } = parse(subscribeSchema, req.body);
+      // A subscription belongs to the person or session that made it. Taking over an address that is already on
+      // file for someone else needs the same secret the browser gave when it subscribed (the same browser signing
+      // in as another person has it; someone who has only seen the address does not).
+      const existing = store.subscriptionByEndpoint(subscription.endpoint);
+      if (existing && !ownsSubscription(existing, req.auth!) && existing.auth !== subscription.keys.auth) {
+        throw forbidden('That device is already set up for someone else');
+      }
       store.upsertSubscription({
         endpoint: subscription.endpoint,
         p256dh: subscription.keys.p256dh,
@@ -90,7 +103,9 @@ const mod: HomewickModule = {
     // `{ endpoint }` in the body per the contract; also accepted as ?endpoint= for clients that cannot send a DELETE body.
     app.delete<{ Querystring: { endpoint?: string } }>('/api/push/subscriptions', { config: { displayWritable: true } }, async (req) => {
       const { endpoint } = parse(endpointSchema, { ...(req.query ?? {}), ...((req.body as object | null) ?? {}) });
-      store.deleteSubscriptionByEndpoint(endpoint);
+      // Only the owner can remove a subscription; for anyone else it quietly does nothing (no hint whether it exists).
+      const existing = store.subscriptionByEndpoint(endpoint);
+      if (existing && ownsSubscription(existing, req.auth!)) store.deleteSubscriptionByEndpoint(endpoint);
       return { ok: true };
     });
 

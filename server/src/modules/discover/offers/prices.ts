@@ -5,7 +5,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { safeRequest } from '../safeFetch.js';
-import { decodeEntities } from '../text.js';
+import { htmlToTextUpTo } from '../text.js';
 import type { OffersStore, PriceCheckRow } from './store.js';
 
 export interface LivePrice {
@@ -27,13 +27,7 @@ export interface PricePage {
 
 /** Page text with tags, scripts and styles removed and spaces collapsed. */
 export function pageText(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-      .replace(/<[^>]+>/g, ' '),
-  )
-    .replace(/\s+/g, ' ')
-    .trim();
+  return htmlToTextUpTo(html, 4 * 1024 * 1024);
 }
 
 const money = (s: string | undefined): number | null => {

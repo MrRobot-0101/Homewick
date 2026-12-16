@@ -451,7 +451,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
     const now = state.now();
     const settings = app.settings.get();
     const home = typeof settings.latitude === 'number' && typeof settings.longitude === 'number' ? { lat: settings.latitude, lon: settings.longitude } : null;
-    const result = await fetchFeeds(state.fetch, feed.urls);
+    const result = await fetchFeeds(feed.urls);
     if (state.closed) return;
     const averages = averagePrices(result.sites, home, feed.radiusMiles);
     if (averages) {

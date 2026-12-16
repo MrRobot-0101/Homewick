@@ -17,7 +17,7 @@
  * Nothing here has been run against the live feeds (outbound network is blocked where it was
  * built): it is written from the published format and tested against stand-ins.
  */
-import type { FetchLike } from './octopus.js';
+import { outboundRequest } from '../../core/outbound.js';
 
 /** Retailer feeds published under the CMA's interim scheme, as a starting point. Check them before relying on them. */
 export const SUGGESTED_FEEDS = [
@@ -191,11 +191,14 @@ async function readCapped(res: Response, max: number): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** GET a feed, following up to three redirects, each of which must itself be a safe address. */
-async function getFollowingSafeRedirects(fetch: FetchLike, url: string): Promise<Response | null> {
+/**
+ * GET a feed, following up to three redirects, each of which must itself be a safe address. Every hop
+ * resolves the name, refuses private answers and connects to the address it checked (`core/outbound.ts`).
+ */
+async function getFollowingSafeRedirects(url: string): Promise<Response | null> {
   let current = url;
   for (let hop = 0; hop < 4; hop++) {
-    const res = await fetch(current, { headers: { accept: 'application/json', 'user-agent': USER_AGENT }, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await outboundRequest(new URL(current), { headers: { accept: 'application/json', 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (res.status < 300 || res.status >= 400) return res;
     const location = res.headers.get('location');
     if (!location) return null;
@@ -214,7 +217,7 @@ export interface FetchResult {
 }
 
 /** Fetch every feed (a few at a time). Never throws: a feed that fails just adds no sites. */
-export async function fetchFeeds(fetch: FetchLike, urls: string[]): Promise<FetchResult> {
+export async function fetchFeeds(urls: string[]): Promise<FetchResult> {
   const sites: Site[] = [];
   let answered = 0;
   const queue = urls.filter(safeFeedUrl).map((url, i) => ({ url, i }));
@@ -222,7 +225,7 @@ export async function fetchFeeds(fetch: FetchLike, urls: string[]): Promise<Fetc
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       try {
-        const res = await getFollowingSafeRedirects(fetch, next.url);
+        const res = await getFollowingSafeRedirects(next.url);
         if (!res || !res.ok) continue;
         const found = parseFeed(JSON.parse(await readCapped(res, MAX_FEED_BYTES)) as unknown, next.i);
         if (found.length) {

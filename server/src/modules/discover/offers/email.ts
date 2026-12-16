@@ -149,9 +149,19 @@ interface Link {
 
 function linksFromHtml(html: string): Link[] {
   const out: Link[] = [];
-  const re = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/a>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) !== null) out.push({ url: decodeEntities((m[1] ?? m[2] ?? '').trim()), text: htmlToText(m[3] ?? '') });
+  const open = /<a\b([^<>]{0,2000})>/gi;
+  const href = /\bhref\s*=\s*(?:"([^"]{1,2000})"|'([^']{1,2000})')/i;
+  const close = /<\/a\s*>/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const h = href.exec(m[1]);
+    if (!h) continue;
+    // The closing tag is looked for from here on; once there is none, there are no more links to read.
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(html);
+    if (!c) break;
+    out.push({ url: decodeEntities((h[1] ?? h[2] ?? '').trim()), text: htmlToText(html.slice(open.lastIndex, c.index)) });
+    open.lastIndex = c.index + c[0].length;
+  }
   return out;
 }
 

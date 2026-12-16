@@ -7,7 +7,7 @@
  */
 import type { IsoDate, OfferDraft, OfferLinkImportResult } from '@homewick/shared';
 import { parsePrice } from '../deals.js';
-import { decodeEntities, htmlToText, truncate } from '../text.js';
+import { decodeEntities, htmlToText, scriptBodies, truncate } from '../text.js';
 import { classifyOffer, groupSizeFrom, percentSaved, statedPercent } from './classify.js';
 import { placeIn } from './places.js';
 import { membershipFromText } from './presets.js';
@@ -39,7 +39,7 @@ export function linkPolicy(url: URL): LinkPolicy | null {
 /* ───────────────────────────── Metadata ───────────────────────────── */
 
 function meta(html: string, name: string): string | null {
-  const re = new RegExp(`<meta\\b[^>]*(?:property|name)\\s*=\\s*["']${name.replace(/[.:]/g, '\\$&')}["'][^>]*>`, 'i');
+  const re = new RegExp(`<meta\\b[^<>]{0,2000}?(?:property|name)\\s*=\\s*["']${name.replace(/[.:]/g, '\\$&')}["'][^<>]{0,2000}>`, 'i');
   const tag = re.exec(html)?.[0];
   if (!tag) return null;
   const content = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
@@ -51,8 +51,6 @@ type Json = Record<string, unknown>;
 
 function jsonLdNodes(html: string): Json[] {
   const out: Json[] = [];
-  const re = /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let m: RegExpExecArray | null;
   const push = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(push);
     else if (v && typeof v === 'object') {
@@ -61,9 +59,9 @@ function jsonLdNodes(html: string): Json[] {
       if (Array.isArray(o['@graph'])) (o['@graph'] as unknown[]).forEach(push);
     }
   };
-  while ((m = re.exec(html)) !== null) {
+  for (const body of scriptBodies(html, /type\s*=\s*["']application\/ld\+json["']/i)) {
     try {
-      push(JSON.parse(m[1]!.trim()));
+      push(JSON.parse(body.trim()));
     } catch {
       /* not valid JSON-LD: ignore */
     }
@@ -91,10 +89,20 @@ interface PageFacts {
   read: string[];
 }
 
+/** The text of the page's `<title>`, or null. Looks for the closing tag once, only after the opening one. */
+function titleOf(html: string): string | null {
+  const open = /<title\b[^<>]{0,2000}>/i.exec(html);
+  if (!open) return null;
+  const from = open.index + open[0].length;
+  const end = html.indexOf('</', from);
+  const raw = end < 0 ? '' : html.slice(from, end);
+  return raw ? htmlToText(raw) : null;
+}
+
 /** Public facts from a page: schema.org first, then OpenGraph. */
 export function pageFacts(html: string, url: URL): PageFacts {
   const f: PageFacts = {
-    title: meta(html, 'og:title') ?? (/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ? htmlToText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)![1]!) : null),
+    title: meta(html, 'og:title') ?? titleOf(html),
     description: meta(html, 'og:description') ?? meta(html, 'description'),
     siteName: meta(html, 'og:site_name'),
     price: num(meta(html, 'product:price:amount') ?? meta(html, 'og:price:amount')),

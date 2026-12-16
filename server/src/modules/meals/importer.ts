@@ -5,20 +5,19 @@
  * Fetching a URL someone typed is risky on a home server, so:
  * - only http(s) on the standard ports, no credentials in the address;
  * - private, loopback, link-local and other non-public addresses are refused — checked on the
- *   name, and again on the address the name actually resolves to at connect time (so a public
- *   name pointing at 192.168.x.x, or a redirect to one, does not get through);
+ *   name, and again on the address the name actually resolves to, which is also the address the
+ *   connection is made to (so a public name pointing at 192.168.x.x, or a redirect to one, does
+ *   not get through; see `core/outbound.ts`);
  * - at most 3 redirects, 2 MB, and 8 seconds overall — a hard deadline that destroys the request,
  *   so a server that drips one byte a second cannot hold it open.
  * Reading the page is linear: no pattern can backtrack over a hostile body, and every string is cut
  * to a sensible length before it is cleaned up.
  * The fetcher is injectable; tests never touch the network.
  */
-import dns from 'node:dns';
-import http from 'node:http';
-import https from 'node:https';
 import net from 'node:net';
 import type { RecipeImportResult, RecipeInput } from '@homewick/shared';
 import { badRequest, httpError } from '../../core/util.js';
+import { isPrivateAddress, OutboundBlockedError, outboundRequest } from '../../core/outbound.js';
 import { guessSection } from './data.js';
 import { parseIngredientLine } from './units.js';
 
@@ -35,62 +34,7 @@ const MAX_REDIRECTS = 3;
 
 /* ───────────────────────────── Address checks ───────────────────────────── */
 
-function ipv4Private(ip: string): boolean {
-  const p = ip.split('.').map(Number);
-  if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  const [a, b] = p;
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    (a === 198 && b === 51 && p[2] === 100) ||
-    (a === 203 && b === 0 && p[2] === 113) ||
-    a >= 224
-  );
-}
-
-/** The eight 16-bit groups of an IPv6 address (any spelling: "::", embedded IPv4, leading zeros); null if it is not one. */
-export function ipv6Groups(ip: string): number[] | null {
-  let text = ip.toLowerCase().replace(/%.*$/, '');
-  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
-  if (v4) {
-    const p = v4.slice(1).map(Number);
-    if (p.some((n) => n > 255)) return null;
-    text = `${text.slice(0, v4.index)}${((p[0] << 8) | p[1]).toString(16)}:${((p[2] << 8) | p[3]).toString(16)}`;
-  }
-  const halves = text.split('::');
-  if (halves.length > 2) return null;
-  const part = (h: string) => (h ? h.split(':') : []);
-  const head = part(halves[0]);
-  const tail = halves.length === 2 ? part(halves[1]) : [];
-  const fill = 8 - head.length - tail.length;
-  if (halves.length === 2 ? fill < 1 : fill !== 0) return null;
-  const groups = [...head, ...Array<string>(halves.length === 2 ? fill : 0).fill('0'), ...tail];
-  if (groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
-  return groups.map((g) => parseInt(g, 16));
-}
-
-/** True for any address that is not an ordinary public internet address. */
-export function isPrivateAddress(address: string): boolean {
-  const ip = address.replace(/^\[|\]$/g, '').toLowerCase();
-  const kind = net.isIP(ip.replace(/%.*$/, ''));
-  if (kind === 4) return ipv4Private(ip);
-  if (kind !== 6) return true;
-  const g = ipv6Groups(ip);
-  if (!g) return true;
-  // Only global unicast (2000::/3) is public. That alone shuts out ::/96 and ::ffff:0:0/96 (IPv4 inside
-  // IPv6, however it is written), 64:ff9b::/96 (NAT64), fc00::/7, fe80::/10, multicast, :: and ::1.
-  if ((g[0] & 0xe000) !== 0x2000) return true;
-  if (g[0] === 0x2002) return true; // 6to4: an IPv4 address in disguise
-  if (g[0] === 0x2001 && (g[1] === 0x0db8 || g[1] === 0)) return true; // documentation, Teredo
-  return false;
-}
+export { isPrivateAddress };
 
 const LOCAL_SUFFIXES = ['.local', '.localhost', '.internal', '.lan', '.home', '.home.arpa', '.intranet', '.corp'];
 
@@ -116,70 +60,51 @@ export function assertPublicUrl(raw: string): URL {
   return url;
 }
 
-/** `dns.lookup` that refuses to hand back a non-public address — used as the socket's resolver, so the check and the connection cannot disagree. */
-function guardedLookup(hostname: string, options: dns.LookupOptions, callback: (err: NodeJS.ErrnoException | null, address?: string | dns.LookupAddress[], family?: number) => void): void {
-  dns.lookup(hostname, options, (err, address, family) => {
-    if (err) return callback(err);
-    const list = Array.isArray(address) ? address : [{ address: address as string, family: family ?? 4 }];
-    if (!list.length || list.some((a) => isPrivateAddress(a.address))) {
-      const blocked: NodeJS.ErrnoException = new Error('address is not public');
-      blocked.code = 'EHEARTHPRIVATE';
-      return callback(blocked);
+async function requestOnce(url: URL, deadline: number): Promise<FetchedPage & { location: string | null }> {
+  // This ends the whole request at the deadline, however it is going: a server that drips one byte a second cannot hold it open.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()));
+  try {
+    let res: Response;
+    try {
+      res = await outboundRequest(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Homewick recipe import)', accept: 'text/html,application/xhtml+xml' }, signal: controller.signal });
+    } catch (err) {
+      if (err instanceof OutboundBlockedError && err.kind === 'private') throw Object.assign(new Error('address is not public'), { code: 'EHEARTHPRIVATE' });
+      if (controller.signal.aborted) throw new Error('timed out');
+      throw err;
     }
-    callback(null, address as never, family);
-  });
-}
-
-function requestOnce(url: URL, deadline: number): Promise<FetchedPage & { location: string | null }> {
-  return new Promise((done, fail) => {
-    const lib = url.protocol === 'https:' ? https : http;
-    let timer: NodeJS.Timeout | undefined;
-    const resolve = (page: FetchedPage & { location: string | null }) => {
-      clearTimeout(timer);
-      done(page);
-    };
-    const reject = (err: unknown) => {
-      clearTimeout(timer);
-      fail(err);
-    };
-    const req = lib.request(
-      url,
-      {
-        method: 'GET',
-        timeout: TIMEOUT_MS,
-        lookup: guardedLookup as never,
-        headers: { 'user-agent': 'Mozilla/5.0 (compatible; Homewick recipe import)', accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity' },
-      },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        const location = typeof res.headers.location === 'string' ? res.headers.location : null;
-        if (status >= 300 && status < 400 && location) {
-          res.resume();
-          return resolve({ status, contentType: '', body: '', location });
+    const location = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      await res.body?.cancel().catch(() => undefined);
+      return { status: res.status, contentType: '', body: '', location };
+    }
+    const tooBig = () => httpError(400, 'too_large', 'That page is too big to import');
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_BYTES) {
+      await res.body?.cancel().catch(() => undefined);
+      throw tooBig();
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      const reader = res.body?.getReader();
+      for (;;) {
+        const next = await reader?.read();
+        if (!next || next.done) break;
+        size += next.value.byteLength;
+        if (size > MAX_BYTES) {
+          await reader?.cancel().catch(() => undefined);
+          throw tooBig();
         }
-        if (Number(res.headers['content-length'] ?? 0) > MAX_BYTES) {
-          req.destroy();
-          return reject(httpError(400, 'too_large', 'That page is too big to import'));
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > MAX_BYTES) {
-            req.destroy();
-            reject(httpError(400, 'too_large', 'That page is too big to import'));
-          } else chunks.push(chunk);
-        });
-        res.on('end', () => resolve({ status, contentType: String(res.headers['content-type'] ?? ''), body: Buffer.concat(chunks).toString('utf8'), location: null }));
-        res.on('error', reject);
-      },
-    );
-    req.on('timeout', () => req.destroy(new Error('timed out')));
-    req.on('error', reject);
-    // The socket timeout only notices silence; this ends the whole request at the deadline, however it is going.
-    timer = setTimeout(() => req.destroy(new Error('timed out')), Math.max(1, deadline - Date.now()));
-    req.end();
-  });
+        chunks.push(next.value);
+      }
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error('timed out');
+      throw err;
+    }
+    return { status: res.status, contentType: res.headers.get('content-type') ?? '', body: Buffer.concat(chunks).toString('utf8'), location: null };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The real fetcher: guarded resolver, redirect cap, size cap, timeout. */
