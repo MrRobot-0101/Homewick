@@ -21,6 +21,7 @@ import { registerControl } from './control.js';
 import { bucketSamples } from './energy.js';
 import { createLog, whoOf, type Log } from './log.js';
 import { ENERGY_ROLES, POWER_DEFAULTS, ROLE_KINDS } from './discover.js';
+import { assertPublicHaAddress, haFetch } from './public-only.js';
 import { normaliseHaUrl, testHaConnection, type HaFailure } from './ha.js';
 import { createRuntime, HISTORY_KINDS, type Runtime } from './runtime.js';
 import { startSimulatedHouse } from './demo.js';
@@ -183,6 +184,7 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     const body = parse(connectionInput, raw);
     const url = normaliseHaUrl(body.url);
     if (!url) throw badRequest('That does not look like an address. It should be something like http://homeassistant.local:8123');
+    if (app.config.cloud) assertPublicHaAddress(url);
     if (body.token) return { url, token: body.token };
     // The saved token only ever goes to the address it was saved with.
     const saved = store.token();
@@ -192,14 +194,14 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
 
   app.post('/api/smarthome/connection/test', { config: { admin: true } }, async (req): Promise<SmartHomeConnectionTest> => {
     const { url, token } = resolveConnection(req.body);
-    const result = await testHaConnection(url, token, rt.seams.fetchImpl);
+    const result = await testHaConnection(url, token, haFetch(app, rt.seams));
     if (!result.ok) return { ok: false, message: FAILURE_WORDS[result.failure], houseName: null, version: null };
     return { ok: true, message: result.config.locationName ? `Connected to “${result.config.locationName}”.` : 'Connected to Home Assistant.', houseName: result.config.locationName, version: result.config.version };
   });
 
   app.put('/api/smarthome/connection', { config: { admin: true } }, async (req): Promise<SmartHomeStatus> => {
     const { url, token } = resolveConnection(req.body);
-    const result = await testHaConnection(url, token, rt.seams.fetchImpl);
+    const result = await testHaConnection(url, token, haFetch(app, rt.seams));
     if (!result.ok) throw httpError(result.failure === 'unreachable' ? 502 : 400, result.failure, FAILURE_WORDS[result.failure]);
     // The address and the token are kept together in this module's own table; the household
     // settings' fields stay empty (Homewick never connects to an address typed in there).

@@ -17,6 +17,7 @@ import { createTracker, type SavedCommand, type Tracker } from './commands.js';
 import { finishedMessage, nudgeMessage, observeDoor, observePower, observeStateWord, tickCycle, type CycleEvent } from './appliances.js';
 import { classify, countsDaily, domainOf, iconFor, nameOf, proposeAppliances, proposeRoles, roomIcon, sceneContents } from './discover.js';
 import { meterStep, numberOf, toKwh, toPounds, toWatts, type MeterState } from './energy.js';
+import { haFetch } from './public-only.js';
 import { HaClient, HaError, normaliseHaUrl, type HaState, type SocketFactory } from './ha.js';
 import { createStore, type Appliance, type Store, type Thing } from './store.js';
 import { entitled } from '../../core/licensing/index.js';
@@ -384,8 +385,9 @@ export function createRuntime(app: FastifyInstance): Runtime {
       rt.client = new HaClient({
         url: store.address(),
         token: store.token(),
-        fetchImpl: rt.seams.fetchImpl,
-        socketFactory: rt.seams.socketFactory,
+        fetchImpl: haFetch(app, rt.seams),
+        // The live socket cannot be pinned to a checked address, so on Cloud Home Assistant is polled instead.
+        socketFactory: rt.seams.socketFactory !== undefined ? rt.seams.socketFactory : app.config.cloud ? null : undefined,
         pollMs: rt.seams.pollMs,
         backoffMs: rt.seams.backoffMs,
         stableMs: rt.seams.stableMs,

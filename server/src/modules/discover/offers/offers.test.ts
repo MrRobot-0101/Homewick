@@ -18,6 +18,10 @@ import { NOT_CHECKED_NOTE, savingCheck } from './saving.js';
 import { OffersStore, type OfferRow } from './store.js';
 import { runTool, type ToolContext } from '../../assistant/tools.js';
 import { weekendRange } from '../../assistant/tools-offers.js';
+import { routeOutboundThroughFetch } from '../../../test/outbound-fetch.js';
+
+// Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
+routeOutboundThroughFetch();
 
 /*
  * SYNTHETIC deal-site offers, written for these tests (made-up deals, venues and prices; nothing copied from a

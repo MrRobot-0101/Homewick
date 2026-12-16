@@ -4,6 +4,10 @@ import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { expand, normaliseRule } from './recurrence.js';
 import { parseIcs, vtimezone } from './ics.js';
 import { isPrivateAddress } from './net.js';
+import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
+
+// Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
+routeOutboundThroughFetch();
 
 const dns = vi.hoisted(() => ({ lookup: vi.fn() }));
 vi.mock('node:dns/promises', () => ({ lookup: dns.lookup, default: { lookup: dns.lookup } }));

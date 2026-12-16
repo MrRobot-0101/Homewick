@@ -143,7 +143,7 @@ export function registerAccess(app: FastifyInstance, rt: Runtime, log: Log): voi
 
   app.get('/api/smarthome/access', { config: { adult: true } }, async (): Promise<SmartAccess> => build());
 
-  app.put('/api/smarthome/access/permissions', { config: { adult: true } }, async (req): Promise<SmartPermissions> => {
+  app.put('/api/smarthome/access/permissions', { config: { admin: true } }, async (req): Promise<SmartPermissions> => {
     const body = parse(permissionsInput, req.body);
     const before = store.permissions();
     store.setKv('permissions', body);
