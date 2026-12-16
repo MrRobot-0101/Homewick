@@ -18,7 +18,7 @@ here is in **Settings → Ember AI**.
 - [Privacy, memory and retention](#privacy-memory-and-retention)
 - [Usage, activity and diagnostics](#usage-activity-and-diagnostics)
 - [Homewick Cloud: managed Ember](#homewick-cloud-managed-ember)
-- [Upgrading to 0.9.2](#upgrading-to-092)
+- [Upgrading to 0.9.1](#upgrading-to-091)
 - [Upgrading from 0.5](#upgrading-from-05)
 - [Known limitations](#known-limitations)
 
@@ -432,12 +432,12 @@ are refused). A demo server ignores both. The exact contract with the gateway is
 Managed mode is tested against a fake gateway that follows that contract (`ember-cloud.test.ts`). That is not
 a test of the real gateway: check a new Cloud deployment with *Run checks* and a short chat.
 
-## Upgrading to 0.9.2
+## Upgrading to 0.9.1
 
-0.9.2 makes Ember opt-in and sends less. What happens to a household that was already running:
+0.9.1 makes Ember opt-in and sends less. What happens to a household that was already running:
 
 - **Homewick Cloud.** Ember was provided automatically, so nobody had agreed to anything. **Ember is
-  switched off** the first time 0.9.2 runs, and stays off until an admin reads the privacy note and
+  switched off** the first time 0.9.1 runs, and stays off until an admin reads the privacy note and
   agrees (Settings → Ember AI). Nothing is deleted: chats stay for their retention period, and people's
   settings, approvals and memories are kept. The activity history records it.
 - **Your own server, with an AI provider you added.** Ember carries on. Admins see **Please read Ember's

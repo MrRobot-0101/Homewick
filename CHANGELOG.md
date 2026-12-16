@@ -1,6 +1,6 @@
 # What's new in Homewick
 
-## 0.9.2
+## 0.9.1
 
 **Ember sends less, and is off until an admin agrees** (from a data protection review)
 
@@ -23,8 +23,6 @@
   still refuses a clashing meal either way.
 - **No saved addresses or vehicle registrations.** Asked for the home address, Ember links to the In an emergency
   page. Saved places are sent by name only.
-
-## 0.9.1
 
 - Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours
   later, and an area the catalogue is still preparing is retried after the 15 minutes it asks for.

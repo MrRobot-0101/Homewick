@@ -9,7 +9,7 @@
  * Children are never switched on here: an admin approves each child in Settings → Ember.
  *
  * A brand-new household starts with Ember off, whatever keys the server was started with: an admin reads the
- * privacy note and agrees first (consent.ts, which also decides what happens to a household from before 0.9.2).
+ * privacy note and agrees first (consent.ts, which also decides what happens to a household from before 0.9.1).
  */
 import type { FastifyInstance } from 'fastify';
 import type { EmberConfig } from '@homewick/shared';
@@ -65,7 +65,7 @@ export function upgradeEmber(app: FastifyInstance, ember: EmberStore): void {
   } else if (!first) {
     return migrateConsent(app, ember, true);
   } else if (settled) {
-    // As before 0.9.2 for a household already in use: built-in answers, which send nothing.
+    // As before 0.9.1 for a household already in use: built-in answers, which send nothing.
     config.enabled = true;
   }
   ember.saveConfig(config);

@@ -1,5 +1,5 @@
 /**
- * Ember sends less, and is off until an admin agrees (0.9.2).
+ * Ember sends less, and is off until an admin agrees (0.9.1).
  *
  *  - What reaches an AI provider: the outgoing requests are captured, from the scripted model (a self-hosted
  *    Anthropic provider) and from a stand-in Homewick Cloud gateway, and searched for what must never be in them:
@@ -539,7 +539,7 @@ describe('a new household', () => {
     expect(agreed.status).toBe(200);
     expect(agreed.body.dietary).toMatchObject({ version: EMBER_DIETARY_CONSENT_VERSION, memberId: t.admin.id, memberName: 'Alex' });
     expect(state.ember.config().privacy.shareDietary).toBe(true);
-    // A settings page from before 0.9.2 does not know the switch: saving it changes nothing here.
+    // A settings page from before 0.9.1 does not know the switch: saving it changes nothing here.
     const { shareDietary: _unknown, ...oldPrivacy } = state.ember.config().privacy;
     expect((await t.api('PUT', '/api/admin/ember/config', { ...state.ember.config(), privacy: oldPrivacy })).status).toBe(200);
     expect(state.ember.config().privacy.shareDietary).toBe(true);
@@ -554,7 +554,7 @@ describe('a new household', () => {
 });
 
 describe('no model is called before an admin has agreed', () => {
-  /** Ember switched on and a provider chosen, as could only happen in data from before 0.9.2: but nobody has agreed. */
+  /** Ember switched on and a provider chosen, as could only happen in data from before 0.9.1: but nobody has agreed. */
   async function onWithoutConsent() {
     t = await createTestApp({ ember: 'new' });
     const state = assistantState(t.app);
@@ -639,7 +639,7 @@ describe('no model is called before an admin has agreed', () => {
 
 /* ───────────────────────────────────── Upgrading ───────────────────────────────────── */
 
-describe('upgrading a household from before 0.9.2', () => {
+describe('upgrading a household from before 0.9.1', () => {
   it('Homewick Cloud: Ember is switched off until an admin agrees, and nothing is deleted', async () => {
     gw = await new FakeGateway().start();
     t = await createTestApp({ ember: 'new', config: { aiGateway: { url: gw.url, token: TOKEN } } });

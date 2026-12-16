@@ -191,7 +191,7 @@ export interface EmberConfig {
  * The record that an admin agreed to Ember's privacy note (packages/shared/src/ember-disclaimer.ts). Kept on the
  * household's own server only.
  *  - accepted: an admin read the note and agreed.
- *  - existing-setup: a self-hosted household that had already added its own AI provider before 0.9.2. Ember
+ *  - existing-setup: a self-hosted household that had already added its own AI provider before 0.9.1. Ember
  *    carries on, and admins are shown the note until one of them has read it.
  *  - demo: a demo server, where Ember's replies are simulated and nothing is sent.
  */

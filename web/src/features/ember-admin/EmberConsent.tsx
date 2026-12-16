@@ -38,7 +38,7 @@ export function EmberDisclaimerText({ hosting }: { hosting: EmberConsentState['h
 
 /**
  * Read, tick, agree. `enable` switches Ember on as well; without it the admin is only recording that they have
- * read the note (a set-up carried over from before 0.9.2, or a note that has changed).
+ * read the note (a set-up carried over from before 0.9.1, or a note that has changed).
  */
 export function EmberConsentDialog({ open, onClose, consent, enable }: { open: boolean; onClose: () => void; consent: EmberConsentState; enable: boolean }) {
   const agree = useAgreeToEmber();

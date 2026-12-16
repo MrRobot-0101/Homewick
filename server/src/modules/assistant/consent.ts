@@ -10,7 +10,7 @@
  * neither "Allow cloud AI providers" nor anyone's own settings can send anything before the record exists.
  * Built-in answers and rules-based briefings use no model and are governed by the household switch alone.
  *
- * Households that were already running before 0.9.2 (migrateConsent, run once):
+ * Households that were already running before 0.9.1 (migrateConsent, run once):
  *  - Homewick Cloud, where Ember's provider was added automatically: Ember is switched off until an admin
  *    agrees. Nothing is deleted; chats already kept stay for their retention period.
  *  - Self-hosted, where an admin added an AI provider themselves: Ember carries on, and admins are shown the
@@ -68,7 +68,7 @@ export function recordDietaryConsent(app: FastifyInstance, ember: EmberStore, me
 }
 
 /**
- * Once per household, the first time 0.9.2 (or later) looks at Ember. `existing` says whether Ember already had
+ * Once per household, the first time 0.9.1 (or later) looks at Ember. `existing` says whether Ember already had
  * saved settings, that is, whether this household was running an earlier version.
  */
 export function migrateConsent(app: FastifyInstance, ember: EmberStore, existing: boolean): void {
