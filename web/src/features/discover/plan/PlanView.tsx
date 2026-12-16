@@ -11,6 +11,7 @@ import { pounds, useCancelPlan, useConfirm, useConfirmPreview, useEditPlan, useF
 import { ShortForm } from './PlanStart';
 import { MoneyBreakdown, Timeline } from './Timeline';
 import './plan.css';
+import { PROVIDER_CREDITS } from '../ProviderCredits';
 
 const STATUS: Record<Plan['status'], string> = { draft: 'Private draft', shared: 'Shared', confirmed: 'On the calendar', cancelled: 'Cancelled', done: 'Done' };
 const SOURCE_WORD = { you: 'you said', profile: 'from your profile', settings: 'from settings', calendar: 'from your calendar', default: 'assumed' } as const;
@@ -356,7 +357,12 @@ export function PlanView() {
               </ul>
             </section>
           )}
-          {p.sources.length > 0 && <p className="pln-source">Sources: {p.sources.map((s) => s.attribution ?? s.label).join(' · ')}. Checked {new Date(p.checkedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.</p>}
+          {p.sources.length > 0 && (
+            <p className="pln-source">
+              Sources: {p.sources.map((s) => s.attribution ?? s.label).join(' · ')}. Checked {new Date(p.checkedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+              {p.sources.filter((s) => PROVIDER_CREDITS[s.id]).map((s) => { const Credit = PROVIDER_CREDITS[s.id]; return <span key={s.id}> <Credit /></span>; })}
+            </p>
+          )}
           {open && adult && p.request.date >= today && (
             <div className="pln-actions">
               <Button variant="primary" icon={<CalendarPlus size={18} />} loading={preview.isPending} onClick={() => preview.mutate({ version: p.version, optionId: option.id }, { onSuccess: setConfirming })}>
