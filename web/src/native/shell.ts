@@ -200,14 +200,21 @@ export function polyfillShare(): void {
  * Forget the saved Homewick address and return to the app's connect screen.
  * Reminders scheduled for this household are cancelled first. Pass `connectTo`
  * to have the connect screen try that address (or invite link) straight away.
- * Saved access headers are kept: the connect screen shows them (values hidden)
- * so they can be kept, corrected or removed.
+ * With no `connectTo`, saved access headers are kept: the connect screen shows them
+ * (values hidden) so they can be kept, corrected or removed, and they are still only
+ * sent to the address they were entered for. With `connectTo` (a different server) they
+ * are removed, so nothing saved for this household travels to the new address. The
+ * connect screen only fills the new address in; it does not connect by itself.
  */
 export async function changeServer(connectTo?: string): Promise<void> {
   const p = plugins();
   try {
     await cancelAllReminders();
-    if (connectTo) await prefSet(PREF.pendingConnect, connectTo);
+    if (connectTo) {
+      await prefRemove(PREF.headers);
+      await prefRemove(PREF.headersOrigin);
+      await prefSet(PREF.pendingConnect, connectTo);
+    }
     await prefRemove(PREF.serverUrl);
     if (p.HomewickShell) {
       await p.HomewickShell.restart({});
@@ -260,9 +267,14 @@ function handleDeepLink(raw: string): void {
     return;
   }
   // A link for a different Homewick than the one this app is connected to.
-  if (window.confirm(`This link is for a different Homewick (${target.host}). Switch this app over to it?`)) {
+  if (window.confirm(switchQuestion(target.host))) {
     void changeServer(target.href);
   }
+}
+
+/** What the "switch to another Homewick" question says: plainly what will happen. */
+export function switchQuestion(host: string): string {
+  return `This link is for a different Homewick (${host}).\n\nIf you carry on, this app disconnects from your own Homewick, forgets any saved access header and stops reminders on this phone. It then shows the address screen with ${host} filled in. Nothing is sent to ${host} until you press Connect there.\n\nOnly carry on if you trust whoever sent this link.\n\nDisconnect and go to the address screen?`;
 }
 
 export function listenForDeepLinks(): void {

@@ -31,6 +31,8 @@ final class AccessHeaders {
     /** The SharedPreferences file used by the @capacitor/preferences plugin. */
     static final String PREFS_GROUP = "CapacitorStorage";
     static final String KEY_HEADERS = "homewick.headers";
+    /** The address the saved headers were entered for. They are only ever sent to that address. */
+    static final String KEY_HEADERS_ORIGIN = "homewick.headersOrigin";
 
     private static final int MAX_HEADERS = 8;
     private static final int MAX_NAME_LENGTH = 64;
@@ -136,9 +138,35 @@ final class AccessHeaders {
 
             String originHost = host.indexOf(':') >= 0 ? "[" + host + "]" : host;
             String origin = scheme + "://" + originHost + (port == defaultPort ? "" : ":" + port);
+
+            String enteredFor = prefs.getString(KEY_HEADERS_ORIGIN, null);
+            if (enteredFor == null || enteredFor.isEmpty()) {
+                // Headers saved by an older version were paired with the server saved at the time: keep that pairing.
+                prefs.edit().putString(KEY_HEADERS_ORIGIN, origin).apply();
+            } else if (!sameOrigin(enteredFor, origin)) {
+                // They were typed for another address: never hand them to this one.
+                return null;
+            }
             return new AccessHeaders(scheme, host, port, origin, headers);
         } catch (Exception ex) {
             return null;
+        }
+    }
+
+    /** Whether two origins ("https://host", "http://host:4000") are the same one, ignoring case and a default port. */
+    static boolean sameOrigin(String a, String b) {
+        try {
+            URL first = new URL(a);
+            URL second = new URL(b);
+            String scheme = first.getProtocol().toLowerCase(Locale.ROOT);
+            if (!scheme.equals(second.getProtocol().toLowerCase(Locale.ROOT))) {
+                return false;
+            }
+            int port1 = first.getPort() == -1 ? defaultPort(scheme) : first.getPort();
+            int port2 = second.getPort() == -1 ? defaultPort(scheme) : second.getPort();
+            return port1 == port2 && normaliseHost(first.getHost()).equals(normaliseHost(second.getHost()));
+        } catch (Exception ex) {
+            return false;
         }
     }
 

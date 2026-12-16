@@ -39,7 +39,12 @@ public class MainActivity extends BridgeActivity {
                 .setServerUrl(serverUrl)
                 .setErrorPath("offline.html")
                 .setBackgroundColor(dark ? "#14161B" : "#F6F1E9")
-                .setInitialFocus(true);
+                .setInitialFocus(true)
+                // Capacitor logs every plugin call with its arguments (reminder text, feed addresses, invite
+                // links) to the system log, and opens the web view to remote debugging in a debuggable build.
+                // Neither is wanted with a family's own server loaded.
+                .setLoggingEnabled(false)
+                .setWebContentsDebuggingEnabled(false);
 
             String startPath = HomewickShellPlugin.takeStartPath();
             if (startPath != null) {
