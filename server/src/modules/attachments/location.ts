@@ -1,6 +1,7 @@
 import zlib from 'node:zlib';
 import exifr from 'exifr';
 import sharp, { type Sharp } from 'sharp';
+import { SHARP_INPUT_LENIENT } from '../photos/limits.js';
 
 /**
  * Taking a picture's location out on its way to someone, without touching the stored file.
@@ -202,11 +203,21 @@ function fixPngChecksums(buf: Buffer, changed: Range[]): void {
 export async function hasLocation(buf: Buffer): Promise<boolean> {
   for (const t of tiffBlocks(buf)) for (const gps of gpsDirectories(t)) if ((entryCount(t, gps) ?? 0) > 0) return true;
   if (xmpHasLocation(buf)) return true;
+  const named = (found: { latitude?: number; longitude?: number } | undefined) => Boolean(found && (Number.isFinite(found.latitude) || Number.isFinite(found.longitude)));
   try {
-    const found = (await exifr.gps(buf)) as { latitude?: number; longitude?: number } | undefined;
-    if (found && (Number.isFinite(found.latitude) || Number.isFinite(found.longitude))) return true;
+    if (named((await exifr.gps(buf)) as { latitude?: number; longitude?: number } | undefined)) return true;
   } catch {
-    /* a format exifr cannot read: our own scan above is what counts */
+    // exifr cannot open every container (WebP, for one): ask it about the EXIF block sharp pulls out instead, which also
+    // catches a directory our own scan could not walk because its entries are out of order.
+    try {
+      const { exif } = await sharp(buf, SHARP_INPUT_LENIENT).metadata();
+      if (exif && exif.length > 8) {
+        const block = exif.subarray(0, 6).toString('latin1') === 'Exif\0\0' ? exif.subarray(6) : exif;
+        if (named((await exifr.gps(block)) as { latitude?: number; longitude?: number } | undefined)) return true;
+      }
+    } catch {
+      /* nothing readable: our own scan above is what counts */
+    }
   }
   return false;
 }
@@ -232,15 +243,15 @@ export async function withoutLocation(input: Buffer): Promise<LocationFree> {
   if (!(await hasLocation(buf))) return { data: buf, changed: true };
 
   // Something we could not edit in place: make a clean copy instead (sharp keeps no metadata unless asked).
-  const meta = await sharp(input, { failOn: 'none' }).metadata();
+  const meta = await sharp(input, SHARP_INPUT_LENIENT).metadata();
   const animated = (meta.pages ?? 1) > 1;
   const format = meta.format && REENCODE[meta.format] ? meta.format : meta.format === 'heif' && meta.compression === 'av1' ? 'avif' : 'jpeg';
   if (format === 'avif') {
-    const data = await sharp(input, { failOn: 'none' }).rotate().avif({ quality: 70 }).toBuffer();
+    const data = await sharp(input, SHARP_INPUT_LENIENT).rotate().avif({ quality: 70 }).toBuffer();
     return { data, changed: true, mime: 'image/avif', ext: 'avif' };
   }
   const r = REENCODE[format] ?? REENCODE.jpeg;
-  const data = await r.run(sharp(input, { failOn: 'none', animated }).rotate()).toBuffer();
+  const data = await r.run(sharp(input, { ...SHARP_INPUT_LENIENT, animated }).rotate()).toBuffer();
   if (await hasLocation(data)) throw new Error('The location could not be removed from this picture');
   return { data, changed: true, mime: r.mime, ext: r.ext };
 }

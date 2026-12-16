@@ -417,7 +417,10 @@ export function createGiftStore(app: FastifyInstance, occasions: OccasionStore, 
   /** The occasion as the viewer gets it: their notes only, and progress counting only presents they may see. */
   const withViewer = (occasion: OccasionCore, viewer: Viewer, rows?: GiftRow[]): OccasionView => {
     const list = notes.visible(occasion, viewer);
-    return { ...occasion, notes: list[0]?.text ?? '', notesList: list, gifts: progress(occasion, viewer, rows) };
+    const out: OccasionView = { ...occasion, notes: list[0]?.text ?? '', notesList: list, gifts: progress(occasion, viewer, rows) };
+    // A wall display is told the day and month (enough for "Maya's birthday"), never the year or an age.
+    if (viewer.isDisplay) return { ...out, date: `2000-${occasion.date.slice(5)}`, yearKnown: false, years: null, yearsLabel: null };
+    return out;
   };
   const view = (occasion: OccasionCore, req: FastifyRequest): OccasionView => withViewer(occasion, viewerOf(req));
   const viewAll = (list: OccasionCore[], req: FastifyRequest): OccasionView[] => {

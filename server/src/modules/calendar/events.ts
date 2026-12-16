@@ -360,8 +360,16 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     return sortOccurrences(list, household);
   }
 
-  /** The wall display never shows event notes, so it is never sent them. */
-  const forWall = <T extends { description: string }>(req: FastifyRequest, e: T): T => (req.auth?.role === 'display' && e.description ? { ...e, description: '' } : e);
+  /**
+   * The wall display never shows event notes, so it is never sent them. A birthday is sent as this year's day, never
+   * with the year of birth (a display is told "never birthdays", and the age lives in the notes line that is dropped).
+   */
+  const forWall = <T extends { description: string; source: string; start: string; end: string; occurrenceStart?: string; occurrenceEnd?: string }>(req: FastifyRequest, e: T): T => {
+    if (req.auth?.role !== 'display') return e;
+    const out = e.description ? { ...e, description: '' } : e;
+    if (e.source !== 'birthday') return out;
+    return { ...out, start: e.occurrenceStart ?? e.start, end: e.occurrenceEnd ?? e.end };
+  };
 
   app.get('/api/events', async (req): Promise<EventOccurrence[]> => {
     const query = parse(rangeQuery, req.query);
@@ -374,6 +382,8 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       const member = app.listMembers().find((m) => m.id === id.slice(BIRTHDAY_PREFIX.length));
       const event = member ? birthdayEvent(member, store.birthdayCategoryId()) : null;
       if (!event) throw notFound('No such event');
+      // A display only learns about birthdays through the events it is shown (this year's day, no year of birth).
+      if (req.auth?.role === 'display') throw notFound('No such event');
       return event;
     }
     const e = store.event(id);
@@ -422,6 +432,8 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
 
   app.patch<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
     const current = editable(req.params.id);
+    // The same rule as deleting: children change what they made or what they are named on, never the grown-ups' plans.
+    if (!mayDeleteEvent(current, req.auth!)) throw forbidden('Only a grown-up can change this event');
     const patch = parse(eventPatch, req.body ?? {});
     const scope = resolveScope(current, req.query);
     const household = tz();

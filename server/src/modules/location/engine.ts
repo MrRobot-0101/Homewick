@@ -672,9 +672,34 @@ export function createLocationEngine(app: FastifyInstance) {
 
   /* ─────────────────────────── Place reminders ─────────────────────────── */
 
+  /**
+   * A reminder that fires when someone arrives is a second way to learn where they are, so it follows the same rule as
+   * the family map: it is only seen to fire (and only fires) for people the member shares their location with.
+   * Their own reminders are theirs; "whoever gets there first" reminders count the person who arrived.
+   */
+  function sharesWith(memberId: ID, viewerId: ID, now: Date): boolean {
+    return recipientsOf(memberId, storedPrefs(memberId), now).some((r) => r.memberId === viewerId);
+  }
+
+  /** Is this person allowed to know that the reminder has fired (when, and whether a one-off has been used up)? */
+  function seesFiring(auth: AuthContext, r: ReminderRow, now: Date): boolean {
+    if (!auth.memberId) return false;
+    if (r.member_id !== null && r.member_id === auth.memberId) return true;
+    if (r.created_by !== auth.memberId) return false;
+    return r.member_id === null || sharesWith(r.member_id, auth.memberId, now);
+  }
+
+  function reminderFor(auth: AuthContext, r: ReminderRow, now = new Date()): PlaceReminder {
+    const out = toReminder(r);
+    if (seesFiring(auth, r, now)) return out;
+    // A used-up one-off still reads as waiting, so the switch-off does not give the arrival away.
+    return { ...out, lastFiredAt: null, active: out.active || (!r.repeats && r.last_fired_at !== null) };
+  }
+
   function listReminders(auth: AuthContext): PlaceReminder[] {
     if (!auth.memberId) return [];
-    const all = (q.reminders.all() as ReminderRow[]).map(toReminder);
+    const now = new Date();
+    const all = (q.reminders.all() as ReminderRow[]).map((r) => reminderFor(auth, r, now));
     return isAdult(auth) ? all : all.filter((r) => r.memberId === auth.memberId || r.memberId === null);
   }
 
@@ -716,7 +741,7 @@ export function createLocationEngine(app: FastifyInstance) {
       created_at: new Date().toISOString(),
     });
     app.bus.publish('places');
-    return toReminder(getReminderRow(id));
+    return reminderFor(auth, getReminderRow(id));
   }
 
   function checkOwnership(auth: AuthContext, row: ReminderRow): void {
@@ -742,7 +767,7 @@ export function createLocationEngine(app: FastifyInstance) {
       active: patch.active === undefined ? row.active : patch.active ? 1 : 0,
     });
     app.bus.publish('places');
-    return toReminder(getReminderRow(id));
+    return reminderFor(auth, getReminderRow(id));
   }
 
   function deleteReminder(auth: AuthContext, id: ID): void {
@@ -760,16 +785,17 @@ export function createLocationEngine(app: FastifyInstance) {
     const notify = app.services.notify;
     if (!notify) return; // nothing could be delivered: keep the reminders for later
     if (!entitled(app, 'location.reminders')) return; // Plus: kept, not fired
-    const due = (q.remindersToFire.all(place.id, trigger, memberId) as ReminderRow[]).filter(
-      (r) => !r.repeats || !r.last_fired_at || now.getTime() - Date.parse(r.last_fired_at) >= REMINDER_COOLDOWN_MS,
-    );
+    const due = (q.remindersToFire.all(place.id, trigger, memberId) as ReminderRow[])
+      .filter((r) => !r.repeats || !r.last_fired_at || now.getTime() - Date.parse(r.last_fired_at) >= REMINDER_COOLDOWN_MS)
+      // Someone else's reminder only fires for a person who shares their location with whoever set it.
+      .filter((r) => r.created_by === null || r.created_by === memberId || sharesWith(memberId, r.created_by, now));
     if (!due.length) return;
 
     const firedAt = now.toISOString();
     db.transaction(() => {
       for (const r of due) q.markFired.run(firedAt, r.repeats ? 1 : 0, r.id);
     })();
-    app.bus.publish('places');
+    // The live stream is not told: it reaches every grown-up, and a tick at this moment would say that someone just arrived.
 
     const lists = due.some((r) => r.list_id) ? safely(() => app.services.lists?.all()) : undefined;
     const where = trigger === 'arrive' ? `You've arrived at ${place.name}` : `You've left ${place.name}`;

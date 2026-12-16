@@ -339,6 +339,58 @@ describe('place reminders', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('does not let a reminder aimed at someone else show where they are when they share with nobody', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    await optIn(blake.cookie, { shareWith: 'nobody' });
+    const aimed = (await reminder(t.cookie, { memberId: blake.member.id, placeId: shop.id, trigger: 'arrive', text: 'milk', repeat: true })).body;
+    const once = (await reminder(t.cookie, { memberId: blake.member.id, placeId: shop.id, trigger: 'arrive', text: 'stamps' })).body;
+    const own = (await reminder(blake.cookie, { placeId: shop.id, trigger: 'arrive', text: 'my own' })).body;
+    const seen = async (cookie: string, id: string) => (await reminders(cookie)).find((r) => r.id === id)!;
+
+    await move(blake.cookie, AWAY);
+    await move(blake.cookie, SHOP);
+    // Blake's own reminder works; the ones other people set for them do not fire, and say nothing about the visit.
+    expect(sent.map((n) => n.title)).toEqual(['🛒 my own']);
+    expect(await seen(t.cookie, aimed.id)).toMatchObject({ lastFiredAt: null, active: true });
+    expect(await seen(t.cookie, once.id)).toMatchObject({ lastFiredAt: null, active: true });
+    expect(await seen(pat.cookie, aimed.id)).toMatchObject({ lastFiredAt: null, active: true });
+    expect((await family(t.cookie)).body).toEqual([]);
+
+    // Once Blake lets the grown-ups see them, the reminders fire; the person who set one sees it did, other grown-ups do not.
+    await optIn(blake.cookie, { shareWith: 'adults' });
+    await move(blake.cookie, AWAY, 7 * 60);
+    await move(blake.cookie, SHOP, 10);
+    expect(sent.map((n) => n.title).sort()).toEqual(['🛒 milk', '🛒 my own', '🛒 stamps']);
+    expect(await seen(t.cookie, aimed.id)).toMatchObject({ lastFiredAt: new Date().toISOString() });
+    expect(await seen(t.cookie, once.id)).toMatchObject({ active: false });
+    expect(await seen(blake.cookie, once.id)).toMatchObject({ active: false });
+    expect(await seen(pat.cookie, aimed.id)).toMatchObject({ lastFiredAt: null, active: true });
+    expect(await seen(pat.cookie, once.id)).toMatchObject({ lastFiredAt: null, active: true });
+    expect((await call<PlaceReminder>(t.cookie, 'PATCH', `/api/place-reminders/${aimed.id}`, { text: 'milk and eggs' })).body.lastFiredAt).not.toBeNull();
+    expect((await call<PlaceReminder>(pat.cookie, 'PATCH', `/api/place-reminders/${aimed.id}`, { text: 'oat milk' })).body.lastFiredAt).toBeNull();
+
+    // And when they stop sharing, the history is hidden from the person who set it as well.
+    await optIn(blake.cookie, { shareWith: 'nobody' });
+    expect(await seen(t.cookie, aimed.id)).toMatchObject({ lastFiredAt: null });
+    expect(await seen(blake.cookie, aimed.id)).toMatchObject({ lastFiredAt: expect.any(String) });
+  });
+
+  it('sends an "anyone" reminder only for people who share their location with whoever set it', async () => {
+    const blake = await t.addMember({ name: 'Blake', role: 'adult' });
+    await optIn(blake.cookie, { shareWith: 'nobody' });
+    const r = (await reminder(t.cookie, { memberId: null, placeId: shop.id, trigger: 'arrive', text: 'Pick up the parcel' })).body;
+    await move(blake.cookie, AWAY);
+    await move(blake.cookie, SHOP);
+    expect(sent).toHaveLength(0);
+    expect((await reminders()).find((x) => x.id === r.id)).toMatchObject({ lastFiredAt: null, active: true });
+    await optIn(blake.cookie, { shareWith: 'adults' });
+    await move(blake.cookie, AWAY);
+    await move(blake.cookie, SHOP);
+    expect(sent).toHaveLength(1);
+    expect((await reminders()).find((x) => x.id === r.id)!.lastFiredAt).not.toBeNull();
+  });
+
   it('sends an "anyone" reminder to whoever gets there first', async () => {
     const blake = await t.addMember({ name: 'Blake', role: 'adult' });
     await optIn(blake.cookie);

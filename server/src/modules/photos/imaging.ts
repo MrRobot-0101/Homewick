@@ -2,6 +2,8 @@ import fsp from 'node:fs/promises';
 import exifr from 'exifr';
 import sharp, { type Metadata } from 'sharp';
 import { zonedToUtc } from '../../core/util.js';
+import { looksLikeImage } from '../attachments/inspect.js';
+import { overPixelLimit, SHARP_INPUT, TOO_LARGE_REASON } from './limits.js';
 
 /** Longest edge of the display rendition. */
 export const DISPLAY_MAX = 1920;
@@ -143,16 +145,21 @@ async function readTakenAt(file: string, meta: Metadata, tz: string): Promise<st
  * renditions it started writing are left for the caller to remove.
  */
 export async function importImage(src: string, dest: { thumb: string; display: string }, tz: string): Promise<ImportedImage> {
+  // Only the picture formats we accept are ever handed to sharp (it would also open SVG, TIFF and others).
+  if (!(await looksLikeImageFile(src))) throw new UnsupportedImageError(`isn't a supported photo format — use ${SUPPORTED_FORMATS_LABEL}`);
   // failOn 'error': phone JPEGs with harmless glitches (which only raise warnings) still import.
-  const open = () => sharp(src, { failOn: 'error' });
+  // The pixel limit keeps one huge file from taking all the server's memory.
+  const open = () => sharp(src, SHARP_INPUT);
 
   let meta: Metadata;
   try {
     meta = await open().metadata();
-  } catch {
+  } catch (err) {
+    if (/pixel limit/i.test(String((err as Error | null)?.message))) throw new UnsupportedImageError(TOO_LARGE_REASON);
     if (await looksLikeHeic(src)) throw new UnsupportedImageError(HEIC_REASON);
     throw new UnsupportedImageError(`isn't a photo Homewick can open — use ${SUPPORTED_FORMATS_LABEL}`);
   }
+  if (overPixelLimit(meta)) throw new UnsupportedImageError(TOO_LARGE_REASON);
   const format = detectFormat(meta);
   if (!format) throw new UnsupportedImageError(`isn't a supported photo format — use ${SUPPORTED_FORMATS_LABEL}`);
 
@@ -181,6 +188,7 @@ export async function importImage(src: string, dest: { thumb: string; display: s
     if (display.width !== display.height && display.width > display.height !== (width > height)) [width, height] = [height, width];
   } catch (err) {
     if (isFilesystemError(err)) throw err;
+    if (/pixel limit/i.test(String((err as Error | null)?.message))) throw new UnsupportedImageError(TOO_LARGE_REASON);
     if (format.ext === 'heic') throw new UnsupportedImageError(HEIC_REASON);
     throw new UnsupportedImageError('could not be read — the file looks damaged');
   }
@@ -196,6 +204,21 @@ export async function importImage(src: string, dest: { thumb: string; display: s
 
 /** ISO-BMFF `ftyp` brands used by HEIC/HEIF stills and bursts. */
 const HEIC_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1']);
+
+async function looksLikeImageFile(file: string): Promise<boolean> {
+  try {
+    const handle = await fsp.open(file, 'r');
+    try {
+      const head = Buffer.alloc(16);
+      const { bytesRead } = await handle.read(head, 0, 16, 0);
+      return looksLikeImage(head.subarray(0, bytesRead));
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
 
 async function looksLikeHeic(file: string): Promise<boolean> {
   try {

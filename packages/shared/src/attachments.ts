@@ -77,6 +77,8 @@ export interface StorageUsageLine {
 export interface StorageUsage {
   /** Household limit in bytes; null = no limit (the default). */
   quotaBytes: number | null;
+  /** A limit set by whoever runs this Homewick: the household's own limit cannot be higher than this or removed. Absent or null when there is none. */
+  operatorQuotaBytes?: number | null;
   /** Files and photos in use (what counts towards the limit). */
   usedBytes: number;
   /** Deleted files still kept in Recently deleted (not counted towards the limit). */

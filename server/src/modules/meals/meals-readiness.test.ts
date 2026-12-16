@@ -191,6 +191,20 @@ describe('shopping and the food figure', () => {
     expect(week.cost.moneyWeekly).toEqual({ amount: money.amount, estimated: false });
     expect(money.amount).toBe(123.45);
   });
+
+  it('keeps the weekly food budget from children and the wall display in the week view too', async () => {
+    await t.api('PUT', '/api/meals/settings', { weeklyBudget: 137 });
+    const adult = await t.addMember({ name: 'Jo', role: 'adult' });
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const week = (cookie: string) => as<MealWeek>(t, cookie, 'GET', `/api/meals/week?weekStart=${MON}`);
+    for (const cookie of [t.cookie, adult.cookie]) expect((await week(cookie)).body.cost).toMatchObject({ weeklyBudget: 137, moneyWeekly: { amount: 137, estimated: false } });
+    for (const cookie of [child.cookie, await displayCookie(t)]) {
+      const res = await week(cookie);
+      expect(res.body.cost.moneyWeekly ?? null).toBeNull();
+      expect(res.body.cost.weeklyBudget).toBeNull();
+      expect(JSON.stringify(res.body)).not.toContain('137');
+    }
+  });
 });
 
 /* ───────────────────────────── Recently deleted ───────────────────────────── */

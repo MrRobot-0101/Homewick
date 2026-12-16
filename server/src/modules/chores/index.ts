@@ -108,6 +108,10 @@ const completeSchema = z.object({
 const undoQuery = z.object({ date: isoDate, assigneeId: z.string().min(1).optional() });
 const rangeQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });
 
+/** How far back a tick may be for: a week for children and the wall display (the week view), a month for grown-ups correcting the record. */
+const CHILD_LOOKBACK_DAYS = 7;
+const ADULT_LOOKBACK_DAYS = 31;
+
 const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0);
 
 function register(app: FastifyInstance): void {
@@ -406,6 +410,12 @@ function register(app: FastifyInstance): void {
       if (body.memberId && !members.some((m) => m.id === body.memberId)) throw badRequest('memberId: no such family member');
       if (!chore.active) throw badRequest(`"${chore.title}" is paused at the moment`);
 
+      const todayDate = today();
+      if (body.date > todayDate) throw badRequest('date: that day has not happened yet');
+      const grownUp = auth.role === 'admin' || auth.role === 'adult';
+      if (body.date < addDays(todayDate, -(grownUp ? ADULT_LOOKBACK_DAYS : CHILD_LOOKBACK_DAYS))) {
+        throw badRequest(grownUp ? 'date: that is too long ago to change' : 'date: that is too long ago to tick off here. Ask a grown-up');
+      }
       const due = requireDue(chore, body.date);
       const slots = slotsFor(chore, due.index);
       const rows = completionsOn(chore.id, body.date);

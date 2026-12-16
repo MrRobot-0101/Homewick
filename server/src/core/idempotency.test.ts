@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { REPLAYED_HEADER, REQUEST_ID_KEEP_DAYS, type Chore, type List, type ListItem, type ListWithItems } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { pruneRequestLog } from './idempotency.js';
+import { localDate } from './util.js';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 const ID_A = 'req-aaaaaaaaaaaaaaaa';
@@ -78,13 +79,14 @@ describe('request ids', () => {
   it('remembers ticks and un-ticks of chores and DELETE requests too', async () => {
     const chore = (await t.api<Chore>('POST', '/api/chores', { title: 'Feed the fish', startDate: '2026-01-01', rrule: 'FREQ=DAILY' })).body;
     const url = `/api/chores/${chore.id}/complete`;
-    expect((await send('POST', url, { date: '2026-01-02' }, { id: ID_A })).status).toBe(200);
-    expect((await send('DELETE', `${url}?date=2026-01-02`, undefined, { id: ID_B })).status).toBe(200);
-    const replayTick = await send('POST', url, { date: '2026-01-02' }, { id: ID_A });
+    const day = localDate('Europe/London'); // only today and a short while back can be ticked
+    expect((await send('POST', url, { date: day }, { id: ID_A })).status).toBe(200);
+    expect((await send('DELETE', `${url}?date=${day}`, undefined, { id: ID_B })).status).toBe(200);
+    const replayTick = await send('POST', url, { date: day }, { id: ID_A });
     expect(replayTick.replayed).toBe(true);
-    const schedule = (await t.api('GET', '/api/chores/schedule?from=2026-01-02&to=2026-01-02')).body as { done: boolean }[];
+    const schedule = (await t.api('GET', `/api/chores/schedule?from=${day}&to=${day}`)).body as { done: boolean }[];
     expect(schedule[0].done).toBe(false);
-    expect((await send('DELETE', `${url}?date=2026-01-02`, undefined, { id: ID_B })).replayed).toBe(true);
+    expect((await send('DELETE', `${url}?date=${day}`, undefined, { id: ID_B })).replayed).toBe(true);
   });
 
   it('refuses an id that was used by someone else or for a different change', async () => {

@@ -25,13 +25,24 @@ interface ListSnapshot {
 
 const MEMBER_COLUMNS = ['done_by', 'assignee_id', 'created_by'];
 
-const insertSql = (table: string, row: Row) => {
-  const cols = Object.keys(row);
-  return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`;
-};
-
 export function listsPlatform(app: FastifyInstance) {
   const db = app.db;
+
+  /** Columns a table really has, so a snapshot can only ever write those. */
+  const columns = new Map<string, Set<string>>();
+  const columnsOf = (table: string): Set<string> => {
+    let set = columns.get(table);
+    if (!set) {
+      set = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+      columns.set(table, set);
+    }
+    return set;
+  };
+  const insertRow = (table: string, row: Row): void => {
+    const known = columnsOf(table);
+    const cols = Object.keys(row).filter((c) => known.has(c));
+    db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`).run(Object.fromEntries(cols.map((c) => [c, row[c]])));
+  };
 
   app.services.trash?.handler(LIST_TRASH_TYPE, {
     module: 'lists',
@@ -41,12 +52,12 @@ export function listsPlatform(app: FastifyInstance) {
       if (db.prepare('SELECT 1 FROM lists WHERE id = ?').get(s.list.id)) throw httpError(409, 'already_exists', `“${s.list.name}” is already back`);
       const members = new Set(app.listMembers().map((m) => m.id));
       const list: Row = { ...s.list };
-      db.prepare(insertSql('lists', list)).run(list);
+      insertRow('lists', list);
       for (const item of s.items ?? []) {
         // Someone who has since left the family is no longer named on an item.
         const clean: Row = { ...item };
         for (const c of MEMBER_COLUMNS) if (typeof clean[c] === 'string' && !members.has(clean[c] as string)) clean[c] = null;
-        db.prepare(insertSql('list_items', clean)).run(clean);
+        insertRow('list_items', clean);
       }
       for (const h of s.history ?? []) {
         db.prepare(
@@ -71,7 +82,7 @@ export function listsPlatform(app: FastifyInstance) {
       const members = new Set(app.listMembers().map((m) => m.id));
       const clean: Row = { ...s.item };
       for (const c of MEMBER_COLUMNS) if (typeof clean[c] === 'string' && !members.has(clean[c] as string)) clean[c] = null;
-      db.prepare(insertSql('list_items', clean)).run(clean);
+      insertRow('list_items', clean);
       app.bus.publish('lists');
     },
   });

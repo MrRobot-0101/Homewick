@@ -834,6 +834,10 @@ const mod: HomewickModule = {
     app.get<{ Params: { id: string; variant: string }; Querystring: { download?: string } }>('/media/photos/:id/:variant', async (req, reply) => {
       const { id, variant } = req.params;
       if (!isVariant(variant)) throw notFound('No such photo');
+      // The file addresses follow the same switches as the photo lists: Photos switched off, or a wall display not set up to show it.
+      if (!app.moduleEnabled('photos')) throw httpError(404, 'module_off', 'This part of Homewick is switched off');
+      const shown = req.auth!.role === 'display' ? req.homewickDisplay?.config.areas : null;
+      if (shown && !shown.includes('photos')) throw httpError(403, 'display_area_off', 'This display isn’t set up to show that');
       const { photo, album } = mustPhoto(req, id);
       const file = storage.file(stored(photo), variant);
       let size: number;
@@ -848,10 +852,11 @@ const mod: HomewickModule = {
       const isOriginal = variant === 'original';
       // Only the owner of a private album who chose it gets the original's location back; everyone else never does.
       const keep = isOriginal && album.private === 1 && album.keep_location === 1 && album.private_to !== null && album.private_to === req.auth!.memberId;
-      // Renditions never change once written, so their URLs can be cached for good. An original can come with or
-      // without its location as the album's setting changes, so the browser must ask again.
+      // A rendition's bytes never change, but who may see it can (an album made private, a device removed), so a browser
+      // keeps one for an hour at most, and asks every time for a private album's. An original can come with or without
+      // its location as the album's setting changes, so the browser must ask again.
       const etag = `"${photo.id}-${variant}${isOriginal ? (keep ? '-k' : '-c') : ''}"`;
-      reply.header('Cache-Control', isOriginal ? 'private, no-cache' : 'private, max-age=31536000, immutable');
+      reply.header('Cache-Control', isOriginal || album.private === 1 ? 'private, no-cache' : 'private, max-age=3600');
       reply.header('ETag', etag);
       reply.header('X-Content-Type-Options', 'nosniff');
       if (req.headers['if-none-match'] === etag) return reply.status(304).send();

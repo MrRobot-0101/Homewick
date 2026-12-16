@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { CalendarExportInfo, CalendarFeed, ID } from '@homewick/shared';
+import { whoDid } from '../../core/platform/names.js';
 import { badRequest, httpError, newId, notFound, nowIso, originOf, parse } from '../../core/util.js';
 import { buildIcs, parseIcs, type IcsEvent } from './ics.js';
 import { fetchCalendarText, normaliseFeedUrl } from './net.js';
@@ -143,7 +144,17 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
 
   /* ─────────────────────────────── Routes ───────────────────────────── */
 
-  app.get('/api/calendar/feeds', async (): Promise<CalendarFeed[]> => store.feeds());
+  /**
+   * A subscribed calendar's address is often a secret (a private "secret address" or a token in the path), and a
+   * failure message can repeat part of it. Only grown-ups are sent either; everyone else sees the name, people and state.
+   */
+  const feedFor = (req: FastifyRequest, feed: CalendarFeed): Omit<CalendarFeed, 'url'> & { url?: string } => {
+    if (req.auth?.role === 'admin' || req.auth?.role === 'adult') return feed;
+    const { url: _url, ...rest } = feed;
+    return { ...rest, lastError: feed.lastError ? 'This calendar could not be read.' : null };
+  };
+
+  app.get('/api/calendar/feeds', async (req) => store.feeds().map((f) => feedFor(req, f)));
 
   app.post('/api/calendar/feeds', { config: { adult: true } }, async (req): Promise<CalendarFeed> => {
     const body = parse(feedInput, req.body);
@@ -188,11 +199,11 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>('/api/calendar/feeds/:id/sync', async (req): Promise<CalendarFeed> => {
+  app.post<{ Params: { id: string } }>('/api/calendar/feeds/:id/sync', async (req) => {
     if (!store.feed(req.params.id)) throw notFound('No such subscribed calendar');
     const feed = await syncFeed(req.params.id);
     if (!feed) throw notFound('No such subscribed calendar');
-    return feed;
+    return feedFor(req, feed);
   });
 
   /* ─────────────────────────────── Import ───────────────────────────── */
@@ -234,17 +245,24 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
     const household = tz();
     const now = nowIso();
     const actor = req.auth!.memberId;
+    const adult = req.auth!.role === 'admin' || req.auth!.role === 'adult';
     let imported = 0;
     let added = 0;
     store.transaction(() => {
       for (const draft of drafts) {
         // Homewick's own export lists birthdays; they already exist here as family birthdays.
         if (/^birthday-.+@(homewick|hearth)(#|$)/.test(draft.uid)) continue;
-        // Re-importing a file refreshes what it brought in last time instead of duplicating it (exports from
-        // before 0.8.7 end their UIDs in @hearth).
+        // Re-importing a file refreshes what an earlier import brought in instead of duplicating it. Only an event that
+        // an import made (it keeps the file's own id) is ever refreshed, and a child only refreshes their own: an
+        // import never overwrites an event someone added by hand.
+        const candidate = store.localByUid(draft.uid);
+        const mine = !candidate || adult || candidate.createdBy === actor;
+        if (candidate && !mine) continue;
+        // An export from Homewick itself names events by their own id (exports from before 0.8.7 end in @hearth): those
+        // events are already here, so they are left alone rather than copied or replaced.
         const own = /^(.+)@(?:homewick|hearth)$/.exec(draft.uid);
-        const candidate = store.localByUid(draft.uid) ?? (own ? store.event(own[1]) : null);
-        const before = candidate && candidate.source === 'local' ? candidate : null;
+        if (!candidate && own && store.event(own[1])) continue;
+        const before = candidate;
         const rrule = usableRule(draft, household);
         const next: EventRecord = {
           id: before?.id ?? newId(),
@@ -275,7 +293,14 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
         if (!before) added += 1;
       }
     });
-    if (imported > 0) app.bus.publish('events');
+    if (imported > 0) {
+      app.bus.publish('events');
+      try {
+        app.services.activity?.record({ module: 'calendar', action: 'imported', recordType: 'calendar.import', recordId: null, url: '/calendar', summary: `${whoDid(app, req)} imported ${imported === 1 ? '1 event' : `${imported} events`} from a calendar file`, actor: req });
+      } catch (err) {
+        app.log.warn({ err }, 'could not write to the activity log');
+      }
+    }
     // `updated` = events this file had already brought in (refreshed, not duplicated).
     return { imported, added, updated: imported - added };
   });
