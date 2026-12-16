@@ -98,6 +98,7 @@ on a provider its licence does not allow here is refused (HTTP 409).
 | Wowcher website | **Withdrawn** (terms allow personal use only) | No | No | — | — | — |
 | Awin product feeds | Publisher agreement | With the agreement | With the agreement | 24 hours | No | Awin, affiliate link |
 | Community calendar feeds (ICS) | Supplied by the household | Yes | Yes | Yes | Yes | — |
+| OpenStreetMap places (public Overpass API) | ODbL 1.0 | **No** on Homewick Cloud (it would send the home's location) | Yes, once an admin switches it on | 7 days | Yes | "© OpenStreetMap contributors" |
 
 ### Settings on the server (operator only)
 
@@ -120,6 +121,20 @@ Homewick's own keys, feeds and agreements. On a Cloud household (`HOMEWICK_CLOUD
 from the household itself, whatever is set above, and show as "Provided by Homewick Cloud". Settings leaves out
 their switches, the Ticketmaster key box and the Anthropic key box (Ember on Cloud uses Homewick's own AI gateway).
 Discover never asks a Cloud household for a key. A self-hosted server is unchanged.
+
+### On Homewick Cloud: no OpenStreetMap places
+
+Asking the public Overpass API for places near home sends the home's
+coordinates (to four decimal places, about 11 metres) to a public server run by
+volunteers, and nearby suggestions only need a broad area. So on a Cloud
+household (`HOMEWICK_CLOUD=1`) Homewick never asks Overpass, whatever the
+admin's switch says and whatever was switched on before an update: the provider
+shows as **Not available here** with the reason, with no switch, and Discover →
+sources shows the same instead of a switch. Places come only from the Homewick
+Cloud **regional catalogue**, which is asked about a coarse area (about 40 by
+20 km) and nothing about the household. Places fetched from OpenStreetMap
+before the update are hidden, not deleted. A self-hosted server is unchanged:
+OpenStreetMap places are off until an admin switches them on.
 
 ### Requests, caching and back-off
 
@@ -153,8 +168,8 @@ Homewick no longer calls it; a server operator with an Open-Meteo commercial
 subscription can use that instead (see
 [Settings on the server](#settings-on-the-server-operator-only)).
 
-- **What is sent:** the coordinates of your home location, rounded to four
-  decimal places (about 10 metres), and nothing else.
+- **What is sent:** the coordinates of your home location, rounded to two
+  decimal places (about 1 km), and nothing else. The same applies to Open-Meteo.
 - **How often:** about every half an hour, and never before the forecast MET
   Norway last sent has expired; repeat requests ask "only if changed". If the
   internet is down, or MET Norway asks Homewick to slow down, Homewick carries on
@@ -231,7 +246,7 @@ how far you are happy to travel).
 
 ### What is sent
 
-Your home coordinates, the search radius and the range of dates, along with
+Your home coordinates rounded to about 1 km, the search radius and the range of dates, along with
 your key. Nothing about who is in the family or what is on your calendar.
 Homewick asks at most every six hours and reuses the answer in between.
 
@@ -731,6 +746,23 @@ the family calendar for everyone, like any other event.
   off, events from Google are read-only in Homewick and nothing is written to
   Google. With it on: events **made in Homewick after connecting** that
   include you go to your "New Homewick events go here" calendar, immediately.
+- **Before it goes on, you see what would leave.** Switching it on shows the
+  rule in words and a list of the upcoming Homewick events that match it right
+  now (title and date, and how many in all), and only takes effect when you
+  press **Turn on**. The rule: events that include you go to your "New Homewick
+  events go here" calendar, **even when they also include other family
+  members**, so their plans (a child's appointment you are going to, say) can
+  end up in your Google account; with "Whole-family events too", events with
+  nobody picked go as well. The list is worked out with the sync's own rule, so
+  it cannot say one thing while the sync does another. An event already in
+  Homewick is not sent the moment you switch on: it goes the next time it is
+  added or changed in Homewick, as every new matching event does. The same
+  check appears when, with sending on, you choose a calendar for new Homewick
+  events or add whole-family events to it. The server refuses either change
+  without that confirmation (`confirmSendToGoogle` on `PUT /api/gcal/options`,
+  `confirmSend` on `PUT /api/gcal/links`; the list is `GET
+  /api/gcal/send-preview`), and the activity history records who switched it
+  on, when, which calendar takes new events and how many events matched.
   If two parents are both connected and an event includes both (or is for the
   whole family and both have switched that on), it is added to both Google
   calendars and still appears only once in Homewick.
@@ -738,7 +770,8 @@ the family calendar for everyone, like any other event.
   switch on), for events that came from Google and for events Homewick sent
   there.
 - **Not sent to Google:** events that were already in Homewick before you
-  connected; events imported from a `.ics` file (unless you later edit one);
+  connected, or imported from a `.ics` file, until one of them is changed in
+  Homewick (then it goes, if it matches the rule above);
   events from subscribed calendar links; birthdays; and events that do not
   include a connected adult. An event that came from one person's Google
   calendar is never copied into another person's.

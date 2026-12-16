@@ -152,6 +152,14 @@ Calendars** and tick the calendars they want in Homewick.
 - Switch it on to send events you make in Homewick to the calendar marked **New
   Homewick events go here**, and to send changes back to calendars set to
   **Both ways**.
+- Before it goes on, Homewick shows you exactly what would leave the house: the
+  rule (events that include you, **even when they include other family members
+  too**, and whole-family events if you choose them) and a list of the upcoming
+  events that match right now, with how many there are. Nothing changes until
+  you press **Turn on**. You see the same check when you later choose a calendar
+  for new Homewick events, or add whole-family events to it.
+- Only the title, time, place, notes and how an event repeats go to Google, not
+  who it's for. An event goes when it is next added or changed in Homewick.
 - If an event is changed in both places at once, the most recent change wins
   and Homewick tells you which version it kept.
 

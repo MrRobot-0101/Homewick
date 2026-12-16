@@ -502,7 +502,7 @@ describe('Ticketmaster mapping', () => {
     expect(`${url.origin}${url.pathname}`).toBe('https://app.ticketmaster.com/discovery/v2/events.json');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       apikey: 'k3y',
-      latlong: '51.4545,-2.5879',
+      latlong: '51.45,-2.59',
       radius: '40',
       unit: 'km',
       startDateTime: '2026-06-09T23:00:00Z', // local midnight, BST
@@ -862,7 +862,7 @@ describe('discover API', () => {
 
       const [request] = callsTo(fetchMock, TM_HOST);
       expect(request.searchParams.get('apikey')).toBe('tm-test-key');
-      expect(request.searchParams.get('latlong')).toBe('51.4545,-2.5879');
+      expect(request.searchParams.get('latlong')).toBe('51.45,-2.59');
       expect(request.searchParams.get('radius')).toBe('40');
       expect(request.searchParams.get('startDateTime')).toBe('2026-06-09T23:00:00Z');
       expect(request.searchParams.get('endDateTime')).toBe('2026-06-30T22:59:59Z');

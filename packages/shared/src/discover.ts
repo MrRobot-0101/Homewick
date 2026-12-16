@@ -79,6 +79,11 @@ export interface DiscoverSourceStatus {
   licensed?: boolean;
   /** The provider registry entry this source belongs to (null for demo sources). */
   providerId?: string | null;
+  /**
+   * Never available on this kind of server (e.g. OpenStreetMap places on Homewick Cloud): nothing an admin can
+   * switch on or set up, so the page shows the reason instead of a switch.
+   */
+  unavailableHere?: boolean;
 }
 
 export interface DiscoverSourcesOverview {

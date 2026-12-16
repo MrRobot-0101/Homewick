@@ -11,6 +11,7 @@ import { AvatarStack, Button, Checkbox, Field, IconButton, LoadingBlock, MemberP
 import { GCAL_STATUS_KEY, useDismissConflicts, useGoogleCalendars, useGoogleImport, useGoogleOptions } from './googleData';
 import './google.css';
 import { Callout, ChoiceGroup, Group, Meta, Panel } from './parts';
+import { SendPreviewModal, type SendAsk } from './GoogleSendPreview';
 import { plural, relativeTime } from './util';
 
 /** One line of the list: a calendar on the Google account, linked to Homewick or not. */
@@ -54,6 +55,8 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
+  /** Waiting for the member to confirm what would go to Google (the server refuses without it). */
+  const [asking, setAsking] = useState<{ ask: SendAsk; confirm: () => void } | null>(null);
 
   const working = !status.needsReconnect;
   const sending = status.sendToGoogle === true;
@@ -65,27 +68,34 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   const conflicts = status.conflicts ?? [];
 
   const setSending = async (on: boolean) => {
-    const ok = on
-      ? await confirmDialog({
-          title: 'Send Homewick changes to Google?',
-          body: 'On calendars set to “Both ways”.',
-          confirmLabel: 'Turn on',
-        })
-      : status.pendingChanges === 0 ||
-        (await confirmDialog({
-          title: 'Stop sending to Google?',
-          body: `${plural(status.pendingChanges, 'unsent change')} will stay in Homewick only.`,
-          confirmLabel: 'Stop sending',
-          danger: true,
-        }));
+    if (on) {
+      // First: exactly which events would leave, then an explicit confirm.
+      setAsking({
+        ask: { kind: 'switch-on' },
+        confirm: () =>
+          options.mutate(
+            { sendToGoogle: true, confirmSendToGoogle: true },
+            {
+              onSuccess: () => {
+                setAsking(null);
+                toast('Homewick changes will now go to Google too', 'success');
+              },
+              onError: toastError,
+            },
+          ),
+      });
+      return;
+    }
+    const ok =
+      status.pendingChanges === 0 ||
+      (await confirmDialog({
+        title: 'Stop sending to Google?',
+        body: `${plural(status.pendingChanges, 'unsent change')} will stay in Homewick only.`,
+        confirmLabel: 'Stop sending',
+        danger: true,
+      }));
     if (!ok) return;
-    options.mutate(
-      { sendToGoogle: on },
-      {
-        onSuccess: () => toast(on ? 'Homewick changes will now go to Google too' : 'Homewick will only read from Google from now on', 'success'),
-        onError: toastError,
-      },
-    );
+    options.mutate({ sendToGoogle: false }, { onSuccess: () => toast('Homewick will only read from Google from now on', 'success'), onError: toastError });
   };
 
   const setRange = (change: { importPastMonths?: number; importFutureMonths?: number }) => options.mutate(change, { onError: toastError });
@@ -114,7 +124,8 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   };
 
   const save = useMutation({
-    mutationFn: (v: { links: GoogleCalendarLinkInput[]; busy: string; done?: string }) => api.put<GoogleSyncStatus>('/api/gcal/links', { links: v.links }),
+    mutationFn: (v: { links: GoogleCalendarLinkInput[]; busy: string; done?: string; confirmSend?: boolean }) =>
+      api.put<GoogleSyncStatus>('/api/gcal/links', { links: v.links, ...(v.confirmSend ? { confirmSend: true } : {}) }),
     onMutate: (v) => setBusy(v.busy),
     onSuccess: (next, v) => {
       applyStatus(next);
@@ -145,13 +156,25 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
   const current = (): GoogleCalendarLinkInput[] => status.links.map((l) => ({ googleCalendarId: l.googleCalendarId }));
 
   const tick = (row: Row) => {
-    // While sending to Google is on, the first calendar that can take changes also receives new Homewick events.
-    const takeNew = sending && row.writable && !status.links.some((l) => l.pushTarget);
-    save.mutate({
-      links: [...current(), { googleCalendarId: row.id, ...(takeNew ? { pushTarget: true } : {}) }],
-      busy: row.id,
-      done: takeNew ? `${row.name} synced` : `${row.name} synced`,
-    });
+    // While sending to Google is on, the first calendar that can take changes is offered new Homewick events, once
+    // it is synced and the member has seen which events would go there.
+    const offerNew = sending && row.writable && !status.links.some((l) => l.pushTarget);
+    save.mutate(
+      { links: [...current(), { googleCalendarId: row.id }], busy: row.id, done: `${row.name} synced` },
+      {
+        onSuccess: (next) => {
+          if (!offerNew || !next.links.some((l) => l.googleCalendarId === row.id && l.direction === 'two-way')) return;
+          setAsking({
+            ask: { kind: 'calendar', googleCalendarId: row.id, name: row.name, wholeFamily: false },
+            confirm: () =>
+              save.mutate(
+                { links: [...next.links.map((l) => ({ googleCalendarId: l.googleCalendarId })).filter((l) => l.googleCalendarId !== row.id), { googleCalendarId: row.id, pushTarget: true }], busy: row.id, done: `New Homewick events go to ${row.name}`, confirmSend: true },
+                { onSuccess: () => setAsking(null) },
+              ),
+          });
+        },
+      },
+    );
   };
 
   const untick = async (row: Row) => {
@@ -171,7 +194,18 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
       // Only one calendar takes new Homewick events: choosing this one moves it off the others.
       return changes.pushTarget ? { ...l, pushTarget: false } : l;
     });
-    save.mutate({ links, busy: row.id, done: 'Saved' }, { onSuccess: () => setEditing(null) });
+    // More events would leave Homewick (newly taking new events, or newly whole-family ones): show which, then confirm.
+    const before = row.link;
+    const widens = sending && changes.pushTarget === true && (!before?.pushTarget || (changes.pushFamilyEvents === true && !before.pushFamilyEvents));
+    if (!widens) {
+      save.mutate({ links, busy: row.id, done: 'Saved' }, { onSuccess: () => setEditing(null) });
+      return;
+    }
+    setEditing(null);
+    setAsking({
+      ask: { kind: 'calendar', googleCalendarId: row.id, name: row.name, wholeFamily: changes.pushFamilyEvents === true },
+      confirm: () => save.mutate({ links, busy: row.id, done: 'Saved', confirmSend: true }, { onSuccess: () => setAsking(null) }),
+    });
   };
 
   const lastChecked = latest(status.links);
@@ -310,6 +344,7 @@ export function GoogleCalendarConnected({ status, onReconnect, reconnecting }: {
 
       {editingRow?.link && <OptionsModal row={editingRow} link={editingRow.link} sending={sending} categories={categories} myName={me?.name ?? 'you'} saving={save.isPending} onClose={() => setEditing(null)} onSave={(changes) => saveOptions(editingRow, changes)} />}
       {disconnecting && <DisconnectModal status={status} onClose={() => setDisconnecting(false)} />}
+      {asking && <SendPreviewModal ask={asking.ask} busy={options.isPending || save.isPending} onConfirm={asking.confirm} onClose={() => setAsking(null)} />}
     </>
   );
 }
@@ -447,7 +482,7 @@ function OptionsModal({ row, link, sending, categories, myName, saving, onClose,
         </Group>
         {row.writable && sending && (
           <div className="hs-gcal__switches">
-            <Switch checked={twoWay && pushTarget} onChange={setPushTarget} disabled={!twoWay} label="New Homewick events go here" description={`Events that include ${myName}.`} />
+            <Switch checked={twoWay && pushTarget} onChange={setPushTarget} disabled={!twoWay} label="New Homewick events go here" description={`Events that include ${myName}, even with other people on them.`} />
             <Switch checked={twoWay && pushTarget && pushFamilyEvents} onChange={setPushFamilyEvents} disabled={!twoWay || !pushTarget} label="Whole-family events too" description="Events with nobody picked." />
           </div>
         )}

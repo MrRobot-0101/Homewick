@@ -17,7 +17,8 @@ export function buildTmUrl(ctx: SourceContext, page: number): string {
   const end = new Date(zonedToUtc(ctx.timezone, addDays(ctx.window.to, 1), '00:00').getTime() - 1000);
   const params = new URLSearchParams({
     apikey: ctx.key ?? '',
-    latlong: `${ctx.home!.latitude.toFixed(4)},${ctx.home!.longitude.toFixed(4)}`,
+    // Two decimal places (about 1 km): the search radius is kilometres wide, so the exact home location is not needed.
+    latlong: `${ctx.home!.latitude.toFixed(2)},${ctx.home!.longitude.toFixed(2)}`,
     radius: String(Math.min(19999, Math.max(1, Math.round(ctx.radiusKm)))),
     unit: 'km',
     startDateTime: tmDateTime(zonedToUtc(ctx.timezone, ctx.window.from, '00:00')),
