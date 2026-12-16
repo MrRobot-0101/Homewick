@@ -20,6 +20,8 @@ export interface ToolPolicy {
   sensitivity: Sensitivity;
   /** Significant or hard-to-undo: runs only after the person confirms it in the app. */
   confirm: boolean;
+  /** Needs the person's confirmation only for some inputs (say, a medicine or a reminder about someone else). */
+  confirmWhen?: (input: unknown) => boolean;
   /** May be offered to a child who has Ember. */
   children: boolean;
   /** Most calls per member per hour. */
@@ -34,14 +36,23 @@ const read = (group: EmberToolGroup, children: boolean, sensitivity: Sensitivity
   children,
   perHour,
 });
-const write = (group: EmberToolGroup, children: boolean, opts: { confirm?: boolean; sensitivity?: Sensitivity; perHour?: number } = {}): ToolPolicy => ({
+const write = (group: EmberToolGroup, children: boolean, opts: { confirm?: boolean; confirmWhen?: (input: unknown) => boolean; sensitivity?: Sensitivity; perHour?: number } = {}): ToolPolicy => ({
   group,
   access: 'write',
   sensitivity: opts.sensitivity ?? 'normal',
   confirm: opts.confirm ?? false,
+  ...(opts.confirmWhen ? { confirmWhen: opts.confirmWhen } : {}),
   children,
   perHour: opts.perHour ?? 40,
 });
+
+const field = (input: unknown, key: string): unknown => (input && typeof input === 'object' ? (input as Record<string, unknown>)[key] : undefined);
+/** A person named in the input who is not the one asking. Names are matched later, so anything but "me" counts. */
+const namesSomeoneElse = (input: unknown, key: string): boolean => {
+  const v = field(input, key);
+  if (v === undefined || v === null) return false;
+  return typeof v !== 'string' || !['', 'me', 'myself', 'i'].includes(v.trim().toLowerCase());
+};
 
 export const TOOL_POLICY: Record<string, ToolPolicy> = {
   // Calendar
@@ -80,18 +91,19 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   get_bucket_list: read('occasions', true),
   // Pets
   get_pets: read('pets', true),
-  mark_pet_care: write('pets', true),
+  // Medicine is a health record, and ticking something off for another person is in their name: both ask first.
+  mark_pet_care: write('pets', true, { confirmWhen: (i) => field(i, 'what') === 'medicine' || namesSomeoneElse(i, 'member') }),
   // Home
   get_home_summary: read('home', false),
   mark_home_job_done: write('home', false),
   find_home_item: read('home', true),
-  log_meter_reading: write('home', false),
+  log_meter_reading: write('home', false, { confirm: true }),
   get_moving_plan: read('home', false),
   // Who to ring and where the stopcock is: for everyone, children included (it holds no medical records).
   get_emergency_info: read('home', true, 'personal', 30),
   // Renewals and bills
   get_renewals: read('renewals', false, 'financial'),
-  add_renewal: write('renewals', false, { sensitivity: 'financial' }),
+  add_renewal: write('renewals', false, { confirm: true, sensitivity: 'financial' }),
   mark_renewed: write('renewals', false, { confirm: true, sensitivity: 'financial' }),
   get_energy_comparison: read('renewals', false, 'financial'),
   // Vehicles
@@ -119,10 +131,10 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   get_family_locations: read('places', false, 'location', 30),
   get_travel_estimate: read('places', false, 'location'),
   list_places: read('places', false, 'location'),
-  create_place_reminder: write('places', false, { sensitivity: 'location' }),
+  create_place_reminder: write('places', false, { sensitivity: 'location', confirmWhen: (i) => namesSomeoneElse(i, 'member') }),
   // Memory: grown-ups only; a new note is kept only after the person confirms it
   remember: write('memory', false, { confirm: true, sensitivity: 'personal', perHour: 20 }),
-  forget: write('memory', false, { sensitivity: 'personal', perHour: 20 }),
+  forget: write('memory', false, { confirm: true, sensitivity: 'personal', perHour: 20 }),
 };
 
 export interface PolicyAudience {
@@ -147,7 +159,11 @@ export function policyRefusal(name: string, who: PolicyAudience): string | null 
   return null;
 }
 
-export const needsConfirmation = (name: string): boolean => TOOL_POLICY[name]?.confirm ?? true;
+export const needsConfirmation = (name: string, input?: unknown): boolean => {
+  const p = TOOL_POLICY[name];
+  if (!p) return true;
+  return p.confirm || (p.confirmWhen?.(input) ?? false);
+};
 
 /** In-memory per-member hourly counts. */
 export class ToolRateLimiter {

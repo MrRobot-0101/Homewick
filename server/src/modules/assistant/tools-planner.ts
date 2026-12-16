@@ -27,6 +27,22 @@ async function allowed(ctx: Parameters<ToolDef['run']>[1]) {
 
 const pounds = (minor: number) => `£${(minor / 100).toFixed(minor % 100 ? 2 : 0)}`;
 
+/** Titles of the stops (in these options) whose listing provider does not allow AI use. */
+function restrictedTitles(options: PlanOption[]): string[] {
+  return options.flatMap((o) => o.stops.filter((s) => s.kind !== 'home' && !s.details.aiAllowed).map((s) => s.title));
+}
+
+/**
+ * A line of planner text the model may see: it must not name a listing the provider keeps from AI, and a line about
+ * a particular place is only kept when that place is one of the option's own allowed stops.
+ */
+function safeLine(line: string, o: PlanOption): boolean {
+  if (restrictedTitles([o]).some((t) => t && line.includes(t))) return false;
+  if (/^This visit misses /.test(line)) return false;
+  if (/^The journey to /.test(line)) return o.stops.some((s) => s.kind !== 'home' && s.details.aiAllowed && line.includes(s.title));
+  return true;
+}
+
 /** What the model may see of one option: listing details only where the provider allows AI use. */
 export function forModel(o: PlanOption) {
   const restricted = o.stops.some((s) => s.kind !== 'home' && !s.details.aiAllowed);
@@ -34,7 +50,8 @@ export function forModel(o: PlanOption) {
   return {
     option: o.id,
     title: restricted && !o.stops[0]?.details.aiAllowed ? 'A plan built round local listings' : oneLine(o.title, 80),
-    why: oneLine(o.reason, 160),
+    // A reason built from what the people going like stays on the household server.
+    ...(o.reasonFromTaste ? {} : { why: oneLine(o.reason, 160) }),
     leave: o.leaveAt,
     home: o.returnAt,
     stops: o.stops.filter((s) => s.kind !== 'home').map((s) => `${s.start}–${s.end} ${title(s)}${s.travelFromPrevious ? ` (about ${s.travelFromPrevious.minutes} min ${s.travelFromPrevious.basis === 'estimate' ? 'estimated ' : ''}travel)` : ''}`),
@@ -42,17 +59,18 @@ export function forModel(o: PlanOption) {
     unknownCosts: o.money.unknown.length,
     withinBudget: o.money.withinBudget,
     stillToCheck: o.checks.filter((c) => o.stops.every((s) => s.details.aiAllowed || !c.includes(s.title))).slice(0, 3),
-    uncertain: o.uncertainty.slice(0, 3),
+    uncertain: o.uncertainty.filter((u) => safeLine(u, o)).slice(0, 3),
   };
 }
 
 function summary(p: Plan) {
   return {
     plan: p.id,
-    assumptions: p.assumptions.map((a) => `${a.label}: ${a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
+    // Only what the person said or the calendar showed: values taken from their profile or settings stay home.
+    assumptions: p.assumptions.filter((a) => a.source === 'you' || a.source === 'calendar').map((a) => `${a.label}: ${a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
     questions: p.questions.map((q) => q.question),
     options: p.options.map(forModel),
-    ...(p.noFit ? { nothingFits: p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => `${f.title} (${f.kind === 'at-home' ? 'at home' : f.kind === 'saved' ? 'saved idea' : 'a lead: check details'})`) } : {}),
+    ...(p.noFit ? { nothingFits: p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => (f.kind === 'at-home' ? `${f.title} (at home)` : 'a lead from local listings (shown in the app)')) } : {}),
     note: 'Use only these figures. Nothing is booked. The family reviews and adds it to the calendar in the app.',
   };
 }
@@ -132,8 +150,11 @@ export const PLANNER_TOOLS: ToolDef[] = [
       if (input.option && !current.options.some((o) => o.id === input.option)) throw new ToolError('That option is not part of this plan.');
       const r = need(await call<PlanEditResult>(ctx, 'POST', `/api/discover/plans/${encodeURIComponent(input.plan)}/edit`, { body: { kind: input.change, version: current.version, optionId: input.option ?? current.chosenOptionId ?? undefined } }), 'change');
       const chosen = r.plan.options.find((o) => o.id === (input.option ?? r.plan.chosenOptionId)) ?? r.plan.options[0];
+      // The planner's message names stops; when any listing in the plan is kept from AI, the model gets a plain one.
+      const hidden = restrictedTitles([...current.options, ...r.plan.options]);
+      const result = hidden.some((t) => t && r.message.includes(t)) ? (r.changed ? 'The plan was changed.' : 'Nothing valid fits, so the plan is unchanged.') : oneLine(r.message, 240);
       return {
-        data: { changed: r.changed, result: oneLine(r.message, 240), plan: chosen ? forModel(chosen) : null },
+        data: { changed: r.changed, result, plan: chosen ? forModel(chosen) : null },
         actions: [{ kind: 'link' as const, label: 'Open the plan', url: `/discover/plan/${encodeURIComponent(input.plan)}` }],
       };
     },

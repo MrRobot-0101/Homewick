@@ -75,6 +75,11 @@ export function describeAction(tool: string, input: unknown, options: Options): 
     case 'run_scene': headline = `Run the “${str('scene')}” scene`; break;
     case 'set_heating': headline = `Adjust ${str('zone') || 'the heating and hot water'}`; if (num('target') !== undefined) add(`Target temperature: ${num('target')} degrees (home units)`); if (typeof a.boost === 'boolean') add(a.boost ? 'Boost for an hour' : 'Stop boosting'); if (typeof a.on === 'boolean') add(a.on ? 'Heating on' : 'Heating off'); if (typeof a.hotWater === 'boolean') add(a.hotWater ? 'Hot water on' : 'Hot water off'); break;
     case 'remember': headline = `Remember this ${a.for === 'household' ? 'for the household' : 'just for you'}`; add(str('note')); break;
+    case 'mark_pet_care': headline = `Tick off ${a.what === 'medicine' ? 'a medicine' : a.what === 'walked' ? 'a walk' : 'a meal'} for ${str('pet') || 'the pet'}`; add(str('which')); add(str('member') && `Credited to ${str('member')}`); break;
+    case 'log_meter_reading': headline = `Record a ${str('meter') || 'meter'} reading of ${num('value') ?? '?'}`; add(str('date') && when(str('date'))); add(str('kind') && str('kind') !== 'reading' ? `This is a ${str('kind').replace(/-/g, ' ')}` : ''); break;
+    case 'add_renewal': headline = `Add ${str('title') || 'a renewal'} to renewals and bills`; add(money('price')); add(str('renewalDate') && `Due: ${when(str('renewalDate'))}`); break;
+    case 'create_place_reminder': headline = `Remind ${str('member') || 'you'} when ${a.trigger === 'leave' ? 'leaving' : 'arriving at'} ${str('place') || 'a saved place'}`; add(str('text')); break;
+    case 'forget': headline = 'Forget a note Ember has saved'; add(str('note') || str('id')); break;
     default: headline = 'Confirm the requested change';
   }
   return [headline, ...bits].join('. ');

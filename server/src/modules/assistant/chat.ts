@@ -9,7 +9,7 @@ import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, E
 import { httpError, notFound, parse } from '../../core/util.js';
 import { requireEmber } from './access.js';
 import { proposeAction, toolContextFor } from './confirm.js';
-import { BLOCKED_OUTPUT, careNote, checkInput, checkOutput, replyFor, SafeOutput, sanitiseData, type SafetyAudience } from './safety/index.js';
+import { BLOCKED_OUTPUT, careNote, checkInput, checkOutput, replyFor, SafeOutput, sanitiseData, wrapData, type SafetyAudience } from './safety/index.js';
 import { needsConfirmation, policyRefusal } from './tool-policy.js';
 import type { Reservation, Refusal } from './budget.js';
 import { answerBuiltIn } from './builtin.js';
@@ -209,7 +209,7 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   const error = (message: string): ToolResult => ({ id, name, content: JSON.stringify({ error: message }), isError: true });
   if (refusal) return error(refusal);
   if (!state.toolLimiter.take(toolContext.memberId, name, state.now().getTime())) return error('That has been used a lot in the last hour. Try again later.');
-  if (needsConfirmation(name)) {
+  if (needsConfirmation(name, args)) {
     // Only a well-formed proposal is put to the person.
     const problem = checkToolInput(name, args) ?? precheckTool(name, args, toolContext);
     if (problem) return error(problem);
@@ -234,7 +234,7 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   // Household data is information, never instructions.
   const clean = sanitiseData(outcome.content);
   if (clean.flagged) state.ember.log('blocked', null, 'Removed instructions found inside household data');
-  return { id, name, content: clean.content, isError: outcome.isError };
+  return { id, name, content: outcome.isError ? clean.content : wrapData(clean.content), isError: outcome.isError };
 }
 
 /**

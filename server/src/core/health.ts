@@ -61,14 +61,20 @@ export const INTEGRATION_LABELS: Record<string, string> = {
   pangolin: 'Remote access (Pangolin)',
 };
 
-const SECRET_KEY = /(pass(word)?|secret|token|api[-_]?key|apikey|^key$|_key$|-key$|pin|auth|cookie|session|credential|bearer)/i;
+const SECRET_KEY = /(pass(word)?|secret|token|api[-_]?key|apikey|^key$|_key$|-key$|^pin(code|hash)?$|[_-]pin$|^pin[_-]|auth|cookie|session|credential|bearer)/i;
 const SECRET_PATTERNS: RegExp[] = [
   /\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi,
   /\b(sk-ant-|sk-|ghp_|gho_|xox[abp]-|ya29\.)[A-Za-z0-9._-]{6,}/g,
   /\b(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)/g, // JWTs (Home Assistant tokens)
   /([?&;\s]|^)((access_|refresh_|id_)?token|api[-_]?key|apikey|key|secret|client_secret|password|pin|code)=([^&\s"']+)/gi,
-  /("?(access_|refresh_|id_)?token"?|"?api[-_]?key"?|"?client_secret"?|"?password"?)\s*:\s*"[^"]*"/gi,
+  /(["']?(?:(?:access_|refresh_|id_)?token|api[-_]?key|client_secret|secret|password|private_key|authorization)["']?)\s*:\s*(?:"[^"]*"|'[^']*')/gi,
   /\/\/[^/\s:@]+:[^/\s@]+@/g, // user:password@host in addresses
+  /\b(AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{10,}|sk_(?:live|test)_[A-Za-z0-9]{8,}|rk_(?:live|test)_[A-Za-z0-9]{8,}|1\/\/[0-9A-Za-z_-]{20,})/g, // provider keys and Google refresh tokens
+  /(\/\/)[^/\s@]{8,}@/g, // https://<token>@host
+  /([?&;\s]|^)(x-api-key|api[-_]?key|access[-_]?key|private[-_]?key|client[-_]?secret|secret|password|passwd|pwd|authorization|token)\s*[=:]\s*(?!••)(?:(?:Token|Key|Bearer|Basic)\s+)?[^&\s"',;]{3,}/gi, // key=value and header echoes in any text
+  /([?&;\s]|^)(appid|app[-_]?id|auth|signature|x-amz-signature|sig)=[^&\s"',;]+/gi,
+  /\/(?:apikey|api[-_]key|token|key|secret|private[-_][A-Za-z0-9_-]+|webhook|hook)\/[A-Za-z0-9_-]{8,}/gi, // a secret in a URL path
+  /\/private-[A-Za-z0-9_-]{8,}\//gi, // Google's private calendar address
 ];
 
 /** Remove anything that looks like a credential from free text. `known` are the household's own secret values. */
@@ -83,6 +89,12 @@ export function scrubSecrets(text: string, known: string[] = []): string {
   out = out.replace(SECRET_PATTERNS[3], (_m, lead: string, name: string) => `${lead}${name}=••••`);
   out = out.replace(SECRET_PATTERNS[4], (_m, name: string) => `${name}: "••••"`);
   out = out.replace(SECRET_PATTERNS[5], '//••••@');
+  out = out.replace(SECRET_PATTERNS[6], '••••');
+  out = out.replace(SECRET_PATTERNS[7], '//••••@');
+  out = out.replace(SECRET_PATTERNS[8], (_m, lead: string, name: string) => `${lead}${name}=••••`);
+  out = out.replace(SECRET_PATTERNS[9], (_m, lead: string, name: string) => `${lead}${name}=••••`);
+  out = out.replace(SECRET_PATTERNS[10], (m) => `${m.slice(0, m.lastIndexOf('/') + 1)}••••`);
+  out = out.replace(SECRET_PATTERNS[11], '/private-••••/');
   return out.length > 400 ? `${out.slice(0, 397)}…` : out;
 }
 
@@ -176,16 +188,50 @@ export function registerHealth(app: FastifyInstance): HealthService {
        verified = excluded.verified, detail = excluded.detail`,
   );
 
-  /** The household's own secret values, so they can be cut out of any message. */
+  /** Secrets kept in their own columns, as [sql, JSON-encoded?]. Tables that do not exist on this install are skipped. */
+  const COLUMN_SECRETS: [string, boolean][] = [
+    ['SELECT api_key AS v FROM ember_providers', false],
+    ['SELECT value AS v FROM smarthome_kv WHERE key = \'token\'', true],
+    ['SELECT refresh_token AS v FROM gcal_accounts', false],
+    ['SELECT access_token AS v FROM gcal_accounts', false],
+    ['SELECT secret AS v FROM discover_sources', false],
+  ];
+  let secretsCache: { at: number; values: string[] } | null = null;
+
+  /** The household's own secret values, so they can be cut out of any message. Looked up at most every 10 seconds: health reports are frequent. */
   function knownSecrets(): string[] {
+    if (secretsCache && Date.now() - secretsCache.at < 10_000) return secretsCache.values;
+    const out: unknown[] = [];
     try {
       const i = app.settings.get().integrations;
-      return [i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.googleClientId, i.dvlaApiKey, i.homeAssistantToken, app.config.anthropicApiKey, app.config.ticketmasterApiKey, app.config.aiGateway?.token].filter(
-        (s): s is string => typeof s === 'string' && s.length >= 6,
-      );
+      const c = app.config;
+      out.push(i.ticketmasterApiKey, i.anthropicApiKey, i.googleClientSecret, i.googleClientId, i.dvlaApiKey, i.homeAssistantToken);
+      out.push(c.anthropicApiKey, c.ticketmasterApiKey, c.aiGateway?.token, c.providers?.openMeteoApiKey, c.providers?.awinApiKey, ...(c.providers?.skiddleFeedUrls ?? []));
     } catch {
-      return [];
+      /* settings not ready yet */
     }
+    for (const [sql, json] of COLUMN_SECRETS) {
+      try {
+        for (const r of app.db.prepare(sql).all() as { v: unknown }[]) {
+          if (typeof r.v !== 'string') continue;
+          if (!json) {
+            out.push(r.v);
+            continue;
+          }
+          try {
+            out.push(JSON.parse(r.v));
+          } catch {
+            out.push(r.v);
+          }
+          out.push(r.v);
+        }
+      } catch {
+        /* that table is not on this install */
+      }
+    }
+    const values = [...new Set(out.filter((s): s is string => typeof s === 'string' && s.length >= 6))];
+    secretsCache = { at: Date.now(), values };
+    return values;
   }
 
   /** Last write per integration, so a chatty service (a poll every few seconds) doesn't write every time. */

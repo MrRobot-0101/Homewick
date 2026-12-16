@@ -275,8 +275,13 @@ export function tasteService(d: TasteDeps) {
     saveRow(member, { reset_at: d.now().toISOString() });
   }
 
-  /** The party's combined taste. Only each member's authorised preferences; vetoes kept without saying whose. */
-  function group(memberIds: ID[], rotateSeed: number): GroupTaste {
+  /**
+   * The party's combined taste. Only each member's authorised preferences; vetoes kept without saying whose.
+   * The person asking (`viewer`) counts in full. For everyone else only what they told Ember counts, plus their
+   * "never suggest again" places: what was learned about them, the places they marked and how price-sensitive
+   * they are stay private to them.
+   */
+  function group(memberIds: ID[], rotateSeed: number, viewer: ID | null): GroupTaste {
     const weights: Record<string, number> = {};
     const per: Record<string, number>[] = [];
     const vetoes = new Set<string>();
@@ -289,15 +294,16 @@ export function tasteService(d: TasteDeps) {
       const w: Record<string, number> = {};
       const explicit = explicitOf(m);
       for (const c of categoriesFor(explicit.interests.join(' '))) w[c] = Math.max(w[c] ?? 0, 15);
-      for (const [c, v] of inferred(m)) w[c] = Math.max(w[c] ?? 0, 0) + Math.max(-15, Math.min(14, v.weight));
+      if (m === viewer) for (const [c, v] of inferred(m)) w[c] = Math.max(w[c] ?? 0, 0) + Math.max(-15, Math.min(14, v.weight));
       for (const [c, v] of Object.entries(w)) if (v <= -8) vetoCategories.add(c);
       per.push(w);
       for (const f of explicit.foodDislikes) foodDislikes.add(f);
-      price = Math.max(price, priceSensitivity(m));
+      if (m === viewer) price = Math.max(price, priceSensitivity(m));
       for (const mark of store.q.marks.all(m) as { place_id: string; mark: string }[]) {
         if (mark.mark === 'never') vetoes.add(mark.place_id);
+        else if (m !== viewer) continue;
         else if (mark.mark === 'return') wouldReturn.add(mark.place_id);
-        if (mark.mark === 'been' || mark.mark === 'return') beenBefore.add(mark.place_id);
+        if (m === viewer && (mark.mark === 'been' || mark.mark === 'return')) beenBefore.add(mark.place_id);
       }
     }
     const all = new Set(per.flatMap((w) => Object.keys(w)));

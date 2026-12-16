@@ -616,6 +616,7 @@ export function plan(input: EngineInput, mix: { familiar: number; related: numbe
   const indoor = pool.find((b) => b.main.indoor === true);
   const options = chosen.map((b) => {
     b.option.reason = explain(b, input);
+    b.option.reasonFromTaste = b.main.categories.some((c) => input.taste.shared.includes(c));
     if (b.main.indoor === false && indoor && indoor.main.id !== b.main.id) b.option.rainyAlternative = { placeId: indoor.main.id, title: indoor.main.name };
     if (input.verifiedDeals.has(b.main.id)) b.option.checks.unshift(`Offer: ${input.verifiedDeals.get(b.main.id)!.saving} (check terms before booking)`);
     if (input.effects.mystery) b.option.stops.forEach((s, i) => { s.hidden = i > 0 && s.kind !== 'home'; });

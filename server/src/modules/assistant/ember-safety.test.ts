@@ -348,3 +348,21 @@ describe('Access and confirmations, end to end', () => {
     expect((bypass.at(-1) as Extract<AssistantStreamEvent, { type: 'done' }>).message.text).toContain("can't change how I work");
   });
 });
+
+describe('which tools ask before they run', () => {
+  it('asks first for medicine, readings, bills, reminders about someone else and forgetting', async () => {
+    const { needsConfirmation } = await import('./tool-policy.js');
+    expect(needsConfirmation('mark_pet_care', { what: 'medicine' })).toBe(true);
+    expect(needsConfirmation('mark_pet_care', { what: 'fed', member: 'Sam' })).toBe(true);
+    expect(needsConfirmation('mark_pet_care', { what: 'fed' })).toBe(false);
+    expect(needsConfirmation('mark_pet_care', { what: 'walked', member: 'me' })).toBe(false);
+    expect(needsConfirmation('log_meter_reading', { meter: 'gas', value: 1 })).toBe(true);
+    expect(needsConfirmation('add_renewal', {})).toBe(true);
+    expect(needsConfirmation('forget', { note: 'x' })).toBe(true);
+    expect(needsConfirmation('create_place_reminder', { place: 'Shop', trigger: 'arrive', text: 'x', member: 'Sam' })).toBe(true);
+    expect(needsConfirmation('create_place_reminder', { place: 'Shop', trigger: 'arrive', text: 'x' })).toBe(false);
+    // Everyday adds stay as they were.
+    for (const name of ['create_event', 'add_list_items', 'set_list_item_done', 'complete_chore', 'add_gift_idea']) expect(needsConfirmation(name, {}), name).toBe(false);
+    expect(needsConfirmation('no_such_tool')).toBe(true);
+  });
+});
