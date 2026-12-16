@@ -9,6 +9,7 @@ import { ActivityPanel, DiagnosticsPanel } from './StatusPanels';
 import { UsagePanel } from './UsagePanel';
 import { ChildrenChatsPanel } from './ChildrenChatsPanel';
 import { CloudPanel } from './CloudPanel';
+import { ConsentPanel } from './EmberConsent';
 import './ember-admin.css';
 
 const JUMPS: [string, string][] = [
@@ -49,6 +50,7 @@ export function EmberAdminSection() {
           </a>
         ))}
       </nav>
+      <ConsentPanel state={s} />
       <div id="emb-general" className="emb-anchor">
         <GeneralPanel state={s} />
       </div>

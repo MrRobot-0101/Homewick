@@ -9,6 +9,7 @@ import type { HouseholdSettings, Member, Role } from '@homewick/shared';
 import { addDays, localDate, localTime } from '../../core/util.js';
 import { fullDate, oneLine, shortDate } from './format.js';
 import { AREA_LABELS } from './tools.js';
+import { personFacts } from './minimise.js';
 
 export const ASSISTANT_NAME = 'Ember';
 
@@ -109,17 +110,23 @@ export interface ContextInput {
   /** The person Ember is talking to. */
   me: Member;
   now: Date;
+  /** "Let Ember see allergies and diets" is on, with its consent recorded. Default: not shared. */
+  shareDietary?: boolean;
 }
 
-/** The volatile half of the system prompt: household, people, the clock, who is asking. */
-export function buildContext({ settings, members, me, now }: ContextInput): string {
+/**
+ * The volatile half of the system prompt: the people, the clock, who is asking.
+ *
+ * It goes to the AI provider with every message, so it holds as little as Ember needs (minimise.ts): no household
+ * name (often a surname), no dates of birth, and nothing about allergies, diets or other health matters.
+ */
+export function buildContext({ settings, members, me, now, shareDietary = false }: ContextInput): string {
   const tz = settings.timezone;
   const today = localDate(tz, now);
   const lines: string[] = [];
 
   lines.push('# This household (reference details, refreshed with every message)');
   lines.push('');
-  lines.push(`Household: ${oneLine(settings.householdName, 80) || 'Our Family'}`);
   lines.push(`Home location: ${oneLine(settings.locationName, 80) || 'not set'}`);
   lines.push(`Timezone: ${tz} (${utcOffsetLabel(tz, now)})`);
   lines.push(
@@ -136,7 +143,9 @@ export function buildContext({ settings, members, me, now }: ContextInput): stri
   lines.push('Family members:');
   for (const member of members) {
     const bits = [ROLE_LABEL[member.role]];
-    if (member.birthday) bits.push(`birthday ${member.birthday}`);
+    const facts = personFacts(member, today);
+    if (facts.age !== undefined) bits.push(`age ${facts.age}`);
+    if (facts.birthdayOn) bits.push(`birthday on ${facts.birthdayOn}`);
     const you = member.id === me.id ? ' — the person you are talking to' : '';
     lines.push(`- ${oneLine(member.name, 60)} (${bits.join(', ')})${you}`);
   }
@@ -150,6 +159,12 @@ export function buildContext({ settings, members, me, now }: ContextInput): stri
       `You are talking to ${oneLine(me.name, 60)}, a grown-up${me.role === 'admin' ? ' and a household admin' : ''}.`,
     );
   }
+  lines.push('');
+  lines.push(
+    shareDietary
+      ? 'Allergies and diets: the meal tools give you what the family has saved, for the people eating. Use it only for meals, and do not bring it up elsewhere.'
+      : 'Allergies and diets: not shared with you. You do not know who has any. Never say a meal is safe or suitable for someone; when food comes up, remind the person to check the ingredients against the family’s allergies and diets on the Meals page.',
+  );
   const off = settings.disabledModules ?? [];
   if (off.length) {
     lines.push('');

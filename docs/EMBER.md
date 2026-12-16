@@ -4,6 +4,7 @@ Ember is Homewick's household helper. It answers routine questions straight from
 use an AI provider you choose for everything else. This guide is for the household admin; everything
 here is in **Settings → Ember AI**.
 
+- [Switching Ember on: the privacy note](#switching-ember-on-the-privacy-note)
 - [Quick setup](#quick-setup)
 - [AI providers](#ai-providers)
 - [Models and routing](#models-and-routing)
@@ -17,11 +18,42 @@ here is in **Settings → Ember AI**.
 - [Privacy, memory and retention](#privacy-memory-and-retention)
 - [Usage, activity and diagnostics](#usage-activity-and-diagnostics)
 - [Homewick Cloud: managed Ember](#homewick-cloud-managed-ember)
+- [Upgrading to 0.9.1](#upgrading-to-091)
 - [Upgrading from 0.5](#upgrading-from-05)
 - [Known limitations](#known-limitations)
 
+## Switching Ember on: the privacy note
+
+**Ember is off in a new household.** Nothing is sent to an AI provider, and no briefing is written, until
+an admin switches it on. To switch it on, an admin reads a short privacy note, ticks a box and agrees.
+The same note is shown in two places:
+
+- the guided setup's optional step **Ember, the AI assistant** (skip it and Ember stays off);
+- **Settings → Ember AI → General → Ember for this household**.
+
+The note says what is sent, what is never sent, where it goes, how children are handled, how long chats
+are kept and how to switch Ember off. It links to the privacy notice at
+[homewick.app/privacy](https://homewick.app/privacy/). On Homewick Cloud it says that messages go to
+Anthropic, in the United States, through the Homewick Cloud AI gateway. On your own server it says they go
+to the provider you add, or nowhere outside your home with a local model.
+
+Homewick records **which admin agreed, when, and which version of the note**. The record is kept on your
+own server and shown under **Settings → Ember AI → Privacy note**. Until it exists, no AI model is called
+for anyone: not for chat, briefings, moderation or planning in chat. "Allow cloud AI providers" and each
+person's own settings cannot change that. The settings API refuses to switch Ember on without it
+(`409 consent_required`).
+
+Switching Ember off again is one tap. Nothing more is sent, and chats already kept stay until their
+retention period ends.
+
+The words live in one file, `packages/shared/src/ember-disclaimer.ts`. **Its version
+(`EMBER_DISCLAIMER_VERSION`) must be bumped whenever the meaning changes**: something more is sent, it goes
+somewhere else, or a promise is dropped. Admins who agreed to an older version are then asked to read the
+new one. A typo fix does not need a new version.
+
 ## Quick setup
 
+0. **Switch Ember on** and agree to the privacy note (above).
 1. **Settings → Ember AI → AI providers → Add a provider.** Pick one, paste its API key (or the
    address of a model on your network), and add the models you want with their prices.
 2. **Models and routing:** choose an *everyday model* (small and inexpensive) and, if you like, an
@@ -29,7 +61,7 @@ here is in **Settings → Ember AI**.
 3. **Costs and limits:** set a monthly and daily spending limit.
 4. **Household access:** grown-ups can use Ember by default. Children can't until you approve each one.
 
-Without a provider, Ember still answers simple questions on its own, for free: what's on today,
+Without a provider, once it is switched on, Ember still answers simple questions on its own, for free: what's on today,
 tomorrow or this week, what's on the shopping and to-do lists, bin days and the weather. Morning and
 evening briefings work too.
 
@@ -103,9 +135,10 @@ How the limits work:
 
 ## Who can use Ember
 
-- **Household switch:** Ember on or off for everyone. Off hides Ember everywhere and stops every
+- **Household switch:** Ember on or off for everyone. It starts off, and is switched on by agreeing to
+  the [privacy note](#switching-ember-on-the-privacy-note). Off hides Ember everywhere and stops every
   briefing and nudge, including on the wall display.
-- **Grown-ups** can use Ember by default (this can be switched off for everyone or per person).
+- **Grown-ups** can use Ember once it is on (this can be switched off for everyone or per person).
 - **Children can't use Ember until an admin approves them** under Household access. The approval is
   recorded (who and when). This also applies after upgrading: children who used Ember in 0.5 need
   approving again.
@@ -295,11 +328,38 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
 ## Privacy, memory and retention
 
 - **What a provider receives:**
-  - the question;
-  - a short summary of the household (names, roles, the date, the next two weeks);
+  - the question and the recent messages in that chat;
+  - a short summary: each person's name and whether they are a grown-up or a child, children's ages in
+    whole years, your town, time zone and listed interests, the date and the next two weeks;
   - what its tools looked up for this question.
 
   Nothing else, and Homewick sends no telemetry. The chat page says which company messages go to.
+- **What it never receives:**
+  - **dates of birth.** A child's age is sent in whole years. A grown-up's age is not sent. A birthday
+    is named by day and month only ("birthday on 3 May"), never the year, and Occasions no longer tells
+    Ember "Turning 9";
+  - **the household name**, which is often a surname. It is left out of chat and of AI-written briefings;
+  - **people's medicines.** Ember has no access to the Medicines area;
+  - **addresses** saved for your home and your places. Ember gets a place's name and kind. Asked for the
+    home address, it points to the In an emergency page and links to it;
+  - **vehicle registrations**;
+  - PINs, keys, photos, files and anyone's exact position.
+
+  Anything a person types into a chat, an event, a list or a note is sent as it is when Ember needs it.
+  For grown-ups, Ember's tools can also read bills and renewals, vehicles, trips and the home (including
+  the mortgage summary). The Money area and the smart home stay closed until an admin opens them under
+  **Tools**.
+- **Allergies and diets** are health information, and are **not shared with Ember** unless an admin
+  switches on **Let Ember see allergies and diets** (Privacy) and agrees to a second, separate note.
+  - Off (the default): the meal tools leave out allergies, diets, the warnings about them, notes that
+    read like health notes, and who a recipe does not suit. A recipe that does not suit someone is not
+    offered to Ember at all. Ember is told that dietary needs are not shared, and reminds people to
+    check ingredients.
+  - Homewick's own check still runs on your server: a meal that clashes is never planned, whether
+    Ember can see why or not.
+  - On: they are sent only in the meal tools' results, never in the summary sent with every message.
+  - Switching it off withdraws the agreement. Switching it on again asks again.
+- These rules are the same for every provider, local models included.
 - **Memory:** a grown-up can ask Ember to remember something.
   - It's kept only after they tap Confirm, and they can see, edit and delete it in **Settings → Ember**.
   - Notes are either personal (seen only by that person, never by admins) or for the household's
@@ -371,6 +431,23 @@ are refused). A demo server ignores both. The exact contract with the gateway is
 
 Managed mode is tested against a fake gateway that follows that contract (`ember-cloud.test.ts`). That is not
 a test of the real gateway: check a new Cloud deployment with *Run checks* and a short chat.
+
+## Upgrading to 0.9.1
+
+0.9.1 makes Ember opt-in and sends less. What happens to a household that was already running:
+
+- **Homewick Cloud.** Ember was provided automatically, so nobody had agreed to anything. **Ember is
+  switched off** the first time 0.9.1 runs, and stays off until an admin reads the privacy note and
+  agrees (Settings → Ember AI). Nothing is deleted: chats stay for their retention period, and people's
+  settings, approvals and memories are kept. The activity history records it.
+- **Your own server, with an AI provider you added.** Ember carries on. Admins see **Please read Ember's
+  privacy note** in Settings → Ember AI until one of them has read it and ticked the box.
+- **Your own server, with no AI provider.** Nothing changes: built-in answers send nothing. If you add
+  a provider later, no AI is used until an admin agrees.
+- **Everyone:** dates of birth, the household name, saved addresses and vehicle registrations are no
+  longer sent. Allergies and diets are no longer sent until an admin switches that on.
+- **A household moved between your own server and Homewick Cloud** (by restoring a backup) is asked
+  again: agreeing in one place does not count in the other.
 
 ## Upgrading from 0.5
 

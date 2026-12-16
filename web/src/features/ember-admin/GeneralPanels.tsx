@@ -6,6 +6,7 @@ import { SettingsSection } from '../settings/SettingsSection';
 import { FormGroup, Notice, Panel } from '../settings/components';
 import { CURRENCY_SYMBOL, useSaveConfig } from './data';
 import { PlusNotice } from '../../lib/licence';
+import { DietarySwitch, EmberSwitch } from './EmberConsent';
 import { Advanced, ModelSelect, NumberField, modelOptions, refKey } from './parts';
 
 type Change = (c: EmberConfig) => EmberConfig;
@@ -20,11 +21,7 @@ export function GeneralPanel({ state }: { state: EmberAdminState }) {
         AI chat needs Plus.
       </PlusNotice>
       <Panel>
-        <Switch
-          checked={c.enabled}
-          onChange={(v) => set((x) => ({ ...x, enabled: v }))}
-          label="Ember for this household"
-        />
+        <EmberSwitch state={state} />
         <Switch
           checked={c.access.adultsByDefault}
           onChange={(v) => set((x) => ({ ...x, access: { adultsByDefault: v } }))}
@@ -206,7 +203,7 @@ export function PrivacyPanel({ state }: { state: EmberAdminState }) {
   const set = (patch: Partial<EmberConfig['privacy']>) => save.mutate((x) => ({ ...x, privacy: { ...x.privacy, ...patch } }));
   return (
     <>
-      <SettingsSection title="Privacy and memory" description="Providers receive the question, a household summary and tool results.">
+      <SettingsSection title="Privacy and memory" description="Providers receive the question, who is in the family (names, roles, children’s ages) and tool results. Never dates of birth or the household name.">
         <Panel>
           <Switch
             checked={p.allowCloud}
@@ -214,6 +211,7 @@ export function PrivacyPanel({ state }: { state: EmberAdminState }) {
             label="Allow cloud AI providers"
             description="Off: local providers only."
           />
+          <DietarySwitch state={state} />
           <Switch
             checked={p.memory}
             onChange={(v) => set({ memory: v })}

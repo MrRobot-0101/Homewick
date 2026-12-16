@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmberProvider } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { agreeToEmber, createTestApp, type TestApp } from '../../test/helpers.js';
 import { buildApp } from '../../app.js';
 import type { LlmClientFactory, LlmMessage } from './model.js';
 import { assistantState } from './state.js';
@@ -377,21 +377,27 @@ describe('Upgrading to Ember 2.0', () => {
     t = undefined;
   });
 
-  it('starts with built-in answers only on a household that never set Ember up', async () => {
-    t = await createTestApp();
+  it('starts switched off, and with built-in answers only once an admin has agreed, on a household that never set Ember up', async () => {
+    t = await createTestApp({ ember: 'new' });
     const { ember } = assistantState(t.app);
+    expect(ember.config().enabled).toBe(false);
+    expect(ember.providers()).toEqual([]);
+    await agreeToEmber(t.app, t.cookie);
     expect(ember.config().enabled).toBe(true);
     expect(ember.providers()).toEqual([]);
   });
 
-  it('keeps an existing Anthropic setup working, without copying the key or switching children on', async () => {
+  it('picks up an Anthropic key the server was started with, without copying it, switching Ember on or switching children on', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-test-'));
     const app = await buildApp({ dbFile: ':memory:', disableJobs: true, anthropicApiKey: KEY, dataDir, webDist: path.join(dataDir, 'no-web') });
     try {
       const { ember } = assistantState(app);
       const config = ember.config();
       const [provider] = ember.providers();
-      expect(config.enabled).toBe(true);
+      // A new household: the provider is ready, but Ember stays off until an admin agrees (ember-privacy.test.ts
+      // covers a household from before Ember 2.0, which keeps Ember on).
+      expect(config.enabled).toBe(false);
+      expect(ember.consent()).toBeNull();
       expect(provider).toMatchObject({ kind: 'anthropic', location: 'cloud', apiKey: '' });
       expect(config.routing.economy).toEqual({ providerId: provider.id, model: provider.models[0].id });
       expect(config.access.adultsByDefault).toBe(true);
