@@ -77,3 +77,11 @@
 .emb-transcript__msg--user { background: var(--surface-2, var(--surface)); }
 .emb-transcript__msg.is-flagged { border-color: var(--warning, var(--accent)); }
 .emb-transcript__who { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-1); }
+
+/* The privacy note an admin reads before Ember is switched on. */
+.emb-note { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-4); }
+.emb-note p { margin: 0; }
+.emb-note ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--space-1); }
+.emb-note__heading { margin: 0 0 var(--space-1); font-size: var(--text-md, 1rem); }
+.emb-note__small { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+.emb-note__record { margin: 0; }

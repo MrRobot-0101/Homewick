@@ -2,6 +2,28 @@
 
 ## 0.9.1
 
+**Ember sends less, and is off until an admin agrees** (from a data protection review)
+
+- **Ember is off in a new household.** An admin switches it on by reading a short privacy note and
+  agreeing, in the guided setup's new optional step "Ember, the AI assistant" or in Settings → Ember AI. The note
+  says what is sent, what is never sent, where it goes (on Homewick Cloud: Anthropic, in the United States), how
+  children are handled and how long chats are kept. Homewick records which admin agreed, when, and to which
+  version, on your own server.
+- **Nothing reaches an AI model before that**: not chat, AI-written briefings, moderation or planning in chat,
+  whatever "Allow cloud AI providers" or anyone's own settings say.
+- **Homewick Cloud households already running:** Ember is switched off by this update until an admin agrees.
+  Nothing is deleted, and chats stay for their retention period.
+- **Self-hosted households that added their own AI provider:** Ember carries on, and admins are asked to read the
+  note once in Settings → Ember AI.
+- **No dates of birth.** Ember gets a child's age in whole years, no age for a grown-up, and "birthday on 3 May"
+  without the year. It is no longer told "Turning 9" by Occasions.
+- **No household name** (often a surname) in chat or AI-written briefings.
+- **Allergies and diets are not shared with Ember** unless an admin switches on "Let Ember see allergies and
+  diets" and agrees to that separately. Off, Ember reminds people to check ingredients. Homewick's own meal check
+  still refuses a clashing meal either way.
+- **No saved addresses or vehicle registrations.** Asked for the home address, Ember links to the In an emergency
+  page. Saved places are sent by name only.
+
 **Privacy: children, and what a phone keeps** (from a data protection review)
 
 - **Offers and deals are for grown-ups.** A child's account is no longer shown Exclusive Offers, Free Tickets or

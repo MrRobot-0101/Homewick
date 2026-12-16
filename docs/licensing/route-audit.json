@@ -439,6 +439,8 @@
     "PATCH /api/vehicles/:id/services/:serviceId": "Plus: vehicles.manage",
     "POST /api/admin/backups/restore-test": "Free",
     "POST /api/admin/backups/run": "Free",
+    "POST /api/admin/ember/consent": "Free",
+    "POST /api/admin/ember/consent/dietary": "Free",
     "POST /api/admin/ember/diagnostics": "Plus: ember.aiProviders",
     "POST /api/admin/ember/providers": "Plus: ember.aiProviders",
     "POST /api/admin/ember/providers/:id/test": "Plus: ember.aiProviders",

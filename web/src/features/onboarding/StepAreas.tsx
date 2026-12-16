@@ -24,6 +24,10 @@ import { ConnectStep } from '../smarthome/Setup';
 import { GoogleCalendar } from '../settings/home/GoogleCalendar';
 import { BinsSection } from '../settings/home/BinsSection';
 import { IntegrationsSection } from '../settings/IntegrationsSection';
+import { ErrorNote } from '../settings/components';
+import { useEmberAdmin } from '../ember-admin/data';
+import { EmberSwitch } from '../ember-admin/EmberConsent';
+import '../ember-admin/ember-admin.css';
 import '../vehicles/vehicles.css';
 import '../pets/pets.css';
 import '../house/house.css';
@@ -199,5 +203,25 @@ function HomeAssistantConnect() {
       <ConnectStep status={q.data.status} onConnected={() => void q.refetch()} />
       {q.data.status.configured && <p className="muted onb-small">Connected. Finish in Smart home → Set-up.</p>}
     </div>
+  );
+}
+
+/**
+ * Ember is optional and starts off. Switching it on here shows the same privacy note, and asks for the same
+ * yes, as Settings → Ember AI. Skipping the step leaves it off.
+ */
+export function EmberStep() {
+  const q = useEmberAdmin();
+  if (q.isLoading) return <LoadingBlock />;
+  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  return (
+    <Card className="onb-area">
+      <p>
+        Ember is Homewick’s helper. It can write a short briefing and answer questions about your calendar, lists and meals. With an AI provider it can also chat, and then some of your
+        household’s information is sent to that provider.
+      </p>
+      <p className="muted">Everything else in Homewick works without it. You can switch it on or off later in Settings → Ember AI.</p>
+      <EmberSwitch state={q.data} />
+    </Card>
   );
 }

@@ -18,6 +18,7 @@ import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter,
 import type { EndpointCheck } from './endpoint.js';
 import type { CloudAi } from './cloud.js';
 import { entitled } from '../../../core/licensing/index.js';
+import { CONSENT_MESSAGE, hasConsent } from '../consent.js';
 
 /** Said when an AI model would be needed on an installation without Plus. */
 export const PLUS_AI_MESSAGE = 'Chatting with an AI model is part of Homewick Plus. I can still answer everyday questions from your household’s own information.';
@@ -118,6 +119,8 @@ export class ProviderService {
   /** The model reference, if its provider exists, is switched on and allowed here. */
   usable(ref: EmberModelRef | null, allowCloud: boolean): ModelCall | null {
     if (!ref) return null;
+    // Until an admin has agreed to Ember's privacy note, no model is usable: local or cloud, for anyone (consent.ts).
+    if (!hasConsent(this.deps.store)) return null;
     const row = this.deps.store.provider(ref.providerId);
     if (!row || !row.enabled || !ref.model) return null;
     if (row.location === 'cloud' && !allowCloud) return null;
@@ -160,6 +163,8 @@ export class ProviderService {
   /** One model call with the provider's rate limit and retries. Retries only when nothing reached the person yet. */
   async call(c: ModelCall, request: ChatRequest, onText?: (delta: string) => void): Promise<ChatResult> {
     if (!entitled(this.deps.app, 'ember.aiChat')) throw new ProviderError('unsupported', PLUS_AI_MESSAGE);
+    // Belt and braces: a call built some other way is refused here too.
+    if (!hasConsent(this.deps.store)) throw new ProviderError('unsupported', CONSENT_MESSAGE);
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const retries = Math.min(2, Math.max(0, c.row.retries));
     for (let attempt = 0; ; attempt++) {

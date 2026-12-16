@@ -360,7 +360,8 @@ describe('assistant module', () => {
       expect(system[0].cache_control).toEqual({ type: 'ephemeral' });
       expect(system[0].text).toContain('You are Ember');
       expect(system[1].cache_control).toBeUndefined();
-      expect(system[1].text).toContain('Test Family');
+      // The household name is often a surname: it is never sent (ember-privacy.test.ts).
+      expect(system[1].text).not.toContain('Test Family');
       expect(system[1].text).toContain('Sunday 6 December 2026, 14:30');
       expect(system[1].text).toContain('Tue 8 Dec = 2026-12-08');
       expect(system[1].text).toContain('Alex');

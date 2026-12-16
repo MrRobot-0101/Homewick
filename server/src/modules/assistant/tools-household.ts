@@ -86,6 +86,9 @@ import type {
 } from '@homewick/shared';
 import { addDays, weekday } from '../../core/util.js';
 import { daysBetween, isoLocal, oneLine, plural, shortDate } from './format.js';
+import { DIETARY_NOT_SHARED, plainDislike } from './minimise.js';
+import { dietaryShared } from './consent.js';
+import { assistantState } from './state.js';
 import {
   AREA_LABELS,
   DAY,
@@ -168,6 +171,12 @@ async function attempt(problems: string[], step: () => Promise<void>): Promise<v
 
 const link = (label: string, url: string, kind: AssistantAction['kind'] = 'link'): AssistantAction => ({ kind, label: oneLine(label, 120), url });
 
+/** How Occasions words an age ("Turning 9"). With the birthday's day it would give away the year of birth. */
+const TURNING = /^Turning \d+$/;
+
+/** Is "Let Ember see allergies and diets" on, with its consent recorded? Off unless an admin agreed (consent.ts). */
+const sharesDietary = (ctx: ToolContext): boolean => dietaryShared(assistantState(ctx.app).ember);
+
 const NO_INPUT: ToolDef['schema'] = { type: 'object', properties: {}, additionalProperties: false };
 
 /* ─────────────────────────────────── Meals ─────────────────────────────────── */
@@ -186,7 +195,11 @@ const ALLERGY_WORDS = {
 /** Ember's standing rule for food and allergies, sent with meal data. */
 const NEVER_SAFE = 'Never tell anyone a meal is safe or allergy-free: say what is known (allergen found, labels checked by a grown-up, or ingredients not known) and to check the labels before serving.';
 
-function mealLite(m: PlannedMeal, names: Map<ID, string>): Record<string, unknown> {
+/**
+ * `dietary` false (allergies and diets not shared with Ember): the warnings and the allergy check are left out, and
+ * so is a note that reads like a health note ("no nuts for Sam").
+ */
+function mealLite(m: PlannedMeal, names: Map<ID, string>, dietary: boolean): Record<string, unknown> {
   return {
     date: m.date,
     day: shortDate(m.date),
@@ -196,9 +209,9 @@ function mealLite(m: PlannedMeal, names: Map<ID, string>): Record<string, unknow
     ...(m.eaterIds.length ? { for: m.eaterIds.map((id) => names.get(id) ?? 'someone') } : m.unassigned ? { for: 'nobody yet — the person it was for has left; a grown-up can choose who is eating' } : {}),
     ...(m.recipe?.totalMinutes ? { minutes: m.recipe.totalMinutes } : {}),
     ...(m.estimatedCost !== null ? { roughCost: gbp(m.estimatedCost) } : {}),
-    ...(m.note ? { note: oneLine(m.note, 100) } : {}),
-    ...(m.warnings.length ? { warnings: m.warnings.map((w) => oneLine(w.message, 120)) } : {}),
-    ...(m.safetyNote && m.allergyInfo ? { allergyCheck: ALLERGY_WORDS[m.allergyInfo] } : {}),
+    ...(m.note && (dietary || plainDislike(m.note)) ? { note: oneLine(m.note, 100) } : {}),
+    ...(dietary && m.warnings.length ? { warnings: m.warnings.map((w) => oneLine(w.message, 120)) } : {}),
+    ...(dietary && m.safetyNote && m.allergyInfo ? { allergyCheck: ALLERGY_WORDS[m.allergyInfo] } : {}),
   };
 }
 
@@ -212,11 +225,20 @@ function foodLite(i: Pick<InventoryItem, 'name' | 'place' | 'quantity' | 'unit' 
   };
 }
 
-const requestLite = (r: MealRequest, names: Map<ID, string>) => ({
+const requestLite = (r: MealRequest, names: Map<ID, string>, dietary: boolean) => ({
   meal: oneLine(r.title, 100),
   askedBy: whoIs(names, r.memberId) ?? 'someone',
-  ...(r.note ? { note: oneLine(r.note, 100) } : {}),
+  ...(r.note && (dietary || plainDislike(r.note)) ? { note: oneLine(r.note, 100) } : {}),
 });
+
+/** The standing rule sent with meal data: the allergy rule when allergies are shared, else that they are not. */
+/** Dislikes Ember may see: all of them when dietary needs are shared, else only the ones that are plainly not health notes. */
+const dislikesFor = (dislikes: string[], dietary: boolean): string[] => (dietary ? dislikes : dislikes.filter(plainDislike)).slice(0, 12);
+
+/** Why a meal was not planned, when the real reason would say who has an allergy or a diet. */
+const LEFT_OUT_NOT_SHARED = 'Left out by Homewick’s own allergy and diet check. The reason is shown on the Meals page; you are not told it.';
+
+const dietaryRule = (dietary: boolean): Record<string, string> => (dietary ? { allergyRule: NEVER_SAFE } : { dietaryNeeds: DIETARY_NOT_SHARED });
 
 const recipes = (ctx: ToolContext): Promise<RecipeSummary[]> =>
   memo(ctx, 'meals.recipes', async () => arr(need(await call<RecipeSummary[]>(ctx, 'GET', '/api/meals/recipes'), 'meals')));
@@ -429,7 +451,8 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(i.endDate && i.endDate !== i.date ? { until: i.endDate } : {}),
             ...(i.time ? { time: i.time } : {}),
             what: oneLine(i.title, 120),
-            ...(i.detail ? { detail: oneLine(i.detail, 120) } : {}),
+            // "Turning 9" beside the day would add up to a date of birth: left out (minimise.ts).
+            ...(i.detail && !TURNING.test(i.detail) ? { detail: oneLine(i.detail, 120) } : {}),
             area: AREA_LABELS[i.module as ModuleKey] ?? i.module,
             ...(i.memberIds.length ? { who: i.memberIds.map((id) => names.get(id) ?? 'someone') } : {}),
           })),
@@ -456,15 +479,16 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     },
     async run(input: { view?: 'week' | 'today' | 'use_it_up'; weekStart?: string }, ctx) {
       const names = memberNames(ctx);
+      const dietary = sharesDietary(ctx);
       if (input.view === 'today') {
         const t = need(await call<MealsToday>(ctx, 'GET', '/api/meals/today'), 'meals');
         return {
           data: {
-            allergyRule: NEVER_SAFE,
+            ...dietaryRule(dietary),
             date: t.date,
-            tonight: t.tonight ? mealLite(t.tonight, names) : 'Nothing planned for tonight',
+            tonight: t.tonight ? mealLite(t.tonight, names, dietary) : 'Nothing planned for tonight',
             ...(t.cook ? { cook: t.cook.name } : {}),
-            ...(arr(t.meals).length > 1 ? { allToday: t.meals.map((m) => mealLite(m, names)) } : {}),
+            ...(arr(t.meals).length > 1 ? { allToday: t.meals.map((m) => mealLite(m, names, dietary)) } : {}),
             ...(arr(t.defrost).length ? { takeOutOfTheFreezer: t.defrost.map((d) => oneLine(d.name, 60)) } : {}),
             ...(arr(t.expiringSoon).length ? { useSoon: t.expiringSoon.slice(0, 12).map(foodLite) } : {}),
             tomorrow: t.tomorrow ? oneLine(t.tomorrow.title, 100) : 'Nothing planned for tomorrow',
@@ -477,6 +501,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         const items = arr(u.items);
         return {
           data: {
+            ...(dietary ? {} : dietaryRule(false)),
             needsUsing: items.slice(0, 25).map(foodLite),
             ...(items.length === 0 ? { note: 'Nothing in the house needs using up soon.' } : {}),
             recipesThatUseIt: arr(u.recipes)
@@ -485,7 +510,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
                 recipe: oneLine(r.recipe.title, 100),
                 uses: r.uses.slice(0, 6),
                 ...(r.recipe.totalMinutes ? { minutes: r.recipe.totalMinutes } : {}),
-                ...(r.warnings.length ? { warnings: r.warnings.map((w) => oneLine(w.message, 120)) } : {}),
+                ...(dietary && r.warnings.length ? { warnings: r.warnings.map((w) => oneLine(w.message, 120)) } : {}),
               })),
           },
         };
@@ -497,11 +522,11 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const noDinner = Array.from({ length: 7 }, (_v, i) => addDays(w.weekStart, i)).filter((d) => d >= ctx.today && !dinners.has(d));
       return {
         data: {
-          allergyRule: NEVER_SAFE,
+          ...dietaryRule(dietary),
           weekStart: w.weekStart,
           weekEnd: w.weekEnd,
           today: ctx.today,
-          meals: meals.slice(0, 30).map((m) => mealLite(m, names)),
+          meals: meals.slice(0, 30).map((m) => mealLite(m, names, dietary)),
           ...(noDinner.length ? { noDinnerPlanned: noDinner.map(shortDate) } : {}),
           ...(w.cost?.plannedMeals
             ? {
@@ -514,7 +539,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
                 },
               }
             : {}),
-          ...(arr(w.requests).length ? { askedFor: w.requests.slice(0, 15).map((r) => requestLite(r, names)) } : {}),
+          ...(arr(w.requests).length ? { askedFor: w.requests.slice(0, 15).map((r) => requestLite(r, names, dietary)) } : {}),
         },
       };
     },
@@ -536,15 +561,18 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       const c = need(await call<PlanningContext>(ctx, 'GET', '/api/meals/planning-context', { query: { weekStart } }), 'meal planning');
       const eaterNames = new Map(arr(c.eaters).map((e) => [e.id, e.name]));
       const titles = new Map(arr(c.recipes).map((r) => [r.id, r.title]));
+      const dietary = sharesDietary(ctx);
+      // Allergies and diets not shared: a recipe that does not suit someone is not offered at all, so nothing says whom.
+      const offered = dietary ? arr(c.recipes) : arr(c.recipes).filter((r) => r.unsuitableFor.length === 0);
       // Recipes that suit everyone first, favourites before the rest: if the list is long, the tail matters least.
-      const sorted = [...arr(c.recipes)].sort(
+      const sorted = [...offered].sort(
         (a, b) => a.unsuitableFor.length - b.unsuitableFor.length || Number(b.favourite || b.favouriteOf.length > 0) - Number(a.favourite || a.favouriteOf.length > 0) || a.title.localeCompare(b.title),
       );
       const LIMIT = 45;
       const useFirst = arr(c.inventory).filter((i) => i.state !== 'ok' && i.state !== 'none');
       return {
         data: {
-          allergyRule: NEVER_SAFE,
+          ...dietaryRule(dietary),
           weekStart: c.weekStart,
           weekEnd: c.weekEnd,
           today: c.today,
@@ -553,9 +581,10 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
           eaters: arr(c.eaters).map((e) => ({
             name: e.name,
             ...(e.role === 'child' ? { child: true } : {}),
-            ...(e.allergies.length || e.otherAllergies.length ? { allergies: [...e.allergies, ...e.otherAllergies] } : {}),
-            ...(e.diets.length ? { diets: e.diets } : {}),
-            ...(e.dislikes.length ? { dislikes: e.dislikes.slice(0, 12) } : {}),
+            // Health information: only with "Let Ember see allergies and diets" on (consent.ts).
+            ...(dietary && (e.allergies.length || e.otherAllergies.length) ? { allergies: [...e.allergies, ...e.otherAllergies] } : {}),
+            ...(dietary && e.diets.length ? { diets: e.diets } : {}),
+            ...(dislikesFor(e.dislikes, dietary).length ? { dislikes: dislikesFor(e.dislikes, dietary) } : {}),
             ...(e.favouriteRecipeIds.length ? { favourites: e.favouriteRecipeIds.map((id) => titles.get(id)).filter(Boolean).slice(0, 8) } : {}),
           })),
           recipes: sorted.slice(0, LIMIT).map((r) => ({
@@ -567,7 +596,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(r.contains.length ? { contains: r.contains } : {}),
             ...(r.allergyInfo === 'verified' ? { labels: 'checked by a grown-up' } : r.allergyInfo === 'unknown' ? { labels: 'ingredients not known' } : {}),
             ingredients: r.ingredients.slice(0, 6),
-            ...(r.unsuitableFor.length ? { doesNotSuit: r.unsuitableFor.map((id) => eaterNames.get(id) ?? 'someone') } : {}),
+            ...(dietary && r.unsuitableFor.length ? { doesNotSuit: r.unsuitableFor.map((id) => eaterNames.get(id) ?? 'someone') } : {}),
           })),
           ...(sorted.length > LIMIT ? { recipesNote: `Showing ${LIMIT} of ${sorted.length} recipes.` } : {}),
           ...(sorted.length === 0 ? { recipesNote: 'The family has no saved recipes yet — a grown-up can add some (or the starter set) under Meals → Recipes.' } : {}),
@@ -581,7 +610,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             weekday: e.weekday,
             ...(e.busy ? { busy: true, on: e.events.slice(0, 3).map((ev) => oneLine(ev.title, 50)) } : {}),
           })),
-          ...(arr(c.requests).length ? { askedFor: c.requests.slice(0, 15).map((r) => requestLite(r, memberNames(ctx))) } : {}),
+          ...(arr(c.requests).length ? { askedFor: c.requests.slice(0, 15).map((r) => requestLite(r, memberNames(ctx), dietary)) } : {}),
         },
       };
     },
@@ -625,6 +654,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       ctx,
     ) {
       const replace = input.replace === true;
+      const dietary = sharesDietary(ctx);
+      // Not shared: a line from the planner is passed on only when it says nothing about allergies or diets.
+      const sayable = (line: string): boolean => dietary || plainDislike(line);
       const reasons = new Map<string, string>();
       let drafts: ProposedMealInput[];
       let plannerNotes: string[] = [];
@@ -648,9 +680,9 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
       } else {
         const weekStart = input.weekStart ? requireDate(input.weekStart, 'weekStart') : weekStartOf(ctx, ctx.today);
         const proposal = need(await call<PlanProposal>(ctx, 'POST', '/api/meals/plan/propose', { body: { weekStart, replace } }), 'meal planning');
-        plannerNotes = arr(proposal.notes).map((n) => oneLine(n, 200));
+        plannerNotes = arr(proposal.notes).filter(sayable).map((n) => oneLine(n, 200));
         drafts = arr(proposal.meals).map((m) => {
-          if (m.reason) reasons.set(`${m.date}|${m.slot}`, m.reason);
+          if (m.reason && sayable(m.reason)) reasons.set(`${m.date}|${m.slot}`, m.reason);
           return { date: m.date, slot: m.slot, servings: m.servings, ...(m.recipeId ? { recipeId: m.recipeId } : { title: m.title }), ...(m.cookId ? { cookId: m.cookId } : {}) };
         });
         costLine = {
@@ -678,16 +710,16 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         day: shortDate(s.date),
         slot: s.slot,
         meal: oneLine(s.title, 100),
-        why: oneLine(s.reason, 200),
+        why: dietary ? oneLine(s.reason, 200) : LEFT_OUT_NOT_SHARED,
         // Free text (or a recipe with no ingredients) cannot be checked, so it is not planned for someone with an allergy.
-        ...(UNCHECKED.test(s.reason) ? { note: 'Homewick could not check this one against the allergies, so it was not planned. A grown-up can still add it on the Meals page, where the warning is shown.' } : {}),
+        ...(dietary && UNCHECKED.test(s.reason) ? { note: 'Homewick could not check this one against the allergies, so it was not planned. A grown-up can still add it on the Meals page, where the warning is shown.' } : {}),
       }));
       for (const meal of arr(result.applied)) {
         // Belt and braces: if a meal that clashes with an allergy was written all the same, take it out again.
         const allergy = meal.warnings.find((w) => w.kind === 'allergy');
         if (allergy) {
           await call(ctx, 'DELETE', `/api/meals/plan/${enc(meal.id)}`);
-          leftOut.push({ date: meal.date, day: shortDate(meal.date), slot: meal.slot, meal: oneLine(meal.title, 100), why: oneLine(allergy.message, 200) });
+          leftOut.push({ date: meal.date, day: shortDate(meal.date), slot: meal.slot, meal: oneLine(meal.title, 100), why: dietary ? oneLine(allergy.message, 200) : LEFT_OUT_NOT_SHARED });
         } else applied.push(meal);
       }
       const dietWarnings = arr(result.warnings).filter((w) => w.kind === 'diet' && applied.some((m) => m.date === w.date && m.slot === w.slot));
@@ -712,7 +744,12 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             ...(reasons.get(`${m.date}|${m.slot}`) ? { why: oneLine(reasons.get(`${m.date}|${m.slot}`) as string, 140) } : {}),
           })),
           ...(leftOut.length ? { leftOut, tell: 'Tell the person which meals were left out and why. Do not say they were planned.' } : {}),
-          ...(dietWarnings.length ? { dietWarnings: dietWarnings.map((w) => ({ date: w.date, meal: oneLine(w.title, 80), warning: oneLine(w.message, 140) })) } : {}),
+          ...(dietary ? {} : dietaryRule(false)),
+          ...(dietWarnings.length
+            ? dietary
+              ? { dietWarnings: dietWarnings.map((w) => ({ date: w.date, meal: oneLine(w.title, 80), warning: oneLine(w.message, 140) })) }
+              : { checkOnTheMealsPage: `Homewick has a warning about ${plural(dietWarnings.length, 'meal')} it planned. Tell the person to look at the Meals page, where the warnings are shown.` }
+            : {}),
           ...(plannerNotes.length ? { notes: plannerNotes } : {}),
           ...costLine,
         },
@@ -1163,7 +1200,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     area: 'occasions',
     label: 'Checking the occasions…',
     description:
-      "Birthdays, anniversaries, Christmas and the family's other occasions that are coming up (default: the next 60 days), soonest first: the date, how long to go, the age or number of years, and how the presents are coming along — counting only presents the person asking is allowed to know about (never their own).",
+      "Birthdays, anniversaries, Christmas and the family's other occasions that are coming up (default: the next 60 days), soonest first: the date, how long to go, the number of years for an anniversary (never anyone's age), and how the presents are coming along — counting only presents the person asking is allowed to know about (never their own).",
     schema: {
       type: 'object',
       properties: { days: { type: 'integer', minimum: 1, maximum: 366, description: 'How many days ahead to look (default 60).' } },
@@ -1179,7 +1216,8 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
           occasions: soon.slice(0, 30).map((o) => ({
             occasion: oneLine(o.title, 100),
             ...dated(ctx, o.nextDate as IsoDate),
-            ...(o.yearsLabel ? { milestone: o.yearsLabel } : {}),
+            // An anniversary's "12 years" is fine; a birthday's "Turning 9" beside its day is a date of birth.
+            ...(o.yearsLabel && o.kind !== 'birthday' ? { milestone: o.yearsLabel } : {}),
             ...(o.memberIds.length ? { about: o.memberIds.map((id) => names.get(id) ?? 'someone') } : {}),
             ...(o.gifts
               ? {
@@ -1738,14 +1776,15 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
     area: 'house',
     label: 'Finding the emergency details…',
     description:
-      "Who to ring and where things are when something goes wrong at home: the home's address to read out, emergency and useful numbers (gas emergency, power cut, water, the family's own), and where the stopcock, fuse box and gas valve are. Anyone can ask, children included. If someone is in danger, tell them to ring 999 first.",
+      "Who to ring and where things are when something goes wrong at home: emergency and useful numbers (gas emergency, power cut, water, the family's own), and where the stopcock, fuse box and gas valve are. Anyone can ask, children included. If someone is in danger, tell them to ring 999 first.",
     schema: NO_INPUT,
     async run(_input, ctx) {
       const e = need(await call<HouseEmergencyInfo>(ctx, 'GET', '/api/house/emergency'), 'the emergency page');
       return {
         data: {
           inDanger: 'Ring 999.',
-          address: e.address ? oneLine(e.address, 200) : 'Not saved yet',
+          // The home's address stays in Homewick: the person reads it from the page this links to.
+          address: e.address ? 'Saved in Homewick. It is on the In an emergency page (Our home), which the link under your reply opens: tell the person to read it from there.' : 'Not saved yet',
           numbers: arr(e.numbers)
             .filter((n) => n.number)
             .slice(0, 25)
@@ -1755,6 +1794,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
             .slice(0, 25)
             .map((p) => ({ what: oneLine(p.label, 60), where: oneLine(p.where, 160) })),
         },
+        actions: [link('Open In an emergency', '/house/emergency')],
       };
     },
   },
@@ -1997,7 +2037,7 @@ export const HOUSEHOLD_TOOLS: ToolDef[] = [
         vehicles: shown.slice(0, 8).map((v) => ({
           name: v.nickname,
           car: [v.year, v.make, v.model].filter(Boolean).join(' ') || undefined,
-          ...(v.registration ? { registration: v.registration } : {}),
+          // The registration is not sent: the nickname, make and model are enough to tell the cars apart.
           fuel: v.fuel,
           ...(v.battery ? { battery: batteryLite(ctx, v.battery) } : {}),
           ...(v.tonight ? { chargingTonight: chargePlanLite(ctx, v.tonight) } : {}),

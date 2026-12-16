@@ -4,6 +4,7 @@ import type {
   EmberAdminState,
   EmberCloudAllowance,
   EmberConfig,
+  EmberConsentState,
   EmberDiagnostics,
   EmberMemberAccess,
   EmberMemberAccessInput,
@@ -68,6 +69,29 @@ export function useSaveConfig() {
       qc.setQueryData<EmberAdminState>(emberAdminKeys.state, (s) => (s ? { ...s, config } : s));
       void invalidate();
     },
+    onError: toastError,
+  });
+}
+
+/** An admin has read Ember's privacy note and agrees; `enable` switches Ember on as well. */
+export function useAgreeToEmber() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ version, enable }: { version: string; enable: boolean }) => api.post<EmberConsentState>('/api/admin/ember/consent', { version, accept: true, enable }),
+    onSuccess: (_c, v) => {
+      if (v.enable) toast('Ember is on', 'success');
+      void invalidate();
+    },
+    onError: toastError,
+  });
+}
+
+/** An admin agrees to share allergies and diets with Ember (health information: its own yes). */
+export function useAgreeToDietary() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ version }: { version: string }) => api.post<EmberConsentState>('/api/admin/ember/consent/dietary', { version, accept: true }),
+    onSuccess: () => void invalidate(),
     onError: toastError,
   });
 }

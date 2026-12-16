@@ -1834,5 +1834,6 @@ export * from './a11y.js';
 export * from './offline.js';
 export * from './widgets.js';
 export * from './ember.js';
+export * from './ember-disclaimer.js';
 export * from './licence.js';
 export * from './planner.js';

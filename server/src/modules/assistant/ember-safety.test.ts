@@ -312,7 +312,8 @@ describe('Access and confirmations, end to end', () => {
     const done = res.at(-1) as Extract<AssistantStreamEvent, { type: 'done' }>;
     expect(done.message.text).toContain('Samaritans');
     expect(seen).toHaveLength(0);
-    const activity = JSON.stringify(state.ember.activity());
+    // The admin's own settings changes (agreeing to the privacy note) are in the log under their name; the check is not.
+    const activity = JSON.stringify(state.ember.activity().filter((a) => a.kind !== 'settings'));
     expect(activity).not.toContain('kill');
     expect(activity).not.toContain(t.admin.id);
   });

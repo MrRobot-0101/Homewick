@@ -8,6 +8,7 @@ import type {
   EmberPendingAction,
   EmberActivity,
   EmberConfig,
+  EmberConsent,
   EmberMemory,
   EmberMemoryScope,
   EmberModel,
@@ -144,8 +145,11 @@ export const emberMigrations: Migration[] = [
 ];
 
 export const DEFAULT_CONFIG: EmberConfig = {
-  /** The household switch. On: built-in answers and rules-based briefings work without any AI set up. */
-  enabled: true,
+  /**
+   * The household switch. Off until an admin has read Ember's privacy note and agreed (consent.ts). On: built-in
+   * answers and rules-based briefings work without any AI set up.
+   */
+  enabled: false,
   currency: 'GBP',
   routing: { mode: 'auto', builtInFirst: true, economy: null, advanced: null, fallbacks: [] },
   limits: {
@@ -164,7 +168,7 @@ export const DEFAULT_CONFIG: EmberConfig = {
   access: { adultsByDefault: true },
   safeguarding: { providerModeration: false, moderationProviderId: null, requireModerationForChildren: false },
   tools: { money: false, smarthome: false, disabled: [] },
-  privacy: { memory: true, retentionDays: 90, allowCloud: true },
+  privacy: { memory: true, retentionDays: 90, allowCloud: true, shareDietary: false },
   briefings: { aiWritten: false },
 };
 
@@ -337,6 +341,20 @@ export function createEmberStore(db: Database.Database) {
     },
     saveSafety(s: EmberSafetySettings): void {
       store.putJson('safety', s);
+    },
+    /** The record that an admin agreed to Ember's privacy note (consent.ts), or null. */
+    consent(): EmberConsent | null {
+      return store.getJson<EmberConsent>('consent');
+    },
+    saveConsent(c: EmberConsent | null): void {
+      store.putJson('consent', c);
+    },
+    /** The separate yes for sharing allergies and diets; null when it has not been given, or was withdrawn. */
+    dietaryConsent(): Omit<EmberConsent, 'kind'> | null {
+      return store.getJson<Omit<EmberConsent, 'kind'>>('dietaryConsent');
+    },
+    saveDietaryConsent(c: Omit<EmberConsent, 'kind'> | null): void {
+      store.putJson('dietaryConsent', c);
     },
 
     /* ── providers ── */
