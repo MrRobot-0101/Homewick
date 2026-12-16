@@ -21,11 +21,13 @@ by the server on every request; the app only explains it.
 | | Admin (parent) | Grown-up | Child | Wall display |
 |---|---|---|---|---|
 | Use the household's areas | yes | yes | not grown-ups-only areas | dashboard only, read-mostly |
-| Approve, pair, rename or remove devices | yes, with PIN | no | no | no |
+| Approve, pair or remove devices | yes, with PIN | no | no | no |
+| Rename a device | yes | no | no | no |
 | Add or remove someone, invite, PIN reset links | yes, with PIN | no | no | no |
 | Set or remove a child's PIN, change roles | yes, with PIN | no | no | no |
 | Security settings (children's PINs required) | yes, with PIN | no | no | no |
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
+| Download the household export | yes, with PIN | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
 
 "With PIN" means the admin types their own PIN for that action, in the same
@@ -60,16 +62,37 @@ away.
 
 ### Wrong PINs
 
-| Where | Limit | Then |
+Every wrong PIN is counted three ways, and the counts are kept in the
+database, so restarting the server forgets nothing.
+
+| What is counted | Limit | Then |
 |---|---|---|
-| Signing in, step-up, confirming a security action | 5 wrong for one person in 15 minutes | that person paused 1 minute, doubling each time, up to 1 hour |
-| … from one address | 15 wrong | that address paused 5 minutes, doubling, up to a day |
-| Asking from a device nobody has approved (name and PIN) | 5 per hour per address, 5 per person, 30 overall | paused 15 minutes, doubling, up to a day |
+| One person, on one device | 5 wrong in 15 minutes | that person is paused on that device for 1 minute, doubling each time, up to 1 hour |
+| One person, on one device, in a day | 20 wrong | that person's PIN is **blocked on that device for a day**, and the admins are told |
+| One person, on every device | 15 wrong in 15 minutes | that person is paused everywhere for 5 minutes, doubling, up to 1 hour |
+| One device, whoever it tries | 15 wrong in 15 minutes | all PIN entry on that device is paused for 5 minutes, doubling, up to a day |
+| Asking from a device nobody has approved (name and PIN) | 5 wrong per connection in an hour, 5 per person | paused 15 minutes, doubling, up to a day |
+| … across every connection | 120 wrong in an hour | that way in is paused for 5 minutes (it does not grow) |
 | Typing pairing codes | 5 wrong per parent session | paused 5 minutes |
+| Wrong setup codes on a new household | 10 per connection in an hour, 100 overall | refused for the rest of the hour |
+
+This applies to signing in, step-up on a wall display, and confirming a
+security action. A right PIN ends the run of wrong ones, but it does not
+shorten the next pause or reset the day's count: signing in between guesses
+buys nothing. Both are forgotten after a day with no wrong PINs.
+
+Because the first count is per device, a child at the wall display or on a
+tablet cannot pause a parent on the parent's own phone. A PIN that is blocked
+on one device still works on the person's other devices. An admin can end a
+block early by sending that person a **PIN reset link** (Settings → Family); a
+new PIN chosen with a link clears their counts.
 
 The limits for unapproved devices are kept separately, so someone who only
 knows the address cannot lock a parent out of their own phone. An unknown name
-and a wrong PIN get the same answer after the same amount of work.
+and a wrong PIN get the same answer after the same amount of work, whether or
+not that person is paused. A connection is one IPv4 address or one IPv6 /64.
+Pairing codes that nobody types in have their own ceiling (200 waiting at
+once) and never use up the 30 requests that can wait for a parent's answer.
 
 ## Trusted devices
 
@@ -113,7 +136,7 @@ first-run setup (the household's first device) and a
 On approval the device collects, once, a random 256-bit credential in an
 `HttpOnly`, `SameSite=Strict` cookie (`homewick_device`, `Secure` over HTTPS
 and always on the `PUBLIC_URL` address when that is `https://`, 400 days,
-renewed as it is used). The server keeps only its SHA-256 hash. It
+renewed each time the app starts on that device). The server keeps only its SHA-256 hash. It
 must collect it within 24 hours of approval; the request token it used is
 spent in the same database statement, so it cannot be replayed.
 
@@ -184,9 +207,12 @@ When no admin has a trusted device (for example after the update below, if no
 admin was signed in anywhere), the server says so in its log every time it
 starts, with the command to run.
 
-For a new, empty installation, set `HOMEWICK_SETUP_TOKEN` in `.env` if the
-address is reachable by others before you finish setting it up: the first-run
-page then asks for that code.
+A new, empty installation asks for a **setup code** on its first-run page, so
+whoever finds the address first cannot set the household up as theirs. If you
+set `HOMEWICK_SETUP_TOKEN` in `.env`, that is the code. If you do not, Homewick
+makes one each time it starts and prints it in its log (`docker compose logs
+homewick`, a line beginning "This household has not been set up yet"); only
+someone who can read the server's log can see it.
 
 ## Updating an existing household
 
@@ -254,15 +280,19 @@ start with a message.
 | Set-up | `HOMEWICK_TRUST_PROXY` |
 |---|---|
 | Node.js route, proxy or `tailscale serve` on the same machine | leave unset (`loopback`) |
-| Docker, Caddy from `docker-compose.yml` | `172.30.57.10` |
-| Docker, Pangolin's connector (`newt`) from `docker-compose.yml` | `172.30.57.11` |
+| Docker, Caddy from `compose.yaml` | `172.30.57.10` |
+| Docker, Pangolin's connector (`newt`) from `compose.yaml` | `172.30.57.11` |
 | Docker, a proxy on the host (e.g. `tailscale serve`) | `172.30.57.1` (the network's gateway) |
 | A proxy elsewhere on the network (a NAS) | its address, e.g. `192.168.1.20` |
 
 The `172.30.57.x` addresses come from the optional `networks:` block at the
-bottom of `docker-compose.yml`, which gives the Compose network a fixed range
-and the optional proxies fixed addresses (turning it on needs
-`docker compose down` once; the data volumes are kept). For a proxy on the
+bottom of `compose.yaml` (uncomment it together with the proxy's own
+`networks:` lines in its service), which gives the Compose network the fixed
+range `172.30.57.0/24` and the optional Caddy and Pangolin services the
+addresses `172.30.57.10` and `172.30.57.11` (turning it on needs
+`docker compose down` once; the data volumes are kept). The gateway is
+`172.30.57.1`. When Caddy is used, also remove the `ports:` section from the
+`homewick` service, so Homewick is not reachable directly on port 4000. For a proxy on the
 host with Homewick in Docker, the gateway address is also where any other
 program on that machine connects from, so trust it only on a machine you
 control, and preferably publish Homewick's port on `127.0.0.1` only
@@ -325,6 +355,16 @@ refuses to start on a data folder that holds data and is not marked as a demo
 (it never opens a real household), and if anything above stops holding while it
 runs, devices need approval as in any household and the log says why.
 
+Every visitor signs in as the sample household, its admin included, on one
+shared server. So the demo server itself refuses what would spoil it for the
+next visitor or keep anything on its disk: no file or photo can be uploaded,
+no backup, restore test or export can be made, the people, their PINs and the
+sign-in rules stay as they are (no invites, no joining, nobody new), devices
+and wall displays cannot be removed or paired, and the storage limit, data
+providers, Ember's set-up and the licence cannot be changed. The nightly
+backup does not run. Everyday things (events, lists, chores, plans, colours)
+can be tried and are put back when the demo resets.
+
 ## Other protections
 
 - **Cross-site requests.** Every change must come from the household's own
@@ -341,7 +381,25 @@ runs, devices need approval as in any household and the log says why.
 - **Offline data.** When a browser stops being trusted, the app clears its
   cached household data and offline copies.
 - **Links that are spent once** (invites, reset and recovery links) are spent
-  in the same database transaction that uses them.
+  in the same database transaction that uses them. Their codes are stored as a
+  hash, like sessions and device credentials, and are left out of the request
+  log, as calendar feed keys are. A link is not spent if the request to trust
+  the device it was opened on cannot be made.
+- **A request names a path.** A request line that carries a whole address or
+  `*` is refused, like the unusual spellings above.
+- **What browsers are told.** Every answer says not to guess file types, not
+  to show Homewick inside another site's frame, and not to pass its addresses
+  to other sites. The app's pages carry a content security policy that runs
+  Homewick's own scripts only. Where `PUBLIC_URL` is `https://`, browsers are
+  told to use https only.
+- **Settings are checked before they are stored.** The household's settings
+  keep only what Homewick knows, each with the right type and size.
+- **Changing a PIN** signs that person out on every other device.
+- **Names are unique** in a household, so a request to trust a device says
+  plainly who it is for.
+- **The household export** needs the admin's PIN, and leaves out what belongs
+  to one person: Ember chats and what Ember knows about them, medicines,
+  private albums and private spending, unshared plans, notifications.
 
 ## Known limits
 

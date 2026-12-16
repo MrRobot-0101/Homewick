@@ -24,8 +24,8 @@ homewick.example.com {
 	# Caddy passes the original address and scheme on (X-Forwarded-*) and
 	# streams live updates without buffering. Homewick believes those headers
 	# only from an address HOMEWICK_TRUST_PROXY lists: in Docker, set
-	# HOMEWICK_TRUST_PROXY=172.30.57.10 and uncomment the "networks:" block in
-	# docker-compose.yml; outside Docker, the default (this machine) is enough.
+	# HOMEWICK_TRUST_PROXY=172.30.57.10 and uncomment the "networks:" block at
+	# the bottom of compose.yaml (and the caddy service's "networks:" lines); outside Docker, the default (this machine) is enough.
 	reverse_proxy homewick:4000
 
 	# Photo uploads can be large (Homewick accepts up to 40 MB per photo, 50 per

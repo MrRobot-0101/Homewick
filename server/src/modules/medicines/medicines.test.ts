@@ -8,7 +8,7 @@ import type { ActivityPage, DeletedItem, Medicine, MedicinePerson, MedicinesExpo
 import { buildApp } from '../../app.js';
 import { loadConfig } from '../../core/config.js';
 import { openDb, runMigrations } from '../../core/db.js';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, downloadExport } from '../../test/helpers.js';
 import { medicinesRuntime } from './index.js';
 import { doseState, possessive, scheduledOn } from './logic.js';
 import { medicineMigrations } from './schema.js';
@@ -472,7 +472,7 @@ describe('medicines: recently deleted and export', () => {
     expect(out.memberName).toBe('Jamie');
     expect(out.medicines.map((m) => [m.name, m.strength, m.logs.length, m.logs[0]!.note])).toEqual([['Sertraline', '50 mg tablet', 1, 'with toast']]);
 
-    const household = await t.app.inject({ method: 'GET', url: '/api/admin/export', headers: { cookie: h.admin } });
+    const household = await downloadExport(t.app, h.admin);
     expect(household.statusCode).toBe(200);
     const tar = zlib.gunzipSync(household.rawPayload).toString('utf8');
     expect(tar).toContain('Jamie');

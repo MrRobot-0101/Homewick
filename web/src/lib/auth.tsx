@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthStatus, Member, SessionRole } from '@homewick/shared';
 import { api, ApiRequestError } from './api';
@@ -30,6 +30,11 @@ export function outboxOwner(status: AuthStatus | undefined): string | null {
   if (!s) return null;
   if (s.member) return s.member.id;
   return s.role === 'display' ? `display:${s.display?.id ?? ''}` : null;
+}
+
+/** True when a session that was signed in has ended or been replaced by someone else (not on first load). */
+export function sessionEnded(previous: string | null | undefined, next: string | null): boolean {
+  return previous !== undefined && previous !== null && previous !== next;
 }
 
 /**
@@ -83,8 +88,25 @@ export function AuthProvider({
   const owner = outboxOwner(q.data);
   useEffect(() => outbox.setOwner(owner), [owner]);
 
+  // Whatever way a session ends (signed out elsewhere, removed by an admin, a different person signing in on this
+  // screen), what was kept for the last person goes: the page's copies and the offline caches.
+  const forgetPrivateData = () => {
+    qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth-status' });
+    void clearOfflineData();
+  };
+  const lastOwner = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    const on = () => qc.invalidateQueries({ queryKey: ['auth-status'] });
+    if (q.data === undefined) return;
+    if (sessionEnded(lastOwner.current, owner)) forgetPrivateData();
+    lastOwner.current = owner;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owner, q.data]);
+
+  useEffect(() => {
+    const on = () => {
+      forgetPrivateData();
+      void qc.invalidateQueries({ queryKey: ['auth-status'] });
+    };
     window.addEventListener('homewick:unauthenticated', on);
     return () => window.removeEventListener('homewick:unauthenticated', on);
   }, [qc]);

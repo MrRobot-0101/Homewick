@@ -60,6 +60,11 @@ export interface ProviderDefinition {
    */
   commercialWithAgreement?: boolean;
   needsWhenCommercial?: ProviderNeed;
+  /**
+   * Homewick Cloud fetches this provider once for every household, under Homewick's own keys, feeds and
+   * agreements. On a Cloud household it never runs locally and has nothing to set up; self-hosted is unchanged.
+   */
+  cloudProvided?: boolean;
   notes?: string;
 }
 
@@ -267,6 +272,7 @@ export const PROVIDERS: ProviderDefinition[] = [
     enabledByDefault: true,
     personalUseWithoutAgreement: false,
     needs: 'skiddle-feeds',
+    cloudProvided: true,
   },
   {
     id: 'ticketmaster',
@@ -289,6 +295,7 @@ export const PROVIDERS: ProviderDefinition[] = [
     enabledByDefault: true,
     personalUseWithoutAgreement: true,
     needs: 'ticketmaster-key',
+    cloudProvided: true,
   },
   {
     id: 'ics-feeds',
@@ -352,6 +359,7 @@ export const PROVIDERS: ProviderDefinition[] = [
     enabledByDefault: true,
     personalUseWithoutAgreement: false,
     needs: 'awin-key',
+    cloudProvided: true,
   },
 ];
 

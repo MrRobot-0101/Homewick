@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { PlannerSettings as Settings } from '@homewick/shared';
 import { api } from '../../../lib/api';
-import { Card, Field, SectionTitle, Select, Switch, TextInput, toastError } from '../../../ui';
+import type { RegionalStatus } from '@homewick/shared';
+import { Button, Card, Field, SectionTitle, Select, Switch, TextInput, toast, toastError } from '../../../ui';
 import { usePlannerInfo } from './data';
 
 /** Discover settings → Plan my day (admins): the household switches and defaults. */
@@ -11,6 +12,14 @@ export function PlannerSettings() {
   const save = useMutation({
     mutationFn: (p: Partial<Settings>) => api.put<Settings>('/api/discover/planner/settings', p),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['discover'] }),
+    onError: toastError,
+  });
+  const refresh = useMutation({
+    mutationFn: () => api.post<RegionalStatus>('/api/discover/regional/refresh'),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ['discover'] });
+      toast(r.lastError ? `Catalogue not available (${r.lastError}). Plans use local places.` : `Catalogue up to date: ${r.items} places.`, r.lastError ? 'error' : 'success');
+    },
     onError: toastError,
   });
   if (!info.data) return null;
@@ -36,7 +45,20 @@ export function PlannerSettings() {
         <Field label="Monthly leisure allowance (£, optional)" hint="Chosen by you. Homewick never reads bank transactions.">
           <TextInput inputMode="decimal" defaultValue={s.monthlyAllowanceMinor === null ? '' : s.monthlyAllowanceMinor / 100} onBlur={(e) => save.mutate({ monthlyAllowanceMinor: e.target.value.trim() ? Math.round(Number(e.target.value) * 100) || 0 : null })} />
         </Field>
-        {info.data.regional.configured && <p className="pln-small">Regional catalogue (Homewick Cloud): {info.data.regional.mode}{info.data.regional.lastError ? `, last problem: ${info.data.regional.lastError}` : ''}.</p>}
+        {info.data.regional.configured && (
+          <div className="pln-actions">
+            <p className="pln-small">
+              Regional catalogue (Homewick Cloud): {info.data.regional.mode}, {info.data.regional.items} places
+              {info.data.regional.lastSuccessAt ? `, updated ${new Date(info.data.regional.lastSuccessAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+              {info.data.regional.lastError ? `, last problem: ${info.data.regional.lastError}` : ''}.
+            </p>
+            {info.data.regional.mode !== 'off' && (
+              <Button size="sm" loading={refresh.isPending} onClick={() => refresh.mutate()}>
+                Refresh now
+              </Button>
+            )}
+          </div>
+        )}
       </Card>
     </section>
   );

@@ -69,7 +69,8 @@ export function WhatsOn({ onAdd }: { onAdd: (draft: CalendarDraft) => void }) {
   };
 
   const count = events.data?.length ?? 0;
-  const ticketmasterOff = settings !== undefined && !settings.integrationStatus.ticketmaster;
+  // On Homewick Cloud events come from Cloud itself: never ask a Cloud household for a key.
+  const ticketmasterOff = settings !== undefined && !settings.integrationStatus.ticketmaster && !settings.integrationStatus.providedByCloud;
 
   return (
     <div className="dsc-tab">

@@ -26,8 +26,10 @@ export function choresPlatform(app: FastifyInstance) {
       const s = snapshot as ChoreSnapshot;
       if (!s?.chore?.id) throw httpError(409, 'broken', 'This chore can’t be put back');
       if (db.prepare('SELECT 1 FROM chores WHERE id = ?').get(s.chore.id)) throw httpError(409, 'already_exists', `“${s.chore.title}” is already back`);
-      const cols = Object.keys(s.chore);
-      db.prepare(`INSERT INTO chores (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`).run(s.chore);
+      // Only columns the table really has: the saved copy is never allowed to name anything else.
+      const known = new Set((db.prepare('PRAGMA table_info(chores)').all() as { name: string }[]).map((c) => c.name));
+      const cols = Object.keys(s.chore).filter((c) => known.has(c));
+      db.prepare(`INSERT INTO chores (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`).run(Object.fromEntries(cols.map((c) => [c, s.chore[c]])));
       app.bus.publish('chores');
     },
   });

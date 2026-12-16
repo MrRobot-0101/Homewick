@@ -1,98 +1,21 @@
-import { lookup } from 'node:dns/promises';
 import net from 'node:net';
+import { isPrivateAddress, OutboundBlockedError, outboundRequest } from '../../core/outbound.js';
 
 /**
  * Fetching URLs that a household member typed in (deal feeds) from the server
  * is a classic SSRF hole: the "feed" could point at the router's admin page or
  * a cloud metadata endpoint. Everything here exists to make sure we only ever
  * talk to public http(s) hosts, with a hard size cap and a timeout.
+ * The address check and the connection live in `core/outbound.ts`.
  */
+
+export { isPrivateAddress };
 
 export class UnsafeUrlError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'UnsafeUrlError';
   }
-}
-
-function ipv4Octets(ip: string): number[] | null {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return null;
-  const nums = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : NaN));
-  return nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? nums : null;
-}
-
-function isPrivateV4(ip: string): boolean {
-  const o = ipv4Octets(ip);
-  if (!o) return true; // unparseable → refuse
-  const [a, b, c] = o;
-  if (a === 0) return true; // "this network"
-  if (a === 10) return true; // RFC 1918
-  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  if (a === 127) return true; // loopback
-  if (a === 169 && b === 254) return true; // link-local / cloud metadata
-  if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918
-  if (a === 192 && b === 0 && c === 0) return true; // IETF protocol assignments
-  if (a === 192 && b === 0 && c === 2) return true; // TEST-NET-1
-  if (a === 192 && b === 168) return true; // RFC 1918
-  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
-  if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
-  if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
-  if (a >= 224) return true; // multicast + reserved + broadcast
-  return false;
-}
-
-/** Expand an IPv6 literal into its eight 16-bit groups. Null when malformed. */
-function ipv6Groups(input: string): number[] | null {
-  let ip = input.split('%')[0]; // drop zone id
-  // Trailing dotted quad ("::ffff:10.0.0.1") → two hex groups.
-  const lastColon = ip.lastIndexOf(':');
-  const tail = ip.slice(lastColon + 1);
-  if (tail.includes('.')) {
-    const o = ipv4Octets(tail);
-    if (!o) return null;
-    ip = `${ip.slice(0, lastColon + 1)}${((o[0] << 8) | o[1]).toString(16)}:${((o[2] << 8) | o[3]).toString(16)}`;
-  }
-  const halves = ip.split('::');
-  if (halves.length > 2) return null;
-  const parseSide = (side: string): number[] | null => {
-    if (side === '') return [];
-    const groups = side.split(':').map((g) => (/^[0-9a-f]{1,4}$/i.test(g) ? parseInt(g, 16) : NaN));
-    return groups.every((g) => !Number.isNaN(g)) ? groups : null;
-  };
-  const head = parseSide(halves[0]);
-  const rest = halves.length === 2 ? parseSide(halves[1]) : [];
-  if (!head || !rest) return null;
-  if (halves.length === 1) return head.length === 8 ? head : null;
-  const missing = 8 - head.length - rest.length;
-  if (missing < 1) return null;
-  return [...head, ...new Array<number>(missing).fill(0), ...rest];
-}
-
-function isPrivateV6(ip: string): boolean {
-  const g = ipv6Groups(ip);
-  if (!g) return true;
-  const embeddedV4 = () => `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
-  const leadingZeros = g.slice(0, 5).every((x) => x === 0);
-  if (leadingZeros && g[5] === 0 && g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true; // :: and ::1
-  if (leadingZeros && g[5] === 0xffff) return isPrivateV4(embeddedV4()); // IPv4-mapped
-  if (leadingZeros && g[5] === 0) return isPrivateV4(embeddedV4()); // deprecated IPv4-compatible
-  if (g[0] === 0x64 && g[1] === 0xff9b) return isPrivateV4(embeddedV4()); // NAT64
-  if (g[0] === 0x2002) return isPrivateV4(`${g[1] >> 8}.${g[1] & 0xff}.${g[2] >> 8}.${g[2] & 0xff}`); // 6to4
-  if ((g[0] & 0xfe00) === 0xfc00) return true; // unique local fc00::/7
-  if ((g[0] & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-  if ((g[0] & 0xffc0) === 0xfec0) return true; // deprecated site-local
-  if ((g[0] & 0xff00) === 0xff00) return true; // multicast
-  if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
-  return false;
-}
-
-/** True for loopback, private-network, link-local, multicast and otherwise non-routable addresses. */
-export function isPrivateAddress(ip: string): boolean {
-  const family = net.isIP(ip);
-  if (family === 4) return isPrivateV4(ip);
-  if (family === 6) return isPrivateV6(ip);
-  return true;
 }
 
 const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.intranet', '.lan', '.home', '.home.arpa', '.corp', '.localdomain'];
@@ -123,25 +46,6 @@ export function parsePublicUrl(raw: string): URL {
   }
   if (!host.includes('.')) throw new UnsafeUrlError('Single-label host names are not allowed');
   return url;
-}
-
-/** Resolve the host and refuse it when ANY of its addresses is private. */
-export async function assertPublicHost(url: URL): Promise<void> {
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (net.isIP(host)) {
-    if (isPrivateAddress(host)) throw new UnsafeUrlError('Private and local network addresses are not allowed');
-    return;
-  }
-  let addresses: { address: string }[];
-  try {
-    addresses = await lookup(host, { all: true });
-  } catch {
-    throw new Error(`Could not resolve ${host}`);
-  }
-  if (!addresses.length) throw new Error(`Could not resolve ${host}`);
-  if (addresses.some((a) => isPrivateAddress(a.address))) {
-    throw new UnsafeUrlError('That host resolves to a private or local network address');
-  }
 }
 
 export interface SafeFetchOptions {
@@ -223,34 +127,24 @@ export interface SafeResponse extends SafeFetchResult {
 }
 
 /**
- * Some installs (and this project's build sandbox) can only reach the internet through an HTTPS proxy
- * that resolves names itself, so a local DNS lookup fails for every host. When Node has been told to use
- * that proxy (`NODE_USE_ENV_PROXY=1` plus `HTTPS_PROXY`), a failed lookup is not fatal: the static checks
- * on the URL (scheme, literal private addresses, local names) still apply, and the proxy, which sits
- * outside the household network, makes the connection. A lookup that succeeds is always checked.
+ * GET a public URL. Redirects are followed by hand so every hop goes
+ * through the same checks as the original URL, and each hop connects to the
+ * address that was checked (see `outboundRequest`, which also documents the
+ * one limit: a deployment that sends traffic through an environment proxy).
  */
-function viaEnvProxy(): boolean {
-  return process.env.NODE_USE_ENV_PROXY === '1' && Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
-}
-
-async function checkHost(url: URL): Promise<void> {
+/** One guarded hop, with this module's wording for a refused or unknown host. */
+async function requestHop(url: URL, signal: AbortSignal, headers: Record<string, string>): Promise<Response> {
   try {
-    await assertPublicHost(url);
+    return await outboundRequest(url, { method: 'GET', headers, signal });
   } catch (err) {
-    if (err instanceof UnsafeUrlError || !viaEnvProxy()) throw err;
+    if (err instanceof OutboundBlockedError) {
+      if (err.kind === 'private') throw new UnsafeUrlError('That host resolves to a private or local network address');
+      throw new Error(`Could not resolve ${err.host}`);
+    }
+    throw err;
   }
 }
 
-/**
- * GET a public URL. Redirects are followed by hand so every hop goes
- * through the same checks as the original URL.
- *
- * Known limit: the host is resolved here and again by `fetch`, so a DNS record
- * that flips between the two lookups could still slip through; closing that
- * fully needs a pinned-address dispatcher, which the built-in fetch does not
- * expose. Combined with GET-only, no credentials and a response that is only
- * ever parsed as data, the residual risk is small.
- */
 export async function safeRequest(rawUrl: string, opts: SafeRequestOptions): Promise<SafeResponse> {
   const maxRedirects = opts.maxRedirects ?? 4;
   const controller = new AbortController();
@@ -258,13 +152,7 @@ export async function safeRequest(rawUrl: string, opts: SafeRequestOptions): Pro
   try {
     let url = parsePublicUrl(rawUrl);
     for (let hop = 0; ; hop++) {
-      await checkHost(url);
-      const res = await fetch(url.toString(), {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: { accept: opts.accept ?? '*/*', ...(opts.headers ?? {}), 'user-agent': opts.userAgent ?? USER_AGENT },
-      });
+      const res = await requestHop(url, controller.signal, { accept: opts.accept ?? '*/*', ...(opts.headers ?? {}), 'user-agent': opts.userAgent ?? USER_AGENT });
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');
         await res.body?.cancel().catch(() => undefined);

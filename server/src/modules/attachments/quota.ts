@@ -43,8 +43,24 @@ export function formatBytes(bytes: number): string {
   return `${gb < 10 ? gb.toFixed(1).replace(/\.0$/, '') : Math.round(gb)} GB`;
 }
 
+/**
+ * HOMEWICK_STORAGE_QUOTA_BYTES: a limit set by whoever runs this server (Homewick Cloud sets it for each household).
+ * A whole number of bytes, at least 1 MB; anything else means none. The admin's own limit can sit below it, never above
+ * or removed, and while it is set files in Recently deleted count too (otherwise upload-and-delete would pass it).
+ */
+export function operatorQuotaBytes(): number | null {
+  const raw = (process.env.HOMEWICK_STORAGE_QUOTA_BYTES ?? '').trim();
+  const n = Number(raw);
+  return raw && Number.isSafeInteger(n) && n >= 1024 * 1024 ? n : null;
+}
+
 export interface StorageQuota {
+  /** The limit that applies: the admin's own, or the server operator's when that is lower (or when there is no other). */
   quotaBytes(): number | null;
+  /** Just the limit an admin set here (null: none). */
+  storedQuotaBytes(): number | null;
+  /** The server operator's limit, if there is one. */
+  operatorBytes(): number | null;
   setQuota(bytes: number | null): void;
   /** Bytes counting towards the limit. */
   usedBytes(): number;
@@ -71,7 +87,7 @@ const rows = <T>(app: FastifyInstance, sql: string): T[] => {
 };
 
 export function storageQuota(app: FastifyInstance): StorageQuota {
-  const read = () => {
+  const readStored = () => {
     try {
       const row = app.db.prepare("SELECT value FROM attachments_settings WHERE key = 'quota_bytes'").get() as { value: string } | undefined;
       const n = row ? Number(row.value) : NaN;
@@ -80,10 +96,19 @@ export function storageQuota(app: FastifyInstance): StorageQuota {
       return null;
     }
   };
-  const usedBytes = () => sum(app, 'SELECT SUM(size) AS n FROM attachments') + sum(app, 'SELECT SUM(COALESCE(bytes, 0)) AS n FROM photos');
+  const read = (): number | null => {
+    const stored = readStored();
+    const operator = operatorQuotaBytes();
+    return stored === null ? operator : operator === null ? stored : Math.min(stored, operator);
+  };
+  const heldBytes = () => sum(app, 'SELECT SUM(bytes) AS n FROM attachments_held') + sum(app, 'SELECT SUM(bytes) AS n FROM photos_held');
+  const usedBytes = () =>
+    sum(app, 'SELECT SUM(size) AS n FROM attachments') + sum(app, 'SELECT SUM(COALESCE(bytes, 0)) AS n FROM photos') + (operatorQuotaBytes() === null ? 0 : heldBytes());
 
   const self: StorageQuota = {
     quotaBytes: read,
+    storedQuotaBytes: readStored,
+    operatorBytes: operatorQuotaBytes,
     setQuota(bytes) {
       if (bytes === null) app.db.prepare("DELETE FROM attachments_settings WHERE key = 'quota_bytes'").run();
       else
@@ -126,11 +151,12 @@ export function storageQuota(app: FastifyInstance): StorageQuota {
       )) {
         add(people, r.who, null, Number(r.n ?? 0), r.c);
       }
-      const deleted = sum(app, 'SELECT SUM(bytes) AS n FROM attachments_held') + sum(app, 'SELECT SUM(bytes) AS n FROM photos_held');
+      const deleted = heldBytes();
       const fraction = quota ? used / quota : null;
       const biggest = (a: StorageUsageLine, b: StorageUsageLine) => b.bytes - a.bytes || b.files - a.files;
       return {
         quotaBytes: quota,
+        operatorQuotaBytes: operatorQuotaBytes(),
         usedBytes: used,
         deletedBytes: deleted,
         fraction,

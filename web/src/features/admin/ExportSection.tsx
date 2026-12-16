@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Download, EyeOff, FileSpreadsheet } from 'lucide-react';
 import type { ExportSummary } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
-import { Button, Checkbox, LoadingBlock, SegmentedControl, confirmDialog } from '../../ui';
+import { Button, Checkbox, LoadingBlock, SegmentedControl } from '../../ui';
+import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel } from '../settings/components';
 import { bytes } from './format';
@@ -26,15 +27,14 @@ export function ExportSection() {
   const withFiles = photos !== 'none' || documents;
 
   async function download() {
-    const ok = await confirmDialog({
-      title: 'Download everything?',
-      body: 'Keep the file somewhere safe.',
-      confirmLabel: 'Download',
-    });
-    if (!ok) return;
+    // The server hands out a ticket for one download once the admin has confirmed with their PIN.
+    const got = await withParentPin({ title: 'Download everything?', body: 'Confirm with your PIN. Keep the file somewhere safe.', confirmLabel: 'Download' }, (parentPin) =>
+      api.post<{ ticket: string }>('/api/admin/export/ticket', { parentPin }),
+    );
+    if (!got) return;
     // A plain link: the browser streams the file to disk and shows its own progress.
     const a = document.createElement('a');
-    a.href = `/api/admin/export${qs({ photos, documents: documents ? 1 : 0, keepLocation: withFiles && keepLocation ? 1 : 0 })}`;
+    a.href = `/api/admin/export${qs({ photos, documents: documents ? 1 : 0, keepLocation: withFiles && keepLocation ? 1 : 0, ticket: got.ticket })}`;
     a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
@@ -43,8 +43,9 @@ export function ExportSection() {
 
   return (
     <>
-      <Notice tone="warning" icon={<EyeOff size={18} />} title="This contains everything">
-        Including surprises, private notes and adults-only records. Never passwords, PINs or service keys.
+      <Notice tone="warning" icon={<EyeOff size={18} />} title="This contains the household's records">
+        Including surprises and adults-only records. Not what belongs to one person (their Ember chats, medicines, private albums, private spending and unshared plans), and
+        never passwords, PINs or service keys.
       </Notice>
 
       <SettingsSection title="What you'll get" description="A .tar.gz file, with a README.">

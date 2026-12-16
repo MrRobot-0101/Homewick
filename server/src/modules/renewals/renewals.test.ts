@@ -8,6 +8,15 @@ import { runDailyReminders } from './index.js';
 import { dueReminder, energyAlert } from './jobs.js';
 import { fetchSupplierTariffs, lookupRegion, mapProduct, pickProducts, postcodeParts } from './octopus.js';
 import { renewalsState } from './state.js';
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:dns/promises')>();
+  const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  return { ...original, lookup, default: { ...original, lookup } };
+});
+import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
+
+// Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
+routeOutboundThroughFetch();
 
 /* ──────────────────────────────── Test plumbing ─────────────────────────────── */
 

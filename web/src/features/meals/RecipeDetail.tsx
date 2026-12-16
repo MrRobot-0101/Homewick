@@ -13,6 +13,7 @@ import { AllergyInfoLine, CheckLabel, LABEL_CAVEAT, MealsTabs, Pill, Stars, Step
 import { PriceModal, type PriceTarget } from './PriceModal';
 import { RecipeEditor } from './RecipeEditor';
 import { RequestSheet } from './RequestSheet';
+import { safeHref } from '../../lib/safeLink';
 
 /** One recipe: scale it, cook it, plan it. */
 export function RecipeDetail() {
@@ -189,7 +190,7 @@ export function RecipeDetail() {
             </ol>
           )}
           {r.sourceUrl && (
-            <a className="meals-source" href={r.sourceUrl} target="_blank" rel="noreferrer noopener">
+            <a className="meals-source" href={safeHref(r.sourceUrl)} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={15} aria-hidden /> Where this came from
             </a>
           )}

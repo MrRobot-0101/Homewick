@@ -1,8 +1,9 @@
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration, SettingsStore } from './types.js';
-import { badRequest, isTimeZone, TIME_ZONE_MESSAGE } from './util.js';
+import { badRequest, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
 
 export const settingsMigrations: Migration[] = [
   { id: 'core-settings-001', sql: `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);` },
@@ -106,6 +107,68 @@ export function cleanSchedule(value: unknown): DisplayScheduleEntry[] {
 export const DEFAULT_DINNER_ROLLOVER = '20:00';
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/* ───────── What may be stored ─────────
+ * The household's settings are one JSON document that every member's app reads, some of it before sign-in.
+ * Only the keys below are ever stored, each with the type and size it should have: anything else in a
+ * request is left out, and a value of the wrong shape is refused before it is written. Fields with their own,
+ * more helpful checks further down (time zone, palettes, panels, the schedule, sign-in rules) pass through here.
+ */
+const line = (max: number) => z.string().max(max);
+const clock = z.string().refine((v) => HHMM.test(v), 'expected a time like 07:00');
+
+const INTEGRATION_FIELDS = {
+  ticketmasterApiKey: line(300),
+  anthropicApiKey: line(400),
+  dealFeeds: z.array(line(2000)).max(50),
+  googleClientId: line(400),
+  googleClientSecret: line(400),
+  dvlaApiKey: line(300),
+  homeAssistantUrl: line(500),
+  homeAssistantToken: line(4000),
+};
+
+const HOUSEHOLD_FIELDS = {
+  householdName: z.string().trim().min(1, 'give the household a name').max(80),
+  locationName: line(160),
+  latitude: z.number().min(-90).max(90).nullable(),
+  longitude: z.number().min(-180).max(180).nullable(),
+  postcode: line(16),
+  country: z.string().regex(/^[A-Za-z]{2}$/, 'expected a two-letter country code'),
+  bankHolidayRegion: z.enum(['england-and-wales', 'scotland', 'northern-ireland']),
+  weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+  units: z.enum(['metric', 'imperial']),
+  timeFormat: z.enum(['12h', '24h']),
+  searchRadiusKm: z.number().min(1).max(500),
+  interests: z.array(line(80)).max(60),
+  // Dates are read leniently where holidays are worked out (an entry that is not a real range is skipped there).
+  schoolHolidays: z.array(z.object({ name: line(100), start: line(20), end: line(20) })).max(80),
+};
+
+const DISPLAY_FIELDS = {
+  nightStart: clock,
+  nightEnd: clock,
+  slideshowSeconds: z.number().int().min(3).max(3600),
+  pinnedListIds: z.array(line(40)).max(60),
+};
+
+const settingsPatchSchema = z
+  .object({
+    ...HOUSEHOLD_FIELDS,
+    timezone: z.unknown(),
+    disabledModules: z.array(line(40)).max(60),
+    appearance: z.unknown(),
+    security: z.unknown(),
+    display: z.object({ ...DISPLAY_FIELDS, theme: z.unknown(), palette: z.unknown(), panels: z.unknown(), panelSizes: z.unknown(), schedule: z.unknown(), dinnerRollover: z.unknown(), layout: z.unknown() }).partial(),
+    integrations: z.object(INTEGRATION_FIELDS).partial(),
+  })
+  .partial();
+
+/** A stored value read back: kept when it has the right shape, otherwise the default (never an error). */
+function readField<T>(schema: z.ZodType<T>, stored: unknown, fallback: T): T {
+  const r = schema.safeParse(stored);
+  return r.success ? r.data : fallback;
+}
+
 export function createSettingsStore(db: Database.Database, config: Config, warn: (message: string) => void = () => undefined): SettingsStore {
   const read = db.prepare('SELECT value FROM settings WHERE key = ?');
   const write = db.prepare(
@@ -118,12 +181,24 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     const row = read.get('household') as { value: string } | undefined;
     const stored = row ? (JSON.parse(row.value) as Partial<HouseholdSettings>) : {};
     const d = defaultSettings();
+    // Only known settings are read, each with the shape it should have: a document written by an older version,
+    // or edited by hand, can never stop the household's settings from loading.
+    const household = { ...d } as unknown as Record<string, unknown>;
+    for (const [key, schema] of Object.entries(HOUSEHOLD_FIELDS)) household[key] = readField(schema as z.ZodType<unknown>, (stored as Record<string, unknown>)[key], household[key]);
+    const storedDisplay = (stored.display && typeof stored.display === 'object' && !Array.isArray(stored.display) ? stored.display : {}) as Record<string, unknown>;
+    const display = { ...d.display, ...storedDisplay } as unknown as Record<string, unknown>;
+    for (const [key, schema] of Object.entries(DISPLAY_FIELDS)) display[key] = readField(schema as z.ZodType<unknown>, storedDisplay[key], (d.display as unknown as Record<string, unknown>)[key]);
+    const storedIntegrations = (stored.integrations && typeof stored.integrations === 'object' && !Array.isArray(stored.integrations) ? stored.integrations : {}) as Record<string, unknown>;
+    const integrations = { ...d.integrations } as unknown as Record<string, unknown>;
+    for (const [key, schema] of Object.entries(INTEGRATION_FIELDS)) integrations[key] = readField(schema as z.ZodType<unknown>, storedIntegrations[key], integrations[key]);
+    const storedSecurity = (stored.security && typeof stored.security === 'object' ? stored.security : {}) as Partial<NonNullable<HouseholdSettings['security']>>;
     const merged = {
-      ...d,
-      ...stored,
-      display: { ...d.display, ...stored.display },
-      integrations: { ...d.integrations, ...stored.integrations },
-      security: { ...d.security!, ...stored.security },
+      ...(household as unknown as HouseholdSettings),
+      timezone: (stored.timezone ?? d.timezone) as string,
+      disabledModules: readField(z.array(line(40)).max(60), stored.disabledModules, d.disabledModules) as HouseholdSettings['disabledModules'],
+      display: display as unknown as HouseholdSettings['display'],
+      integrations: integrations as unknown as HouseholdSettings['integrations'],
+      security: { ...d.security!, ...storedSecurity },
     };
     merged.display.panels = cleanDisplayPanels(merged.display.panels);
     // Sizes and the time-of-day schedule came with layouts: settings saved before then have neither (all medium, no schedule).
@@ -150,9 +225,11 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     return {
       ...merged,
       integrationStatus: {
-        ticketmaster: Boolean(merged.integrations.ticketmasterApiKey),
+        // On Homewick Cloud, events come from Cloud itself: a household key is never used there.
+        ticketmaster: !config.cloud && Boolean(merged.integrations.ticketmasterApiKey),
         ai: Boolean(merged.integrations.anthropicApiKey),
         dealFeeds: merged.integrations.dealFeeds.length,
+        providedByCloud: Boolean(config.cloud),
       },
     };
   }
@@ -164,9 +241,12 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     patch(patch: SettingsPatch) {
       const row = read.get('household') as { value: string } | undefined;
       const stored = row ? (JSON.parse(row.value) as Record<string, unknown>) : {};
-      const { display, integrations, security, appearance, ...rest } = patch;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw badRequest('Expected an object');
+      const { display, integrations, security, appearance, ...rest } = parse(settingsPatchSchema, patch) as SettingsPatch;
       if ('timezone' in rest && !isTimeZone(rest.timezone)) throw badRequest(`timezone: ${TIME_ZONE_MESSAGE}`);
-      const next: Record<string, unknown> = { ...stored, ...rest };
+      // Start from what is stored, without anything this version does not know.
+      const known = new Set([...Object.keys(HOUSEHOLD_FIELDS), 'timezone', 'disabledModules', 'appearance', 'security', 'display', 'integrations']);
+      const next: Record<string, unknown> = { ...Object.fromEntries(Object.entries(stored).filter(([k]) => known.has(k))), ...rest };
       if (appearance !== undefined) {
         if (!appearance || typeof appearance !== 'object' || Array.isArray(appearance)) throw badRequest('appearance: expected an object');
         if ('palette' in appearance && !isPaletteId(appearance.palette)) throw badRequest('appearance.palette: not a palette this version knows');
@@ -176,6 +256,7 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
       }
       if (display) {
         next.display = { ...(stored.display as object), ...display };
+        delete (next.display as { layout?: unknown }).layout;
         if ('panels' in display) {
           // Only known panel names are ever stored (a name this version does not know is left out, not refused).
           if (!Array.isArray(display.panels)) throw badRequest('display.panels: expected a list of panel names');

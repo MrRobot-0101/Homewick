@@ -101,7 +101,8 @@ describe('the regional catalogue client', () => {
   it('keeps planning on local data when the service is down', async () => {
     regionalDown = true;
     const r = await t.api('POST', '/api/discover/regional/refresh');
-    expect(r.body.lastError).toBe('unavailable');
+    expect(r.body.lastError).toMatch(/^unavailable/);
+    expect(r.body.lastSuccessAt).not.toBeNull(); // settings still says when the catalogue last updated
     const p = (await t.api('POST', '/api/discover/plans/preview', { text: FLAGSHIP })).body as Plan;
     expect(p.options.length).toBeGreaterThan(0); // the cached bundle is still within its permitted cache time
   });
@@ -221,6 +222,51 @@ describe('who sees what', () => {
   });
 });
 
+describe('plans for other people and hidden parts of a plan', () => {
+  it('only plans with the person asking in the party, so nobody reads another member’s profile through the ideas', async () => {
+    const pat = await t.addMember({ name: 'Pat', role: 'adult' });
+    const child = await t.addMember({ name: 'Ned', role: 'child', birthday: '2016-05-01' });
+    await t.app.inject({ method: 'PUT', url: '/api/discover/taste', headers: { cookie: pat.cookie }, payload: { interests: ['heritage', 'trams'] } });
+    const ask = (cookie: string, memberIds: string[], url = '/api/discover/plans/preview') =>
+      t.app.inject({ method: 'POST', url, headers: { cookie }, payload: { request: { date: nextSaturday(), window: { start: '10:00', end: '17:00' }, memberIds } } });
+    expect((await ask(child.cookie, [pat.member.id])).statusCode).toBe(403);
+    expect((await ask(child.cookie, [pat.member.id], '/api/discover/plans')).statusCode).toBe(403);
+    expect((await ask(child.cookie, [child.member.id])).statusCode).toBe(200);
+    // Together they plan fine, and the child's plan never says Pat enjoys anything.
+    const together = (await ask(child.cookie, [child.member.id, pat.member.id])).json() as Plan;
+    for (const o of together.options) expect(o.reason).not.toMatch(/heritage|tram/i);
+  });
+
+  it('keeps a plan from a child once it has become grown-ups only', async () => {
+    const child = await t.addMember({ name: 'Rae', role: 'child', birthday: '2016-05-01' });
+    const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP })).body as Plan;
+    const shared = (await t.api('POST', `/api/discover/plans/${saved.id}/share`, { version: saved.version, memberIds: [child.member.id] })).body as Plan;
+    expect((await t.app.inject({ method: 'GET', url: `/api/discover/plans/${saved.id}`, headers: { cookie: child.cookie } })).statusCode).toBe(200);
+    const edited = await t.api('POST', `/api/discover/plans/${saved.id}/edit`, { kind: 'request', version: shared.version, request: { modes: ['date-night'] } });
+    expect(edited.status).toBe(200);
+    expect((edited.body as PlanEditResult).plan.sharedWith).not.toContain(child.member.id);
+    expect((await t.app.inject({ method: 'GET', url: `/api/discover/plans/${saved.id}`, headers: { cookie: child.cookie } })).statusCode).toBe(404);
+    // Even if the share list still held the child, they would not see it.
+    t.app.db.prepare('UPDATE planner_plans SET shared_with = ? WHERE id = ?').run(JSON.stringify([child.member.id]), saved.id);
+    expect((await t.app.inject({ method: 'GET', url: `/api/discover/plans/${saved.id}`, headers: { cookie: child.cookie } })).statusCode).toBe(404);
+    const listed = (await t.app.inject({ method: 'GET', url: '/api/discover/plans', headers: { cookie: child.cookie } })).json() as { id: string }[];
+    expect(listed.map((x) => x.id)).not.toContain(saved.id);
+  });
+
+  it('hides a mystery stop in the last confirmed copy too', async () => {
+    const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP, request: { modes: ['mystery-day-out'] } })).body as Plan;
+    const hidden = saved.options[0]?.stops.find((s) => s.hidden);
+    expect(hidden, 'the plan has a hidden stop').toBeTruthy();
+    t.app.db.prepare("UPDATE planner_plans SET status = 'confirmed', confirmed_option = json_extract(body, '$.options[0]') WHERE id = ?").run(saved.id);
+    const raw = t.app.db.prepare('SELECT confirmed_option FROM planner_plans WHERE id = ?').get(saved.id) as { confirmed_option: string };
+    const realTitle = (JSON.parse(raw.confirmed_option) as { stops: { hidden: boolean; title: string }[] }).stops.find((s) => s.hidden)!.title;
+    const got = (await t.api('GET', `/api/discover/plans/${saved.id}`)).body as Plan;
+    expect(JSON.stringify(got.lastConfirmed)).not.toContain(realTitle);
+    expect(JSON.stringify(got.options)).not.toContain(realTitle);
+    expect(got.lastConfirmed!.stops.find((s) => s.hidden)!.title).toBe('Mystery stop');
+  });
+});
+
 describe('after the outing', () => {
   it('does not count a cancelled outing as a dislike, and learns why a plan missed', async () => {
     const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP })).body as Plan;
@@ -304,5 +350,21 @@ describe('where from', () => {
     const p = (await t.api('POST', '/api/discover/plans/preview', { text: FLAGSHIP, request: { meetArea: lytham, modes: ['meet-halfway'] } })).body as Plan;
     expect(p.request.meetArea).toMatchObject({ label: 'Lytham' });
     for (const o of p.options) expect(o.stops[0]!.travelFromPrevious!.minutes).toBeLessThanOrEqual(45);
+  });
+});
+
+describe('ten free outings', () => {
+  it('counts a day with no entry fees even when lunch and parking cost something', async () => {
+    const today = localDate('Europe/London');
+    const c = (await t.api('POST', '/api/discover/challenges', { template: 'ten-free-outings', startDate: addDays(today, -30) })).body as { id: string };
+    const p = (await t.api('POST', '/api/discover/plans', { text: 'Next Sunday, two of us, somewhere with no entry fees, with lunch', request: { modes: ['free-days-out'] } })).body as Plan;
+    expect(p.options.length).toBeGreaterThan(0);
+    const o = p.options[0]!;
+    expect(o.stops.filter((s) => s.kind === 'activity').every((s) => o.money.lines.filter((l) => l.stopId === s.id && !l.label.startsWith('Parking at ')).every((l) => l.amountMinor === 0))).toBe(true);
+    const past = addDays(today, -3);
+    t.app.db.prepare("UPDATE planner_plans SET status = 'confirmed', plan_date = ?, request = json_set(request, '$.date', ?), confirmed_option = json_extract(body, '$.options[0]') WHERE id = ?").run(past, past, p.id);
+    await t.api('POST', `/api/discover/plans/${p.id}/feedback`, { outcome: 'went' });
+    const after = ((await t.api('GET', '/api/discover/challenges')).body as { id: string; progress: number }[]).find((x) => x.id === c.id)!;
+    expect(after.progress).toBe(1);
   });
 });

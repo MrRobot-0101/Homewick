@@ -1,13 +1,12 @@
-import { decodeEntities } from '../../text.js';
+import { decodeEntities, scriptBodies } from '../../text.js';
 
 /** Every JSON-LD object on a page, with `@graph` and top-level arrays flattened. Bad blocks are skipped. */
 export function jsonLdObjects(html: string): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
-  const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  for (const m of html.matchAll(re)) {
+  for (const body of scriptBodies(html, /type=["']application\/ld\+json["']/i)) {
     let data: unknown;
     try {
-      data = JSON.parse(m[1].trim());
+      data = JSON.parse(body.trim());
     } catch {
       continue;
     }
@@ -66,7 +65,7 @@ export function placeParts(loc: unknown): { venue: string; address: string; town
 
 /** `<meta name|property="…" content="…">` value. */
 export function metaContent(html: string, name: string): string {
-  const re = new RegExp(`<meta[^>]+(?:name|property)=["']${name.replace(/[.:]/g, '\\$&')}["'][^>]*>`, 'i');
+  const re = new RegExp(`<meta[^<>]{1,2000}?(?:name|property)=["']${name.replace(/[.:]/g, '\\$&')}["'][^<>]{0,2000}>`, 'i');
   const tag = re.exec(html)?.[0];
   const c = tag ? /content=["']([^"']*)["']/i.exec(tag)?.[1] : undefined;
   return c ? decodeEntities(c).trim() : '';

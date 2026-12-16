@@ -75,8 +75,18 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
   const toSuggestion = (r: Row): ProactiveSuggestion => ({ id: r.id, kind: r.kind, title: r.title, reason: r.reason, request: JSON.parse(r.request) as Partial<PlanRequest>, createdAt: r.created_at });
 
   /** The one suggestion to show now, if any. */
+  /** The public demo shows one fixed sample suggestion (the coming Saturday); nothing is generated from visitors' data. */
+  function demoSample(member: ID): ProactiveSuggestion | null {
+    const today = localDate(tz());
+    const sat = addDays(today, (6 - weekday(today) + 7) % 7 || 7);
+    const key = `demo:${sat}`;
+    if (db.prepare('SELECT 1 FROM planner_proactive WHERE member_id = ? AND dedupe_key = ?').get(member, key)) return null;
+    return { id: `demo-${sat}`, kind: 'weekend', title: 'Saturday looks free', reason: 'Nothing is on your calendar between 10 and 5. Want a plan? (Sample suggestion in the demo.)', request: { date: sat }, createdAt: `${today}T08:00:00.000Z` };
+  }
+
   function current(member: ID, role: string): ProactiveSuggestion | null {
-    if (role === 'display' || app.config.demo) return null;
+    if (role === 'display') return null;
+    if (app.config.demo) return prefs(member).enabled ? demoSample(member) : null;
     const p = prefs(member);
     if (!p.enabled || p.frequency === 'off' || quiet(p)) return null;
     const row = q.open.get(member, new Date(Date.now() - 7 * 86_400_000).toISOString()) as Row | undefined;
@@ -165,6 +175,16 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
   }
 
   function act(member: ID, id: ID, action: 'show' | 'cheaper' | 'another-weekend' | 'dismiss' | 'stop'): { request: Partial<PlanRequest> | null } {
+    if (app.config.demo && /^demo-\d{4}-\d{2}-\d{2}$/.test(id)) {
+      const sat = id.slice(5);
+      // Any answer puts the sample away (for the whole demo household, until the demo resets).
+      q.insert.run(newId(), member, 'weekend', `demo:${sat}`, 'Saturday looks free', '', JSON.stringify({ date: sat }), nowIso());
+      app.bus.publish('discover');
+      if (action === 'dismiss' || action === 'stop') return { request: null };
+      if (action === 'cheaper') return { request: { date: sat, modes: ['on-a-budget'] } };
+      if (action === 'another-weekend') return { request: { date: addDays(sat, 7) } };
+      return { request: { date: sat } };
+    }
     const row = q.get.get(id, member) as Row | undefined;
     if (!row) return { request: null };
     const req = JSON.parse(row.request) as Partial<PlanRequest>;

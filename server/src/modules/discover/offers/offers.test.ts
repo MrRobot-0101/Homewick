@@ -1,7 +1,7 @@
 import zlib from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Membership, MembershipsInfo, Offer, OfferCalendarItem, OfferDraft, OfferLinkImportResult, OfferPage, OfferPrefs } from '@homewick/shared';
-import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp, downloadExport } from '../../../test/helpers.js';
 import { displayCookie } from '../../../test/scenario-kit.js';
 import { fixtureFetch, testContext } from '../sources/testing.js';
 import type { IngestMeta } from '../sources/types.js';
@@ -18,6 +18,10 @@ import { NOT_CHECKED_NOTE, savingCheck } from './saving.js';
 import { OffersStore, type OfferRow } from './store.js';
 import { runTool, type ToolContext } from '../../assistant/tools.js';
 import { weekendRange } from '../../assistant/tools-offers.js';
+import { routeOutboundThroughFetch } from '../../../test/outbound-fetch.js';
+
+// Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
+routeOutboundThroughFetch();
 
 /*
  * SYNTHETIC deal-site offers, written for these tests (made-up deals, venues and prices; nothing copied from a
@@ -865,7 +869,7 @@ describe('offers and memberships over HTTP', () => {
   });
 
   it('includes codes in the admin export only', async () => {
-    const res = await t.app.inject({ method: 'GET', url: '/api/admin/export', headers: { cookie: t.cookie } });
+    const res = await downloadExport(t.app, t.cookie);
     expect(res.statusCode).toBe(200);
     // The admin's own export keeps the code (the household's data); nothing else does.
     expect(zlib.gunzipSync(res.rawPayload).includes(Buffer.from('SWITCHON27'))).toBe(true);

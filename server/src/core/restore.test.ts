@@ -83,7 +83,7 @@ async function household(opts: { cloud?: boolean; restore?: boolean } = {}): Pro
   return h;
 }
 
-const api = async (h: House, method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown, cookie = h.cookie) => {
+const api = async (h: House, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown, cookie = h.cookie) => {
   const res = await h.app.inject({ method, url, payload: payload as object, headers: { cookie } });
   return { status: res.statusCode, body: res.json() as any };
 };
@@ -265,6 +265,37 @@ describe('Homewick Cloud: restoring a local backup', () => {
     old.close();
     expect(fs.existsSync(path.join(restoreRoot(h.dataDir), rollbacks[0]!, 'photos', 'album', 'later.jpg'))).toBe(true);
     expect(readHistory(h.dataDir)[0]).toMatchObject({ backupName: backup, state: 'restored' });
+  });
+
+  it('does not bring back a way in that was taken away since the backup', async () => {
+    let h = await household();
+    // At the time of the backup: a second admin, and the family calendar's first private address.
+    const ex = await api(h, 'POST', '/api/members', { name: 'Ex', role: 'admin', color: '#336699', avatar: '🙂', pin: pinFor('admin')!, parentPin: TEST_PIN });
+    expect(ex.status).toBe(200);
+    const exId = (ex.body as Member).id;
+    const setToken = h.app.db.prepare(`INSERT INTO calendar_meta (key, value) VALUES ('ical_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+    setToken.run('address-at-backup-time');
+    const ctl = backupControl(h.app);
+    expect((await ctl.run('nightly')).state).toBe('verified');
+    const [backup] = await scanBackups(ctl.dir);
+    // Since then: the address was replaced, and Ex was removed.
+    setToken.run('address-now');
+    expect((await api(h, 'DELETE', `/api/members/${exId}`, { parentPin: TEST_PIN })).status).toBe(200);
+    // And somebody had been guessing a PIN.
+    h.app.db.prepare("INSERT INTO auth_pin_limits (key, fails, first_at, last_at, level, lock_until, day_fails, day_start, blocked_until) VALUES ('m:someone|d:tablet', 0, 1, 1, 3, 0, 12, 1, 0)").run();
+
+    expect((await api(h, 'POST', '/api/admin/backups/restore', { name: backup!.name, parentPin: TEST_PIN })).status).toBe(200);
+    await waitForRestart();
+    h = await restart(h);
+    // The old address does not work again.
+    expect((h.app.db.prepare("SELECT value FROM calendar_meta WHERE key = 'ical_token'").get() as { value: string }).value).toBe('address-now');
+    // Ex's records are back, but not their way in: no PIN, and not an admin.
+    expect(h.app.db.prepare('SELECT role, pin_hash FROM members WHERE id = ?').get(exId)).toEqual({ role: 'adult', pin_hash: null });
+    const login = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: deviceOnly(h.cookie) }, payload: { memberId: exId, pin: pinFor('admin')! } });
+    expect(login.statusCode).not.toBe(200);
+    expect(readHistory(h.dataDir)[0]!.message).toMatch(/Ex had been removed since this backup/);
+    // Wrong-PIN counts are as they were just before the restore.
+    expect((h.app.db.prepare("SELECT day_fails FROM auth_pin_limits WHERE key = 'm:someone|d:tablet'").get() as { day_fails: number }).day_fails).toBe(12);
   });
 
   it('limits restores to three a day, counted outside the database', async () => {

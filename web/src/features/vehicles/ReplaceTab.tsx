@@ -5,6 +5,7 @@ import { Button, Card, Field, Modal, SectionTitle, Select, TextArea, TextInput, 
 import { calls, useAct } from './api';
 import { FINANCE_LABEL, FUELS, fuelLabel, isDate, longDate, miles, money, num, parseNum, plugsIn, pounds, str } from './format';
 import { Basis, NumField, Stat } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 function PlanEditor({ v, open, onClose }: { v: VehicleDetail; open: boolean; onClose: () => void }) {
   const save = useAct(calls.saveReplacement);
@@ -302,7 +303,7 @@ function CandidateCard({ c, onEdit }: { c: VehicleCandidate; onEdit: () => void 
         </div>
       )}
       {c.link && (
-        <a className="veh-extlink" href={c.link} target="_blank" rel="noreferrer noopener">
+        <a className="veh-extlink" href={safeHref(c.link)} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} aria-hidden /> Open the advert
         </a>
       )}

@@ -30,6 +30,9 @@
 import sharp from 'sharp';
 import type { FastifyInstance } from 'fastify';
 import type {
+  Challenge,
+  Plan,
+  PlanConfirmPreview,
   EventOccurrence,
   Album,
   AlbumInput,
@@ -202,6 +205,7 @@ import type {
 import { buildApp } from './app.js';
 import { loadConfig } from './core/config.js';
 import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
+import { pauseDemoGuard } from './core/demo-guard.js';
 import { demoPerson } from './core/demo-household.js';
 import { HOME_ADDRESS, PLATES } from './demo-fiction.js';
 import { addDays, localDate, weekday, zonedToUtc } from './core/util.js';
@@ -898,6 +902,9 @@ async function main(): Promise<number> {
 
   app = await buildApp({ disableJobs: true });
   await app.ready();
+  // The sample household is built through the app's own routes, people and photos included: the demo's
+  // visitor rules (core/demo-guard.ts) do not apply to the server building its own household.
+  pauseDemoGuard(app);
 
   const status = await call<AuthStatus>('GET', '/api/auth/status');
   if (status.setupComplete) {
@@ -938,7 +945,8 @@ async function main(): Promise<number> {
       longitude: HOME.longitude,
       timezone: TZ,
     };
-    const res = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: setup });
+    // A server started for seeding may have made itself a setup code: the seed is run by whoever runs the server.
+    const res = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { ...setup, ...(app.config.setupToken ? { setupToken: app.config.setupToken } : {}) } });
     if (res.statusCode !== 200) {
       console.error(`Could not create the household: ${describeFailure('POST', '/api/auth/setup', res.statusCode, res.body)}`);
       return 1;
@@ -2574,6 +2582,86 @@ async function main(): Promise<number> {
       const overview = await call<{ sources: { id: string }[] }>('POST', '/api/discover/admin/sync');
       const page = await call<LocalEventPage>('GET', `/api/discover/local?from=${today}&to=${day(60)}`);
       return `${overview.sources.length} simulated sources synced, ${page.total} sample events in the next two months, all marked "Sample (demo)"`;
+    });
+
+    /* ── Plan my day (0.9.0): plans, votes, a confirmed outing, a past one with a memory, challenges, profiles ── */
+    await step('Plan my day samples', async () => {
+      const tom = await cookieOf('tom');
+      const maya = await cookieOf('maya');
+      const saturday = day((6 - weekday(today) + 7) % 7 || 7);
+      const friday = addDays(saturday, 6);
+      const notes: string[] = [];
+      // The planner plans round the seeded calendar, so a day can genuinely have no free window: try a few.
+      const firstWithPlans = async (body: { text: string; request: Record<string, unknown> }, days: string[], cookie?: string): Promise<Plan | null> => {
+        for (const d of days) {
+          const p = await call<Plan>('POST', '/api/discover/plans', { ...body, request: { ...body.request, date: d } }, cookie);
+          if (p.options[0]) return p;
+          await call('DELETE', `/api/discover/plans/${p.id}`, undefined, cookie);
+        }
+        return null;
+      };
+
+      // What Kate and Tom told Ember (explicit choices; the demo never learns from visitors).
+      await call('PUT', '/api/discover/taste', { explicit: { interests: ['Wildlife', 'Walks', 'Food'], foodDislikes: ['olives'], memberships: ['National Trust'], crowds: 'avoid' }, onboarded: true });
+      if (tom) await call('PUT', '/api/discover/taste', { explicit: { interests: ['History', 'Sport'], energy: 'active' }, onboarded: true }, tom);
+
+      // Challenges first, so the past outing below counts towards them.
+      const free = await call<Challenge>('POST', '/api/discover/challenges', { template: 'ten-free-outings', startDate: day(-30) });
+      const dates = await call<Challenge>('POST', '/api/discover/challenges', { template: 'twelve-dates', startDate: day(-60) });
+      await call('POST', `/api/discover/challenges/${dates.id}/entries`, { title: 'Dinner at the harbour', date: day(-24) });
+      await call('POST', '/api/discover/challenges', { template: 'seasonal-adventures', startDate: day(-30) });
+      if (maya) {
+        const mine = await call<Challenge>('POST', '/api/discover/challenges', { template: 'custom', title: 'Try five new sports', target: 5, scope: 'personal' }, maya);
+        for (const [title, ago] of [['Climbing wall', -30], ['Badminton', -12]] as const) await call('POST', `/api/discover/challenges/${mine.id}/entries`, { title, date: day(ago) }, maya);
+      }
+      notes.push('4 challenges');
+
+      // 1. The family Saturday: shared with Tom, his vote, then confirmed to the calendar.
+      const family = await call<Plan>('POST', '/api/discover/plans', {
+        text: 'Saturday, the four of us, £80 all in, no more than 45 minutes each way, home by five',
+        request: { date: saturday, memberIds: ids('kate', 'tom', 'maya', 'finn') },
+      });
+      if (family.options[0]) {
+        let p = await call<Plan>('POST', `/api/discover/plans/${family.id}/share`, { version: family.version, memberIds: ids('tom') });
+        if (tom) await call('POST', `/api/discover/plans/${family.id}/vote`, { optionId: p.options[0]!.id, vote: 'yes' }, tom);
+        p = await call<Plan>('GET', `/api/discover/plans/${family.id}`);
+        const preview = await call<PlanConfirmPreview>('POST', `/api/discover/plans/${family.id}/confirm/preview`, { version: p.version, optionId: p.options[0]!.id });
+        if (!preview.problems.some((x) => x.blocking)) {
+          await call('POST', `/api/discover/plans/${family.id}/confirm`, { version: p.version, optionId: p.options[0]!.id, confirmKey: preview.confirmKey, acceptWarnings: true });
+          notes.push(`family Saturday on the calendar (${p.options[0]!.title})`);
+        }
+      }
+
+      // 2. A date night Kate is still deciding on, shared with Tom (he says maybe to the first idea).
+      const date = await firstWithPlans({ text: 'An evening out, just Tom and me, about £50', request: { memberIds: ids('kate', 'tom'), modes: ['date-night'] } }, [friday, addDays(saturday, 7), addDays(saturday, 1), addDays(friday, 1)]);
+      if (date) {
+        await call('POST', `/api/discover/plans/${date.id}/share`, { version: date.version, memberIds: ids('tom') });
+        if (tom) await call('POST', `/api/discover/plans/${date.id}/vote`, { optionId: date.options[0]!.id, vote: 'maybe' }, tom);
+        notes.push(`a shared date-night draft (${date.request.date})`);
+      }
+
+      // 3. Tom's own private draft: a rainy-day idea with the children.
+      if (tom) {
+        const rainy = await firstWithPlans({ text: 'An afternoon with the kids, indoors in case it rains', request: { memberIds: ids('tom', 'maya', 'finn'), modes: ['rainy-day'] } }, [addDays(saturday, 1), addDays(saturday, 7), addDays(saturday, 8), day(2)], tom);
+        if (rainy) notes.push(`Tom's private rainy-day draft (${rainy.request.date})`);
+      }
+
+      // 4. A free outing that has already happened, with Kate's memory, for Remember when and the challenges.
+      //    No route can make a plan in the past (by design), so this one is moved back nine days directly,
+      //    the only direct write in the seed; everything after it goes through the routes again.
+      const past = await firstWithPlans({ text: 'The four of us, somewhere with no entry fees', request: { memberIds: ids('kate', 'tom', 'maya', 'finn'), modes: ['free-days-out'] } }, [addDays(saturday, 1), addDays(saturday, 7), addDays(saturday, 8), day(1)]);
+      if (past) {
+        await call('POST', `/api/discover/plans/${past.id}/share`, { version: past.version, memberIds: ids('tom') });
+        const when = day(-9);
+        app.db
+          .prepare("UPDATE planner_plans SET status = 'confirmed', plan_date = ?, request = json_set(request, '$.date', ?), confirmed_option = json_extract(body, '$.options[0]'), confirmed_version = version WHERE id = ?")
+          .run(when, when, past.id);
+        await call('POST', `/api/discover/plans/${past.id}/feedback`, { outcome: 'went', verdict: 'would-return', memory: 'Finn spotted a heron and Maya found the best climbing tree. Back before the rain.' });
+        if (tom) await call('POST', `/api/discover/plans/${past.id}/feedback`, { outcome: 'went', verdict: 'liked-it' }, tom);
+        notes.push('a past outing with a memory');
+      }
+      const counted = (await call<Challenge[]>('GET', '/api/discover/challenges')).find((c) => c.id === free.id)?.progress ?? 0;
+      return `${notes.join(', ')}; ten free outings at ${counted}/10; sample suggestion and sample learned topics come from demo mode`;
     });
 
     /* ── Ember: one short conversation, with simulated replies (modules/assistant/demo.ts) ── */

@@ -109,7 +109,7 @@ RUN if [ "${COUNCIL_BINS}" = "1" ]; then \
       && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates tzdata \
       && rm -rf /var/lib/apt/lists/* \
       && python3 -m venv /opt/council-bins \
-      && /opt/council-bins/bin/pip install --no-cache-dir uk-bin-collection \
+      && /opt/council-bins/bin/pip install --no-cache-dir uk-bin-collection==0.173.9 \
       && chmod -R a+rX /opt/council-bins \
       && /opt/council-bins/bin/python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('uk_bin_collection') else 1)"; \
     fi

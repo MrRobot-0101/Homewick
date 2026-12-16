@@ -102,12 +102,28 @@ function walk(headers: Map<string, string>, body: string, out: { text: string[];
   else if (type.startsWith('text/plain')) out.text.push(decodePart(headers, body));
 }
 
+/**
+ * Is this block made only of header lines ("Name: value") and their folded continuations (lines starting with a
+ * space or tab)? Checked one line at a time, so the work grows with the length of the text and no faster.
+ */
+export function isHeaderBlock(block: string): boolean {
+  const lines = block.split(/\r?\n/);
+  if (lines[lines.length - 1] === '') lines.pop();
+  if (lines.length === 0) return false;
+  let seenHeader = false;
+  for (const line of lines) {
+    if (/^[\w-]+:/.test(line)) seenHeader = true;
+    else if (!seenHeader || !/^[ \t]/.test(line)) return false;
+  }
+  return true;
+}
+
 /** Read a raw .eml or plain pasted text. */
 export function parseEmail(raw: string): ParsedEmail {
   const input = raw.replace(/^﻿/, '');
   const split = /\r?\n\r?\n/.exec(input);
   const headBlock = split ? input.slice(0, split.index) : '';
-  const looksLikeEml = !!split && /^(?:[\w-]+:.*(?:\r?\n[ \t].*)*\r?\n?)+$/.test(headBlock) && /^(?:subject|from|mime-version|content-type|received|date|to|return-path|delivered-to):/im.test(headBlock);
+  const looksLikeEml = !!split && isHeaderBlock(headBlock) && /^(?:subject|from|mime-version|content-type|received|date|to|return-path|delivered-to):/im.test(headBlock);
   if (!looksLikeEml) {
     const isHtml = /<(?:html|body|table|div|p|a)\b/i.test(input);
     const firstLine = (isHtml ? htmlToText(input) : input).trim().split(/\r?\n/)[0] ?? '';
@@ -149,9 +165,19 @@ interface Link {
 
 function linksFromHtml(html: string): Link[] {
   const out: Link[] = [];
-  const re = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/a>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) !== null) out.push({ url: decodeEntities((m[1] ?? m[2] ?? '').trim()), text: htmlToText(m[3] ?? '') });
+  const open = /<a\b([^<>]{0,2000})>/gi;
+  const href = /\bhref\s*=\s*(?:"([^"]{1,2000})"|'([^']{1,2000})')/i;
+  const close = /<\/a\s*>/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const h = href.exec(m[1]);
+    if (!h) continue;
+    // The closing tag is looked for from here on; once there is none, there are no more links to read.
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(html);
+    if (!c) break;
+    out.push({ url: decodeEntities((h[1] ?? h[2] ?? '').trim()), text: htmlToText(html.slice(open.lastIndex, c.index)) });
+    open.lastIndex = c.index + c[0].length;
+  }
   return out;
 }
 

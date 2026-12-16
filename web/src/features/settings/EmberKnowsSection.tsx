@@ -84,6 +84,7 @@ export function EmberKnowsSection() {
       <section className="pln-section" aria-labelledby="ek-learned">
         <h2 id="ek-learned" className="pln-h">What Ember has picked up</h2>
         <p className="pln-small">Guesses from your activity. Correct them, pin the ones that matter, or forget them.</p>
+        {t.sample && <p className="pln-note">Demo: these are samples, the same for everyone. Nothing is learned from visitors.</p>}
         {t.inferred.length === 0 ? (
           <p className="pln-small">Nothing yet.</p>
         ) : (
@@ -93,7 +94,7 @@ export function EmberKnowsSection() {
                 <span>
                   <strong>{x.label}</strong> <small>from {x.from.map((f) => FROM[f]).join(', ')}</small>
                 </span>
-                <span className="pln-actions">
+                <span className="pln-actions" hidden={t.sample}>
                   <Select aria-label={`How much you like ${x.label}`} value={x.strength} onChange={(e) => act.mutate({ action: 'correct', topic: x.topic, strength: e.target.value as InferredTopic['strength'] })}>
                     {(['light', 'some', 'strong'] as const).map((s) => <option key={s} value={s}>{STRENGTH[s]}</option>)}
                   </Select>

@@ -1,9 +1,12 @@
 import { moduleForKind } from '../../core/modules.js';
+import https from 'node:https';
 import webpush from 'web-push';
 import type { FastifyInstance } from 'fastify';
 import type { AppNotification, ID, NotificationPrefs } from '@homewick/shared';
 import type { Services } from '../../core/types.js';
+import { guardedLookup } from '../../core/outbound.js';
 import { newId, nowIso } from '../../core/util.js';
+import { isPushEndpoint } from './endpoints.js';
 import { createStore, type Store, type SubscriptionRow, type VapidKeys } from './store.js';
 
 export type NotifyInput = Parameters<NonNullable<Services['notify']>['send']>[0];
@@ -128,13 +131,22 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     }
   };
 
+  // Pushes are only ever sent over connections whose address was checked: the push service's name must resolve to public addresses.
+  const agent = new https.Agent({ lookup: guardedLookup as never });
+
   async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high'): Promise<'sent' | 'pruned' | 'failed'> {
+    // A subscription saved before addresses were limited to the browser makers' push services is dropped, never sent to.
+    if (!isPushEndpoint(sub.endpoint)) {
+      bookkeeping('prune', () => store.deleteSubscription(sub.id));
+      return 'pruned';
+    }
     try {
       await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, {
         vapidDetails: { subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
         TTL: PUSH_TTL_SECONDS,
         urgency,
         timeout: PUSH_TIMEOUT_MS,
+        agent,
       });
       bookkeeping('touch', () => store.touchSubscription(sub.id, nowIso()));
       return 'sent';

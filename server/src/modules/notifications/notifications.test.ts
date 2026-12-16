@@ -28,7 +28,7 @@ async function as<T = any>(cookie: string, method: Method, url: string, body?: u
   return { status: res.statusCode, body: parsed as T };
 }
 
-const subscription = (name: string) => ({ endpoint: `https://push.example.test/send/${name}`, expirationTime: null, keys: { p256dh: `p256-${name}`, auth: `auth-${name}` } });
+const subscription = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, expirationTime: null, keys: { p256dh: `p256-${name}`, auth: `auth-${name}` } });
 const subscribe = (cookie: string, name: string) => as(cookie, 'POST', '/api/push/subscriptions', { subscription: subscription(name) });
 const feed = async (cookie: string) => (await as<AppNotification[]>(cookie, 'GET', '/api/notifications')).body;
 const setPrefs = (cookie: string, prefs: Partial<NotificationPrefs>) => as<NotificationPrefs>(cookie, 'PUT', '/api/notifications/prefs', prefs);
@@ -159,10 +159,64 @@ describe('push keys and subscriptions', () => {
     expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 0 });
   });
 
+  it('only accepts addresses on the browser makers\' push services', async () => {
+    const keys = { p256dh: 'a', auth: 'b' };
+    for (const endpoint of [
+      'https://10.0.0.5:8443/internal/admin?x=1',
+      'https://127.0.0.1/x',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://[::1]/x',
+      'https://push.example.test/send/x',
+      'https://fcm.googleapis.com.evil.example/x',
+      'https://evil.example/fcm.googleapis.com',
+      'https://fcm.googleapis.com:8443/x',
+      'https://user:pass@fcm.googleapis.com/x',
+      'https://push.apple.com/x', // the bare domain is not a push host: only names under it are
+    ]) {
+      const res = await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint, keys } });
+      expect(res.status, endpoint).toBe(400);
+    }
+    for (const endpoint of [
+      'https://fcm.googleapis.com/fcm/send/abc',
+      'https://updates.push.services.mozilla.com/wpush/v2/abc',
+      'https://web.push.apple.com/abc',
+      'https://wns2-par02p.notify.windows.com/w/?token=abc',
+      'https://fcm.googleapis.com:443/fcm/send/def',
+    ]) {
+      expect((await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint, keys } })).status, endpoint).toBe(200);
+    }
+  });
+
+  it('keeps a subscription with its owner: someone who only knows the address cannot replace or remove it', async () => {
+    await subscribe(t.cookie, 'alex-phone');
+    const endpoint = subscription('alex-phone').endpoint;
+    // Another member with a different secret cannot take the address over...
+    const taken = await as(sam.cookie, 'POST', '/api/push/subscriptions', { subscription: { endpoint, keys: { p256dh: 'mine', auth: 'not-the-same' } } });
+    expect(taken.status).toBe(403);
+    // ...nor delete it.
+    expect((await as(sam.cookie, 'DELETE', '/api/push/subscriptions', { endpoint })).status).toBe(200);
+    expect(t.app.db.prepare('SELECT member_id, p256dh FROM push_subscriptions WHERE endpoint = ?').get(endpoint)).toEqual({ member_id: t.admin.id, p256dh: 'p256-alex-phone' });
+    // The owner can update and remove it.
+    expect((await as(t.cookie, 'POST', '/api/push/subscriptions', { subscription: { endpoint, keys: { p256dh: 'new', auth: 'newer' } } })).status).toBe(200);
+    expect((await as(t.cookie, 'DELETE', '/api/push/subscriptions', { endpoint })).status).toBe(200);
+    expect(t.app.db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 0 });
+  });
+
+  it('never sends to a stored address that is not a push service, and forgets it', async () => {
+    t.app.db
+      .prepare("INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, member_id, session_id, user_agent, created_at, updated_at) VALUES ('old1', 'https://10.0.0.5:8443/internal', 'p', 'a', ?, NULL, '', 'x', 'x')")
+      .run(t.admin.id);
+    await subscribe(t.cookie, 'alex-phone');
+    await send({ kind: 'system', title: 'Hello', body: 'There', url: '/' });
+    await settle();
+    expect(pushedTo()).toEqual(['alex-phone']);
+    expect(t.app.db.prepare("SELECT COUNT(*) AS n FROM push_subscriptions WHERE id = 'old1'").get()).toEqual({ n: 0 });
+  });
+
   it('rejects malformed subscriptions', async () => {
-    const insecure = await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } } });
+    const insecure = await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint: 'http://fcm.googleapis.com/x', keys: { p256dh: 'a', auth: 'b' } } });
     expect(insecure.status).toBe(400);
-    const noKeys = await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint: 'https://push.example.test/x' } });
+    const noKeys = await t.api('POST', '/api/push/subscriptions', { subscription: { endpoint: 'https://fcm.googleapis.com/x' } });
     expect(noKeys.status).toBe(400);
     expect((await t.api('DELETE', '/api/push/subscriptions', {})).status).toBe(400);
   });

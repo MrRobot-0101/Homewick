@@ -180,6 +180,7 @@ export function createStore(db: Database.Database) {
          p256dh = excluded.p256dh, auth = excluded.auth, member_id = excluded.member_id,
          session_id = excluded.session_id, user_agent = excluded.user_agent, updated_at = excluded.updated_at`,
     ),
+    subByEndpoint: db.prepare('SELECT id, endpoint, p256dh, auth, member_id, session_id FROM push_subscriptions WHERE endpoint = ?'),
     deleteSubByEndpoint: db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?'),
     deleteSub: db.prepare('DELETE FROM push_subscriptions WHERE id = ?'),
     touchSub: db.prepare('UPDATE push_subscriptions SET last_success_at = ? WHERE id = ?'),
@@ -292,6 +293,9 @@ export function createStore(db: Database.Database) {
     },
     deleteSubscriptionByEndpoint(endpoint: string): number {
       return q.deleteSubByEndpoint.run(endpoint).changes;
+    },
+    subscriptionByEndpoint(endpoint: string): SubscriptionRow | null {
+      return (q.subByEndpoint.get(endpoint) as SubscriptionRow | undefined) ?? null;
     },
     deleteSubscription(id: string): void {
       q.deleteSub.run(id);

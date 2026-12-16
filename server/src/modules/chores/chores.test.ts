@@ -10,8 +10,12 @@ beforeEach(async () => {
   t = await createTestApp();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await t.close();
 });
+
+/** Pretend it is this moment (the clock only): ticks are only accepted for today and a short while back. */
+const clock = (iso: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(iso) });
 
 /** Inject as someone other than the admin. */
 async function as<T = any>(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) {
@@ -377,6 +381,7 @@ describe('schedule', () => {
 
 describe('completing chores', () => {
   it('completes, is idempotent, and can be undone', async () => {
+    clock('2026-02-03T12:00:00Z');
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 3 });
     const publish = vi.spyOn(t.app.bus, 'publish');
 
@@ -418,6 +423,7 @@ describe('completing chores', () => {
   });
 
   it('rejects dates the chore is not due on, bad input and unknown chores', async () => {
+    clock('2026-04-13T12:00:00Z');
     const weekly = await createChore({ title: 'Mow', rrule: 'FREQ=WEEKLY', startDate: '2026-04-06' });
     const oneOff = await createChore({ title: 'Gutters', startDate: '2026-04-10' });
 
@@ -438,6 +444,7 @@ describe('completing chores', () => {
   });
 
   it('lets an adult say who did it, but a child only ever ticks as themselves', async () => {
+    clock('2026-02-03T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const kit = await t.addMember({ name: 'Kit', role: 'child' });
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
@@ -466,6 +473,7 @@ describe('completing chores', () => {
   });
 
   it('lets a wall display tick chores off for a named member', async () => {
+    clock('2026-02-03T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const display = await displayCookie();
     const anyone = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
@@ -495,6 +503,7 @@ describe('completing chores', () => {
   });
 
   it('tracks each assignee of a multi-assignee fixed chore separately', async () => {
+    clock('2026-08-02T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const kit = await t.addMember({ name: 'Kit', role: 'child' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
@@ -546,6 +555,7 @@ describe('completing chores', () => {
   });
 
   it('tells grown-ups when a child finishes a chore, and survives a broken notifier', async () => {
+    clock('2026-02-04T12:00:00Z');
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const jo = await t.addMember({ name: 'Jo', role: 'adult' });
     const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-02-01', points: 2 });
@@ -585,6 +595,7 @@ describe('leaderboard', () => {
   let cal: { member: Member; cookie: string };
 
   beforeEach(async () => {
+    clock('2026-02-03T12:00:00Z');
     bea = await t.addMember({ name: 'Bea', role: 'adult' });
     cal = await t.addMember({ name: 'Cal', role: 'child' });
   });
@@ -660,5 +671,46 @@ describe('leaderboard', () => {
     expect(board.map((e) => e.memberId).sort()).toEqual([t.admin.id, cal.member.id].sort());
     expect(board.every((e) => e.points === 0)).toBe(true);
     expect((await schedule('2026-02-01', '2026-02-01'))[0]).toMatchObject({ done: true, doneBy: null });
+  });
+});
+
+describe('ticking for a day', () => {
+  const url = (id: string) => `/api/chores/${id}/complete`;
+
+  it('takes a tick for today and a short while back, never for a day to come', async () => {
+    clock('2026-06-10T12:00:00Z');
+    const chore = await createChore({ title: 'Dishes', rrule: 'FREQ=DAILY', startDate: '2026-01-01', points: 100 });
+    const sam = await t.addMember({ name: 'Sam', role: 'child' });
+    const jo = await t.addMember({ name: 'Jo', role: 'adult' });
+    const display = await displayCookie();
+
+    for (const [who, cookie] of [['child', sam.cookie], ['display', display]] as const) {
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-10' })).status, `${who} today`).toBe(200);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-03' })).status, `${who} a week ago`).toBe(200);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-02' })).status, `${who} eight days ago`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2020-01-01' })).status, `${who} years ago`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-11' })).status, `${who} tomorrow`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2035-05-05' })).status, `${who} far ahead`).toBe(400);
+    }
+    // Grown-ups can put right the last month, no further, and not the future.
+    for (const [who, cookie] of [['admin', t.cookie], ['adult', jo.cookie]] as const) {
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-05-12' })).status, `${who} a month ago`).toBe(200);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-05-01' })).status, `${who} too long ago`).toBe(400);
+      expect((await as(cookie, 'POST', url(chore.id), { date: '2026-06-11' })).status, `${who} tomorrow`).toBe(400);
+    }
+    const board = await leaderboard('2000-01-01', '2100-01-01');
+    expect(board.find((e) => e.memberId === sam.member.id)).toMatchObject({ completed: 2, points: 200 });
+  });
+
+  it('puts a deleted chore back using only the columns the table has', async () => {
+    const chore = await createChore({ title: 'Mow', rrule: 'FREQ=WEEKLY', startDate: '2026-04-06', points: 4 });
+    expect((await t.api('DELETE', `/api/chores/${chore.id}`)).status).toBe(200);
+    const row = t.app.db.prepare("SELECT id, snapshot FROM platform_trash WHERE record_type = 'chores.chore'").get() as { id: string; snapshot: string };
+    const snapshot = JSON.parse(row.snapshot);
+    snapshot.chore['no_such_column'] = 1;
+    snapshot.chore['title) SELECT 1; --'] = 'x';
+    t.app.db.prepare('UPDATE platform_trash SET snapshot = ? WHERE id = ?').run(JSON.stringify(snapshot), row.id);
+    expect((await t.api('POST', `/api/trash/${row.id}/restore`)).status).toBe(200);
+    expect((await t.api<Chore[]>('GET', '/api/chores')).body.map((c) => [c.id, c.title, c.points])).toEqual([[chore.id, 'Mow', 4]]);
   });
 });

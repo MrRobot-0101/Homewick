@@ -98,5 +98,24 @@ export function parseTrustProxy(raw: string | undefined): ProxyTrust {
   };
 }
 
+/**
+ * A request's address as it is written to the log. Some addresses carry something secret: a calendar feed's key,
+ * an invite code, the code a sign-in or pairing link holds. Those parts are left out, so a log file (or whoever a
+ * log is shared with when asking for help) never holds anything that could be used to get in.
+ */
+export function redactLogUrl(url: string): string {
+  const q = url.indexOf('?');
+  const path = redactFeedUrl(q === -1 ? url : url.slice(0, q)).replace(/^(\/api\/auth\/invites\/)[^/]+/i, '$1[secret]');
+  if (q === -1) return path;
+  // Names are kept (they say what was asked); values are not.
+  const names = url
+    .slice(q + 1)
+    .split('&')
+    .map((part) => part.split('=')[0])
+    .filter(Boolean)
+    .slice(0, 20);
+  return names.length ? `${path}?${names.map((n) => `${n}=…`).join('&')}` : path;
+}
+
 /** A calendar feed's address is its own key: `/ical/<secret>.ics` and `/ical/discover/<secret>/…` are logged without it. */
 export const redactFeedUrl = (url: string): string => url.replace(/^\/ical\/(discover\/)?[^/?]+/i, (_m, d: string | undefined) => `/ical/${d ?? ''}[secret]`);

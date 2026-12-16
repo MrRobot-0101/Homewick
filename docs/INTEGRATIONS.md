@@ -113,6 +113,14 @@ never in anything sent to a browser:
 | `HOMEWICK_AWIN_API_KEY`, `HOMEWICK_AWIN_FEED_IDS` | The Awin publisher feed key and the approved advertisers' feed ids (comma-separated numbers). |
 | `HOMEWICK_SKIDDLE_FEED_URLS` | The feed addresses issued under the Skiddle affiliate agreement (comma- or space-separated). |
 
+### On Homewick Cloud: fetched centrally
+
+Ticketmaster, the Skiddle affiliate feeds and Awin are fetched once by Homewick Cloud for every household, under
+Homewick's own keys, feeds and agreements. On a Cloud household (`HOMEWICK_CLOUD=1`) these three never make a request
+from the household itself, whatever is set above, and show as "Provided by Homewick Cloud". Settings leaves out
+their switches, the Ticketmaster key box and the Anthropic key box (Ember on Cloud uses Homewick's own AI gateway).
+Discover never asks a Cloud household for a key. A self-hosted server is unchanged.
+
 ### Requests, caching and back-off
 
 Every request names Homewick, its version and the operator contact in its User-Agent, and carries no
@@ -198,7 +206,8 @@ are different everywhere, so you type those in yourself under
 commercial use, which Homewick does not yet have, so this never runs on Homewick
 Cloud or on a server marked `HOMEWICK_COMMERCIAL=1`. A self-hosted household can
 still use its own free key for its own use. Ticketmaster listings are not given
-to Ember's AI or read aloud.
+to Ember's AI or read aloud. On Homewick Cloud, events come from Homewick Cloud itself and there is no key box
+(see [On Homewick Cloud](#on-homewick-cloud-fetched-centrally)).
 
 With a Ticketmaster key, the Discover page shows concerts,
 theatre, sport and family events near home, and Homewick's ideas for free days
@@ -310,7 +319,11 @@ enormous "everything" feed.
 Homewick asks each feed address for its latest list about every three hours. The
 site sees an ordinary request from your server, exactly as if you had opened
 the page — nothing about your family is included. Homewick will not fetch
-addresses that point back into your own home network.
+addresses that point back into your own home network: it looks the name up,
+refuses it if any answer is a private address, and connects to exactly the
+address it checked (the same goes for every redirect). The same rule applies to
+subscribed calendar links, recipe imports, forecourt price feeds and the
+price-cap file below. Calendar links are limited to 2 MB.
 
 The pictures on deal and event cards are loaded by your phone's browser
 straight from the listing's own website, as they would be for any web page.
@@ -345,6 +358,10 @@ switches anything for you.
   entered.
 - **Where it applies:** England, Scotland and Wales. Elsewhere the comparison
   is switched off and nothing is fetched.
+- **Price-cap file (optional, admin):** an admin can give the address of a
+  price-cap file for Homewick to read instead of typing the figures in. It has
+  to be a public web address (not one on your own network); Homewick checks it
+  the same way as deal feeds, reads at most 512 KB and waits at most 10 seconds.
 
 The comparison-site links on the Renewals page are ordinary links: nothing
 goes to those sites unless you tap one.
@@ -862,6 +879,13 @@ the address is changed, the token is not sent to the new address until an admin
 enters it again. The last 48 hours of energy readings are kept in Homewick for the
 graphs.
 
+On a self-hosted server that address is usually on your home network, and that
+is allowed. On **Homewick Cloud** the server is not on your network, so Home
+Assistant has to be reachable from the internet at a public address (a private
+or `.local` address is refused), and Homewick checks the address it connects to
+every time. Cloud checks Home Assistant by regular polling rather than a live
+connection.
+
 ### If it stops working
 
 Homewick shows "Not connected" and keeps the last known state, marked as such.
@@ -998,3 +1022,8 @@ energy check, updates to bin days from your council (the dates Homewick already 
 Ember chat and push notifications to phones, since each of those
 depends on a service outside your home. Reminders still collect under the bell
 in the app.
+
+Push notifications to phones go through your browser maker's own push service
+(Google, Mozilla, Apple or Microsoft). Homewick only accepts a phone or browser
+whose push address is on one of those services, and only sends to a service
+whose name resolves to a public address.

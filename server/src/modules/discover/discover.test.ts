@@ -22,6 +22,10 @@ import { offerCost } from './party-cost.js';
 import { buildSuggestions, dayLabel, stem } from './suggestions.js';
 import { htmlToText } from './text.js';
 import { buildTicketmasterUrl, classifyEvent, dedupeEvents, fetchTicketmasterEvents, mapEvent, pickImage, type TmEvent } from './ticketmaster.js';
+import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
+
+// Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
+routeOutboundThroughFetch();
 
 /* DNS is part of the SSRF guard. The sandbox has no resolver, so resolve test hosts here. */
 const dns = vi.hoisted(() => ({
@@ -671,13 +675,14 @@ describe('SSRF guard', () => {
     'fe80::1',
     '::ffff:192.168.0.1',
     '::ffff:7f00:1',
+    '::ffff:8.8.8.8', // IPv4 inside IPv6 is never an ordinary public answer
     '64:ff9b::a00:1',
     'not-an-ip',
   ])('treats %s as private', (ip) => {
     expect(isPrivateAddress(ip)).toBe(true);
   });
 
-  it.each(['93.184.216.34', '8.8.8.8', '172.32.0.1', '2606:4700:4700::1111', '::ffff:8.8.8.8'])('treats %s as public', (ip) => {
+  it.each(['93.184.216.34', '8.8.8.8', '172.32.0.1', '2606:4700:4700::1111'])('treats %s as public', (ip) => {
     expect(isPrivateAddress(ip)).toBe(false);
   });
 
@@ -1348,7 +1353,7 @@ describe('discover API', () => {
 
     it('isolates personal rankings, limits daily taps and clears them on opt-out', async () => {
       stubFetch({});
-      const other = await t.addMember({ name: 'Alex', role: 'adult' });
+      const other = await t.addMember({ name: 'Robin', role: 'adult' });
       const query = '?focus=shops';
       const score = async () => (await get(query)).find((s) => s.id === 'idea-bookshop')!.score;
       const initial = await score();

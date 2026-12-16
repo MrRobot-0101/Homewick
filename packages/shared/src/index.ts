@@ -474,7 +474,11 @@ export interface HouseholdSettings {
    * chosen their own look gets it; wall displays have their own (`display`). Always present in responses.
    */
   appearance?: HouseholdAppearance;
-  integrationStatus: { ticketmaster: boolean; ai: boolean; dealFeeds: number };
+  /**
+   * providedByCloud: a Homewick Cloud household. Event and offer listings (Ticketmaster, Skiddle, Awin) are fetched
+   * centrally by Homewick Cloud, so there is no key or feed to add here.
+   */
+  integrationStatus: { ticketmaster: boolean; ai: boolean; dealFeeds: number; providedByCloud: boolean };
 }
 
 /**

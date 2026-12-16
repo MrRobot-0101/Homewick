@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
 import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type GeocodeResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
 import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { forgetJoinCode, readJoinCode } from '../../lib/joinCode';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, toast, toastError } from '../../ui';
 import { DemoBadge, SimulatedTag } from '../demo';
 import './auth.css';
@@ -217,7 +218,7 @@ export function SetupPage() {
             hint={
               status.cloud
                 ? 'It is in your Homewick Cloud welcome email.'
-                : 'Ask whoever installed Homewick.'
+                : 'It is in the server’s log, printed when Homewick starts. Or ask whoever installed Homewick.'
             }
           >
             <TextInput value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" required />
@@ -337,8 +338,7 @@ interface InviteInfo {
 export function JoinPage() {
   const { refresh } = useAuth();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const code = params.get('code') ?? '';
+  const [code] = useState(() => readJoinCode() ?? '');
   const invite = useQuery({
     queryKey: ['invite', code],
     queryFn: () => api.get<InviteInfo>(`/api/auth/invites/${encodeURIComponent(code)}`),
@@ -363,7 +363,7 @@ export function JoinPage() {
         title={used ? 'This link has already been used' : 'This link has expired'}
         subtitle={used ? 'If that wasn’t you, tell a family admin.' : 'Ask a family admin for a fresh one.'}
       >
-        <Button onClick={() => navigate('/')}>Go to sign in</Button>
+        <Button onClick={() => { forgetJoinCode(); navigate('/'); }}>Go to sign in</Button>
       </AuthFrame>
     );
   }
@@ -386,6 +386,7 @@ export function JoinPage() {
       const result = await api.post<JoinResult>('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, ...(pin ? { pin } : {}) } });
       // On a device the household has not approved yet, the next page says a parent has been asked.
       if (!result.session) toast('Done. A parent now needs to approve this phone.', 'success');
+      forgetJoinCode();
       await refresh();
       navigate('/', { replace: true });
     } catch (err) {

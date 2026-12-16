@@ -10,6 +10,7 @@ import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useClaimWish, useDeleteWish, useOccasions, useSaveWish, useUnclaimWish, useWishlists } from './api';
 import { STATUS, WANT, mediumDate, parseMoney, pounds } from './format';
 import { Choice, FormError, Group, LoadError, MoneyInput, Pill, Tabs } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 type WishTarget = { item?: WishlistItem; memberId: ID } | null;
 
@@ -224,7 +225,7 @@ function ItemRow({ item, list, owner, onEdit, onClaim }: { item: WishlistItem; l
       </div>
       <div className="occ-wish__actions">
         {item.link && (
-          <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={item.link} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for ${item.title} (new tab)`} title="Open link">
+          <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={safeHref(item.link)} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for ${item.title} (new tab)`} title="Open link">
             <ExternalLink size={18} />
           </a>
         )}

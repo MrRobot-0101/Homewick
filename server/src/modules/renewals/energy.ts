@@ -43,6 +43,7 @@ import {
 import { fetchSupplierTariffs, isGspRegion, lookupRegion, postcodeParts, type SupplierTariff } from './octopus.js';
 import { renewalsChanged } from './costs.js';
 import { renewalsState, safeTimezone } from './state.js';
+import { HttpStatusError, parsePublicUrl, safeRequest, UnsafeUrlError } from '../discover/safeFetch.js';
 
 /* ──────────────────────────────── Pure maths ───────────────────────────────── */
 
@@ -449,37 +450,34 @@ export function parseCapFile(body: unknown): { rows: ParsedCapRow[]; skipped: nu
   return { rows, skipped };
 }
 
-export type FetchLike = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string>; redirect?: 'follow' | 'error' | 'manual' }) => Promise<Response>;
-
-/** A plain http(s) address, nothing else (no file:, no credentials in it). */
+/** A public http(s) address, nothing else: no file:, no credentials, no home-network or local names, no private address literals. */
 export function isCapFeedUrl(value: string): boolean {
   try {
-    const u = new URL(value);
-    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password;
+    parsePublicUrl(value);
+    return true;
   } catch {
     return false;
   }
 }
 
 /**
- * Fetch and read a price-cap file. `fetchImpl` defaults to the global fetch looked up at call time
- * (so tests can stub it). Times out after 10 seconds, refuses anything over PRICE_CAP_MAX_BYTES.
+ * Fetch and read a price-cap file. The request goes through the guarded fetch (`discover/safeFetch.ts`):
+ * public addresses only, checked again on every redirect and connected to as checked, a 10 second limit
+ * and a PRICE_CAP_MAX_BYTES cap on what is read.
  */
-export async function fetchCapFile(url: string, fetchImpl?: FetchLike): Promise<{ rows: ParsedCapRow[]; skipped: number }> {
-  if (!isCapFeedUrl(url)) throw new Error('The price-cap address must start with https:// or http://');
-  const doFetch = fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
-  let res: Response;
+export async function fetchCapFile(url: string): Promise<{ rows: ParsedCapRow[]; skipped: number }> {
+  if (!isCapFeedUrl(url)) throw new Error('The price-cap address must be a public web address starting with https:// or http://');
+  let text: string;
   try {
-    res = await doFetch(url, { signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json' } });
+    text = (await safeRequest(url, { maxBytes: PRICE_CAP_MAX_BYTES, timeoutMs: 10_000, accept: 'application/json' })).text;
   } catch (err) {
-    const timeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    throw new Error(timeout ? 'The price-cap address took too long to answer' : 'Could not reach the price-cap address');
+    if (err instanceof HttpStatusError) throw new Error(`The price-cap address answered with an error (${err.status})`);
+    if (err instanceof UnsafeUrlError) throw new Error('The price-cap address must be a public web address, not one on your own network');
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'Response is too large') throw new Error('The price-cap file is too big');
+    if (message === 'Timed out' || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))) throw new Error('The price-cap address took too long to answer');
+    throw new Error('Could not reach the price-cap address');
   }
-  if (!res.ok) throw new Error(`The price-cap address answered with an error (${res.status})`);
-  const declared = Number(res.headers.get('content-length') ?? 0);
-  if (declared > PRICE_CAP_MAX_BYTES) throw new Error('The price-cap file is too big');
-  const text = await res.text();
-  if (Buffer.byteLength(text) > PRICE_CAP_MAX_BYTES) throw new Error('The price-cap file is too big');
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -649,7 +647,7 @@ export interface EnergyService {
   /** The stored price-cap reference data and the row used for this household. */
   priceCap(): EnergyPriceCapOverview;
   /** Fetch the configured price-cap file now. Never throws; resolves false (and records why) on failure. */
-  fetchPriceCap(fetchImpl?: FetchLike): Promise<boolean>;
+  fetchPriceCap(): Promise<boolean>;
   /**
    * Fetch supplier prices if the cached ones are older than `maxAgeMs`.
    * Never throws; resolves true when fresh prices were stored.
@@ -751,14 +749,14 @@ export function registerEnergy(app: FastifyInstance): EnergyService {
   }
 
   let capInFlight: Promise<boolean> | null = null;
-  async function fetchPriceCap(fetchImpl?: FetchLike): Promise<boolean> {
+  async function fetchPriceCap(): Promise<boolean> {
     if (capInFlight) return capInFlight;
     const url = capSettings().feedUrl;
     if (!url) return false;
     capInFlight = (async () => {
       const startedAt = state.now().toISOString();
       try {
-        const { rows, skipped } = await fetchCapFile(url, fetchImpl);
+        const { rows, skipped } = await fetchCapFile(url);
         if (state.closed) return false;
         const at = state.now().toISOString();
         applyFetchedCap(rows, at);

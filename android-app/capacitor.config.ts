@@ -26,8 +26,8 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     // Families run Homewick on all sorts of addresses, often plain http on the home network.
     cleartext: true,
-    // Lets the connect screen fall back to a plain redirect if the activity restart is unavailable.
-    allowNavigation: ['*'],
+    // No allowNavigation: the connect screen never navigates to a server itself (the app restarts into it), so
+    // no other site is ever given the app's native bridge from here.
   },
 };
 

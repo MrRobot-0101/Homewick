@@ -1,6 +1,61 @@
 # What's new in Homewick
 
-## 0.9.0: Ember plans time together
+## 0.9.1
+
+- Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours
+  later, and an area the catalogue is still preparing is retried after the 15 minutes it asks for.
+- Homewick Cloud: Ticketmaster, Skiddle and Awin are fetched centrally by Homewick Cloud, so a Cloud household no
+  longer sees their switches, the Ticketmaster or Anthropic key boxes, or "Add a Ticketmaster key" in Discover, and
+  never calls them itself. Self-hosted is unchanged.
+- Discover settings → Plan my day: **Refresh now** next to the regional catalogue line, with when it last updated
+  and how many places it has.
+- The showcase demo now shows Plan my day in use: a family Saturday on the calendar, a date night Tom has voted on,
+  Tom's own rainy-day draft, a past outing with a memory (Remember when / Our year together), challenges with
+  progress, Kate's and Tom's stated interests, sample "What Ember picked up" topics and one sample suggestion on
+  Today. All fixed samples: the demo never learns from visitors, and wall displays still show nothing personal.
+- Fix: "Ten free family outings" now counts days with no entry fees even when lunch, parking or travel cost something.
+
+**Security and privacy** (from a full review of the app)
+
+- **PIN guessing.** Wrong PINs are now counted for each person on each device: five pause that person on that
+  device (a minute, doubling to an hour) and twenty in a day block their PIN there for a day, with a notification to
+  the admins. A child at the wall display can no longer pause a parent on the parent's own phone. A right PIN no
+  longer gives a guesser a fresh start, and the counts survive a restart.
+- **New households ask for a setup code.** If you have not set `HOMEWICK_SETUP_TOKEN`, Homewick prints a code in
+  its log when it starts (`docker compose logs homewick | grep "Setup code"`) and the first-run page asks for it.
+- **The household export** needs the admin's PIN, and leaves out what belongs to one person: what Ember knows about
+  them, unshared plans, private albums, private spending, notifications and medicine history.
+- **Changing a PIN** signs that person out everywhere else. Two people can no longer have the same name.
+- **Subscribed calendar addresses** are shown to grown-ups only. A wall display gets birthdays as day and month,
+  never the year.
+- **Place reminders** for someone else only work while that person shares their location with you.
+- **Children** can change only events they made or are on, and tick chores for today and the past week (grown-ups:
+  the past month). Calendar import no longer replaces events that were not imported.
+- **Ember** asks before logging a meter reading, adding a renewal, marking a pet's medicine, setting a place reminder
+  for someone else, or forgetting something. Written briefings get the same checks as chat. Plans no longer draw on
+  what Ember has learned about other people, and a child can only plan days they are going on.
+- **Photos and files.** Pictures over 50 megapixels are refused. Location is now removed from WebP photos too. Photo
+  files obey "Photos switched off" and a wall display's areas, and browsers check back with the server after an hour.
+- **Notifications** are sent only through the browser makers' push services.
+- **Outbound requests** (calendar feeds, deal feeds, recipe import, fuel and price-cap feeds) share one check that
+  refuses private addresses and connects only to the address it checked. Subscribed calendars are limited to 2 MB.
+- **Web app.** Standard security headers and a content security policy; the offline cache keeps only ordinary reads,
+  never downloads, and is cleared whenever a session ends; link codes leave the address bar once read.
+- **Android app.** A `homewick://connect` link only fills in the address: you press Connect yourself. Saved access
+  headers are tied to the address they were entered for. App data is no longer included in Android backups, so a
+  restored phone connects and is approved again.
+- **Demo servers** refuse uploads, backups, exports, invites and device changes, whatever the app shows.
+- **Homewick Cloud.** Home Assistant must be at a public address there, and the host can set a storage limit
+  (`HOMEWICK_STORAGE_QUOTA_BYTES`) that an admin cannot raise or remove.
+- **Homewick Cloud restore** keeps what was taken away since the backup: a replaced calendar address stays
+  replaced, and someone who had been removed comes back without a PIN or admin rights.
+- **Installing.** `compose.yaml` now has the `networks:` block the HTTPS guides describe (it was missing, which
+  left a proxy untrusted). Build inputs are pinned. New files are no longer readable by every account on the
+  machine (`HOMEWICK_UMASK`, default 027).
+
+## 0.9.0
+
+**Ember plans time together.**
 
 - **Plan my day** (Discover, and on Today): say what you want ("Saturday, two of us, £60 all in, no more than
   45 minutes each way, home by five") or pick the details. Up to three plans that really fit, each with a plain

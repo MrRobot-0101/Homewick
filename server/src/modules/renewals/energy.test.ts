@@ -9,6 +9,16 @@ import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { PRICE_CAP_PERIODS } from './data.js';
 import { capPeriodLabel, chooseCapRow, isCapFeedUrl, mergeCapRows, parseCapFile, type StoredCapRow } from './energy.js';
 import { renewalsState } from './state.js';
+// The sandbox has no resolver: every test host answers with an ordinary public address.
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:dns/promises')>();
+  const lookup = async (host: string) => [{ address: host === 'rebind.example.org' ? '10.0.0.5' : '93.184.216.34', family: 4 }];
+  return { ...original, lookup, default: { ...original, lookup } };
+});
+import { routeOutboundThroughFetch } from '../../test/outbound-fetch.js';
+
+// Requests the server makes to outside addresses go to whatever `fetch` is stubbed as in these tests.
+routeOutboundThroughFetch();
 
 // Sunday 6 December 2026, 10:00 in London (GMT). The built-in figures end on 31 March 2026.
 const NOW = '2026-12-06T10:00:00.000Z';
@@ -154,7 +164,11 @@ describe('energy price cap reference data', () => {
 
     it('accepts only plain http(s) addresses', () => {
       expect(isCapFeedUrl(FEED)).toBe(true);
-      expect(isCapFeedUrl('http://192.168.1.5/cap.json')).toBe(true);
+      expect(isCapFeedUrl('http://example.org/cap.json')).toBe(true);
+      expect(isCapFeedUrl('http://192.168.1.5/cap.json')).toBe(false);
+      expect(isCapFeedUrl('http://127.0.0.1:8500/v1/kv')).toBe(false);
+      expect(isCapFeedUrl('http://169.254.169.254/latest/meta-data/')).toBe(false);
+      expect(isCapFeedUrl('http://nas.local/cap.json')).toBe(false);
       expect(isCapFeedUrl('file:///etc/passwd')).toBe(false);
       expect(isCapFeedUrl('https://user:secret@example.org/cap.json')).toBe(false);
       expect(isCapFeedUrl('not a url')).toBe(false);
@@ -267,6 +281,28 @@ describe('energy price cap reference data', () => {
       // A household on prepayment sees the prepayment row (electricity only in this file).
       const prepay = await t.api<EnergyPriceCapOverview>('PUT', '/api/energy/price-cap/settings', { paymentType: 'prepayment', region: null });
       expect(prepay.body.current).toMatchObject({ paymentType: 'prepayment', gasUnitRate: null });
+    });
+
+    it('only fetches the price-cap file from public addresses', async () => {
+      for (const feedUrl of ['http://127.0.0.1:8500/v1/kv/?recurse', 'http://169.254.169.254/latest/meta-data/', 'http://10.0.0.1:2375/containers/json', 'http://[::1]/x', 'http://nas.local/cap.json', 'http://router/cap.json']) {
+        expect((await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl })).status, feedUrl).toBe(400);
+      }
+      // A public-looking name that resolves to a private address is refused when fetching, without a request.
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: 'https://rebind.example.org/cap.json' });
+      const rebound = await t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      expect(rebound.body.feed.lastError).toMatch(/not one on your own network/);
+      // A redirect to a private address is refused too, and nothing is requested from it.
+      await t.api('PUT', '/api/energy/price-cap/settings', { feedUrl: FEED });
+      fetchMock.mockImplementationOnce(async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/iam/' } }));
+      const redirected = await t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      expect(redirected.body.feed.lastError).toMatch(/not one on your own network/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // A redirect to another public address is followed.
+      fetchMock.mockImplementationOnce(async () => new Response(null, { status: 301, headers: { location: 'https://cdn.example.org/cap.json' } }));
+      fetchMock.mockImplementationOnce(async () => json(file()));
+      const followed = await t.api<EnergyPriceCapOverview>('POST', '/api/energy/price-cap/fetch');
+      expect(followed.body.feed.lastError).toBeNull();
+      expect(String(fetchMock.mock.calls.at(-1)![0])).toBe('https://cdn.example.org/cap.json');
     });
 
     it('keeps the figures it has when the file cannot be fetched or read, and says why', async () => {

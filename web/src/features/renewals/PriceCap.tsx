@@ -16,6 +16,7 @@ import { Button, Card, Field, IconButton, Modal, Select, SectionTitle, Switch, T
 import { isDate, longDate, parseAmount, pence } from './format';
 import { Pill } from './parts';
 import './PriceCap.css';
+import { safeHref } from '../../lib/safeLink';
 
 const KEY = ['renewals', 'energy', 'price-cap'] as const;
 
@@ -94,7 +95,7 @@ export function CapStaleNote({ cap, onEnterQuote }: { cap: EnergyPriceCapOvervie
               Update Homewick’s figures
             </a>
           )}
-          <a href={cap.sourceUrl} target="_blank" rel="noopener noreferrer" className="rnw-ref__link">
+          <a href={safeHref(cap.sourceUrl)} target="_blank" rel="noopener noreferrer" className="rnw-ref__link">
             Find it on Ofgem <ExternalLink size={14} aria-hidden />
             <span className="sr-only">(opens in a new tab)</span>
           </a>
@@ -370,7 +371,7 @@ export function PriceCapPanel({ cap }: { cap: EnergyPriceCapOverview }) {
             </Select>
           </Field>
         </div>
-        <a href={cap.sourceUrl} target="_blank" rel="noopener noreferrer" className="rnw-ref__link">
+        <a href={safeHref(cap.sourceUrl)} target="_blank" rel="noopener noreferrer" className="rnw-ref__link">
           Check the cap on Ofgem <ExternalLink size={14} aria-hidden />
           <span className="sr-only">(opens in a new tab)</span>
         </a>

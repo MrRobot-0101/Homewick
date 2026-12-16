@@ -11,6 +11,7 @@ import { useDeleteBooking } from './api';
 import { BookingEditor, type BookingTarget } from './BookingEditor';
 import { bookingMeta, dateLabel, dayLabel, inDays, linkHost, money, useToday } from './format';
 import { People, Pill } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 /** "Sat 24 Jul, 06:40 → 09:35" / "Sat 24 Jul → Sat 31 Jul". */
 function whenLine(b: TripBooking): string | null {
@@ -157,7 +158,7 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
             </a>
           )}
           {booking.contactUrl && (
-            <a className="trips-contact__btn" href={booking.contactUrl} target="_blank" rel="noopener noreferrer">
+            <a className="trips-contact__btn" href={safeHref(booking.contactUrl)} target="_blank" rel="noopener noreferrer">
               <ExternalLink size={18} aria-hidden /> {linkHost(booking.contactUrl)}
               <span className="sr-only">(opens in a new tab)</span>
             </a>

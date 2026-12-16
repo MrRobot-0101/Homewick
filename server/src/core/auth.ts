@@ -30,7 +30,8 @@ import { demoGuide, demoPerson } from './demo-household.js';
 import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, scheduleIfEntitled, type DisplayAccess } from './devices.js';
 import { readLayouts } from './layouts.js';
 import { hashPin, pinMeetsRules, pinProblem, verifyPin } from './pins.js';
-import { createDeviceStore, registerTrust, trustMigrations, unverifiedMigrated, type DeviceRow, type Trust } from './trust.js';
+import { deviceKey, hereKey, personKey, PIN_RULES_DEVICE, PIN_RULES_HERE, PIN_RULES_PERSON, PinLimits, pinLimitMigrations } from './pin-limits.js';
+import { createDeviceStore, registerTrust, trustMigrations, unverifiedMigrated, type DeviceRow, type Trust, clientKey } from './trust.js';
 import { isDemoDataDir, networkGuardActive } from './demo.js';
 
 export { hashPin, isWeakPin, verifyPin } from './pins.js';
@@ -123,6 +124,7 @@ export const authMigrations: Migration[] = [
       ALTER TABLE devices ADD COLUMN joined_member_id TEXT REFERENCES members(id) ON DELETE SET NULL;
     `,
   },
+  ...pinLimitMigrations,
 ];
 
 interface MemberRow {
@@ -294,6 +296,24 @@ export class Limiter {
   }
 }
 
+/** What someone is told while a PIN is blocked on a device. */
+const blockedText = (name: string, ms: number): string =>
+  `Too many wrong PINs. ${name}'s PIN can't be used on this device for ${waitText(ms)}. A family admin can send a PIN reset link from Settings → Family.`;
+
+/** A setup code Homewick makes for a new household: 8 letters and digits that cannot be mistaken for each other. */
+export function newSetupCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(8);
+  const chars = [...bytes].map((b) => alphabet[b % alphabet.length]);
+  return `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
+}
+
+/**
+ * How an invite, PIN reset or recovery code is kept in the database: as a hash, like a session or a device
+ * credential, so a copy of the database (a backup, say) holds nothing that could be opened as a link.
+ */
+export const storedCode = (code: string): string => `sha256:${crypto.createHash('sha256').update(code).digest('hex')}`;
+
 const waitText = (ms: number): string => {
   const mins = Math.ceil(ms / 60_000);
   return mins <= 1 ? 'a minute' : mins < 60 ? `${mins} minutes` : `${Math.ceil(mins / 60)} hour${mins > 60 ? 's' : ''}`;
@@ -426,7 +446,18 @@ export function registerAuth(app: FastifyInstance): void {
   };
   const deviceOf = (req: FastifyRequest) => describeDevice(String(req.headers['user-agent'] ?? '')).device;
 
+  /**
+   * Two people cannot go by the same name: a request to trust a new device says who it is for by name, so a
+   * name has to mean one person. (A household that already has two people with one name keeps them.)
+   */
+  function nameIsFree(name: string, exceptId: string | null = null): void {
+    const wanted = name.trim().toLowerCase();
+    const taken = (q.members.all() as MemberRow[]).some((m) => m.id !== exceptId && m.name.trim().toLowerCase() === wanted);
+    if (taken) throw httpError(409, 'name_taken', 'Someone in the family already has that name. Add an initial or a nickname to tell them apart.');
+  }
+
   function createMember(input: z.infer<typeof memberInput>, fallbackRole: Role): Member {
+    nameIsFree(input.name);
     const count = (db.prepare('SELECT COUNT(*) AS n FROM members').get() as { n: number }).n;
     const role = input.role ?? fallbackRole;
     if (input.pin) checkPinStrength(app, input.pin, role);
@@ -732,21 +763,28 @@ export function registerAuth(app: FastifyInstance): void {
 
   /* ───────────────────────────── Wrong-PIN limits ───────────────────────────── */
 
-  // Per member: 5 misses in 15 minutes lock that person for 1 minute, then 2, 4, 8… up to an hour.
-  const perMember = new Limiter(5, 15 * 60_000, 60_000, 60 * 60_000);
-  // Per client address, across everyone: 15 misses in 15 minutes lock it for 5 minutes, doubling up to a day.
-  const perClient = new Limiter(15, 15 * 60_000, 5 * 60_000, DAY);
+  // How often a PIN may be guessed and when guessing is blocked: core/pin-limits.ts. Kept in the database.
+  const pinLimits = new PinLimits(db);
+  /** Tell the admins someone's PIN is being guessed (once a day per person and device). */
+  const warnAdmins = (row: MemberRow, req: FastifyRequest, body: string) => {
+    const admins = (q.members.all() as MemberRow[]).filter((m) => m.role === 'admin').map((m) => m.id);
+    void app.services.notify
+      ?.send({ kind: 'security', title: `Wrong PINs for ${row.name}`, body, url: '/settings/devices', memberIds: admins, dedupeKey: `pin-guessing-${row.id}-${req.homewickDevice?.id ?? 'x'}-${new Date().toISOString().slice(0, 10)}` })
+      .catch((err: unknown) => app.log.warn({ err }, 'could not send the wrong-PIN notification'));
+  };
 
-  /** Check a PIN with the limits applied. Throws 429 while locked and 401 for a wrong PIN. */
+  /** Check a PIN with the limits applied. Throws 429 while paused or blocked and 401 for a wrong PIN. */
   function checkPin(req: FastifyRequest, row: MemberRow, pin: string | undefined, what = 'sign-in'): void {
-    const ipKey = `ip:${req.ip}`;
-    const waitMember = perMember.lockedFor(row.id);
-    const waitClient = perClient.lockedFor(ipKey);
-    const wait = Math.max(waitMember, waitClient);
-    if (wait > 0) throw httpError(429, 'locked', `Too many wrong PINs. Try again in ${waitText(wait)}.`);
+    // Every PIN is typed on a device (a session cannot exist without one); the address stands in only if not.
+    const deviceId = req.homewickDevice?.id ?? `ip:${req.ip}`;
+    const here = hereKey(row.id, deviceId);
+    const person = personKey(row.id);
+    const device = deviceKey(deviceId);
+    const waits = [pinLimits.waitFor(here), pinLimits.waitFor(person), pinLimits.waitFor(device)];
+    const wait = waits.reduce((a, b) => (b.ms > a.ms ? b : a));
+    if (wait.ms > 0) throw httpError(429, 'locked', wait.blocked ? blockedText(row.name, wait.ms) : `Too many wrong PINs. Try again in ${waitText(wait.ms)}.`);
     if (pin && row.pin_hash && verifyPin(pin, row.pin_hash)) {
-      perMember.succeed(row.id);
-      perClient.succeed(ipKey, false);
+      for (const key of [here, person, device]) pinLimits.succeed(key);
       // The only moment the PIN itself is known: note whether it meets today's rules (never the PIN).
       if (row.role !== 'child') {
         const status = pinStatusFor(app, pin, row.role);
@@ -754,28 +792,35 @@ export function registerAuth(app: FastifyInstance): void {
       }
       return;
     }
-    const lockedMember = perMember.fail(row.id);
-    const lockedClient = perClient.fail(ipKey);
+    const hitHere = pinLimits.fail(here, PIN_RULES_HERE);
+    const hitPerson = pinLimits.fail(person, PIN_RULES_PERSON);
+    const hitDevice = pinLimits.fail(device, PIN_RULES_DEVICE);
     activity(req, {
       action: 'pin-failed',
       recordType: 'member',
       recordId: row.id,
       summary: `Wrong PIN for ${row.name} (${what}) on ${deviceOf(req)}`,
     });
-    const locked = Math.max(lockedMember, lockedClient);
-    if (locked > 0) {
+    const hit = [hitHere, hitPerson, hitDevice].reduce((a, b) => (b.ms > a.ms ? b : a));
+    if (hit.ms > 0) {
+      const onDevice = hitHere.ms > 0 || hitPerson.ms > 0;
       activity(req, {
         action: 'locked',
         recordType: 'member',
         recordId: row.id,
-        summary: lockedMember
-          ? `${row.name}'s sign-in was paused for ${waitText(locked)} after too many wrong PINs`
-          : `Sign-in from one device was paused for ${waitText(locked)} after too many wrong PINs`,
+        summary: hit.blocked
+          ? `${row.name}'s PIN was blocked on ${deviceOf(req)} for ${waitText(hit.ms)} after too many wrong PINs`
+          : onDevice
+            ? `${row.name}'s sign-in was paused for ${waitText(hit.ms)} after too many wrong PINs`
+            : `Sign-in from one device was paused for ${waitText(hit.ms)} after too many wrong PINs`,
       });
-      throw httpError(429, 'locked', `Too many wrong PINs. Try again in ${waitText(locked)}.`);
+      // A block, or a third pause in a row, is worth a parent's attention.
+      if (hit.blocked) warnAdmins(row, req, `Someone typed the wrong PIN for ${row.name} many times on ${deviceOf(req)}. Their PIN is blocked on that device for ${waitText(hit.ms)}.`);
+      else if (pinLimits.level(here) === 3) warnAdmins(row, req, `Someone keeps typing the wrong PIN for ${row.name} on ${deviceOf(req)}.`);
+      throw httpError(429, 'locked', hit.blocked ? blockedText(row.name, hit.ms) : `Too many wrong PINs. Try again in ${waitText(hit.ms)}.`);
     }
     // Say so before the pause, not only after it.
-    const left = Math.min(perMember.triesLeft(row.id), perClient.triesLeft(ipKey));
+    const left = Math.min(pinLimits.triesLeft(here, PIN_RULES_HERE), pinLimits.triesLeft(person, PIN_RULES_PERSON), pinLimits.triesLeft(device, PIN_RULES_DEVICE));
     throw httpError(401, 'wrong_pin', left === 1 ? 'That PIN is not right. One more wrong try and signing in pauses for a while.' : 'That PIN is not right');
   }
 
@@ -918,6 +963,20 @@ export function registerAuth(app: FastifyInstance): void {
     };
   });
 
+  // A new, empty household that anyone can reach must not go to whoever finds it first. If the installer has not
+  // chosen a setup code (HOMEWICK_SETUP_TOKEN), Homewick makes one and prints it in its own log, which only they
+  // can read; the first-run page asks for it.
+  const setupMisses = new Map<string, number[]>();
+  let generatedSetupCode = false;
+  if (!app.config.setupToken && app.config.setupCodeAuto && !setupComplete()) {
+    app.config.setupToken = newSetupCode();
+    generatedSetupCode = true;
+    const code = app.config.setupToken;
+    app.addHook('onReady', async () => {
+      if (!setupComplete()) app.log.warn(`This household has not been set up yet. Setup code: ${code}  Open Homewick in a browser and type this code on the first page. (To choose your own code, set HOMEWICK_SETUP_TOKEN.)`);
+    });
+  }
+
   app.post('/api/auth/setup', { config: { public: true } }, async (req, reply): Promise<Session> => {
     if (setupComplete()) throw httpError(409, 'already_setup', 'This household is already set up');
     const body = parse(
@@ -935,9 +994,19 @@ export function registerAuth(app: FastifyInstance): void {
       req.body,
     );
     if (app.config.setupToken) {
-      const given = Buffer.from(body.setupToken ?? '');
-      const want = Buffer.from(app.config.setupToken);
-      if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw httpError(403, 'setup_token', 'Enter the setup code from whoever installed Homewick.');
+      // A few wrong codes are a typing slip; many are someone guessing.
+      const from = clientKey(String(req.ip ?? ''));
+      const hour = Date.now() - 3_600_000;
+      const recent = (key: string) => (setupMisses.get(key) ?? []).filter((t) => t > hour);
+      if (recent(from).length >= 10 || recent('all').length >= 100) throw httpError(429, 'too_many_requests', 'Too many wrong setup codes. Try again in an hour.');
+      // A code Homewick made itself is read without regard to case, spaces or the dash; one you chose is exact.
+      const tidy = (v: string) => (generatedSetupCode ? v.toUpperCase().replace(/[^A-Z0-9]/g, '') : v);
+      const given = Buffer.from(tidy(body.setupToken ?? ''));
+      const want = Buffer.from(tidy(app.config.setupToken));
+      if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+        for (const key of [from, 'all']) setupMisses.set(key, [...recent(key), Date.now()]);
+        throw httpError(403, 'setup_token', app.config.cloud ? 'Enter the setup code from your welcome email.' : 'Enter the setup code. It is in the server’s log, or ask whoever installed Homewick.');
+      }
     }
     const member = createMember({ ...body.member, role: 'admin' }, 'admin');
     app.settings.patch({
@@ -1049,13 +1118,14 @@ export function registerAuth(app: FastifyInstance): void {
     const code = randomToken(9);
     const expiresAt = new Date(Date.now() + INVITE_HOURS * 3_600_000).toISOString();
     const role = body.memberId ? null : (body.role ?? 'child');
-    db.prepare('INSERT INTO invites (code, member_id, expires_at, role) VALUES (?, ?, ?, ?)').run(code, body.memberId ?? null, expiresAt, role);
+    db.prepare('INSERT INTO invites (code, member_id, expires_at, role) VALUES (?, ?, ?, ?)').run(storedCode(code), body.memberId ?? null, expiresAt, role);
     activity(req, { action: 'invite-created', recordType: 'member', recordId: body.memberId ?? null, summary: `An invite link was made${body.memberId ? ` for ${memberRow(body.memberId)?.name}` : ` for someone new (${role === 'adult' ? 'a grown-up' : 'a child'})`}` });
     return { code, url: `${originOf(req)}/join?code=${code}`, memberId: body.memberId ?? null, role, expiresAt };
   });
 
   const liveInvite = (code: string): InviteRow => {
-    const inv = db.prepare('SELECT * FROM invites WHERE code = ?').get(code) as InviteRow | undefined;
+    // Codes are kept as a hash. One made before that (still good for a few days at most) is found as it was stored.
+    const inv = (db.prepare('SELECT * FROM invites WHERE code = ?').get(storedCode(code)) ?? (code.startsWith('sha256:') ? undefined : db.prepare('SELECT * FROM invites WHERE code = ?').get(code))) as InviteRow | undefined;
     if (inv?.used_at) throw httpError(410, 'invite_used', 'This link has already been used. Ask a family admin for a new one.');
     if (!inv || inv.expires_at < nowIso()) throw httpError(410, 'invite_expired', 'This link has expired. Ask a family admin for a new one.');
     return inv;
@@ -1096,6 +1166,9 @@ export function registerAuth(app: FastifyInstance): void {
       checkPin(req, invited, body.pin);
     }
     // One transaction: if anything below fails (a weak PIN, a link spent a moment ago), nothing is kept.
+    // On a device nobody has approved, joining ends by asking a parent to trust it. If that request cannot be
+    // made right now (too many are waiting), say so before anything changes: the link stays good for another try.
+    if (!req.homewickDevice && inv.kind !== 'recovery') trust.ensureCanRequest(req);
     let joinedNew = false;
     const member = db.transaction((): Member => {
       let member: Member;
@@ -1113,6 +1186,8 @@ export function registerAuth(app: FastifyInstance): void {
         if (inv.kind === 'reset' || inv.kind === 'recovery') {
           // A reset is for a forgotten or exposed PIN: every other device signed in as them is signed out.
           db.prepare('DELETE FROM sessions WHERE member_id = ?').run(row.id);
+          // A new PIN chosen with a link from an admin (or the server) starts with a clean slate.
+          pinLimits.clearPerson(row.id);
           activity(req, { action: 'pin-reset', recordType: 'member', recordId: row.id, summary: `${row.name} chose a new PIN with a ${inv.kind === 'recovery' ? 'recovery' : 'reset'} link`, memberId: row.id });
         } else if (ask === 'new') {
           activity(req, { action: 'pin-set', recordType: 'member', recordId: row.id, summary: `${row.name} set their PIN`, memberId: row.id });
@@ -1342,7 +1417,10 @@ export function registerAuth(app: FastifyInstance): void {
     if (!isAdmin && !self) throw forbidden('You can only edit your own profile');
     const body = parse(memberInput.partial().extend({ currentPin: z.string().max(12).optional(), parentPin: z.string().max(12).optional() }), req.body);
     if (body.pin !== undefined) keepDemoPerson(row, 'PIN');
-    if (body.name !== undefined && body.name !== row.name) keepDemoPerson(row, 'name');
+    if (body.name !== undefined && body.name !== row.name) {
+      keepDemoPerson(row, 'name');
+      nameIsFree(body.name, row.id);
+    }
     if (body.role && body.role !== row.role) keepDemoPerson(row, 'role');
     const roleChange = Boolean(body.role && body.role !== row.role);
     if (roleChange) {
@@ -1402,6 +1480,9 @@ export function registerAuth(app: FastifyInstance): void {
       activity(req, { action: 'role-changed', recordType: 'member', recordId: row.id, summary: `${row.name} is now ${role === 'admin' ? 'an admin' : role === 'adult' ? 'a grown-up' : 'a child'}` });
     }
     if (pinChange) {
+      // A changed PIN ends that person's sessions everywhere else: whoever knew the old one is signed out.
+      db.prepare('DELETE FROM sessions WHERE member_id = ? AND id != ?').run(row.id, self ? (req.auth?.sessionId ?? '') : '');
+      if (!self) pinLimits.clearPerson(row.id);
       const who = self ? `${row.name} ${pinChange === 'removed' ? 'removed their PIN' : pinChange === 'set' ? 'set their PIN' : 'changed their PIN'}` : `${row.name}'s PIN was ${pinChange === 'removed' ? 'removed' : 'set'} by an admin`;
       activity(req, { action: `pin-${pinChange}`, recordType: 'member', recordId: row.id, summary: who });
     }
@@ -1482,7 +1563,7 @@ export function createResetLink(db: FastifyInstance['db'], memberId: ID, origin:
   const expiresAt = new Date(Date.now() + (kind === 'recovery' ? RECOVERY_MINUTES * 60_000 : RESET_HOURS * 3_600_000)).toISOString();
   db.transaction(() => {
     db.prepare(`UPDATE invites SET used_at = ? WHERE member_id = ? AND kind IN ('reset', 'recovery') AND used_at IS NULL`).run(nowIso(), memberId);
-    db.prepare(`INSERT INTO invites (code, member_id, expires_at, kind) VALUES (?, ?, ?, ?)`).run(code, memberId, expiresAt, kind);
+    db.prepare(`INSERT INTO invites (code, member_id, expires_at, kind) VALUES (?, ?, ?, ?)`).run(storedCode(code), memberId, expiresAt, kind);
   })();
   return { code, url: `${origin}/join?code=${code}`, expiresAt };
 }

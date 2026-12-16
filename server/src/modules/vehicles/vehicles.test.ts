@@ -16,6 +16,15 @@ import { dateReaching, milesAt, milesBetween, projectAt, rate, stats, tidy } fro
 import { fetchAgileRates, findAgileProduct, OCTOPUS_API } from './octopus.js';
 import { vehiclesState } from './state.js';
 import { readChargingState } from './store.js';
+import { setOutboundTransport } from '../../core/outbound.js';
+
+// The sandbox has no resolver: every test host answers with an ordinary public address.
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:dns/promises')>();
+  const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  return { ...original, lookup, default: { ...original, lookup } };
+});
+afterEach(() => setOutboundTransport(null));
 
 /* ──────────────────────────────── Test plumbing ─────────────────────────────── */
 
@@ -2051,6 +2060,8 @@ describe('vehicles API: production readiness', () => {
     // Not yet checked: the UI says so; nothing has been fetched.
     const fetch = vi.fn(async (_url: string) => json({ stations: [1, 2, 3, 4].map((i) => ({ site_id: String(i), brand: 'X', location: { latitude: 51 + i / 100, longitude: 0 }, prices: { E10: 140 + i, B7: 150 + i } })) }));
     vehiclesState(t.app).fetch = fetch as never;
+    // Forecourt feeds go through the guarded outbound request; here it hands what it would send to the stand-in above.
+    setOutboundTransport((url, init) => vehiclesState(t.app).fetch(url.toString(), init as never));
     const on = (await t.api<ChargingSetup>('PUT', '/api/vehicles/charging/fuel-feed', body)).body;
     expect(on.fuelFeed).toMatchObject({ enabled: true, urls: [feedUrl], verified: false });
     const { jobs } = vehiclesModule(t.app);

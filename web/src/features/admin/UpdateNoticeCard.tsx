@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Card, IconButton, toastError } from '../../ui';
 import './admin.css';
+import { safeHref } from '../../lib/safeLink';
 
 /** Under the `settings` topic, so closing it on one device closes it on the others. */
 const KEY = ['settings', 'update-notice'] as const;
@@ -45,7 +46,7 @@ export function UpdateNoticeCard() {
               A verified backup was made first: <Link to="/settings/backups">Settings → Backups</Link>.{' '}
             </>
           ) : null}
-          <a href={n.notesUrl} target="_blank" rel="noreferrer">
+          <a href={safeHref(n.notesUrl)} target="_blank" rel="noopener noreferrer">
             What's new <ExternalLink size={12} aria-hidden />
           </a>
         </span>

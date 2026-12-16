@@ -42,6 +42,12 @@ export interface Config {
    */
   setupToken: string;
   /**
+   * With no HOMEWICK_SETUP_TOKEN, a new, empty household makes a setup code of its own when the server starts and
+   * prints it in the log; the first-run page asks for it. True on a real server; off in the test suite (which sets
+   * households up without one) and on a demo server (its sample household is made by the seed script).
+   */
+  setupCodeAuto: boolean;
+  /**
    * HOMEWICK_TRUST_PROXY: the reverse proxies whose X-Forwarded-* headers are believed (core/proxy.ts).
    * Empty = the default, "loopback" (this machine only). Checked when the server starts: a value it cannot use stops it.
    */
@@ -211,6 +217,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     allowDowngrade: envValue('HOMEWICK_ALLOW_DOWNGRADE', env) === '1',
     demo: envValue('HOMEWICK_DEMO', env) === '1',
     setupToken: envValue('HOMEWICK_SETUP_TOKEN', env) ?? '',
+    setupCodeAuto: env.NODE_ENV !== 'test' && !env.VITEST && envValue('HOMEWICK_DEMO', env) !== '1',
     trustProxy: (envValue('HOMEWICK_TRUST_PROXY', env) ?? '').trim(),
     ticketmasterApiKey: env.TICKETMASTER_API_KEY ?? '',
     anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',

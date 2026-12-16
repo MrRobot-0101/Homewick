@@ -2,6 +2,7 @@
  * Google Calendar sync, against a scripted stand-in for Google (the build
  * sandbox cannot reach the real thing). Every token below is an obvious fake.
  */
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSyncStatus, HouseholdSettings } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
@@ -298,7 +299,14 @@ async function startConnect(api: Api = t.api, body: unknown = {}): Promise<{ url
   return { url, state: url.searchParams.get('state')! };
 }
 
-const callback = (query: string) => t.app.inject({ method: 'GET', url: `/api/gcal/callback?${query}` });
+/** What the browser that pressed Connect holds (Homewick sets it when it hands out the Google address). */
+const connectCookie = (state: string) => `homewick_gcal_connect=${createHash('sha256').update(state).digest('hex')}`;
+/** Google sending the browser back. By default it is the browser that pressed Connect; `cookie: null` is any other browser. */
+const callback = (query: string, opts: { cookie?: string | null } = {}) => {
+  const state = new URLSearchParams(query).get('state') ?? '';
+  const cookie = opts.cookie === undefined ? connectCookie(state) : opts.cookie;
+  return t.app.inject({ method: 'GET', url: `/api/gcal/callback?${query}`, headers: cookie ? { cookie } : {} });
+};
 
 async function connect(api: Api = t.api, email = 'alex@example.test'): Promise<void> {
   const { state } = await startConnect(api);
@@ -462,6 +470,32 @@ describe('connecting a Google account', () => {
       expect(body).not.toMatch(/fake-(refresh|access)-/);
     }
     expect(published).toContain('feeds');
+  });
+
+  it('only lets the browser that pressed Connect finish it', async () => {
+    await configure();
+    const web = await t.app.inject({ method: 'POST', url: '/api/gcal/connect', headers: { cookie: t.cookie }, payload: {} });
+    const state = new URL(web.json().url).searchParams.get('state')!;
+    const held = web.cookies.find((c) => c.name === 'homewick_gcal_connect');
+    expect(held).toMatchObject({ value: createHash('sha256').update(state).digest('hex'), httpOnly: true, sameSite: 'Lax', path: '/api/gcal' });
+    // The address passed to someone else (no cookie, or somebody else's) is refused, and spends the state.
+    const stranger = await callback(`state=${state}&code=fake-code`, { cookie: null });
+    expect(stranger.headers.location).toBe('/settings/calendars?google=error&reason=expired');
+    expect(g.calls).toHaveLength(0);
+    expect(store().accountOf(t.admin.id)).toBeNull();
+    const again = await callback(`state=${state}&code=fake-code`);
+    expect(again.headers.location).toBe('/settings/calendars?google=error&reason=expired');
+
+    const second = await startConnect();
+    const wrong = await callback(`state=${second.state}&code=fake-code`, { cookie: 'homewick_gcal_connect=0000' });
+    expect(wrong.headers.location).toBe('/settings/calendars?google=error&reason=expired');
+    expect(store().accountOf(t.admin.id)).toBeNull();
+
+    // The phone app finishes in the system browser, which holds no cookie: it keeps working on the state alone.
+    const app = await startConnect(t.api, { returnTo: 'app' });
+    const done = await callback(`state=${app.state}&code=fake-code`, { cookie: null });
+    expect(done.statusCode).toBe(200);
+    expect(store().accountOf(t.admin.id)).not.toBeNull();
   });
 
   it('rejects a state it never issued, without talking to Google', async () => {

@@ -154,7 +154,10 @@ from **Settings → About → Change server or access header** inside Homewick.
 
 For the technically minded: a link of the form
 `homewick://connect?url=<address or invite link, URL-encoded>` opens the app and
-connects it, which is handy as a QR code.
+fills the address in, which is handy as a QR code. It never connects by
+itself: you check the address and press **Connect**. If the app is already
+connected to your Homewick, it first asks, and says that going on disconnects
+the app, forgets any saved access header and stops reminders on this phone.
 
 ### Behind a reverse proxy that needs a header (Pangolin, Cloudflare Access service tokens, etc.)
 
@@ -198,10 +201,13 @@ hidden), ready to edit or remove.
 **Where it is kept.** Only on that phone, in the app's own private settings
 storage. It is not encrypted beyond Android's usual protection — other apps
 cannot read it, but someone with the unlocked phone and developer tools, or a
-rooted phone, could. It is never sent anywhere except to your Homewick address,
-never written to the phone's system log, and left out of Android's cloud
-backup and phone-to-phone transfer (so a new or restored phone asks for the
-address and header again). Each phone needs it typed in once; an invite link
+rooted phone, could. It is saved together with the address it was entered for
+and is never sent anywhere else: if you connect to a different address, the
+saved header is dropped and you are asked to add one again if that address
+needs it. It is never written to the phone's system log, and the app's storage
+(including the signed-in session) is left out of Android's cloud backup and
+phone-to-phone transfer (so a new or restored phone asks for the address and
+header again, and a parent approves the phone again). Each phone needs it typed in once; an invite link
 does not carry it.
 
 **Update the server first.** The header support is partly in the Homewick web
@@ -265,8 +271,11 @@ affected.
 
 ### A properly signed release build
 
-A debug build is all a family needs. If you want a release build (smaller,
-not debuggable, signed with your own key — required for any app store):
+The APK on the releases page is a debug build, signed with a shared debug key.
+A release variant is already built non-debuggable (`assembleRelease`); it only
+needs a signing key that the project owner holds. If you want a release build
+(smaller, not debuggable, signed with your own key — required for any app
+store):
 
 ```sh
 # once: make a keystore and keep it private — never commit it
@@ -435,7 +444,8 @@ setting for "add this header to everything", so two halves cooperate:
 
 Rules to keep: never log a header value (Capacitor's own logging is switched
 off on the connect screen for this reason — `loggingBehavior: 'none'` in
-`capacitor.config.ts`), never put one in a URL, never send one to another
+`capacitor.config.ts` — and in the connected app with `setLoggingEnabled(false)`
+in `MainActivity.java`), never put one in a URL, never send one to another
 origin, and do not expose them through `addJavascriptInterface`. Code that
 makes requests with a body some other way than `fetch`/`XMLHttpRequest`
 (`navigator.sendBeacon`, a `<form>` post, a WebSocket) would go out without
@@ -480,7 +490,9 @@ cd android && ./gradlew assembleDebug
 `npx cap open android` opens the project in Android Studio. To try the web
 bridge against a dev server, connect the app to `http://<your-computer>:5173`
 (Vite) — the connect screen accepts it like any other Homewick address.
-Chrome's `chrome://inspect` can debug the WebView of a debug build.
+Remote debugging of the WebView (`chrome://inspect`) and Capacitor's logging are
+switched off in `MainActivity.java`; turn `setWebContentsDebuggingEnabled` on
+locally if you need them, and do not commit that.
 
 After changing `web/public/icon.svg`, run `npm run assets` in `android-app/`
 and commit the regenerated images.

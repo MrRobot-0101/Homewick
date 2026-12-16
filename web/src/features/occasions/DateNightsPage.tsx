@@ -10,6 +10,7 @@ import { PlusBadge, PlusLock } from '../../lib/licence';
 import { useAddToCalendar, useDateIdeaDone, useDateIdeas, useDateNights, useDeleteDateIdea, useIdeaOffCalendar, useIdeaToCalendar, useSaveDateIdea } from './api';
 import { fullDate, parseMoney, pounds, useToday } from './format';
 import { Choice, FormError, Group, LoadError, MemberChips, MoneyInput, Pill, Tabs } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 type IdeaTarget = { idea?: DateIdea } | null;
 
@@ -157,7 +158,7 @@ function SlotCard({ slot, memberIds, ideas }: { slot: DateSlot; memberIds: ID[];
               <span className="occ-slot__idea">
                 <span>
                   🎟️ {s.event.title}{' '}
-                  <a href={s.event.url} target="_blank" rel="noopener noreferrer" aria-label={`Tickets for ${s.event.title} (new tab)`}>
+                  <a href={safeHref(s.event.url)} target="_blank" rel="noopener noreferrer" aria-label={`Tickets for ${s.event.title} (new tab)`}>
                     <ExternalLink size={14} />
                   </a>
                 </span>

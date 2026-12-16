@@ -47,6 +47,29 @@ describe('lists module', () => {
     return as((await t.pairDisplay('Hall')).cookie);
   }
 
+  it('puts a deleted list and a removed item back using only the columns the tables have', async () => {
+    const made = (await t.api<List>('POST', '/api/lists', { name: 'Packing' })).body;
+    const item = await add(made.id, 'Socks');
+    expect((await t.api('DELETE', `/api/lists/${made.id}/items/${item.id}`)).status).toBe(200);
+    expect((await t.api('DELETE', `/api/lists/${made.id}`)).status).toBe(200);
+    const rows = t.app.db.prepare("SELECT id, record_type, snapshot FROM platform_trash WHERE record_type IN ('lists.list', 'lists.item')").all() as { id: string; record_type: string; snapshot: string }[];
+    expect(rows).toHaveLength(2);
+    const tamper = (row: { id: string; snapshot: string }, pick: (s: any) => Record<string, unknown>) => {
+      const snapshot = JSON.parse(row.snapshot);
+      pick(snapshot)['no_such_column'] = 1;
+      pick(snapshot)['name) SELECT 1; --'] = 'x';
+      t.app.db.prepare('UPDATE platform_trash SET snapshot = ? WHERE id = ?').run(JSON.stringify(snapshot), row.id);
+    };
+    const listRow = rows.find((r) => r.record_type === 'lists.list')!;
+    const itemRow = rows.find((r) => r.record_type === 'lists.item')!;
+    tamper(listRow, (s) => s.list);
+    expect((await t.api('POST', `/api/trash/${listRow.id}/restore`)).status).toBe(200);
+    expect((await get(made.id)).name).toBe('Packing');
+    tamper(itemRow, (s) => s.item);
+    expect((await t.api('POST', `/api/trash/${itemRow.id}/restore`)).status).toBe(200);
+    expect((await get(made.id)).items.map((i) => i.text)).toContain('Socks');
+  });
+
   /* ───────────────────────────── Lists ───────────────────────────── */
 
   it('seeds a shopping list and a to-do list once', async () => {

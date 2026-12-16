@@ -17,6 +17,7 @@
  * keys, Google tokens, API keys, the private calendar link, or private calendar-feed addresses.
  * Location is taken out of photos and pictures unless the admin asks to keep it.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -27,7 +28,7 @@ import { z } from 'zod';
 import type { ExportSummary } from '@homewick/shared';
 import { appVersion } from './backup.js';
 import { sanitiseSettings } from './settings.js';
-import { localDate, nowIso, parse } from './util.js';
+import { httpError, localDate, nowIso, parse } from './util.js';
 
 /* ───────────────────────────── A minimal tar writer (POSIX ustar + pax for long names) ───────────────────────────── */
 
@@ -176,10 +177,78 @@ const EXCLUDED_TABLES = new Set([
   'medicines',
   'medicines_doses',
   'medicines_people',
+  // Notifications are messages to one person (a medicine reminder among them): not the household's records.
+  'notifications',
+  // Plan my day: what each person told Ember they like, what it picked up, their marks, votes, feedback and
+  // suggestions are private to that person. Places come from outside providers and are only a cache.
+  'planner_taste',
+  'planner_taste_topics',
+  'planner_signals',
+  'planner_place_marks',
+  'planner_proactive',
+  'planner_proactive_prefs',
+  'planner_votes',
+  'planner_feedback',
+  'planner_confirmations',
+  'planner_places',
+  'planner_regional',
+  'discover_idea_taps',
+  'discover_event_marks',
+  // Which browsers and phones are trusted is the server's own bookkeeping, like sign-ins.
+  'devices',
 ]);
 
+/**
+ * Things that belong to one person, not to the household: left out unless they are the exporting admin's own.
+ * (Things the household shares but hides from some people, presents for instance, are household records and
+ * stay in: the export page says so.) Returns false for a row to leave out.
+ */
+function belongsInExport(table: string, r: Row, viewerId: string | null, dropped: Set<string>): boolean {
+  const mine = (v: unknown) => viewerId !== null && v === viewerId;
+  const list = (v: unknown): string[] => {
+    try {
+      const a = typeof v === 'string' ? (JSON.parse(v) as unknown) : v;
+      return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  switch (table) {
+    case 'albums':
+      // A private album with a named owner is that person's alone.
+      return r.private !== 1 || !r.private_to || mine(r.private_to);
+    case 'photos':
+      return !dropped.has(String(r.album_id));
+    case 'money_spends':
+    case 'money_expenses':
+      return r.private !== 1 || mine(r.created_by);
+    case 'planner_plans':
+      // A plan shared with nobody is its owner's draft.
+      return mine(r.owner_id) || list(r.shared_with).length > 0;
+    case 'planner_plan_history':
+      return !dropped.has(String(r.plan_id));
+    case 'planner_challenges':
+      return r.scope !== 'personal' || mine(r.owner_id);
+    case 'planner_challenge_entries':
+      return !dropped.has(String(r.challenge_id));
+    case 'platform_activity':
+      // Medicines are never exported, so nor is their history; a line meant for certain people stays with them.
+      if (r.module === 'medicines' || (typeof r.record_type === 'string' && r.record_type.startsWith('medicines'))) return false;
+      if (r.record_id !== null && r.record_id !== undefined && dropped.has(String(r.record_id))) return false;
+      return list(r.member_ids).length === 0 || list(r.member_ids).some(mine);
+    case 'attachments':
+      // Files go with their record.
+      return !String(r.owner_type ?? '').startsWith('medicines') && !dropped.has(String(r.owner_id));
+    default:
+      return true;
+  }
+}
+
+/** Worked through in this order, so a record's photos, history and files follow it out. */
+const FILTER_ORDER = ['albums', 'photos', 'money_spends', 'money_expenses', 'planner_plans', 'planner_plan_history', 'planner_challenges', 'planner_challenge_entries', 'platform_activity', 'attachments'];
+
 /** Columns that hold credentials, wherever they appear. */
-const SECRET_COLUMN = /(^|_)(pin_hash|token|token_hash|key_hash|access_token|refresh_token|sync_token|secret|client_secret|password|api_key|apikey|private_key|p256dh|auth)$/i;
+const SECRET_COLUMN = /((^|_)(token|access_token|refresh_token|sync_token|secret|client_secret|password|api_key|apikey|private_key|p256dh|auth)|_hash)$/i;
 /** Key/value tables: rows whose key names a credential are left out. */
 const SECRET_KEY = /(token|secret|password|api_?key|private|credential|pin)/i;
 
@@ -271,6 +340,8 @@ export function exportRows(app: FastifyInstance, table: string, secrets: string[
   for (const r of rows) {
     if (isKv && typeof r.key === 'string' && SECRET_KEY.test(r.key)) continue;
     if (table === 'calendar_feeds' && 'url' in r) r.url = redactFeedUrl(r.url);
+    // A source's settings can hold a private calendar address or a key.
+    if (table === 'discover_sources' && 'config' in r && r.config) r.config = '(not exported: it may hold a private address)';
     for (const [k, v] of Object.entries(r)) {
       if (typeof v === 'string' && secrets.some((s) => v.includes(s))) r[k] = '(removed: contained a key)';
       else if (Buffer.isBuffer(v)) r[k] = v.toString('base64');
@@ -350,14 +421,16 @@ What's NOT in here
 Passwords, PINs, sign-ins, invite codes, wall-display keys, notification keys, Google sign-in tokens,
 API keys, Home Assistant's token, the private address of Homewick's calendar link and the full addresses
 of calendar feeds (they can contain private keys). Deleted things waiting in Recently deleted, live
-locations, and caches are not included either, nor are Ember conversations and memories, which
-are private to each person, or medicines, which are private to each person and the carers they
-choose (each person can download their own from Medicines). A backup (Settings → Backups) is the way to keep a
+locations, and caches are not included either. Nor is anything that belongs to one person and
+not to the household: Ember conversations and memories, what Ember knows about each person and
+their unshared plans, other people's private albums and private spending, notifications, and
+medicines, which are private to each person and the carers they choose (each person can download
+their own from Medicines). A backup (Settings → Backups) is the way to keep a
 complete copy that Homewick can be restored from; this export is for keeping and reading your data.
 ${skipped.length ? `\nFiles left out because they couldn't be read or cleaned:\n${skipped.map((s) => `  ${s}`).join('\n')}\n` : ''}`;
 
 /** The household as one JSON document, CSVs, and (optionally) files. */
-export async function* exportEntries(app: FastifyInstance, o: ExportOptions): AsyncGenerator<TarSource> {
+export async function* exportEntries(app: FastifyInstance, o: ExportOptions, viewerId: string | null = null): AsyncGenerator<TarSource> {
   const when = nowIso();
   const root = `homewick-export-${localDate(app.settings.get().timezone || 'Europe/London')}`;
   const secrets = knownSecrets(app);
@@ -365,6 +438,16 @@ export async function* exportEntries(app: FastifyInstance, o: ExportOptions): As
   for (const t of tableNames(app)) {
     if (EXCLUDED_TABLES.has(t)) continue;
     tables[t] = exportRows(app, t, secrets);
+  }
+  // Ids of the records left out, so what hangs off them goes too.
+  const dropped = new Set<string>();
+  for (const t of FILTER_ORDER) {
+    if (!tables[t]) continue;
+    tables[t] = tables[t]!.filter((r) => {
+      const keep = belongsInExport(t, r, viewerId, dropped);
+      if (!keep && r.id !== undefined && r.id !== null) dropped.add(String(r.id));
+      return keep;
+    });
   }
   const settings = sanitiseSettings(app.settings.get(), false);
   const { integrations, ...household } = settings;
@@ -438,7 +521,11 @@ const optionsSchema = z.object({
   photos: z.enum(['none', 'display', 'original']).default('none'),
   documents: z.enum(['0', '1']).default('0'),
   keepLocation: z.enum(['0', '1']).default('0'),
+  ticket: z.string().max(80).default(''),
 });
+
+/** A download ticket is good for one download, by the admin who asked, within this long. */
+const TICKET_MS = 2 * 60_000;
 
 export function registerExport(app: FastifyInstance): void {
   app.get('/api/admin/export/summary', { config: { admin: true } }, async (): Promise<ExportSummary> => {
@@ -457,8 +544,28 @@ export function registerExport(app: FastifyInstance): void {
     };
   });
 
+  // The download is a plain link (the browser streams it to disk), so it cannot carry a PIN. The admin confirms
+  // with their PIN here and gets a ticket for one download; being signed in is not enough to take a copy of
+  // everything, so a phone left unlocked cannot be used to.
+  const tickets = new Map<string, { memberId: string; expires: number }>();
+  const ticketKey = (ticket: string) => crypto.createHash('sha256').update(ticket).digest('hex');
+  app.post('/api/admin/export/ticket', { config: { admin: true } }, async (req): Promise<{ ticket: string; expiresInSeconds: number }> => {
+    const body = (req.body ?? {}) as { parentPin?: unknown };
+    const parent = app.homewickAuth.confirmParent(req, body.parentPin);
+    const now = Date.now();
+    for (const [k, v] of tickets) if (v.expires <= now) tickets.delete(k);
+    const ticket = crypto.randomBytes(24).toString('base64url');
+    tickets.set(ticketKey(ticket), { memberId: parent.id, expires: now + TICKET_MS });
+    return { ticket, expiresInSeconds: TICKET_MS / 1000 };
+  });
+
   app.get('/api/admin/export', { config: { admin: true } }, async (req, reply) => {
     const q = parse(optionsSchema, req.query ?? {});
+    const held = tickets.get(ticketKey(q.ticket));
+    tickets.delete(ticketKey(q.ticket));
+    if (!q.ticket || !held || held.expires <= Date.now() || held.memberId !== req.auth?.memberId) {
+      throw httpError(403, 'pin_required', 'Confirm with your PIN to download the export.');
+    }
     const o: ExportOptions = { photos: q.photos, documents: q.documents === '1', keepLocation: q.keepLocation === '1' };
     const day = localDate(app.settings.get().timezone || 'Europe/London');
     app.services.activity?.record({
@@ -471,7 +578,7 @@ export function registerExport(app: FastifyInstance): void {
       adminOnly: true,
     });
     const gzip = zlib.createGzip({ level: 6 });
-    const source = Readable.from(tarStream(exportEntries(app, o)));
+    const source = Readable.from(tarStream(exportEntries(app, o, held.memberId)));
     source.on('error', (err) => {
       app.log.error({ err }, 'household export failed');
       gzip.destroy(err);

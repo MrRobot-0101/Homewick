@@ -87,6 +87,19 @@ function pruneRefs(config: EmberConfig, rows: ProviderRow[]): EmberConfig {
   };
 }
 
+/** Whether two provider addresses point at the same place (trailing slashes and case in the host do not count). */
+function sameAddress(a: string, b: string): boolean {
+  const norm = (v: string) => {
+    try {
+      const u = new URL(v);
+      return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+    } catch {
+      return v.trim().replace(/\/+$/, '');
+    }
+  };
+  return norm(a) === norm(b);
+}
+
 export function registerEmberAdmin(app: FastifyInstance, state: AssistantState): void {
   const { ember, cloud } = state;
   /** On Homewick Cloud there is nothing to add: the managed provider is the only one. */
@@ -94,6 +107,10 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
   /** Homewick Cloud sets the provider, its key, address and model: refused before anything is read or saved. */
   const notManaged = () => {
     if (cloud) throw managedByCloud();
+  };
+  /** The public demo's Ember is simulated, so no provider is added, changed or contacted from it. */
+  const notDemo = () => {
+    if (app.config.demo) throw httpError(403, 'demo', 'This demo household uses a simulated Ember, so AI providers cannot be changed or tested.');
   };
 
   async function validated(input: EmberProviderInput, existing: ProviderRow | null): Promise<Omit<ProviderRow, 'id' | 'createdAt' | 'healthStatus' | 'healthMessage' | 'healthCheckedAt'>> {
@@ -103,6 +120,9 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const location = locationFor(kind, input.location ?? existing?.location);
     let apiKey = existing?.apiKey ?? '';
     if (input.apiKey !== undefined && !isMaskedSecret(input.apiKey)) apiKey = input.apiKey;
+    // A saved key never follows a changed address or location: the key has to be entered again with it.
+    else if (existing && existing.kind === 'custom' && (input.location ?? existing.location) !== existing.location) apiKey = '';
+    else if (existing && existing.kind === 'custom' && input.baseUrl !== undefined && sameAddress(input.baseUrl, existing.baseUrl) === false) apiKey = '';
     const legacyAnthropic = kind === 'anthropic' && existing !== null && existing.apiKey === '';
     if (info.needsKey && !apiKey && !legacyAnthropic) throw badRequest(`${info.label} needs an API key.`);
     let baseUrl: string;
@@ -149,6 +169,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   app.post('/api/admin/ember/providers', admin, async (req): Promise<EmberProvider> => {
     notManaged();
+    notDemo();
     const input = parse(providerSchema, req.body ?? {}) as EmberProviderInput;
     const row = ember.insertProvider(await validated(input, null));
     markAdminChanged(ember);
@@ -159,6 +180,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   app.put<{ Params: { id: string } }>('/api/admin/ember/providers/:id', admin, async (req): Promise<EmberProvider> => {
     notManaged();
+    notDemo();
     const existing = providerOr404(req.params.id);
     const input = parse(providerSchema, { kind: existing.kind, ...(req.body as object) }) as EmberProviderInput;
     const next = await validated(input, existing);
@@ -172,6 +194,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   app.delete<{ Params: { id: string } }>('/api/admin/ember/providers/:id', admin, async (req) => {
     notManaged();
+    notDemo();
     const existing = providerOr404(req.params.id);
     ember.deleteProvider(existing.id);
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
@@ -183,6 +206,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   /** Connection test. Lists models, which no provider charges for. */
   app.post<{ Params: { id: string } }>('/api/admin/ember/providers/:id/test', admin, async (req) => {
+    notDemo();
     const row = providerOr404(req.params.id);
     const result = await state.providers.test(row);
     ember.log('provider', req.auth?.memberId ?? null, `Tested ${row.label}: ${result.ok ? 'connected' : 'failed'}`);
@@ -408,6 +432,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
 
   /** Models the provider says it has, to pick from (no charge). */
   app.get<{ Params: { id: string } }>('/api/admin/ember/providers/:id/models', admin, async (req) => {
+    notDemo();
     const row = providerOr404(req.params.id);
     const result = await state.providers.test(row);
     return { ok: result.ok, message: result.message, models: result.models };

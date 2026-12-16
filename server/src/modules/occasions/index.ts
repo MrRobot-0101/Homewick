@@ -318,13 +318,6 @@ const mod: HomewickModule = {
     const occasions = createOccasionStore(app);
     const notes = createNoteStore(app);
     const gifts = createGiftStore(app, occasions, notes, settings);
-    // Files on a present (a receipt) follow the present: invisible to anyone who may not see it, and changed
-    // only by a grown-up who can see it or by the child whose own idea it is.
-    app.services.attachments?.guard?.(
-      GIFT_FILES,
-      (_ownerType, ownerId, viewer, access) => (access === 'write' ? gifts.canChangeFiles(ownerId, viewer) : gifts.canSeeId(ownerId, viewer)),
-      { childrenMayChange: true },
-    );
     const occasionRoutes = registerOccasionRoutes(app, {
       store: occasions,
       view: gifts.view,
@@ -341,8 +334,17 @@ const mod: HomewickModule = {
     const bucket = registerBucket(app);
     const archive = registerArchive(app, occasions, notes);
     stores.set(app, { gifts, archive, occasions });
-    // Bucket-list photos: everyone can look; a grown-up or the child who suggested it can change them.
-    app.services.attachments?.guard?.(BUCKET_FILES, (_ownerType, ownerId, viewer, access) => access === 'read' || bucket.canChangeFiles(ownerId, viewer), { childrenMayChange: true });
+    // Registered once the app is ready, so it does not matter which area registers first; if files were switched off
+    // altogether the present guard would be missing and a surprise present's receipt would be readable, so we refuse to start.
+    app.addHook('onReady', async () => {
+      const files = app.services.attachments;
+      if (!files?.guard) throw new Error('occasions: the attachments service is missing, so files on presents cannot be kept private');
+      // Files on a present (a receipt) follow the present: invisible to anyone who may not see it, and changed
+      // only by a grown-up who can see it or by the child whose own idea it is.
+      files.guard(GIFT_FILES, (_ownerType, ownerId, viewer, access) => (access === 'write' ? gifts.canChangeFiles(ownerId, viewer) : gifts.canSeeId(ownerId, viewer)), { childrenMayChange: true });
+      // Bucket-list photos: everyone can look; a grown-up or the child who suggested it can change them.
+      files.guard(BUCKET_FILES, (_ownerType, ownerId, viewer, access) => access === 'read' || bucket.canChangeFiles(ownerId, viewer), { childrenMayChange: true });
+    });
     const search = registerSearch(app, { occasions, gifts, wishlists, bucket, dates, notes });
 
     // Recently deleted (occasions, presents, wishlist items, date ideas) and the household search.

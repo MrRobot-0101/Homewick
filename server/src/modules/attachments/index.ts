@@ -73,6 +73,8 @@ const toAttachment = (r: AttachmentRow): Attachment => ({
 const MAX_FILE_MB = 40;
 export const MAX_LABEL_LENGTH = 40;
 const MAX_OWNER_ID_LENGTH = 100;
+/** How much of a request's files are taken in before the record they belong to is known (small files after the fields still work). */
+const BYTES_BEFORE_OWNER = 2 * 1024 * 1024;
 
 /**
  * Whole areas that are for grown-ups, plus the kinds of paperwork that show prices in areas children
@@ -266,6 +268,8 @@ const mod: HomewickModule = {
       refuseDisplay(req);
       // Files of an area the household has switched off go with it.
       if (!app.moduleEnabled(ownerType.split('.')[0] ?? '')) throw notFound('This part of Homewick is switched off');
+      // Files hang off records of an area that has registered itself here; nothing else is a place to keep them.
+      if (!guardsFor(ownerType).length) throw notFound('No such file');
       if (isGrownUpArea(ownerType) && !grownUp(req.auth!.role)) throw forbidden('Only a grown-up can see these files');
       // Record-level rules (a present's receipt must not reach its recipient) belong to the module that owns the record.
       if (ownerId !== undefined && !allowedByGuards(req, ownerType, ownerId)) throw notFound('No such file');
@@ -367,6 +371,7 @@ const mod: HomewickModule = {
         // (`throwFileSizeLimit` is honoured per call by @fastify/multipart but missing from its typings.)
         const partsOptions = { throwFileSizeLimit: false } as Parameters<typeof req.parts>[0];
         let ownerChecked = false;
+        let beforeOwner = 0;
         for await (const part of req.parts(partsOptions)) {
           if (part.type !== 'file') {
             if (typeof part.value === 'string' && (part.fieldname === 'ownerType' || part.fieldname === 'ownerId' || part.fieldname === 'label')) {
@@ -389,8 +394,21 @@ const mod: HomewickModule = {
           const id = newId();
           const entry: Received = { id, filename: part.filename ?? '', declaredMime: part.mimetype ?? '', refused: null };
           received.push(entry);
-          // Straight to disk: a 40 MB file never sits in memory.
-          await pipeline(part.file, fs.createWriteStream(storage.tmp(id), { flags: 'wx' }));
+          // Straight to disk: a 40 MB file never sits in memory. Until the owner has been named and checked (a client that
+          // sends it after the files), only a small amount is taken in, so a request that will be refused costs little.
+          await pipeline(
+            part.file,
+            async function* (source: AsyncIterable<Buffer>) {
+              for await (const chunk of source) {
+                if (!ownerChecked) {
+                  beforeOwner += chunk.length;
+                  if (beforeOwner > BYTES_BEFORE_OWNER) throw badRequest('Send ownerType and ownerId before the files');
+                }
+                yield chunk;
+              }
+            },
+            fs.createWriteStream(storage.tmp(id), { flags: 'wx' }),
+          );
           const size = (await fsp.stat(storage.tmp(id))).size;
           if (size === 0 && !part.filename) {
             // An empty file input in a browser form — not an upload at all.
@@ -673,7 +691,7 @@ const mod: HomewickModule = {
 
       // A thumbnail is written once and never changes (and, made by sharp, carries no metadata).
       const etag = `"${row.id}-thumb"`;
-      reply.header('Cache-Control', 'private, max-age=86400');
+      reply.header('Cache-Control', 'private, max-age=3600');
       reply.header('ETag', etag);
       reply.header('X-Content-Type-Options', 'nosniff');
       if (req.headers['if-none-match'] === etag) return reply.status(304).send();
@@ -691,7 +709,12 @@ const mod: HomewickModule = {
 
     app.put('/api/storage/quota', { config: { admin: true } }, async (req): Promise<StorageUsage> => {
       const body = parse(quotaSchema, req.body ?? {});
-      const before = quota.quotaBytes();
+      const before = quota.storedQuotaBytes();
+      // A limit set by whoever runs this server stays: a household can ask for less, never more, and cannot remove it.
+      const operator = quota.operatorBytes();
+      if (operator !== null && (body.quotaBytes === null || body.quotaBytes > operator)) {
+        throw badRequest(`This Homewick has a storage limit of ${formatBytes(operator)}. You can set a lower limit, but not a higher one or none.`);
+      }
       quota.setQuota(body.quotaBytes);
       if (before !== body.quotaBytes) {
         app.services.activity?.record({

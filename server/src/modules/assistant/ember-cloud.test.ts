@@ -12,7 +12,7 @@ import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantStatus, AssistantStreamEvent, EmberAdminState, EmberCloudAllowance, EmberConfig, EmberProvider } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, downloadExport } from '../../test/helpers.js';
 import { loadConfig, parseAiGateway } from '../../core/config.js';
 import { assistantState } from './state.js';
 import { CLOUD_PROVIDER_ID, GATEWAY_CACHE_MS, messageToEvents } from './providers/cloud.js';
@@ -566,7 +566,7 @@ describe('Homewick Cloud: the credential never leaves the server', () => {
     const db = t.app.db;
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
     for (const table of tables) expect(JSON.stringify(db.prepare(`SELECT * FROM "${table}"`).all()), table).not.toContain(TOKEN);
-    const exported = await t.app.inject({ method: 'GET', url: '/api/admin/export', headers: { cookie: t.cookie } });
+    const exported = await downloadExport(t.app, t.cookie);
     expect(exported.statusCode).toBe(200);
     expect(zlib.gunzipSync(exported.rawPayload).toString('latin1')).not.toContain(TOKEN);
     const backup = await t.app.inject({ method: 'POST', url: '/api/admin/backups/run', headers: { cookie: t.cookie } });

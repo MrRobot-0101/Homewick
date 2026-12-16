@@ -40,6 +40,12 @@ EnvironmentFile=-/opt/homewick/.env
 # systemd creates /var/lib/homewick, owned by the homewick user, for the data
 # (homewick.db and photos/) and for npm's own cache and logs.
 StateDirectory=homewick
+# Only the homewick user can open that folder (systemd also applies this to a
+# folder made by an earlier version), and everything Homewick creates (the
+# database, photos and backups) is private to it, not readable by other
+# accounts on this machine.
+StateDirectoryMode=0700
+UMask=0077
 Environment=HOME=/var/lib/homewick
 
 ExecStart=/usr/bin/npm run start
@@ -55,6 +61,11 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target

@@ -7,6 +7,7 @@ import { Avatar, Button, toast, toastError } from '../../ui';
 import { useSaveGift } from './api';
 import { STATUS, pounds } from './format';
 import { Pill } from './parts';
+import { safeHref } from '../../lib/safeLink';
 
 /** Who cannot see it, in a few words. */
 function secretLine(gift: GiftIdea, names: (id: string) => string): string | null {
@@ -65,7 +66,7 @@ export function GiftRow({ gift, onOpen, showStatusButton = true }: { gift: GiftI
       </button>
       <span className="occ-gift__actions">
         {gift.link && (
-          <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={gift.link} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for ${gift.name} (new tab)`} title="Open link">
+          <a className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" href={safeHref(gift.link)} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for ${gift.name} (new tab)`} title="Open link">
             <ExternalLink size={18} />
           </a>
         )}

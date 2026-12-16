@@ -18,37 +18,44 @@ export function IntegrationsSection() {
   if (settings.isLoading) return <LoadingBlock />;
   if (settings.isError || !settings.data) return <ErrorNote message={settings.error?.message} onRetry={() => settings.refetch()} />;
   const s = settings.data;
+  const cloud = s.integrationStatus.providedByCloud;
   return (
     <>
       <IntegrationHealthList />
       <ProvidersPanel />
-      <KeyPanel
-        title="Ticketmaster"
-        notice={ticketmaster && ticketmaster.state !== 'active' && ticketmaster.state !== 'needs-setup' ? ticketmaster.stateMessage : null}
-        field="ticketmasterApiKey"
-        configured={s.integrationStatus.ticketmaster}
-        current={s.integrations.ticketmasterApiKey}
-        unlocks="Local events in Discover."
-        how={
-          <a href="https://developer.ticketmaster.com" target="_blank" rel="noreferrer noopener">
-            developer.ticketmaster.com <ExternalLink size={13} aria-hidden />
-          </a>
-        }
-        placeholder="Consumer key"
-      />
-      <KeyPanel
-        title="Anthropic"
-        field="anthropicApiKey"
-        configured={s.integrationStatus.ai}
-        current={s.integrations.anthropicApiKey}
-        unlocks="Powers Ember. More options in Settings → Ember AI."
-        how={
-          <a href="https://console.anthropic.com" target="_blank" rel="noreferrer noopener">
-            console.anthropic.com <ExternalLink size={13} aria-hidden />
-          </a>
-        }
-        placeholder="sk-ant-…"
-      />
+      {/* Homewick Cloud fetches event and offer listings centrally and runs Ember through its own AI gateway:
+          a Cloud household has no Ticketmaster or Anthropic key to add. */}
+      {!cloud && (
+        <>
+          <KeyPanel
+            title="Ticketmaster"
+            notice={ticketmaster && ticketmaster.state !== 'active' && ticketmaster.state !== 'needs-setup' ? ticketmaster.stateMessage : null}
+            field="ticketmasterApiKey"
+            configured={s.integrationStatus.ticketmaster}
+            current={s.integrations.ticketmasterApiKey}
+            unlocks="Local events in Discover."
+            how={
+              <a href="https://developer.ticketmaster.com" target="_blank" rel="noopener noreferrer">
+                developer.ticketmaster.com <ExternalLink size={13} aria-hidden />
+              </a>
+            }
+            placeholder="Consumer key"
+          />
+          <KeyPanel
+            title="Anthropic"
+            field="anthropicApiKey"
+            configured={s.integrationStatus.ai}
+            current={s.integrations.anthropicApiKey}
+            unlocks="Powers Ember. More options in Settings → Ember AI."
+            how={
+              <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">
+                console.anthropic.com <ExternalLink size={13} aria-hidden />
+              </a>
+            }
+            placeholder="sk-ant-…"
+          />
+        </>
+      )}
       <GoogleCalendarSetup clientId={s.integrations.googleClientId} clientSecret={s.integrations.googleClientSecret} />
       <DealFeedsPanel settings={s} />
     </>
