@@ -33,7 +33,7 @@ import { memoryContext, memoryOn, styleContext } from './memory.js';
 import { ALERTING, alertGrownUps } from './safeguarding.js';
 import { entitled } from '../../core/licensing/index.js';
 import { PLUS_AI_MESSAGE } from './providers/index.js';
-import { CONSENT_MESSAGE, dietaryShared, hasConsent } from './consent.js';
+import { CONSENT_MESSAGE, dietarySharers, hasConsent } from './consent.js';
 
 /** Longest message a person can send. */
 export const MAX_MESSAGE_CHARS = 4_000;
@@ -418,7 +418,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       calls: chosen.calls,
       // Built once per turn: the prompt must not change between the rounds of one tool loop.
       contextSystem: [
-        buildContext({ settings, members: app.listMembers(), me, now, shareDietary: dietaryShared(ember) }),
+        buildContext({ settings, members: app.listMembers(), me, now, shareDietary: dietarySharers(app, ember).size > 0 }),
         access.child ? '' : styleContext(personal),
         memoryOn(config, personal, access.child) ? memoryContext(ember.memories({ memberId, includeHousehold: true }), memberId) : '',
         verdict.outcome === 'care' ? careNote(access.child) : '',

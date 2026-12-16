@@ -1,6 +1,8 @@
 /**
- * What an admin reads and agrees to before Ember is switched on, and before Ember may see allergies and diets.
- * One copy, used by the guided setup, Settings → Ember AI and the server (which records the version agreed to).
+ * What an admin reads and agrees to before Ember is switched on, and what each grown-up reads and agrees to before
+ * Ember may see their own allergies and diets.
+ * One copy, used by the guided setup, Settings → Ember AI, Meals → Who eats what, Ember's own settings and the
+ * server (which records the version agreed to).
  *
  * Keep it true to the code: server/src/modules/assistant/prompt.ts (what goes with every message), the tools in
  * server/src/modules/assistant/tools*.ts (what a tool result holds) and briefing.ts (AI-written briefings).
@@ -10,7 +12,11 @@
  * rewording without changing the meaning does not need a new version.
  */
 export const EMBER_DISCLAIMER_VERSION = '2026-12';
-export const EMBER_DIETARY_CONSENT_VERSION = '2026-12';
+/**
+ * Each grown-up's own yes to sharing their allergies and diets. 2026-12.2: per person (the household-wide 2026-12
+ * yes an admin gave for everyone does not count, see server/src/modules/assistant/dietary-consent.ts).
+ */
+export const EMBER_DIETARY_CONSENT_VERSION = '2026-12.2';
 
 export const EMBER_PRIVACY_URL = 'https://homewick.app/privacy/';
 
@@ -63,7 +69,7 @@ export function emberDisclaimer(hosting: EmberHosting): EmberDisclaimer {
           'PINs, sign-in details and API keys.',
           'Photos and files.',
           'The household name, the addresses saved for your home and your places, and anyone’s exact position. Ember only gets a place name such as “At school”, and only for people who share their location with the person asking.',
-          'Allergies and diets, unless an admin switches on “Let Ember see allergies and diets”.',
+          'Allergies and diets, unless a grown-up agrees to share their own. An admin cannot agree for anyone else, and children’s are never shared.',
           'The Money area and the smart home, unless an admin switches them on for Ember.',
         ],
       },
@@ -95,22 +101,33 @@ export interface EmberDietaryConsentText {
   version: string;
   title: string;
   points: string[];
+  /** The words next to the tick box that agrees. */
   confirm: string;
 }
 
-/** Allergies and diets are health information: sharing them with Ember needs its own, explicit yes. */
-export function emberDietaryConsent(): EmberDietaryConsentText {
+const DIETARY_WHERE: Record<EmberHosting, string> = {
+  cloud: 'Who gets them: Anthropic, in the United States, the AI provider Ember uses on Homewick Cloud.',
+  'self-hosted': 'Who gets them: the AI provider an admin has set up for Ember in this household. With a model on your own network, they do not leave your home.',
+};
+
+/**
+ * Allergies tied to a person are health information (and some diets say something about health or beliefs), so
+ * sharing them with Ember needs that grown-up's own, explicit yes. Nobody, an admin included, can agree for anyone
+ * else, and children's are never shared.
+ */
+export function emberDietaryConsent(hosting: EmberHosting): EmberDietaryConsentText {
   return {
     version: EMBER_DIETARY_CONSENT_VERSION,
-    title: 'Let Ember see allergies and diets?',
+    title: 'Share your allergies and diets with Ember?',
     points: [
-      'Allergies and diets are health information.',
-      'With this on, Ember’s meal tools send each eater’s allergies, diets and dislikes, and the meal warnings about them, to the AI provider when someone asks Ember about meals.',
-      'Make sure everyone this describes is happy with that. A parent decides for a child.',
-      'With this off, Ember is not told about them, and reminds people to check ingredients.',
-      'Homewick’s own meal planner checks allergies on your server either way.',
-      'You can switch it off again at any time.',
+      'What is shared: your allergies and diets, dislikes that read like a health note, and Homewick’s meal warnings about them (for example “Contains peanuts”). This is health information.',
+      DIETARY_WHERE[hosting],
+      'Why: so Ember can suggest meals that suit you and warn about your allergies. They are sent only when someone asks Ember about meals, never with every message.',
+      'It is optional, and off until you switch it on. Without it, Ember is not told and reminds people to check ingredients. Homewick’s own allergy check on your server works either way.',
+      'Only you can agree for yourself. An admin cannot agree for you. Children’s allergies and diets are never shared with Ember.',
+      'To stop, switch it off in Meals → Who eats what or in your Ember settings. Nothing more is sent from the next message. An admin can also switch it off for the whole household.',
+      'Homewick records that you agreed, when and to which version, on your own server.',
     ],
-    confirm: 'I agree to share allergies and diets with Ember’s AI provider',
+    confirm: 'I agree to share my allergies and diets with Ember’s AI provider',
   };
 }

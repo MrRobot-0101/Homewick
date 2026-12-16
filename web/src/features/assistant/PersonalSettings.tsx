@@ -6,12 +6,15 @@ import type { AssistantStatus, EmberMemory, EmberMemoryState, EmberPersonal } fr
 import { api } from '../../lib/api';
 import { Button, Card, Field, IconButton, SectionTitle, SegmentedControl, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { assistantKeys } from './data';
+import { MyDietarySharing } from './DietarySharing';
+import { useAuth } from '../../lib/auth';
 
 const personalKey = ['assistant', 'personal'] as const;
 const memoryKey = ['assistant', 'memory'] as const;
 
 export function PersonalSettings({ status }: { status: AssistantStatus }) {
   const qc = useQueryClient();
+  const { me } = useAuth();
   const q = useQuery({
     queryKey: personalKey,
     queryFn: () => api.get<EmberPersonal>('/api/assistant/personal'),
@@ -96,6 +99,7 @@ export function PersonalSettings({ status }: { status: AssistantStatus }) {
             />
           </div>
         )}
+        <MyDietarySharing meId={me?.id} />
       </Card>
       {!child && <MemoryList />}
     </>

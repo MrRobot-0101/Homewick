@@ -349,16 +349,44 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
   For grown-ups, Ember's tools can also read bills and renewals, vehicles, trips and the home (including
   the mortgage summary). The Money area and the smart home stay closed until an admin opens them under
   **Tools**.
-- **Allergies and diets** are health information, and are **not shared with Ember** unless an admin
-  switches on **Let Ember see allergies and diets** (Privacy) and agrees to a second, separate note.
-  - Off (the default): the meal tools leave out allergies, diets, the warnings about them, notes that
-    read like health notes, and who a recipe does not suit. A recipe that does not suit someone is not
-    offered to Ember at all. Ember is told that dietary needs are not shared, and reminds people to
-    check ingredients.
+- **Allergies and diets.** An allergy tied to a person is health information (and some diets say something
+  about health or beliefs), so they are **shared with Ember only for grown-ups who have agreed to share
+  their own**. Under UK GDPR this is explicit consent from each person: an admin cannot give it for anyone
+  else.
+  - **Who can agree.** A grown-up (admin or adult), for themselves only, in **Meals → Who eats what**
+    (their own card) or in their **Ember** settings. It is off until they switch it on. Nobody can agree
+    for another grown-up, an admin included.
+  - **Children's are never shared**, for now. Nobody can agree for a child, the server refuses it, and
+    any record for a child is ignored, until a solicitor has signed off on how a parent's or guardian's
+    authority is checked. A household admin switch is not enough. A child's card says so.
+  - **What they read** (packages/shared/src/ember-disclaimer.ts, `emberDietaryConsent`): what is shared
+    (their allergies and diets, dislikes that read like a health note, and the meal warnings about them),
+    who gets it (on Homewick Cloud: Anthropic, in the United States; on your own server: the AI provider
+    you set up), why (meal suggestions and allergy warnings), that it is optional, and how to stop.
+    Homewick records who agreed, when, to which version and on which kind of server, on your own server
+    (`server/src/modules/assistant/dietary-consent.ts`). The activity history records each yes and each
+    withdrawal.
+  - **Stopping.** One tap on the same switch. It applies from the next request.
+  - **Only a current yes counts:** not withdrawn, to the wording as it is now, given on this kind of
+    server, by a grown-up for themselves. When the wording changes in a way that matters, everyone is
+    asked again.
+  - **The household switch** (Settings → Ember AI → Privacy → **Let people share their allergies and
+    diets with Ember**, on by default) can only take sharing away: off, nobody's are sent and nobody can
+    agree. People's own records are kept, and count again if it is switched back on. It never shares
+    anyone's by itself.
+  - **For everyone without a yes** (and every child), the meal tools leave out their allergies, diets,
+    the warnings about them and dislikes that read like health notes. A recipe that does not suit one of
+    them is not offered to Ember at all. Things that cannot be tied to one person (a meal's note, the
+    planner's notes, why a meal was left out, a meal's allergy check) are sent only when everyone they
+    could be about has agreed, so never in a household with a child. Ember is told whose are shared and
+    that the rest are not, and reminds people to check ingredients.
+  - **Ordinary dislikes** ("mushrooms") are sent as before, without a yes: they are not health
+    information. **Diets stay with allergies**, behind the yes: "gluten-free" or "dairy-free" is often a
+    health matter, and "halal", "kosher" or "vegan" can say something about beliefs, so a split would not
+    be clearly safe.
+  - They are sent only in the meal tools' results, never in the summary sent with every message.
   - Homewick's own check still runs on your server: a meal that clashes is never planned, whether
-    Ember can see why or not.
-  - On: they are sent only in the meal tools' results, never in the summary sent with every message.
-  - Switching it off withdraws the agreement. Switching it on again asks again.
+    Ember can see why or not. Storing allergies in Homewick itself is unchanged.
 - These rules are the same for every provider, local models included.
 - **Memory:** a grown-up can ask Ember to remember something.
   - It's kept only after they tap Confirm, and they can see, edit and delete it in **Settings → Ember**.
@@ -445,7 +473,12 @@ a test of the real gateway: check a new Cloud deployment with *Run checks* and a
 - **Your own server, with no AI provider.** Nothing changes: built-in answers send nothing. If you add
   a provider later, no AI is used until an admin agrees.
 - **Everyone:** dates of birth, the household name, saved addresses and vehicle registrations are no
-  longer sent. Allergies and diets are no longer sent until an admin switches that on.
+  longer sent. Allergies and diets are sent only for grown-ups who agree to share their own, and
+  never for children.
+- **Builds of 0.9.1 from before its release** had one household-wide **Let Ember see allergies and
+  diets** switch, agreed to by an admin for everyone. That agreement is **not** turned into anyone's
+  own: it is removed when you update, nobody's allergies and diets are shared until each grown-up agrees,
+  and the activity history says so (and who had agreed for the household).
 - **A household moved between your own server and Homewick Cloud** (by restoring a backup) is asked
   again: agreeing in one place does not count in the other.
 

@@ -28,6 +28,7 @@ import { assistantMigrations, createStore } from './store.js';
 import { emberMigrations } from './ember-store.js';
 import { registerEmberAdmin } from './ember-admin.js';
 import { registerEmberMember } from './ember-member.js';
+import { registerDietaryConsent } from './dietary-consent.js';
 import { upgradeEmber } from './upgrade.js';
 import { registerSafeguarding } from './safeguarding.js';
 import { entitled } from '../../core/licensing/index.js';
@@ -88,6 +89,7 @@ const mod: HomewickModule = {
     registerEmberAdmin(app, state);
     registerSafeguarding(app, state);
     registerEmberMember(app, state);
+    registerDietaryConsent(app, state);
 
     app.get('/api/assistant/status', async (req): Promise<AssistantStatus> => {
       upgradeEmber(app, state.ember);

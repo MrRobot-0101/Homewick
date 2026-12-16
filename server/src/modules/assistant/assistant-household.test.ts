@@ -78,13 +78,15 @@ const names = (who: Pick<ToolContext, 'app' | 'role'>) => toolsFor(who).map((too
 
 beforeEach(async () => {
   t = await createTestApp();
-  // These tests cover the meal tools with "Let Ember see allergies and diets" on. Off, the default, is in ember-privacy.test.ts.
-  await agreeToDietary(t.app, t.cookie);
   alex = { id: t.admin.id, name: 'Alex', role: 'admin', cookie: t.cookie };
   const b = await t.addMember({ name: 'Bea', role: 'adult' });
   const s = await t.addMember({ name: 'Sam', role: 'child' });
   bea = { id: b.member.id, name: 'Bea', role: 'adult', cookie: b.cookie };
   sam = { id: s.member.id, name: 'Sam', role: 'child', cookie: s.cookie };
+  // These tests cover the meal tools with the grown-ups' allergies and diets shared: Alex and Bea each agree for
+  // themselves. A child's are never shared. Nobody sharing (the default) is in ember-privacy.test.ts.
+  await agreeToDietary(t.app, alex.cookie, alex.id);
+  await agreeToDietary(t.app, bea.cookie, bea.id);
 });
 
 afterEach(async () => {
@@ -238,7 +240,8 @@ describe('meals', () => {
   const ing = (quantity: number, unit: string, name: string) => ({ quantity, unit, name });
 
   async function kitchen() {
-    await as(alex, 'PUT', `/api/meals/preferences/${sam.id}`, { allergies: ['peanuts'] });
+    // Bea's allergy: she has agreed to share hers. A child's are never shared with Ember (ember-privacy.test.ts).
+    await as(alex, 'PUT', `/api/meals/preferences/${bea.id}`, { allergies: ['peanuts'] });
     const satay = await as<Recipe>(alex, 'POST', '/api/meals/recipes', { title: 'Satay noodles', ingredients: [ing(2, 'tbsp', 'peanut butter'), ing(200, 'g', 'rice noodles')] });
     const soup = await as<Recipe>(alex, 'POST', '/api/meals/recipes', { title: 'Tomato soup', ingredients: [ing(4, '', 'tomatoes'), ing(1, '', 'onion')] });
     const pasta = await as<Recipe>(alex, 'POST', '/api/meals/recipes', { title: 'Pasta bake', ingredients: [ing(500, 'g', 'pasta'), ing(200, 'g', 'cheddar')] });
@@ -250,10 +253,10 @@ describe('meals', () => {
     const res = await ok(alex, 'plan_meals', {
       meals: [
         { date: plus(1), recipe: 'Tomato soup', cook: 'Bea' },
-        { date: plus(2), recipe: 'Satay noodles' },
+        { date: plus(2), recipe: 'Satay noodles', eaters: ['Alex', 'Bea'] },
         { date: plus(3), recipe: 'pasta bake' },
-        { date: plus(4), title: 'Takeaway' },
-        { date: plus(5), title: 'Out at the pub', eaters: ['Alex', 'Bea'] },
+        { date: plus(4), title: 'Takeaway', eaters: ['Alex', 'Bea'] },
+        { date: plus(5), title: 'Out at the pub', eaters: ['Alex'] },
       ],
     });
     expect(res.data.planned.map((m: { meal: string }) => m.meal)).toEqual(['Tomato soup', 'Pasta bake', 'Out at the pub']);
@@ -262,9 +265,9 @@ describe('meals', () => {
     expect(leftOut.map((m) => m.meal)).toEqual(['Satay noodles', 'Takeaway']);
     expect(leftOut[0]).toMatchObject({ date: plus(2) });
     expect(leftOut[0].why).toContain('peanuts');
-    expect(leftOut[0].why).toContain('Sam');
-    // Free text cannot be checked against Sam's allergy, so it is not planned for him either — and Ember says why.
-    expect(leftOut[1].why).toMatch(/can’t check it for Sam’s allergies/);
+    expect(leftOut[0].why).toContain('Bea');
+    // Free text cannot be checked against Bea's allergy, so it is not planned for her either — and Ember says why.
+    expect(leftOut[1].why).toMatch(/can’t check it for Bea’s allergies/);
     expect(leftOut[1].note).toContain('Meals page');
     expect(res.data.tell).toContain('left out');
     expect(res.actions).toHaveLength(1);
@@ -310,9 +313,9 @@ describe('meals', () => {
     expect(JSON.stringify(useUp.data.needsUsing)).toContain('Milk');
 
     const context = await ok(alex, 'get_meal_planning_context', { weekStart: plus(7) });
-    const samEats = context.data.eaters.find((e: { name: string }) => e.name === 'Sam');
-    expect(samEats.allergies).toEqual(['peanuts']);
-    expect(context.data.recipes.find((r: { recipe: string }) => r.recipe === 'Satay noodles').doesNotSuit).toEqual(['Sam']);
+    const beaEats = context.data.eaters.find((e: { name: string }) => e.name === 'Bea');
+    expect(beaEats.allergies).toEqual(['peanuts']);
+    expect(context.data.recipes.find((r: { recipe: string }) => r.recipe === 'Satay noodles').doesNotSuit).toEqual(['Bea']);
 
     const asked = await ok(sam, 'add_meal_request', { meal: 'Pizza', note: 'Friday please' });
     expect(asked.actions[0].label).toBe('Asked for Pizza');

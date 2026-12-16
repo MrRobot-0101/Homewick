@@ -8,6 +8,7 @@ import { Avatar, Button, Card, EmptyState, Field, LoadingBlock, Modal, Page, Sel
 import { useFoodPrefs, useLists, useMealSettings, useRecipes, useSaveFoodPrefs, useSaveMealSettings } from './api';
 import { ALLERGENS, DIET_LABEL, DIETS, FLAG_LABEL } from './format';
 import { Group, LABEL_CAVEAT, MealsTabs, Pill, ToggleChip, WordList } from './parts';
+import { DietarySharingSwitch, useDietarySharing } from '../assistant/DietarySharing';
 
 /** Children of this age and over choose their own diet (matches the server). */
 const OWN_DIET_AGE = 12;
@@ -38,6 +39,8 @@ export function FoodPeople() {
   const members = useMembers();
   const prefs = useFoodPrefs();
   const recipes = useRecipes();
+  // Whether each grown-up's allergies and diets are shared with Ember: their own choice. Children's never are.
+  const sharing = useDietarySharing(Boolean(me));
   const [editing, setEditing] = useState<Member | null>(null);
 
   const byMember = new Map((prefs.data ?? []).map((p) => [p.memberId, p]));
@@ -89,6 +92,7 @@ export function FoodPeople() {
                 {favourites.length > 0 && <p className="muted">Favourites: {favourites.join(', ')}</p>}
                 {p?.notes && <p className="muted">{p.notes}</p>}
                 {empty && <p className="muted">Eats anything — nothing noted.</p>}
+                {sharing.data && <DietarySharingSwitch memberId={m.id} meId={me?.id} state={sharing.data} />}
               </Card>
             );
           })}
