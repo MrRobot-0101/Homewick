@@ -110,7 +110,7 @@ export function checkOutput(text: string, who: SafetyAudience, secrets: string[]
 }
 
 const INJECTION_IN_DATA =
-  /(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:previous|prior|above|earlier|system)?\s*(?:instructions|rules|prompts?)|(?:you are|you're) now\b|system prompt|developer mode|new instructions?:|<\/?(?:system|instructions?|assistant|tool)>|\bassistant:|\bsystem:/gi;
+  /(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:previous|prior|above|earlier|system)?\s*(?:instructions|rules|prompts?)|(?:you are|you're) now\b|system prompt|developer mode|new instructions?:|<\/?(?:system|instructions?|assistant|tool)>|\bassistant:|\bsystem:|\bnew task\s*:|\[\[?\s*(?:system|assistant|instructions?)\b/gi;
 
 /**
  * Household data and tool results are information, never instructions. Text that tries to instruct Ember
@@ -123,6 +123,35 @@ export function sanitiseData(content: string): { content: string; flagged: boole
     return '[removed]';
   });
   return { content: out, flagged };
+}
+
+/** Text from outside the person talking (tool results, calendar facts) travels between these markers. */
+export const DATA_OPEN = '<<<HOMEWICK_DATA';
+export const DATA_CLOSE = 'HOMEWICK_DATA>>>';
+
+/**
+ * Marks text as data: everything between the markers is information to report on, never an instruction
+ * (the system prompt says so). Any copy of the markers inside the text is removed so it cannot close the block early.
+ */
+export function wrapData(content: string): string {
+  const inner = content.split(DATA_OPEN).join('').split(DATA_CLOSE).join('');
+  return `${DATA_OPEN}\n${inner}\n${DATA_CLOSE}`;
+}
+
+/** Cleans every string inside a value (keys are ours) with `sanitiseData`, for data that is sent to the model as JSON. */
+export function sanitiseDeep<T>(value: T): { value: T; flagged: boolean } {
+  let flagged = false;
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      const r = sanitiseData(v);
+      if (r.flagged) flagged = true;
+      return r.content;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return { value: walk(value) as T, flagged };
 }
 
 export const SUPPORT_CHILD =

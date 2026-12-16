@@ -1654,7 +1654,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
   if (!tool) return fail(`There is no tool called "${name}".`);
   const refusal = notOffered(tool, ctx);
   if (refusal) return fail(refusal);
-  if (ctx.policy && needsConfirmation(name) && !ctx.confirmed) return fail('This needs the person to confirm it in the app first.');
+  if (ctx.policy && needsConfirmation(name, input) && !ctx.confirmed) return fail('This needs the person to confirm it in the app first.');
   const problem = validateAgainst(tool.schema, input ?? {});
   if (problem) {
     // The model's input did not match the schema (possibly truncated mid-stream): hand it back so it can retry.

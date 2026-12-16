@@ -170,19 +170,25 @@ const mod: HomewickModule = {
       const now = state.now();
       const today = localDate(app.settings.get().timezone, now);
       const latest = store.latestBriefing(null);
-      if (latest && latest.localDate === today && state.householdBriefingVersion >= state.eventsVersion) return stripLocalDate(latest);
-      return generateBriefing(app, state, { kind: 'morning', memberId: null, now, allowAi: false });
+      // A display limited to some areas never gets the shared briefing: it is made without the areas it may not show.
+      const displayAreas = req.auth?.role === 'display' ? (req.homewickDisplay?.config.areas ?? null) : null;
+      if (!displayAreas && latest && latest.localDate === today && state.householdBriefingVersion >= state.eventsVersion) return stripLocalDate(latest);
+      return generateBriefing(app, state, { kind: 'morning', memberId: null, now, allowAi: false, ...(displayAreas ? { displayAreas } : {}) });
     });
 
     app.post('/api/assistant/briefing/generate', async (req): Promise<Briefing> => {
-      const { memberId } = requireEmber(app, state.ember, req);
+      const { memberId, role, access } = requireEmber(app, state.ember, req);
       const body = parse(generateSchema, req.body ?? {});
+      // The household briefing is what the wall display shows: grown-ups only.
+      if (body.scope === 'household' && role === 'child') throw forbidden('Only a grown-up can rewrite the household briefing');
       const limit = state.generateLimiter.take(memberId, state.now().getTime());
       if (!limit.ok) throw httpError(429, 'rate_limited', 'Ember has written a lot of briefings just now — try again in a few minutes.');
       return generateBriefing(app, state, {
         kind: body.kind,
         memberId: body.scope === 'household' ? null : memberId,
         now: state.now(),
+        // "Only local AI" holds for the household briefing too: the model is only asked when this person allows cloud models.
+        allowAi: !access.localOnly && !state.ember.personal(memberId).localOnly,
       });
     });
 

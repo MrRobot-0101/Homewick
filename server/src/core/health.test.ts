@@ -100,6 +100,44 @@ describe('integration health', () => {
     expect(scrubSecrets('my own value 98765432', ['98765432'])).toBe('my own value ••••');
   });
 
+  it('scrubs the key shapes that used to slip through', () => {
+    const cases = [
+      'failed with AIzaSyA1234567890abcdefghijklmnopqrstuvw',
+      'gsk_abcdefghijklmnop1234',
+      'sk_live_abcdefghijkl',
+      'refresh 1//0gabcdefghijklmnopqrstuvwxyz',
+      'GET /datafeed/download/apikey/abcdefgh12345678/feed.xml',
+      'GET /calendar/private-abcdef123456789/basic.ics',
+      'x-api-key: abcdef123456',
+      'Authorization: Token abcdef123456',
+      "{'password': 'hunter2'}",
+      'password: hunter2',
+      'https://abcdefghijkl@example.com/x',
+      'GET /x?access_key=abcdef123&appid=zzz999',
+    ];
+    const secrets = ['AIzaSyA1234567890abcdefghijklmnopqrstuvw', 'gsk_abcdefghijklmnop1234', 'sk_live_abcdefghijkl', '1//0gabcdefghijklmnopqrstuvwxyz', 'abcdefgh12345678', 'private-abcdef123456789', 'abcdef123456', 'hunter2', 'abcdefghijkl', 'abcdef123&', 'zzz999'];
+    for (const c of cases) {
+      const out = scrubSecrets(c);
+      for (const secret of secrets) expect(out, c).not.toContain(secret);
+    }
+  });
+
+  it('scrubs keys stored by Ember, Home Assistant, Google and Discover sources', async () => {
+    const providerKey = 'providerkey-AAAA1111';
+    const haToken = 'ha-token-BBBB2222';
+    const googleToken = 'refresh-CCCC3333';
+    const sourceKey = 'sourcekey-DDDD4444';
+    t.app.db
+      .prepare("INSERT INTO ember_providers (id, kind, label, location, base_url, api_key, created_at, updated_at) VALUES ('p1','custom','x','cloud','',?,'2026-01-01','2026-01-01')")
+      .run(providerKey);
+    t.app.db.prepare("INSERT OR REPLACE INTO smarthome_kv (key, value, updated_at) VALUES ('token', ?, '2026-01-01')").run(JSON.stringify(haToken));
+    t.app.db.prepare("INSERT INTO gcal_accounts (id, member_id, refresh_token, created_at) VALUES ('g1', ?, ?, '2026-01-01')").run(t.app.listMembers()[0].id, googleToken);
+    t.app.db.prepare("INSERT OR REPLACE INTO discover_sources (id, secret) VALUES ('s1', ?)").run(sourceKey);
+    t.app.services.health!.report('probe', { status: 'error', ok: false, message: `bad ${providerKey} ${haToken} ${sourceKey} ${googleToken}` });
+    const dbRaw = JSON.stringify(t.app.db.prepare('SELECT * FROM integration_health').all());
+    for (const v of [providerKey, haToken, sourceKey, googleToken]) expect(dbRaw).not.toContain(v);
+  });
+
   it('is admin-only', async () => {
     const adult = await t.addMember({ name: 'Sam', role: 'adult' });
     const child = await t.addMember({ name: 'Kid', role: 'child' });
