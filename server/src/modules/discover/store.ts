@@ -55,7 +55,7 @@ export const discoverMigrations: Migration[] = [
   },
   ...plannerMigrations,
   {
-    // 0.9.2: nothing is learned about a child unless an admin turns it on for that child. Until now learning was
+    // 0.9.1: nothing is learned about a child unless an admin turns it on for that child. Until now learning was
     // on for everyone, so what was learned about each child is removed here, once: Discover taps, the planner's
     // signals and topics, place marks (never "never suggest again": that is a choice, not a guess) and waiting
     // suggestions. A marker stops the same old calendar entries rebuilding it if an admin turns learning on later.

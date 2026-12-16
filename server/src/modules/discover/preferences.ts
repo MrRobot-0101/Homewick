@@ -47,7 +47,7 @@ export function ideaHistory(app: FastifyInstance) {
     }
   };
   /**
-   * 0.9.2: nothing is learned about a child unless an admin has turned learning on for that child
+   * 0.9.1: nothing is learned about a child unless an admin has turned learning on for that child
    * (discover_child_learning). True for a child nobody has done that for. Grown-ups are never locked.
    */
   function locked(member: string) {

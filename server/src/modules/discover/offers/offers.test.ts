@@ -693,7 +693,7 @@ describe('offers and memberships over HTTP', () => {
 
     // Children, the wall display and searches never see the code.
     const asChild = await as<Offer>(finn.cookie, 'GET', `/api/discover/offers/${id}`);
-    // A child is not shown offers at all (0.9.2), so learns nothing about a code, not even that one exists.
+    // A child is not shown offers at all (0.9.1), so learns nothing about a code, not even that one exists.
     expect(asChild.status).toBe(404);
     expect(asChild.text).not.toContain('SWITCHON27');
     const asDisplay = await as<Offer>(display, 'GET', `/api/discover/offers/${id}`);

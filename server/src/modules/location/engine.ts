@@ -475,7 +475,7 @@ export function createLocationEngine(app: FastifyInstance) {
    * Change the caller's OWN prefs. Nobody, an admin included, can switch on another grown-up's sharing.
    * Turning sharing off, or pausing it, deletes the stored position at once.
    *
-   * Children (0.9.2): a child's sharing is off until an admin turns it on for them (`setChildSharing`), and a
+   * Children (0.9.1): a child's sharing is off until an admin turns it on for them (`setChildSharing`), and a
    * child cannot turn it on themselves. The child can always turn it off, pause it and choose who receives it.
    */
   function setPrefs(memberId: ID, patch: LocationPrefsInput, actor: Actor = { memberId }, now = new Date(), byAdmin = false): LocationPrefs {

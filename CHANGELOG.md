@@ -1,6 +1,6 @@
 # What's new in Homewick
 
-## 0.9.2
+## 0.9.1
 
 **Privacy: children, and what a phone keeps** (from a data protection review)
 
@@ -22,8 +22,6 @@
 - **The README's Privacy section** now says what leaves your server (weather, notifications, Google Calendar sync,
   AI providers, other integrations) and how Homewick Cloud differs. Three guides the docs pointed to but which
   were missing now exist as short stubs.
-
-## 0.9.1
 
 - Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours
   later, and an area the catalogue is still preparing is retried after the 15 minutes it asks for.

@@ -7,7 +7,7 @@
  * a 21-day cooldown per kind, de-duplication (one row per member and key), and dismissal stored on the server so
  * it holds on every device. A suggestion built on learned interests is only made while that member's learning is
  * on. Never shown on a wall display. A child gets none until an admin has turned learning and suggestions on
- * for that child (0.9.2).
+ * for that child (0.9.1).
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID, IsoDate, PlanRequest, ProactiveKind, ProactiveSettings, ProactiveSuggestion } from '@homewick/shared';

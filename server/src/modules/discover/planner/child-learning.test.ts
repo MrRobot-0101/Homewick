@@ -1,5 +1,5 @@
 /**
- * Children and learned interests (0.9.2): nothing is learned about a child, and Ember suggests nothing to them
+ * Children and learned interests (0.9.1): nothing is learned about a child, and Ember suggests nothing to them
  * unprompted, until an admin turns it on for that child. Only an admin can; the child can always turn it off.
  * What was learned about children before this rule is removed once, when Homewick is upgraded.
  */
@@ -110,7 +110,7 @@ describe('learning about a child', () => {
   });
 });
 
-describe('upgrading to 0.9.2', () => {
+describe('upgrading to 0.9.1', () => {
   it('removes what was learned about children, keeps what they told Ember, and leaves grown-ups alone', async () => {
     const db = t.app.db;
     const day = '2026-12-01';

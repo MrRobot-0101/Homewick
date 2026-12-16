@@ -33,7 +33,7 @@ const call = async <T = any>(cookie: string, method: 'GET' | 'POST' | 'PATCH' | 
 };
 
 const optIn = (cookie: string, prefs: Partial<LocationPrefs> = {}) => call<LocationPrefs>(cookie, 'PUT', '/api/location/prefs', { sharing: true, ...prefs });
-/** A child's sharing is turned on for them by an admin (0.9.2); then they choose the rest themselves. */
+/** A child's sharing is turned on for them by an admin (0.9.1); then they choose the rest themselves. */
 const optInChild = async (child: { cookie: string; member: { id: string } }, prefs: Partial<LocationPrefs> = {}) => {
   const allowed = await t.api('PUT', `/api/location/children/${child.member.id}`, { sharing: true });
   if (allowed.status !== 200) throw new Error(`could not turn on sharing for the child: ${JSON.stringify(allowed.body)}`);

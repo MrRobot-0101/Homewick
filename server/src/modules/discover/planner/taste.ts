@@ -7,7 +7,7 @@
  * not the topic. Learning off (the member's or the household's) means nothing is recorded and nothing learned is
  * used, everywhere: plans, Discover, Ember tools, proactive suggestions and background jobs.
  *
- * Children (0.9.2): learning is off for a child until an admin turns it on for that child, and only an admin can.
+ * Children (0.9.1): learning is off for a child until an admin turns it on for that child, and only an admin can.
  * The child can still turn it off, pause it, and clear or forget things. See preferences.ts (`locked`).
  *
  * Forgetting a topic or clearing everything leaves a marker, so the same old taps, calendar entries and feedback
