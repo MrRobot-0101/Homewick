@@ -23,6 +23,7 @@ import type { ApiError, HouseholdSettings, SettingsPatch } from '@homewick/share
 import { loadConfig, type Config } from './core/config.js';
 import { parseTrustProxy, redactLogUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
+import { registerDemoGuard } from './core/demo-guard.js';
 import { openDb, runMigrations } from './core/db.js';
 import { DB_FILE_NAME, prepareDatabaseFile } from './core/datafile.js';
 import { legacyEnvUse } from './core/env.js';
@@ -231,6 +232,8 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   });
 
   registerAuth(app);
+  // The public demo: what a visitor may not do, refused here whatever the app shows (core/demo-guard.ts).
+  registerDemoGuard(app);
   // Editions and Plus capabilities: after the sign-in guard, before a replayed offline change is answered
   // from the idempotency cache, so a replay is checked like a new request (core/licensing).
   registerLicensing(app);
