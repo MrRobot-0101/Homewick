@@ -11,6 +11,7 @@ import { createPlatform, platformMigrations, registerPlatform } from './core/pla
 import { idempotencyMigrations, registerIdempotency } from './core/idempotency.js';
 import { jobAllowed, licensingMigrations, registerLicensing } from './core/licensing/index.js';
 import { providerMigrations, registerProviders } from './core/providers/service.js';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -20,7 +21,7 @@ import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import type { ApiError, HouseholdSettings, SettingsPatch } from '@homewick/shared';
 import { loadConfig, type Config } from './core/config.js';
-import { parseTrustProxy, redactFeedUrl } from './core/proxy.js';
+import { parseTrustProxy, redactLogUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
 import { openDb, runMigrations } from './core/db.js';
 import { DB_FILE_NAME, prepareDatabaseFile } from './core/datafile.js';
@@ -33,6 +34,33 @@ import { HttpError, httpError } from './core/util.js';
 import type { Scheduler } from './core/types.js';
 import './core/types.js';
 import { modules } from './modules/index.js';
+
+/**
+ * The content security policy for the web app's own pages. The page has one small script written into it (it sets
+ * the colours before the first paint): that script is allowed by its hash, worked out from the page as built, so
+ * it keeps working when the page changes and nothing else written into a page can ever run.
+ */
+export function pageSecurityPolicy(indexHtml: string): string {
+  const hashes = [...indexHtml.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1] ?? '', 'utf8').digest('base64')}'`);
+  return [
+    "default-src 'self'",
+    `script-src ${["'self'", ...hashes].join(' ')}`,
+    // Components set sizes and colours with style attributes.
+    "style-src 'self' 'unsafe-inline'",
+    // Photos and avatars (blob:, data:) and cover pictures from event and offer listings (https:).
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "media-src 'self' blob: data:",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
 
 /** A %-escape of a character that never needs one (RFC 3986 unreserved: letters, digits, - . _ ~). */
 const ESCAPED_UNRESERVED = /%(?:3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|2[de]|5f|7e)/i;
@@ -56,11 +84,14 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
         ? false
         : {
             level: process.env.LOG_LEVEL ?? 'info',
-            // A calendar feed address is its own key: never write it to the log.
-            serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, url: redactFeedUrl(req.url) }) },
+            // Feed addresses, invite codes and the codes in sign-in links are never written to the log (core/proxy.ts).
+            serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, url: redactLogUrl(req.url) }) },
           },
     trustProxy: (address: string) => proxyTrust.trusts(address),
     bodyLimit: 2 * 1024 * 1024,
+    // A request has half an hour to arrive in full (a large video over a slow home connection), then its
+    // connection is closed: nobody can hold one open for ever by sending a request a byte at a time.
+    requestTimeout: 30 * 60_000,
   });
   // One spelling per address. The router decodes %-escapes before it matches a route, but the sign-in,
   // licensing and area checks read the address as sent, so "/%61pi/members" would reach /api/members
@@ -68,6 +99,10 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // in a request, so either one is refused before anything else looks at the request.
   app.addHook('onRequest', async (req) => {
     const target = req.raw.url ?? req.url;
+    // A request names a path on this server ("/api/…"). The other forms HTTP allows (a whole address, as sent
+    // to a forwarding proxy, or "*") are never sent by a browser, the app or a reverse proxy, and the checks
+    // below read the path as written, so they are refused here.
+    if (!target.startsWith('/')) throw httpError(400, 'bad_address', 'That address isn’t written the usual way.');
     const q = target.indexOf('?');
     const pathname = q === -1 ? target : target.slice(0, q);
     if (pathname.includes('#') || ESCAPED_UNRESERVED.test(pathname)) throw httpError(400, 'bad_address', 'That address isn’t written the usual way.');
@@ -239,9 +274,11 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   for (const m of modules) await m.register(app);
 
   // Serve the built web app (production / Docker). In dev, Vite serves it and proxies /api here.
+  let pagePolicy = pageSecurityPolicy('');
   if (fs.existsSync(path.join(config.webDist, 'index.html'))) {
     await app.register(fastifyStatic, { root: config.webDist, wildcard: false });
     const index = fs.readFileSync(path.join(config.webDist, 'index.html'));
+    pagePolicy = pageSecurityPolicy(index.toString('utf8'));
     app.setNotFoundHandler((req, reply) => {
       const p = req.url.split('?')[0];
       if (req.method !== 'GET' || p.startsWith('/api/') || p.startsWith('/media/') || p.startsWith('/ical/') || /\.[a-z0-9]+$/i.test(p)) {
@@ -252,6 +289,25 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   } else {
     app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: 'not_found', message: 'Not found' } satisfies ApiError));
   }
+
+  // What browsers are told about every answer: never guess a file's type, never show Homewick inside another
+  // site's frame (so nobody can dress a page up to trick a parent into clicking through a PIN-confirmed action),
+  // never pass this household's addresses on to other sites, and run only Homewick's own scripts. Files people
+  // uploaded set their own, stricter policy (modules/attachments, modules/photos): those are left as they are.
+  const strictHttps = /^https:\/\//i.test(config.publicUrl ?? '');
+  app.addHook('onSend', async (req, reply) => {
+    if (!reply.hasHeader('x-content-type-options')) reply.header('x-content-type-options', 'nosniff');
+    if (!reply.hasHeader('referrer-policy')) reply.header('referrer-policy', 'same-origin');
+    if (!reply.hasHeader('x-frame-options')) reply.header('x-frame-options', 'DENY');
+    // Only where the operator has said the household lives at an https address: a browser that has seen this
+    // will not fall back to plain http for it.
+    if (strictHttps && req.protocol === 'https' && !reply.hasHeader('strict-transport-security')) reply.header('strict-transport-security', 'max-age=15552000');
+    if (reply.hasHeader('content-security-policy')) return;
+    const p = req.url.split('?')[0] ?? '';
+    if (p.startsWith('/api/') || p.startsWith('/ical/')) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+    // Uploaded files are answered by their own modules; the page, its scripts and the service worker get the page policy.
+    else if (!p.startsWith('/media/')) reply.header('content-security-policy', pagePolicy);
+  });
 
   app.addHook('onClose', async () => {
     timers.forEach(clearInterval);
