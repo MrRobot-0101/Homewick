@@ -1,5 +1,21 @@
 # What's new in Homewick
 
+## 0.9.2
+
+**Getting back in when no parent has a trusted device**
+
+- **Recovery links for whoever hosts the household, as JSON.** The server's command line has
+  `recovery-link "<name or id>" --json`: a one-time recovery link for a family admin (30 minutes, one use, trusts
+  the device it is opened on), refused for anyone who is not an admin and for names that match nobody or more than
+  one person. `members --json` lists everyone's id, name and role. `reset-pin` works as before. Homewick Cloud uses
+  these from its support console, so a household moved to the Cloud from its own server (whose devices were trusted
+  at the old address) can get back in.
+- **Reset every trusted device.** `reset-devices [--keep-displays]` stops trusting every phone, computer and
+  (unless kept) wall display, ends waiting requests and signs everyone out. An admin then uses a recovery link and
+  approves everyone else.
+- Both leave a line in the activity log, for admins, saying what was done and by whom. The link itself is never
+  logged.
+
 ## 0.9.1
 
 **Ember sends less, and is off until an admin agrees** (from a data protection review)

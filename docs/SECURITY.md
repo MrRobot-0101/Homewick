@@ -199,6 +199,33 @@ a household. A recovery link holds 128 random bits, works once (spent in the
 same database transaction that uses it, so two tabs cannot both use it), lasts
 **30 minutes**, and signs out the admin's other sessions.
 
+For whoever hosts the household there are two more commands, with JSON output
+(Homewick Cloud runs them inside the household's container from its admin
+console; nothing on the web can reach them):
+
+```sh
+# A recovery link for a family admin, by exact name or member id. Refuses anyone
+# who is not an admin, and a name that matches nobody or more than one person.
+node --import tsx src/cli.ts recovery-link "Kate" --json
+# Stop trusting every device and sign everyone out (wall displays stay with --keep-displays).
+node --import tsx src/cli.ts reset-devices --keep-displays --json
+# Everyone's id, name and role, to pick the admin (no PINs).
+node --import tsx src/cli.ts members --json
+```
+
+`reset-devices` marks every approved phone, computer and (unless kept) wall
+display as removed, ends every waiting request and deletes every session, in
+one transaction. Everyone, admins included, has to be let in again: make a
+recovery link for an admin, who then approves everyone else's devices. Both
+commands leave a line in the household's activity log (admins only) saying what
+was done and by whom ("Homewick Cloud support" when the Cloud runs them); the
+link itself is never written anywhere but the command's output.
+
+A recovery link is tied to the browser it is opened in: the device cookie is
+set there. Open it in the browser (or the Homewick app) you will use
+afterwards. Copy and paste it into that browser, rather than tapping it in a
+chat or email app that opens its own browser.
+
 Restoring a backup: the backup holds the household's trusted devices, so at the
 same address they carry on. At a new address browsers have no cookie for it,
 so make a recovery link for an admin there; they then approve everyone else's

@@ -13,6 +13,20 @@
  * back in. Only someone who can run commands on the server can make one: knowing the household's
  * address is never enough. For anyone else it is an ordinary reset link, and a parent still approves
  * the device it is opened on. It works while Homewick is running. See "Recovery" in docs/SECURITY.md.
+ *
+ * For whoever hosts the household (Homewick Cloud runs these inside the household's container), two commands
+ * with machine-readable output (one JSON object on stdout; exit code 0 when it worked, 2 when refused):
+ *
+ *   members --json                          Everyone's id, name and role (no PINs).
+ *   recovery-link "<name or id>" --json     A recovery link for a family admin: { url, expiresAt, minutes, member }.
+ *                                           Refuses anyone who is not an admin, and names that match nobody or
+ *                                           more than one person. [--origin https://…] if PUBLIC_URL is not set.
+ *   reset-devices [--keep-displays] [--json]
+ *                                           Every trusted device stops being trusted and everyone is signed out
+ *                                           (wall displays stay, with --keep-displays). An admin then needs a
+ *                                           recovery link to get back in.
+ *
+ * `--by cloud-support` makes the household's activity log say Homewick Cloud support did it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +34,7 @@ import Database from 'better-sqlite3';
 import { loadConfig } from './core/config.js';
 import { LEGACY_DB_FILE_NAME } from './core/datafile.js';
 import { createResetLink, RECOVERY_MINUTES, RESET_HOURS } from './core/auth.js';
+import { listMembers, OperatorError, recoveryLink, resetDevices, type OperatorActor } from './core/operator.js';
 
 function usage(): never {
   console.log(`Homewick command line
@@ -27,7 +42,12 @@ function usage(): never {
   reset-pin "<name>"   Print a one-time link that lets this person choose a new PIN (${RESET_HOURS} hours).
                        For an admin it is a recovery link: it also trusts the device it is opened on,
                        and lasts ${RECOVERY_MINUTES} minutes.
-  members              List the family members.
+  members [--json]     List the family members.
+  recovery-link "<name or id>" --json [--origin https://…]
+                       A recovery link for a family admin, as JSON ({ url, expiresAt, minutes, member }).
+  reset-devices [--keep-displays] [--json]
+                       Stop trusting every phone, computer and wall display (keep the displays with
+                       --keep-displays) and sign everyone out. An admin then needs a recovery link.
 `);
   process.exit(1);
 }
@@ -48,11 +68,63 @@ function open(): Database.Database {
 
 type Row = { id: string; name: string; role: string; pin_hash: string | null };
 
+/** Pulls `--flag` and `--flag value` out of the arguments; what is left is the positional text. */
+function options(args: string[]): { flags: Set<string>; values: Map<string, string>; text: string } {
+  const flags = new Set<string>();
+  const values = new Map<string, string>();
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--origin' || a === '--by') {
+      values.set(a.slice(2), args[++i] ?? '');
+    } else if (a.startsWith('--')) flags.add(a.slice(2));
+    else rest.push(a);
+  }
+  return { flags, values, text: rest.join(' ').trim() };
+}
+
+function refuse(json: boolean, err: unknown): never {
+  if (err instanceof OperatorError) {
+    if (json) console.log(JSON.stringify({ ok: false, error: err.code, message: err.message }));
+    else console.error(err.message);
+    process.exit(2);
+  }
+  throw err;
+}
+
 function main(): void {
   const [command, ...rest] = process.argv.slice(2);
   if (!command) usage();
+  const opts = options(rest);
+  const json = opts.flags.has('json');
+  const by: OperatorActor = opts.values.get('by') === 'cloud-support' ? 'cloud-support' : 'command-line';
   const db = open();
   try {
+    if (command === 'members' && json) {
+      console.log(JSON.stringify({ ok: true, members: listMembers(db) }));
+      return;
+    }
+    if (command === 'recovery-link') {
+      if (!opts.text) usage();
+      try {
+        const link = recoveryLink(db, opts.text, opts.values.get('origin') || loadConfig().publicUrl, by);
+        if (json) console.log(JSON.stringify({ ok: true, ...link }));
+        else console.log(`A one-time recovery link for ${link.member.name}, good for ${link.minutes} minutes:\n\n  ${link.url}\n`);
+      } catch (err) {
+        refuse(json, err);
+      }
+      return;
+    }
+    if (command === 'reset-devices') {
+      const done = resetDevices(db, { keepDisplays: opts.flags.has('keep-displays'), by });
+      if (json) console.log(JSON.stringify({ ok: true, ...done }));
+      else
+        console.log(
+          `${done.revoked} trusted ${done.revoked === 1 ? 'device' : 'devices'} removed${done.keptDisplays ? ` (${done.keptDisplays} wall displays kept)` : ''}, ${done.expiredRequests} waiting requests ended, everyone signed out.\n` +
+            'Make a recovery link for a family admin (recovery-link "<name>") so they can get back in and approve the others.',
+        );
+      return;
+    }
     const members = db.prepare('SELECT id, name, role, pin_hash FROM members ORDER BY created_at').all() as Row[];
     if (command === 'members') {
       for (const m of members) console.log(`${m.name}  (${m.role}${m.pin_hash ? ', has a PIN' : ', no PIN'})`);
