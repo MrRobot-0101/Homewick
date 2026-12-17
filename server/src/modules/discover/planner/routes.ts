@@ -17,6 +17,7 @@ import { MODE_KEYS, MODES } from './modes.js';
 import { proactiveService } from './proactive.js';
 import { placeCache } from './regional.js';
 import { createPlanner, type Viewer } from './service.js';
+import { NEEDS, PURPOSES } from './things.js';
 import { reachKm } from './travel.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Not an id');
@@ -96,6 +97,27 @@ const challengeInput = z.object({
   endDate: date.nullable().optional(),
 });
 
+const thingsSchema = z.object({
+  from: date,
+  to: date,
+  start: clock.optional(),
+  end: clock.optional(),
+  purpose: z.enum(PURPOSES).default('any'),
+  categories: z.array(z.string().regex(/^[a-z-]{2,30}$/)).max(8).optional(),
+  indoor: z.boolean().optional(),
+  budgetMinor: z.number().int().min(0).max(10_000_00).nullable().optional(),
+  freeOnly: z.boolean().optional(),
+  needs: z.array(z.enum(NEEDS)).max(5).optional(),
+  dayOut: z.boolean().optional(),
+  text: z.string().max(100).optional(),
+  limit: z.number().int().min(1).max(30).optional(),
+  people: z.enum(['household', 'me']).optional(),
+  adults: z.number().int().min(0).max(20).optional(),
+  children: z.number().int().min(0).max(20).optional(),
+  maxTravelMinutes: z.number().int().min(5).max(240).optional(),
+  transport: travel.optional(),
+}).strict().refine((q) => q.to >= q.from, 'to: must not be before from');
+
 export function registerPlanner(
   app: FastifyInstance,
   deps: { events: EventService; history: ReturnType<typeof ideaHistory>; runner: SourceRunner; ingestEvents: (items: SourcedEvent[], meta: IngestMeta) => IngestResult },
@@ -164,6 +186,9 @@ export function registerPlanner(
     const res = await app.inject({ method: 'GET', url: `/api/trips/${encodeURIComponent(o.tripId)}`, headers: { cookie: req.headers.cookie ?? '' } });
     if (res.statusCode !== 200) throw badRequest('origin: that trip is not one you can see');
   };
+
+  /* ── Things to do (Ember's find_things_to_do; also usable by the app) ── */
+  app.post('/api/discover/things', async (req) => planner.things(parse(thingsSchema, req.body ?? {}), viewer(req)));
 
   /* ── Plans ── */
   app.post('/api/discover/plans/preview', async (req): Promise<Plan> => {

@@ -6,6 +6,7 @@ import type { AssistantAction, ChatMessage } from '@homewick/shared';
 import { Button } from '../../ui';
 import { Ember } from './Ember';
 import { MarkdownLite } from './MarkdownLite';
+import { PickCard } from './PickCard';
 import type { ChatDraft, ChatFailure, ChatPhase, ConfirmCard } from './useChat';
 
 const ACTION_ICONS: Record<AssistantAction['kind'], LucideIcon> = {
@@ -14,6 +15,7 @@ const ACTION_ICONS: Record<AssistantAction['kind'], LucideIcon> = {
   chore: SprayCan,
   reminder: BellRing,
   link: ExternalLink,
+  pick: Sparkles,
 };
 
 /** Something Ember did, as a tappable chip: in-app paths go through the router, web links open in a new tab. */
@@ -48,12 +50,26 @@ function ActionChip({ action }: { action: AssistantAction }) {
 
 function Actions({ actions }: { actions: AssistantAction[] }) {
   if (!actions.length) return null;
+  // Ember's picks are cards the app draws from its own data; everything else is a chip.
+  const picks = actions.filter((a) => a.kind === 'pick' && a.pick);
+  const chips = actions.filter((a) => !(a.kind === 'pick' && a.pick));
   return (
-    <div className="ember-actions">
-      {actions.map((a, i) => (
-        <ActionChip key={`${a.url}-${i}`} action={a} />
-      ))}
-    </div>
+    <>
+      {picks.length > 0 && (
+        <ul className="ember-picks" aria-label="Ember's suggestions">
+          {picks.map((a, i) => (
+            <PickCard key={`${a.url}-${i}`} action={a} />
+          ))}
+        </ul>
+      )}
+      {chips.length > 0 && (
+        <div className="ember-actions">
+          {chips.map((a, i) => (
+            <ActionChip key={`${a.url}-${i}`} action={a} />
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

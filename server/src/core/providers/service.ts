@@ -50,6 +50,12 @@ export interface ProviderService {
   /** Content from this source may be given to an AI model / read aloud in a spoken briefing. */
   sourceAllowsAi(sourceId: string): boolean;
   sourceAllowsSpoken(sourceId: string): boolean;
+  /**
+   * Ember may be given this source's listings *to choose from* (title, start, price, locality, category, age guidance
+   * and an id; never a description) and the app shows each one it picks as the provider's own card: "Ember picks, app
+   * shows". True wherever AI use is allowed, and for the catalogue sources in AI_PICK_SOURCES (owner decision).
+   */
+  sourceAllowsAiPicks(sourceId: string): boolean;
   /** Stored content from this source may go into the household's calendar feeds (ICS links that leave the server). */
   sourceAllowsFeeds(sourceId: string): boolean;
   allowsAi(id: ProviderId): boolean;
@@ -145,6 +151,12 @@ export interface CatalogueRights {
 }
 
 export const CATALOGUE_SOURCE_PREFIX = 'catalogue-';
+/**
+ * Catalogue sources whose listings Ember may pick from without AI summaries: Data Thistle, by the owner's decision of
+ * 16 Dec 2026 ("Ember picks, app shows": Ember receives listings to choose from, never rewrites them; the app renders
+ * each pick as Data Thistle's own card with its credit and link; no AI summary, no spoken briefing of their text).
+ */
+export const AI_PICK_SOURCES: ReadonlySet<string> = new Set(['catalogue-datathistle']);
 export const isCatalogueSource = (sourceId: string): boolean => sourceId.startsWith(CATALOGUE_SOURCE_PREFIX);
 
 const patchSchema = z.object({ enabled: z.boolean() }).strict();
@@ -231,6 +243,11 @@ export function createProviderService(app: FastifyInstance): ProviderService {
       const def = providerForSource(sourceId);
       if (!def) return !commercial;
       return def.permissions.spokenBriefings && evaluateId(def.id).state === 'active';
+    },
+    sourceAllowsAiPicks(sourceId) {
+      if (service.sourceAllowsAi(sourceId)) return true;
+      const c = cat(sourceId);
+      return AI_PICK_SOURCES.has(sourceId) && !!c && c.visible;
     },
     sourceAllowsFeeds(sourceId) {
       const c = cat(sourceId);

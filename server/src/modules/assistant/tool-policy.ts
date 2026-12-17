@@ -121,6 +121,9 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   // Discover: suggestions from the household's own feeds
   find_nearby_events: read('discover', false),
   find_local_events: read('discover', false),
+  // Things to do (0.9.3): ranked candidates, and the pick cards the app draws from its own data.
+  find_things_to_do: read('discover', false),
+  show_picks: read('discover', false),
   find_offers: read('discover', false),
   get_deals: read('discover', false),
   get_suggestions: read('discover', true),

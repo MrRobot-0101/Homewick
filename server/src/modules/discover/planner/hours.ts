@@ -145,6 +145,16 @@ export function hoursNote(h: DayHours, dayName: string): string {
   return `Open ${spans} on ${dayName}${h.holidayUncertain ? ' (bank holiday hours may differ)' : ''}`;
 }
 
+/**
+ * Is a place open at a local time on a local date ("open now", "open at 19:00 on Friday")? Null when its hours are not
+ * known: unknown hours never mean open.
+ */
+export function openAt(spec: string | null | undefined, date: string, minutes: number, isBankHoliday = false): boolean | null {
+  const h = hoursOn(spec, date, isBankHoliday);
+  if (!h.known) return null;
+  return h.intervals.some(([a, b]) => a <= minutes && minutes < b);
+}
+
 /** Is [from, to] (minutes) inside one open interval? Unknown hours answer null. */
 export function openThrough(h: DayHours, from: number, to: number): boolean | null {
   if (!h.known) return null;

@@ -11,7 +11,7 @@
  */
 import type { LocalEvent } from '@homewick/shared';
 import { CATALOGUE } from '../catalogue.js';
-import { DEFAULT_MINUTES, type PlacePrice, type PlaceRights, type PlannerPlace } from './model.js';
+import { DEFAULT_MINUTES, type PlaceExtras, type PlacePrice, type PlaceRights, type PlannerPlace } from './model.js';
 
 /** One item of a `regional-catalogue/1.0` bundle (see the contract). Unknown fields are ignored. */
 export interface RegionalItem {
@@ -46,6 +46,38 @@ export interface RegionalItem {
   note?: string;
   /** Where an event's details came from: the venue's name and the provider's "update this listing" page. */
   provenance?: { provider?: string; venue?: string | null; updateUrl?: string | null }[];
+  /** Every showing with a known time (catalogue 0.9.3), UTC instants. */
+  performances?: unknown[];
+  /** Additive fields (catalogue 0.9.3 enrichment; see PlaceExtras). */
+  osmTag?: string;
+  facilities?: Record<string, unknown>;
+  cuisine?: unknown[];
+  hygiene?: { rating?: unknown; date?: unknown; scheme?: unknown; url?: unknown } | null;
+  notable?: boolean;
+  wikidata?: { label?: unknown; description?: unknown } | null;
+}
+
+const FACILITY_KEYS = ['highchair', 'changingTable', 'kidsArea', 'outdoorSeating', 'toilets', 'servesFood'] as const;
+const HYGIENE_RATINGS = new Set(['0', '1', '2', '3', '4', '5', 'Pass', 'Pass and Eat Safe', 'Improvement Required']);
+
+/** The catalogue's open-data extras, validated (provider data is untrusted). Undefined when there are none. */
+export function extrasOf(item: RegionalItem): PlaceExtras | undefined {
+  const facilities: PlaceExtras['facilities'] = {};
+  if (item.facilities && typeof item.facilities === 'object') for (const k of FACILITY_KEYS) if (typeof item.facilities[k] === 'boolean') facilities[k] = item.facilities[k] as boolean;
+  const cuisine = Array.isArray(item.cuisine) ? item.cuisine.filter((c): c is string => typeof c === 'string' && /^[a-z_]{2,30}$/.test(c)).slice(0, 5) : [];
+  const h = item.hygiene;
+  const hygiene =
+    h && typeof h.rating === 'string' && HYGIENE_RATINGS.has(h.rating) && typeof h.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.date)
+      ? { rating: h.rating, date: h.date, scheme: (h.scheme === 'FHIS' ? 'FHIS' : 'FHRS') as 'FHRS' | 'FHIS', url: https(typeof h.url === 'string' ? h.url : null) ?? 'https://ratings.food.gov.uk/' }
+      : null;
+  const w = item.wikidata;
+  const wikidata = w && (typeof w.label === 'string' || typeof w.description === 'string')
+    ? { label: typeof w.label === 'string' ? clean(w.label, 120) : null, description: typeof w.description === 'string' ? clean(w.description, 160) : null }
+    : null;
+  const osmTag = typeof item.osmTag === 'string' && /^[a-z_]{2,20}(=[a-z_]{2,30})?$/.test(item.osmTag) ? item.osmTag : null;
+  const notable = item.notable === true;
+  if (!osmTag && !Object.keys(facilities).length && !cuisine.length && !hygiene && !notable && !wikidata) return undefined;
+  return { osmTag, facilities, cuisine, hygiene, notable, wikidata };
 }
 
 export const PROVIDER_LABEL: Record<string, string> = {
@@ -113,10 +145,18 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
     freshness: staleAfter ? (Date.parse(staleAfter) < now.getTime() ? 'stale' : 'fresh') : 'unknown',
     event:
       item.type === 'event' && typeof item.start === 'string'
-        ? { start: item.start, end: item.end ?? null, allDay: item.allDay === true, placeId: item.placeId ?? null, priceIncluded: item.priceIncluded === true }
+        ? {
+            start: item.start,
+            end: item.end ?? null,
+            allDay: item.allDay === true,
+            placeId: item.placeId ?? null,
+            priceIncluded: item.priceIncluded === true,
+            ...(Array.isArray(item.performances) ? { performances: item.performances.filter((t): t is string => typeof t === 'string' && !Number.isNaN(Date.parse(t))).slice(0, 40) } : {}),
+          }
         : null,
     season: item.type === 'seasonal' && item.fromDate && item.toDate ? { from: item.fromDate, to: item.toDate } : null,
     description: typeof item.note === 'string' ? clean(item.note, 300) : null,
+    ...(item.type === 'place' ? ((x) => (x ? { extras: x } : {}))(extrasOf(item)) : {}),
   };
 }
 

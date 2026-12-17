@@ -150,7 +150,8 @@ check with **Refresh now**.
   events are never shown. A self-hosted server has no catalogue and is unchanged.
 - **Rights travel with each item**, as for the planner: a listing is removed from Discover as soon as its provider's
   cache time ends (Data Thistle: 24 hours), within one 15-minute check; it reaches Ember or a spoken briefing only if
-  every item of that provider allows it (Data Thistle allows neither); it goes in the Discover calendar links (ICS)
+  every item of that provider allows it (Data Thistle allows neither; from 0.9.3 Ember may *pick* Data Thistle
+  listings without describing them, shown as Data Thistle's own cards: see the 0.9.3 section below); it goes in the Discover calendar links (ICS)
   only if the provider allows redistribution. Saved marks on a listing that goes are removed with it; an event
   already added to the family calendar stays there.
 - **Credit:** Data Thistle's logo and its **Add or update an event** link appear above the list and on each Data
@@ -165,6 +166,21 @@ check with **Refresh now**.
   nearest events, not all of them.
 - **No home position:** if the household has a location name but no coordinates, Discover says so and points to
   Settings → Household.
+
+### On Homewick Cloud: free open data with the catalogue's places (0.9.3)
+
+The regional catalogue adds three free sources to its places, centrally on Homewick Cloud (never from your server,
+and never asked about your household): **food hygiene ratings** from the Food Standards Agency (Open Government
+Licence v3.0; shown as text with the date the rating was given, never the FSA's rating images), **family
+facilities, cuisine and opening hours** from OpenStreetMap tags (© OpenStreetMap contributors, ODbL), and **well-known
+attractions** from Wikidata (CC0). Restaurants, pubs, takeaways and ice-cream shops are now catalogue places too, as
+are theme parks, indoor play, bowling, piers and similar. Your server receives them with the places it already asks
+for; nothing new leaves the household.
+
+Ember's **find things to do** (0.9.3) ranks these places and Discover's events for a question. Data Thistle listings
+reach Ember only **to choose from** ("Ember picks, app shows"): title, kind, day and time, price, town, age limit and
+a short reference, never a description or link; each one Ember suggests is shown as Data Thistle's own card with its
+credit. See docs/EMBER.md, "Things to do".
 
 ### Requests, caching and back-off
 

@@ -29,6 +29,8 @@ import { modeEffects, MODES } from './modes.js';
 import { atHomeIdeas, fromLocalEvent, savedLeads } from './places.js';
 import { plannerStore, type PlanRow } from './store.js';
 import { tasteService } from './taste.js';
+import { catalogueSourceId } from './catalogue-events.js';
+import { rankThings, type EventInput, type ThingsQuery, type ThingsResult } from './things.js';
 import { approximate, haversineKm, reachKm } from './travel.js';
 
 export interface Viewer {
@@ -933,6 +935,80 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     app.bus.publish('discover');
   }
 
+  /**
+   * Things to do (Ember's find_things_to_do): ranked candidates from the place cache and Discover's events, for the
+   * party going (the household, or just the person asking, plus any guests). Members' ages come from their
+   * birthdays here and never leave this function: the result says only whether something suits the ages.
+   */
+  async function things(input: ThingsQuery & { people?: 'household' | 'me'; adults?: number; children?: number; maxTravelMinutes?: number; transport?: PlanRequest['transport'] }, viewer: Viewer): Promise<ThingsResult & { from: IsoDate; to: IsoDate; hasHome: boolean; weather: { date: IsoDate; summary: string; rainChance: number | null }[] }> {
+    if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Sign in as a member');
+    const t = today();
+    const from = input.from < t ? t : input.from;
+    const to = input.to < from ? from : input.to > addDays(from, 13) ? addDays(from, 13) : input.to;
+    const s = settings();
+    const profile = taste.explicitOf(viewer.memberId);
+    const transport = input.transport ?? profile?.transport ?? s.defaultTransport;
+    const minutes = input.maxTravelMinutes ?? profile?.maxTravelMinutes ?? s.defaultMaxTravelMinutes;
+    const maxKm = reachKm(minutes + 5, transport) + 2;
+    const everyone = input.people !== 'me' && viewer.role !== 'child';
+    const memberIds = everyone ? app.listMembers().map((m) => m.id) : [viewer.memberId];
+    const pt = party({ date: from, memberIds, guests: { adults: 0, children: 0, childAges: [] } } as unknown as PlanRequest);
+    // A headcount the person gave ("four of us", "me and the kids") overrides the household's: unknown ages stay unknown (-1).
+    if (input.adults !== undefined) pt.adults = input.adults;
+    else if (!everyone && viewer.role === 'child') pt.adults = 0;
+    if (input.children !== undefined) pt.childAges = [...pt.childAges.slice(0, input.children), ...Array(Math.max(0, input.children - pt.childAges.length)).fill(-1)];
+    const origin = homeOrigin();
+    const places: PlannerPlace[] = [];
+    if (app.config.demo) places.push(...demoPlaces(new Date()));
+    else if (origin && entitled(app, 'discover.localIntegrations')) places.push(...(deps.regionalPlaces?.(origin, maxKm) ?? []));
+    // Catalogue listings carry every showing; Discover keeps one event per listing: join them by the source link.
+    const showings = new Map<string, string[]>();
+    for (const p of places) {
+      if (p.kind !== 'event' || !p.event?.performances?.length) continue;
+      const link = deps.events.store.link(catalogueSourceId(p.provider), p.id);
+      if (link) showings.set(link.eventId, [...(showings.get(link.eventId) ?? []), ...p.event.performances]);
+    }
+    const events: EventInput[] = [];
+    try {
+      for (const e of deps.events.list({ from, to, includeCancelled: false }, { role: viewer.role, memberId: viewer.memberId }).events) {
+        const sids = e.sources.map((x) => x.sourceId);
+        events.push({
+          event: e,
+          ai: sids.length > 0 && sids.every((x) => app.providers.sourceAllowsAi(x)),
+          picks: sids.length > 0 && sids.every((x) => app.providers.sourceAllowsAiPicks(x)),
+          credits: e.credits ?? [],
+          ...(showings.has(e.id) ? { performances: showings.get(e.id) } : {}),
+        });
+      }
+    } catch (err) {
+      app.log.warn({ err: (err as Error).message }, 'things: local events unavailable');
+    }
+    const dates: IsoDate[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+    const weather = new Map<IsoDate, { rainChance: number | null; summary: string }>();
+    const holidays = new Set<IsoDate>();
+    for (const d of dates) {
+      const w = await weatherFor(d);
+      if (w && !w.stale) weather.set(d, { rainChance: w.rainChance, summary: w.summary });
+      if (await isBankHoliday(d)) holidays.add(d);
+    }
+    const result = rankThings({ ...input, from, to }, {
+      places,
+      events,
+      origin: origin ?? { latitude: 0, longitude: 0 },
+      maxKm: origin ? maxKm : 0,
+      transport,
+      party: pt,
+      weather,
+      bankHolidays: holidays,
+      taste: taste.group(memberIds, Math.floor(Date.parse(from) / 86_400_000), viewer.memberId),
+      today: t,
+      nowMinutes: minutesOf(localTime(tz())),
+      timezone: tz(),
+    });
+    return { ...result, from, to, hasHome: !!origin, weather: [...weather].map(([date, w]) => ({ date, ...w })) };
+  }
+
   /** For Ember: words to describe a plan, with listing details only where the provider allows AI use. */
   function forModel(p: Plan) {
     return p.options.map((o) => ({
@@ -950,7 +1026,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   return {
     store, taste, preview, start, get, list, edit, undo, share, vote, confirmPreview, confirm, cancel, remove, feedback, memories, alternatives,
-    settings: settingsFor, saveSettings, forModel, magicWindow, busy, today, tz, homeOrigin, resolve, clockWords, weekday,
+    settings: settingsFor, saveSettings, forModel, magicWindow, busy, today, tz, homeOrigin, resolve, clockWords, weekday, things,
   };
 }
 
