@@ -40,7 +40,11 @@ describe('plan_my_day and change_plan', () => {
     expect(data.plan).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(data.options.length).toBeGreaterThan(0);
     expect(data.note).toMatch(/Nothing is booked/);
-    for (const a of out.actions) expect(a).toMatchObject({ kind: 'link' });
+    // A link to the plan, and each option as a card (its times and total, as the planner worked them out).
+    expect(out.actions.at(-1)).toMatchObject({ kind: 'link', label: 'Open the plan' });
+    const cards = out.actions.filter((a) => a.kind === 'pick');
+    expect(cards.length).toBe(Math.min(3, data.options.length));
+    for (const a of cards) expect(a.pick).toMatchObject({ type: 'plan', plan: { planId: data.plan, total: expect.stringMatching(/^£\d/) } });
     const events = (await t.api('GET', `/api/events?from=${localDate(TZ)}&to=${localDate(TZ)}`)).body as unknown[];
     expect(events).toHaveLength(0);
     const changed = await runTool('change_plan', { plan: data.plan, change: 'cheaper' }, ctx);

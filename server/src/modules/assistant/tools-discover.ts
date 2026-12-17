@@ -77,7 +77,10 @@ const fmt = (ctx: ToolContext, hhmm: string) => fmtTime(hhmm, ctx.timeFormat);
  * Thistle) is only what is needed to choose: never a description, venue address or link.
  */
 export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolContext) {
-  const when = c.date ? `${shortDate(c.date)}${c.times.length ? ` at ${c.times.slice(0, 6).map((t) => fmt(ctx, t)).join(', ')}` : c.allDay && c.kind === 'event' ? ' (all day)' : ''}` : undefined;
+  // An event on a day the listing gives no time for says so: Ember must not borrow another day's time.
+  const when = c.date
+    ? `${shortDate(c.date)}${c.times.length ? ` at ${c.times.slice(0, 6).map((t) => fmt(ctx, t)).join(', ')}` : c.kind === 'event' ? (c.allDay ? ' (all day)' : ' (no time listed for that day: the card shows the listing)') : ''}`
+    : undefined;
   const distance = c.distanceBand ? `${c.distanceBand}${c.distanceApprox ? ' (from the town centre)' : ''}` : undefined;
   const party = c.price.partyMinor !== null && !c.price.free ? `about £${(c.price.partyMinor / 100).toFixed(c.price.partyMinor % 100 ? 2 : 0)} for everyone${c.price.partyIsEstimate ? ' (estimate)' : ''}` : undefined;
   if (c.restricted) {
@@ -101,7 +104,7 @@ export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolConte
     name: oneLine(c.name, 100),
     what: c.what,
     ...(when ? { when } : {}),
-    ...(c.hours ? { hours: c.hours === 'Closed' ? 'Closed that day' : c.hours } : c.kind !== 'event' ? { hours: 'not listed' } : {}),
+    ...(c.hours ? { hours: c.hours === 'Closed' ? 'Closed that day' : c.hours } : c.kind !== 'event' ? { hours: 'not listed (only suggest it for the daytime, and say to check opening times)' } : {}),
     ...(c.openNow !== null ? { openNow: c.openNow } : {}),
     price: c.price.text,
     ...(party ? { party } : {}),
@@ -120,11 +123,15 @@ export function candidateForModel(c: ThingCandidate, ref: string, ctx: ToolConte
   };
 }
 
-/** The pick card for one candidate: an event by id (the app reads the listing), a place with its open-data facts. */
+/**
+ * The pick card for one candidate: an event by id (the app reads the listing) with the showing Ember chose, a place
+ * with its open-data facts.
+ */
 export function pickAction(c: ThingCandidate, why: string | null): AssistantAction {
   if (c.kind === 'event') {
     const eventId = c.id.replace(/^event:/, '');
-    return { kind: 'pick', label: c.restricted ? `${c.what} from ${oneLine(c.source, 40)}` : oneLine(c.name, 120), url: `/discover/event/${encodeURIComponent(eventId)}`, pick: { type: 'event', eventId, why } };
+    const showing = c.date ? { date: c.date, times: c.times.slice(0, 12) } : null;
+    return { kind: 'pick', label: c.restricted ? `${c.what} from ${oneLine(c.source, 40)}` : oneLine(c.name, 120), url: `/discover/event/${encodeURIComponent(eventId)}`, pick: { type: 'event', eventId, showing, why } };
   }
   const place: EmberPickPlace = {
     name: oneLine(c.name, 120),
@@ -140,6 +147,39 @@ export function pickAction(c: ThingCandidate, why: string | null): AssistantActi
     credits: c.credits.slice(0, 4),
   };
   return { kind: 'pick', label: oneLine(c.name, 120), url: c.url ?? '/discover', pick: { type: 'place', place, why } };
+}
+
+/**
+ * Words that say what kind of thing an event is. On a restricted (picks-only) listing Ember may say what kind it is
+ * only when the listing's own category says so (or the title itself uses the word): never a guess from the title
+ * ("Let's Play Real Games" is not "a free show"). Category names are Discover's and the planner's.
+ */
+const KIND_WORDS: [RegExp, string[]][] = [
+  [/\b(shows?|performances?|panto(?:mime)?s?|plays?|musicals?|theatre|theater)\b/i, ['comedy-theatre', 'theatre']],
+  [/\b(films?|movies?|screenings?|cinema)\b/i, ['cinema']],
+  [/\b(concerts?|gigs?|live music|bands?|choir)\b/i, ['music']],
+  [/\b(comedy|stand-?up)\b/i, ['comedy-theatre']],
+  [/\b(workshops?|class(?:es)?|courses?|crafty|crafts?|making)\b/i, ['workshops', 'workshop', 'markets-crafts', 'market']],
+  [/\b(markets?|fairs?|car boot)\b/i, ['markets-crafts', 'market']],
+  [/\b(fireworks?|illuminations?|light shows?)\b/i, ['fireworks-illuminations']],
+  [/\b(festivals?|carnivals?)\b/i, ['festivals-carnivals', 'festival']],
+  [/\b(matche?s?|races?|tournaments?|exhibitions?)\b/i, ['sports-exhibitions', 'sport']],
+];
+
+/** A kind word in Ember's line about a restricted listing that the listing does not support, or null. */
+export function guessedKind(text: string, c: Pick<ThingCandidate, 'name' | 'categories' | 'restricted'>): string | null {
+  if (!c.restricted) return null;
+  for (const [re, cats] of KIND_WORDS) {
+    const m = re.exec(text);
+    if (!m) continue;
+    if (cats.some((k) => c.categories.includes(k))) continue;
+    // The title uses that very word ("Card Making": "card making"); "Let's Play…" does not make it "a show".
+    const word = m[1]!.toLowerCase();
+    const stem = word.replace(/(es|s)$/, '').replace(/[^a-z -]/g, '');
+    if (stem.length >= 3 && new RegExp(`\\b${stem}`, 'i').test(c.name)) continue;
+    return word;
+  }
+  return null;
 }
 
 /**
@@ -167,7 +207,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
     label: 'Looking for things to do…',
     area: 'discover',
     description:
-      "The best things for the family to do or places to eat, ranked from what Homewick holds: local events (with their listed prices and times) and places near home (opening hours on the day, food hygiene ratings, family facilities, well-known attractions). It already accounts for the weather on the day (rain favours indoors), who is going and their ages, travel time, budget and what the family has liked or said no to. Use it for \"what's on\", \"something to do\", \"somewhere for lunch\", \"cinema times\", \"rainy day ideas\", \"a day out\". Then call show_picks with your 2–4 best (always for any marked restricted) and say in a line each why they suit. Quote prices exactly as given; when it says \"Price not listed\" say so, never guess. Never describe anything not in the results.",
+      "The best things for the family to do or places to eat, ranked from what Homewick holds: every local event (with its listed prices and times) and places near home (opening hours on the day, food hygiene ratings, family facilities, well-known attractions). It already accounts for the weather on the day (rain favours indoors), who is going and their ages, travel time, budget and what the family has liked or said no to, and it returns each day's forecast, whether the family calendar is free that day and how many grown-ups and children are going: no other lookup is needed (not find_local_events, the calendar or the family list). Use one call covering every day asked about. Use it for \"what's on\", \"something to do\", \"somewhere for lunch\", \"cinema times\", \"rainy day ideas\", \"a day out\". Then write your reply and, in the same message, call show_picks with your 2–4 best (always for any marked restricted): that ends your reply. Quote prices exactly as given; when it says \"Price not listed\" say so, never guess. A place whose hours are not listed is for the daytime only. Never describe anything not in the results.",
     schema: {
       type: 'object',
       properties: {
@@ -215,7 +255,14 @@ export const DISCOVER_TOOLS: ToolDef[] = [
         ...(typeof input.maxMinutesEachWay === 'number' ? { maxTravelMinutes: input.maxMinutesEachWay } : {}),
         limit: 10,
       };
-      const res = need(await call<ThingsResult & { from: string; to: string; hasHome: boolean; weather: { date: string; summary: string; rainChance: number | null }[] }>(ctx, 'POST', '/api/discover/things', { body }), 'things to do');
+      const res = need(await call<ThingsResult & { from: string; to: string; hasHome: boolean; weather: { date: string; summary: string; rainChance: number | null }[]; party?: { adults: number; children: number } }>(ctx, 'POST', '/api/discover/things', { body }), 'things to do');
+      // Whether the family calendar is free each day (as find_local_events says it), so no separate calendar lookup.
+      let freeDays: Map<string, boolean> | null = null;
+      const free = await call<FreeDay[]>(ctx, 'GET', '/api/discover/free-days', { query: { from: res.from, to: res.to } });
+      if (free.ok && Array.isArray(free.data)) freeDays = new Map(free.data.map((d) => [d.date, d.free]));
+      const days: string[] = [];
+      for (let d = res.from; d <= res.to && days.length < 15; d = addDays(d, 1)) days.push(d);
+      const weather = new Map(res.weather.map((w) => [w.date, w]));
       const r = refs(ctx);
       const items = res.candidates.map((c) => {
         const ref = `t${r.next++}`;
@@ -226,9 +273,19 @@ export const DISCOVER_TOOLS: ToolDef[] = [
         data: {
           from: res.from,
           to: res.to,
-          ...(res.weather.length ? { weather: res.weather.map((w) => ({ day: shortDate(w.date), forecast: oneLine(w.summary, 60), ...(w.rainChance !== null ? { rainChance: `${w.rainChance}%` } : {}) })) } : {}),
+          days: days.map((d) => {
+            const w = weather.get(d);
+            return {
+              day: shortDate(d),
+              ...(w ? { forecast: oneLine(w.summary, 60), ...(w.rainChance !== null ? { rainChance: `${w.rainChance}%` } : {}) } : {}),
+              ...(freeDays?.has(d) ? { familyCalendar: freeDays.get(d) ? 'free' : 'something on' } : {}),
+            };
+          }),
+          ...(res.party ? { going: `${res.party.adults} ${res.party.adults === 1 ? 'grown-up' : 'grown-ups'}${res.party.children ? `, ${res.party.children} ${res.party.children === 1 ? 'child' : 'children'}` : ', no children'}` } : {}),
           results: items,
-          ...(items.some((i) => 'restricted' in i) ? { restrictedNote: 'Listings marked restricted: you may name them and say why they suit, but show each one you suggest with show_picks (the app shows the listing itself: times, prices, credit and link). Never describe them beyond the fields given.' } : {}),
+          ...(items.some((i) => 'restricted' in i)
+            ? { restrictedNote: 'Listings marked restricted: you may name them and say why they suit, but show each one you suggest with show_picks (the app shows the listing itself: times, prices, credit and link). Describe them only by the fields given (what, when, price, town): never guess what one is like from its title (do not call it a show, a class or a film unless "what" says so).' }
+            : {}),
           ...(!res.hasHome ? { note: 'The household has no home location set, so only events are listed; places need Settings → Household → home.' } : {}),
           ...(items.length === 0 ? { note: 'Nothing fits. Try other days, a wider radius or fewer conditions; or offer get_suggestions for ideas at home.' } : {}),
           ...(res.withheld > 0 ? { notShown: `${res.withheld} more events are in Discover from sources whose licence does not allow AI use.` } : {}),
@@ -240,8 +297,9 @@ export const DISCOVER_TOOLS: ToolDef[] = [
     name: 'show_picks',
     label: 'Picking the best…',
     area: 'discover',
+    terminal: true,
     description:
-      'Show your chosen results from find_things_to_do as cards under your reply (by their ref, best first, at most 5). The card shows the exact name, times, prices, hygiene rating, facilities, credits and links from the source, so your reply only needs a short line each on why it suits them. Required for every restricted result you suggest.',
+      'Show your chosen results from find_things_to_do as cards under your reply (by their ref, best first, at most 5). Call it in the same message as your written reply: it ends the reply. The card shows the exact name, the showing you chose, prices, hygiene rating, facilities, credits and links from the source, so your reply only needs a short line each on why it suits them. Required for every restricted result you suggest.',
     schema: {
       type: 'object',
       properties: {
@@ -253,7 +311,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
             type: 'object',
             properties: {
               ref: { type: 'string', maxLength: 8, description: 'The ref from find_things_to_do (e.g. t3).' },
-              why: { type: 'string', maxLength: 140, description: 'In your own words, why it suits them (never the listing\'s own description).' },
+              why: { type: 'string', maxLength: 140, description: 'In your own words, why it suits them (never the listing\'s own description, and for a restricted one only from its what, when, price and town).' },
             },
             required: ['ref'],
             additionalProperties: false,
@@ -272,7 +330,9 @@ export const DISCOVER_TOOLS: ToolDef[] = [
         if (!c) { missing.push(p.ref); continue; }
         if (r.shown.has(p.ref)) continue;
         r.shown.add(p.ref);
-        actions.push(pickAction(c, p.why ? oneLine(p.why, 140) : null));
+        // A guess at what a restricted listing is (from its title) is not shown as Ember's reason.
+        const why = p.why ? oneLine(p.why, 140) : null;
+        actions.push(pickAction(c, why && !guessedKind(why, c) ? why : null));
       }
       if (!actions.length && missing.length) throw new ToolError('Those refs are not from find_things_to_do in this reply: look again first.');
       return {
@@ -286,7 +346,7 @@ export const DISCOVER_TOOLS: ToolDef[] = [
     label: 'Looking at local events…',
     area: 'discover',
     description:
-      "Real upcoming local events Homewick has collected from official listings (markets, music, theatre, fireworks, family days, food festivals and so on) within the household's area. Filter by when, category, town, budget, free, or words. Each event says whether the family calendar is free that day. Suggestions only: you cannot add, save or book — point the family to the event's page. Never describe an event that is not in the results.",
+      "Real upcoming local events Homewick has collected from official listings, listed with their details (only listings whose source allows AI summaries), for questions about the events themselves over a longer range (\"what's on this month\", \"any markets in town?\"). For things to do on particular days, find_things_to_do already includes every event: do not call both. Filter by when, category, town, budget, free, or words. Each event says whether the family calendar is free that day. Suggestions only: you cannot add, save or book — point the family to the event's page. Never describe an event that is not in the results.",
     schema: {
       type: 'object',
       properties: {

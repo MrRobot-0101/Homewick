@@ -108,3 +108,17 @@ describe('Ember: find_local_events', () => {
     for (const e of r.data.events) expect(e.categories).toContain('family');
   });
 });
+
+describe('0.9.4: what Ember may say about a picks-only listing', () => {
+  it('a kind of event the listing does not say is a guess (its own category or title can say it)', async () => {
+    const { guessedKind } = await import('./tools-discover.js');
+    const listing = { name: "Let's Play Real Games", categories: ['community'], restricted: true };
+    expect(guessedKind('A free show at 10:00 in Poulton', listing)).toBe('show');
+    expect(guessedKind('A free film for the kids', listing)).toBe('film');
+    expect(guessedKind('Free, on Saturday at 10:00, close to home', listing)).toBeNull();
+    expect(guessedKind('A panto on Saturday', { name: 'Treasure Island', categories: ['comedy-theatre', 'theatre'], restricted: true })).toBeNull();
+    expect(guessedKind('Card making at 10:00', { name: 'Card Making', categories: ['community'], restricted: true })).toBeNull();
+    // Listings whose source allows AI summaries are not restricted: Ember may describe them from their details.
+    expect(guessedKind('A free show', { ...listing, restricted: false })).toBeNull();
+  });
+});

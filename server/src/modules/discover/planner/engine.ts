@@ -14,10 +14,10 @@ import type { PlanCostLine, PlanNoFit, PlanOption, PlanRequest, PlanStop, PlanTr
 import { createHash } from 'node:crypto';
 import { addDays, zonedToUtc } from '../../../core/util.js';
 import { entryCost, faresCost, fuelCost, mealCost, parkingCost, partySize, pounds, summarise, type Party } from './costs.js';
-import { clock, fitWithin, hoursNote, hoursOn, minutesOf, type DayHours } from './hours.js';
+import { clock, fitWithin, hoursNote, hoursOn, minutesOf, planningHours, type DayHours } from './hours.js';
 import { CATEGORY_LABEL, GENTLE, isMealPlace, WALKING, type PlannerPlace } from './model.js';
-import type { ModeEffects } from './modes.js';
-import { hasLittleOnes, hygienePoints, qualityScore } from './things.js';
+import { MIN_DAY_OUT_MINUTES, type ModeEffects } from './modes.js';
+import { dayOutScore, EVENING_MEAL_END, eveningMealPlace, hasLittleOnes, hygienePoints, isDayOutPlace, qualityScore } from './things.js';
 import { directionsUrl, estimateLeg, type Point } from './travel.js';
 
 export interface GroupTaste {
@@ -151,8 +151,37 @@ function legTo(from: Point, to: Point, mode: PlanTravelMode): PlanTravelLeg {
 function visitMinutes(p: PlannerPlace, input: EngineInput, role: 'main' | 'meal' | 'extra'): number {
   const { min, max } = p.typicalMinutes;
   const short = input.effects.shorterVisits || input.request.requirements.lessWalking;
+  // A proper day out: the main attraction gets a full visit, at least three hours (0.9.4).
+  if (role === 'main' && input.effects.dayOut && !p.event && !short) return Math.max(180, Math.round(max / 15) * 15);
   const raw = role === 'extra' || short ? min : (min + max) / 2;
   return Math.max(15, Math.round(raw / 15) * 15);
+}
+
+/** The evening: the window starts at five or later (tonight, date night). */
+export const isEvening = (input: EngineInput): boolean => !!input.request.window && minutesOf(input.request.window.start) >= 17 * 60;
+
+/**
+ * Start times (local minutes) of a timed event on the plan's day, from the listing: every showing that day when the
+ * catalogue lists them; otherwise its first showing (on its first day) or its last (on its last day). On a day in
+ * between, with no list of showings, the time is not known and the event is not planned (0.9.4: never the first
+ * showing's time on another day).
+ */
+export function showingsOn(p: PlannerPlace, input: EngineInput): number[] {
+  const e = p.event;
+  if (!e || e.allDay) return [];
+  const date = input.request.date;
+  if (e.performances?.length) {
+    return [...new Set(e.performances.filter((t) => localDateOf(t, input.timezone) === date).map((t) => localMinutesOf(t, input.timezone)))].sort((a, b) => a - b);
+  }
+  if (localDateOf(e.start, input.timezone) === date) return [localMinutesOf(e.start, input.timezone)];
+  if (e.end && localDateOf(e.end, input.timezone) === date) return [localMinutesOf(e.end, input.timezone)];
+  return [];
+}
+
+/** Hours to plan a place with: the source's, or the daytime only when they (or the closing time) are not listed. */
+function plannedHours(p: PlannerPlace, hours: DayHours, input: EngineInput, role: 'main' | 'meal' | 'extra') {
+  const outdoors = p.indoor !== true;
+  return planningHours(hours, input.request.date, outdoors, role === 'meal' && eveningMealPlace(p) ? EVENING_MEAL_END : undefined);
 }
 
 interface Slot {
@@ -194,32 +223,38 @@ export function buildTimeline(slots: Slot[], input: EngineInput, planSeed: strin
     travelKm += leg.km;
 
     const hours = hoursFor(place, input);
+    const planned = plannedHours(place, hours, input, role);
     const length = visitMinutes(place, input, role);
     let start: number;
     let end: number;
     if (place.event && !place.event.allDay) {
-      start = localMinutesOf(place.event.start, input.timezone);
-      end = place.event.end ? localMinutesOf(place.event.end, input.timezone) : start + length;
-      const arrive = (i === 0 ? Math.max(windowStart, start - BUFFER - leg.minutes) : t) + leg.minutes;
-      if (arrive + BUFFER > start) return { ok: false, why: `${place.name} starts at ${clock(start)}, too soon to get there` };
+      // The showing on the day that can be reached in time (the listing's own times, never a guess).
+      const times = showingsOn(place, input);
+      if (!times.length) return { ok: false, why: `no showing time is listed for ${place.name} on ${input.dayName}` };
+      const ready = (i === 0 ? windowStart : t) + leg.minutes + BUFFER;
+      const pick = times.find((m) => m >= ready);
+      if (pick === undefined) return { ok: false, why: `${place.name} starts at ${clock(times[times.length - 1]!)}, too soon to get there` };
+      start = pick;
+      const listedEnd = place.event.end && !place.event.performances?.length && localDateOf(place.event.end, input.timezone) === input.request.date ? localMinutesOf(place.event.end, input.timezone) : null;
+      end = listedEnd !== null && listedEnd > start ? listedEnd : start + length;
       if (i === 0) leaveAt = Math.max(windowStart, start - BUFFER - leg.minutes - 5);
     } else {
       const earliest = (i === 0 ? windowStart : t) + leg.minutes;
       const show = linkedShow(place, input);
-      let fit = fitWithin(hours, earliest, length);
+      let fit = fitWithin(planned, earliest, length);
       if (show && fit) {
         // Plan the visit round the show: arrive in time for it and stay until it ends.
         const covers = fit.start <= show.start - BUFFER && fit.end >= show.end + 15;
         if (!covers && fit.start <= show.start - BUFFER) {
           const end2 = Math.max(fit.end, show.end + 15);
-          const stretched = fitWithin(hours, fit.start, end2 - fit.start);
+          const stretched = fitWithin(planned, fit.start, end2 - fit.start);
           if (stretched) fit = stretched;
         }
       }
       if (!fit) {
         // A shorter visit before closing still counts, if it is at least the shortest sensible visit.
-        const short = fitWithin(hours, earliest, Math.max(30, place.typicalMinutes.min));
-        if (!short) return { ok: false, why: `${place.name} is not open long enough after you arrive` };
+        const short = fitWithin(planned, earliest, Math.max(30, place.typicalMinutes.min));
+        if (!short) return { ok: false, why: planned.assumed ? `${place.name}'s opening hours are not listed, so it is only planned in the daytime` : `${place.name} is not open long enough after you arrive` };
         start = short.start;
         end = short.end;
       } else {
@@ -233,7 +268,7 @@ export function buildTimeline(slots: Slot[], input: EngineInput, planSeed: strin
     t = end + BUFFER;
 
     const id = keepIds?.[i] ?? stopId(planSeed, place.id, i);
-    const stop = makeStop(id, place, role, start, end, leg, hours, input);
+    const stop = makeStop(id, place, role, start, end, leg, hours, input, planned.assumed);
     const show = linkedShow(place, input);
     if (show) {
       const sees = start <= show.start - BUFFER + 1 && end >= show.end;
@@ -254,6 +289,7 @@ export function buildTimeline(slots: Slot[], input: EngineInput, planSeed: strin
   const home = legTo(here, origin, mode);
   travelKm += home.km;
   const returnAt = t - BUFFER + home.minutes;
+  if (stops.some((s) => s.details.hoursNote.startsWith('Opening hours not listed') || s.details.hoursNote.includes('closing time not listed'))) uncertainty.add('Some opening hours are not listed: those stops are planned in the daytime only');
   if (home.minutes > limit + 5) return { ok: false, why: 'too far to get home in your journey limit' };
   if (returnAt + BUFFER > windowEnd) return { ok: false, why: `you would be home at ${clock(returnAt)}, after ${request.window.end}` };
 
@@ -325,11 +361,12 @@ function emptyDetails(): PlanStop['details'] {
   };
 }
 
-function makeStop(id: string, p: PlannerPlace, role: Slot['role'], start: number, end: number, leg: PlanTravelLeg, hours: DayHours, input: EngineInput): PlanStop {
+function makeStop(id: string, p: PlannerPlace, role: Slot['role'], start: number, end: number, leg: PlanTravelLeg, hours: DayHours, input: EngineInput, assumedHours = false): PlanStop {
   const at = point(p);
   const checks: string[] = [];
   if (p.event && !p.event.allDay) checks.push(`Check the start time of ${p.name} on the day`);
   else if (!hours.known && !openAccess(p)) checks.push(`Check opening hours for ${p.name}`);
+  else if (hours.closeUnknown) checks.push(`Check closing time for ${p.name}`);
   if (hours.holidayUncertain) checks.push(`Bank holiday hours at ${p.name} may differ`);
   if (p.bookingUrl || (p.event && p.fee === 'paid')) checks.push(`Book or check tickets for ${p.name}`);
   if (input.request.transport === 'car' && p.parking.available === null) checks.push(`Check parking near ${p.name}`);
@@ -355,7 +392,13 @@ function makeStop(id: string, p: PlannerPlace, role: Slot['role'], start: number
     locked: false,
     details: {
       openingHours: p.openingHours,
-      hoursNote: p.event && !p.event.allDay ? `Starts ${clock(start)}` : !hours.known && openAccess(p) ? 'Open access outdoors; go in daylight' : hoursNote(hours, input.dayName),
+      hoursNote: p.event && !p.event.allDay
+        ? `Starts ${clock(start)}`
+        : !hours.known && openAccess(p)
+          ? 'Open access outdoors; go in daylight'
+          : assumedHours && !hours.known
+            ? `Opening hours not listed: planned for the daytime only; check before you go`
+            : hoursNote(hours, input.dayName),
       parking,
       access,
       dogs,
@@ -370,6 +413,7 @@ function makeStop(id: string, p: PlannerPlace, role: Slot['role'], start: number
       freshness: p.freshness,
       aiAllowed: p.rights.aiSummaries,
       speechAllowed: p.rights.spokenBriefings,
+      eventId: p.listingId ?? (p.kind === 'event' && p.id.startsWith('event:') ? p.id.slice(6) : null),
     },
     checks,
     hidden: false,
@@ -494,9 +538,17 @@ export function scorePlace(p: PlannerPlace, input: EngineInput): number {
   if (effects.preferDeals && input.verifiedDeals.has(p.id)) s += 12;
   if (request.requirements.avoidCrowds && p.categories.some((c) => c === 'woodland' || c === 'heritage' || c === 'scenic')) s += 3;
   if (p.freshness === 'stale') s -= 4;
-  // Shared with Ember's find_things_to_do (things.ts): hygiene, notable attractions, family facilities.
-  s += qualityScore(p, input.party, { dayOut: request.modes.some((m) => m === 'worth-the-drive' || m === 'road-trip' || m === 'mystery-day-out' || m === 'new-to-the-area') });
+  // Shared with Ember's find_things_to_do (things.ts): hygiene, notable attractions, family facilities, and for a day
+  // out how much of one the place is (dayOutScore).
+  const dayOut = effects.dayOut || request.modes.some((m) => m === 'worth-the-drive' || m === 'road-trip' || m === 'mystery-day-out' || m === 'new-to-the-area');
+  s += qualityScore(p, input.party, { dayOut });
+  if (effects.dayOut) s += dayOutScore(p) * 0.8 + (p.event ? -10 : 0);
   if (!p.openingHours && !p.event && p.fee !== 'free') s -= 2;
+  // The evening: something with a set time that night, or somewhere known to be open, beats a guess (0.9.4).
+  if (isEvening(input)) {
+    if (p.event && !p.event.allDay) s += 15;
+    else if (hoursFor(p, input).known && !hoursFor(p, input).closeUnknown) s += 6;
+  } else if (p.event && !p.event.allDay) s += 3;
   if (p.fee === 'unknown') s -= 3;
   if (effects.preferCheap || taste.priceSensitivity > 0) {
     const adult = p.prices.find((x) => x.basis === 'adult' || x.basis === 'person')?.amountMinor ?? (p.fee === 'free' ? 0 : 1000);
@@ -601,6 +653,12 @@ export function plan(input: EngineInput, mix: { familiar: number; related: numbe
     }
   }
   pool.sort((a, b) => b.score - a.score || a.main.id.localeCompare(b.main.id));
+  // A proper day out: never a two-hour trip, and a major attraction leads whenever one fits (0.9.4).
+  if (input.effects.dayOut) {
+    const long = pool.filter((b) => minutesOf(b.option.returnAt) - minutesOf(b.option.leaveAt) >= MIN_DAY_OUT_MINUTES);
+    const major = long.filter((b) => isDayOutPlace(b.main));
+    pool.splice(0, pool.length, ...(major.length ? [...major, ...long.filter((b) => !major.includes(b) && dayOutScore(b.main) >= 0)] : long));
+  }
 
   const chosen: Built[] = [];
   const groups = new Set<string>();

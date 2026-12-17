@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { Accessibility, Car, ChevronDown, Dog, ExternalLink, Home, Lock, LockOpen, MapPin, Navigation, Replace, Ticket, Umbrella, Utensils } from 'lucide-react';
 import type { Plan, PlanCostLine, PlanOption, PlanStop } from '@homewick/shared';
 import { Button } from '../../../ui';
+import { EventPick } from '../../assistant/PickCard';
 import { safeUrl } from '../format';
 import { pounds, useAlternatives } from './data';
 
@@ -33,7 +34,7 @@ function Link({ href, children }: { href: string | null; children: string }) {
   );
 }
 
-function StopCard({ stop, lines, editable, onLock, onSwap, swapping }: { stop: PlanStop; lines: PlanCostLine[]; editable: boolean; onLock: () => void; onSwap: () => void; swapping: boolean }) {
+function StopCard({ stop, date, lines, editable, onLock, onSwap, swapping }: { stop: PlanStop; date: string; lines: PlanCostLine[]; editable: boolean; onLock: () => void; onSwap: () => void; swapping: boolean }) {
   const [open, setOpen] = useState(false);
   const d = stop.details;
   const icon = stop.kind === 'meal' ? <Utensils size={18} aria-hidden="true" /> : stop.kind === 'home' ? <Home size={18} aria-hidden="true" /> : <MapPin size={18} aria-hidden="true" />;
@@ -79,6 +80,12 @@ function StopCard({ stop, lines, editable, onLock, onSwap, swapping }: { stop: P
           {[stop.town, d.hoursNote].filter(Boolean).join(' · ')}
           {(cost > 0 || unknown) && <span className="pln-stop__cost">{cost > 0 ? pounds(cost) : ''}{unknown ? `${cost > 0 ? ' + ' : ''}cost not known` : ''}</span>}
         </p>
+        {d.eventId && !stop.hidden && (
+          // A listing stop: the provider's own card (title, this showing, price, credit and link), verbatim (0.9.4).
+          <div className="pln-listing ember-pick">
+            <EventPick id={d.eventId} showing={{ date, times: [stop.start] }} compact />
+          </div>
+        )}
         <ul className="pln-badges" aria-label="Good to know">
           {d.indoor && <li><Umbrella size={14} aria-hidden="true" /> Indoors</li>}
           {d.access && <li><Accessibility size={14} aria-hidden="true" /> {d.access}</li>}
@@ -170,7 +177,7 @@ export function Timeline({ plan, option, editable, onLock, onSwapTo }: { plan: P
       {option.stops.map((s) => (
         <Fragment key={s.id}>
           <Leg stop={s} />
-          <StopCard stop={s} lines={option.money.lines.filter((l) => l.stopId === s.id)} editable={editable} swapping={swapping === s.id} onLock={() => onLock(s)} onSwap={() => setSwapping(swapping === s.id ? null : s.id)} />
+          <StopCard stop={s} date={plan.request.date} lines={option.money.lines.filter((l) => l.stopId === s.id)} editable={editable} swapping={swapping === s.id} onLock={() => onLock(s)} onSwap={() => setSwapping(swapping === s.id ? null : s.id)} />
           {swapping === s.id && (
             <Alternatives
               plan={plan}

@@ -1,5 +1,32 @@
 # What's new in Homewick
 
+## 0.9.4
+
+**Ember's suggestions and plans, after a test on a real household**
+
+- **Cards show the showing Ember suggests.** When Ember picks a film, show or event, its card now shows the day and
+  time Ember means (with that day's other times) instead of the listing's first showing. On a day the listing gives
+  no time for, the card says so rather than borrowing another day's time.
+- **Nothing whose hours aren't listed is suggested for the evening.** A place with no opening hours (or no closing
+  time, like "opens 10:00") is a daytime idea only, ranks below places with known hours when you ask about a time,
+  and always comes with "check opening times". Parks and zoos are no longer planned for after dark. "Something to do
+  tonight" now puts things with a set time that night first (films, shows, events) and places known to be open late.
+- **A proper day out is a day out.** "A day out on Saturday, somewhere special" now plans a full day (at least four
+  and a half hours) at a major or well-known attraction (a zoo, aquarium, theme park or notable sight), never a short
+  trip to a viewpoint. New mode: **A proper day out**.
+- **Plans include local listings with set times.** Films, shows and workshops from your local listings (Data Thistle
+  on Homewick Cloud) can be part of a plan at the listing's own time that day, and appear in the plan and under
+  Ember's reply as the listing's own card with its credit.
+- **Plan cards in chat.** Each plan Ember suggests appears under its reply as a card with its times, stops and total
+  for everyone, so every figure Ember mentions is on screen.
+- **No guessing what a listing is.** Ember describes Data Thistle listings only by their kind, time, price and place,
+  never from their title. When a listing doesn't say what kind of event it is, Ember is told so.
+- **Fewer AI requests per question.** Ember's things-to-do answers now take two AI requests instead of three or four:
+  the lookup already includes the weather, whether the family calendar is free and how many are going, and the cards
+  come with the reply. On Homewick Cloud that leaves more of your daily allowance.
+- **More opening hours understood:** times like "10:00+", several rules joined by commas
+  ("Mo-Fr 09:00-17:00, Sa 10:00-16:00") and closing times after midnight.
+
 ## 0.9.3
 
 **Ember is much better at suggesting things to do**

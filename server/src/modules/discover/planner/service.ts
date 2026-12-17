@@ -300,6 +300,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       // Both are listings, so both sit behind the same entitlement as Discover's local events.
       if (entitled(app, 'discover.localIntegrations')) {
         for (const p of deps.regionalPlaces?.(origin, reach) ?? []) {
+          // A catalogue event is also a Discover listing: the plan shows that listing's own card (0.9.4).
+          if (p.kind === 'event') p.listingId = deps.events.store.link(catalogueSourceId(p.provider), p.id)?.eventId ?? null;
           places.push(p);
           if (!sources.has(p.provider)) sources.set(p.provider, { id: p.provider, label: p.providerLabel, attribution: p.rights.attribution });
         }
@@ -514,7 +516,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   /** Mystery: the stop's time and travel stay visible (and its cost in the totals); what and where do not. */
   function hide(s: PlanOption['stops'][number]) {
-    return { ...s, title: 'Mystery stop', placeId: null, town: null, latitude: null, longitude: null, details: { ...s.details, website: null, bookingUrl: null, directionsUrl: null, evidenceUrl: null, openingHours: null } };
+    return { ...s, title: 'Mystery stop', placeId: null, town: null, latitude: null, longitude: null, details: { ...s.details, website: null, bookingUrl: null, directionsUrl: null, evidenceUrl: null, openingHours: null, eventId: null } };
   }
 
   function previewPlan(request: PlanRequest, b: PlanBody, viewer: Viewer): Plan {
@@ -940,7 +942,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
    * party going (the household, or just the person asking, plus any guests). Members' ages come from their
    * birthdays here and never leave this function: the result says only whether something suits the ages.
    */
-  async function things(input: ThingsQuery & { people?: 'household' | 'me'; adults?: number; children?: number; maxTravelMinutes?: number; transport?: PlanRequest['transport'] }, viewer: Viewer): Promise<ThingsResult & { from: IsoDate; to: IsoDate; hasHome: boolean; weather: { date: IsoDate; summary: string; rainChance: number | null }[] }> {
+  async function things(input: ThingsQuery & { people?: 'household' | 'me'; adults?: number; children?: number; maxTravelMinutes?: number; transport?: PlanRequest['transport'] }, viewer: Viewer): Promise<ThingsResult & { from: IsoDate; to: IsoDate; hasHome: boolean; weather: { date: IsoDate; summary: string; rainChance: number | null }[]; party: { adults: number; children: number } }> {
     if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Sign in as a member');
     const t = today();
     const from = input.from < t ? t : input.from;
@@ -1006,7 +1008,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       nowMinutes: minutesOf(localTime(tz())),
       timezone: tz(),
     });
-    return { ...result, from, to, hasHome: !!origin, weather: [...weather].map(([date, w]) => ({ date, ...w })) };
+    // Head counts only (never ages or birthdays), so Ember needs no separate look at the family list.
+    return { ...result, from, to, hasHome: !!origin, weather: [...weather].map(([date, w]) => ({ date, ...w })), party: { adults: pt.adults, children: pt.childAges.length } };
   }
 
   /** For Ember: words to describe a plan, with listing details only where the provider allows AI use. */

@@ -19,7 +19,7 @@ import { EMBER_SYSTEM, buildContext } from './prompt.js';
 import { ProviderError, type ChatRequest, type ChatResult, type ModelCall, type NeutralMessage, type NeutralTool, type ToolResult } from './providers/index.js';
 import { route } from './routing.js';
 import type { AssistantState } from './state.js';
-import { checkToolInput, precheckTool, runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
+import { allTerminal, checkToolInput, precheckTool, runTool, toolLabel, toolsFor, type ToolContext } from './tools.js';
 // Adds the household-area tools (meals, pets, trips, occasions, home, money, vehicles, smart home)
 // to the tool list. Imported here rather than from tools.ts so neither file depends on load order.
 import './tools-household.js';
@@ -49,6 +49,10 @@ export const NO_MODEL_MESSAGE =
 
 const REFUSAL_TEXT = "Sorry — that's not something I can help with.";
 const TANGLED_TEXT = "Sorry — I got in a tangle and couldn't finish that. Could you ask me again?";
+/** After a things-to-do or planning result: answer from it (and show the picks in the same message) rather than look again. */
+const ANSWER_NOW_NOTE =
+  'These results already include the weather, the family calendar and who is going. Answer now from them, unless the person asked for something they do not cover; when you suggest results from find_things_to_do, call show_picks in the same message as your reply.';
+const ANSWERING_TOOLS = new Set(['find_things_to_do', 'plan_my_day']);
 const WRAP_UP_NOTE =
   'That was the last tool call available for this reply. Answer the person now with what you have, and say plainly if anything is unfinished.';
 
@@ -190,7 +194,17 @@ async function runTurn(input: TurnInput): Promise<void> {
     }
     if (result.toolCalls.length === 0) return;
     // A tool call cut off by the output limit has incomplete input; never run it.
-    if (result.stop === 'max_tokens' || round === maxRounds) return;
+    if (result.stop === 'max_tokens') return;
+    // The answer is written and the only tools asked for end the reply (show_picks): run them and stop here, with no
+    // further model call (0.9.4: one AI request fewer for every "things to do" question).
+    if (result.text.trim() && allTerminal(result.toolCalls.map((c) => c.name))) {
+      for (const use of result.toolCalls) {
+        if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
+        await useTool(input, use.id, use.name, use.input);
+      }
+      return;
+    }
+    if (round === maxRounds) return;
 
     messages.push({ role: 'assistant', text: result.text, toolCalls: result.toolCalls, raw: result.raw });
     const results: ToolResult[] = [];
@@ -198,7 +212,8 @@ async function runTurn(input: TurnInput): Promise<void> {
       if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
       results.push(await useTool(input, use.id, use.name, use.input));
     }
-    messages.push({ role: 'tool', results, ...(round === maxRounds - 1 ? { note: WRAP_UP_NOTE } : {}) });
+    const note = round === maxRounds - 1 ? WRAP_UP_NOTE : result.toolCalls.some((c) => ANSWERING_TOOLS.has(c.name)) && results.some((r) => !r.isError) ? ANSWER_NOW_NOTE : null;
+    messages.push({ role: 'tool', results, ...(note ? { note } : {}) });
   }
 }
 

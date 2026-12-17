@@ -10,7 +10,7 @@ import { evalDays, evalItems } from './eval-fixture.js';
 import { BLACKPOOL } from './fixtures.js';
 import { openAt } from './hours.js';
 import { extrasOf, fromRegionalItem, type RegionalItem } from './places.js';
-import { distanceBand, qualityScore, rankThings, type EventInput, type ThingsContext, type ThingsQuery } from './things.js';
+import { dayOutScore, distanceBand, isDayOutPlace, qualityScore, rankThings, type EventInput, type ThingsContext, type ThingsQuery } from './things.js';
 import type { PlannerPlace } from './model.js';
 
 const TODAY = '2026-12-16'; // a Wednesday
@@ -158,5 +158,54 @@ describe('the same signals in Plan my day', () => {
     const leg = { minutes: 10, km: 3, mode: 'car', basis: 'estimate' } as never;
     expect(mealRank(get('Prom Kitchen (fictional)'), input, leg)).toBeLessThan(mealRank(get('Burger Shack (fictional)'), input, leg) + 3);
     expect(scorePlace(get('Tower of Lights (fictional)'), input)).toBeGreaterThan(scorePlace(get('Sandcastle Model Village (fictional)'), input) - 1);
+  });
+});
+
+describe('0.9.4: evenings, day outs and showings', () => {
+  const get = (name: string) => places().find((p) => p.name === name)!;
+
+  it('nothing whose hours are not listed is offered for the evening; a showing that night leads', () => {
+    const panto = event('panto', 'Aladdin Pantomime (fictional)', { start: `${saturday}T18:00:00.000Z`, startTime: '18:00' });
+    const r = rankThings(q({ start: '18:00', end: '22:30', purpose: 'activity', limit: 30 }), ctx({ events: [{ event: panto, ai: false, picks: true, credits: ['datathistle'] }] }));
+    expect(names(r)).not.toContain('Fylde Zoo (fictional)');
+    expect(names(r)).not.toContain('Harbour Park (fictional)');
+    for (const c of r.candidates.filter((x) => x.kind !== 'event')) expect(c.hours, c.name).not.toBeNull();
+    expect(names(r)[0]).toBe('Aladdin Pantomime (fictional)');
+    // In the daytime the same places are offered, marked daytime only.
+    const day = rankThings(q({ purpose: 'activity', limit: 30 }), ctx());
+    const zoo = day.candidates.find((c) => c.name === 'Fylde Zoo (fictional)')!;
+    expect(zoo.hours).toBe('from 10:00 (closing time not listed)');
+    expect(zoo.reasons).toContain('closing time not listed (daytime only)');
+  });
+
+  it('a day out: notable or major attractions score; a park or viewing point does not, with or without enrichment', () => {
+    expect(isDayOutPlace(get('Fylde Zoo (fictional)'))).toBe(true);
+    expect(isDayOutPlace(get('Tower of Lights (fictional)'))).toBe(true);
+    expect(dayOutScore(get('Harbour Park (fictional)'))).toBeLessThan(0);
+    // Without the catalogue's enrichment (an older cache): a zoo with an official site still counts; a viewpoint does not.
+    const bare = { ...get('Fylde Zoo (fictional)'), extras: undefined };
+    expect(isDayOutPlace(bare)).toBe(true);
+    expect(isDayOutPlace({ ...bare, website: null })).toBe(false);
+    expect(dayOutScore({ ...get('Harbour Park (fictional)'), categories: ['scenic'], extras: undefined })).toBeLessThan(0);
+  });
+
+  it('a run of days: a later day has no borrowed time; its last day has the last showing', () => {
+    const run = event('santa', 'Meet Santa (fictional)', { categories: ['christmas-seasonal', 'family'], start: `${addDays(saturday, -3)}T14:30:00.000Z`, startDate: addDays(saturday, -3), startTime: '14:30', end: `${addDays(saturday, 1)}T15:00:00.000Z`, endDate: addDays(saturday, 1) });
+    const input: EventInput = { event: run, ai: false, picks: true, credits: ['datathistle'] };
+    const sat = rankThings(q(), ctx({ events: [input] })).candidates.find((c) => c.kind === 'event')!;
+    expect(sat).toMatchObject({ date: saturday, times: [] });
+    const sun = rankThings(q({ from: addDays(saturday, 1), to: addDays(saturday, 1) }), ctx({ events: [input] })).candidates.find((c) => c.kind === 'event')!;
+    expect(sun).toMatchObject({ times: ['15:00'] });
+    // With the catalogue's list of showings, the day's own times.
+    const listed = rankThings(q(), ctx({ events: [{ ...input, performances: [`${saturday}T11:00:00Z`, `${saturday}T13:30:00Z`] }] })).candidates.find((c) => c.kind === 'event')!;
+    expect(listed.times).toEqual(['11:00', '13:30']);
+  });
+
+  it('a listing whose only category is the fallback says its type is not listed', () => {
+    const games = event('games', "Let's Play Real Games (fictional)", { categories: ['free', 'community'], free: true, priceMin: null, priceMax: null });
+    const c = rankThings(q({ purpose: 'event' }), ctx({ events: [{ event: games, ai: false, picks: true, credits: ['datathistle'] }] })).candidates[0]!;
+    expect(c.what).toBe('Event (type not listed)');
+    const club = event('club', 'LEGO Club (fictional)', { categories: ['family', 'community'] });
+    expect(rankThings(q({ purpose: 'event' }), ctx({ events: [{ event: club, ai: false, picks: true, credits: [] }] })).candidates[0]!.what).toBe('Family event');
   });
 });
