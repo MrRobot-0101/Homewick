@@ -1,5 +1,16 @@
 # What's new in Homewick
 
+## 0.9.5
+
+**One card per film or show in Discover**
+
+- **No more pages of the same film.** When a film, class or show is listed at several venues (or on several days),
+  Discover now shows it once, at the nearest venue, with **Also at N other venues** on the card. Open that to see each
+  venue with its dates and distance, and tap one for its own details. Format tags like "(2D)", "IMAX" or "Subtitled"
+  no longer make the same film look different.
+- **Hiding a grouped card hides every listing of it**, so it doesn't come back from the next venue along.
+- Saved events and the month calendar still show each listing on its own.
+
 ## 0.9.4
 
 **Ember's suggestions and plans, after a test on a real household**

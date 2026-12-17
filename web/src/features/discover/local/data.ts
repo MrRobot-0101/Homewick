@@ -93,6 +93,20 @@ export function useMark() {
   });
 }
 
+/** Hide every listing of a grouped card (each venue and day is its own listing), with one message. */
+export function useHideAll() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) await api.put<LocalEvent>(`/api/discover/local/${encodeURIComponent(id)}/hidden`, { on: true });
+      return ids.length;
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['discover', 'local'] }),
+    onSuccess: (n) => toast(`Hidden ${n} listings — you won’t see them in lists`, 'success'),
+    onError: toastError,
+  });
+}
+
 export function useAddToCalendar() {
   const qc = useQueryClient();
   return useMutation({

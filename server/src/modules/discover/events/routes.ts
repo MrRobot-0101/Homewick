@@ -48,6 +48,7 @@ const listQuery = z.object({
   saved: bool,
   includeHidden: bool,
   includeCancelled: bool,
+  group: bool,
   limit: z.preprocess(blank, z.coerce.number().int().min(1).max(500).optional()),
 });
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/, 'Not an event id') });
