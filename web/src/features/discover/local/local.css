@@ -129,3 +129,17 @@
 .lev-runs th, .lev-runs td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .lev-runs td[title] { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .lev-spin { animation: dsc-spin 0.9s linear infinite; }
+
+/* Homewick Cloud's regional catalogue: the note above the Events list (credit, refresh, missing home). */
+.lev-catalogue { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0.25rem 0 0.75rem; font-size: 0.9rem; }
+.lev-catalogue p { margin: 0; }
+.lev-catalogue--warn { padding: 0.75rem 1rem; border-radius: var(--h-radius, 12px); background: var(--h-warning-soft, rgba(194, 145, 43, 0.12)); color: inherit; flex-wrap: nowrap; align-items: flex-start; }
+.lev-catalogue--warn svg { flex: none; margin-top: 0.15rem; }
+.lev-catalogue .provider-credit a { color: inherit; }
+.lev-catalogue .provider-credit a + a { margin-left: 0.35em; text-decoration: underline; }
+.lev-detail__credit { margin: 0.5rem 0 0; font-size: 0.85rem; }
+.lev-detail__credit .provider-credit a { color: inherit; }
+.lev-detail__credit .provider-credit a + a { margin-left: 0.35em; text-decoration: underline; }
+.lev-detail__age { display: inline-block; min-width: 16px; font-size: 0.75rem; font-weight: 700; }
+.lev-group { margin-top: 1rem; }
+.lev-group__title { font-size: 1.05rem; margin: 0 0 0.5rem; }

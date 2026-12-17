@@ -44,9 +44,11 @@ export interface RegionalItem {
   fromDate?: string;
   toDate?: string;
   note?: string;
+  /** Where an event's details came from: the venue's name and the provider's "update this listing" page. */
+  provenance?: { provider?: string; venue?: string | null; updateUrl?: string | null }[];
 }
 
-const PROVIDER_LABEL: Record<string, string> = {
+export const PROVIDER_LABEL: Record<string, string> = {
   'osm-overpass': 'OpenStreetMap',
   'builtin-seasonal': 'Homewick',
   datathistle: 'Data Thistle',

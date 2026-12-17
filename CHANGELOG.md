@@ -2,6 +2,38 @@
 
 ## 0.9.2
 
+**Local events from Homewick Cloud now appear in Discover**
+
+- **On Homewick Cloud, Discover's Events list now includes local events from Homewick Cloud's shared listings**
+  (today from Data Thistle), next to anything from your own sources. Until now they only appeared in Plan my day.
+  Each one has the usual card and details page: what it is, when, the venue and town, the price or "Free", an age
+  limit when the listing gives one, and a link to the event's page. You can save, hide and add them to the calendar
+  like any other event.
+- **Events are grouped by category**, with headings for Cinema, Family & kids, Workshops & classes, Music, comedy &
+  theatre, Community, Sport & exhibitions, Food & drink and Other. Choose **By category** or **By date** above the
+  list. Cinema and Workshops & classes are also new category filters. If you had chosen which categories to show,
+  the two new ones are switched on until you change your choice again.
+- **Library and community sessions are sorted properly.** Things like "Story time", "Toddler Rhyme Time", "LEGO
+  Club", "Knit and Natter", "Conversational German" and quizzes now go under Family & kids, Workshops & classes or
+  Community instead of nowhere. Films are always Cinema, never Family or Theatre.
+- **Opening the Events list checks for new listings** (only areas that are due, so it costs nothing). Admins can
+  choose **Refresh now**.
+- **No home location?** If Homewick has your town's name but not where your home is on the map, Discover now says
+  so and points to Settings → Household, instead of showing an empty list.
+- **Children** don't see events the listing says are for adults only (18 and over).
+- **The Data Thistle credit** (their logo, and a link to add or update an event) is shown wherever their listings
+  appear.
+- **What stays the same:** your server still asks Homewick Cloud only about a broad area (about 40 by 20 km),
+  nothing about your household. Data Thistle listings are only kept as long as Data Thistle allows (a day), are
+  never given to Ember or read aloud, and go in your Discover calendar links only while Data Thistle allows that.
+  Self-hosted servers are unchanged.
+
+**Plan my day**
+
+- **Opened late in the day, Plan my day now plans tomorrow.** If you don't pick a day and today's time has already
+  passed (or too little of it is left for anything to fit), it assumes tomorrow and says so, for example "Thursday
+  17/12 (assumed: today's time has passed)", instead of saying nothing fits today. A day you choose is never changed.
+
 **Getting back in when no parent has a trusted device**
 
 - **Recovery links for whoever hosts the household, as JSON.** The server's command line has

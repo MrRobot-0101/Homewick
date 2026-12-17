@@ -15,6 +15,8 @@ export const LOCAL_CATEGORY_LABEL: Record<LocalEventCategory, string> = {
   family: 'Family days out',
   'sports-exhibitions': 'Sport & exhibitions',
   community: 'Community',
+  cinema: 'Cinema',
+  workshops: 'Workshops & classes',
   free: 'Free',
   'date-night': 'Date night',
 };
@@ -32,6 +34,8 @@ export const LOCAL_CATEGORY_EMOJI: Record<LocalEventCategory, string> = {
   family: '👨‍👩‍👧',
   'sports-exhibitions': '🏟️',
   community: '🤝',
+  cinema: '🎬',
+  workshops: '🧶',
   free: '🆓',
   'date-night': '🥂',
 };
@@ -41,6 +45,48 @@ export const ALL_LOCAL_CATEGORIES = Object.keys(LOCAL_CATEGORY_LABEL) as LocalEv
 /** The most telling category for the card's kicker and fallback picture ("free" and "date night" are badges). */
 export function mainCategory(e: Pick<LocalEvent, 'categories'>): LocalEventCategory {
   return e.categories.find((c) => c !== 'free' && c !== 'date-night' && c !== 'community') ?? e.categories[0] ?? 'community';
+}
+
+/**
+ * Headings for the Events list grouped by category. Each event sits under one heading: the first of these, in
+ * `PRIORITY` order, that its categories match ("LEGO Club" is family and community: Family & kids). Films are cinema
+ * only. Shown in `ORDER`.
+ */
+export type EventGroup = 'cinema' | 'family' | 'workshops' | 'shows' | 'community' | 'sport' | 'food' | 'other';
+export const EVENT_GROUP_LABEL: Record<EventGroup, string> = {
+  cinema: 'Cinema',
+  family: 'Family & kids',
+  workshops: 'Workshops & classes',
+  shows: 'Music, comedy & theatre',
+  community: 'Community',
+  sport: 'Sport & exhibitions',
+  food: 'Food & drink',
+  other: 'Other',
+};
+export const EVENT_GROUP_ORDER: EventGroup[] = ['cinema', 'family', 'workshops', 'shows', 'community', 'sport', 'food', 'other'];
+const GROUP_MATCH: [EventGroup, LocalEventCategory[]][] = [
+  ['cinema', ['cinema']],
+  ['family', ['family']],
+  ['workshops', ['workshops']],
+  ['food', ['food-drink']],
+  ['sport', ['sports-exhibitions']],
+  ['shows', ['music', 'comedy-theatre']],
+  ['community', ['community']],
+];
+
+export function eventGroup(e: Pick<LocalEvent, 'categories'>): EventGroup {
+  for (const [g, cats] of GROUP_MATCH) if (e.categories.some((c) => cats.includes(c))) return g;
+  return 'other';
+}
+
+/** Events in their groups, in heading order, each group keeping the list's own (date) order. Empty groups left out. */
+export function groupEvents<T extends Pick<LocalEvent, 'categories'>>(events: T[]): { group: EventGroup; events: T[] }[] {
+  const by = new Map<EventGroup, T[]>();
+  for (const e of events) {
+    const g = eventGroup(e);
+    by.set(g, [...(by.get(g) ?? []), e]);
+  }
+  return EVENT_GROUP_ORDER.filter((g) => by.has(g)).map((g) => ({ group: g, events: by.get(g)! }));
 }
 
 const money = (n: number) => `£${Number.isInteger(n) ? n : n.toFixed(2)}`;

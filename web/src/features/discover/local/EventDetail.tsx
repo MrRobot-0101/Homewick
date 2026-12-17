@@ -9,6 +9,7 @@ import { CoverImage } from '../CoverImage';
 import { formatDistance, safeUrl, toIso } from '../format';
 import { AddLocalSheet } from './AddLocalSheet';
 import { useLocalEvent, useMark } from './data';
+import { PROVIDER_CREDITS } from '../ProviderCredits';
 import { LOCAL_CATEGORY_EMOJI, LOCAL_CATEGORY_LABEL, STATUS_LABEL, localDays, localPrice, localTimes, mainCategory } from './format';
 
 /** One local event: every detail we hold, where it came from, and the family's actions. */
@@ -64,11 +65,13 @@ export function EventDetail() {
               <Clock size={16} aria-hidden="true" />
               <span>{[localDays(e, today), time].filter(Boolean).join(' · ')}</span>
             </li>
-            {(e.venue || e.address) && (
+            {(e.venue || e.address || e.town) && (
               <li>
                 <MapPin size={16} aria-hidden="true" />
                 <span>
-                  {[e.venue, e.address && e.address !== e.venue ? e.address : null].filter(Boolean).join(', ')}
+                  {[e.venue, e.address && e.address !== e.venue ? e.address : null, e.town && !`${e.venue} ${e.address}`.includes(e.town) ? e.town : null, e.postcode && !e.address.includes(e.postcode) ? e.postcode : null]
+                    .filter(Boolean)
+                    .join(', ')}
                   {distance && (
                     <span className="dsc-meta__soft">
                       {' · '}
@@ -86,6 +89,12 @@ export function EventDetail() {
                 {e.priceText && <span className="dsc-meta__soft"> · {e.priceText}</span>}
               </span>
             </li>
+            {typeof e.ageMin === 'number' && e.ageMin > 0 && (
+              <li>
+                <span aria-hidden="true" className="lev-detail__age">{e.ageMin}+</span>
+                <span>{e.ageMin >= 18 ? 'Adults only (the listing says 18 or over)' : `For ages ${e.ageMin} and over (the listing says)`}</span>
+              </li>
+            )}
           </ul>
           {e.description && <p className="lev-detail__desc">{e.description}</p>}
           <div className="lev-detail__actions">
@@ -142,6 +151,14 @@ export function EventDetail() {
             ))}
             <span className="muted"> · last changed {new Date(e.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
           </div>
+          {(e.credits ?? []).filter((c) => PROVIDER_CREDITS[c]).map((c) => {
+            const Credit = PROVIDER_CREDITS[c]!;
+            return (
+              <p key={c} className="lev-detail__credit muted">
+                <Credit />
+              </p>
+            );
+          })}
         </div>
       </Card>
       <AddLocalSheet event={adding ? e : null} onClose={() => setAdding(false)} />

@@ -270,7 +270,8 @@ idea, or a lead to check yourself. Age limits, access needs, the dog and things 
 bucket list, and, when switched on, **OpenStreetMap places** (Discover → sources; off until an admin switches it
 on; © OpenStreetMap contributors, ODbL; self-hosted only, as it sends the home's location to a public server). On Homewick Cloud the operator can switch on a shared **regional
 catalogue**: your server asks it only for public places in a coarse area (about 40 by 20 km), never for anything
-about your household. Journey times are estimates from distance unless stated otherwise: always check your route.
+about your household. Its events also appear in Discover's Events list (0.9.2). Ember never sees catalogue listings
+whose licence rules out AI (Data Thistle's), in plans or in Discover. Journey times are estimates from distance unless stated otherwise: always check your route.
 
 **Modes** change what is planned: Surprise me, Try something new, Hidden gems, Worth the drive (asks before a
 longer journey), New to the area, Date night and Special occasion (grown-ups; special occasions stay private and

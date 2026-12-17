@@ -306,6 +306,11 @@ export class EventStore {
       .run({ ...l, data: JSON.stringify(l.data) });
   }
 
+  /** Source ids with stored listings that start with `prefix` (the catalogue's, 'catalogue-'). */
+  sourceIdsWithPrefix(prefix: string): string[] {
+    return (this.db.prepare("SELECT DISTINCT source_id FROM discover_event_links WHERE substr(source_id, 1, ?) = ?").all(prefix.length, prefix) as { source_id: string }[]).map((r) => r.source_id);
+  }
+
   setMissing(sourceId: string, sourceEventId: string, missingRuns: number): void {
     this.db.prepare('UPDATE discover_event_links SET missing_runs = ? WHERE source_id = ? AND source_event_id = ?').run(missingRuns, sourceId, sourceEventId);
   }
