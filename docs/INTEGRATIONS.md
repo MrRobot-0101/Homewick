@@ -136,6 +136,36 @@ Cloud **regional catalogue**, which is asked about a coarse area (about 40 by
 before the update are hidden, not deleted. A self-hosted server is unchanged:
 OpenStreetMap places are off until an admin switches them on.
 
+### On Homewick Cloud: regional catalogue events in Discover
+
+From 0.9.2, events in the Homewick Cloud **regional catalogue** (today from Data Thistle) appear in Discover's
+Events list as well as in Plan my day, as the source **Data Thistle** (`catalogue-datathistle`). Nothing new leaves
+the household: the server asks the catalogue about the same coarse areas as before (geohash-4 cells around the
+approximate home, within the planner's travel reach), every 15 minutes for areas that are due (every 6 hours, or
+when the catalogue said to retry), and when someone opens the Events list. It does this whenever the catalogue is
+configured and the household has a home position, whether or not anyone uses Plan my day. Admins can force a
+check with **Refresh now**.
+
+- **Switched on only:** shown only with `HOMEWICK_REGIONAL=on`. In `shadow` mode the catalogue is fetched but its
+  events are never shown. A self-hosted server has no catalogue and is unchanged.
+- **Rights travel with each item**, as for the planner: a listing is removed from Discover as soon as its provider's
+  cache time ends (Data Thistle: 24 hours), within one 15-minute check; it reaches Ember or a spoken briefing only if
+  every item of that provider allows it (Data Thistle allows neither); it goes in the Discover calendar links (ICS)
+  only if the provider allows redistribution. Saved marks on a listing that goes are removed with it; an event
+  already added to the family calendar stays there.
+- **Credit:** Data Thistle's logo and its **Add or update an event** link appear above the list and on each Data
+  Thistle event's page.
+- **Where:** the catalogue places Data Thistle events by area, not at the venue, so Discover shows the venue name
+  and town without a distance, and they don't appear under a "within N km" filter.
+- **Categories** come from the catalogue (cinema is its own category, films never anything else). Listings with
+  none are sorted by the same name rules as the catalogue's (Story time → Family & kids, Knit and Natter →
+  Workshops & classes, quizzes → Community).
+- **How many:** the catalogue asks Data Thistle for about the next 14 days and at most two pages of 20 events per
+  area (one page of cinema, one of everything else), within a daily and monthly quota, so a busy area shows the
+  nearest events, not all of them.
+- **No home position:** if the household has a location name but no coordinates, Discover says so and points to
+  Settings → Household.
+
 ### Requests, caching and back-off
 
 Every request names Homewick, its version and the operator contact in its User-Agent, and carries no

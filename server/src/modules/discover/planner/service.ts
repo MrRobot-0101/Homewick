@@ -6,6 +6,7 @@
  * plans with stable plan/stop ids and a version number. Saving, sharing, voting, confirming to the calendar and
  * feedback all live here. Nothing is booked, bought or moved without someone confirming it.
  */
+import { isCatalogueSource } from '../../../core/providers/service.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
 import type {
@@ -48,6 +49,21 @@ interface PlanBody {
 
 const PREP_MINUTES = 30;
 const DEFAULT_WINDOW = { start: '09:30', end: '18:00' };
+/** Less than this left of today's window (from 15 minutes from now) and nobody chose the day: plan tomorrow. */
+export const MIN_MINUTES_LEFT = 90;
+
+/**
+ * The day to plan when nobody said which: today, unless today's time window has already ended or too little of it is
+ * left for anything to fit (opened at 23:40, "today 09:30–18:00" can only say nothing fits), then tomorrow. A day
+ * someone chose is never changed.
+ */
+export function assumedDay(input: { date: string; today: string; chosen: boolean; window: { start: string; end: string }; nowMinutes: number }): { date: string; rolled: boolean } {
+  if (input.chosen || input.date !== input.today) return { date: input.date, rolled: false };
+  const toMin = (c: string) => Number(c.slice(0, 2)) * 60 + Number(c.slice(3, 5));
+  const start = Math.max(toMin(input.window.start), input.nowMinutes + 15);
+  if (toMin(input.window.end) - start >= MIN_MINUTES_LEFT) return { date: input.date, rolled: false };
+  return { date: addDays(input.today, 1), rolled: true };
+}
 const MAX_REQUEST_TEXT = 500;
 
 export function createPlanner(app: FastifyInstance, deps: { events: EventService; history: ReturnType<typeof ideaHistory>; regionalPlaces?: (near: { latitude: number; longitude: number }, km: number) => PlannerPlace[] }) {
@@ -226,6 +242,13 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     }
     questions.push(...effects.questions);
 
+    // Nobody chose the day and today's time has passed: tomorrow instead ("today", "tonight" and "in the next hour"
+    // modes mean today, so they keep it).
+    const day = effects.time === 'today' || effects.time === 'tonight' || effects.time === 'hour' || effects.time === 'magic'
+      ? { date: base.date, rolled: false }
+      : assumedDay({ date: base.date, today: today(), chosen: said.has('date'), window: base.window, nowMinutes: minutesOf(localTime(tz())) });
+    base.date = day.date;
+
     // Real free time: busy calendar entries (and getting ready) trim the window. An empty calendar is not a promise.
     const free = freeWindow(base.date, base.memberIds, base.window);
     const windowEndSource: EngineInput['windowEndSource'] = free.endFromCalendar ? 'calendar' : said.has('window') ? 'you' : 'default';
@@ -236,7 +259,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const p = party(base);
     const people = base.memberIds.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean) as string[];
     const extra = [base.guests.adults ? `${base.guests.adults} more ${base.guests.adults === 1 ? 'adult' : 'adults'}` : '', base.guests.children ? `${base.guests.children} ${base.guests.children === 1 ? 'child' : 'children'}` : ''].filter(Boolean);
-    assumptions.push({ key: 'date', label: 'Day', value: `${dayWord(base.date)} ${base.date.slice(8)}/${base.date.slice(5, 7)}`, source: said.has('date') ? 'you' : 'default' });
+    assumptions.push({ key: 'date', label: 'Day', value: `${dayWord(base.date)} ${base.date.slice(8)}/${base.date.slice(5, 7)}${day.rolled ? " (assumed: today's time has passed)" : ''}`, source: said.has('date') ? 'you' : 'default' });
     assumptions.push({ key: 'window', label: 'Time', value: `${base.window.start}–${base.window.end}${free.endFromCalendar ? ' (before your next plans)' : ''}${free.startFromCalendar ? ' (after your earlier plans)' : ''}`, source: free.endFromCalendar || free.startFromCalendar ? 'calendar' : src('window') });
     assumptions.push({ key: 'people', label: 'Who', value: [...people, ...extra].join(', ') || `${p.adults} ${p.adults === 1 ? 'adult' : 'adults'}`, source: src('people') });
     assumptions.push({ key: 'budget', label: 'Budget', value: base.budgetMinor === null ? 'No limit set' : `${pounds(base.budgetMinor)} all in`, source: src('budget') });
@@ -282,6 +305,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       try {
         const page = deps.events.list({ from: r.date, to: r.date, includeCancelled: false }, { role: viewer.role, memberId: viewer.memberId });
         for (const e of page.events) {
+          // Catalogue listings are already here as regional places (with their own rights): not twice.
+          if (e.sources.some((x) => isCatalogueSource(x.sourceId))) continue;
           const sid = e.sources[0]?.sourceId ?? 'discover';
           const p = fromLocalEvent(e, { ai: app.providers.sourceAllowsAi(sid), speech: app.providers.sourceAllowsSpoken(sid), attribution: e.sources[0]?.label ?? null });
           if (p && keep(p)) {

@@ -26,6 +26,8 @@ const LOCAL_CATEGORIES = [
   'family',
   'sports-exhibitions',
   'community',
+  'cinema',
+  'workshops',
   'free',
   'date-night',
 ] as const;

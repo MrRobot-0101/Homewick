@@ -5,11 +5,13 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ChildLearning, Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
+import type { CatalogueEventsStatus, ChildLearning, Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
 import { badRequest, forbidden, notFound, parse } from '../../../core/util.js';
 import type { EventService } from '../events/service.js';
 import type { ideaHistory } from '../preferences.js';
 import type { SourceRunner } from '../sources/runner.js';
+import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';
+import { catalogueEvents } from './catalogue-events.js';
 import { challengeService } from './challenges.js';
 import { MODE_KEYS, MODES } from './modes.js';
 import { proactiveService } from './proactive.js';
@@ -94,9 +96,19 @@ const challengeInput = z.object({
   endDate: date.nullable().optional(),
 });
 
-export function registerPlanner(app: FastifyInstance, deps: { events: EventService; history: ReturnType<typeof ideaHistory>; runner: SourceRunner }) {
+export function registerPlanner(
+  app: FastifyInstance,
+  deps: { events: EventService; history: ReturnType<typeof ideaHistory>; runner: SourceRunner; ingestEvents: (items: SourcedEvent[], meta: IngestMeta) => IngestResult },
+) {
   const planner = createPlanner(app, { events: deps.events, history: deps.history, regionalPlaces: (p, km) => cache.near(p, km) });
   const cache = placeCache(app, planner.store);
+  /** The radius the catalogue is asked about: the planner's reach, as before (Discover adds no areas). */
+  const regionalKm = () => {
+    const s = planner.settings();
+    return reachKm(s.defaultMaxTravelMinutes + 15, s.defaultTransport);
+  };
+  // Discover's Events list shows the catalogue's events too (catalogue-events.ts).
+  const catalogue = catalogueEvents(app, { cache, events: deps.events, ingest: deps.ingestEvents, origin: () => planner.homeOrigin(), km: regionalKm });
   const proactive = proactiveService(app, planner, deps.events, (member) => deps.history.locked(member));
   const challenges = challengeService(app);
   deps.runner.setIngest('places', (items, meta) => cache.ingestLocal(items as never, meta), () => (app.db.prepare("SELECT COUNT(*) AS n FROM planner_places WHERE cell = 'local'").get() as { n: number }).n);
@@ -272,24 +284,45 @@ export function registerPlanner(app: FastifyInstance, deps: { events: EventServi
   /* ── Regional catalogue status (admins) ── */
   app.get('/api/discover/regional', admin, async () => cache.status());
   app.post('/api/discover/regional/refresh', admin, async () => {
-    const s = planner.settings();
-    await cache.refresh(planner.homeOrigin(), reachKm(s.defaultMaxTravelMinutes + 15, s.defaultTransport), true);
+    await catalogue.refresh(true);
     return cache.status();
+  });
+
+  /* ── The catalogue's events in Discover (members) ── */
+  app.get('/api/discover/catalogue', async (req): Promise<CatalogueEventsStatus> => {
+    viewer(req);
+    return catalogue.status();
+  });
+  // Opening the Events list asks for areas that are due (the same rule as the 15-minute check, so asking often costs
+  // nothing); an admin may ask for everything now, like the planner's "Refresh now".
+  app.post('/api/discover/catalogue/refresh', async (req): Promise<CatalogueEventsStatus> => {
+    const v = viewer(req);
+    const { force } = parse(z.object({ force: z.boolean().optional() }), req.body ?? {});
+    if (force && v.role !== 'admin') throw forbidden('Only a family admin can do that');
+    await catalogue.refresh(force === true);
+    return catalogue.status();
   });
 
   /* ── Background work ── */
   // The regional catalogue: checked every 15 minutes from shortly after start-up, fetching only areas that are due
   // (first fetch, the 6-hourly refresh, or a retry time the catalogue gave). The first check waits 30 s to 2.5 min,
   // so households restarted together (a fleet upgrade) do not all ask at once. Does nothing unless configured.
+  // Every check also brings Discover's catalogue events in line with the cache (and the first, at start-up, shows what
+  // is already cached at once, or clears them if the catalogue is no longer switched on). This runs whenever the
+  // catalogue is configured and the household has a home position, whether or not anyone uses Plan my day.
   let started = false;
+  let synced = false;
   app.scheduler.every('discover-regional', cache.TICK_MS, async () => {
+    if (!synced) {
+      synced = true;
+      catalogue.sync();
+    }
     if (!cache.config || cache.config.mode === 'off') return;
     if (!started) {
       started = true;
       await new Promise((r) => setTimeout(r, 30_000 + Math.floor(Math.random() * 120_000)));
     }
-    const s = planner.settings();
-    await cache.refresh(planner.homeOrigin(), reachKm(s.defaultMaxTravelMinutes + 15, s.defaultTransport)).catch((err) => app.log.warn({ err: (err as Error).message }, 'planner: regional refresh failed'));
+    await catalogue.refresh();
   }, { runAtStart: true });
 
   // Proactive suggestions and learning housekeeping, every 6 hours.
@@ -298,5 +331,5 @@ export function registerPlanner(app: FastifyInstance, deps: { events: EventServi
     app.db.prepare('DELETE FROM planner_signals WHERE day < ?').run(new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10));
   });
 
-  return { planner, cache, proactive, challenges };
+  return { planner, cache, catalogue, proactive, challenges };
 }

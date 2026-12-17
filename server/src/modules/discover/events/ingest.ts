@@ -225,7 +225,15 @@ export function createEventIngest(deps: EventIngestDeps) {
         if (r.after && r.after !== 'scheduled' && r.after !== r.before && existing) out.cancelled += 1;
       }
 
-      if (meta.complete) {
+      if (meta.exact) {
+        // Nothing of this source outlives its own answer (the catalogue's rights: only what it may still show).
+        for (const l of store.linksForSource(meta.sourceId)) {
+          if (seen.has(l.sourceEventId)) continue;
+          store.deleteLink(l.sourceId, l.sourceEventId);
+          const r = rebuild(l.eventId, store.get(l.eventId));
+          if (r.changed) out.updated += 1;
+        }
+      } else if (meta.complete) {
         // Only listings that should still have been there: upcoming and inside the window.
         const expected = store
           .linksForSource(meta.sourceId)

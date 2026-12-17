@@ -122,6 +122,8 @@ export type LocalEventCategory =
   | 'family'
   | 'sports-exhibitions'
   | 'community'
+  | 'cinema'
+  | 'workshops'
   | 'free'
   | 'date-night';
 
@@ -174,6 +176,13 @@ export interface LocalEvent {
   status: LocalEventStatus;
   statusNote: string | null;
   sources: LocalEventSourceLink[];
+  /** Youngest age the source says the event is for (18 for "adults only"), when it says. */
+  ageMin?: number | null;
+  /**
+   * Credits a provider's terms require next to its listings (provider ids, e.g. 'datathistle'), shown with the
+   * event. Empty for the household's own sources.
+   */
+  credits?: string[];
   firstSeenAt: IsoDateTime;
   updatedAt: IsoDateTime;
   sequence: number;

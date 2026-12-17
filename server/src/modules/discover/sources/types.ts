@@ -200,6 +200,12 @@ export interface IngestMeta {
   notModified: boolean;
   at: Date;
   window: SourceContext['window'];
+  /**
+   * The items are exactly what this source may still show: any stored listing of the source not among them is
+   * removed at once (not counted as missing). For the Cloud regional catalogue, whose items may only be kept for as
+   * long as the catalogue's provider allows.
+   */
+  exact?: boolean;
 }
 
 export type Ingest<TItem = unknown> = (items: TItem[], meta: IngestMeta) => IngestResult;
@@ -244,6 +250,8 @@ export interface SourcedEvent {
   organiser?: string | null;
   /** When the source says it last changed the event. */
   updatedAt?: string | null;
+  /** Youngest age the source says it is for (18 for "adults only"), only when the source says so. */
+  ageMin?: number | null;
 }
 
 export type EventSourceAdapter = SourceAdapter<SourcedEvent> & { kind: 'events' };
