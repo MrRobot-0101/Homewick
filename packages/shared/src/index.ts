@@ -1304,12 +1304,40 @@ export interface AssistantAction {
  * carries the open-data facts it shows (OpenStreetMap, food hygiene ratings, Wikidata), which may be kept.
  */
 export interface EmberPick {
-  type: 'event' | 'place';
+  type: 'event' | 'place' | 'plan';
   /** Discover event id (type `event`). */
   eventId?: ID;
+  /**
+   * The showing Ember chose (type `event`, 0.9.4): the local day, and that day's start times from the listing (the
+   * first is the one suggested). The card shows this showing rather than the listing's first; an empty `times` means
+   * the listing gives no time for that day. Ignored by the card when the day is outside the listing's dates.
+   */
+  showing?: { date: IsoDate; times: string[] } | null;
   place?: EmberPickPlace;
+  /** A Plan my day option (type `plan`, 0.9.4): its times and costs as the planner worked them out. */
+  plan?: EmberPickPlan;
   /** Ember's reason, in its own words (never a listing's description). */
   why: string | null;
+}
+
+/**
+ * One planned option as a card under Ember's reply (0.9.4): every time and £ figure Ember may mention about a plan is
+ * on it. A stop from a listing whose provider allows only picks (Data Thistle) carries its Discover event id and no
+ * title: the card draws that listing itself, verbatim with its credit.
+ */
+export interface EmberPickPlan {
+  planId: ID;
+  optionId: ID;
+  /** The option's title, or null when it is named after a picks-only listing (the stop's own card names it). */
+  title: string | null;
+  date: IsoDate;
+  leaveAt: string;
+  returnAt: string;
+  /** "£12.40", "£0" */
+  total: string;
+  totalIncludesEstimates: boolean;
+  unknownCosts: number;
+  stops: { start: string; end: string; kind: 'activity' | 'meal' | 'break'; title: string | null; eventId: ID | null; showing: string | null; cost: string | null; hoursNote: string | null }[];
 }
 
 export interface EmberPickPlace {

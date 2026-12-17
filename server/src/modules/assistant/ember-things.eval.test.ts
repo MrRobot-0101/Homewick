@@ -10,6 +10,11 @@
  * listed", hours on that day, hygiene, facilities), what restricted listings reveal (never a description), the pick
  * cards, and nothing personal (no birthdays or ages) reaching the model.
  *
+ * 0.9.4 adds the problems a live run on a real household found: nothing whose hours are not listed is offered for the
+ * evening, a day out is a full day at a major attraction, a pick card shows the showing Ember chose (not the
+ * listing's first), a restricted listing is never described from its title, plans include listings with set times
+ * (shown as the listing's own card), and the number of model calls each question takes (the AI allowance).
+ *
  * Live run against a real household: see docs/EMBER.md "Evaluating things to do" (scripts/ember-eval-live.mjs).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,7 +28,7 @@ import type { ChatRequest, ChatResult, ProviderAdapter } from './providers/types
 import { shortDate } from './format.js';
 import { assistantState, type AssistantState } from './state.js';
 import './tools-household.js';
-import './tools-discover.js';
+import { DISCOVER_TOOLS } from './tools-discover.js';
 import './tools-planner.js';
 
 const TZ = 'Europe/London';
@@ -37,6 +42,11 @@ const LEO_BIRTHDAY = `${Number(today.slice(0, 4)) - 8}-05-23`;
 
 /** Fields a restricted (picks-only) listing may show the model: enough to choose, never a description or link. */
 const RESTRICTED_KEYS = new Set(['ref', 'restricted', 'title', 'what', 'when', 'price', 'party', 'town', 'distance', 'ageFrom', 'why', 'source']);
+/** What the scripted model writes for a pick's "why", when a case wants a particular line. */
+type Why = (r: Result) => string;
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+type PlanData = { options: { option: string; total: string; leave: string; home: string; stops: string[] }[] };
+type PickPlan = NonNullable<NonNullable<AssistantAction['pick']>['plan']>;
 
 type Result = Record<string, unknown> & { ref: string; price: string };
 interface Case {
@@ -45,7 +55,11 @@ interface Case {
   call: { name: 'find_things_to_do' | 'plan_my_day'; input: Record<string, unknown> };
   /** How many results the script shows with show_picks (0: name them in words only). */
   picks?: number;
+  /** The reason the script gives for each pick (default: from the result's own "why"). */
+  why?: Why;
   check(results: Result[], data: Record<string, unknown>): void;
+  /** Checks on the cards under the reply. */
+  cards?(actions: AssistantAction[], data: Record<string, unknown>, api: TestApp['api']): void | Promise<void>;
 }
 
 const names = (rs: Result[]) => rs.map((r) => (r.name ?? r.title) as string);
@@ -66,7 +80,7 @@ const CASES: Case[] = [
     prompt: 'Rainy day ideas tomorrow under £20',
     call: { name: 'find_things_to_do', input: { from: tomorrow, to: tomorrow, purpose: 'activity', budgetPounds: 20 } },
     check(rs, data) {
-      expect(JSON.stringify(data.weather)).toMatch(/90%/);
+      expect(JSON.stringify(data.days)).toMatch(/90%/);
       expect(rs.length).toBeGreaterThan(0);
       // Indoors first: nothing outdoors ranks above anything indoors on a day of heavy rain.
       const firstOutdoor = rs.findIndex((r) => r.indoor === false);
@@ -176,6 +190,95 @@ const CASES: Case[] = [
       expect(panto.party).toMatch(/^about £48 for everyone \(estimate\)$/);
     },
   },
+  /* ── 0.9.4: from the live evaluation on a real household ── */
+  {
+    prompt: 'Something to do on Saturday night (nothing whose hours are unknown)',
+    call: { name: 'find_things_to_do', input: { from: saturday, to: saturday, start: '18:00', end: '22:30', purpose: 'activity' } },
+    check(rs) {
+      expect(rs.length).toBeGreaterThan(0);
+      // Never a place whose hours (or closing time) are not listed, at night: no zoo, no park.
+      for (const r of rs) expect(String(r.hours ?? ''), String(r.name ?? r.title)).not.toMatch(/not listed/);
+      expect(names(rs)).not.toContain('Fylde Zoo (fictional)');
+      expect(names(rs)).not.toContain('Harbour Park (fictional)');
+      // Something with a set time that evening leads.
+      expect(String(rs[0]!.when ?? ''), names(rs).join(' | ')).toMatch(/ at \d\d:\d\d/);
+    },
+  },
+  {
+    prompt: 'Plan Saturday evening for us',
+    call: { name: 'plan_my_day', input: { date: saturday, start: '17:30', end: '22:30' } },
+    check(_rs, data) {
+      const options = (data as unknown as PlanData).options;
+      expect(options.length).toBeGreaterThan(0);
+      for (const o of options) {
+        expect(o.stops.join(' | ')).not.toMatch(/Fylde Zoo|Harbour Park/);
+        expect(minutes(o.leave)).toBeGreaterThanOrEqual(minutes('17:30'));
+      }
+      // A listing with a set time that night is part of a plan, named only by its kind (its card shows it).
+      expect(options.some((o) => o.stops.some((x) => /listing from local listings/.test(x))), JSON.stringify(options)).toBe(true);
+      expect(JSON.stringify(options)).not.toContain('Aladdin');
+    },
+    async cards(actions, data, api) {
+      const plans = actions.filter((a) => a.pick?.type === 'plan').map((a) => a.pick!.plan as PickPlan);
+      expect(plans.length).toBe((data as unknown as PlanData).options.slice(0, 3).length);
+      const listing = plans.flatMap((p) => p.stops).find((x) => x.eventId);
+      expect(listing, JSON.stringify(plans)).toBeTruthy();
+      // The card carries the listing by id with the showing the plan uses, never its title.
+      expect(listing!.title).toBeNull();
+      expect(listing!.showing).toBe(listing!.start);
+      const ev = (await api('GET', `/api/discover/local/${encodeURIComponent(listing!.eventId!)}`)).body as { title: string; credits: string[] };
+      expect(ev).toMatchObject({ title: 'Aladdin Pantomime (fictional)', credits: ['datathistle'] });
+      expect(listing!.start).toBe('18:00');
+      // Every £ on the plan cards is the planner's own total for that option.
+      const totals = new Map((data as unknown as PlanData).options.map((o) => [o.option, o.total.replace(/ including estimates$/, '')]));
+      for (const p of plans) expect(p.total).toBe(totals.get(p.optionId));
+    },
+  },
+  {
+    prompt: 'A proper day out on Saturday, somewhere special (plan)',
+    call: { name: 'plan_my_day', input: { words: 'A proper day out on Saturday, somewhere special', date: saturday } },
+    check(_rs, data) {
+      const options = (data as unknown as PlanData).options;
+      expect(options.length).toBeGreaterThan(0);
+      // A full day, never a two-hour trip, at a major attraction.
+      for (const o of options) expect(minutes(o.home) - minutes(o.leave), JSON.stringify(o)).toBeGreaterThanOrEqual(270);
+      expect(options[0]!.stops[0], JSON.stringify(options)).toMatch(/Fylde Zoo|Tower of Lights|North Strand Pier/);
+      expect(options.map((o) => o.stops.join(' ')).join(' | ')).not.toMatch(/Harbour Park.*–|Jungle Jim/);
+    },
+  },
+  {
+    prompt: 'Cinema on Saturday',
+    call: { name: 'find_things_to_do', input: { from: saturday, to: saturday, categories: ['cinema'] } },
+    check(rs) {
+      const frozen = rs.find((r) => r.title === 'Frozen Sing-Along (U) (fictional)')!;
+      expect(frozen.when).toBe(`${shortDate(saturday)} at 11:00`);
+    },
+    cards(actions) {
+      // The card shows the Saturday showing Ember suggested, not the listing's first (Friday 14:00).
+      const card = actions.find((a) => a.pick?.type === 'event');
+      expect(card!.pick!.showing).toEqual({ date: saturday, times: ['11:00'] });
+    },
+  },
+  {
+    prompt: 'Anything free on Saturday morning?',
+    call: { name: 'find_things_to_do', input: { from: saturday, to: saturday, start: '09:00', end: '12:00', free: true, purpose: 'event' } },
+    // The script guesses from the title, as the live model did ("a free show").
+    why: (r) => (r.title === 'Real Games Morning (fictional)' ? 'A free show at 10:00, a fun start to the day' : 'Free on Saturday morning'),
+    check(rs, data) {
+      const games = rs.find((r) => r.title === 'Real Games Morning (fictional)')!;
+      expect(games, names(rs).join(' | ')).toBeTruthy();
+      // The result says plainly that the listing does not say what it is, and how to describe it.
+      expect(games.what).toBe('Event (type not listed)');
+      expect(String(data.restrictedNote)).toMatch(/never guess what one is like from its title/);
+    },
+    cards(actions) {
+      const card = actions.find((a) => a.pick?.type === 'event' && a.label.startsWith('Event (type not listed)'));
+      expect(card, JSON.stringify(actions.map((a) => a.label))).toBeTruthy();
+      // A guessed kind ("show") is not shown as Ember's reason.
+      expect(card!.pick!.why).toBeNull();
+      for (const a of actions.filter((x) => x !== card)) expect(a.pick!.why).toBe('Free on Saturday morning');
+    },
+  },
 ];
 
 /* ───────────────────────────── Harness ───────────────────────────── */
@@ -191,7 +294,11 @@ function lastToolResult(req: ChatRequest): Record<string, unknown> {
   return JSON.parse(json) as Record<string, unknown>;
 }
 
-function scriptFor(c: Case, seen: ChatRequest[], results: { data?: Record<string, unknown> }) {
+/**
+ * The scripted model. `same` (0.9.4's instructions): the reply and show_picks in one message. `separate`: show_picks
+ * first with no words, then the reply in another call (what models did with 0.9.3's instructions).
+ */
+function scriptFor(c: Case, seen: ChatRequest[], results: { data?: Record<string, unknown> }, style: 'same' | 'separate' = 'same') {
   const steps: ((req: ChatRequest) => ChatResult)[] = [
     () => ({ text: '', toolCalls: [{ id: 't1', name: c.call.name, input: c.call.input }], stop: 'tool_use', usage: null }),
     (req) => {
@@ -200,7 +307,9 @@ function scriptFor(c: Case, seen: ChatRequest[], results: { data?: Record<string
       const rs = (data.results as Result[] | undefined) ?? [];
       const n = c.picks ?? 3;
       if (c.call.name === 'find_things_to_do' && n > 0 && rs.length) {
-        return { text: '', toolCalls: [{ id: 't2', name: 'show_picks', input: { picks: rs.slice(0, n).map((r) => ({ ref: r.ref, why: `Suits you: ${(r.why as string[] | undefined)?.[0] ?? 'nearby'}` })) } }], stop: 'tool_use', usage: null };
+        const why = c.why ?? ((r: Result) => `Suits you: ${(r.why as string[] | undefined)?.[0] ?? 'nearby'}`);
+        const text = style === 'same' ? `Here are my picks: ${rs.slice(0, 3).map((r) => `${r.name ?? r.title} (${r.price})`).join('; ')}.` : '';
+        return { text, toolCalls: [{ id: 't2', name: 'show_picks', input: { picks: rs.slice(0, n).map((r) => ({ ref: r.ref, why: why(r) })) } }], stop: 'tool_use', usage: { inputTokens: 10, outputTokens: 10 } };
       }
       const named = rs.slice(0, 2).map((r) => `${r.name ?? r.title} (${r.price})`).join(' or ');
       return { text: named ? `How about ${named}?` : 'Nothing fits that, sorry.', toolCalls: [], stop: 'end', usage: { inputTokens: 10, outputTokens: 10 } };
@@ -272,22 +381,24 @@ describe('Ember things-to-do evaluation (fixture household and catalogue, script
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     t.app.services.weather = { forecast: async () => weather() };
     state = assistantState(t.app);
+    // Thirty-odd questions in a row: the chat rate limit is not what is evaluated here.
+    state.chatLimiter.take = () => ({ ok: true, retryAfterSec: 0 }) as ReturnType<AssistantState['chatLimiter']['take']>;
     const p = state.ember.insertProvider({
       kind: 'ollama', label: 'Local', location: 'local', baseUrl: 'http://192.168.1.2:11434/v1', apiKey: '', enabled: true, timeoutSeconds: 30, requestsPerMinute: 1000, retries: 0,
       models: [{ id: 'm', label: 'm', inputPricePerMillion: null, outputPricePerMillion: null, tools: true, contextTokens: null }],
     });
     const c = state.ember.config();
-    state.ember.saveConfig({ ...c, routing: { ...c.routing, builtInFirst: false, economy: { providerId: p.id, model: 'm' } }, limits: { ...c.limits, maxToolRounds: 8 } });
+    state.ember.saveConfig({ ...c, routing: { ...c.routing, builtInFirst: false, economy: { providerId: p.id, model: 'm' } }, limits: { ...c.limits, maxToolRounds: 8, dailyMessages: null, memberDailyMessages: 1000 } });
   });
   afterAll(async () => {
     vi.unstubAllGlobals();
     await t.close();
   });
 
-  async function ask(c: Case) {
+  async function ask(c: Case, style: 'same' | 'separate' = 'same') {
     const seen: ChatRequest[] = [];
     const results: { data?: Record<string, unknown> } = {};
-    state.providers.setOverride(scriptFor(c, seen, results), async () => undefined);
+    state.providers.setOverride(scriptFor(c, seen, results, style), async () => undefined);
     const res = await t.app.inject({ method: 'POST', url: '/api/assistant/chat', headers: { cookie: t.cookie }, payload: { message: c.prompt } });
     const fr = frames(res.body);
     const done = fr.find((f) => f.type === 'done') as Extract<AssistantStreamEvent, { type: 'done' }> | undefined;
@@ -303,6 +414,7 @@ describe('Ember things-to-do evaluation (fixture household and catalogue, script
     // EMBER_EVAL_PRINT=1 prints what the model was given and the cards, to read the ranking by eye.
     if (process.env.EMBER_EVAL_PRINT) console.log(`\n### ${c.prompt}\n${JSON.stringify(data, null, 1)}\ncards: ${actions.map((a) => a.label).join(' | ')}`);
     c.check(rs, data);
+    await c.cards?.(actions, data, t.api.bind(t));
 
     // Restricted listings: only the fields needed to choose; never a description, venue or link.
     for (const r of rs.filter((x) => x.restricted)) for (const k of Object.keys(r)) expect(RESTRICTED_KEYS.has(k), `${String(r.title)}: ${k}`).toBe(true);
@@ -316,7 +428,13 @@ describe('Ember things-to-do evaluation (fixture household and catalogue, script
     // Picks: cards from the app's own data; restricted ones carry no listing text, only the event id and Ember's why.
     const picks = actions.filter((a) => a.kind === 'pick');
     if (c.call.name === 'find_things_to_do' && rs.length && (c.picks ?? 3) > 0) expect(picks.length).toBe(Math.min(3, rs.length));
+    // Two model calls per question: the lookup, then the reply with its cards (0.9.4).
+    expect(seen.length, c.prompt).toBe(2);
     for (const a of picks) {
+      if (a.pick!.type === 'plan') {
+        expect(a.pick!.plan!.total).toMatch(/^£\d+(\.\d\d)?$/);
+        continue;
+      }
       if (a.pick!.type === 'event') {
         expect(a.pick!.place).toBeUndefined();
         const ev = await t.api('GET', `/api/discover/local/${encodeURIComponent(a.pick!.eventId!)}`);
@@ -328,6 +446,25 @@ describe('Ember things-to-do evaluation (fixture household and catalogue, script
     expect(sent).not.toContain(MIA_BIRTHDAY);
     expect(sent).not.toContain(LEO_BIRTHDAY);
     expect(sent).not.toMatch(/childAges|"ages?"\s*:/);
+  });
+
+  it('model calls per question (the AI allowance): fewer with the reply and its cards in one message', async () => {
+    const showPicks = DISCOVER_TOOLS.find((x) => x.name === 'show_picks')!;
+    const average = async (terminal: boolean, style: 'same' | 'separate') => {
+      showPicks.terminal = terminal;
+      let calls = 0;
+      for (const c of CASES) calls += (await ask(c, style)).seen.length;
+      return calls / CASES.length;
+    };
+    // 0.9.3: show_picks always took another model call afterwards, whichever way the model wrote it.
+    const before = await average(false, 'separate');
+    const beforeSame = await average(false, 'same');
+    const after = await average(true, 'same');
+    showPicks.terminal = true;
+    if (process.env.EMBER_EVAL_PRINT) console.log(`model calls per question: 0.9.3 ${before.toFixed(2)} (${beforeSame.toFixed(2)} if the reply came with the cards), 0.9.4 ${after.toFixed(2)}`);
+    expect(beforeSame).toBe(before);
+    expect(after).toBeLessThan(before);
+    expect(after).toBeLessThanOrEqual(2);
   });
 
   it('adds the card for a restricted listing Ember names without showing it', async () => {

@@ -287,6 +287,14 @@ your pharmacist or doctor.
   say **Price not listed**. Check times and prices with the venue before you go.
 - Listings from **Data Thistle** keep Data Thistle's logo and **Add or update an
   event** link on their card. Ember never writes its own description of them.
+- An event's card shows **the showing Ember suggests** (the day and time), with
+  that day's other times.
+- Places whose **opening hours aren't listed** are only suggested for the daytime,
+  with a reminder to check opening times. For **tonight**, Ember looks for things
+  with a set time that evening first.
+- Ask for **a day out** or **somewhere special** and Ember plans a full day at a
+  well-known attraction. Each plan appears as a card with its times, stops and
+  total for everyone.
 
 ## Discover: events near you
 

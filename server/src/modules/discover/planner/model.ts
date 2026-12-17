@@ -77,6 +77,8 @@ export interface PlannerPlace {
   description: string | null;
   /** Hygiene rating, family facilities, notability (regional catalogue places only). */
   extras?: PlaceExtras;
+  /** The Discover listing this event is (its event id), when Discover holds it: plans show its card (0.9.4). */
+  listingId?: string | null;
 }
 
 /** Categories that mean walking a fair way. */

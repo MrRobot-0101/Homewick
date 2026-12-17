@@ -34,6 +34,7 @@ export const MODES: PlanModeInfo[] = [
   { mode: 'while-were-there', label: "While we're there", group: 'further', hint: 'Ideas around a trip you have planned', primary: false, adultsOnly: false },
   { mode: 'weekend-away', label: 'Weekend away', group: 'further', hint: 'Two days, handed over to Trips', primary: false, adultsOnly: false },
   { mode: 'mystery-day-out', label: 'Mystery day out', group: 'further', hint: 'One stop revealed at a time', primary: false, adultsOnly: false },
+  { mode: 'big-day-out', label: 'A proper day out', group: 'further', hint: 'A well-known attraction, most of the day', primary: false, adultsOnly: false },
   { mode: 'been-there-before', label: 'Been there before', group: 'memories', hint: 'Places you said you would go back to', primary: false, adultsOnly: false },
   { mode: 'remember-when', label: 'Remember when', group: 'memories', hint: 'Your past outings and memories', primary: false, adultsOnly: false },
   { mode: 'our-year-together', label: 'Our year together', group: 'memories', hint: 'This year’s outings, for you only', primary: false, adultsOnly: false },
@@ -59,6 +60,11 @@ export interface ModeEffects {
   privatePlan: boolean;
   adultsOnly: boolean;
   shorterVisits: boolean;
+  /**
+   * A proper day out (0.9.4): the main stop must be a notable or major attraction when there is one in reach, it gets
+   * a full visit, and an option shorter than `minDayOutMinutes` from leaving to home is not offered.
+   */
+  dayOut: boolean;
   /** Time rules resolved against the calendar by the service. */
   time: 'today' | 'tonight' | 'hour' | 'magic' | null;
   /** Changes to the request, applied only where the person did not say otherwise. */
@@ -71,11 +77,14 @@ export interface ModeEffects {
   memories: 'remember-when' | 'our-year-together' | null;
 }
 
+/** A day out is at least this long (four and a half hours), leaving home to getting back (0.9.4). */
+export const MIN_DAY_OUT_MINUTES = 4 * 60 + 30;
+
 export function modeEffects(modes: PlanMode[], request: PlanRequest): ModeEffects {
   const e: ModeEffects = {
     categoryBoost: {}, novelty: null, preferCheap: false, freeEntryOnly: false, preferTimed: false, preferEnding: false, preferDeals: false,
     hiddenGems: false, distanceWeight: -0.15, atHomeOnly: false, mystery: false, everyoneWins: false, beenThereOnly: false, privatePlan: false,
-    adultsOnly: false, shorterVisits: false, time: null, request: {}, questions: [], handoff: null, memories: null,
+    adultsOnly: false, shorterVisits: false, dayOut: false, time: null, request: {}, questions: [], handoff: null, memories: null,
   };
   const boost = (cats: string[], by: number) => { for (const c of cats) e.categoryBoost[c] = (e.categoryBoost[c] ?? 0) + by; };
   const req = (r: Partial<PlanRequest['requirements']>) => { e.request.requirements = { ...(e.request.requirements ?? {}), ...r }; };
@@ -116,6 +125,7 @@ export function modeEffects(modes: PlanMode[], request: PlanRequest): ModeEffect
       case 'while-were-there': if (!request.origin.tripId) e.questions.push({ key: 'origin', question: 'Which trip? Pick a trip to plan around its base.', options: [] }); break;
       case 'weekend-away': e.handoff = 'trips'; break;
       case 'mystery-day-out': e.mystery = true; e.novelty = e.novelty ?? 'new'; break;
+      case 'big-day-out': e.dayOut = true; break;
       case 'been-there-before': e.beenThereOnly = true; e.novelty = 'familiar'; break;
       case 'remember-when': e.memories = 'remember-when'; break;
       case 'our-year-together': e.memories = 'our-year-together'; break;

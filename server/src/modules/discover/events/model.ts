@@ -231,6 +231,18 @@ export function categorise(e: CategoriseInput): Categorised {
   return { categories: ALL_CATEGORIES.filter((c) => cats.has(c)), free, dateNight };
 }
 
+/**
+ * The listing's only category is the "community" given to a listing no rule matched (0.9.4): its categories say
+ * nothing about what kind of event it is, so Ember is told the type is not listed rather than "Community event".
+ */
+export function onlyFallbackCategory(e: { title: string; description?: string | null; categories: LocalEventCategory[] }): boolean {
+  const topical = e.categories.filter((c) => c !== 'free' && c !== 'date-night');
+  if (topical.length !== 1 || topical[0] !== 'community') return false;
+  const rule = RULES.find((r) => r.cat === 'community')!;
+  const title = decodeEntities(e.title);
+  return !(rule.title?.test(title) || rule.text?.test(`${title} ${decodeEntities(e.description ?? '')}`));
+}
+
 /* ───────────────────────── Status from the title ───────────────────────── */
 
 const CANCELLED_MARK = /^\s*(\*+\s*)?(cancelled|canceled)\b[\s:\-–—!*)]*|\[(cancelled|canceled)\]|\((cancelled|canceled)\)|\s[-–—]\s*(cancelled|canceled)\s*$|\bevent (is )?cancelled\b/i;

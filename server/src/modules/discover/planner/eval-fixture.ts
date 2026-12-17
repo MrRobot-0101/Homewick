@@ -91,6 +91,10 @@ export function evalItems(today: string): RegionalItem[] {
     osm(9202, 'Tower of Lights (fictional)', 53.8160, -3.0550, 'tourism=attraction', ['scenic'], { indoor: true, fee: 'paid', prices: [price(2200, 'adult'), price(1600, 'child')], openingHours: 'Mo-Su 10:00-18:00', notable: true, wikidata: { label: 'Tower of Lights', description: 'fictional seafront tower and ballroom' } }),
     osm(9203, "Jungle Jim's Play Barn (fictional)", 53.8210, -3.0400, 'leisure=indoor_play', ['playground', 'rainy-day', 'family'], { indoor: true, fee: 'paid', prices: [price(750)], openingHours: 'Mo-Su 09:30-18:00', facilities: { changingTable: true, toilets: true } }),
     osm(9204, 'Sandcastle Model Village (fictional)', 53.8150, -3.0530, 'tourism=attraction', ['scenic'], { indoor: false, openingHours: 'Mar-Oct Mo-Su 10:00-17:00' }),
+    // 0.9.4: a major attraction whose closing time is not listed ("10:00+"), and a park with no hours at all: both
+    // daytime only, never tonight.
+    osm(9205, 'Fylde Zoo (fictional)', 53.8300, -3.0300, 'tourism=zoo', ['animals'], { indoor: false, fee: 'paid', openingHours: '10:00+', website: 'https://zoo.example/', notable: true, wikidata: { label: 'Fylde Zoo', description: 'fictional zoo' } }),
+    osm(9206, 'Harbour Park (fictional)', 53.8230, -3.0450, 'leisure=park', ['park', 'walk'], { indoor: false, fee: 'free' }),
     // Data Thistle-style events: restricted (picks only).
     dt('film1', 'Frozen Sing-Along (U) (fictional)', ['cinema'], [at(friday, '14:00'), at(friday, '17:30'), at(friday, '20:00'), at(saturday, '11:00')], { fee: 'paid', prices: [price(650, 'adult')] }),
     dt('film2', 'Late Night Horror (18) (fictional)', ['cinema'], [at(friday, '22:15')], { fee: 'paid', prices: [price(900, 'adult')], ageMin: 18 }),
@@ -98,5 +102,7 @@ export function evalItems(today: string): RegionalItem[] {
     dt('panto', 'Aladdin Pantomime (fictional)', ['theatre', 'family'], [at(saturday, '14:00'), at(saturday, '18:00')], { fee: 'paid', prices: [price(1800, 'adult'), price(1200, 'child')] }),
     dt('quiz', 'Pub Quiz Night (fictional)', ['community'], [at(today, '20:00')], { fee: 'unknown' }),
     dt('lights', 'Illuminations Lantern Walk (fictional)', ['family', 'walk'], [at(today, '18:30')], { fee: 'free', prices: [price(0)] }),
+    // No category: the listing says nothing about what kind of event it is (Ember must not guess from the title).
+    dt('games', 'Real Games Morning (fictional)', [], [at(saturday, '10:00')], { fee: 'free', prices: [price(0)] }),
   ];
 }

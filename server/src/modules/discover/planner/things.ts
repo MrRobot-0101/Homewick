@@ -17,10 +17,11 @@ import type { IsoDate, LocalEvent, LocalEventCategory, PlanTravelMode } from '@h
 import { addDays, weekday } from '../../../core/util.js';
 import { entryCost, partySize, pounds, type Party } from './costs.js';
 import type { GroupTaste } from './engine.js';
-import { clock, hoursOn, openAt, type DayHours } from './hours.js';
+import { clock, hoursOn, openAt, planningHours, type DayHours } from './hours.js';
 import { localDateOf, localMinutesOf } from './engine.js';
 import { isMealPlace, type PlannerPlace } from './model.js';
 import { estimateLeg, haversineKm, type Point } from './travel.js';
+import { onlyFallbackCategory } from '../events/model.js';
 
 export const NEEDS = ['highchair', 'changingTable', 'kidsArea', 'stepFree', 'dog'] as const;
 export type Need = (typeof NEEDS)[number];
@@ -144,7 +145,8 @@ export const hasLittleOnes = (party: Party): boolean => party.childAges.some((a)
 export function qualityScore(p: PlannerPlace, party: Party, opts: { dayOut?: boolean } = {}): number {
   let s = hygienePoints(p);
   const x = p.extras;
-  if (x?.notable && !isMealPlace(p)) s += opts.dayOut ? 10 : 4;
+  if (x?.notable && !isMealPlace(p)) s += 4;
+  if (opts.dayOut) s += dayOutScore(p);
   const kids = party.childAges.length > 0;
   if (kids) {
     if (p.categories.includes('family') || p.categories.includes('playground')) s += 4;
@@ -157,14 +159,54 @@ export function qualityScore(p: PlannerPlace, party: Party, opts: { dayOut?: boo
   return s;
 }
 
+/** Big attractions by their OpenStreetMap feature: a day out in themselves. */
+const BIG_TAGS = /^(tourism=(zoo|aquarium|theme_park)|leisure=water_park)$/;
+/** Attractions that are a day out when they are well documented (a Wikidata entry or an official site). */
+const SIGHT_TAGS = /^(tourism=(attraction|museum|gallery)|historic(=.*)?)$/;
+/** Categories that can carry a day out when the catalogue's enrichment is absent (with an official site). */
+const DAY_OUT_FALLBACK = new Set(['museum', 'heritage', 'farm', 'swimming', 'family', 'gallery']);
+/** Small outdoor places: a stop, not a day out, unless they are notable. */
+const SMALL_OUTDOOR = new Set(['park', 'walk', 'scenic', 'woodland', 'accessible-route', 'picnic', 'playground']);
+
+/**
+ * How much of a "proper day out" a place is, from the data alone (0.9.4): the catalogue's notable flag (an English
+ * Wikipedia article) and OpenStreetMap feature first; without that enrichment (an older catalogue, or the household's
+ * own OpenStreetMap source), its categories and whether it has an official site. A viewing platform or a playground
+ * scores below zero; a zoo, aquarium, theme park or notable sight scores 10 or more (`isDayOutPlace`).
+ */
+export function dayOutScore(p: PlannerPlace): number {
+  if (isMealPlace(p) || p.kind === 'event' || p.kind === 'at-home' || p.kind === 'lead') return 0;
+  const x = p.extras;
+  const tag = x?.osmTag ?? '';
+  let s = 0;
+  if (x?.notable) s += 12;
+  if (BIG_TAGS.test(tag)) s += 12;
+  else if (SIGHT_TAGS.test(tag) && (x?.wikidata || p.website)) s += 6;
+  if (!tag) {
+    if (p.categories.includes('animals') && p.website) s += 10;
+    else if (p.categories.some((c) => DAY_OUT_FALLBACK.has(c)) && p.website) s += 5;
+  }
+  if (!x?.notable && p.categories.length && p.categories.every((c) => SMALL_OUTDOOR.has(c) || c === 'rainy-day')) s -= 10;
+  return s;
+}
+export const isDayOutPlace = (p: PlannerPlace): boolean => dayOutScore(p) >= 10;
+
+/** A place to eat that usually opens in the evening (a restaurant, pub or takeaway; not a café). */
+export function eveningMealPlace(p: PlannerPlace): boolean {
+  if (!isMealPlace(p)) return false;
+  const tag = p.extras?.osmTag ?? '';
+  if (tag) return /^amenity=(restaurant|pub|fast_food|bar)$/.test(tag);
+  return !p.categories.includes('cafe');
+}
+/** Latest a meal place with unknown hours is planned to serve: evening for restaurants, daytime for cafés. */
+export const EVENING_MEAL_END = 21 * 60 + 30;
+
 /* ─────────────────────────────── Helpers ─────────────────────────────── */
 
 /** Event titles for babies and toddlers. */
 const LITTLE_ONES = /\b(bab(y|ies)|toddlers?|tots|bump|under[- ]?(5|fives?)s?|rhyme ?time|bounce)\b/i;
 /** Events that can be a day out in themselves. */
 const DAY_OUT_EVENTS = new Set<string>(['festivals-carnivals', 'christmas-seasonal', 'fireworks-illuminations', 'sports-exhibitions', 'outdoor', 'car-shows']);
-/** Places that can be a day out in themselves (with or without a Wikipedia article). */
-const DAY_OUT_PLACES = new Set(['animals', 'museum', 'family', 'beach', 'farm', 'heritage', 'swimming']);
 
 /** Categories that mean being outside when a source does not say indoor or outdoor. */
 const OUTDOOR = new Set(['walk', 'beach', 'woodland', 'scenic', 'park', 'stargazing', 'picnic', 'accessible-route']);
@@ -232,6 +274,7 @@ function facilityWords(p: PlannerPlace): string[] {
 function hoursText(h: DayHours): string | null {
   if (!h.known) return null;
   if (!h.intervals.length) return 'Closed';
+  if (h.closeUnknown) return `from ${h.intervals.map(([a]) => clock(a)).join(', ')} (closing time not listed)`;
   return h.intervals.map(([a, b]) => `${clock(a)}–${b >= 1440 ? '24:00' : clock(b)}`).join(', ');
 }
 
@@ -337,25 +380,37 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
     else s -= 5;
   }
 
-  // The first day in range it is open (when hours are known) inside the window.
+  // The first day in range it is open inside the window. Hours not known (or no closing time) count as the daytime
+  // only: never "open tonight" on a guess (0.9.4).
+  const outdoors = p.indoor !== true;
+  const timed = !!(q.start || q.end);
   let date: IsoDate | null = null;
   let hours: DayHours | null = null;
   for (const d of dates) {
     if (p.season && (d < p.season.from || d > p.season.to)) continue;
     if (p.seasonalMonths?.length && !p.seasonalMonths.includes(Number(d.slice(5, 7)))) continue;
     const h = hoursOn(p.openingHours, d, ctx.bankHolidays.has(d));
-    if (h.known) {
-      const from = q.start ? toMin(q.start) : d === ctx.today ? ctx.nowMinutes : 0;
-      const to = q.end ? toMin(q.end) : 24 * 60;
-      if (!h.intervals.some(([a, b]) => a < to && b > from + 30)) continue;
-    }
+    const plan = planningHours(h, d, outdoors, meal && eveningMealPlace(p) ? EVENING_MEAL_END : undefined);
+    const from = q.start ? toMin(q.start) : d === ctx.today ? ctx.nowMinutes : 0;
+    const to = q.end ? toMin(q.end) : 24 * 60;
+    if (!plan.intervals.some(([a, b]) => a < to && b > from + 30)) continue;
     date = d;
     hours = h;
     break;
   }
   if (!date || !hours) return null;
-  if (hours.known) { s += 6; reasons.push(`open ${dayName(date)} ${hoursText(hours)}`); }
-  else if (p.fee !== 'free' && p.kind === 'place') s -= 2;
+  const fullyKnown = hours.known && !hours.closeUnknown;
+  if (fullyKnown) {
+    s += 6;
+    reasons.push(`open ${dayName(date)} ${hoursText(hours)}`);
+    // An evening question: somewhere known to be open then beats a guess.
+    if (q.start && toMin(q.start) >= 17 * 60) s += 6;
+  } else {
+    // For a time-specific question, a place with known hours ranks above an equivalent without them.
+    if (timed) s -= 8;
+    else if (p.fee !== 'free' && p.kind === 'place') s -= 2;
+    reasons.push(hours.closeUnknown ? 'closing time not listed (daytime only)' : 'opening hours not listed (daytime only)');
+  }
   const openNow = date === ctx.today ? openAt(p.openingHours, date, ctx.nowMinutes, ctx.bankHolidays.has(date)) : null;
 
   const t = tasteScore(p.categories, ctx.taste);
@@ -371,11 +426,7 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
   if (hy && (HYGIENE_POINTS[hy.rating] ?? 0) > 0) reasons.push(`food hygiene ${hy.rating}${/^\d$/.test(hy.rating) ? '/5' : ''}`);
   if (hy && (HYGIENE_POINTS[hy.rating] ?? 0) < 0) reasons.push(`low food hygiene rating (${hy.rating})`);
   if (p.extras?.notable && !meal) reasons.push('well-known attraction');
-  if (q.dayOut && !meal) {
-    const tag = p.extras?.osmTag ?? '';
-    if (/^tourism=(zoo|aquarium|theme_park)$|^leisure=water_park$/.test(tag) || (!tag && p.kind === 'place' && p.categories[0] === 'animals')) s += 8;
-    else if (!p.extras?.notable) s += p.categories.some((c) => DAY_OUT_PLACES.has(c)) && p.kind === 'place' && p.categories[0] !== 'playground' ? 3 : -6;
-  }
+  else if (q.dayOut && !meal && isDayOutPlace(p)) reasons.push('a day out in itself');
   if (price.free) { s += q.budgetMinor !== undefined && q.budgetMinor !== null ? 4 : 1; reasons.push('free'); }
   else if (!price.known) s -= q.budgetMinor !== undefined && q.budgetMinor !== null ? 6 : 3;
   else if (q.budgetMinor) {
@@ -443,9 +494,16 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
   } else if (!e.allDay && e.startTime && date === e.startDate) {
     if (!inWindow(toMin(e.startTime))) return null;
     times = [e.startTime];
+  } else if (!e.allDay && e.end && date === e.endDate && date !== e.startDate && localDateOf(e.end, ctx.timezone) === date) {
+    // The last day of a run: the listing's last showing is that day.
+    const last = clock(localMinutesOf(e.end, ctx.timezone));
+    if (!inWindow(toMin(last))) return null;
+    times = [last];
   } else if (!e.allDay && e.startTime && (q.start || q.end)) {
-    // A run of days with only its first showing's time known: on a later day the time is not known.
+    // A run of days with only its first and last showings known: on a day between, the time is not known. For a
+    // question about a time of day (tonight), a showing time we cannot vouch for is not offered.
     if (!inWindow(toMin(e.startTime))) return null;
+    if (q.start && toMin(q.start) >= 17 * 60) return null;
   }
   if (e.distanceKm !== null && e.distanceKm > ctx.maxKm) return null;
   if (typeof e.ageMin === 'number' && e.ageMin > 0 && ctx.party.childAges.some((a) => a < 0 || a < e.ageMin!)) return null;
@@ -477,7 +535,11 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
   } else if (!kids.length && e.categories.includes('family') && !e.categories.some((c) => c !== 'family' && c !== 'free')) s -= 10;
   else if (kids.length && !e.categories.includes('family') && e.categories.every((c) => c === 'community' || c === 'workshops')) s -= 4;
   if (!ctx.party.childAges.length && e.dateNight) s += 3;
-  if (!e.allDay && e.startTime) s += 3;
+  if (times.length) {
+    s += 3;
+    // An evening question: a showing that evening is exactly what was asked for.
+    if (q.start && toMin(q.start) >= 17 * 60) { s += 14; reasons.push(`on at ${times[0]}`); }
+  }
   if (price.free) { s += q.budgetMinor !== undefined && q.budgetMinor !== null ? 4 : 1; reasons.push('free'); }
   else if (!price.known) s -= q.budgetMinor !== undefined && q.budgetMinor !== null ? 6 : 2;
   if (e.distanceKm !== null) s -= Math.max(0, e.distanceKm - 3) * 0.35;
@@ -489,7 +551,8 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
     kind: 'event',
     restricted,
     name: e.title,
-    what: EVENT_WHAT[e.categories[0] as LocalEventCategory] ?? 'Event',
+    // With no category the listing says nothing of what it is: say so, so nothing is guessed from the title.
+    what: onlyFallbackCategory(e) || !e.categories.length ? 'Event (type not listed)' : (EVENT_WHAT[e.categories.find((c) => EVENT_WHAT[c as LocalEventCategory]) as LocalEventCategory] ?? 'Event'),
     categories: cats,
     date,
     times,

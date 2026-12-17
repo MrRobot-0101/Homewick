@@ -52,6 +52,7 @@ export type PlanMode =
   | 'while-were-there'
   | 'weekend-away'
   | 'mystery-day-out'
+  | 'big-day-out'
   // Memories
   | 'been-there-before'
   | 'remember-when'
@@ -188,6 +189,11 @@ export interface PlanStopDetails {
   /** Provider rights: may this stop's details go to an AI provider or be read aloud? */
   aiAllowed: boolean;
   speechAllowed: boolean;
+  /**
+   * The Discover listing this stop is (0.9.4): its event id, so the app can show the provider's own card (title,
+   * times, price and credit, verbatim) wherever the plan appears. Null for places and ideas.
+   */
+  eventId?: ID | null;
 }
 
 export interface PlanStop {

@@ -100,6 +100,7 @@ const MODE_WORDS: [RegExp, PlanMode][] = [
   [/\bwhile we(?:'re| are) there\b/, 'while-were-there'],
   [/\bweekend away\b|\bnight away\b/, 'weekend-away'],
   [/\bmystery\b/, 'mystery-day-out'],
+  [/\b(?:proper|big|full|whole|great|special) day out\b|\bday (?:out|trip)\b|\bsomewhere special\b/, 'big-day-out'],
   [/\bbeen (?:there )?before\b|\bold favourites?\b/, 'been-there-before'],
   [/\bremember when\b/, 'remember-when'],
   [/\bour year\b/, 'our-year-together'],
@@ -247,7 +248,8 @@ export function readIntent(raw: string, today: IsoDate, members: IntentMember[],
   }
   const modes = MODE_WORDS.filter(([re]) => re.test(text)).map(([, m]) => m);
   // "Something different" is already novelty; "deals" in "no deals" is not a request.
-  if (modes.length) patch.modes = [...new Set(modes)].filter((m) => !(m === 'deal-hunter' && /\bno deals?\b/.test(text)));
+  // "A free day out" and "a mystery day out" are those modes, not a big day out as well.
+  if (modes.length) patch.modes = [...new Set(modes)].filter((m) => !(m === 'deal-hunter' && /\bno deals?\b/.test(text)) && !(m === 'big-day-out' && (modes.includes('free-days-out') || modes.includes('mystery-day-out'))));
 
   return { patch, said, ambiguousDay, distanceKm };
 }
