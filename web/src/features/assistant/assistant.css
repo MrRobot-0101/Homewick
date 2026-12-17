@@ -67,6 +67,16 @@
 .ember-action__label { min-width: 0; padding: 6px 0; }
 .ember-action__go { flex: none; color: var(--accent); margin-right: -4px; }
 
+/* ── Ember's picks: cards drawn by the app from its own data ── */
+.ember-picks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); max-width: 520px; width: 100%; }
+.ember-pick { padding: var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--surface); animation: ember-pop-in 0.32s var(--ease) both; }
+.ember-pick__title { display: block; font-weight: 700; color: var(--text); line-height: 1.3; }
+.ember-pick__meta { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--text-sm); color: var(--text-2); }
+.ember-pick__meta li { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.ember-pick__notable { font-style: normal; color: var(--text); }
+.ember-pick__source, .ember-pick__credit, .ember-pick__gone { margin: var(--space-1) 0 0; font-size: var(--text-xs, 0.75rem); }
+.ember-pick__why { margin: var(--space-2) 0 0; padding-top: var(--space-2); border-top: 1px dashed var(--border); font-size: var(--text-sm); display: flex; gap: var(--space-1); align-items: baseline; }
+
 /* ── Welcome / napping ── */
 .ember-welcome { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); margin: auto 0; padding: var(--space-2) 0; text-align: center; }
 .ember-welcome h2 { font-size: var(--text-2xl); margin-top: var(--space-1); }

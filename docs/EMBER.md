@@ -223,6 +223,69 @@ Ember works through tools, always as the person asking and with their own permis
 
 ## Planning things to do
 
+### Things to do, places to eat, what's on (0.9.3)
+
+Ask Ember "What's on for the kids this weekend?", "Rainy day ideas tomorrow under £20", "Somewhere good for lunch
+near us with a high chair", "Cinema times Friday" or "Something to do tonight". Ember uses **find things to do**,
+which ranks what your Homewick already holds, on your server:
+
+- **Local events** from Discover's sources (on Homewick Cloud, also the shared listings from Data Thistle), with their
+  listed prices and times. For films and shows with several showings, every showing on the day.
+- **Places near home** from the regional catalogue on Homewick Cloud (or your own OpenStreetMap source): opening hours
+  on the day you asked about (and whether it is open now), the **food hygiene rating** for cafés, restaurants, pubs
+  and takeaways (Food Standards Agency, with the date it was given), **family facilities** where OpenStreetMap records
+  them (high chairs, baby changing, a play area, step-free access, dogs), and **well-known attractions** (those with
+  a Wikipedia article).
+
+It already takes into account: the day and time window, the **weather** that day (heavy rain puts everything indoors
+first), **who is going** (the household, or just you, plus anyone you mention) and the **children's ages** (age limits,
+baby and toddler sessions only when there is a little one, 18+ listings never with children), **travel time**, your
+**budget for everyone**, **free only**, indoors or outdoors, what the family has **saved, liked or said no to**, and a
+little **variety** (not five cafés in a row). For a **day out** it puts notable attractions, zoos and aquariums first.
+
+**Prices are never guessed.** A price is the listing's own (a party total is the listed price × people, marked as an
+estimate when child prices are not listed); when a listing gives none, Ember says **Price not listed**. Food places
+rarely list prices: Ember says **Menu prices not listed**.
+
+**Ember picks, the app shows.** Ember then picks its best two to four and they appear under its reply as **cards**
+the app draws from its own data. Ember's own words are only the short "why" line on each card.
+
+- An **event card** is the listing itself, read live from Discover: the exact title, day and time, venue and town,
+  price or Free, age limit, source, a link to the event's page and, for Data Thistle, Data Thistle's logo and **Add or
+  update an event** link. When a listing has gone (Data Thistle's are kept at most 24 hours), the card says so.
+- A **place card** shows the open data: name, what it is, town and distance, hours that day, price, hygiene rating and
+  date, notable, facilities, and the credits (OpenStreetMap, Food Standards Agency, Wikidata).
+- **Data Thistle listings** (owner decision, 16 December 2026): Ember receives them **to choose from** but never
+  rewrites them. It is given only what it needs to choose (title, kind, day and time, price, town, age limit and a
+  short reference), **never a description, venue address or link**, and it must show each one it suggests as a card.
+  If it names one without showing it, the app adds the card anyway. No AI summary and no spoken briefing of their
+  text. Other listings whose licence rules out AI use (Ticketmaster) are still not given to Ember at all.
+
+Plan my day uses the **same signals** to choose stops: food hygiene (a place rated 0 or 1 is never a meal stop),
+high chairs for little ones, notable attractions for "worth the drive" days, so a plan and Ember's ideas agree.
+
+**What Ember now receives** (nothing new leaves your server otherwise): for each result of find things to do, the
+fields above (name or title, kind, when, hours, price and party total, town, distance band and travel minutes, indoor,
+age limit, hygiene rating and date, facilities, notable description, saved, reasons, source) and the day's weather
+summary. Not the children's ages (only whether something suits them), not birthdays, not addresses or exact
+positions. Places and hygiene ratings are open data (OpenStreetMap ODbL, Open Government Licence, Wikidata CC0).
+
+### Evaluating things to do
+
+- **Automated (no AI, runs in `npm test`):** `server/src/modules/assistant/ember-things.eval.test.ts` asks twelve
+  realistic questions through the real chat route against a fixture household (two grown-ups, a 3- and an
+  8-year-old, Blackpool) and a fictional catalogue (`server/src/modules/discover/planner/eval-fixture.ts`), with a
+  scripted model. It checks the ranking for each question, that every price is a listed one, what restricted listings
+  reveal, the cards, and that no birthday or age reaches the model. To read the rankings by eye:
+  `EMBER_EVAL_PRINT=1 npx vitest run src/modules/assistant/ember-things.eval.test.ts` (in `server/`).
+- **Live, against a real household (uses its AI provider; 12 messages):**
+  `HOMEWICK_URL=https://<household> HOMEWICK_COOKIE_FILE=./cookie.txt node scripts/ember-eval-live.mjs [--only 4] [--out report.json]`.
+  The cookie file holds a signed-in grown-up's `cookie` request header (browser developer tools); it is never
+  printed; delete it afterwards. For each question it prints the tools Ember used, its reply, every card as the app
+  shows it, and flags cards that do not open and £ figures in the reply that no card shows.
+
+### Ideas from Discover
+
 Try asking “What could the four of us do this Saturday within 15 km for £40 altogether?” or “What can we do at home with no extra spending?” Ember can use the same ranked ideas you see in Discover and, where permitted, search local listings and offers. Shop suggestions open a map search. Check opening hours and stock with the shop.
 
 Ticket totals use the lowest listed price for each person. Group estimates round up to whole vouchers. Check whether multiple vouchers are allowed. A pound budget excludes paid listings with a different currency or an unknown party cost. Provider discounts may be unverified. A clear calendar or a valid offer window cannot confirm seats or stock.
@@ -270,8 +333,10 @@ idea, or a lead to check yourself. Age limits, access needs, the dog and things 
 bucket list, and, when switched on, **OpenStreetMap places** (Discover → sources; off until an admin switches it
 on; © OpenStreetMap contributors, ODbL; self-hosted only, as it sends the home's location to a public server). On Homewick Cloud the operator can switch on a shared **regional
 catalogue**: your server asks it only for public places in a coarse area (about 40 by 20 km), never for anything
-about your household. Its events also appear in Discover's Events list (0.9.2). Ember never sees catalogue listings
-whose licence rules out AI (Data Thistle's), in plans or in Discover. Journey times are estimates from distance unless stated otherwise: always check your route.
+about your household. Its events also appear in Discover's Events list (0.9.2). In plans, Ember never sees the
+details of catalogue listings whose licence rules out AI summaries (Data Thistle's): the plan shows them in the app.
+From 0.9.3 Ember can pick Data Thistle listings in **find things to do**, shown as Data Thistle's own cards (see
+Things to do above). Journey times are estimates from distance unless stated otherwise: always check your route.
 
 **Modes** change what is planned: Surprise me, Try something new, Hidden gems, Worth the drive (asks before a
 longer journey), New to the area, Date night and Special occasion (grown-ups; special occasions stay private and

@@ -213,6 +213,11 @@ export class SafeOutput {
     this.pending = this.pending.slice(cut);
   }
 
+  /** A short piece of model text shown outside the reply (a pick card's "why"): passes the same output check. */
+  allows(text: string): boolean {
+    return this.check(text).outcome !== 'block';
+  }
+
   /** At the end of a model call. Returns false if the reply was stopped. */
   flush(): boolean {
     if (!this.tripped && this.pending) this.release(this.pending);

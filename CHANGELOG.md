@@ -1,5 +1,32 @@
 # What's new in Homewick
 
+## 0.9.3
+
+**Ember is much better at suggesting things to do**
+
+- **Ask Ember what's on, for things to do or for somewhere to eat:** "What's on for the kids this weekend?", "Rainy
+  day ideas tomorrow under £20", "Somewhere good for lunch near us with a high chair", "Cinema times Friday",
+  "Something to do tonight", "A day out on Saturday". Ember ranks the local events and places your Homewick already
+  has for the day and time you mean, the weather that day (rain puts indoor things first), who is going and the
+  children's ages, your budget for everyone, travel time, and what the family has saved, liked or said no to, with a
+  little variety.
+- **Real facts, never guesses:** listed prices (a total for everyone going, marked as an estimate when child prices
+  aren't listed), **Price not listed** when a listing gives none, opening hours on that day and whether it's open now,
+  every showing time for films and shows, and on Homewick Cloud the **food hygiene rating** of cafés, restaurants,
+  pubs and takeaways (with the date it was given), **family facilities** (high chairs, baby changing, play areas,
+  step-free access, dogs) and **well-known attractions**.
+- **Ember picks, the app shows:** Ember's best two to four ideas appear under its reply as cards the app draws from
+  its own data: the exact title, times, price, venue and link, with the source's credit. Ember's words are just the
+  short "why" on each card.
+- **Data Thistle listings** can now be among Ember's picks. Ember is given only what it needs to choose (title, kind,
+  day and time, price, town, age limit), never their descriptions or links, and each one it suggests is shown as
+  Data Thistle's own card with Data Thistle's logo and **Add or update an event** link. If Ember names one without
+  showing it, the card is added anyway. No AI summaries or spoken briefings of their text.
+- **Plan my day** uses the same signals: a place rated 0 or 1 for food hygiene is never a meal stop, high chairs
+  count when a little one is going, and well-known sights come first on a "worth the drive" day.
+- **Privacy:** nothing new leaves your server except the results Ember's new tool looks up for a question (as with
+  every Ember tool). It is not sent the children's ages or birthdays, addresses or anyone's position.
+
 ## 0.9.2
 
 **Local events from Homewick Cloud now appear in Discover**

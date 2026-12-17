@@ -17,6 +17,7 @@ import { entryCost, faresCost, fuelCost, mealCost, parkingCost, partySize, pound
 import { clock, fitWithin, hoursNote, hoursOn, minutesOf, type DayHours } from './hours.js';
 import { CATEGORY_LABEL, GENTLE, isMealPlace, WALKING, type PlannerPlace } from './model.js';
 import type { ModeEffects } from './modes.js';
+import { hasLittleOnes, hygienePoints, qualityScore } from './things.js';
 import { directionsUrl, estimateLeg, type Point } from './travel.js';
 
 export interface GroupTaste {
@@ -114,6 +115,7 @@ export function excludedBecause(p: PlannerPlace, input: EngineInput, role: 'main
   if (request.exclusions.includes(p.id) || p.categories.some((c) => request.exclusions.includes(c))) return 'excluded';
   if (taste.vetoes.has(p.id) || p.categories.some((c) => taste.vetoCategories.has(c))) return 'not for someone going';
   if (role === 'meal' && taste.foodDislikes.some((d) => p.name.toLowerCase().includes(d.toLowerCase()))) return 'food someone dislikes';
+  if (role === 'meal' && ['0', '1', 'Improvement Required'].includes(p.extras?.hygiene?.rating ?? '')) return 'low food hygiene rating';
   const month = Number(request.date.slice(5, 7));
   if (p.seasonalMonths && p.seasonalMonths.length && !p.seasonalMonths.includes(month)) return 'out of season';
   if (p.season && (request.date < p.season.from || request.date > p.season.to)) return 'not on that date';
@@ -406,7 +408,9 @@ export function mealRank(p: PlannerPlace, input: EngineInput, leg: PlanTravelLeg
   const cheap = input.effects.preferCheap || input.request.budgetMinor !== null ? price / 100 : price / 400;
   const walk = leg.mode === 'walk';
   const parking = !walk && input.request.transport === 'car' && p.parking.available === null ? 3 : 0;
-  return cheap + leg.minutes / 3 + parking - Math.min(6, input.taste.weights.food ?? 0) + (hash(input.seed + p.id) % 3);
+  // Food hygiene (FSA) and, with little ones, high chairs: from the catalogue's open data where it has them.
+  const quality = hygienePoints(p) / 2 + (hasLittleOnes(input.party) && p.extras?.facilities.highchair ? 2 : 0);
+  return cheap + leg.minutes / 3 + parking - Math.min(6, input.taste.weights.food ?? 0) - quality + (hash(input.seed + p.id) % 3);
 }
 
 function extraChoices(after: PlannerPlace, input: EngineInput, exclude: Set<string>): PlannerPlace[] {
@@ -490,6 +494,8 @@ export function scorePlace(p: PlannerPlace, input: EngineInput): number {
   if (effects.preferDeals && input.verifiedDeals.has(p.id)) s += 12;
   if (request.requirements.avoidCrowds && p.categories.some((c) => c === 'woodland' || c === 'heritage' || c === 'scenic')) s += 3;
   if (p.freshness === 'stale') s -= 4;
+  // Shared with Ember's find_things_to_do (things.ts): hygiene, notable attractions, family facilities.
+  s += qualityScore(p, input.party, { dayOut: request.modes.some((m) => m === 'worth-the-drive' || m === 'road-trip' || m === 'mystery-day-out' || m === 'new-to-the-area') });
   if (!p.openingHours && !p.event && p.fee !== 'free') s -= 2;
   if (p.fee === 'unknown') s -= 3;
   if (effects.preferCheap || taste.priceSensitivity > 0) {
@@ -537,6 +543,7 @@ export function explain(b: Built, input: EngineInput): string {
   if (shared) parts.push(`${who(input)} enjoy ${CATEGORY_LABEL[shared] ?? shared}`);
   else if (b.option.novelty === 'new' && (input.request.novelty === 'new' || input.effects.novelty === 'new')) parts.push(`${cap(CATEGORY_LABEL[p.categories[0] ?? ''] ?? 'Somewhere')}: something different for ${partySize(input.party) === 2 ? 'you both' : partySize(input.party) === 1 ? 'you' : 'everyone'}`);
   else if (input.weather?.rainChance !== null && input.weather && input.weather.rainChance >= 60 && p.indoor) parts.push('It is indoors, so the rain will not matter');
+  else if (p.extras?.notable && !isMealPlace(p)) parts.push("It is one of the area's well-known sights");
   else if (p.fee === 'free') parts.push('It is free to get in');
   else parts.push(`It suits ${partySize(input.party) === 2 ? 'two' : 'your group'}`);
   let time = '';

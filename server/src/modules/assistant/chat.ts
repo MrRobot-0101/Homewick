@@ -23,8 +23,8 @@ import { checkToolInput, precheckTool, runTool, toolLabel, toolsFor, type ToolCo
 // Adds the household-area tools (meals, pets, trips, occasions, home, money, vehicles, smart home)
 // to the tool list. Imported here rather than from tools.ts so neither file depends on load order.
 import './tools-household.js';
-// Adds the local-events tool (Discover → What's On). Suggestions only.
-import './tools-discover.js';
+// Adds the local-events and things-to-do tools (Discover). Suggestions only.
+import { autoPicks } from './tools-discover.js';
 // Adds the offers tool (Discover → Exclusive Offers and Free Tickets). Suggestions only; never codes.
 import './tools-offers.js';
 import './tools-planner.js';
@@ -229,6 +229,8 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   emit({ type: 'tool', label: toolLabel(name) });
   const outcome = await runTool(name, args, toolContext);
   for (const action of outcome.actions) {
+    // A pick card's "why" is the model's own words, shown outside the reply: the same output check applies.
+    if (action.pick?.why && !input.output.allows(action.pick.why)) action.pick.why = null;
     progress.actions.push(action);
     emit({ type: 'action', action });
   }
@@ -434,6 +436,11 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       progress,
     });
 
+    // "Ember picks, app shows": a restricted listing named in the reply without its card gets the card.
+    for (const action of autoPicks(progress.text, toolContext)) {
+      progress.actions.push(action);
+      emit({ type: 'action', action });
+    }
     if (output.tripped) {
       ember.log('blocked', null, 'A reply was stopped by the output check before it was shown');
       say(`${progress.text.trim() ? '\n\n' : ''}${BLOCKED_OUTPUT}`);

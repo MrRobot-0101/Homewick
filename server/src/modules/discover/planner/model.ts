@@ -25,6 +25,21 @@ export interface PlaceRights {
   redistribution: boolean;
 }
 
+/** Open-data facts the regional catalogue adds to OpenStreetMap places (0.9.3). Absent means not known. */
+export interface PlaceExtras {
+  /** The OpenStreetMap feature, e.g. "amenity=restaurant". */
+  osmTag: string | null;
+  /** Only what OpenStreetMap records: true / false; a missing key is not known (never "no"). */
+  facilities: Partial<Record<'highchair' | 'changingTable' | 'kidsArea' | 'outdoorSeating' | 'toilets' | 'servesFood', boolean>>;
+  cuisine: string[];
+  /** Food Standards Agency rating as given, with the date it was given (Open Government Licence). */
+  hygiene: { rating: string; date: string; scheme: 'FHRS' | 'FHIS'; url: string } | null;
+  /** Has an English Wikipedia article (via Wikidata or OSM's own tag): a day out in itself. */
+  notable: boolean;
+  /** Wikidata's label and short description (CC0). */
+  wikidata: { label: string | null; description: string | null } | null;
+}
+
 export interface PlannerPlace {
   id: string;
   provider: string;
@@ -55,11 +70,13 @@ export interface PlannerPlace {
   lastCheckedAt: string | null;
   freshness: 'fresh' | 'stale' | 'unknown';
   /** Timed events: UTC instants. */
-  event: { start: string; end: string | null; allDay: boolean; placeId: string | null; priceIncluded: boolean } | null;
+  event: { start: string; end: string | null; allDay: boolean; placeId: string | null; priceIncluded: boolean; performances?: string[] } | null;
   /** Seasonal opportunities: local dates. */
   season: { from: string; to: string } | null;
   /** For at-home ideas and leads. */
   description: string | null;
+  /** Hygiene rating, family facilities, notability (regional catalogue places only). */
+  extras?: PlaceExtras;
 }
 
 /** Categories that mean walking a fair way. */

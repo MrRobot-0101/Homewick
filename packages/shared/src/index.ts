@@ -1287,11 +1287,47 @@ export interface AssistantStatus extends EmberStatus {
 
 /** Something the assistant did on the user's behalf, shown as a tappable chip under its reply. */
 export interface AssistantAction {
-  kind: 'event' | 'list' | 'chore' | 'reminder' | 'link';
+  /** `pick`: something Ember suggests, shown as a card the app draws from its own data (never Ember's words). */
+  kind: 'event' | 'list' | 'chore' | 'reminder' | 'link' | 'pick';
   /** "Added Dentist to Tuesday 3pm" */
   label: string;
   /** In-app path (or absolute URL for kind "link"). */
   url: string;
+  /** Only for kind `pick`. */
+  pick?: EmberPick;
+}
+
+/**
+ * "Ember picks, app shows" (0.9.3). Ember chooses from candidates and says why in its own words; the card is drawn by
+ * the app. An event card is the Discover listing itself, read live by id (so a listing that has expired from the
+ * provider's permitted cache shows as gone, and nothing of a restricted listing is kept in the chat). A place card
+ * carries the open-data facts it shows (OpenStreetMap, food hygiene ratings, Wikidata), which may be kept.
+ */
+export interface EmberPick {
+  type: 'event' | 'place';
+  /** Discover event id (type `event`). */
+  eventId?: ID;
+  place?: EmberPickPlace;
+  /** Ember's reason, in its own words (never a listing's description). */
+  why: string | null;
+}
+
+export interface EmberPickPlace {
+  name: string;
+  /** "Café", "Museum"… */
+  kind: string;
+  town: string | null;
+  distance: string | null;
+  /** "Free", "£5 per person", "Price not listed" */
+  price: string;
+  /** Opening hours on the day asked about, when known ("10:00–16:00"), or "Closed". */
+  hours: string | null;
+  hygiene: { rating: string; date: string; url: string } | null;
+  notable: string | null;
+  facilities: string[];
+  url: string | null;
+  /** Data credits to show with the card. */
+  credits: string[];
 }
 
 export interface ChatMessage {

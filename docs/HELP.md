@@ -270,6 +270,24 @@ your pharmacist or doctor.
   your card in **Who eats what**. Switch it off at any time; it applies from
   the next message. Children's are never shared with Ember.
 
+## Ask Ember: things to do and places to eat
+
+- Ask Ember things like **"What's on for the kids this weekend?"**, **"Rainy day
+  ideas tomorrow under £20"**, **"Somewhere for lunch with a high chair"**,
+  **"Cinema times Friday"** or **"Something to do tonight"**.
+- Ember looks at what your Homewick already knows: local events with their
+  prices and times, and places near home with their opening hours that day, food
+  hygiene ratings, family facilities (high chairs, baby changing, play areas) and
+  well-known attractions. It takes the weather, who is going, the children's ages,
+  your budget and travel time into account.
+- Its best ideas appear as **cards** under its reply, drawn by the app: the exact
+  name, times, prices and links from the listing. Ember's own words are the short
+  line on each card saying why it suits you.
+- **Prices are never guessed.** When a listing gives no price, the card and Ember
+  say **Price not listed**. Check times and prices with the venue before you go.
+- Listings from **Data Thistle** keep Data Thistle's logo and **Add or update an
+  event** link on their card. Ember never writes its own description of them.
+
 ## Discover: events near you
 
 - **Discover → What's On** lists events near your home from the sources your
