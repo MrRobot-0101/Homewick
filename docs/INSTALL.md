@@ -552,7 +552,7 @@ To see that it worked: **Settings → About** shows the version, and **Settings 
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.9.5`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.4`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 ### Going back to the previous version
