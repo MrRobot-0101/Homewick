@@ -10,6 +10,9 @@ import { Quiet } from './Panel';
 /** How long a just-ticked item stays on screen (struck through, tappable to undo) before it slips away. */
 const LINGER_MS = 5000;
 
+/** Names this long would be squeezed by a quantity beside them. */
+export const longName = (text: string): boolean => text.length > 14;
+
 function ListBlock({ list }: { list: ListWithItems }) {
   const toggle = useListItemToggle();
   const [recent, setRecent] = useState<ReadonlySet<ID>>(() => new Set());
@@ -83,8 +86,18 @@ function ListBlock({ list }: { list: ListWithItems }) {
           {(item) => (
             <button type="button" className={clsx('wd-item', item.done && 'is-done')} aria-pressed={item.done} onClick={() => onTap(item)}>
               <span className="wd-item__tick">{item.done && <Check aria-hidden strokeWidth={3} />}</span>
-              <span className="wd-item__text">{item.text}</span>
-              {item.quantity && <span className="wd-item__qty">{item.quantity}</span>}
+              {item.quantity && longName(item.text) ? (
+                // A long name gets the whole width and the quantity moves under it, so similar products stay tellable apart.
+                <span className="wd-item__body">
+                  <span className="wd-item__text">{item.text}</span>
+                  <span className="wd-item__qty wd-item__qty--under">{item.quantity}</span>
+                </span>
+              ) : (
+                <>
+                  <span className="wd-item__text">{item.text}</span>
+                  {item.quantity && <span className="wd-item__qty">{item.quantity}</span>}
+                </>
+              )}
             </button>
           )}
         </FitList>

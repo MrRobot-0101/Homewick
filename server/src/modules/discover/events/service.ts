@@ -16,6 +16,7 @@ import type { HomeContext } from '../sources/runner.js';
 import { ALL_CATEGORIES, CATEGORY_LABELS, distanceFrom, inAreas } from './model.js';
 import { eventFromVisibleLinks } from './ingest.js';
 import { EventStore, type EventRow, type LinkRow } from './store.js';
+import { groupShowings } from './group.js';
 
 export interface Viewer {
   role: SessionRole;
@@ -302,8 +303,10 @@ export function createEventService(app: FastifyInstance) {
       for (let i = out.length - 1; i >= 0; i--) if (out[i].distanceKm === null) out.splice(i, 1);
     }
     out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+    // Saved lists stay one row per listing: each was saved on its own.
+    const shown = q.group && !q.saved ? groupShowings(out, q.lead ?? 'nearest') : out;
     const limit = Math.min(MAX_LIST, q.limit ?? MAX_LIST);
-    return { events: out.slice(0, limit), total: out.length, from, to };
+    return { events: shown.slice(0, limit), total: shown.length, from, to };
   }
 
   function get(id: string, viewer: Viewer): LocalEvent | null {

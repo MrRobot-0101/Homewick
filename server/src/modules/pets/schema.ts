@@ -285,4 +285,9 @@ export const petMigrations: Migration[] = [
       UPDATE pets SET medicate_ids = (SELECT json_group_array(id) FROM members WHERE role = 'child') WHERE child_medicate = 1;
     `,
   },
+  {
+    // "When was this last given?" answered from the index, not from every dose ever recorded.
+    id: 'pets-004-last-dose-index',
+    sql: `CREATE INDEX IF NOT EXISTS pets_doses_last ON pets_doses (med_id, status, date);`,
+  },
 ];

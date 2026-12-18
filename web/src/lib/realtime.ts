@@ -10,6 +10,13 @@ import { outbox } from './outbox';
  * query whose key starts with the changed topic. So: always make the FIRST
  * element of a query key the Topic it depends on, e.g. ['events', from, to].
  */
+/**
+ * Whether the live stream is connected right now. While it is, every change reaches the app as it happens, so
+ * screens that also poll (the wall display) can poll far less often.
+ */
+let streamOpen = false;
+export const liveStreamOpen = (): boolean => streamOpen;
+
 export function useRealtime(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
@@ -27,7 +34,11 @@ export function useRealtime(enabled: boolean): void {
           /* ignore malformed frames */
         }
       };
+      es.onerror = () => {
+        streamOpen = false;
+      };
       es.onopen = () => {
+        streamOpen = true;
         // After a reconnect we may have missed messages; refresh everything visible,
         // and send whatever was saved on this device while the connection was down.
         if (reconnected) {
@@ -45,6 +56,7 @@ export function useRealtime(enabled: boolean): void {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       closed = true;
+      streamOpen = false;
       document.removeEventListener('visibilitychange', onVisible);
       es?.close();
     };

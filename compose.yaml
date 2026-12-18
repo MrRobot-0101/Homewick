@@ -22,6 +22,12 @@ services:
     image: ${HOMEWICK_IMAGE:-ghcr.io/mrrobot-0101/homewick-server}:${HOMEWICK_TAG:-latest}${HOMEWICK_VARIANT:-}
     container_name: homewick
     restart: unless-stopped
+    # Keep Docker's own log of Homewick small (it grows for ever otherwise, which matters on an SD card).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # A tiny init process so the server shuts down promptly and cleanly.
     init: true
     # Optional settings and API keys. Homewick runs without this file.

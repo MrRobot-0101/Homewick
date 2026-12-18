@@ -24,6 +24,8 @@ export interface Area {
   description: string;
   /** What a child sees instead, where the area shows children less than it shows adults. */
   childDescription?: string;
+  /** What a child's menu calls it, where that is clearer than the grown-ups' name for it. */
+  childLabel?: string;
   icon: LucideIcon;
   group: AreaGroup;
   /** Set for areas the household can switch off; absent for the fixed ones (Today, Calendar, Ember, Settings). */
@@ -57,7 +59,7 @@ export const AREAS: Area[] = [
   { to: '/discover', label: 'Discover', description: 'Things to do nearby', icon: Compass, group: 'family', module: 'discover' },
   // Not adults-only: children get one page here (who to ring in an emergency); the feature sends them
   // there and the server refuses everything else.
-  { to: '/house', label: 'Our home', description: 'Appliances, upkeep and contacts', childDescription: 'Emergency contacts', icon: Wrench, group: 'home', module: 'house' },
+  { to: '/house', label: 'Our home', description: 'Appliances, upkeep and contacts', childDescription: 'Emergency contacts', childLabel: 'Emergency help', icon: Wrench, group: 'home', module: 'house' },
   { to: '/smarthome', label: 'Smart home', description: 'Heating, lights and energy', icon: Lightbulb, group: 'home', module: 'smarthome' },
   { to: '/vehicles', label: 'Vehicles', description: 'MOT, tax, finance and charging', icon: Car, group: 'home', module: 'vehicles', adultOnly: true },
   { to: '/money', label: 'Money', description: 'Budget, bills and savings', icon: PiggyBank, group: 'money', module: 'money', adultOnly: true },
@@ -131,6 +133,11 @@ export interface VisibleAreas {
   favourites: Area[];
 }
 
+/** The area as this person's menu shows it: a child sees the child's name for it where there is one. */
+export function forPerson(area: Area, isAdult: boolean, isDisplay: boolean): Area {
+  return area.childLabel && !isAdult && !isDisplay ? { ...area, label: area.childLabel } : area;
+}
+
 export function useAreas(): VisibleAreas {
   const { isAdult, me, isDisplay } = useAuth();
   const enabled = useModuleEnabled();
@@ -138,7 +145,8 @@ export function useAreas(): VisibleAreas {
   // Ember leaves the menu while it is off for this person (household switch, or a child not yet approved).
   const emberOff = useAssistantStatus(Boolean(me) && !isDisplay).data?.available === false;
   return useMemo(() => {
-    const all = AREAS.filter((a) => (!a.module || enabled(a.module)) && (!a.adultOnly || isAdult) && !(a.neverOnDisplay && isDisplay) && !(emberOff && a.to === '/assistant'));
+    // A child (not a grown-up, not the wall display) opens only the emergency page in Our home, so the menu says so.
+    const all = AREAS.map((a) => forPerson(a, isAdult, isDisplay)).filter((a) => (!a.module || enabled(a.module)) && (!a.adultOnly || isAdult) && !(a.neverOnDisplay && isDisplay) && !(emberOff && a.to === '/assistant'));
     const byModule = new Map(all.filter((a) => a.module).map((a) => [a.module as ModuleKey, a]));
     const favourites = prefs.favourites.map((k) => byModule.get(k)).filter((a): a is Area => Boolean(a));
     const fixed = all.filter((a) => a.to === '/' || a.to === '/calendar');

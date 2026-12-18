@@ -1,6 +1,7 @@
 import { ChefHat, Hourglass, ShieldAlert, Snowflake } from 'lucide-react';
 import type { MealsToday, PlannedMeal } from '@homewick/shared';
 import { parseHm, useClock } from '../time';
+import { lowerFirst } from '../../home/nextUp';
 
 /** Until the household chooses otherwise, from 20:00 tonight's meal is done with and the strip looks ahead to tomorrow's. */
 const DEFAULT_ROLLOVER = '20:00';
@@ -70,7 +71,7 @@ export function DinnerPanel({ data, rolledOver }: { data: MealsToday; rolledOver
         {defrost.length > 0 && (
           <p className="wd-strip__sub wd-dinner__freezer">
             <Snowflake aria-hidden />
-            <span>Take out of the freezer: {defrost.map((d) => d.name).join(', ')}</span>
+            <span>Defrost {defrost.map((d) => lowerFirst(d.name)).join(', ')}</span>
           </p>
         )}
         {useUp.length > 0 && (

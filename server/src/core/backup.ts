@@ -397,7 +397,10 @@ export async function verifyBackup(dir: string): Promise<VerifyResult> {
     if (sha !== manifest.database.sha256) problems.push("The database copy doesn't match its checksum");
     const copy = new Database(dbPath, { readonly: true, fileMustExist: true });
     try {
-      const integrity = copy.pragma('integrity_check', { simple: true });
+      // quick_check finds damaged pages and broken structure in a fraction of the time (integrity_check also
+      // cross-checks every index entry, and blocks the server for seconds on a large household). A restore still
+      // runs the full check.
+      const integrity = copy.pragma('quick_check', { simple: true });
       if (integrity !== 'ok') problems.push(`The database copy failed its integrity check (${String(integrity).slice(0, 120)})`);
       const counts = tableCounts(copy);
       for (const [table, n] of Object.entries(manifest.tables)) {

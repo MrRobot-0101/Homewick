@@ -7,6 +7,7 @@ import type { Holiday, Member } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
+import { NextUp } from './NextUp';
 import { isoDate, relativeDay } from './time';
 
 type NoteKind = 'birthday' | 'bank' | 'school';
@@ -90,7 +91,7 @@ function holidayNotes(holidays: Holiday[], now: Date): Note[] {
 }
 
 /** "Good morning, Sam", today's date written out, and any birthday / holiday worth knowing about. */
-export function Greeting({ now }: { now: Date }) {
+export function Greeting({ now, showNext = true }: { now: Date; showNext?: boolean }) {
   const { me } = useAuth();
   const members = useMembers();
   const today = isoDate(now);
@@ -126,6 +127,7 @@ export function Greeting({ now }: { now: Date }) {
           </>
         ) : null}
       </h1>
+      {showNext && <NextUp now={now} />}
       {notes.length > 0 && (
         <ul className="home-notes">
           {notes.map((n) => {

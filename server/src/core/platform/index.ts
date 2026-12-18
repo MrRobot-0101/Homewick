@@ -5,6 +5,7 @@
  * register (they may register trash handlers and search providers in `register()`); `registerPlatform`
  * adds the routes and the daily tidy-up job.
  */
+import { optimiseDb } from '../db.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { PlatformRetention } from '@homewick/shared';
@@ -147,5 +148,13 @@ export function registerPlatform(app: FastifyInstance, p: Platform): void {
   });
 
   // Once a day (and soon after start): drop activity past its year and purge what has waited long enough.
-  app.scheduler.every('platform-tidy', 24 * 60 * 60_000, () => tidyPlatform(p), { runAtStart: true });
+  app.scheduler.every(
+    'platform-tidy',
+    24 * 60 * 60_000,
+    () => {
+      tidyPlatform(p);
+      optimiseDb(app.db);
+    },
+    { runAtStart: true },
+  );
 }

@@ -685,9 +685,10 @@ describe('the minute job', () => {
     expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Football in 1 hour']);
     expect(pushes().map((p) => p.payload.title)).toEqual(['Football in 1 hour']);
 
-    // Ticking again does not repeat it — the last tick is persisted in the database, not in memory.
+    // Ticking again does not repeat it. The last tick is written down whenever something was sent (and every ten
+    // minutes otherwise), so a quiet minute does not write to the database.
     expect(await runReminderTick(t.app, new Date('2026-06-10T15:01:20.000Z'))).toEqual([]);
-    expect(t.app.db.prepare(`SELECT value FROM notification_state WHERE key = 'reminders.lastTick'`).get()).toEqual({ value: '2026-06-10T15:01:20.000Z' });
+    expect(t.app.db.prepare(`SELECT value FROM notification_state WHERE key = 'reminders.lastTick'`).get()).toEqual({ value: '2026-06-10T15:00:20.000Z' });
 
     // Even if the saved instant is lost (crash between sending and saving), dedupe keys stop a repeat.
     t.app.db.prepare(`UPDATE notification_state SET value = '2026-06-10T14:59:00.000Z' WHERE key = 'reminders.lastTick'`).run();
@@ -708,11 +709,12 @@ describe('the minute job', () => {
   it('caps catch-up after a long outage at two hours', async () => {
     stubEvents([
       occurrence({ id: 'old', title: 'Long gone', start: '2026-06-10T09:00:00.000Z', reminders: [0], memberIds: [t.admin.id] }),
-      occurrence({ id: 'recent', title: 'Just missed', start: '2026-06-10T13:00:00.000Z', reminders: [0], memberIds: [t.admin.id] }),
+      occurrence({ id: 'stale', title: 'Began a while ago', start: '2026-06-10T13:00:00.000Z', reminders: [0], memberIds: [t.admin.id] }), // began 60 minutes ago: not worth sending
+      occurrence({ id: 'recent', title: 'Just missed', start: '2026-06-10T13:50:00.000Z', reminders: [0], memberIds: [t.admin.id] }),
     ]);
     await runReminderTick(t.app, new Date('2026-06-10T06:00:00.000Z'));
     const due = await runReminderTick(t.app, new Date('2026-06-10T14:00:00.000Z')); // eight hours later
-    expect(due.map((r) => r.id)).toEqual(['event:recent:2026-06-10T13:00:00.000Z:0']);
-    expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Just missed is starting now']);
+    expect(due.map((r) => r.id)).toEqual(['event:recent:2026-06-10T13:50:00.000Z:0']);
+    expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Just missed started at 14:50']);
   });
 });

@@ -193,14 +193,16 @@ export function withQuickAdd(d: Draft, parsed: QuickAddResult, fallback: Draft):
     next = { ...next, allDay: false, startDate: date, startTime, endDate: end.date, endTime: end.time };
   }
   if (next.allDay !== d.allDay && d.reminders.length) next.reminders = next.allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS];
-  next.repeat = parsed.repeat ? quickRepeat(parsed.repeat, next.startDate, fallback.repeat) : fallback.repeat;
+  next.repeat = parsed.repeat ? quickRepeat(parsed.repeat, next.startDate, fallback.repeat, parsed.until) : fallback.repeat;
   return next;
 }
 
 /** The editor's repeat for what quick add understood ("every Monday" → weekly on Monday). */
-function quickRepeat(r: QuickRepeat, startDate: string, base: RepeatState): RepeatState {
+function quickRepeat(r: QuickRepeat, startDate: string, base: RepeatState, until: string | null): RepeatState {
   const day = r.weekday ?? (isDayString(startDate) ? rruleWeekday(parseDay(startDate)) : 0);
   const weekdays = r.freq === 'weekdays' ? [0, 1, 2, 3, 4] : r.freq === 'weekly' || r.freq === 'fortnightly' ? [day] : [];
+  // An end that was typed beats whatever the form had; otherwise the form's own choice stays.
+  if (until) return { ...noRepeat(), ends: 'until', until, count: base.count, freq: r.freq, weekdays };
   return { ...noRepeat(), ends: base.ends, until: base.until, count: base.count, freq: r.freq, weekdays };
 }
 

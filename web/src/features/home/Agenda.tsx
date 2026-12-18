@@ -10,6 +10,7 @@ import { useAuth } from '../../lib/auth';
 import { useCategories, useTimeFormatter } from '../../lib/hooks';
 import { AvatarStack, Button, EmptyState } from '../../ui';
 import { HomeCard, SkeletonCard } from './parts';
+import { untilText } from './nextUp';
 import { isoDate, occursOn } from './time';
 
 const TOMORROW_PEEK = 3;
@@ -59,7 +60,7 @@ function TimedRow({ ev, day, now, isNext, categories, meId }: { ev: EventOccurre
           {(ev.location || live || soon) && (
             <span className="home-ev__meta">
               {live && <span className="home-ev__badge home-ev__badge--live">Now</span>}
-              {soon && <span className="home-ev__badge">in {minsAway} min</span>}
+              {soon && <span className="home-ev__badge">{untilText(minsAway)}</span>}
               {ev.location && (
                 <span className="home-ev__place">
                   <MapPin size={13} aria-hidden />

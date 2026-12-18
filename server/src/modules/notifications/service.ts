@@ -56,11 +56,16 @@ export interface DispatchResult {
   pushed: Promise<PushOutcome>;
 }
 
+export interface DispatchOptions {
+  /** How long the push service may hold the message for an offline device. A reminder that has gone stale should not arrive late. */
+  ttlSeconds?: number;
+}
+
 export interface NotificationsRuntime {
   store: Store;
   publicKey: string;
   /** Store + push. Synchronous for the database part; the returned `pushed` promise tracks delivery. */
-  dispatch(input: NotifyInput): DispatchResult;
+  dispatch(input: NotifyInput, opts?: DispatchOptions): DispatchResult;
   /** The cross-module service: never throws, does not wait for the push services. */
   send(input: NotifyInput): Promise<void>;
   /** Resolves once every in-flight push has settled (tests, shutdown). */
@@ -134,7 +139,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
   // Pushes are only ever sent over connections whose address was checked: the push service's name must resolve to public addresses.
   const agent = new https.Agent({ lookup: guardedLookup as never });
 
-  async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high'): Promise<'sent' | 'pruned' | 'failed'> {
+  async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high', ttl: number): Promise<'sent' | 'pruned' | 'failed'> {
     // A subscription saved before addresses were limited to the browser makers' push services is dropped, never sent to.
     if (!isPushEndpoint(sub.endpoint)) {
       bookkeeping('prune', () => store.deleteSubscription(sub.id));
@@ -143,7 +148,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     try {
       await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, {
         vapidDetails: { subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
-        TTL: PUSH_TTL_SECONDS,
+        TTL: ttl,
         urgency,
         timeout: PUSH_TIMEOUT_MS,
         agent,
@@ -162,12 +167,12 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     }
   }
 
-  function pushAll(jobs: { sub: SubscriptionRow; payload: PushPayload }[], urgency: 'normal' | 'high'): Promise<PushOutcome> {
+  function pushAll(jobs: { sub: SubscriptionRow; payload: PushPayload }[], urgency: 'normal' | 'high', ttl: number): Promise<PushOutcome> {
     const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0 };
     if (!jobs.length) return Promise.resolve(outcome);
     const p = Promise.all(
       jobs.map(async ({ sub, payload }) => {
-        const result = await pushOne(sub, JSON.stringify(payload), urgency).catch(() => 'failed' as const);
+        const result = await pushOne(sub, JSON.stringify(payload), urgency, ttl).catch(() => 'failed' as const);
         outcome[result] += 1;
       }),
     ).then(
@@ -197,7 +202,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     return p;
   }
 
-  function dispatch(input: NotifyInput): DispatchResult {
+  function dispatch(input: NotifyInput, opts: DispatchOptions = {}): DispatchResult {
     const title = clip(String(input.title ?? '').trim() || 'Homewick', 200);
     const body = clip(String(input.body ?? '').trim(), 1000);
     const url = String(input.url ?? '').trim() || '/';
@@ -232,7 +237,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       for (const sub of store.displaySubscriptions(now)) jobs.push({ sub, payload: payload(displayId) });
     }
     const urgency = input.kind === 'event' || input.kind === 'bin' || input.kind === 'chore' ? 'high' : 'normal';
-    return { created, pushed: pushAll(jobs, urgency) };
+    return { created, pushed: pushAll(jobs, urgency, Math.min(PUSH_TTL_SECONDS, Math.max(1, Math.floor(opts.ttlSeconds ?? PUSH_TTL_SECONDS)))) };
   }
 
   const runtime: NotificationsRuntime = {

@@ -9,6 +9,7 @@ import { useTimeFormatter } from '../../lib/hooks';
 import { useRenewals } from '../renewals/api';
 import { useMealsToday } from './areas';
 import { HomeCard } from './parts';
+import { lowerFirst, untilText } from './nextUp';
 import { isoDate, occursOn } from './time';
 
 /** Phones: the glance sits above the cards; wider screens already show the cards themselves side by side. */
@@ -37,6 +38,8 @@ interface Row {
   label: string;
   value: string;
   sub?: string;
+  /** Something to do, on its own line ("Defrost chicken breasts"). */
+  action?: string;
   urgent?: boolean;
 }
 
@@ -69,7 +72,7 @@ function useEventsRow(now: Date, on: boolean): Row | null {
   if (live) return { id: 'agenda', icon: <CalendarDays size={18} />, label: 'Now', value: live.title, sub: `Until ${fmt(live.occurrenceEnd).trim()} · ${countText}` };
   if (next) {
     const mins = differenceInMinutes(new Date(next.occurrenceStart), now);
-    const when = mins <= 60 ? `in ${Math.max(1, mins)} min` : `at ${fmt(next.occurrenceStart).trim()}`;
+    const when = mins <= 60 ? untilText(Math.max(1, mins)) : `at ${fmt(next.occurrenceStart).trim()}`;
     return { id: 'agenda', icon: <CalendarDays size={18} />, label: 'Next', value: next.title, sub: `${when} · ${countText}`, urgent: mins <= 60 };
   }
   const tomorrowFirst = q.data.filter((e) => occursOn(e, tomorrow)).sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.occurrenceStart.localeCompare(b.occurrenceStart))[0];
@@ -88,9 +91,9 @@ function useDinnerRow(on: boolean): Row | null {
   if (!on || !data) return null;
   const meal = data.tonight;
   const cook = data.cook ? (data.cook.id === me?.id ? 'You are cooking' : `${data.cook.name} is cooking`) : undefined;
-  const defrost = Array.isArray(data.defrost) && data.defrost.length > 0 ? `Take out: ${data.defrost.map((d) => d.name).join(', ')}` : undefined;
+  const defrost = Array.isArray(data.defrost) && data.defrost.length > 0 ? `Defrost ${data.defrost.map((d) => lowerFirst(d.name)).join(', ')}` : undefined;
   if (!meal) return { id: 'dinner', icon: <UtensilsCrossed size={18} />, label: 'Dinner', value: 'Nothing planned yet' };
-  return { id: 'dinner', icon: <UtensilsCrossed size={18} />, label: 'Dinner', value: meal.title, sub: [cook, defrost].filter(Boolean).join(' · ') || undefined };
+  return { id: 'dinner', icon: <UtensilsCrossed size={18} />, label: 'Dinner', value: meal.title, sub: cook, action: defrost };
 }
 
 function useBinsRow(now: Date, on: boolean): Row | null {
@@ -212,6 +215,7 @@ export function TodayGlance({ now, cardIds }: { now: Date; cardIds: string[] }) 
                   <span className="home-glance__label">{r.label}</span>
                   {r.sub && ` · ${r.sub}`}
                 </span>
+                {r.action && <span className="home-glance__action">{r.action}</span>}
               </span>
               <ChevronRight size={16} className="home-glance__go" aria-hidden />
             </a>

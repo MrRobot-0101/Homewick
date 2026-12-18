@@ -200,6 +200,8 @@ async function getFollowingSafeRedirects(url: string): Promise<Response | null> 
   for (let hop = 0; hop < 4; hop++) {
     const res = await outboundRequest(new URL(current), { headers: { accept: 'application/json', 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (res.status < 300 || res.status >= 400) return res;
+    // A redirect's own body is never read: let its connection go at once rather than when the timeout fires.
+    await res.body?.cancel().catch(() => undefined);
     const location = res.headers.get('location');
     if (!location) return null;
     const next = new URL(location, current).href;
@@ -226,7 +228,10 @@ export async function fetchFeeds(urls: string[]): Promise<FetchResult> {
     for (let next = queue.shift(); next; next = queue.shift()) {
       try {
         const res = await getFollowingSafeRedirects(next.url);
-        if (!res || !res.ok) continue;
+        if (!res || !res.ok) {
+          await res?.body?.cancel().catch(() => undefined);
+          continue;
+        }
         const found = parseFeed(JSON.parse(await readCapped(res, MAX_FEED_BYTES)) as unknown, next.i);
         if (found.length) {
           answered++;

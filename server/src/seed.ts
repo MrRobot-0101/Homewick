@@ -208,6 +208,7 @@ import { isDemoDataDir, isEmptyDir, markDemoDataDir } from './core/demo.js';
 import { pauseDemoGuard } from './core/demo-guard.js';
 import { demoPerson } from './core/demo-household.js';
 import { HOME_ADDRESS, PLATES } from './demo-fiction.js';
+import { termDay, termRuns, type TermBreak } from './core/demo-calendar.js';
 import { addDays, localDate, weekday, zonedToUtc } from './core/util.js';
 import { envValue } from './core/env.js';
 
@@ -358,6 +359,12 @@ const nextDow = (dow: number, min = 0): number => {
 const nextSchoolDay = (min = 0): number => {
   let o = min;
   while (weekday(day(o)) === 0 || weekday(day(o)) === 6) o++;
+  return o;
+};
+/** Moves an offset a week on, as often as it takes, while it lands on Christmas Eve, Christmas Day or Boxing Day (nothing ordinary is booked then). */
+const notChristmas = (offset: number): number => {
+  let o = offset;
+  while (['12-24', '12-25', '12-26'].includes(day(o).slice(5))) o += 7;
   return o;
 };
 /** A birthday whose anniversary is `offset` days from today, for someone who is / turns `age` on it. */
@@ -935,6 +942,11 @@ async function main(): Promise<number> {
   const breakSat = partySat + 7; // a school break: Saturday to the Sunday nine days on
   const breakName = schoolBreakName(day(breakSat + 2));
   const insetDay = nextDow(5, 10);
+  // No school on the inset day or during the break (nor at Christmas or in the summer: core/demo-calendar.ts).
+  const termBreaks: TermBreak[] = [
+    { start: day(insetDay), end: day(insetDay) },
+    { start: day(breakSat), end: day(breakSat + 8) },
+  ];
 
   {
     const setup: SetupInput = {
@@ -1011,12 +1023,17 @@ async function main(): Promise<number> {
     const birthdays = cat('Birthdays');
     const tripTitle = /half-term/i.test(breakName) ? 'Half-term trip to Cornwall' : 'Holiday trip to Cornwall';
 
+    // Term-time routines repeat weekly, but stop for the holidays and start again after them: one repeating event per stretch of term.
+    const termly = (byday: string, weekdays: number[], make: (first: number, rrule: string) => EventInput): EventInput[] =>
+      termRuns(today, termBreaks, weekdays).map((r) => make(r.first, `FREQ=WEEKLY;BYDAY=${byday}${r.until ? `;UNTIL=${r.until.replaceAll('-', '')}` : ''}`));
+
     const events: EventInput[] = [
-      // Regular fixtures.
-      timed(nextSchoolDay(0), '08:30', '08:55', { title: 'School run', categoryId: school, memberIds: ids('tom', 'maya', 'finn'), location: SCHOOL_NAME, rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', reminders: [15] }),
-      timed(nextDow(6, 0), '09:30', '10:30', { title: 'Football training', categoryId: sports, memberIds: id('finn'), location: 'Larkmoor Park', description: 'Boots, shin pads and a water bottle.', rrule: 'FREQ=WEEKLY;BYDAY=SA', reminders: [60] }),
-      timed(nextDow(2, 0), '17:00', '17:45', { title: 'Swimming lessons', categoryId: sports, memberIds: kids, location: 'Larkmoor Leisure Pool', rrule: 'FREQ=WEEKLY;BYDAY=TU', reminders: [45] }),
-      timed(nextDow(4, 0), '16:15', '16:45', { title: 'Piano lesson', categoryId: sports, memberIds: id('maya'), location: `Music room, ${SCHOOL_NAME}`, description: 'Grade 2 pieces — remember the practice diary.', rrule: 'FREQ=WEEKLY;BYDAY=TH', reminders: [30] }),
+      // Regular fixtures: school days, then the weekend's football and Sunday lunch.
+      ...termly('MO,TU,WE,TH,FR', [1, 2, 3, 4, 5], (first, rrule) => timed(first, '08:30', '08:55', { title: 'School run', categoryId: school, memberIds: ids('tom', 'maya', 'finn'), location: SCHOOL_NAME, rrule, reminders: [15] })),
+      ...termly('SA', [6], (first, rrule) => timed(first, '09:30', '10:30', { title: 'Football training', categoryId: sports, memberIds: id('finn'), location: 'Larkmoor Park', description: 'Boots, shin pads and a water bottle.', rrule, reminders: [60] })),
+      ...termly('TU', [2], (first, rrule) => timed(first, '17:00', '17:45', { title: 'Swimming lessons', categoryId: sports, memberIds: kids, location: 'Larkmoor Leisure Pool', rrule, reminders: [45] })),
+      ...termly('TH', [4], (first, rrule) => timed(first, '16:15', '16:45', { title: 'Piano lesson', categoryId: sports, memberIds: id('maya'), location: `Music room, ${SCHOOL_NAME}`, description: 'Grade 2 pieces — remember the practice diary.', rrule, reminders: [30] })),
+      timed(nextDow(0, 0), '12:30', '14:30', { title: 'Sunday roast', categoryId: family, memberIds: [], location: 'Home', description: 'Tom cooks. Grandma and Grandad join on the first Sunday of the month.', rrule: 'FREQ=WEEKLY;BYDAY=SU' }),
 
       // Today.
       allDay(0, 1, { title: 'Library books due back', categoryId: school, memberIds: kids }),
@@ -1024,18 +1041,18 @@ async function main(): Promise<number> {
       timed(0, '18:30', '20:15', { title: 'Family film night', categoryId: family, memberIds: [], location: 'Home', description: "Finn's turn to choose. Popcorn is on the shopping list." }),
 
       // Tomorrow.
-      allDay(1, 1, { title: 'PE kit day', categoryId: school, memberIds: kids, reminders: [900] }),
+      allDay(termDay(today, termBreaks, 1), 1, { title: 'PE kit day', categoryId: school, memberIds: kids, reminders: [900] }),
       timed(17, '09:00', '10:00', { title: 'Boiler service', categoryId: family, memberIds: id('kate'), location: 'Home', description: 'Engineer arriving between 9 and 10.' }),
       timed(1, '10:30', '15:30', { title: 'Client workshop', categoryId: work, memberIds: id('kate'), location: 'Kestrel Bridge Business Park, Larkmoor', reminders: [60] }),
       timed(1, '19:00', '20:00', { title: 'Five-a-side', categoryId: sports, memberIds: id('tom'), location: 'Larkmoor Sports Centre' }),
 
       // The next week or so.
-      timed(nextSchoolDay(2), '10:00', '11:00', { title: 'Coffee with Priya', categoryId: social, memberIds: id('kate'), location: 'High Street, Larkmoor' }),
-      timed(nextSchoolDay(3), '16:00', '16:40', { title: 'Dentist check-ups', categoryId: health, memberIds: ids('kate', 'maya', 'finn'), location: 'Larkspur Dental Practice, Larkmoor', reminders: [60, 1440] }),
-      allDay(nextDow(5, 3), 1, { title: 'School bake sale', categoryId: school, memberIds: kids, description: 'Bring a dozen cakes to the office before registration.', reminders: [900] }),
-      timed(nextDow(5, 5), '19:30', '22:30', { title: 'Date night', categoryId: social, memberIds: ids('kate', 'tom'), location: 'The Wharf, Larkmoor', description: 'Table booked for 7.45. Grandma is babysitting.', reminders: [120] }),
-      timed(nextDow(4, 6), '19:00', '22:00', { title: 'Work dinner', categoryId: work, memberIds: id('tom'), location: 'Old Town, Larkmoor' }),
-      timed(nextDow(3, 6), '17:30', '18:30', { title: "Parents' evening", categoryId: school, memberIds: ids('kate', 'tom'), location: SCHOOL_NAME, description: 'Maya 5.30pm with Mr Hughes, Finn 6.00pm with Miss Carter.', reminders: [120] }),
+      timed(notChristmas(nextSchoolDay(2)), '10:00', '11:00', { title: 'Coffee with Priya', categoryId: social, memberIds: id('kate'), location: 'High Street, Larkmoor' }),
+      timed(notChristmas(nextSchoolDay(3)), '16:00', '16:40', { title: 'Dentist check-ups', categoryId: health, memberIds: ids('kate', 'maya', 'finn'), location: 'Larkspur Dental Practice, Larkmoor', reminders: [60, 1440] }),
+      allDay(termDay(today, termBreaks, 3, [5]), 1, { title: 'School bake sale', categoryId: school, memberIds: kids, description: 'Bring a dozen cakes to the office before registration.', reminders: [900] }),
+      timed(notChristmas(nextDow(5, 5)), '19:30', '22:30', { title: 'Date night', categoryId: social, memberIds: ids('kate', 'tom'), location: 'The Wharf, Larkmoor', description: 'Table booked for 7.45. Grandma is babysitting.', reminders: [120] }),
+      timed(notChristmas(nextDow(4, 6)), '19:00', '22:00', { title: 'Work dinner', categoryId: work, memberIds: id('tom'), location: 'Old Town, Larkmoor' }),
+      timed(termDay(today, termBreaks, 6, [3]), '17:30', '18:30', { title: "Parents' evening", categoryId: school, memberIds: ids('kate', 'tom'), location: SCHOOL_NAME, description: 'Maya 5.30pm with Mr Hughes, Finn 6.00pm with Miss Carter.', reminders: [120] }),
       timed(sat0, '09:00', '09:45', { title: 'Recycling centre run', categoryId: family, memberIds: id('tom'), location: 'Larkmoor Recycling Centre' }),
       timed(sat0, '11:00', '12:00', { title: 'Haircuts', categoryId: family, memberIds: kids, location: 'Wrenfield Parade, Larkmoor' }),
       timed(sat0 + 1, '14:30', '16:45', { title: 'Family matinee', categoryId: social, memberIds: [], location: 'Larkmoor Playhouse, Playhouse Yard', description: 'Tickets are on Kate\'s phone. Doors open at 2.', reminders: [90] }),
@@ -1043,12 +1060,12 @@ async function main(): Promise<number> {
 
       // Further out.
       allDay(awaySat, 2, { title: 'Weekend away on the Gower', categoryId: travel, memberIds: [], location: 'Rhossili, Gower Peninsula', description: 'Cottage from 3pm Saturday. Pack wellies and the kite.', reminders: [900] }),
-      timed(nextDow(3, awaySat + 2), '20:00', '21:30', { title: 'Book club', categoryId: social, memberIds: id('kate'), location: "Priya's house" }),
-      timed(nextSchoolDay(awaySat + 3), '09:00', '15:15', { title: 'School trip to the Maritime Museum', categoryId: school, memberIds: id('maya'), location: 'Larkmoor Maritime Museum', description: 'Packed lunch and a waterproof coat.', reminders: [720] }),
-      timed(nextSchoolDay(awaySat + 4), '15:45', '16:15', { title: 'Optician', categoryId: health, memberIds: id('maya'), location: 'Larkmoor Opticians, High Street', reminders: [60] }),
+      timed(notChristmas(nextDow(3, awaySat + 2)), '20:00', '21:30', { title: 'Book club', categoryId: social, memberIds: id('kate'), location: "Priya's house" }),
+      timed(termDay(today, termBreaks, awaySat + 3), '09:00', '15:15', { title: 'School trip to the Maritime Museum', categoryId: school, memberIds: id('maya'), location: 'Larkmoor Maritime Museum', description: 'Packed lunch and a waterproof coat.', reminders: [720] }),
+      timed(notChristmas(nextSchoolDay(awaySat + 4)), '15:45', '16:15', { title: 'Optician', categoryId: health, memberIds: id('maya'), location: 'Larkmoor Opticians, High Street', reminders: [60] }),
       timed(partySat, '14:00', '16:00', { title: "Finn's birthday party", categoryId: birthdays, memberIds: id('finn'), location: 'Larkmoor Trampoline Park', description: 'Twelve children. Cake and party bags to bring; socks essential.', reminders: [1440, 120] }),
       timed(partySat + 1, '10:00', '11:30', { title: 'Football match (home)', categoryId: sports, memberIds: id('finn'), location: 'Larkmoor Park', description: 'Kick-off at 10. Tom is on half-time oranges.' }),
-      timed(nextSchoolDay(partySat + 2), '08:30', '09:30', { title: 'Car MOT', categoryId: family, memberIds: id('tom'), location: 'Larkmoor Motors, Moorhen Lane', reminders: [1440] }),
+      timed(notChristmas(nextSchoolDay(partySat + 2)), '08:30', '09:30', { title: 'Car MOT', categoryId: family, memberIds: id('tom'), location: 'Larkmoor Motors, Moorhen Lane', reminders: [1440] }),
       timed(partySat + 6, '17:30', '10:00', { title: "Sleepover at Ella's", categoryId: social, memberIds: id('maya'), description: 'Sleeping bag, toothbrush and a present for Ella.' }),
       allDay(breakSat + 2, 4, { title: tripTitle, categoryId: travel, memberIds: [], location: 'St Ives, Cornwall', description: 'Monday to Thursday. Check the packing list before we go.', reminders: [900] }),
       timed(breakSat + 6, '10:00', '15:00', { title: 'Day out at Larkmoor Wildlife Park', categoryId: family, memberIds: [], location: 'Larkmoor Wildlife Park' }),
@@ -2592,8 +2609,13 @@ async function main(): Promise<number> {
       const friday = addDays(saturday, 6);
       const notes: string[] = [];
       // The planner plans round the seeded calendar, so a day can genuinely have no free window: try a few.
+      // Sample outings never fall on Christmas Eve to Boxing Day or New Year's Day, when most places are shut: a later
+      // weekend stands in, so the story still makes sense whenever the demo is reset.
+      const festive = (d: string) => ['12-24', '12-25', '12-26', '12-31', '01-01'].includes(d.slice(5));
       const firstWithPlans = async (body: { text: string; request: Record<string, unknown> }, days: string[], cookie?: string): Promise<Plan | null> => {
-        for (const d of days) {
+        const usable = days.filter((d) => !festive(d));
+        for (const extra of [14, 15, 21, 22]) if (usable.length < days.length) usable.push(addDays(saturday, extra));
+        for (const d of usable) {
           const p = await call<Plan>('POST', '/api/discover/plans', { ...body, request: { ...body.request, date: d } }, cookie);
           if (p.options[0]) return p;
           await call('DELETE', `/api/discover/plans/${p.id}`, undefined, cookie);

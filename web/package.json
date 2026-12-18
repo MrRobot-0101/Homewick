@@ -1,6 +1,6 @@
 {
   "name": "@homewick/web",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "private": true,
   "license": "Elastic-2.0",
   "type": "module",
@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run src",
     "palettes": "tsx scripts/gen-palettes.ts"
   },
   "dependencies": {

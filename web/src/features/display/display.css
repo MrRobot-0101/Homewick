@@ -896,9 +896,21 @@
   transition: background-color 0.3s ease, border-color 0.3s ease;
 }
 .wd-item__tick svg { width: 68%; height: 68%; }
-.wd-item__text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wd-item__qty { flex: none; margin-left: auto; padding-left: 0.4em; font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); white-space: nowrap; }
+.wd-item__text {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  /* Two lines before an ellipsis, so "Semi-skimmed milk 2L" and "Skimmed milk 2L" stay tellable apart; the quantity keeps its place. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.wd-item__qty { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; margin-left: auto; padding-left: 0.4em; font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); white-space: nowrap; }
 .wd-item:active .wd-item__tick { border-color: var(--success); }
+.wd-item__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.wd-item__qty--under { max-width: none; margin: 0; padding: 0; }
 .wd-item.is-done .wd-item__tick { background: var(--success); border-color: var(--success); }
 .wd-item.is-done .wd-item__text { color: var(--text-3); text-decoration: line-through; text-decoration-thickness: 0.08em; }
 .wd-list__items .wd-more { margin-top: calc(var(--u) * 0.7); }
@@ -1127,6 +1139,22 @@
   box-shadow: 0 0 0 1px var(--surface);
   pointer-events: none;
 }
+/* A quiet tap target in the top corner (also reachable with Tab): shows when the board last updated. Invisible, so the clock stays clean. */
+.wd-update {
+  position: absolute;
+  top: calc(var(--chrome) + var(--safe-top));
+  right: calc(var(--safe-right));
+  z-index: 85;
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+}
+.wd-update:focus-visible { opacity: 1; outline: 2px solid var(--accent, currentColor); }
+.wd[data-idle='1'] .wd-update { pointer-events: none; }
 /* Ticks made while the connection was down, waiting to send (shell/OutboxStatus.tsx). */
 .wd .outbox--display {
   position: absolute;

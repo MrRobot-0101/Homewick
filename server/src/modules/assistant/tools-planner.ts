@@ -8,6 +8,8 @@
  * calendar is never done here: the tool links to the plan, where a grown-up previews and confirms it.
  */
 import type { AssistantAction, EmberPickPlan, Plan, PlanEditResult, PlanOption } from '@homewick/shared';
+import { priceWords } from '../discover/planner/costs.js';
+import { dayShort } from '../discover/planner/engine.js';
 import { oneLine } from './format.js';
 import { ToolError, call, need, registerTools, type ToolDef } from './tools.js';
 
@@ -44,7 +46,7 @@ function safeLine(line: string, o: PlanOption): boolean {
 }
 
 /** What the model may see of one option: listing details only where the provider allows AI use. */
-export function forModel(o: PlanOption) {
+export function forModel(o: PlanOption, people = 0) {
   const restricted = o.stops.some((s) => s.kind !== 'home' && !s.details.aiAllowed);
   // A picks-only listing is named by its kind only; its own card (under the reply and in the plan) shows the rest.
   const title = (s: PlanOption['stops'][number]) =>
@@ -57,13 +59,17 @@ export function forModel(o: PlanOption) {
     leave: o.leaveAt,
     home: o.returnAt,
     stops: o.stops.filter((s) => s.kind !== 'home').map((s) => `${s.start}–${s.end} ${title(s)}${s.travelFromPrevious ? ` (about ${s.travelFromPrevious.minutes} min ${s.travelFromPrevious.basis === 'estimate' ? 'estimated ' : ''}travel)` : ''}`),
-    total: pounds(o.money.confirmedMinor + o.money.estimatedMinor) + (o.money.estimatedMinor ? ' including estimates' : ''),
+    // Worded exactly as the card words it: "£28 for four", "About £28 for four" or "Price not listed", with what a part-known total leaves out.
+    total: priceWords(o.money, people, o.stops.filter((s) => !s.details.aiAllowed).map((s) => s.title)).text,
     unknownCosts: o.money.unknown.length,
     withinBudget: o.money.withinBudget,
     stillToCheck: o.checks.filter((c) => o.stops.every((s) => s.details.aiAllowed || !c.includes(s.title))).slice(0, 3),
     uncertain: o.uncertainty.filter((u) => safeLine(u, o)).slice(0, 3),
   };
 }
+
+/** Everyone the plan prices: the people going plus guests. */
+const headCount = (p: Plan): number => p.request.memberIds.length + p.request.guests.adults + p.request.guests.children;
 
 /** Plain head counts for who the plan is for (never ages or names). */
 function goingWords(p: Plan, members: { id: string; role: string }[]): string {
@@ -95,7 +101,8 @@ export function planPick(p: Plan, o: PlanOption): AssistantAction {
     date: p.request.date,
     leaveAt: o.leaveAt,
     returnAt: o.returnAt,
-    total: pounds(o.money.confirmedMinor + o.money.estimatedMinor),
+    // The same words the model was given, so a listing that may not be named to the model is not named here either.
+    total: priceWords(o.money, headCount(p), o.stops.filter((s) => !s.details.aiAllowed).map((s) => s.title)).text,
     totalIncludesEstimates: o.money.estimatedMinor > 0,
     unknownCosts: o.money.unknown.length,
     stops: o.stops
@@ -121,7 +128,10 @@ function summary(p: Plan, members: { id: string; role: string }[]) {
     // Only what the person said or the calendar showed: values taken from their profile or settings stay home.
     assumptions: p.assumptions.filter((a) => a.source === 'you' || a.source === 'calendar').map((a) => `${a.label}: ${a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
     questions: p.questions.map((q) => q.question),
-    options: p.options.map(forModel),
+    // The day, in the app's words, and why if it was not chosen: the reply must say which day it planned.
+    day: dayShort(p.request.date),
+    ...(p.assumptions.find((a) => a.key === 'date' && a.source === 'default') ? { dayAssumed: (p.assumptions.find((a) => a.key === 'date')!.value.match(/\(assumed[^)]*\)/)?.[0] ?? '(assumed)').replace(/[()]/g, '') } : {}),
+    options: p.options.map((o) => forModel(o, headCount(p))),
     ...(p.noFit ? { nothingFits: p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => (f.kind === 'at-home' ? `${f.title} (at home)` : 'a lead from local listings (shown in the app)')) } : {}),
     note: 'Each option is shown as a card under your reply with these times, stops and totals. Use only these figures: the only £ amounts you may mention are these totals and a budget the person gave. Refer to a listing stop only as "the listing on the card" with its time; never describe it. Nothing is booked. The family reviews and adds it to the calendar in the app.',
   };
@@ -133,7 +143,7 @@ export const PLANNER_TOOLS: ToolDef[] = [
     label: 'Planning…',
     area: 'discover',
     description:
-      "Plan an outing or a day for the family with Homewick's planner: up to three feasible plans with times, travel, opening hours, local listings with set times (films, shows, workshops) and an itemised cost for the actual party, each shown as a card under your reply. It already uses the calendar, the weather and who is going (it says how many grown-ups and children): no other lookup is needed. Fill in what the person said; leave out anything they did not say (the planner uses their profile and calendar, and shows its assumptions). For \"a day out\" or \"somewhere special\" use the mode big-day-out; for tonight, something-tonight. Answer with the best plan in a sentence or two and its reason, then the others briefly. Never invent places, prices, times or distances. Saves a private draft and links to it.",
+      "Plan an outing or a day for the family with Homewick's planner: up to three feasible plans with times, travel, opening hours, local listings with set times (films, shows, workshops) and an itemised cost for the actual party, each shown as a card under your reply. It already uses the calendar, the weather and who is going (it says how many grown-ups and children): no other lookup is needed. Fill in what the person said; leave out anything they did not say (the planner uses their profile and calendar, and shows its assumptions). For \"a day out\" or \"somewhere special\" use the mode big-day-out; for tonight, something-tonight. Reply with ONE useful sentence first (for example: \"Saturday afternoon looks wet, so I've picked two indoor ideas that fit before swimming.\"): the cards under it carry the evidence, so do not list stops, prices or times again. If the result has dayAssumed, say which day you planned and why. Name the selected showing time when a film or show is in the plan. Quote a price only as the option's total string, which already says \"for four\", \"About\" or \"Price not listed\", and say what a part-known total leaves out. Never invent places, prices, times or distances. Saves a private draft and links to it.",
     schema: {
       type: 'object',
       properties: {

@@ -261,9 +261,12 @@ export function registerRecipes(app: FastifyInstance, state: MealsState, prefs: 
     legacy: db.prepare('SELECT id, title, ingredients, contains_manual, contains_added FROM meals_recipes WHERE contains_manual IS NOT NULL'),
     convert: db.prepare('UPDATE meals_recipes SET contains_added = ?, contains_removed = ?, contains_manual = NULL WHERE id = ?'),
     // A planned meal counts as cooked once its day has passed.
+    // Counted in the database: one row per recipe, however many years of meals there are.
     cooked: db.prepare(
-      `SELECT recipe_id, date FROM meals_plan WHERE recipe_id IS NOT NULL AND date < @today
-       UNION SELECT recipe_id, date FROM meals_cook_log WHERE date <= @today`,
+      `SELECT recipe_id, COUNT(*) AS times, MAX(date) AS last FROM (
+         SELECT recipe_id, date FROM meals_plan WHERE recipe_id IS NOT NULL AND date < @today
+         UNION SELECT recipe_id, date FROM meals_cook_log WHERE date <= @today
+       ) GROUP BY recipe_id`,
     ),
     cookedOne: db.prepare(
       `SELECT recipe_id, date FROM meals_plan WHERE recipe_id = @id AND date < @today
@@ -364,7 +367,7 @@ export function registerRecipes(app: FastifyInstance, state: MealsState, prefs: 
   }
 
   const all = (): Recipe[] => {
-    const ctx = { stats: stats(q.cooked.all({ today: state.today() }) as { recipe_id: string; date: string }[]), favs: prefs.favouritesByRecipe(), book: prices.book() };
+    const ctx = { stats: new Map((q.cooked.all({ today: state.today() }) as { recipe_id: string; times: number; last: string }[]).map((r) => [r.recipe_id, { times: r.times, last: r.last }])) as Stats, favs: prefs.favouritesByRecipe(), book: prices.book() };
     return (q.all.all() as RecipeRow[]).map((r) => build(r, ctx));
   };
   const get = (id: ID): Recipe | null => {

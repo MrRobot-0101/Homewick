@@ -222,6 +222,26 @@ describe('moving house mode', () => {
     expect(back.steps).toHaveLength(move.steps.length);
   });
 
+  it('keeps every ticked step when the plan is paused, and puts none of it on the overview or agenda while paused', async () => {
+    let move = await startMove();
+    const survey = step(move, 'survey');
+    move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}/steps/${survey.id}`, { done: true, notes: 'Level 2 booked' })).body;
+    const doneBefore = move.steps.filter((s) => s.done).map((s) => s.id);
+    expect(doneBefore).toContain(survey.id);
+
+    move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}`, { active: false })).body;
+    expect(move.status).toBe('paused');
+    const summary = (await t.api<HouseSummary>('GET', '/api/house/summary')).body;
+    expect(summary.attention.some((a) => a.kind === 'moving')).toBe(false);
+    expect(summary.moving).toMatchObject({ active: false, done: doneBefore.length });
+
+    // Still there after a fresh read, and after switching back on.
+    expect((await t.api<MovingState>('GET', '/api/house/moving')).body.move!.steps.filter((s) => s.done).map((s) => s.id)).toEqual(doneBefore);
+    move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}`, { active: true })).body;
+    expect(move.steps.filter((s) => s.done).map((s) => s.id)).toEqual(doneBefore);
+    expect(step(move, 'survey').notes).toBe('Level 2 booked');
+  });
+
   it('shows what is late or due this week on the Our home overview', async () => {
     const move = await startMove({ offerDate: plus(-20) });
     const s = (await t.api<HouseSummary>('GET', '/api/house/summary')).body;

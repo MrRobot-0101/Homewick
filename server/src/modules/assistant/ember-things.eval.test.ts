@@ -123,7 +123,7 @@ const CASES: Case[] = [
       const options = data.options as { total: string; withinBudget: boolean | string | null; stops: string[] }[];
       expect(options.length).toBeGreaterThan(0);
       for (const o of options) {
-        expect(o.total).toMatch(/^£\d+(\.\d\d)?( including estimates)?$/);
+        expect(o.total).toMatch(/^(About )?£\d+(\.\d\d)?( for [a-z]+)?(, not counting .+)?$/);
         if (o.withinBudget === true) expect(pounds(o.total)!).toBeLessThanOrEqual(40);
       }
     },
@@ -230,7 +230,7 @@ const CASES: Case[] = [
       expect(ev).toMatchObject({ title: 'Aladdin Pantomime (fictional)', credits: ['datathistle'] });
       expect(listing!.start).toBe('18:00');
       // Every £ on the plan cards is the planner's own total for that option.
-      const totals = new Map((data as unknown as PlanData).options.map((o) => [o.option, o.total.replace(/ including estimates$/, '')]));
+      const totals = new Map((data as unknown as PlanData).options.map((o) => [o.option, o.total]));
       for (const p of plans) expect(p.total).toBe(totals.get(p.optionId));
     },
   },
@@ -432,7 +432,7 @@ describe('Ember things-to-do evaluation (fixture household and catalogue, script
     expect(seen.length, c.prompt).toBe(2);
     for (const a of picks) {
       if (a.pick!.type === 'plan') {
-        expect(a.pick!.plan!.total).toMatch(/^£\d+(\.\d\d)?$/);
+        expect(a.pick!.plan!.total).toMatch(/^(About )?£\d+(\.\d\d)?( for [a-z]+)?(, not counting .+)?$/);
         continue;
       }
       if (a.pick!.type === 'event') {

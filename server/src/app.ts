@@ -14,7 +14,7 @@ import { providerMigrations, registerProviders } from './core/providers/service.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -24,7 +24,7 @@ import { loadConfig, type Config } from './core/config.js';
 import { parseTrustProxy, redactLogUrl } from './core/proxy.js';
 import { installNetworkGuard, prepareDemoDataDir } from './core/demo.js';
 import { registerDemoGuard } from './core/demo-guard.js';
-import { openDb, runMigrations } from './core/db.js';
+import { openDb, optimiseDb, runMigrations } from './core/db.js';
 import { DB_FILE_NAME, prepareDatabaseFile } from './core/datafile.js';
 import { legacyEnvUse } from './core/env.js';
 import { createBus } from './core/bus.js';
@@ -107,6 +107,14 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     // A request has half an hour to arrive in full (a large video over a slow home connection), then its
     // connection is closed: nobody can hold one open for ever by sending a request a byte at a time.
     requestTimeout: 30 * 60_000,
+    // Not a line for every request: a wall display and a few phones make tens of thousands a day, which fills a
+    // Raspberry Pi's card with logs nobody reads. Failed and slow requests are still logged (below).
+    logController: new LogController({ disableRequestLogging: true }),
+  });
+  app.addHook('onResponse', async (req, reply) => {
+    const ms = reply.elapsedTime;
+    if (reply.statusCode >= 500) req.log.error({ req, statusCode: reply.statusCode, ms: Math.round(ms) }, 'request failed');
+    else if (ms > 3_000 && !(req.url.split('?')[0] ?? '').startsWith('/api/stream')) req.log.warn({ req, statusCode: reply.statusCode, ms: Math.round(ms) }, 'slow request');
   });
   // One spelling per address. The router decodes %-escapes before it matches a route, but the sign-in,
   // licensing and area checks read the address as sent, so "/%61pi/members" would reach /api/members
@@ -172,6 +180,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   }
   try {
     runMigrations(db, migrations);
+    optimiseDb(db, true);
   } catch (err) {
     if (startup?.backup) app.log.error(`A database update failed. The backup made just before it is ${startup.backup.manifest.name}: see "Going back to the previous version" in docs/INSTALL.md.`);
     db.close();
@@ -197,20 +206,28 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
       jobTable.push(name);
       if (config.disableJobs) return;
       const area = jobModule(name);
+      // A job that is still running when its next turn comes (a slow calendar feed, an outside service timing out)
+      // is not started a second time: the turn is skipped.
+      let running = false;
       const run = async () => {
+        if (running) return;
         if (area && !opts?.runWhenOff && !app.moduleEnabled(area)) return;
         // A Plus job is paused while this edition does not include it (its settings are kept).
         if (!jobAllowed(app, name)) return;
+        running = true;
         try {
           await fn();
         } catch (err) {
           app.log.error({ err, job: name }, 'background job failed');
+        } finally {
+          running = false;
         }
       };
       const t = setInterval(run, ms);
       t.unref();
       timers.push(t);
-      if (opts?.runAtStart) setTimeout(run, 2_000).unref();
+      // Jobs that run at start are spread over the first half-minute rather than all firing together.
+      if (opts?.runAtStart) setTimeout(run, 2_000 + Math.floor(Math.random() * 28_000)).unref();
     },
   };
 
@@ -331,6 +348,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   app.addHook('onClose', async () => {
     timers.forEach(clearInterval);
     bus.close();
+    optimiseDb(db);
     db.close();
   });
 

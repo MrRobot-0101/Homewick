@@ -768,6 +768,20 @@ export function dayWord(date: string): string {
   return new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 }
 
+/** "Sat 19 Dec": how Homewick writes a day in the app (never year-month-day, never 19/12). */
+export function dayShort(date: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).formatToParts(new Date(`${date}T12:00:00Z`));
+  const get = (t: string) => parts.find((x) => x.type === t)?.value ?? '';
+  return `${get('weekday')} ${get('day')} ${get('month')}`;
+}
+
+/** A clock time the way the household reads it: "14:30", or "2:30 pm" when the household chose 12-hour times. */
+export function clockLabel(hhmm: string, timeFormat: '12h' | '24h'): string {
+  if (timeFormat !== '12h') return hhmm;
+  const h = Number(hhmm.slice(0, 2));
+  return `${h % 12 === 0 ? 12 : h % 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
+}
+
 /** UTC instant of a local clock time on the plan's date. */
 export function instantOf(date: string, hhmm: string, timezone: string): string {
   return zonedToUtc(timezone, date, hhmm).toISOString();

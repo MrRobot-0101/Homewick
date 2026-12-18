@@ -70,11 +70,17 @@ function useOverflowWatch(ref: RefObject<HTMLElement>, canShrink: boolean): void
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!canShrink) return;
-    const id = window.setInterval(() => {
+    // Every second for the first minute (fonts, photos and data settle), then every ten seconds.
+    let n = 0;
+    let id = 0;
+    const look = () => {
       const el = ref.current;
       if (el && overflows(el)) setTick((t) => t + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
+      n += 1;
+      id = window.setTimeout(look, n < 60 ? 1000 : 10_000);
+    };
+    id = window.setTimeout(look, 1000);
+    return () => window.clearTimeout(id);
   }, [ref, canShrink]);
 }
 

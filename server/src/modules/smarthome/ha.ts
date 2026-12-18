@@ -538,6 +538,14 @@ export class HaClient {
     const s = this.socket;
     this.socket = null;
     this.socketAuthed = false;
+    // Whatever was waiting for an answer on this socket is told it failed, so nothing waits for ever.
+    for (const settle of this.pending.values()) {
+      try {
+        settle({ success: false });
+      } catch {
+        /* the waiting code handles its own failure */
+      }
+    }
     this.pending.clear();
     if (this.stableTimer) clearTimeout(this.stableTimer);
     this.stableTimer = null;

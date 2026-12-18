@@ -48,10 +48,13 @@ const listQuery = z.object({
   saved: bool,
   includeHidden: bool,
   includeCancelled: bool,
+  group: bool,
+  lead: z.preprocess(blank, z.enum(['earliest', 'nearest']).optional()),
   limit: z.preprocess(blank, z.coerce.number().int().min(1).max(500).optional()),
 });
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/, 'Not an event id') });
 const markBody = z.object({ on: z.boolean() });
+const bulkHideBody = z.object({ ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{6,64}$/)).min(1).max(100), on: z.boolean() }).strict();
 const prefsBody = z
   .object({
     home: z.object({ label: z.string().trim().max(80), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional(),
@@ -160,6 +163,22 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
       return svc.get(id, viewerOf(req))!;
     });
   }
+
+  // Hide (or show again) every listing of a grouped card in one request, so a lost connection cannot leave it half hidden.
+  // Every id must be a listing this person may see; if one is not, nothing changes.
+  app.put('/api/discover/local/hidden', async (req): Promise<{ ids: string[]; on: boolean }> => {
+    const memberId = memberOnly(req);
+    const { ids, on } = parse(bulkHideBody, req.body ?? {});
+    const unique = [...new Set(ids)];
+    const viewer = viewerOf(req);
+    for (const id of unique) if (!svc.get(id, viewer)) throw notFound('One of those events is no longer listed');
+    const at = nowIso();
+    app.db.transaction(() => {
+      for (const id of unique) svc.store.setMark(id, memberId, 'hidden', on, at);
+    })();
+    app.bus.publish('discover');
+    return { ids: unique, on };
+  });
 
   /* ── Add to the household calendar (always an explicit action) ── */
 

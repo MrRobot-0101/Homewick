@@ -165,6 +165,12 @@
 .house-attention__item::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--info); }
 .house-attention__item--overdue::before { background: var(--danger); }
 .house-attention__item--soon::before { background: var(--warning); }
+/* Late work is the loudest thing on the page: a heavier edge and a tinted card. */
+.house-attention__item--overdue { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
+.house-attention__item--overdue::before { width: 6px; }
+/* Coming up: smaller and plainer, so it reads as planning rather than a to-do. */
+.house-attention--quiet .house-attention__item { min-height: 48px; padding: var(--space-2) var(--space-4); box-shadow: none; background: var(--surface-2, var(--surface)); }
+.house-attention--quiet .house-attention__item::before { width: 3px; background: var(--border-strong); }
 .house-attention__item:hover { text-decoration: none; border-color: var(--border-strong); box-shadow: var(--shadow-2); }
 .house-attention__text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.35; }
 .house-attention__text strong { font-weight: 650; }
@@ -378,3 +384,7 @@
 .house .h-segmented button { min-height: 44px; }
 .house .h-chip--clickable { min-height: 44px; }
 .house .house-callchip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+/* Demo: numbers are examples, not links. */
+.house-callbtn.is-example, .house-callchip.is-example { cursor: default; }
+.house-address__sample { display: block; font-size: var(--text-sm); color: var(--text-2); }

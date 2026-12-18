@@ -556,7 +556,11 @@ function headlineFor(facts: BriefingFacts): string {
   } else {
     const events = facts.days[0]?.events ?? [];
     const first = events.find((e) => !e.allDay && e.time) ?? events[0];
+    const allDayCount = events.filter((e) => e.allDay || !e.time).length;
+    const timedCount = events.length - allDayCount;
     if (events.length === 0) parts.push(`Nothing in the calendar ${dayWord}.`);
+    // Both kinds: say so in the same split the wall display shows ("3 timed · 1 all day"), so the two never disagree.
+    else if (timedCount > 0 && allDayCount > 0) parts.push(`${timedCount} timed · ${allDayCount} all day ${dayWord}, starting with ${first.title} at ${t(first.time!)}.`);
     else if (first.allDay || !first.time) parts.push(`${plural(events.length, 'thing')} ${dayWord}, including ${first.title}.`);
     else parts.push(`${plural(events.length, 'thing')} ${dayWord}${events.length > 1 ? ', starting with' : ':'} ${first.title} at ${t(first.time)}.`);
   }

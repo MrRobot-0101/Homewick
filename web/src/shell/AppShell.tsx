@@ -41,6 +41,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const onAssistant = pathname.startsWith('/assistant');
+  // Today carries its own "Ask Ember" action, so the header does not offer a second one there (one default route on the first screen).
+  const onToday = pathname === '/';
   // Ember's button only for people who can use it (household on, and a child only once approved).
   const emberStatus = useAssistantStatus(Boolean(me) && !isDisplay);
   const showEmber = !onAssistant && Boolean(me) && !isDisplay && emberStatus.data?.available === true;
@@ -91,7 +93,7 @@ export function AppShell() {
           <strong className={householdNameSize(status.householdName)}>{status.householdName}</strong>
         </NavLink>
         <div className="shell__topactions">
-          {showEmber && (
+          {showEmber && !onToday && (
             <button className="shell__ember-top" aria-label="Ask Ember" onClick={() => navigate('/assistant')}>
               <Ember size={34} mood="idle" />
             </button>
@@ -100,7 +102,7 @@ export function AppShell() {
           <LocationIndicator />
           {!isDisplay && <SearchButton shortcuts={false} />}
           <NotificationBell />
-          <NavLink to="/settings/profile" aria-label="My profile" className="shell__me-top">
+          <NavLink to="/settings/profile" aria-label={`My profile, ${status.householdName}`} title={status.householdName} className="shell__me-top">
             <Avatar member={me} size={34} />
           </NavLink>
         </div>

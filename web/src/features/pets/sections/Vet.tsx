@@ -11,6 +11,7 @@ import { AttachmentCount, Attachments } from '../../attachments/Attachments';
 import { petsApi, usePetsAction } from '../api';
 import { RECORD_KINDS, dayLabel, daysFromToday, numberFrom, pounds, relativeDays, timeLabel, todayIso, yearLabel } from '../format';
 import { Pill } from '../parts';
+import { PhoneLink } from '../../demo';
 
 export function VetSection({ profile }: { profile: PetProfile }) {
   const { isAdult, isDisplay } = useAuth();
@@ -153,13 +154,13 @@ export function VetSection({ profile }: { profile: PetProfile }) {
           Appointments
         </SectionTitle>
         {pet.vet.phone && (
-          <a href={`tel:${pet.vet.phone.replace(/[^\d+]/g, '')}`} className="pets-callvet">
+          <PhoneLink href={`tel:${pet.vet.phone.replace(/[^\d+]/g, '')}`} label="Call the vet" className="pets-callvet">
             <Phone size={18} aria-hidden />
             <span>
               <strong>Call {pet.vet.name || 'the vet'}</strong>
               <span>{pet.vet.phone}</span>
             </span>
-          </a>
+          </PhoneLink>
         )}
         {appointments.length === 0 ? (
           <Card>

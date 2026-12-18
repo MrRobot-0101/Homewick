@@ -191,6 +191,43 @@ export interface LocalEvent {
   hidden: boolean;
   /** Household calendar event made from this one, when someone added it. */
   calendarEventId: ID | null;
+  /**
+   * Grouped lists only (`group: true`): the same film, class or show listed at other venues or on other days, nearest
+   * first (or soonest first, with `lead: 'earliest'`). This event is the lead listing.
+   */
+  alsoAt?: LocalEventShowing[];
+  /** Grouped lists only: format or screening tags in this listing's title ("IMAX", "Subtitled"), when there are any. */
+  format?: string | null;
+}
+
+/** Another listing of a grouped event (see `LocalEvent.alsoAt`). */
+export interface LocalEventShowing {
+  id: ID;
+  /** This listing's own title, with its format tag ("North Star (Subtitled)"). */
+  title: string;
+  /** Format or screening tags found in the title ("IMAX", "Subtitled"), when there are any. */
+  format: string | null;
+  venue: string;
+  town: string;
+  startDate: IsoDate;
+  endDate: IsoDate;
+  startTime: string | null;
+  endTime: string | null;
+  allDay: boolean;
+  distanceKm: number | null;
+  distanceApprox: boolean;
+  free: boolean;
+  priceMin: number | null;
+  priceMax: number | null;
+  currency: string;
+  /** This listing's own source credit and links. */
+  sources: LocalEventSourceLink[];
+  credits: string[];
+  url: string;
+  bookingUrl: string | null;
+  status: LocalEventStatus;
+  saved: boolean;
+  calendarEventId: ID | null;
 }
 
 export type LocalEventWhen = 'all' | 'this-weekend' | 'next-weekend' | 'this-month';
@@ -210,6 +247,10 @@ export interface LocalEventQuery {
   saved?: boolean;
   includeHidden?: boolean;
   includeCancelled?: boolean;
+  /** One card per title: other venues and days of the same thing go under `alsoAt` (and `total` counts cards). */
+  group?: boolean;
+  /** With `group`: which showing leads a card. 'earliest' for a by-date list (and the cards sort by that time), 'nearest' (the default) for a by-category list. */
+  lead?: 'earliest' | 'nearest';
   limit?: number;
 }
 

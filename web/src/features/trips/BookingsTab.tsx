@@ -12,6 +12,7 @@ import { BookingEditor, type BookingTarget } from './BookingEditor';
 import { bookingMeta, dateLabel, dayLabel, inDays, linkHost, money, useToday } from './format';
 import { People, Pill } from './parts';
 import { safeHref } from '../../lib/safeLink';
+import { PhoneLink } from '../demo';
 
 /** "Sat 24 Jul, 06:40 → 09:35" / "Sat 24 Jul → Sat 31 Jul". */
 function whenLine(b: TripBooking): string | null {
@@ -153,9 +154,9 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
       {(booking.contactPhone || booking.contactUrl) && (
         <div className="trips-contact">
           {booking.contactPhone && (
-            <a className="trips-contact__btn" href={`tel:${booking.contactPhone.replace(/[^\d+]/g, '')}`}>
+            <PhoneLink href={`tel:${booking.contactPhone.replace(/[^\d+]/g, '')}`} label="Call" className="trips-contact__btn">
               <Phone size={18} aria-hidden /> {booking.contactPhone}
-            </a>
+            </PhoneLink>
           )}
           {booking.contactUrl && (
             <a className="trips-contact__btn" href={safeHref(booking.contactUrl)} target="_blank" rel="noopener noreferrer">

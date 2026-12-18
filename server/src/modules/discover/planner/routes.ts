@@ -233,11 +233,13 @@ export function registerPlanner(
   });
   app.post('/api/discover/plans/:id/feedback', async (req): Promise<Plan> => {
     const v = viewer(req);
-    return planner.feedback(params(req), parse(feedbackSchema, req.body), v, req, (row, option, member) => {
+    return planner.feedback(params(req), parse(feedbackSchema, req.body), v, req, (row, option) => {
       const r = planner.store.request(row);
       const members = app.listMembers().filter((m) => r.memberIds.includes(m.id));
       const children = members.filter((m) => m.role === 'child').length + r.guests.children;
-      challenges.countOuting({ id: row.id, request: r, date: row.plan_date, title: row.title }, option, member, members.length - members.filter((m) => m.role === 'child').length + r.guests.adults, children);
+      const outcomes = (planner.store.q.allFeedback.all(row.id) as { member_id: string; outcome: string }[]).map((f) => ({ memberId: f.member_id, went: f.outcome === 'went' }));
+      const adultsOnly = r.modes.some((m) => MODES.find((x) => x.mode === m)?.adultsOnly);
+      challenges.countOuting({ id: row.id, request: r, date: row.plan_date, ownerId: row.owner_id, sharedWith: planner.store.json<string[]>(row.shared_with, []), private: row.private === 1, adultsOnly }, option, outcomes, members.length - members.filter((m) => m.role === 'child').length + r.guests.adults, children);
     });
   });
   app.get('/api/discover/memories', async (req) => {
@@ -282,7 +284,7 @@ export function registerPlanner(
   });
 
   /* ── Challenges ── */
-  app.get('/api/discover/challenges', async (req) => challenges.list(viewer(req).memberId));
+  app.get('/api/discover/challenges', async (req) => challenges.list(viewer(req).memberId, viewer(req).role));
   app.post('/api/discover/challenges', async (req) => {
     const v = viewer(req);
     return challenges.create(parse(challengeInput, req.body), v.memberId, v.role);

@@ -7,6 +7,9 @@ import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useMembers } from '../../../lib/hooks';
 import { Button, Checkbox, confirmDialog, EmptyState, Field, LoadingBlock, MemberPicker, Modal, TextArea, toast, toastError } from '../../../ui';
+import { format } from 'date-fns';
+import { clockLabel, headCount, priceLabel } from './format';
+import { useSettings, useTimeFormatter } from '../../../lib/hooks';
 import { pounds, useCancelPlan, useConfirm, useConfirmPreview, useEditPlan, useFeedback, usePlan, useSharePlan, useUndoPlan, useVote } from './data';
 import { ShortForm } from './PlanStart';
 import { MoneyBreakdown, Timeline } from './Timeline';
@@ -18,7 +21,7 @@ const SOURCE_WORD = { you: 'you said', profile: 'from your profile', settings: '
 
 function OptionCard({ plan, option, chosen, onChoose, onVote, me }: { plan: Plan; option: PlanOption; chosen: boolean; onChoose: () => void; onVote: (v: 'yes' | 'maybe' | 'no') => void; me: string | null }) {
   const v = plan.votes[option.id];
-  const total = option.money.confirmedMinor + option.money.estimatedMinor;
+  const tf = useSettings()?.timeFormat ?? '24h';
   const shared = plan.sharedWith.length > 0;
   return (
     <li className={clsx('pln-option', chosen && 'is-chosen')}>
@@ -26,8 +29,7 @@ function OptionCard({ plan, option, chosen, onChoose, onVote, me }: { plan: Plan
         <strong className="pln-option__title">{option.stops.some((s) => s.hidden) ? 'Mystery day out' : option.title}</strong>
         <span className="pln-option__reason">{option.reason}</span>
         <span className="pln-option__facts">
-          Leave {option.leaveAt} · home {option.returnAt} · {pounds(total)}
-          {option.money.unknown.length ? ' + unknowns' : ''}
+          Leave {clockLabel(option.leaveAt, tf)} · home {clockLabel(option.returnAt, tf)} · {priceLabel(option.money, headCount(plan.request))}
           {option.money.withinBudget === 'uncertain' && ' · may fit budget'}
         </span>
       </button>
@@ -54,7 +56,8 @@ function ConfirmSheet({ plan, option, preview, onClose }: { plan: Plan; option: 
   const [accept, setAccept] = useState(false);
   const blocking = preview.problems.filter((p) => p.blocking);
   const warnings = preview.problems.filter((p) => !p.blocking);
-  const fmt = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const time = useTimeFormatter();
+  const fmt = (iso: string) => `${format(new Date(iso), 'EEE d MMM')}, ${time(iso)}`;
   return (
     <Modal
       open
@@ -116,7 +119,16 @@ function FeedbackPanel({ plan }: { plan: Plan }) {
   const [verdict, setVerdict] = useState<PlanFeedbackVerdict | undefined>();
   const [reasons, setReasons] = useState<PlanFeedbackReason[]>([]);
   const [memory, setMemory] = useState('');
-  if (plan.status === 'done') return <p className="pln-note">Thanks: you said you went.</p>;
+  const [again, setAgain] = useState(false);
+  // Changing your mind is allowed: the challenge count follows your last answer.
+  if (plan.status === 'done' && !again) {
+    return (
+      <p className="pln-note">
+        Thanks: you said you went.{' '}
+        <button type="button" className="dsc-textlink" onClick={() => setAgain(true)}>Change my answer</button>
+      </p>
+    );
+  }
   return (
     <section className="pln-feedback" aria-labelledby="pln-fb">
       <h3 id="pln-fb" className="pln-h3">How did it go? (optional)</h3>
@@ -150,7 +162,7 @@ function FeedbackPanel({ plan }: { plan: Plan }) {
               <TextArea rows={2} maxLength={1000} value={memory} onChange={(e) => setMemory(e.target.value)} />
             </Field>
           )}
-          <Button variant="primary" loading={fb.isPending} onClick={() => fb.mutate({ outcome, verdict, reasons, memory: memory || undefined }, { onSuccess: () => toast('Thanks', 'success') })}>
+          <Button variant="primary" loading={fb.isPending} onClick={() => fb.mutate({ outcome, verdict, reasons, memory: memory || undefined }, { onSuccess: () => { toast('Thanks', 'success'); setAgain(false); } })}>
             Save
           </Button>
           <p className="pln-small">A cancelled or missed outing never counts against anything.</p>
@@ -347,7 +359,7 @@ export function PlanView() {
             </p>
           )}
           {option.rainyAlternative && <p className="pln-note">If it rains: {option.rainyAlternative.title} is indoors and fits the same day.</p>}
-          <MoneyBreakdown option={option} budgetMinor={p.request.budgetMinor} />
+          <MoneyBreakdown option={option} budgetMinor={p.request.budgetMinor} people={headCount(p.request)} />
           {(option.checks.length > 0 || option.uncertainty.length > 0) && (
             <section className="pln-checks" aria-labelledby="pln-checks">
               <h3 id="pln-checks" className="pln-h3">Still to check</h3>
@@ -370,7 +382,7 @@ export function PlanView() {
               </Button>
             </div>
           )}
-          {!adult && open && <p className="pln-small">A grown-up adds plans to the calendar.</p>}
+          {!adult && open && <p className="pln-small">{role === 'child' ? 'This plan is not on the calendar yet. A grown-up has to add it.' : 'A grown-up adds plans to the calendar.'}</p>}
         </section>
       )}
 

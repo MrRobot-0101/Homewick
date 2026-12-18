@@ -301,6 +301,8 @@ export function registerContacts(ctx: HouseCtx, settings: SettingsStore): Contac
       address: display ? addressForDisplay(address, settings.get().displayAddress) : address,
       numbers: adult ? numbers : numbers.filter((n) => !n.adultsOnly && n.number !== ''),
       places: adult ? places : places.filter((p) => !p.adultsOnly && p.where !== ''),
+      // A public demo shows these as examples; the web app renders them as text, never as links.
+      ...(app.config.demo ? { demo: true } : {}),
     };
   }
 

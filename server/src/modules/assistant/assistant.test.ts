@@ -949,6 +949,20 @@ describe('assistant module', () => {
       expect(text).toContain('- All day: School fair');
       expect(headline).toBe('1 thing today, including School fair.');
     });
+
+    it('splits timed and all-day events in the headline the way the wall display does', async () => {
+      stubServices(t, {
+        events: [
+          occurrence({ id: 'a', title: 'School fair', start: '2026-06-08', end: '2026-06-08', allDay: true }),
+          occurrence({ id: 'b', title: 'Dentist', start: '2026-06-08T09:00:00.000Z', end: '2026-06-08T09:30:00.000Z' }),
+          occurrence({ id: 'c', title: 'Football', start: '2026-06-08T15:00:00.000Z', end: '2026-06-08T16:00:00.000Z' }),
+        ],
+      });
+      const facts = await gatherFacts(t.app, { kind: 'morning', memberId: null, now: NOW });
+      const { headline } = composeRules(facts);
+      expect(headline).toContain('2 timed · 1 all day today, starting with Dentist');
+      expect(headline).not.toContain('3 things');
+    });
   });
 
   describe('scheduled jobs', () => {

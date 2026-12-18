@@ -15,6 +15,11 @@
 .shell__topbrand strong.is-name-xxs { font-size: 0.6875rem; line-height: 1.08; }
 .shell__topbrand:hover { text-decoration: none; }
 .shell__topactions { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-left: auto; }
+@media (max-width: 479px) {
+  /* Small phones: the household icon alone links home. The full name is on the profile button (its label and tooltip) and never cut short here. */
+  .shell__topbrand strong { display: none; }
+  .shell__topbrand { flex: 0 0 auto; }
+}
 @media (max-width: 359px) {
   /* Every pixel counts on the narrowest phones: the name alone links home, and the 44px buttons space themselves. */
   .shell__topbrand .logo { display: none; }

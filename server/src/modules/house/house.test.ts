@@ -1067,6 +1067,21 @@ describe('summary', () => {
     expect(s.body.checklist.done).toBe(0);
   });
 
+  it('separates what needs attention from what is only coming up', async () => {
+    await t.api('POST', '/api/house/jobs', { templateKey: 'boiler-service', nextDue: plusDays(-10) });
+    await t.api('POST', '/api/house/jobs', { title: 'Sweep the chimney', intervalMonths: 12, nextDue: plusDays(6) });
+    // A deal ending in about five months is inside the six-month window, but it is not urgent.
+    const mortgage = await t.api('POST', '/api/house/mortgage/parts', { lender: 'Halifax', balance: 150_000, fixedEnds: plusDays(150) });
+    expect(mortgage.status).toBe(200);
+    const s = (await t.api<HouseSummary>('GET', '/api/house/summary')).body;
+    const horizon = (kind: string, severity?: string) => s.attention.find((a) => a.kind === kind && (!severity || a.severity === severity))?.horizon;
+    expect(s.attention.find((a) => a.kind === 'maintenance' && a.severity === 'overdue')!.horizon).toBe('now');
+    expect(s.attention.find((a) => a.title === 'Sweep the chimney')!.horizon).toBe('now');
+    expect(horizon('mortgage')).toBe('later');
+    // Overdue work still comes first.
+    expect(s.attention[0].severity).toBe('overdue');
+  });
+
   it('puts the most pressing things first', async () => {
     const overdue = await t.api<HouseJob>('POST', '/api/house/jobs', { templateKey: 'boiler-service', nextDue: plusDays(-10) });
     const soon = await t.api<HouseJob>('POST', '/api/house/jobs', { title: 'Sweep the chimney', intervalMonths: 12, nextDue: plusDays(6) });
