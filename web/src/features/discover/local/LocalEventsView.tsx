@@ -16,13 +16,22 @@ import { EventsMonth } from './EventsMonth';
 import { CatalogueNote, useCatalogueStatus } from './CatalogueNote';
 import { EVENT_GROUP_LABEL, groupEvents, LOCAL_CATEGORY_LABEL } from './format';
 import { LocalEventCard } from './LocalEventCard';
+import { useKeepScroll } from './scroll';
 
 export type LocalSection = 'whats-on' | 'days-out' | 'food-drink' | 'date-nights' | 'saved' | 'calendar';
 
-type WhenKey = 'all' | 'this-weekend' | 'next-weekend' | 'this-month' | 'dates';
-const WHEN_KEYS: readonly WhenKey[] = ['all', 'this-weekend', 'next-weekend', 'this-month', 'dates'];
+type WhenKey = 'all' | 'today' | 'this-weekend' | 'next-weekend' | 'this-month' | 'dates';
+const WHEN_KEYS: readonly WhenKey[] = ['all', 'today', 'this-weekend', 'next-weekend', 'this-month', 'dates'];
+/** In easy reach, above the list. */
+const QUICK_WHEN: { value: WhenKey; label: string }[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'this-weekend', label: 'This weekend' },
+  { value: 'dates', label: 'Pick dates' },
+];
+/** Every range, under All filters. */
 const WHEN_OPTIONS: { value: WhenKey; label: string }[] = [
   { value: 'all', label: 'Coming up' },
+  { value: 'today', label: 'Today' },
   { value: 'this-weekend', label: 'This weekend' },
   { value: 'next-weekend', label: 'Next weekend' },
   { value: 'this-month', label: 'This month' },
@@ -80,7 +89,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
   const [params, setParams] = useUrlState();
   const today = toIso(new Date());
   const [adding, setAdding] = useState<LocalEvent | null>(null);
-  const [showMore, setShowMore] = useState(() => Boolean(params.get('near') || params.get('budget') || params.get('free')));
+  const [showMore, setShowMore] = useState(() => Boolean(params.get('near') || params.get('budget') || params.get('free') || params.get('cat') || ['next-weekend', 'this-month'].includes(params.get('when') ?? '')));
 
   const when = oneOf(params.get('when'), WHEN_KEYS, 'all');
   const cat = spec.chips ? oneOf(params.get('cat'), ['all', ...spec.chips] as const, 'all') : 'all';
@@ -94,6 +103,14 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
   const rawTo = params.get('to');
   const month = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : today.slice(0, 7);
 
+  const catalogue = useCatalogueStatus(role !== null && role !== 'display');
+  // Grouped by category when the list has every category in it. The default on Homewick Cloud (where the regional
+  // catalogue fills the list); by date elsewhere, as before. Either way the family can switch.
+  const groupable = GROUPABLE.has(section) && cat === 'all';
+  const layout: Layout = oneOf(params.get('layout'), ['grouped', 'date'] as const, catalogue.data?.active ? 'grouped' : 'date');
+  // By date, a card leads with its earliest showing and cards sort by that time; by category, with the nearest.
+  const lead = groupable && layout === 'grouped' ? 'nearest' : 'earliest';
+
   const query = useMemo<LocalEventQuery>(() => {
     const out: LocalEventQuery = { ...spec.fixed };
     if (section === 'calendar') {
@@ -101,7 +118,10 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
       const [y, m] = month.split('-').map(Number);
       out.to = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
     } else if (section !== 'saved') {
-      if (when === 'dates') {
+      if (when === 'today') {
+        out.from = today;
+        out.to = today;
+      } else if (when === 'dates') {
         if (isIsoDate(rawFrom)) out.from = rawFrom;
         if (isIsoDate(rawTo)) out.to = rawTo;
       } else if (when !== 'all') out.when = when as LocalEventWhen;
@@ -115,11 +135,14 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
     }
     if (q.trim()) out.q = q.trim();
     // One card per film, class or show; its other venues and days are listed on the card.
-    if (section !== 'calendar' && section !== 'saved') out.group = true;
+    if (section !== 'calendar' && section !== 'saved') {
+      out.group = true;
+      out.lead = lead;
+    }
     // Long lists are trimmed (the count says so); Days Out filters on the client, so it takes them all.
     if (section !== 'calendar' && !(section === 'days-out' && cat === 'all')) out.limit = 150;
     return out;
-  }, [spec.fixed, section, month, when, rawFrom, rawTo, cat, free, near, budget, people, q]);
+  }, [spec.fixed, section, month, today, when, rawFrom, rawTo, cat, free, near, budget, people, q, lead]);
 
   const { access, loading: licenceLoading } = useFeature('discover.localIntegrations');
   const locked = !licenceLoading && access !== 'full';
@@ -131,16 +154,16 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
     return all;
   }, [list.data, section, cat]);
 
-  const catalogue = useCatalogueStatus(role !== null && role !== 'display');
-  // Grouped by category when the list has every category in it. The default on Homewick Cloud (where the regional
-  // catalogue fills the list); by date elsewhere, as before. Either way the family can switch.
-  const groupable = GROUPABLE.has(section) && cat === 'all';
-  const layout: Layout = oneOf(params.get('layout'), ['grouped', 'date'] as const, catalogue.data?.active ? 'grouped' : 'date');
   const groups = useMemo(() => (groupable && layout === 'grouped' ? groupEvents(events) : null), [groupable, layout, events]);
 
   const homeKnown = prefs.data ? prefs.data.home.latitude !== null : true;
   const units = settings?.units ?? 'metric';
-  const filtersOn = Boolean(near || free || budget !== null || q || cat !== 'all' || (when !== 'all' && section !== 'calendar'));
+  const ranged = section !== 'calendar' && section !== 'saved';
+  // Filters under "All filters" (the search words are not counted: they have their own box).
+  const activeCount = [near, free, budget !== null, cat !== 'all', when !== 'all' && ranged].filter(Boolean).length;
+  const filtersOn = activeCount > 0 || Boolean(q);
+
+  useKeepScroll(!locked && !list.isPending && events.length > 0);
 
   const submitSearch = (ev: FormEvent) => {
     ev.preventDefault();
@@ -170,15 +193,31 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
           <Button type="submit" variant="secondary">
             Search
           </Button>
-          <Button variant="ghost" icon={<SlidersHorizontal size={18} />} aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
-            <span className="lev-hide-sm">Filters</span>
+          <Button variant="ghost" icon={<SlidersHorizontal size={18} />} aria-expanded={showMore} aria-controls="lev-more" onClick={() => setShowMore((v) => !v)}>
+            <span className="lev-filters-label">
+              All filters
+            </span>
+            {activeCount > 0 && (
+              <span className="lev-count" aria-label={`${activeCount} active`}>
+                {activeCount}
+              </span>
+            )}
           </Button>
         </form>
 
-        {section !== 'calendar' && section !== 'saved' && (
-          <FilterChips label="When" options={WHEN_OPTIONS} value={when} onChange={(v) => setParams(v === 'dates' ? { when: v, from: rawFrom ?? today, to: rawTo ?? today } : { when: v === 'all' ? null : v, from: null, to: null })} />
+        {ranged && (
+          <FilterChips
+            label="When"
+            options={QUICK_WHEN}
+            value={when}
+            onChange={(v) => {
+              // Pressing the chosen one again goes back to "Coming up".
+              if (v === when) setParams({ when: null, from: null, to: null });
+              else setParams(v === 'dates' ? { when: v, from: rawFrom ?? today, to: rawTo ?? today } : { when: v, from: null, to: null });
+            }}
+          />
         )}
-        {when === 'dates' && section !== 'calendar' && section !== 'saved' && (
+        {when === 'dates' && ranged && (
           <div className="dsc-dates">
             <Field label="From">
               <TextInput type="date" value={isIsoDate(rawFrom) ? rawFrom : today} min={today} onChange={(e) => isIsoDate(e.target.value) && setParams({ from: e.target.value, to: rawTo && rawTo >= e.target.value ? rawTo : e.target.value })} />
@@ -188,17 +227,18 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
             </Field>
           </div>
         )}
-        {spec.chips && (
-          <FilterChips
-            label="Category"
-            options={[{ value: 'all' as const, label: 'All' }, ...spec.chips.map((c) => ({ value: c, label: LOCAL_CATEGORY_LABEL[c] }))]}
-            value={cat}
-            onChange={(v) => setParams({ cat: v === 'all' ? null : v })}
-          />
-        )}
 
         {showMore && (
-          <div className="lev-more">
+          <div className="lev-more" id="lev-more">
+            {ranged && <FilterChips label="Dates" options={WHEN_OPTIONS} value={when} onChange={(v) => setParams(v === 'dates' ? { when: v, from: rawFrom ?? today, to: rawTo ?? today } : { when: v === 'all' ? null : v, from: null, to: null })} />}
+            {spec.chips && (
+              <FilterChips
+                label="Category"
+                options={[{ value: 'all' as const, label: 'All categories' }, ...spec.chips.map((c) => ({ value: c, label: LOCAL_CATEGORY_LABEL[c] }))]}
+                value={cat}
+                onChange={(v) => setParams({ cat: v === 'all' ? null : v })}
+              />
+            )}
             <Field label="Distance from home" hint={!homeKnown ? 'Set your home in Discover settings.' : undefined}>
               <Select value={near} disabled={!homeKnown} onChange={(e) => setParams({ near: e.target.value || null })}>
                 <option value="">Anywhere in our area</option>
@@ -218,6 +258,11 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
               </Field>
             </div>
             <Switch checked={free} onChange={(v) => setParams({ free: v ? '1' : null })} label="Free events only" />
+            {filtersOn && (
+              <Button variant="ghost" onClick={clearAll}>
+                Clear all{activeCount > 0 ? ` (${activeCount})` : ''}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -246,7 +291,12 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
           }
           action={
             filtersOn ? (
-              <Button onClick={clearAll}>Clear filters</Button>
+              <div className="lev-empty-actions">
+                {when !== 'all' && ranged && <Button onClick={() => setParams({ when: null, from: null, to: null })}>Widen dates</Button>}
+                <Button variant={when !== 'all' && ranged ? 'secondary' : 'primary'} onClick={clearAll}>
+                  Clear filters
+                </Button>
+              </div>
             ) : isAdmin && section !== 'saved' ? (
               <Link className="h-btn h-btn--secondary h-btn--md" to="/discover/sources">
                 <Settings2 size={18} aria-hidden="true" />

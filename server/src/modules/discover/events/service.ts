@@ -304,7 +304,7 @@ export function createEventService(app: FastifyInstance) {
     }
     out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
     // Saved lists stay one row per listing: each was saved on its own.
-    const shown = q.group && !q.saved ? groupShowings(out) : out;
+    const shown = q.group && !q.saved ? groupShowings(out, q.lead ?? 'nearest') : out;
     const limit = Math.min(MAX_LIST, q.limit ?? MAX_LIST);
     return { events: shown.slice(0, limit), total: shown.length, from, to };
   }

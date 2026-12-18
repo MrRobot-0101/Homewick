@@ -18,6 +18,7 @@ import type {
 import { api, apiRequest, qs } from '../../../lib/api';
 import { withParentPin } from '../../auth/ParentPin';
 import { toast, toastError } from '../../../ui';
+import { showActionToast } from '../actionToast';
 
 // Every key starts with 'discover' so the server's 'discover' live updates refresh them all.
 const K = {
@@ -93,18 +94,30 @@ export function useMark() {
   });
 }
 
-/** Hide every listing of a grouped card (each venue and day is its own listing), with one message. */
-export function useHideAll() {
+/**
+ * Hide (or show again) one or several listings of a grouped card. It is always one request, so a lost connection
+ * leaves the card either wholly hidden or not at all. Hiding offers Undo.
+ */
+export function useHideListings() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (ids: string[]) => {
-      for (const id of ids) await api.put<LocalEvent>(`/api/discover/local/${encodeURIComponent(id)}/hidden`, { on: true });
-      return ids.length;
+  const send = ({ ids, on }: { ids: string[]; on: boolean }) => api.put<{ ids: string[]; on: boolean }>('/api/discover/local/hidden', { ids, on });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['discover', 'local'] });
+  const mutation = useMutation({
+    mutationFn: send,
+    onSettled: refresh,
+    onSuccess: (r, v) => {
+      const n = v.ids.length;
+      if (!v.on) return toast(n === 1 ? 'Shown again' : `${n} showings shown again`, 'success');
+      showActionToast({
+        message: n === 1 ? 'Hidden. You won’t see this showing in lists.' : `Hidden all ${n} showings. You won’t see them in lists.`,
+        actionLabel: 'Undo',
+        duration: 8000,
+        onAction: () => send({ ids: v.ids, on: false }).then(refresh, toastError),
+      });
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['discover', 'local'] }),
-    onSuccess: (n) => toast(`Hidden ${n} listings — you won’t see them in lists`, 'success'),
     onError: toastError,
   });
+  return mutation;
 }
 
 export function useAddToCalendar() {

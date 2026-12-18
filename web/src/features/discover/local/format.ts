@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import type { IsoDate, LocalEvent, LocalEventCategory } from '@homewick/shared';
+import type { IsoDate, LocalEvent, LocalEventCategory, LocalEventShowing } from '@homewick/shared';
 import { shortDay } from '../format';
 
 export const LOCAL_CATEGORY_LABEL: Record<LocalEventCategory, string> = {
@@ -122,3 +122,54 @@ export const STATUS_LABEL: Record<LocalEvent['status'], string | null> = {
   postponed: 'Postponed',
   rescheduled: 'Rescheduled',
 };
+
+/** "Larkmoor Odeon · Fernby": the venue, with its town unless the venue's name already says it. */
+export function placeOf(venue: string, town: string): string {
+  return [venue, town && !venue.includes(town) ? town : null].filter(Boolean).join(' · ');
+}
+
+/** How many different places a card covers. Same-named venues in different towns count as two. */
+export function placeCount(e: Pick<LocalEvent, 'venue' | 'town' | 'alsoAt'>): number {
+  return new Set([e, ...(e.alsoAt ?? [])].map((s) => `${s.venue.toLowerCase()}|${s.town.toLowerCase()}`)).size;
+}
+
+/** A listing folded under a card, as a whole listing (so the calendar sheet, Save and Hide can treat it as one). */
+export function asListing(lead: LocalEvent, s: LocalEventShowing): LocalEvent {
+  const { alsoAt: _alsoAt, ...rest } = lead;
+  void _alsoAt;
+  return {
+    ...rest,
+    id: s.id,
+    title: s.title,
+    format: s.format,
+    venue: s.venue,
+    town: s.town,
+    startDate: s.startDate,
+    endDate: s.endDate,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    allDay: s.allDay,
+    distanceKm: s.distanceKm,
+    distanceApprox: s.distanceApprox,
+    free: s.free,
+    priceMin: s.priceMin,
+    priceMax: s.priceMax,
+    currency: s.currency,
+    sources: s.sources,
+    credits: s.credits,
+    url: s.url,
+    bookingUrl: s.bookingUrl,
+    status: s.status,
+    saved: s.saved,
+    calendarEventId: s.calendarEventId,
+  };
+}
+
+/** Every listing a card stands for (its lead and the others), soonest first. A card with no others gives just itself. */
+export function listingsOf(e: LocalEvent): LocalEvent[] {
+  if (!e.alsoAt?.length) return [e];
+  const { alsoAt: _others, ...self } = e;
+  void _others;
+  const all: LocalEvent[] = [self, ...e.alsoAt.map((s) => asListing(e, s))];
+  return all.sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.venue.localeCompare(b.venue));
+}

@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import type { LocalEvent, LocalEventShowing } from '@homewick/shared';
+import { asListing, listingsOf, placeCount, placeOf } from './format';
+
+const showing = (id: string, venue: string, town: string, startDate: string, startTime: string): LocalEventShowing => ({
+  id, title: `North Star (${id})`, format: id, venue, town, startDate, endDate: startDate, startTime, endTime: null, allDay: false, distanceKm: 3, distanceApprox: false,
+  free: false, priceMin: 9, priceMax: null, currency: 'GBP', sources: [{ sourceId: 's', label: 'S', url: 'https://x.test' }], credits: [], url: 'https://x.test', bookingUrl: null, status: 'scheduled', saved: false, calendarEventId: null,
+});
+const lead = { id: 'lead', title: 'North Star (IMAX)', venue: 'Odeon', town: 'Larkmoor', startDate: '2026-12-19', startTime: '18:00', alsoAt: [showing('b', 'Odeon', 'Fernby', '2026-12-19', '11:00'), showing('c', 'Odeon', 'Larkmoor', '2026-12-20', '10:00')] } as unknown as LocalEvent;
+
+describe('grouped cards', () => {
+  it('lists every showing soonest first, each as its own listing', () => {
+    const all = listingsOf(lead);
+    expect(all.map((e) => e.id)).toEqual(['b', 'lead', 'c']);
+    expect(all[0]).toMatchObject({ venue: 'Odeon', town: 'Fernby', startTime: '11:00', title: 'North Star (b)', priceMin: 9 });
+    expect(all.every((e) => !e.alsoAt)).toBe(true);
+  });
+  it('gives the calendar the chosen showing, not the lead', () => {
+    expect(asListing(lead, lead.alsoAt![1])).toMatchObject({ id: 'c', startDate: '2026-12-20', startTime: '10:00' });
+  });
+  it('tells same-named venues in different towns apart', () => {
+    expect(placeCount(lead)).toBe(2);
+    expect(placeOf('Odeon', 'Fernby')).toBe('Odeon · Fernby');
+    expect(placeOf('Fernby Odeon', 'Fernby')).toBe('Fernby Odeon');
+  });
+  it('leaves a card with one listing as it is', () => {
+    const one = { id: 'x' } as LocalEvent;
+    expect(listingsOf(one)).toEqual([one]);
+  });
+});
