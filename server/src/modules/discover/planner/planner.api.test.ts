@@ -368,3 +368,84 @@ describe('ten free outings', () => {
     expect(after.progress).toBe(1);
   });
 });
+
+describe('challenges and private outings', () => {
+  type Ch = { id: string; progress: number; entries: { title: string; date: string }[]; canManage?: boolean };
+  const as = (cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => t.app.inject({ method, url, headers: { cookie }, payload: payload as never });
+  const mine = async (cookie: string, id: string) => { const r = await as(cookie, 'GET', '/api/discover/challenges'); if (r.statusCode !== 200) throw new Error(r.body); return (r.json() as Ch[]).find((c) => c.id === id); };
+
+  async function confirmedPlan(owner: string, opts: { sharedWith: string[]; private: boolean; modes?: string[] }) {
+    const p = (await as(owner, 'POST', '/api/discover/plans', { text: 'Next Sunday, two of us, somewhere with no entry fees, with lunch', request: { modes: opts.modes ?? ['free-days-out'] } })).json() as Plan;
+    const past = addDays(localDate('Europe/London'), -2);
+    t.app.db.prepare("UPDATE planner_plans SET status = 'confirmed', plan_date = ?, private = ?, shared_with = ?, request = json_set(request, '$.date', ?), confirmed_option = json_extract(body, '$.options[0]') WHERE id = ?").run(past, opts.private ? 1 : 0, JSON.stringify(opts.sharedWith), past, p.id);
+    return { id: p.id, title: p.options[0]!.title };
+  }
+  const feedback = (cookie: string, id: string, outcome: 'went' | 'didnt-go') => as(cookie, 'POST', `/api/discover/plans/${id}/feedback`, { outcome });
+
+  it('keeps a private outing out of a household challenge, whoever is looking, and still counts it', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const kit = await t.addMember({ name: 'Kit', role: 'child' });
+    const display = await t.pairDisplay('Privacy hall');
+    const c = (await t.api('POST', '/api/discover/challenges', { template: 'custom', scope: 'household', title: 'Family goals', startDate: addDays(localDate('Europe/London'), -30) })).body as Ch;
+    const plan = await confirmedPlan(sam.cookie, { sharedWith: [], private: true });
+    expect((await feedback(sam.cookie, plan.id, 'went')).statusCode).toBe(200);
+    for (const cookie of [sam.cookie, kit.cookie]) {
+      const seen = (await mine(cookie, c.id))!;
+      expect(seen.progress).toBe(1);
+      expect(seen.entries[0]!.title).toBe('An outing');
+      expect(JSON.stringify(seen)).not.toContain(plan.title);
+    }
+    expect((await as(kit.cookie, 'GET', `/api/discover/plans/${plan.id}`)).statusCode).toBe(404);
+    expect((await as(display.cookie, 'GET', '/api/discover/challenges')).statusCode).toBe(403);
+    expect((await as(kit.cookie, 'GET', '/api/discover/plans')).body).not.toContain(plan.title);
+  });
+
+  it('shows the title only when everyone who sees the challenge can see the plan', async () => {
+    const sam = await t.addMember({ name: 'Sam2', role: 'adult' });
+    const kit = await t.addMember({ name: 'Kit2', role: 'child' });
+    const everyone = t.app.listMembers().map((m) => m.id);
+    const c = (await t.api('POST', '/api/discover/challenges', { template: 'custom', scope: 'household', title: 'Open goals', startDate: addDays(localDate('Europe/London'), -30) })).body as Ch;
+    const shared = await confirmedPlan(sam.cookie, { sharedWith: everyone.filter((m) => m !== sam.member.id), private: false });
+    await feedback(sam.cookie, shared.id, 'went');
+    const narrow = await confirmedPlan(sam.cookie, { sharedWith: [], private: false });
+    await feedback(sam.cookie, narrow.id, 'went');
+    const titles = (await mine(kit.cookie, c.id))!.entries.map((e) => e.title);
+    expect(titles).toContain(shared.title);
+    expect(titles.filter((x) => x === 'An outing')).toHaveLength(1);
+  });
+
+  it('counts the final outcome once: went, didn\'t go, went, and two people marking the same trip', async () => {
+    const a = await t.addMember({ name: 'Ana', role: 'adult' });
+    const b = await t.addMember({ name: 'Ben', role: 'adult' });
+    const c = (await t.api('POST', '/api/discover/challenges', { template: 'custom', scope: 'household', title: 'Flip goals', startDate: addDays(localDate('Europe/London'), -30) })).body as Ch;
+    const plan = await confirmedPlan(a.cookie, { sharedWith: [b.member.id], private: false });
+    await feedback(a.cookie, plan.id, 'went');
+    expect((await mine(a.cookie, c.id))!.progress).toBe(1);
+    await feedback(a.cookie, plan.id, 'didnt-go');
+    expect((await mine(a.cookie, c.id))!.progress).toBe(0);
+    await feedback(a.cookie, plan.id, 'went');
+    expect((await mine(a.cookie, c.id))!.progress).toBe(1);
+    await feedback(b.cookie, plan.id, 'went'); // a second person on the same trip does not count it twice
+    expect((await mine(a.cookie, c.id))!.progress).toBe(1);
+    await feedback(a.cookie, plan.id, 'didnt-go'); // Ben still went, so it stands
+    expect((await mine(a.cookie, c.id))!.progress).toBe(1);
+    await feedback(b.cookie, plan.id, 'didnt-go');
+    expect((await mine(a.cookie, c.id))!.progress).toBe(0);
+  });
+
+  it('keeps date nights for grown-ups and stops a child hiding or undoing household challenges', async () => {
+    const kit = await t.addMember({ name: 'Kit3', role: 'child' });
+    const sam = await t.addMember({ name: 'Sam3', role: 'adult' });
+    const dates = (await as(sam.cookie, 'POST', '/api/discover/challenges', { template: 'twelve-dates' })).json() as Ch;
+    expect(await mine(sam.cookie, dates.id)).toBeTruthy();
+    expect(await mine(kit.cookie, dates.id)).toBeUndefined();
+    expect((await as(kit.cookie, 'PATCH', `/api/discover/challenges/${dates.id}`, { dismissed: true })).statusCode).toBe(404);
+    const fam = (await as(sam.cookie, 'POST', '/api/discover/challenges', { template: 'ten-free-outings' })).json() as Ch;
+    const seen = (await mine(kit.cookie, fam.id))!;
+    expect(seen.canManage).toBe(false);
+    expect((await mine(sam.cookie, fam.id))!.canManage).toBe(true);
+    expect((await as(kit.cookie, 'PATCH', `/api/discover/challenges/${fam.id}`, { dismissed: true })).statusCode).toBe(403);
+    expect((await as(kit.cookie, 'PATCH', `/api/discover/challenges/${fam.id}`, { dismissed: false })).statusCode).toBe(403);
+    expect((await as(kit.cookie, 'POST', `/api/discover/challenges/${fam.id}/entries`, { title: 'Beach walk' })).statusCode).toBe(200); // contributing is still allowed
+  });
+});

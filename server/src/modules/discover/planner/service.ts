@@ -823,7 +823,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   /* ─────────────────────────── After the day ─────────────────────────── */
 
-  async function feedback(id: ID, f: PlanFeedbackInput, viewer: Viewer, req: FastifyRequest, onWent: (row: PlanRow, option: PlanOption, member: ID) => void): Promise<Plan> {
+  async function feedback(id: ID, f: PlanFeedbackInput, viewer: Viewer, req: FastifyRequest, onFeedback: (row: PlanRow, option: PlanOption, member: ID) => void): Promise<Plan> {
     const row = visible(id, viewer);
     const r = store.request(row);
     if (row.status !== 'confirmed' && row.status !== 'done' && row.status !== 'cancelled') throw httpError(409, 'not_confirmed', 'Feedback is for plans that were on the calendar');
@@ -832,7 +832,6 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     if (f.albumId && !(await albumVisible(f.albumId, req))) throw badRequest('albumId: that album is not one you can see');
     const member = viewer.memberId!;
     const option = store.json<PlanOption | null>(row.confirmed_option, null) ?? body(row).options[0];
-    const first = !store.q.feedback.get(row.id, member);
     store.q.putFeedback.run(row.id, member, f.outcome, f.verdict ?? null, JSON.stringify(f.reasons ?? []), f.memory ?? '', f.albumId ?? null, nowIso());
     if (option) {
       const main = option.stops.find((s) => s.kind === 'activity' && s.placeId);
@@ -852,10 +851,11 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
           if (f.reasons?.includes('too-expensive')) taste.signal(member, ['price'], 'price');
           if (f.reasons?.includes('not-our-thing')) taste.signal(member, cats, 'not-for-us');
         }
-        if (first) onWent(row, option, member);
       } else if (f.verdict === 'been-before' && main?.placeId) store.q.putMark.run(member, main.placeId, 'been', JSON.stringify(cats), nowIso());
       else if (f.verdict === 'never-suggest-again' && main?.placeId) store.q.putMark.run(member, main.placeId, 'never', JSON.stringify(cats), nowIso());
     }
+    // Challenges follow the final answer, whichever way it went (and however many people have answered).
+    if (option) onFeedback(row, option, member);
     const status = f.outcome === 'went' ? 'done' : f.outcome === 'cancelled' ? 'cancelled' : row.status;
     const next = status !== row.status ? update(row, { status }, row.version) : row;
     app.bus.publish('discover');
