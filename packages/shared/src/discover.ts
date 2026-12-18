@@ -191,6 +191,26 @@ export interface LocalEvent {
   hidden: boolean;
   /** Household calendar event made from this one, when someone added it. */
   calendarEventId: ID | null;
+  /**
+   * Grouped lists only (`group: true`): the same film, class or show listed at other venues or on other days, nearest
+   * first. This event is the nearest listing.
+   */
+  alsoAt?: LocalEventShowing[];
+}
+
+/** Another listing of a grouped event (see `LocalEvent.alsoAt`). */
+export interface LocalEventShowing {
+  id: ID;
+  venue: string;
+  town: string;
+  startDate: IsoDate;
+  endDate: IsoDate;
+  startTime: string | null;
+  distanceKm: number | null;
+  distanceApprox: boolean;
+  status: LocalEventStatus;
+  saved: boolean;
+  calendarEventId: ID | null;
 }
 
 export type LocalEventWhen = 'all' | 'this-weekend' | 'next-weekend' | 'this-month';
@@ -210,6 +230,8 @@ export interface LocalEventQuery {
   saved?: boolean;
   includeHidden?: boolean;
   includeCancelled?: boolean;
+  /** One card per title: other venues and days of the same thing go under `alsoAt` (and `total` counts cards). */
+  group?: boolean;
   limit?: number;
 }
 

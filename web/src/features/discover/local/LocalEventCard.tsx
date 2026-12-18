@@ -8,7 +8,7 @@ import { useTimeFormatter } from '../../../lib/hooks';
 import { Button, Card, IconButton, useHeadingTag } from '../../../ui';
 import { CoverImage } from '../CoverImage';
 import { formatDistance, safeUrl, shortDay } from '../format';
-import { useMark } from './data';
+import { useHideAll, useMark } from './data';
 import { LOCAL_CATEGORY_EMOJI, LOCAL_CATEGORY_LABEL, STATUS_LABEL, localDays, localPrice, localTimes, mainCategory } from './format';
 import { SimulatedTag } from '../../demo';
 
@@ -18,6 +18,9 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
   const canAct = role !== null && role !== 'display';
   const fmt = useTimeFormatter();
   const mark = useMark();
+  const hideAll = useHideAll();
+  const others = e.alsoAt ?? [];
+  const venues = new Set([e.venue, ...others.map((o) => o.venue)]).size;
   const tap = useIdeaTap();
   const main = mainCategory(e);
   const time = localTimes(e, fmt);
@@ -78,6 +81,32 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
               <span className="tabular">{price}</span>
             </li>
           )}
+          {others.length > 0 && (
+            <li className="lev-also">
+              <details>
+                <summary>{venues > 1 ? `Also at ${venues - 1} other ${venues - 1 === 1 ? 'venue' : 'venues'}` : `${others.length} more ${others.length === 1 ? 'date' : 'dates'}`}</summary>
+                <ul>
+                  {others.map((o) => {
+                    const far = formatDistance(o.distanceKm, units);
+                    const place = [o.venue, o.town && !o.venue.includes(o.town) ? o.town : null].filter(Boolean).join(' · ');
+                    return (
+                      <li key={o.id}>
+                        <Link to={`/discover/event/${encodeURIComponent(o.id)}`} onClick={() => tap(e.categories)}>
+                          {place || 'Another listing'}
+                        </Link>
+                        <span className="muted">
+                          {' · '}
+                          {localDays(o, today)}
+                          {far ? ` · ${o.distanceApprox ? '≈ ' : ''}${far}` : ''}
+                          {o.status !== 'scheduled' && STATUS_LABEL[o.status] ? ` · ${STATUS_LABEL[o.status]}` : ''}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            </li>
+          )}
         </ul>
         <p className="lev-source muted">
           From {e.sources.map((s) => s.label).join(', ')}
@@ -110,7 +139,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
             <IconButton label={e.saved ? `Unsave ${e.title}` : `Save ${e.title}`} className={clsx('lev-save', e.saved && 'is-on')} aria-pressed={e.saved} onClick={() => mark.mutate({ id: e.id, mark: 'saved', on: !e.saved })}>
               <Heart size={20} fill={e.saved ? 'currentColor' : 'none'} />
             </IconButton>
-            <IconButton label={e.hidden ? `Show ${e.title} again` : `Hide ${e.title}`} onClick={() => mark.mutate({ id: e.id, mark: 'hidden', on: !e.hidden })}>
+            <IconButton label={e.hidden ? `Show ${e.title} again` : others.length ? `Hide every listing of ${e.title}` : `Hide ${e.title}`} onClick={() => (others.length && !e.hidden ? hideAll.mutate([e.id, ...others.map((o) => o.id)]) : mark.mutate({ id: e.id, mark: 'hidden', on: !e.hidden }))}>
               {e.hidden ? <Eye size={20} /> : <EyeOff size={20} />}
             </IconButton>
           </span>

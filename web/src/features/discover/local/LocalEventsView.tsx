@@ -114,6 +114,8 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
       out.people = people;
     }
     if (q.trim()) out.q = q.trim();
+    // One card per film, class or show; its other venues and days are listed on the card.
+    if (section !== 'calendar' && section !== 'saved') out.group = true;
     // Long lists are trimmed (the count says so); Days Out filters on the client, so it takes them all.
     if (section !== 'calendar' && !(section === 'days-out' && cat === 'all')) out.limit = 150;
     return out;
