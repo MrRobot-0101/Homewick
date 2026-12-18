@@ -19,6 +19,18 @@ export interface QuickAddResult {
   allDay: boolean;
   /** "every Monday", "weekly", "every weekday"… — null when it happens once. */
   repeat: QuickRepeat | null;
+  /** IsoDate of the last day of a repeating series ("until 12 February"), or null when none was given. */
+  until: string | null;
+  /** Parts of the text that were understood as words but not as something the form can hold; they are left out of the title. */
+  unrecognised: QuickUnrecognised[];
+}
+
+/** A phrase quick add could not turn into a setting, with why (shown to the person so they can fix it by hand). */
+export interface QuickUnrecognised {
+  text: string;
+  reason: 'exclusion' | 'end' | 'end-before-start' | 'end-without-repeat';
+  /** The form field to open: the repeat's end ("end") or the notes ("notes"). */
+  field: 'end' | 'notes';
 }
 
 /** A repeat quick add understood. `weekday` (rrule numbering, 0 = Monday) is set for "every Monday". */
@@ -72,6 +84,10 @@ function toTime(hourText: string, minuteText: string | undefined, meridiem: stri
   return `${pad(h)}:${pad(m)}`;
 }
 
+const HOUR_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+const HOUR_RE = `${Object.keys(HOUR_WORDS).join('|')}|\\d{1,2}`;
+const hourOf = (word: string) => HOUR_WORDS[word.toLowerCase()] ?? Number(word);
+
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsOn: WeekStart = 1): QuickAddResult {
@@ -105,6 +121,31 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   };
 
   take(/\ball[- ]day\b/i, () => (found.allDay = true));
+
+  // What quick add cannot hold. "except school holidays" has no field to go in, so it is taken out of the title and reported.
+  const unrecognised: QuickUnrecognised[] = [];
+  take(/\b(?:except(?:\s+for)?|excluding|apart\s+from|other\s+than|but\s+not|unless|skipping|not\s+(?:in|during|on))\b(?:(?!\s+(?:at|@)\s*\d)[^,;.])*/i, (m) => {
+    unrecognised.push({ text: m[0].trim(), reason: 'exclusion', field: 'notes' });
+    return true;
+  });
+
+  // The end of a series: "until 12 February", "till 3/2", "ending 12th Feb 2027". It is read before the first date so it cannot become one.
+  const untilDate = `(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_RE})\\b\\.?(?:,?\\s+(\\d{4})\\b)?|(${MONTH_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?|(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{4}|\\d{2}))?\\b)`;
+  const UNTIL_WORD = '(?:until|till|through|ending(?:\\s+on)?|finishing(?:\\s+on)?|up\\s+to|last\\s+one\\s+(?:on|is))';
+  let untilText = '';
+  let untilParts: { day: number; month: number; year?: string } | null = null;
+  take(new RegExp(`\\b${UNTIL_WORD}\\s+(?:on\\s+)?(?:the\\s+)?${untilDate}`, 'i'), (m) => {
+    untilText = m[0].trim();
+    untilParts = m[1] ? { day: Number(m[1]), month: MONTHS[m[2].toLowerCase()], year: m[3] } : m[4] ? { day: Number(m[5]), month: MONTHS[m[4].toLowerCase()], year: m[6] } : { day: Number(m[7]), month: Number(m[8]) - 1, year: m[9] };
+    return true;
+  });
+  // "until the end of term", "until Easter": an end was asked for but is not one we can read. A time ("until 4pm", "until noon") is left for the time rules.
+  if (!untilParts) {
+    take(new RegExp(`\\b${UNTIL_WORD}\\s+(?!\\d|noon\\b|midday\\b|midnight\\b|@)[^,;.]+`, 'i'), (m) => {
+      unrecognised.push({ text: m[0].trim(), reason: 'end', field: 'end' });
+      return true;
+    });
+  }
 
   // Repeats: "every Monday", "every other Tuesday", "Mondays", "every weekday", "every week", "fortnightly", "monthly"…
   let repeat: QuickRepeat | null = null;
@@ -165,8 +206,23 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   }
   if (!found.date) take(/\bnext week\b/i, () => Boolean((found.date = addDays(today, 7))));
 
-  // Times. Ranges first: "3-4pm", "3pm to 4:30pm", "15:00-16:15", "from 9 to 11am".
-  take(/\b(?:from\s+|at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to|until|till)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/i, (m) => {
+  // Spoken times: "half past two", "quarter to 3", "ten past four", "5 o'clock". Bare hours lean to the afternoon as elsewhere.
+  take(new RegExp(`\\b(?:at\\s+)?(half|quarter|five|ten|twenty|twenty[- ]five)\\s+(past|to)\\s+(${HOUR_RE})\\b(?:\\s*(am|pm))?`, 'i'), (m) => {
+    const word = m[1].toLowerCase().replace('-', ' ');
+    const away = word === 'half' ? 30 : word === 'quarter' ? 15 : word === 'five' ? 5 : word === 'ten' ? 10 : word === 'twenty' ? 20 : 25;
+    const hour = hourOf(m[3]);
+    if (!Number.isInteger(hour) || hour < 1 || hour > 12) return false;
+    const past = m[2].toLowerCase() === 'past';
+    const h = past ? hour : hour === 1 ? 12 : hour - 1;
+    return Boolean((found.time = toTime(String(h), String(past ? away : 60 - away), m[4], true)));
+  }) ||
+    take(new RegExp(`\\b(?:at\\s+)?(${HOUR_RE})\\s+o['’]?clock(?:\\s*(am|pm))?\\b`, 'i'), (m) => {
+      const hour = hourOf(m[1]);
+      return Number.isInteger(hour) && hour >= 1 && hour <= 12 && Boolean((found.time = toTime(String(hour), undefined, m[2], true)));
+    });
+
+  // Numeric times. Ranges first: "3-4pm", "3pm to 4:30pm", "15:00-16:15", "from 9 to 11am".
+  if (!found.time) take(/\b(?:from\s+|at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to|until|till)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/i, (m) => {
     const [, h1, m1, mer1, h2, m2, mer2] = m;
     if (!mer1 && !mer2 && !(m1 && m2)) return false; // "12-14" is more likely a date range or a score
     const end = toTime(h2, m2, mer2, true);
@@ -207,8 +263,26 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   if (found.date && !found.time && !impliedStart) found.allDay = true;
   // "every Monday" repeats on that day; "every week" on whichever day it starts.
   const r = repeat as QuickRepeat | null;
+  // An explicit weekday wins over the day the first event happens to fall on ("every Monday until 12 February" stays on Mondays).
   const dayOfStart = found.date ? (found.date.getDay() + 6) % 7 : null;
-  const finalRepeat: QuickRepeat | null = r && (r.freq === 'weekly' || r.freq === 'fortnightly') && dayOfStart !== null ? { ...r, weekday: dayOfStart } : r;
+  const explicitDay = repeatDay === null ? null : ((repeatDay as number) + 6) % 7;
+  const weekday = explicitDay ?? dayOfStart;
+  const finalRepeat: QuickRepeat | null = r && (r.freq === 'weekly' || r.freq === 'fortnightly') && weekday !== null ? { ...r, weekday } : r;
+
+  // The series end: a date with no year is the first one on or after the start.
+  let until: string | null = null;
+  const parts = untilParts as { day: number; month: number; year?: string } | null;
+  if (parts) {
+    const from = found.date ?? today;
+    let year = parts.year ? Number(parts.year) : from.getFullYear();
+    if (parts.year && parts.year.length === 2) year += 2000;
+    let end = new Date(year, parts.month, parts.day);
+    if (!parts.year && end < from) end = new Date(year + 1, parts.month, parts.day);
+    if (end.getMonth() !== parts.month || parts.month < 0 || parts.month > 11) unrecognised.push({ text: untilText, reason: 'end', field: 'end' });
+    else if (!finalRepeat) unrecognised.push({ text: untilText, reason: 'end-without-repeat', field: 'end' });
+    else if (end < from) unrecognised.push({ text: untilText, reason: 'end-before-start', field: 'end' });
+    else until = dayKey(end);
+  }
 
   let title = rest
     .replace(/\s+/g, ' ')
@@ -218,5 +292,5 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     .replace(/^[\s,;:–—-]+|[\s,;:–—-]+$/g, '');
   if (title) title = title.charAt(0).toUpperCase() + title.slice(1);
 
-  return { title, date: found.date ? dayKey(found.date) : null, time: found.time, endTime: found.endTime, allDay: found.allDay, repeat: finalRepeat };
+  return { title, date: found.date ? dayKey(found.date) : null, time: found.time, endTime: found.endTime, allDay: found.allDay, repeat: finalRepeat, until, unrecognised };
 }
