@@ -9,6 +9,7 @@ import { Button, Card, EmptyState, Field, LoadingBlock, Modal, SegmentedControl,
 import { useMembers } from '../../lib/hooks';
 import { AREAS } from '../../shell/areas';
 import { useRenewals } from '../renewals/api';
+import { PhoneLink } from '../demo';
 import { houseApi, useAct, useAllCosts, useHouseSettings, useMeters, useUtilities } from './api';
 import { METER_KINDS, PAYMENT_METHODS, UTILITY_KINDS, fromNumber, inDays, meterMeta, money, num, orNull, pounds, shortDate, telHref, toNumber, useToday, utilityMeta, webHref } from './format';
 import { muchHigherThanUsual } from './readings';
@@ -186,9 +187,9 @@ function ProviderCard({ u, onOpen }: { u: HouseUtility; onOpen: () => void }) {
       {(u.phone || u.website) && (
         <div className="house-provider__links">
           {u.phone && (
-            <a href={telHref(u.phone)} className="house-callchip">
+            <PhoneLink href={telHref(u.phone)} className="house-callchip" label={`Call ${u.supplier || 'the supplier'} on ${u.phone}`}>
               <Phone size={14} aria-hidden /> {u.phone}
-            </a>
+            </PhoneLink>
           )}
           {u.website && (
             <a href={webHref(u.website)} target="_blank" rel="noopener noreferrer" className="house-callchip">

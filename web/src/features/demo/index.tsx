@@ -4,7 +4,7 @@
  * appear when the server says it is a demo (`AuthStatus.demo`, HOMEWICK_DEMO=1); on a real
  * install they render nothing.
  */
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import './demo.css';
@@ -14,6 +14,28 @@ export const DEMO_LABEL = 'Demo household — integrations are simulated';
 /** True on a demo server. */
 export function useDemo(): boolean {
   return Boolean(useAuth().status.demo);
+}
+
+export const DEMO_CALLS_OFF = 'Calls are disabled in this demo';
+
+/**
+ * A telephone number as a link to ring it. On a demo server it is plain text instead: nothing in a
+ * public demo may offer to dial, whatever number is written there. Use this for every `tel:` link.
+ */
+export function PhoneLink({ href, label, className, children }: { href: string; label: string; className?: string; children: ReactNode }) {
+  const demo = useDemo();
+  if (demo) {
+    return (
+      <span className={className ? `${className} is-example` : 'is-example'} title={DEMO_CALLS_OFF}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <a href={href} className={className} aria-label={label}>
+      {children}
+    </a>
+  );
 }
 
 /**

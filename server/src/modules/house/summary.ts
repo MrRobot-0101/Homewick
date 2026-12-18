@@ -40,16 +40,18 @@ export interface SummaryDeps {
 }
 /** Steps of a move appear on the attention list from this many days before they are due. */
 const MOVE_ATTENTION_DAYS = 7;
+/** Past this many days a "soon" item moves from "Needs attention" to "Coming up". */
+const NOW_DAYS = 14;
 
 export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
   const today = ctx.today();
-  const attention: HouseAttentionItem[] = [];
+  const found: Omit<HouseAttentionItem, 'horizon'>[] = [];
 
   const jobs = d.maintenance.all().filter((j) => !j.archived);
   for (const j of jobs) {
     if (j.daysLeft === null || j.daysLeft > JOB_ATTENTION_DAYS) continue;
     const overdue = j.daysLeft < 0;
-    attention.push({
+    found.push({
       id: `job:${j.id}`,
       kind: 'maintenance',
       severity: overdue ? 'overdue' : 'soon',
@@ -65,7 +67,7 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
   const items = d.inventory.all();
   for (const item of items) {
     if (item.warrantyStatus !== 'ending') continue;
-    attention.push({
+    found.push({
       id: `warranty:${item.id}`,
       kind: 'warranty',
       severity: 'soon',
@@ -83,7 +85,7 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
     if (p.fixStage !== 'window' && p.fixStage !== 'soon' && p.fixStage !== 'ended') continue;
     const deal = p.rateType === 'fixed' ? 'fixed rate' : 'deal';
     const ended = p.fixStage === 'ended';
-    attention.push({
+    found.push({
       id: `fix:${p.id}`,
       kind: 'mortgage',
       severity: ended ? 'overdue' : 'soon',
@@ -103,7 +105,7 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
     if (u.contractDaysLeft === null || u.contractDaysLeft > CONTRACT_ATTENTION_DAYS || u.contractDaysLeft < -CONTRACT_ATTENTION_DAYS) continue;
     const ended = u.contractDaysLeft < 0;
     const name = [utilityLabel(u.kind), u.supplier && `(${u.supplier})`].filter(Boolean).join(' ');
-    attention.push({
+    found.push({
       id: `contract:${u.id}`,
       kind: 'utility',
       severity: ended ? 'overdue' : 'soon',
@@ -122,7 +124,7 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
     const stale = meters.filter((m) => m.daysSinceReading === null || m.daysSinceReading >= READING_DUE_DAYS);
     if (stale.length) {
       const never = stale.every((m) => m.daysSinceReading === null);
-      attention.push({
+      found.push({
         id: 'meter-readings',
         kind: 'meter',
         severity: 'info',
@@ -140,7 +142,7 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
   for (const p of projects) {
     // A quote comparison's date is the move's: the move's own steps say what is late.
     if (p.jobKind || p.status === 'idea' || p.status === 'done' || !p.targetDate || p.targetDate >= today) continue;
-    attention.push({
+    found.push({
       id: `project:${p.id}`,
       kind: 'project',
       severity: 'info',
@@ -159,7 +161,7 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
     for (const step of move.steps) {
       if (step.done || step.daysLeft === null || step.daysLeft > MOVE_ATTENTION_DAYS) continue;
       const late = step.daysLeft < 0;
-      attention.push({
+      found.push({
         id: `move:${step.id}`,
         kind: 'moving',
         severity: late ? 'overdue' : 'soon',
@@ -172,6 +174,9 @@ export function buildSummary(ctx: HouseCtx, d: SummaryDeps): HouseSummary {
       });
     }
   }
+
+  // Late work and anything due within a fortnight needs attention; a deal ending in five months is only coming up.
+  const attention: HouseAttentionItem[] = found.map((a) => ({ ...a, horizon: a.severity !== 'soon' || a.daysLeft === null || a.daysLeft <= NOW_DAYS ? 'now' : 'later' }));
 
   const rank = { overdue: 0, soon: 1, info: 2 } as const;
   attention.sort((a, b) => rank[a.severity] - rank[b.severity] || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999) || a.title.localeCompare(b.title));

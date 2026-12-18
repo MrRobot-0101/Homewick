@@ -3,6 +3,7 @@ import { Lock, MapPin, Pencil, Phone, Plus } from 'lucide-react';
 import { PLACEHOLDERS, type HouseDisplayAddress, type HouseEmergencyNumber, type HousePlace } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, IconButton, LoadingBlock, Modal, SectionTitle, Switch, confirmDialog } from '../../ui';
+import { PhoneLink, useDemo } from '../demo';
 import { houseApi, useAct, useEmergency, useHouseSettings } from './api';
 import { looksPrivate, telHref } from './format';
 import { HousePage, LoadError, MoreDetails, NotesField, SelectField, SheetFooter, TextField, useFields } from './parts';
@@ -147,6 +148,8 @@ export function EmergencyPage() {
   const [placeSheet, setPlaceSheet] = useState<{ place?: HousePlace } | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
   const info = query.data;
+  // The server says so too, so a demo never offers a call even if the app's own status were missing.
+  const sample = useDemo() || Boolean(info?.demo);
 
   return (
     <HousePage title="In an emergency">
@@ -160,7 +163,7 @@ export function EmergencyPage() {
             <Card className="house-address">
               <MapPin size={22} aria-hidden />
               <div className="house-address__text">
-                <span className="house-stat__label">We are at</span>
+                <span className="house-stat__label">{sample ? 'Sample address · calls disabled in this demo' : 'We are at'}</span>
                 {info.address ? <p>{info.address}</p> : <p className="muted">Add your address.</p>}
               </div>
               {isAdult && (
@@ -184,7 +187,7 @@ export function EmergencyPage() {
               Numbers to ring
             </SectionTitle>
             {info.numbers.length === 0 ? (
-              <EmptyState title="No numbers yet" body="In a real emergency ring 999." />
+              <EmptyState title="No numbers yet" body={sample ? 'This is a demo, so no calls can be made from here.' : 'In a real emergency ring 999.'} />
             ) : (
               <ul className="house-numbers">
                 {info.numbers.map((n) => (
@@ -197,9 +200,9 @@ export function EmergencyPage() {
                       {n.note && <span>{n.note}</span>}
                     </div>
                     {n.number ? (
-                      <a href={telHref(n.number)} className="house-callbtn house-callbtn--big" aria-label={`Call ${n.label} on ${n.number}`}>
+                      <PhoneLink href={telHref(n.number)} className="house-callbtn house-callbtn--big" label={`Call ${n.label} on ${n.number}`}>
                         <Phone size={18} aria-hidden /> {n.number}
-                      </a>
+                      </PhoneLink>
                     ) : (
                       isAdult && (
                         <Button size="sm" variant="primary" onClick={() => setNumberSheet({ number: n })}>
@@ -260,6 +263,8 @@ export function EmergencyPage() {
               </ul>
             )}
           </section>
+
+          {sample && <p className="house-footnote">These numbers are examples. Calls are disabled in this demo.</p>}
 
           {isAdult && <p className="house-footnote">Children and the wall display can see this page, except lines with a padlock.</p>}
         </>

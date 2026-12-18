@@ -12,8 +12,9 @@ import { HousePage, IconTile, LoadError, Progress, Stat, type Tone } from './par
 
 const SEVERITY_TONE: Record<HouseAttentionItem['severity'], Tone> = { overdue: 'danger', soon: 'warning', info: 'info' };
 
-function Attention({ items }: { items: HouseAttentionItem[] }) {
+function Attention({ items, quiet = false }: { items: HouseAttentionItem[]; quiet?: boolean }) {
   if (!items.length) {
+    if (quiet) return null;
     return (
       <Card className="house-calm">
         <IconTile tone="good">👍</IconTile>
@@ -24,7 +25,7 @@ function Attention({ items }: { items: HouseAttentionItem[] }) {
     );
   }
   return (
-    <ul className="house-attention">
+    <ul className={clsx('house-attention', quiet && 'house-attention--quiet')}>
       {items.map((a) => (
         <li key={a.id}>
           <Link to={a.url} className={clsx('house-attention__item', `house-attention__item--${a.severity}`)}>
@@ -220,6 +221,10 @@ export function OverviewPage() {
   const query = useSummary();
   const { run } = useAct();
   const s = query.data;
+  // What is late or due soon, apart from what is only worth knowing about ahead of time.
+  const now = s?.attention.filter((a) => a.horizon === 'now') ?? [];
+  const later = s?.attention.filter((a) => a.horizon === 'later') ?? [];
+  const overdue = now.filter((a) => a.severity === 'overdue').length;
 
   return (
     <HousePage title="Our home">
@@ -230,9 +235,16 @@ export function OverviewPage() {
       ) : (
         <>
           <section aria-label="Needs attention" className="house-section">
-            <SectionTitle>Needs attention</SectionTitle>
-            <Attention items={s.attention} />
+            <SectionTitle>{overdue ? `Needs attention · ${overdue} overdue` : 'Needs attention'}</SectionTitle>
+            <Attention items={now} />
           </section>
+
+          {later.length > 0 && (
+            <section aria-label="Coming up" className="house-section">
+              <SectionTitle>Coming up</SectionTitle>
+              <Attention items={later} quiet />
+            </section>
+          )}
 
           {s.moving && (
             <section aria-label="Moving house" className="house-section">

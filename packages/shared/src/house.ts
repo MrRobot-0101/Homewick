@@ -743,6 +743,8 @@ export interface HousePlaceInput {
  * not marked `adultsOnly`.
  */
 export interface HouseEmergencyInfo {
+  /** True on a demo server: the numbers are examples and the page must not offer to call them. */
+  demo?: boolean;
   /** The home's address, to read out to the emergency services. */
   address: string;
   numbers: HouseEmergencyNumber[];
@@ -888,6 +890,8 @@ export interface HouseAttentionItem {
   kind: HouseAttentionKind;
   /** overdue = the date has passed; soon = coming up; info = a nudge. */
   severity: 'overdue' | 'soon' | 'info';
+  /** now = late or due within a fortnight (or a nudge); later = worth knowing, such as a deal ending in five months. */
+  horizon: 'now' | 'later';
   icon: string;
   title: string;
   detail: string;
