@@ -2609,8 +2609,13 @@ async function main(): Promise<number> {
       const friday = addDays(saturday, 6);
       const notes: string[] = [];
       // The planner plans round the seeded calendar, so a day can genuinely have no free window: try a few.
+      // Sample outings never fall on Christmas Eve to Boxing Day or New Year's Day, when most places are shut: a later
+      // weekend stands in, so the story still makes sense whenever the demo is reset.
+      const festive = (d: string) => ['12-24', '12-25', '12-26', '12-31', '01-01'].includes(d.slice(5));
       const firstWithPlans = async (body: { text: string; request: Record<string, unknown> }, days: string[], cookie?: string): Promise<Plan | null> => {
-        for (const d of days) {
+        const usable = days.filter((d) => !festive(d));
+        for (const extra of [14, 15, 21, 22]) if (usable.length < days.length) usable.push(addDays(saturday, extra));
+        for (const d of usable) {
           const p = await call<Plan>('POST', '/api/discover/plans', { ...body, request: { ...body.request, date: d } }, cookie);
           if (p.options[0]) return p;
           await call('DELETE', `/api/discover/plans/${p.id}`, undefined, cookie);

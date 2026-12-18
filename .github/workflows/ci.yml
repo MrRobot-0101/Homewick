@@ -40,6 +40,9 @@ jobs:
       - name: Typecheck the web app
         run: npm run typecheck -w web
 
+      - name: Test the web app
+        run: npm test -w web
+
       - name: Run the tests
         run: npm test
 
