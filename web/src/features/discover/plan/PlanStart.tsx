@@ -131,7 +131,7 @@ export function PlanStart() {
         }}
       >
         <Field label="What would you like to do?" hint="Say it how you would to a friend. Nothing is booked.">
-          <TextArea rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder="Saturday, two of us, £60 all in, no more than 45 minutes each way. Something different, home by five." />
+          <TextArea rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder={role === 'child' ? 'Something fun indoors on Saturday' : 'Saturday, two of us, £60 all in, no more than 45 minutes each way. Something different, home by five.'} />
         </Field>
         {info.data && <ModePicker modes={info.data.modes} value={modes} onChange={setModes} />}
         <button type="button" className="pln-more" aria-expanded={showForm} onClick={() => setShowForm(!showForm)}>
@@ -144,7 +144,7 @@ export function PlanStart() {
             Plan it
           </Button>
         </div>
-        {role === 'child' && <p className="pln-small">A grown-up adds plans to the calendar.</p>}
+        {role === 'child' && <p className="pln-small">You can make a plan and share it. A grown-up has to add it to the calendar.</p>}
       </form>
     </section>
   );

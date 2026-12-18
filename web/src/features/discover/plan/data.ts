@@ -140,9 +140,12 @@ export function useProactiveSettings() {
 
 /* ── Challenges and memories ── */
 
+/** The server says whether this person may hide, undo or remove a challenge (a child may not, for household ones). */
+export type ChallengeView = Challenge & { canManage?: boolean };
+
 export function useChallenges() {
   const { me, isDisplay } = useAuth();
-  return useQuery({ queryKey: ['discover', 'challenges', me?.id], queryFn: () => api.get<Challenge[]>('/api/discover/challenges'), enabled: !!me && !isDisplay });
+  return useQuery({ queryKey: ['discover', 'challenges', me?.id], queryFn: () => api.get<ChallengeView[]>('/api/discover/challenges'), enabled: !!me && !isDisplay });
 }
 
 export function useChallengeChange() {

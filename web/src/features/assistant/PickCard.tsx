@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { Clock, ExternalLink, MapPin, Navigation, ShieldCheck, Sparkles, Ticket, Utensils } from 'lucide-react';
 import type { AssistantAction, EmberPick, EmberPickPlace, EmberPickPlan } from '@homewick/shared';
-import { useTimeFormatter } from '../../lib/hooks';
+import { useSettings, useTimeFormatter } from '../../lib/hooks';
+import { clockLabel, planTotalLabel } from '../discover/plan/format';
 import { safeUrl, shortDay } from '../discover/format';
 import { PROVIDER_CREDITS } from '../discover/ProviderCredits';
 import { useLocalEvent } from '../discover/local/data';
@@ -109,6 +110,7 @@ export function EventPick({ id, showing = null, compact = false }: { id: string;
 /** One Plan my day option, as the planner worked it out. A listing stop is the listing's own card. */
 function PlanPick({ plan: p, url }: { plan: EmberPickPlan; url: string }) {
   const today = format(new Date(), 'yyyy-MM-dd');
+  const tf = useSettings()?.timeFormat ?? '24h';
   return (
     <>
       <Link className="ember-pick__title" to={url}>
@@ -116,18 +118,18 @@ function PlanPick({ plan: p, url }: { plan: EmberPickPlan; url: string }) {
       </Link>
       <ul className="ember-pick__meta">
         <li>
-          <Navigation size={14} aria-hidden="true" /> {shortDay(p.date, today)} · leave {p.leaveAt} · home {p.returnAt}
+          <Navigation size={14} aria-hidden="true" /> {shortDay(p.date, today)} · leave {clockLabel(p.leaveAt, tf)} · home {clockLabel(p.returnAt, tf)}
         </li>
         <li>
-          <Ticket size={14} aria-hidden="true" /> {p.total} for everyone{p.totalIncludesEstimates ? ', including estimates' : ''}
-          {p.unknownCosts ? ` · ${p.unknownCosts} ${p.unknownCosts === 1 ? 'cost' : 'costs'} not known` : ''}
+          <Ticket size={14} aria-hidden="true" /> {planTotalLabel(p.total)}
+          {/^£[\d.,]+$/.test(p.total) && p.unknownCosts ? ` · ${p.unknownCosts} ${p.unknownCosts === 1 ? 'cost' : 'costs'} not known` : ''}
         </li>
       </ul>
       <ol className="ember-pick__stops">
         {p.stops.map((s, i) => (
           <li key={i}>
             <span className="ember-pick__stoptime">
-              {s.start}–{s.end}
+              {clockLabel(s.start, tf)}–{clockLabel(s.end, tf)}
             </span>
             {s.eventId ? (
               <div className="ember-pick__stoplisting">

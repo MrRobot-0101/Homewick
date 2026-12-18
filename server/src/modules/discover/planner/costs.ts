@@ -132,3 +132,25 @@ export function moneySentence(m: PlanMoney, budgetMinor: number | null): string 
   }
   return parts.join(', ');
 }
+
+const NUMBER_WORDS = ['no one', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/**
+ * How a plan's price is worded for people (and for Ember, which may only repeat it): "£28 for four" when every figure
+ * is listed, "About £28 for four" when estimates are in it, "Price not listed" when nothing is known, and, when only
+ * part of the day has a figure, what that figure leaves out ("£28 for four, not counting parking at Beach car park").
+ */
+export function priceWords(m: PlanMoney, people: number): { text: string; excluded: string[] } {
+  const total = m.confirmedMinor + m.estimatedMinor;
+  const excluded = m.unknown.slice(0, 20);
+  const known = total > 0 || m.lines.some((l) => l.amountMinor !== null);
+  if (!known) return { text: 'Price not listed', excluded };
+  const who = people > 0 ? ` for ${people <= 10 ? NUMBER_WORDS[people] : people}` : '';
+  if (total === 0 && !excluded.length && !m.estimatedMinor) return { text: 'Free', excluded };
+  let text = `${m.estimatedMinor ? 'About ' : ''}${pounds(total)}${who}`;
+  if (excluded.length) {
+    const shown = excluded.slice(0, 2).map((x) => x.replace(/^(Parking|Bus or train)/, (w) => w.toLowerCase()));
+    text += `, not counting ${shown.join(' or ')}${excluded.length > 2 ? ` and ${excluded.length - 2} more` : ''}`;
+  }
+  return { text, excluded };
+}
