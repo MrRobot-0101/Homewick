@@ -1,16 +1,14 @@
-name: Release
-
-# Publishes a release when a version tag (v0.5, v0.6, …) is pushed. Tags are only pushed for approved
-# stable releases, so "latest" always means the newest approved release.
+name: Publish Homewick 0.9.5
+# One release from the reviewed merge. Keep this workflow on the publication branch only.
 on:
   push:
-    tags: ['v*']
+    branches: ['release/publish-0.9.5-375169c']
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-refs/tags/v0.9.5
   cancel-in-progress: false
 
 jobs:
@@ -22,15 +20,18 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: 375169ccdc181d6f80f91e5c1fbd75b7428aa73d
           persist-credentials: false
       - id: v
-        name: Check the tag matches VERSION
+        name: Check version and ensure this tag does not exist
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
-          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION (${version})"
+          if [ "$version" != "0.9.5" ]; then
+            echo "::error::Expected 0.9.5, found VERSION (${version})"
             exit 1
           fi
+          git ls-remote --tags https://github.com/MrRobot-0101/Homewick.git refs/tags/v0.9.5 > "$RUNNER_TEMP/existing"
+          test ! -s "$RUNNER_TEMP/existing"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
   verify:
@@ -41,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: 375169ccdc181d6f80f91e5c1fbd75b7428aa73d
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -49,6 +51,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck -w server
       - run: npm run typecheck -w web
+      - run: npm test -w web
       - run: npm test
       - run: npm run build
 
@@ -71,6 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: 375169ccdc181d6f80f91e5c1fbd75b7428aa73d
           persist-credentials: false
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -94,7 +98,7 @@ jobs:
           build-args: |
             COUNCIL_BINS=${{ matrix.council_bins }}
             HOMEWICK_VERSION=${{ needs.version.outputs.version }}
-            HOMEWICK_REVISION=${{ github.sha }}
+            HOMEWICK_REVISION=375169ccdc181d6f80f91e5c1fbd75b7428aa73d
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.description=Homewick: a private, self-hosted household management app
@@ -111,6 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: 375169ccdc181d6f80f91e5c1fbd75b7428aa73d
           persist-credentials: false
       - name: Release notes from CHANGELOG.md
         env:
@@ -131,4 +136,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
-        run: gh release create "v${VERSION}" compose.yaml --repo "${GITHUB_REPOSITORY}" --title "Homewick ${VERSION}" --notes-file notes.md --verify-tag
+        run: gh release create "v${VERSION}" compose.yaml --repo "${GITHUB_REPOSITORY}" --title "Homewick ${VERSION}" --notes-file notes.md --target 375169ccdc181d6f80f91e5c1fbd75b7428aa73d
