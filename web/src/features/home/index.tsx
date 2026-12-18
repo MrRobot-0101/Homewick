@@ -118,7 +118,7 @@ export default function HomePage() {
   return (
     <Page className="home">
       <div className="home__top">
-        <Greeting now={now} />
+        <Greeting now={now} showNext={agendaOn} />
         <QuickActions />
       </div>
       <Safe>

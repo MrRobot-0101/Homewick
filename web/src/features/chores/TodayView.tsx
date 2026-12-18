@@ -11,6 +11,7 @@ import { useChoreList, useSchedule } from './api';
 import { ChoreCard } from './ChoreCard';
 import { LoadError } from './LoadError';
 import { useChoreTicker } from './ticker';
+import { settle, useRecentlyDone } from './settle';
 import { iso, pastDayLabel, points } from './util';
 
 /** "yesterday" in lower case, weekday names as they are. */
@@ -59,6 +60,8 @@ export function TodayView({ today }: { today: IsoDate }) {
 
   const meId = me?.id ?? null;
   const data = schedule.data;
+  // A tick keeps its place for a few seconds (with Undo), then moves into the compact "Done" group under the unfinished ones.
+  const recent = useRecentlyDone(data);
 
   const groups = useMemo(() => {
     const all = data ?? [];
@@ -108,6 +111,7 @@ export function TodayView({ today }: { today: IsoDate }) {
     return <EmptyState icon="🛋️" title="Nothing on the rota today" />;
   }
 
+  const openOverdue = settle(overdue, recent).open.length;
   const total = todays.length;
   const done = todays.filter((o) => o.done).length;
   const allDone = total > 0 && done === total;
@@ -133,6 +137,7 @@ export function TodayView({ today }: { today: IsoDate }) {
       doneBy={occ.doneBy && occ.doneBy !== occ.assigneeId ? memberMap.get(occ.doneBy) : undefined}
       overdue={extra?.overdue}
       assignee={extra?.assignee}
+      onUndo={occ.done && recent.has(occ.id) && ticker.canTick(occ) ? () => toggle(occ) : undefined}
       note={
         extra?.overdue ? (
           <>
@@ -142,6 +147,24 @@ export function TodayView({ today }: { today: IsoDate }) {
       }
     />
   );
+
+  /** Unfinished chores as cards, then the finished ones in a compact group. `limit` only trims the unfinished ones. */
+  const settled = (list: ChoreOccurrence[], extra: (o: ChoreOccurrence) => { assignee?: Member | null; overdue?: boolean } | undefined, limit?: number) => {
+    const { open, completed } = settle(list, recent);
+    return (
+      <>
+        {open.length > 0 && <ul className="chores-cards">{open.slice(0, limit).map((o) => card(o, extra(o)))}</ul>}
+        {completed.length > 0 && (
+          <details className="chores-done">
+            <summary>
+              Done <span className="tabular">{completed.length}</span>
+            </summary>
+            <ul className="chores-cards chores-cards--compact">{completed.map((o) => card(o, extra(o)))}</ul>
+          </details>
+        )}
+      </>
+    );
+  };
 
   let headline: string;
   let detail: string;
@@ -185,7 +208,7 @@ export function TodayView({ today }: { today: IsoDate }) {
                   {mineDone} of {mine.length}
                 </span>
               </header>
-              <ul className="chores-cards">{mine.map((o) => card(o))}</ul>
+              {settled(mine, () => undefined)}
             </section>
           )}
 
@@ -196,7 +219,7 @@ export function TodayView({ today }: { today: IsoDate }) {
                 <h3 id="chores-grabs-title">Up for grabs</h3>
                 <span className="chores-group__count">{isAdult ? 'points to whoever does it' : 'do one for extra points'}</span>
               </header>
-              <ul className="chores-cards">{grabs.map((o) => card(o))}</ul>
+              {settled(grabs, () => undefined)}
             </section>
           )}
           {overdue.length > 0 && (
@@ -205,14 +228,14 @@ export function TodayView({ today }: { today: IsoDate }) {
                 <h3 id="chores-overdue-title">Still to do</h3>
                 <span className="chores-group__count">from the last {OVERDUE_DAYS} days</span>
               </header>
-              <ul className="chores-cards">
-                {(showAllOverdue ? overdue : overdue.slice(0, OVERDUE_PREVIEW)).map((o) =>
-                  card(o, { overdue: true, assignee: o.assigneeId === meId ? undefined : o.assigneeId ? (memberMap.get(o.assigneeId) ?? null) : null }),
-                )}
-              </ul>
-              {overdue.length > OVERDUE_PREVIEW && (
+              {settled(
+                overdue,
+                (o) => ({ overdue: true, assignee: o.assigneeId === meId ? undefined : o.assigneeId ? (memberMap.get(o.assigneeId) ?? null) : null }),
+                showAllOverdue ? undefined : OVERDUE_PREVIEW,
+              )}
+              {openOverdue > OVERDUE_PREVIEW && (
                 <Button variant="ghost" block onClick={() => setShowAllOverdue((v) => !v)} aria-expanded={showAllOverdue}>
-                  {showAllOverdue ? 'Show fewer' : `Show ${overdue.length - OVERDUE_PREVIEW} more`}
+                  {showAllOverdue ? 'Show fewer' : `Show ${openOverdue - OVERDUE_PREVIEW} more`}
                 </Button>
               )}
             </section>
@@ -234,7 +257,7 @@ export function TodayView({ today }: { today: IsoDate }) {
                       {list.filter((o) => o.done).length} of {list.length}
                     </span>
                   </div>
-                  <ul className="chores-cards">{list.map((o) => card(o))}</ul>
+                  {settled(list, () => undefined)}
                 </div>
               ))}
             </section>

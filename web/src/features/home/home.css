@@ -138,8 +138,10 @@
 .home-glance__row.is-urgent .home-glance__icon { background: var(--warning-soft); color: var(--warning); }
 .home-glance__text .home-glance__label { font-weight: 650; color: var(--text); }
 .home-glance__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
-.home-glance__text strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-glance__text span { font-size: var(--text-sm); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-glance__text strong { font-weight: 650; overflow-wrap: anywhere; }
+.home-glance__text span { font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere; }
+/* A job to do ("Defrost chicken breasts") is read in full on a line of its own. */
+.home-glance__text .home-glance__action { margin-top: 2px; font-weight: 650; color: var(--info); }
 .home-glance__go { color: var(--text-3); }
 
 /* ───────── Agenda ───────── */
@@ -444,3 +446,23 @@ a.home-memory:hover { text-decoration: none; box-shadow: var(--shadow-2); transf
 .home .sh-today__all { font-weight: 650; color: var(--text-2); }
 .home .sh-today__all:hover { color: var(--accent); text-decoration: none; }
 .home-weather__credit { margin-top: var(--space-1); }
+
+/* The next appointment, straight under the greeting: time, title and countdown on one line that wraps, never clips. */
+.home-next { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); min-width: 0; }
+.home-next__event { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); row-gap: 0; min-height: var(--tap); align-content: center; color: var(--text); font-size: var(--text-md); line-height: 1.3; }
+.home-next__event:hover { text-decoration: none; }
+.home-next__event:hover .home-next__title { color: var(--accent); }
+.home-next__event strong { font-weight: 750; }
+.home-next__event strong::after { content: ' ·'; font-weight: 400; color: var(--text-3); }
+.home-next__title { font-weight: 650; overflow-wrap: anywhere; min-width: 0; }
+.home-next__title::after { content: ' ·'; font-weight: 400; color: var(--text-3); }
+.home-next__when { color: var(--accent); font-weight: 650; font-size: var(--text-sm); }
+.home-next__allday { display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--text-2); }
+.home-next__allday a { color: inherit; overflow-wrap: anywhere; display: inline-block; padding: 2px 0; }
+.home-next__more { font-size: var(--text-xs); }
+
+/* A tick waits a few seconds with an Undo button, then moves into this compact group under the unfinished chores. */
+.home-chore__undo { min-height: 32px; padding: 0 var(--space-2); border: none; background: none; color: var(--accent); font-size: var(--text-sm); font-weight: 650; text-decoration: underline; }
+.home-chores__done > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); cursor: pointer; font-size: var(--text-sm); font-weight: 650; color: var(--text-2); }
+.home-chores__done .home-chore { min-height: 40px; }
+.home-chores__done .home-chore .h-check { min-height: 40px; }

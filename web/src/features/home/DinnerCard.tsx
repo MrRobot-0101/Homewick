@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ChefHat, Hourglass, Snowflake } from 'lucide-react';
 import type { InventoryItem } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
+import { lowerFirst } from './nextUp';
 import { dayName, useMealsToday } from './areas';
 import { HomeCard } from './parts';
 
@@ -59,7 +60,7 @@ export function DinnerCard({ now }: { now: Date }) {
         <p className="home-dinner__note home-dinner__note--freezer">
           <Snowflake size={18} aria-hidden />
           <span>
-            <strong>Take out of the freezer:</strong> {defrost.map((d) => (d.spot ? `${d.name} (${d.spot.toLowerCase()})` : d.name)).join(', ')}
+            <strong>Defrost {defrost.map((d) => (d.spot ? `${lowerFirst(d.name)} (${d.spot.toLowerCase()})` : lowerFirst(d.name))).join(', ')}</strong>
           </span>
         </p>
       )}

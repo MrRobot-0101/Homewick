@@ -490,8 +490,11 @@ describe('next trip', () => {
 
     const forChild = await as<TripNextView>(t, child.cookie, 'GET', '/api/trips/next');
     expect(forChild.body.trip).toMatchObject({ deadlines: [], budget: null });
-    // A child sees only their own passport line.
-    expect(forChild.body.trip!.documentWarnings.map((w) => w.memberId)).toEqual([child.member.id]);
+    // Passport warnings are for adults: a child's Today keeps the countdown and packing only.
+    expect(forChild.body.trip!.documentWarnings).toEqual([]);
+    // The trip page itself is unchanged: a child still sees their own passport line there.
+    const childList = await as<TripSummary[]>(t, child.cookie, 'GET', '/api/trips');
+    expect(childList.body[0]!.documentWarnings.map((w) => w.memberId)).toEqual([child.member.id]);
 
     const forDisplay = await as<TripNextView>(t, await displayCookie(t), 'GET', '/api/trips/next');
     expect(forDisplay.body.trip).toMatchObject({ id: trip.id, daysUntil: 60, deadlines: [], documentWarnings: [], budget: null });

@@ -81,10 +81,12 @@ interface CardProps extends Omit<TickProps, 'size'> {
   assignee?: Member | null;
   doneBy?: Member | null;
   overdue?: boolean;
+  /** Set for a few seconds after a tick: shows a plain "Undo" button beside the tick. */
+  onUndo?: () => void;
 }
 
 /** One chore on one day: emoji, title, points, and a big tick. */
-export function ChoreCard({ occ, canTick, lockedReason, celebrate, onToggle, note, assignee, doneBy, overdue }: CardProps) {
+export function ChoreCard({ occ, canTick, lockedReason, celebrate, onToggle, note, assignee, doneBy, overdue, onUndo }: CardProps) {
   return (
     <li className={clsx('chore-card', occ.done && 'is-done', overdue && !occ.done && 'is-overdue')}>
       <span className="chore-card__icon" aria-hidden="true">
@@ -111,6 +113,11 @@ export function ChoreCard({ occ, canTick, lockedReason, celebrate, onToggle, not
           ) : null}
         </div>
       </div>
+      {onUndo && (
+        <button type="button" className="chore-card__undo" onClick={onUndo}>
+          Undo
+        </button>
+      )}
       <TickButton occ={occ} canTick={canTick} lockedReason={lockedReason} celebrate={celebrate} onToggle={onToggle} />
     </li>
   );
