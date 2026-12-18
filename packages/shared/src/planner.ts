@@ -530,6 +530,8 @@ export interface Challenge {
   target: number;
   /** Counted from confirmed outings ("We went") and manual ticks only. */
   progress: number;
+  /** Whether this viewer may hide, show again or undo entries (the server decides; a child may not on household ones). */
+  canManage?: boolean;
   /** What counts, in words. */
   rule: string;
   startDate: IsoDate;

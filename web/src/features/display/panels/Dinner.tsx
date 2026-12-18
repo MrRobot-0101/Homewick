@@ -70,7 +70,7 @@ export function DinnerPanel({ data, rolledOver }: { data: MealsToday; rolledOver
         {defrost.length > 0 && (
           <p className="wd-strip__sub wd-dinner__freezer">
             <Snowflake aria-hidden />
-            <span>Take out of the freezer: {defrost.map((d) => d.name).join(', ')}</span>
+            <span>Defrost {defrost.map((d) => d.name).join(', ')}</span>
           </p>
         )}
         {useUp.length > 0 && (
