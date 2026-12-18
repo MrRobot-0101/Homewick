@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { ChevronRight, Globe, Mail, Phone, Plus, Siren, Star, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { HouseContact, HouseContactInput } from '@homewick/shared';
 import { Button, EmptyState, Field, LoadingBlock, Modal, SegmentedControl, TextInput, confirmDialog } from '../../ui';
+import { PhoneLink } from '../demo';
 import { houseApi, useAct, useContacts } from './api';
 import { TRADES, orNull, shortMonth, telHref, useToday, webHref } from './format';
 import { DateField, FieldRow, HousePage, LoadError, NotesField, Pill, SheetFooter, TextField, useFields } from './parts';
@@ -147,9 +148,9 @@ function ContactCard({ c, onOpen }: { c: HouseContact; onOpen: () => void }) {
       {(c.phone || c.email || c.website) && (
         <div className="house-contact__actions">
           {c.phone && (
-            <a href={telHref(c.phone)} className="house-callbtn" aria-label={`Call ${c.name} on ${c.phone}`}>
+            <PhoneLink href={telHref(c.phone)} className="house-callbtn" label={`Call ${c.name} on ${c.phone}`}>
               <Phone size={18} aria-hidden /> {c.phone}
-            </a>
+            </PhoneLink>
           )}
           {c.email && (
             <a href={`mailto:${c.email}`} className="house-callchip">

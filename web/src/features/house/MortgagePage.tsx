@@ -6,6 +6,7 @@ import { Attachments } from '../attachments/Attachments';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, confirmDialog, toast } from '../../ui';
 import { api } from '../../lib/api';
 import { useModuleEnabled } from '../../shell/areas';
+import { PhoneLink } from '../demo';
 import { houseApi, useAct, useEstimate, useMortgage } from './api';
 import { fromNumber, money, monthsText, orNull, pounds, shortDate, telHref, timeLeft, toNumber, useToday } from './format';
 import { DateField, Fact, FieldRow, HousePage, LoadError, MoneyField, MoreDetails, NotesField, NumberField, Pill, Progress, SelectField, SheetFooter, Stat, TextField, useFields, type Tone } from './parts';
@@ -549,9 +550,9 @@ function PartCard({ part, solo, onEdit, onBalance, onOverpay }: { part: HouseMor
             <span className="house-contactline">
               {part.brokerName}
               {part.brokerPhone && (
-                <a href={telHref(part.brokerPhone)} className="house-callchip">
+                <PhoneLink href={telHref(part.brokerPhone)} className="house-callchip" label={`Call ${part.brokerName || 'the broker'} on ${part.brokerPhone}`}>
                   <Phone size={14} aria-hidden /> {part.brokerPhone}
-                </a>
+                </PhoneLink>
               )}
               {part.brokerEmail && (
                 <a href={`mailto:${part.brokerEmail}`} className="house-callchip">
