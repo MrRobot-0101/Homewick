@@ -27,7 +27,7 @@ export function NextUp({ now }: { now: Date }) {
   const next = useMemo(() => (Array.isArray(q.data) ? nextUp(q.data, now, me?.id) : null), [q.data, now, me?.id]);
   if (!next) return null;
 
-  const link = (ev: EventOccurrence, day: string) => `/calendar${qs({ event: ev.id, date: day })}`;
+  const link = (ev: EventOccurrence, day: string) => `/calendar${qs({ event: ev.id, date: day, occ: ev.occurrenceStart })}`;
   const shown = next.allDay.slice(0, MAX_ALL_DAY);
   const more = next.allDay.length - shown.length;
 

@@ -12,7 +12,7 @@ import { emberAllowedFor } from './access.js';
 import type { FastifyInstance } from 'fastify';
 import type { Briefing, BriefingKind, EventOccurrence, ID, IsoDate, WeatherForecast } from '@homewick/shared';
 import { addDays, localDate, localTime, weekday } from '../../core/util.js';
-import { findClashes, generateBriefing, involves, toEv, wetDuring, type Ev, type WetKind } from './briefing.js';
+import { TEMPORARY_BRIEFING, findClashes, generateBriefing, involves, toEv, wetDuring, type Ev, type WetKind } from './briefing.js';
 import { fmtTime, minutesOf } from './format.js';
 import type { AssistantState } from './state.js';
 
@@ -90,6 +90,10 @@ async function scheduledBriefing(
   const key = `briefing:${kind}:${memberId ?? 'household'}:${today}`;
   if (!state.store.claim(key, 'briefing', memberId, today)) return null;
   const briefing = await generateBriefing(app, state, { kind, memberId, now });
+  if (briefing.id === TEMPORARY_BRIEFING) {
+    state.store.releaseBriefing(key);
+    return null;
+  }
   if (memberId) await push(app, { kind: 'digest', body: briefing.headline, url: '/assistant', memberId, dedupeKey: `assistant:${kind}:${memberId}:${today}` });
   return briefing;
 }

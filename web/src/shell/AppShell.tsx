@@ -88,7 +88,7 @@ export function AppShell() {
       </aside>
 
       <header className="shell__topbar">
-        <NavLink to="/" className="shell__topbrand">
+        <NavLink to="/" className="shell__topbrand" aria-label={`Today, ${status.householdName}`}>
           <Logo variant="mark" size={30} label={null} />
           <strong className={householdNameSize(status.householdName)}>{status.householdName}</strong>
         </NavLink>

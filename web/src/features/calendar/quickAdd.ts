@@ -124,11 +124,6 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
 
   // What quick add cannot hold. "except school holidays" has no field to go in, so it is taken out of the title and reported.
   const unrecognised: QuickUnrecognised[] = [];
-  take(/\b(?:except(?:\s+for)?|excluding|apart\s+from|other\s+than|but\s+not|unless|skipping|not\s+(?:in|during|on))\b(?:(?!\s+(?:at|@)\s*\d)[^,;.])*/i, (m) => {
-    unrecognised.push({ text: m[0].trim(), reason: 'exclusion', field: 'notes' });
-    return true;
-  });
-
   // The end of a series: "until 12 February", "till 3/2", "ending 12th Feb 2027". It is read before the first date so it cannot become one.
   const untilDate = `(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_RE})\\b\\.?(?:,?\\s+(\\d{4})\\b)?|(${MONTH_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?|(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{4}|\\d{2}))?\\b)`;
   const UNTIL_WORD = '(?:until|till|through|ending(?:\\s+on)?|finishing(?:\\s+on)?|up\\s+to|last\\s+one\\s+(?:on|is))';
@@ -139,6 +134,12 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     untilParts = m[1] ? { day: Number(m[1]), month: MONTHS[m[2].toLowerCase()], year: m[3] } : m[4] ? { day: Number(m[5]), month: MONTHS[m[4].toLowerCase()], year: m[6] } : { day: Number(m[7]), month: Number(m[8]) - 1, year: m[9] };
     return true;
   });
+
+  take(/\b(?:except(?:\s+for)?|excluding|apart\s+from|other\s+than|but\s+not|unless|skipping|not\s+(?:in|during|on))\b(?:(?!\s+(?:at|@)\s*\d)[^,;.])*/i, (m) => {
+    unrecognised.push({ text: m[0].trim(), reason: 'exclusion', field: 'notes' });
+    return true;
+  });
+
   // "until the end of term", "until Easter": an end was asked for but is not one we can read. A time ("until 4pm", "until noon") is left for the time rules.
   if (!untilParts) {
     take(new RegExp(`\\b${UNTIL_WORD}\\s+(?!\\d|noon\\b|midday\\b|midnight\\b|@)[^,;.]+`, 'i'), (m) => {
@@ -207,14 +208,17 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   if (!found.date) take(/\bnext week\b/i, () => Boolean((found.date = addDays(today, 7))));
 
   // Spoken times: "half past two", "quarter to 3", "ten past four", "5 o'clock". Bare hours lean to the afternoon as elsewhere.
-  take(new RegExp(`\\b(?:at\\s+)?(half|quarter|five|ten|twenty|twenty[- ]five)\\s+(past|to)\\s+(${HOUR_RE})\\b(?:\\s*(am|pm))?`, 'i'), (m) => {
+  take(new RegExp(`\\b(?:at\\s+)?(half|quarter|five|ten|twenty|twenty[- ]five)\\s+(past|to)\\s+(${HOUR_RE})(?:\\s*(am|pm))?\\b`, 'i'), (m) => {
     const word = m[1].toLowerCase().replace('-', ' ');
     const away = word === 'half' ? 30 : word === 'quarter' ? 15 : word === 'five' ? 5 : word === 'ten' ? 10 : word === 'twenty' ? 20 : 25;
     const hour = hourOf(m[3]);
     if (!Number.isInteger(hour) || hour < 1 || hour > 12) return false;
-    const past = m[2].toLowerCase() === 'past';
-    const h = past ? hour : hour === 1 ? 12 : hour - 1;
-    return Boolean((found.time = toTime(String(h), String(past ? away : 60 - away), m[4], true)));
+    // Resolve the named hour first. A quarter to noon is still in the morning.
+    const target = toTime(String(hour), undefined, m[4], true);
+    if (!target) return false;
+    const total = (minutes(target) + (m[2].toLowerCase() === 'past' ? away : -away) + 1440) % 1440;
+    found.time = pad(Math.floor(total / 60)) + ':' + pad(total % 60);
+    return true;
   }) ||
     take(new RegExp(`\\b(?:at\\s+)?(${HOUR_RE})\\s+o['’]?clock(?:\\s*(am|pm))?\\b`, 'i'), (m) => {
       const hour = hourOf(m[1]);

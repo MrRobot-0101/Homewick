@@ -301,6 +301,24 @@ export function lastUpdateText(at: number | null, fmt: (d: Date) => string): str
   return at === null ? 'Waiting for the first update' : `Last updated ${fmt(new Date(at)).trim()}`;
 }
 
+// A fresh weather response must never disguise a failed calendar refresh.
+export function useCalendarDelay(): number | null {
+  const qc = useQueryClient();
+  const subscribe = useCallback((notify: () => void) => qc.getQueryCache().subscribe(notify), [qc]);
+  const get = useCallback(() => {
+    let oldest: number | null = null;
+    for (const q of qc.getQueryCache().getAll()) {
+      const [area, view] = q.queryKey;
+      if (view !== 'display' || (area !== 'events' && area !== 'agenda') || !q.getObserversCount()) continue;
+      if (q.state.error || q.state.fetchFailureReason || q.state.fetchStatus === 'paused') {
+        oldest = Math.min(oldest ?? Infinity, q.state.dataUpdatedAt);
+      }
+    }
+    return oldest;
+  }, [qc]);
+  return useSyncExternalStore(subscribe, get);
+}
+
 /** When anything on screen last loaded successfully (epoch ms), or null. Only changes when data arrives. */
 export function useLastUpdate(): number | null {
   const qc = useQueryClient();

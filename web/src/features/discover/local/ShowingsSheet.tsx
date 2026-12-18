@@ -7,7 +7,7 @@ import { Button, IconButton, Modal } from '../../../ui';
 import { formatDistance, safeUrl } from '../format';
 import { PROVIDER_CREDITS } from '../ProviderCredits';
 import { useHideListings, useMark } from './data';
-import { STATUS_LABEL, listingsOf, localDays, localPrice, localTimes, placeOf } from './format';
+import { STATUS_LABEL, hideBatch, listingsOf, localDays, localPrice, localTimes, placeOf } from './format';
 import { rememberScroll } from './scroll';
 
 /**
@@ -19,6 +19,7 @@ export function ShowingsSheet({ event, today, units, onAdd, onClose }: { event: 
   const mark = useMark();
   const hide = useHideListings();
   const all = listingsOf(event);
+  const batch = hideBatch(all);
   return (
     <Modal
       open
@@ -34,10 +35,10 @@ export function ShowingsSheet({ event, today, units, onAdd, onClose }: { event: 
             icon={<EyeOff size={18} />}
             loading={hide.isPending}
             onClick={() =>
-              hide.mutate({ ids: all.map((l) => l.id), on: true }, { onSuccess: onClose })
+              hide.mutate({ ids: batch.ids, on: true }, { onSuccess: onClose })
             }
           >
-            Hide all {all.length}
+            {batch.label}
           </Button>
         </>
       }

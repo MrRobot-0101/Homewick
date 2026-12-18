@@ -173,3 +173,9 @@ export function listingsOf(e: LocalEvent): LocalEvent[] {
   const all: LocalEvent[] = [self, ...e.alsoAt.map((s) => asListing(e, s))];
   return all.sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.venue.localeCompare(b.venue));
 }
+
+/** Keep hide and its Undo in a single transaction (the API accepts up to 100 IDs). */
+export function hideBatch(listings: Pick<LocalEvent, 'id'>[]) {
+  const ids = listings.slice(0, 100).map((l) => l.id);
+  return { ids, label: ids.length < listings.length ? `Hide first ${ids.length}` : `Hide all ${ids.length}` };
+}

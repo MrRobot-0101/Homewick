@@ -18,11 +18,9 @@
 @media (max-width: 479px) {
   /* Small phones: the household icon alone links home. The full name is on the profile button (its label and tooltip) and never cut short here. */
   .shell__topbrand strong { display: none; }
-  .shell__topbrand { flex: 0 0 auto; }
+  .shell__topbrand { flex: 0 0 auto; min-width: var(--tap); justify-content: center; }
 }
 @media (max-width: 359px) {
-  /* Every pixel counts on the narrowest phones: the name alone links home, and the 44px buttons space themselves. */
-  .shell__topbrand .logo { display: none; }
   .shell__topactions { gap: 0; }
 }
 .shell__main { flex: 1; min-width: 0; padding-bottom: calc(var(--nav-height) + var(--safe-bottom)); padding-left: var(--safe-left); padding-right: var(--safe-right); }
