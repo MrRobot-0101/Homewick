@@ -223,6 +223,92 @@ Ember works through tools, always as the person asking and with their own permis
 
 ## Planning things to do
 
+### Things to do, places to eat, what's on (0.9.3)
+
+Ask Ember "What's on for the kids this weekend?", "Rainy day ideas tomorrow under £20", "Somewhere good for lunch
+near us with a high chair", "Cinema times Friday" or "Something to do tonight". Ember uses **find things to do**,
+which ranks what your Homewick already holds, on your server:
+
+- **Local events** from Discover's sources (on Homewick Cloud, also the shared listings from Data Thistle), with their
+  listed prices and times. For films and shows with several showings, every showing on the day.
+- **Places near home** from the regional catalogue on Homewick Cloud (or your own OpenStreetMap source): opening hours
+  on the day you asked about (and whether it is open now), the **food hygiene rating** for cafés, restaurants, pubs
+  and takeaways (Food Standards Agency, with the date it was given), **family facilities** where OpenStreetMap records
+  them (high chairs, baby changing, a play area, step-free access, dogs), and **well-known attractions** (those with
+  a Wikipedia article).
+
+It already takes into account: the day and time window, the **weather** that day (heavy rain puts everything indoors
+first), **who is going** (the household, or just you, plus anyone you mention) and the **children's ages** (age limits,
+baby and toddler sessions only when there is a little one, 18+ listings never with children), **travel time**, your
+**budget for everyone**, **free only**, indoors or outdoors, what the family has **saved, liked or said no to**, and a
+little **variety** (not five cafés in a row). For a **day out** it puts notable attractions, zoos and aquariums first.
+
+**Opening hours not listed (0.9.4).** A place whose hours are not listed, or whose closing time is not (OpenStreetMap's
+"10:00+"), is a **daytime** idea only: it is never offered for an evening question, it ranks below places with known
+hours whenever you ask about a time, and Ember says to check opening times. In plans it is planned from 09:30 (or its
+opening time) until 16:00 outdoors in winter (17:00 otherwise), never later; restaurants, pubs and takeaways with no
+hours may be planned for dinner until 21:30, cafés not. For "tonight", things with a set time that evening (films,
+shows, events) and places known to be open come first.
+
+**Prices are never guessed.** A price is the listing's own (a party total is the listed price × people, marked as an
+estimate when child prices are not listed); when a listing gives none, Ember says **Price not listed**. Food places
+rarely list prices: Ember says **Menu prices not listed**.
+
+**Ember picks, the app shows.** Ember then picks its best two to four and they appear under its reply as **cards**
+the app draws from its own data. Ember's own words are only the short "why" line on each card.
+
+- An **event card** is the listing itself, read live from Discover: the exact title, the showing Ember suggested
+  (the day and time it means, with that day's other times, from the listing's own times; 0.9.4), venue and town,
+  price or Free, age limit, source, a link to the event's page and, for Data Thistle, Data Thistle's logo and **Add or
+  update an event** link. When a listing has gone (Data Thistle's are kept at most 24 hours), the card says so.
+- A **place card** shows the open data: name, what it is, town and distance, hours that day, price, hygiene rating and
+  date, notable, facilities, and the credits (OpenStreetMap, Food Standards Agency, Wikidata).
+- **Data Thistle listings** (owner decision, 16 December 2026): Ember receives them **to choose from** but never
+  rewrites them. It is given only what it needs to choose (title, kind, day and time, price, town, age limit and a
+  short reference), **never a description, venue address or link**, and it must show each one it suggests as a card.
+  If it names one without showing it, the app adds the card anyway. No AI summary and no spoken briefing of their
+  text. Ember describes them only by those facts, never from the title (0.9.4): when the listing's only category is
+  the fallback Discover gives, Ember is told "Event (type not listed)", and a card's "why" line that names a kind of
+  event the listing does not (a "show" for "Let's Play Real Games") is left off the card. Other listings whose licence rules out AI use (Ticketmaster) are still not given to Ember at all.
+
+Plan my day uses the **same signals** to choose stops: food hygiene (a place rated 0 or 1 is never a meal stop),
+high chairs for little ones, notable attractions for "worth the drive" days, so a plan and Ember's ideas agree.
+
+**AI requests per question (0.9.4).** On Homewick Cloud every model call counts against the household's daily
+allowance. find things to do now returns each day's forecast, whether the family calendar is free that day and how
+many grown-ups and children are going (head counts only), so Ember needs no other lookup; and when Ember writes its
+reply and calls show_picks in the same message, the cards are shown and the reply ends with no further model call. A
+things-to-do question takes two AI requests (the lookup, then the reply with its cards) instead of three or four;
+after a things-to-do or planning result Ember is told to answer rather than look again.
+
+**What Ember now receives** (nothing new leaves your server otherwise): for each result of find things to do, the
+fields above (name or title, kind, when, hours, price and party total, town, distance band and travel minutes, indoor,
+age limit, hygiene rating and date, facilities, notable description, saved, reasons, source) and the day's weather
+summary. Not the children's ages (only whether something suits them), not birthdays, not addresses or exact
+positions. Places and hygiene ratings are open data (OpenStreetMap ODbL, Open Government Licence, Wikidata CC0).
+
+### Evaluating things to do
+
+- **Automated (no AI, runs in `npm test`):** `server/src/modules/assistant/ember-things.eval.test.ts` asks twelve
+  realistic questions through the real chat route against a fixture household (two grown-ups, a 3- and an
+  8-year-old, Blackpool) and a fictional catalogue (`server/src/modules/discover/planner/eval-fixture.ts`), with a
+  scripted model. It checks the ranking for each question, that every price is a listed one, what restricted listings
+  reveal, the cards, and that no birthday or age reaches the model. To read the rankings by eye:
+  `EMBER_EVAL_PRINT=1 npx vitest run src/modules/assistant/ember-things.eval.test.ts` (in `server/`).
+- **Live, against a real household (uses its AI provider; 12 messages):**
+  `HOMEWICK_URL=https://<household> HOMEWICK_COOKIE_FILE=./cookie.txt node scripts/ember-eval-live.mjs [--only 4] [--out report.json]`.
+  The cookie file holds a signed-in grown-up's `cookie` request header (browser developer tools); it is never
+  printed; delete it afterwards. For each question it prints the tools Ember used, its reply, every card as the app
+  shows it (an event card's chosen showing; a plan card's times, stops, total and listing cards), and flags cards that
+  do not open, £ figures in the reply that no card or the question shows, and evening stops with unknown hours. With
+  an admin's session it also prints the AI requests each question used and the average (0.9.4).
+- The automated evaluation (0.9.4) adds: an evening question (nothing whose hours are not listed; a showing that night
+  first), an evening plan (a listing with a set time, shown by its card), a day-out plan (a full day at a major
+  attraction), a card showing the chosen showing, a listing with no category (no guessed description), and the
+  number of model calls per question (2.71 with 0.9.3's flow, 2.00 now).
+
+### Ideas from Discover
+
 Try asking “What could the four of us do this Saturday within 15 km for £40 altogether?” or “What can we do at home with no extra spending?” Ember can use the same ranked ideas you see in Discover and, where permitted, search local listings and offers. Shop suggestions open a map search. Check opening hours and stock with the shop.
 
 Ticket totals use the lowest listed price for each person. Group estimates round up to whole vouchers. Check whether multiple vouchers are allowed. A pound budget excludes paid listings with a different currency or an unknown party cost. Provider discounts may be unverified. A clear calendar or a valid offer window cannot confirm seats or stock.
@@ -268,9 +354,21 @@ idea, or a lead to check yourself. Age limits, access needs, the dog and things 
 
 **Where places come from.** Discover's local listings (with their own licences), built-in at-home ideas, your
 bucket list, and, when switched on, **OpenStreetMap places** (Discover → sources; off until an admin switches it
-on; © OpenStreetMap contributors, ODbL). On Homewick Cloud the operator can switch on a shared **regional
+on; © OpenStreetMap contributors, ODbL; self-hosted only, as it sends the home's location to a public server). On Homewick Cloud the operator can switch on a shared **regional
 catalogue**: your server asks it only for public places in a coarse area (about 40 by 20 km), never for anything
-about your household. Journey times are estimates from distance unless stated otherwise: always check your route.
+about your household. Its events also appear in Discover's Events list (0.9.2). In plans, Ember never sees the
+details of catalogue listings whose licence rules out AI summaries (Data Thistle's): the plan shows them in the app,
+and from 0.9.4 a listing stop in a plan (a film, show or workshop at its own time that day) is shown as the listing's
+own card, in the plan and under Ember's reply. A run of showings is planned only on a day the listing gives a time
+for (every showing, when the catalogue lists them; otherwise its first and last days).
+From 0.9.3 Ember can pick Data Thistle listings in **find things to do**, shown as Data Thistle's own cards (see
+Things to do above). Journey times are estimates from distance unless stated otherwise: always check your route.
+
+**A proper day out (0.9.4):** "a day out", "somewhere special" or the mode **A proper day out** plans a full day
+(leaving to getting home at least four and a half hours, the main stop a full visit of three hours or more) at a
+major or well-known attraction whenever one is in reach: the catalogue's notable flag (an English Wikipedia
+article) or a zoo, aquarium, theme park or water park; without the catalogue's enrichment, an animal attraction or
+museum with an official site. A viewing point, park or playground is never the day out itself.
 
 **Modes** change what is planned: Surprise me, Try something new, Hidden gems, Worth the drive (asks before a
 longer journey), New to the area, Date night and Special occasion (grown-ups; special occasions stay private and
@@ -278,7 +376,7 @@ show as "Plans" on the calendar), Family time, Everyone wins, Meet halfway, Brin
 Something tonight, We've got an hour, Perfect timing, Magic window (the next time everyone going is free), On a
 budget, Free days out, Deal hunter (only offers that match the place and your party), Last chance, Rainy day,
 Plan B, Take it easy, Stay at home, Road trip, While we're there (around a trip), Weekend away (handed to Trips),
-Mystery day out (one stop at a time; cost, travel and access shown up front; grown-ups can reveal everything),
+A proper day out (a full day at a major attraction), Mystery day out (one stop at a time; cost, travel and access shown up front; grown-ups can reveal everything),
 Been there before. **Remember when** and **Our year together** list outings you marked "We went", for you only.
 
 **Challenges** (Plan my day → Challenges): 12 dates, explore your county, ten free family outings, an adventure
@@ -349,16 +447,44 @@ grown-ups only. **Wall displays** never show plans, profiles or suggestions.
   For grown-ups, Ember's tools can also read bills and renewals, vehicles, trips and the home (including
   the mortgage summary). The Money area and the smart home stay closed until an admin opens them under
   **Tools**.
-- **Allergies and diets** are health information, and are **not shared with Ember** unless an admin
-  switches on **Let Ember see allergies and diets** (Privacy) and agrees to a second, separate note.
-  - Off (the default): the meal tools leave out allergies, diets, the warnings about them, notes that
-    read like health notes, and who a recipe does not suit. A recipe that does not suit someone is not
-    offered to Ember at all. Ember is told that dietary needs are not shared, and reminds people to
-    check ingredients.
+- **Allergies and diets.** An allergy tied to a person is health information (and some diets say something
+  about health or beliefs), so they are **shared with Ember only for grown-ups who have agreed to share
+  their own**. Under UK GDPR this is explicit consent from each person: an admin cannot give it for anyone
+  else.
+  - **Who can agree.** A grown-up (admin or adult), for themselves only, in **Meals → Who eats what**
+    (their own card) or in their **Ember** settings. It is off until they switch it on. Nobody can agree
+    for another grown-up, an admin included.
+  - **Children's are never shared**, for now. Nobody can agree for a child, the server refuses it, and
+    any record for a child is ignored, until a solicitor has signed off on how a parent's or guardian's
+    authority is checked. A household admin switch is not enough. A child's card says so.
+  - **What they read** (packages/shared/src/ember-disclaimer.ts, `emberDietaryConsent`): what is shared
+    (their allergies and diets, dislikes that read like a health note, and the meal warnings about them),
+    who gets it (on Homewick Cloud: Anthropic, in the United States; on your own server: the AI provider
+    you set up), why (meal suggestions and allergy warnings), that it is optional, and how to stop.
+    Homewick records who agreed, when, to which version and on which kind of server, on your own server
+    (`server/src/modules/assistant/dietary-consent.ts`). The activity history records each yes and each
+    withdrawal.
+  - **Stopping.** One tap on the same switch. It applies from the next request.
+  - **Only a current yes counts:** not withdrawn, to the wording as it is now, given on this kind of
+    server, by a grown-up for themselves. When the wording changes in a way that matters, everyone is
+    asked again.
+  - **The household switch** (Settings → Ember AI → Privacy → **Let people share their allergies and
+    diets with Ember**, on by default) can only take sharing away: off, nobody's are sent and nobody can
+    agree. People's own records are kept, and count again if it is switched back on. It never shares
+    anyone's by itself.
+  - **For everyone without a yes** (and every child), the meal tools leave out their allergies, diets,
+    the warnings about them and dislikes that read like health notes. A recipe that does not suit one of
+    them is not offered to Ember at all. Things that cannot be tied to one person (a meal's note, the
+    planner's notes, why a meal was left out, a meal's allergy check) are sent only when everyone they
+    could be about has agreed, so never in a household with a child. Ember is told whose are shared and
+    that the rest are not, and reminds people to check ingredients.
+  - **Ordinary dislikes** ("mushrooms") are sent as before, without a yes: they are not health
+    information. **Diets stay with allergies**, behind the yes: "gluten-free" or "dairy-free" is often a
+    health matter, and "halal", "kosher" or "vegan" can say something about beliefs, so a split would not
+    be clearly safe.
+  - They are sent only in the meal tools' results, never in the summary sent with every message.
   - Homewick's own check still runs on your server: a meal that clashes is never planned, whether
-    Ember can see why or not.
-  - On: they are sent only in the meal tools' results, never in the summary sent with every message.
-  - Switching it off withdraws the agreement. Switching it on again asks again.
+    Ember can see why or not. Storing allergies in Homewick itself is unchanged.
 - These rules are the same for every provider, local models included.
 - **Memory:** a grown-up can ask Ember to remember something.
   - It's kept only after they tap Confirm, and they can see, edit and delete it in **Settings → Ember**.
@@ -445,7 +571,12 @@ a test of the real gateway: check a new Cloud deployment with *Run checks* and a
 - **Your own server, with no AI provider.** Nothing changes: built-in answers send nothing. If you add
   a provider later, no AI is used until an admin agrees.
 - **Everyone:** dates of birth, the household name, saved addresses and vehicle registrations are no
-  longer sent. Allergies and diets are no longer sent until an admin switches that on.
+  longer sent. Allergies and diets are sent only for grown-ups who agree to share their own, and
+  never for children.
+- **Builds of 0.9.1 from before its release** had one household-wide **Let Ember see allergies and
+  diets** switch, agreed to by an admin for everyone. That agreement is **not** turned into anyone's
+  own: it is removed when you update, nobody's allergies and diets are shared until each grown-up agrees,
+  and the activity history says so (and who had agreed for the household).
 - **A household moved between your own server and Homewick Cloud** (by restoring a backup) is asked
   again: agreeing in one place does not count in the other.
 

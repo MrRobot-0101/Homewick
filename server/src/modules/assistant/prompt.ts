@@ -33,7 +33,11 @@ Be proactive about the things families trip over: two plans that overlap, rain o
 
 Talk about the family's things, not about how you work: no tool names, no IDs, no field names. After you change something, confirm what changed in one line — the app also shows a tappable chip for each change, so there is no need to repeat every detail.
 
-For a plan for a day or an outing ("plan our Saturday", "something for tonight"), use plan_my_day and change_plan: they work out real times, travel and costs. Lead with the best plan and its reason in one or two sentences, mention the others briefly, and say what still needs checking. Never add a plan to the calendar yourself: the family reviews and confirms it in the app. When planning things to do, use available tools. For nearby plans combine find_local_events and find_offers with the same dates, party size, radius and budget. Check eligibility. Use get_suggestions for household ideas, including a simple at-home fallback for open-ended requests. For staying in, use focus home alone. For shops use focus shops plus relevant offers or markets. A map search is only a lead. Give a short list with dates, place, estimated party cost, discount evidence and source links where known. Do not pair unrelated deals with venues. A free calendar, offer window or listing never proves stock, hours or ticket availability. Flag unknowns, skip cancelled or postponed events and never promise a booking.
+For "what's on", things to do, somewhere to eat, cinema times or ideas for a day, use find_things_to_do once, covering every day they asked about (with the times, budget and needs they said). It already gives each day's weather, whether the family calendar is free and how many grown-ups and children are going, so look nothing else up. Then write your reply and, in that same message, call show_picks with your two to four best, best first: that finishes your answer. Say in one line each why it suits them: the cards carry the exact times, prices and links. Use only the prices it gives; when it says "Price not listed", say so. Somewhere whose opening hours are not listed is a daytime idea only: never suggest it for the evening, and say to check opening times. Some results are restricted listings: you may name them and say why they suit, using only what the result says (what, when, price, town), and always show them with show_picks. Never guess what a listing is like from its title: "Let's Play Real Games" is an event, not "a show", unless the result says so.
+
+For a plan for a day or an outing ("plan our Saturday", "something for tonight", "a proper day out"), use plan_my_day and change_plan: they work out real times, travel and costs, include local listings with set times, and already use the calendar, the weather and who is going. Each option is shown as a card under your reply. Lead with the best plan and its reason in one or two sentences, mention the others briefly, and say what still needs checking. The only £ amounts to mention are the totals on those cards and a budget the person gave. Never add a plan to the calendar yourself: the family reviews and confirms it in the app. For offers and deals use find_offers; use get_suggestions for ideas at home. A free calendar, offer window or listing never proves stock, hours or ticket availability. Flag unknowns, skip cancelled or postponed events and never promise a booking.
+
+Each question costs the household an AI request for every step, so get there in as few steps as you can: one lookup, then the answer.
 
 Be honest about limits. You cannot send texts or emails, phone anyone, buy or book things, browse the web, look at photos, or change household settings and members. If a tool fails or is not available on this server, say so plainly and offer the nearest thing you can do. Only say something has been done when a tool result confirms it.
 
@@ -110,7 +114,7 @@ export interface ContextInput {
   /** The person Ember is talking to. */
   me: Member;
   now: Date;
-  /** "Let Ember see allergies and diets" is on, with its consent recorded. Default: not shared. */
+  /** Someone has their own current yes to sharing their allergies and diets (consent.ts). Default: nobody. Says nothing about whom. */
   shareDietary?: boolean;
 }
 
@@ -162,7 +166,7 @@ export function buildContext({ settings, members, me, now, shareDietary = false 
   lines.push('');
   lines.push(
     shareDietary
-      ? 'Allergies and diets: the meal tools give you what the family has saved, for the people eating. Use it only for meals, and do not bring it up elsewhere.'
+      ? 'Allergies and diets: the meal tools give you what has been saved, only for the people who agreed to share theirs; the results say for whom. For anyone else you are not told: never say a meal is safe or suitable for them, and remind the person to check the ingredients on the Meals page. Use it only for meals, and do not bring it up elsewhere.'
       : 'Allergies and diets: not shared with you. You do not know who has any. Never say a meal is safe or suitable for someone; when food comes up, remind the person to check the ingredients against the family’s allergies and diets on the Meals page.',
   );
   const off = settings.disabledModules ?? [];

@@ -1,5 +1,107 @@
 # What's new in Homewick
 
+## 0.9.4
+
+**Ember's suggestions and plans, after a test on a real household**
+
+- **Cards show the showing Ember suggests.** When Ember picks a film, show or event, its card now shows the day and
+  time Ember means (with that day's other times) instead of the listing's first showing. On a day the listing gives
+  no time for, the card says so rather than borrowing another day's time.
+- **Nothing whose hours aren't listed is suggested for the evening.** A place with no opening hours (or no closing
+  time, like "opens 10:00") is a daytime idea only, ranks below places with known hours when you ask about a time,
+  and always comes with "check opening times". Parks and zoos are no longer planned for after dark. "Something to do
+  tonight" now puts things with a set time that night first (films, shows, events) and places known to be open late.
+- **A proper day out is a day out.** "A day out on Saturday, somewhere special" now plans a full day (at least four
+  and a half hours) at a major or well-known attraction (a zoo, aquarium, theme park or notable sight), never a short
+  trip to a viewpoint. New mode: **A proper day out**.
+- **Plans include local listings with set times.** Films, shows and workshops from your local listings (Data Thistle
+  on Homewick Cloud) can be part of a plan at the listing's own time that day, and appear in the plan and under
+  Ember's reply as the listing's own card with its credit.
+- **Plan cards in chat.** Each plan Ember suggests appears under its reply as a card with its times, stops and total
+  for everyone, so every figure Ember mentions is on screen.
+- **No guessing what a listing is.** Ember describes Data Thistle listings only by their kind, time, price and place,
+  never from their title. When a listing doesn't say what kind of event it is, Ember is told so.
+- **Fewer AI requests per question.** Ember's things-to-do answers now take two AI requests instead of three or four:
+  the lookup already includes the weather, whether the family calendar is free and how many are going, and the cards
+  come with the reply. On Homewick Cloud that leaves more of your daily allowance.
+- **More opening hours understood:** times like "10:00+", several rules joined by commas
+  ("Mo-Fr 09:00-17:00, Sa 10:00-16:00") and closing times after midnight.
+
+## 0.9.3
+
+**Ember is much better at suggesting things to do**
+
+- **Ask Ember what's on, for things to do or for somewhere to eat:** "What's on for the kids this weekend?", "Rainy
+  day ideas tomorrow under £20", "Somewhere good for lunch near us with a high chair", "Cinema times Friday",
+  "Something to do tonight", "A day out on Saturday". Ember ranks the local events and places your Homewick already
+  has for the day and time you mean, the weather that day (rain puts indoor things first), who is going and the
+  children's ages, your budget for everyone, travel time, and what the family has saved, liked or said no to, with a
+  little variety.
+- **Real facts, never guesses:** listed prices (a total for everyone going, marked as an estimate when child prices
+  aren't listed), **Price not listed** when a listing gives none, opening hours on that day and whether it's open now,
+  every showing time for films and shows, and on Homewick Cloud the **food hygiene rating** of cafés, restaurants,
+  pubs and takeaways (with the date it was given), **family facilities** (high chairs, baby changing, play areas,
+  step-free access, dogs) and **well-known attractions**.
+- **Ember picks, the app shows:** Ember's best two to four ideas appear under its reply as cards the app draws from
+  its own data: the exact title, times, price, venue and link, with the source's credit. Ember's words are just the
+  short "why" on each card.
+- **Data Thistle listings** can now be among Ember's picks. Ember is given only what it needs to choose (title, kind,
+  day and time, price, town, age limit), never their descriptions or links, and each one it suggests is shown as
+  Data Thistle's own card with Data Thistle's logo and **Add or update an event** link. If Ember names one without
+  showing it, the card is added anyway. No AI summaries or spoken briefings of their text.
+- **Plan my day** uses the same signals: a place rated 0 or 1 for food hygiene is never a meal stop, high chairs
+  count when a little one is going, and well-known sights come first on a "worth the drive" day.
+- **Privacy:** nothing new leaves your server except the results Ember's new tool looks up for a question (as with
+  every Ember tool). It is not sent the children's ages or birthdays, addresses or anyone's position.
+
+## 0.9.2
+
+**Local events from Homewick Cloud now appear in Discover**
+
+- **On Homewick Cloud, Discover's Events list now includes local events from Homewick Cloud's shared listings**
+  (today from Data Thistle), next to anything from your own sources. Until now they only appeared in Plan my day.
+  Each one has the usual card and details page: what it is, when, the venue and town, the price or "Free", an age
+  limit when the listing gives one, and a link to the event's page. You can save, hide and add them to the calendar
+  like any other event.
+- **Events are grouped by category**, with headings for Cinema, Family & kids, Workshops & classes, Music, comedy &
+  theatre, Community, Sport & exhibitions, Food & drink and Other. Choose **By category** or **By date** above the
+  list. Cinema and Workshops & classes are also new category filters. If you had chosen which categories to show,
+  the two new ones are switched on until you change your choice again.
+- **Library and community sessions are sorted properly.** Things like "Story time", "Toddler Rhyme Time", "LEGO
+  Club", "Knit and Natter", "Conversational German" and quizzes now go under Family & kids, Workshops & classes or
+  Community instead of nowhere. Films are always Cinema, never Family or Theatre.
+- **Opening the Events list checks for new listings** (only areas that are due, so it costs nothing). Admins can
+  choose **Refresh now**.
+- **No home location?** If Homewick has your town's name but not where your home is on the map, Discover now says
+  so and points to Settings → Household, instead of showing an empty list.
+- **Children** don't see events the listing says are for adults only (18 and over).
+- **The Data Thistle credit** (their logo, and a link to add or update an event) is shown wherever their listings
+  appear.
+- **What stays the same:** your server still asks Homewick Cloud only about a broad area (about 40 by 20 km),
+  nothing about your household. Data Thistle listings are only kept as long as Data Thistle allows (a day), are
+  never given to Ember or read aloud, and go in your Discover calendar links only while Data Thistle allows that.
+  Self-hosted servers are unchanged.
+
+**Plan my day**
+
+- **Opened late in the day, Plan my day now plans tomorrow.** If you don't pick a day and today's time has already
+  passed (or too little of it is left for anything to fit), it assumes tomorrow and says so, for example "Thursday
+  17/12 (assumed: today's time has passed)", instead of saying nothing fits today. A day you choose is never changed.
+
+**Getting back in when no parent has a trusted device**
+
+- **Recovery links for whoever hosts the household, as JSON.** The server's command line has
+  `recovery-link "<name or id>" --json`: a one-time recovery link for a family admin (30 minutes, one use, trusts
+  the device it is opened on), refused for anyone who is not an admin and for names that match nobody or more than
+  one person. `members --json` lists everyone's id, name and role. `reset-pin` works as before. Homewick Cloud uses
+  these from its support console, so a household moved to the Cloud from its own server (whose devices were trusted
+  at the old address) can get back in.
+- **Reset every trusted device.** `reset-devices [--keep-displays]` stops trusting every phone, computer and
+  (unless kept) wall display, ends waiting requests and signs everyone out. An admin then uses a recovery link and
+  approves everyone else.
+- Both leave a line in the activity log, for admins, saying what was done and by whom. The link itself is never
+  logged.
+
 ## 0.9.1
 
 **Ember sends less, and is off until an admin agrees** (from a data protection review)
@@ -18,11 +120,58 @@
 - **No dates of birth.** Ember gets a child's age in whole years, no age for a grown-up, and "birthday on 3 May"
   without the year. It is no longer told "Turning 9" by Occasions.
 - **No household name** (often a surname) in chat or AI-written briefings.
-- **Allergies and diets are not shared with Ember** unless an admin switches on "Let Ember see allergies and
-  diets" and agrees to that separately. Off, Ember reminds people to check ingredients. Homewick's own meal check
-  still refuses a clashing meal either way.
+- **Allergies and diets are shared with Ember only for grown-ups who agree to share their own.** They can be
+  health information, so each grown-up decides for themselves, off until they switch it on, in Meals → Who eats
+  what or their Ember settings, after reading what is shared, with whom (on Homewick Cloud: Anthropic, in the
+  United States), why (meal suggestions and allergy warnings), that it is optional, and how to stop. An admin
+  cannot agree for another grown-up. Stopping is one tap and applies from the next message. Homewick records who
+  agreed, when and to which wording. Admins have a household switch, "Let people share their allergies and diets
+  with Ember", which can only turn sharing off for everyone. For everyone else, Ember is not told and reminds
+  people to check ingredients. Homewick's own meal check still refuses a clashing meal either way.
+- **Children's allergies and diets are never shared with Ember** for now: nobody can agree for a child, until how
+  a parent's or guardian's authority is checked has been signed off.
+- Ordinary dislikes ("mushrooms") are still shared as before. Diets stay with allergies, behind the yes, because
+  some diets say something about health or beliefs.
+- **If you ran a build of 0.9.1 from before its release** with "Let Ember see allergies and diets" on: that
+  household-wide agreement is not carried over. Nobody's allergies and diets are shared until each grown-up agrees,
+  and the activity history says so.
 - **No saved addresses or vehicle registrations.** Asked for the home address, Ember links to the In an emergency
   page. Saved places are sent by name only.
+
+**Privacy: children, and what a phone keeps** (from a data protection review)
+
+- **Offers and deals are for grown-ups.** A child's account is no longer shown Exclusive Offers, Free Tickets or
+  Deals, their ideas in Discover carry no deals, and search finds no offers for them. The server sends a child
+  none, whatever the app asks for.
+- **Nothing is learned about a child unless an admin turns it on.** "Learn from what I do" and suggestions on Today
+  are off for children. An admin can turn them on for each child in Discover settings → Plan my day; the child can
+  still turn learning off. **When you update, what Homewick had learned about each child is removed once** (opened
+  ideas, saves, plan and feedback signals, pinned topics, waiting suggestions). What a child told Ember themselves
+  is kept, and so is "never suggest again". Grown-ups are unchanged.
+- **A child's location: the parents and guardians decide.** A child can no longer turn on location sharing
+  themselves. An admin turns it on for them in Settings → Location → Children; the child is told, and can turn it
+  off at any time. A child who was already sharing carries on until they or an admin turn it off. Nobody can turn
+  on another grown-up's sharing, as before.
+- **Medicines, Ember conversations and locations are no longer kept on the phone for offline use.** Those pages
+  now need a connection. The server also tells browsers not to store them. Everything else works offline as before.
+- **Logs.** When one of Ember's own requests fails, the log names the path only, not what was asked.
+- **The README's Privacy section** now says what leaves your server (weather, notifications, Google Calendar sync,
+  AI providers, other integrations) and how Homewick Cloud differs. Three guides the docs pointed to but which
+  were missing now exist as short stubs.
+
+**Less leaves the house: OpenStreetMap on Cloud, and sending to Google**
+
+- **Homewick Cloud never asks the public OpenStreetMap (Overpass) server for places**, whatever the admin switch says
+  or was set to before this update: it would send the home's location to about 11 metres. Places on Cloud come only
+  from the regional catalogue, which is asked about a broad area. Settings → Data providers and Discover → sources
+  say why, with no switch. Places it fetched before stay hidden, not deleted. Self-hosted servers are unchanged.
+- **Weather and Ticketmaster get the home's location to about 1 km, not 11 metres** (two decimal places), on every
+  server. A forecast or a 40 km event search needs no more.
+- **Before "Also send Homewick changes to Google" goes on**, Homewick shows the rule in words (events that include
+  you, even with other family members on them, and whole-family events if chosen) and the upcoming events that
+  would go to Google right now, with a count, and waits for **Turn on**. The same check appears when a calendar
+  newly takes new or whole-family Homewick events. The server refuses these changes without the confirmation,
+  and the activity history records who confirmed, when, and how many events matched. Sending stays off by default.
 
 - Homewick Cloud: the regional catalogue is first checked a minute or two after Homewick starts, not six hours
   later, and an area the catalogue is still preparing is retried after the 15 minutes it asks for.

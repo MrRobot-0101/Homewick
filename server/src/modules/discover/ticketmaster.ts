@@ -261,7 +261,8 @@ export function buildTicketmasterUrl(q: TicketmasterQuery, page = 0): string {
   const end = new Date(zonedToUtc(q.timezone, addDays(q.to, 1), '00:00').getTime() - 1000);
   const params = new URLSearchParams({
     apikey: q.apiKey,
-    latlong: `${q.latitude.toFixed(4)},${q.longitude.toFixed(4)}`,
+    // Two decimal places (about 1 km): the search radius is kilometres wide, so the exact home location is not needed.
+    latlong: `${q.latitude.toFixed(2)},${q.longitude.toFixed(2)}`,
     radius: String(Math.min(19999, Math.max(1, Math.round(q.radiusKm)))),
     unit: 'km',
     startDateTime: tmDateTime(start),

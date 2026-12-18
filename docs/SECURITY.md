@@ -29,6 +29,8 @@ by the server on every request; the app only explains it.
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
 | Download the household export | yes, with PIN | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
+| See offers and deals | yes | yes | no | yes, never codes |
+| Turn on a child's location sharing, or learning about a child | yes | no | no (the child can turn either off) | no |
 
 "With PIN" means the admin types their own PIN for that action, in the same
 request (`parentPin`). Being signed in is not enough, so a phone left unlocked
@@ -196,6 +198,33 @@ device still needs approving. Knowing the address is never enough to take over
 a household. A recovery link holds 128 random bits, works once (spent in the
 same database transaction that uses it, so two tabs cannot both use it), lasts
 **30 minutes**, and signs out the admin's other sessions.
+
+For whoever hosts the household there are two more commands, with JSON output
+(Homewick Cloud runs them inside the household's container from its admin
+console; nothing on the web can reach them):
+
+```sh
+# A recovery link for a family admin, by exact name or member id. Refuses anyone
+# who is not an admin, and a name that matches nobody or more than one person.
+node --import tsx src/cli.ts recovery-link "Kate" --json
+# Stop trusting every device and sign everyone out (wall displays stay with --keep-displays).
+node --import tsx src/cli.ts reset-devices --keep-displays --json
+# Everyone's id, name and role, to pick the admin (no PINs).
+node --import tsx src/cli.ts members --json
+```
+
+`reset-devices` marks every approved phone, computer and (unless kept) wall
+display as removed, ends every waiting request and deletes every session, in
+one transaction. Everyone, admins included, has to be let in again: make a
+recovery link for an admin, who then approves everyone else's devices. Both
+commands leave a line in the household's activity log (admins only) saying what
+was done and by whom ("Homewick Cloud support" when the Cloud runs them); the
+link itself is never written anywhere but the command's output.
+
+A recovery link is tied to the browser it is opened in: the device cookie is
+set there. Open it in the browser (or the Homewick app) you will use
+afterwards. Copy and paste it into that browser, rather than tapping it in a
+chat or email app that opens its own browser.
 
 Restoring a backup: the backup holds the household's trusted devices, so at the
 same address they carry on. At a new address browsers have no cookie for it,
@@ -379,7 +408,9 @@ can be tried and are put back when the demo resets.
   also checks the matched route as well as the path. Escapes that are needed
   (spaces, `/` inside a value, query strings) work as before.
 - **Offline data.** When a browser stops being trusted, the app clears its
-  cached household data and offline copies.
+  cached household data and offline copies. Medicines, Ember conversations
+  and memory, and locations and saved places are never kept for offline use,
+  and the server answers them with `Cache-Control: no-store`.
 - **Links that are spent once** (invites, reset and recovery links) are spent
   in the same database transaction that uses them. Their codes are stored as a
   hash, like sessions and device credentials, and are left out of the request

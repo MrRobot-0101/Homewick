@@ -55,6 +55,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
 
   // Discover: suggestions, free days and interests are Free; local listings, offers and memberships are Plus.
   r('/api/discover/local', 'discover.localIntegrations', 'all'),
+  r('/api/discover/catalogue', 'discover.localIntegrations', 'all'),
   r('/api/discover/events', 'discover.localIntegrations', 'all'),
   r('/api/discover/deals', 'discover.localIntegrations', 'all'),
   r('/api/discover/layer', 'discover.localIntegrations', 'all'),

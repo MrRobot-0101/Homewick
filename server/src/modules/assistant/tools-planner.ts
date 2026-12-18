@@ -7,14 +7,14 @@
  * listing whose provider does not allow AI use (the app shows those details locally instead). Adding to the
  * calendar is never done here: the tool links to the plan, where a grown-up previews and confirms it.
  */
-import type { Plan, PlanEditResult, PlanOption } from '@homewick/shared';
+import type { AssistantAction, EmberPickPlan, Plan, PlanEditResult, PlanOption } from '@homewick/shared';
 import { oneLine } from './format.js';
 import { ToolError, call, need, registerTools, type ToolDef } from './tools.js';
 
 const MODES = [
   'surprise-me', 'try-something-new', 'hidden-gems', 'worth-the-drive', 'new-to-the-area', 'date-night', 'family-time', 'everyone-wins',
   'special-occasion', 'bring-the-dog', 'make-the-most-of-today', 'something-tonight', 'got-an-hour', 'perfect-timing', 'magic-window',
-  'on-a-budget', 'free-days-out', 'deal-hunter', 'last-chance', 'rainy-day', 'plan-b', 'take-it-easy', 'stay-at-home', 'road-trip', 'mystery-day-out', 'been-there-before',
+  'on-a-budget', 'free-days-out', 'deal-hunter', 'last-chance', 'rainy-day', 'plan-b', 'take-it-easy', 'stay-at-home', 'road-trip', 'mystery-day-out', 'big-day-out', 'been-there-before',
 ];
 const CHANGES = ['swap-lunch', 'less-walking', 'cheaper', 'bring-the-dog', 'rain'];
 // Formats are checked by the planner's routes (zod) after the schema check here.
@@ -46,7 +46,9 @@ function safeLine(line: string, o: PlanOption): boolean {
 /** What the model may see of one option: listing details only where the provider allows AI use. */
 export function forModel(o: PlanOption) {
   const restricted = o.stops.some((s) => s.kind !== 'home' && !s.details.aiAllowed);
-  const title = (s: PlanOption['stops'][number]) => (s.hidden ? 'a mystery stop' : s.details.aiAllowed ? oneLine(s.title, 80) : 'a stop from local listings (shown in the app)');
+  // A picks-only listing is named by its kind only; its own card (under the reply and in the plan) shows the rest.
+  const title = (s: PlanOption['stops'][number]) =>
+    s.hidden ? 'a mystery stop' : s.details.aiAllowed ? oneLine(s.title, 80) : `a ${s.category && /^[a-z-]{2,20}$/.test(s.category) ? `${s.category} ` : ''}listing from local listings (its card shows the details)`;
   return {
     option: o.id,
     title: restricted && !o.stops[0]?.details.aiAllowed ? 'A plan built round local listings' : oneLine(o.title, 80),
@@ -63,15 +65,65 @@ export function forModel(o: PlanOption) {
   };
 }
 
-function summary(p: Plan) {
+/** Plain head counts for who the plan is for (never ages or names). */
+function goingWords(p: Plan, members: { id: string; role: string }[]): string {
+  const going = members.filter((m) => p.request.memberIds.includes(m.id));
+  const kids = going.filter((m) => m.role === 'child').length + p.request.guests.children;
+  const adults = going.length - going.filter((m) => m.role === 'child').length + p.request.guests.adults;
+  return `${adults} ${adults === 1 ? 'grown-up' : 'grown-ups'}${kids ? `, ${kids} ${kids === 1 ? 'child' : 'children'}` : ', no children'}`;
+}
+
+/**
+ * One option as a card under Ember's reply (0.9.4): its times, stops and total exactly as the planner worked them out,
+ * so every figure Ember mentions is on screen. A picks-only listing is carried by its Discover event id (the card
+ * draws the listing itself, with the provider's credit) and never by its title.
+ */
+export function planPick(p: Plan, o: PlanOption): AssistantAction {
+  const cost = (stopId: string): string | null => {
+    const lines = o.money.lines.filter((l) => l.stopId === stopId);
+    if (!lines.length) return null;
+    if (lines.some((l) => l.amountMinor === null)) return 'Cost not known';
+    if (lines.every((l) => l.status === 'free')) return 'Free';
+    const sum = lines.reduce((a, l) => a + (l.amountMinor ?? 0), 0);
+    return `${pounds(sum)}${lines.some((l) => l.status === 'estimate') ? ' (estimate)' : ''}`;
+  };
+  const named = o.stops[0]?.details.aiAllowed !== false && !o.stops[0]?.hidden;
+  const plan: EmberPickPlan = {
+    planId: p.id,
+    optionId: o.id,
+    title: named ? oneLine(o.title, 80) : null,
+    date: p.request.date,
+    leaveAt: o.leaveAt,
+    returnAt: o.returnAt,
+    total: pounds(o.money.confirmedMinor + o.money.estimatedMinor),
+    totalIncludesEstimates: o.money.estimatedMinor > 0,
+    unknownCosts: o.money.unknown.length,
+    stops: o.stops
+      .filter((s) => s.kind !== 'home')
+      .map((s) => ({
+        start: s.start,
+        end: s.end,
+        kind: s.kind === 'meal' ? 'meal' : s.kind === 'break' ? 'break' : 'activity',
+        title: s.hidden ? 'Mystery stop' : s.details.aiAllowed ? oneLine(s.title, 80) : null,
+        eventId: s.hidden ? null : (s.details.eventId ?? null),
+        showing: !s.hidden && s.details.eventId ? s.start : null,
+        cost: s.hidden ? null : cost(s.id),
+        hoursNote: s.hidden ? null : oneLine(s.details.hoursNote, 120) || null,
+      })),
+  };
+  return { kind: 'pick', label: named ? `Plan: ${oneLine(o.title, 80)}` : 'Plan with a local listing', url: `/discover/plan/${encodeURIComponent(p.id)}`, pick: { type: 'plan', plan, why: null } };
+}
+
+function summary(p: Plan, members: { id: string; role: string }[]) {
   return {
     plan: p.id,
+    going: goingWords(p, members),
     // Only what the person said or the calendar showed: values taken from their profile or settings stay home.
     assumptions: p.assumptions.filter((a) => a.source === 'you' || a.source === 'calendar').map((a) => `${a.label}: ${a.value}${a.source === 'you' ? '' : ` (${a.source === 'calendar' ? 'from the calendar' : 'assumed'})`}`),
     questions: p.questions.map((q) => q.question),
     options: p.options.map(forModel),
     ...(p.noFit ? { nothingFits: p.noFit.reason, smallestChanges: p.noFit.suggestions.map((s) => s.label), fallbacks: p.noFit.fallbacks.map((f) => (f.kind === 'at-home' ? `${f.title} (at home)` : 'a lead from local listings (shown in the app)')) } : {}),
-    note: 'Use only these figures. Nothing is booked. The family reviews and adds it to the calendar in the app.',
+    note: 'Each option is shown as a card under your reply with these times, stops and totals. Use only these figures: the only £ amounts you may mention are these totals and a budget the person gave. Refer to a listing stop only as "the listing on the card" with its time; never describe it. Nothing is booked. The family reviews and adds it to the calendar in the app.',
   };
 }
 
@@ -81,7 +133,7 @@ export const PLANNER_TOOLS: ToolDef[] = [
     label: 'Planning…',
     area: 'discover',
     description:
-      "Plan an outing or a day for the family with Homewick's planner: up to three feasible plans with times, travel, opening hours and an itemised cost for the actual party. Fill in what the person said; leave out anything they did not say (the planner uses their profile and calendar, and shows its assumptions). Answer with the best plan in a sentence or two and its reason, then the others briefly. Never invent places, prices, times or distances. Saves a private draft and links to it.",
+      "Plan an outing or a day for the family with Homewick's planner: up to three feasible plans with times, travel, opening hours, local listings with set times (films, shows, workshops) and an itemised cost for the actual party, each shown as a card under your reply. It already uses the calendar, the weather and who is going (it says how many grown-ups and children): no other lookup is needed. Fill in what the person said; leave out anything they did not say (the planner uses their profile and calendar, and shows its assumptions). For \"a day out\" or \"somewhere special\" use the mode big-day-out; for tonight, something-tonight. Answer with the best plan in a sentence or two and its reason, then the others briefly. Never invent places, prices, times or distances. Saves a private draft and links to it.",
     schema: {
       type: 'object',
       properties: {
@@ -123,8 +175,11 @@ export const PLANNER_TOOLS: ToolDef[] = [
       if (Array.isArray(input.modes)) request.modes = input.modes;
       const p = need(await call<Plan>(ctx, 'POST', '/api/discover/plans', { body: { text: (input.words as string) ?? undefined, request } }), 'plan');
       return {
-        data: summary(p),
-        actions: [{ kind: 'link' as const, label: p.options.length ? 'Open the plan' : 'See what would help', url: `/discover/plan/${encodeURIComponent(p.id)}` }],
+        data: summary(p, ctx.app.listMembers()),
+        actions: [
+          ...p.options.slice(0, 3).map((o) => planPick(p, o)),
+          { kind: 'link' as const, label: p.options.length ? 'Open the plan' : 'See what would help', url: `/discover/plan/${encodeURIComponent(p.id)}` },
+        ],
       };
     },
   },

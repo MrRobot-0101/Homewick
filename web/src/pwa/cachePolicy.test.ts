@@ -16,6 +16,18 @@ describe('offline cache policy', () => {
     for (const p of ['/api/admin/export', '/api/admin/backups', '/api/licence/download', '/api/security/devices', '/api/calendar/export', '/api/calendar/feeds', '/api/discover/feeds/links', '/api/auth/status', '/api/medicines/export', '/api/stream'])
       expect(read(p)).toBe(false);
   });
+  it('never keeps medicines, what was said to Ember, or where people are', () => {
+    for (const p of [
+      '/api/medicines', '/api/medicines/today', '/api/medicines/people/m1', '/api/medicines/abc',
+      '/api/assistant/chat', '/api/assistant/conversations', '/api/assistant/conversations/c1', '/api/assistant/memory', '/api/assistant/personal',
+      '/api/assistant/pending', '/api/assistant/briefing', '/api/admin/ember/children', '/api/admin/ember/children/conversations/c1',
+      '/api/location', '/api/location/family', '/api/location/travel', '/api/location/settings', '/api/places', '/api/places/p1', '/api/place-reminders',
+    ])
+      expect(read(p), p).toBe(false);
+  });
+  it('still keeps the switches the app needs to draw itself offline, and areas that only sound similar', () => {
+    for (const p of ['/api/assistant/status', '/api/assistant/prefs', '/api/location/prefs', '/api/medicines-not-this', '/api/locations', '/api/placeholders']) expect(read(p), p).toBe(true);
+  });
   it('refuses responses marked no-store or as a download', () => {
     const h = (o: Record<string, string>) => new Headers(o);
     expect(responseIsCacheable(200, h({}))).toBe(true);

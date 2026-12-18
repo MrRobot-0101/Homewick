@@ -17,6 +17,7 @@ something mentioned here, that's probably why.
 - [Money](#money)
 - [Pets' medicines](#pets-medicines)
 - [Meals and allergies](#meals-and-allergies)
+- [Discover: events near you](#discover-events-near-you)
 - [Trips](#trips)
 - [Our home](#our-home)
 - [Vehicles](#vehicles)
@@ -152,6 +153,14 @@ Calendars** and tick the calendars they want in Homewick.
 - Switch it on to send events you make in Homewick to the calendar marked **New
   Homewick events go here**, and to send changes back to calendars set to
   **Both ways**.
+- Before it goes on, Homewick shows you exactly what would leave the house: the
+  rule (events that include you, **even when they include other family members
+  too**, and whole-family events if you choose them) and a list of the upcoming
+  events that match right now, with how many there are. Nothing changes until
+  you press **Turn on**. You see the same check when you later choose a calendar
+  for new Homewick events, or add whole-family events to it.
+- Only the title, time, place, notes and how an event repeats go to Google, not
+  who it's for. An event goes when it is next added or changed in Homewick.
 - If an event is changed in both places at once, the most recent change wins
   and Homewick tells you which version it kept.
 
@@ -257,6 +266,55 @@ your pharmacist or doctor.
   with a relevant allergy.
 - **Children** can ask for a meal with **I'd like…**. A grown-up can put it in
   the plan or say "not this time".
+- **Ember sees your allergies and diets only if you agree.** Use the switch on
+  your card in **Who eats what**. Switch it off at any time; it applies from
+  the next message. Children's are never shared with Ember.
+
+## Ask Ember: things to do and places to eat
+
+- Ask Ember things like **"What's on for the kids this weekend?"**, **"Rainy day
+  ideas tomorrow under £20"**, **"Somewhere for lunch with a high chair"**,
+  **"Cinema times Friday"** or **"Something to do tonight"**.
+- Ember looks at what your Homewick already knows: local events with their
+  prices and times, and places near home with their opening hours that day, food
+  hygiene ratings, family facilities (high chairs, baby changing, play areas) and
+  well-known attractions. It takes the weather, who is going, the children's ages,
+  your budget and travel time into account.
+- Its best ideas appear as **cards** under its reply, drawn by the app: the exact
+  name, times, prices and links from the listing. Ember's own words are the short
+  line on each card saying why it suits you.
+- **Prices are never guessed.** When a listing gives no price, the card and Ember
+  say **Price not listed**. Check times and prices with the venue before you go.
+- Listings from **Data Thistle** keep Data Thistle's logo and **Add or update an
+  event** link on their card. Ember never writes its own description of them.
+- An event's card shows **the showing Ember suggests** (the day and time), with
+  that day's other times.
+- Places whose **opening hours aren't listed** are only suggested for the daytime,
+  with a reminder to check opening times. For **tonight**, Ember looks for things
+  with a set time that evening first.
+- Ask for **a day out** or **somewhere special** and Ember plans a full day at a
+  well-known attraction. Each plan appears as a card with its times, stops and
+  total for everyone.
+
+## Discover: events near you
+
+- **Discover → What's On** lists events near your home from the sources your
+  admin has switched on. On **Homewick Cloud** it also lists events from Homewick
+  Cloud's shared listings (today from Data Thistle, whose logo and **Add or
+  update an event** link appear with them).
+- **By category or by date.** On Homewick Cloud the list is grouped under
+  headings: Cinema, Family & kids, Workshops & classes, Music, comedy & theatre,
+  Community, Sport & exhibitions, Food & drink and Other. Choose **By date** for
+  one list in date order. The chips at the top show one category at a time.
+- **Each event** shows when and where (the venue and town), the price or
+  **Free**, an age limit when the listing gives one (for example **18+**), and a
+  link to its page. **Save**, **Hide** and **Add to calendar** work for every
+  event. Check the details with the organiser before you go.
+- **Nothing showing?** If Discover says it doesn't know where your home is, an
+  admin can set the home location in **Settings → Household**. Listings from
+  Homewick Cloud are checked when you open the list; an admin can choose
+  **Refresh now**. Homewick Cloud's listings cover about the next two weeks.
+- **Children** don't see events their listing says are for adults only.
 
 ## Trips
 

@@ -45,6 +45,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
           {LOCAL_CATEGORY_LABEL[main]}
           {e.free && main !== 'free' && <span className="lev-badge lev-badge--free">Free</span>}
           {e.dateNight && <span className="lev-badge">Date night</span>}
+          {typeof e.ageMin === 'number' && e.ageMin > 0 && <span className="lev-badge">{e.ageMin}+</span>}
         </span>
         <Title className="dsc-card__title">
           <Link to={detail} onClick={() => tap(e.categories)} className="lev-card__link">

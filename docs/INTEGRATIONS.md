@@ -98,6 +98,7 @@ on a provider its licence does not allow here is refused (HTTP 409).
 | Wowcher website | **Withdrawn** (terms allow personal use only) | No | No | — | — | — |
 | Awin product feeds | Publisher agreement | With the agreement | With the agreement | 24 hours | No | Awin, affiliate link |
 | Community calendar feeds (ICS) | Supplied by the household | Yes | Yes | Yes | Yes | — |
+| OpenStreetMap places (public Overpass API) | ODbL 1.0 | **No** on Homewick Cloud (it would send the home's location) | Yes, once an admin switches it on | 7 days | Yes | "© OpenStreetMap contributors" |
 
 ### Settings on the server (operator only)
 
@@ -120,6 +121,66 @@ Homewick's own keys, feeds and agreements. On a Cloud household (`HOMEWICK_CLOUD
 from the household itself, whatever is set above, and show as "Provided by Homewick Cloud". Settings leaves out
 their switches, the Ticketmaster key box and the Anthropic key box (Ember on Cloud uses Homewick's own AI gateway).
 Discover never asks a Cloud household for a key. A self-hosted server is unchanged.
+
+### On Homewick Cloud: no OpenStreetMap places
+
+Asking the public Overpass API for places near home sends the home's
+coordinates (to four decimal places, about 11 metres) to a public server run by
+volunteers, and nearby suggestions only need a broad area. So on a Cloud
+household (`HOMEWICK_CLOUD=1`) Homewick never asks Overpass, whatever the
+admin's switch says and whatever was switched on before an update: the provider
+shows as **Not available here** with the reason, with no switch, and Discover →
+sources shows the same instead of a switch. Places come only from the Homewick
+Cloud **regional catalogue**, which is asked about a coarse area (about 40 by
+20 km) and nothing about the household. Places fetched from OpenStreetMap
+before the update are hidden, not deleted. A self-hosted server is unchanged:
+OpenStreetMap places are off until an admin switches them on.
+
+### On Homewick Cloud: regional catalogue events in Discover
+
+From 0.9.2, events in the Homewick Cloud **regional catalogue** (today from Data Thistle) appear in Discover's
+Events list as well as in Plan my day, as the source **Data Thistle** (`catalogue-datathistle`). Nothing new leaves
+the household: the server asks the catalogue about the same coarse areas as before (geohash-4 cells around the
+approximate home, within the planner's travel reach), every 15 minutes for areas that are due (every 6 hours, or
+when the catalogue said to retry), and when someone opens the Events list. It does this whenever the catalogue is
+configured and the household has a home position, whether or not anyone uses Plan my day. Admins can force a
+check with **Refresh now**.
+
+- **Switched on only:** shown only with `HOMEWICK_REGIONAL=on`. In `shadow` mode the catalogue is fetched but its
+  events are never shown. A self-hosted server has no catalogue and is unchanged.
+- **Rights travel with each item**, as for the planner: a listing is removed from Discover as soon as its provider's
+  cache time ends (Data Thistle: 24 hours), within one 15-minute check; it reaches Ember or a spoken briefing only if
+  every item of that provider allows it (Data Thistle allows neither; from 0.9.3 Ember may *pick* Data Thistle
+  listings without describing them, shown as Data Thistle's own cards: see the 0.9.3 section below); it goes in the Discover calendar links (ICS)
+  only if the provider allows redistribution. Saved marks on a listing that goes are removed with it; an event
+  already added to the family calendar stays there.
+- **Credit:** Data Thistle's logo and its **Add or update an event** link appear above the list and on each Data
+  Thistle event's page.
+- **Where:** the catalogue places Data Thistle events by area, not at the venue, so Discover shows the venue name
+  and town without a distance, and they don't appear under a "within N km" filter.
+- **Categories** come from the catalogue (cinema is its own category, films never anything else). Listings with
+  none are sorted by the same name rules as the catalogue's (Story time → Family & kids, Knit and Natter →
+  Workshops & classes, quizzes → Community).
+- **How many:** the catalogue asks Data Thistle for about the next 14 days and at most two pages of 20 events per
+  area (one page of cinema, one of everything else), within a daily and monthly quota, so a busy area shows the
+  nearest events, not all of them.
+- **No home position:** if the household has a location name but no coordinates, Discover says so and points to
+  Settings → Household.
+
+### On Homewick Cloud: free open data with the catalogue's places (0.9.3)
+
+The regional catalogue adds three free sources to its places, centrally on Homewick Cloud (never from your server,
+and never asked about your household): **food hygiene ratings** from the Food Standards Agency (Open Government
+Licence v3.0; shown as text with the date the rating was given, never the FSA's rating images), **family
+facilities, cuisine and opening hours** from OpenStreetMap tags (© OpenStreetMap contributors, ODbL), and **well-known
+attractions** from Wikidata (CC0). Restaurants, pubs, takeaways and ice-cream shops are now catalogue places too, as
+are theme parks, indoor play, bowling, piers and similar. Your server receives them with the places it already asks
+for; nothing new leaves the household.
+
+Ember's **find things to do** (0.9.3) ranks these places and Discover's events for a question. Data Thistle listings
+reach Ember only **to choose from** ("Ember picks, app shows"): title, kind, day and time, price, town, age limit and
+a short reference, never a description or link; each one Ember suggests is shown as Data Thistle's own card with its
+credit. See docs/EMBER.md, "Things to do".
 
 ### Requests, caching and back-off
 
@@ -153,8 +214,8 @@ Homewick no longer calls it; a server operator with an Open-Meteo commercial
 subscription can use that instead (see
 [Settings on the server](#settings-on-the-server-operator-only)).
 
-- **What is sent:** the coordinates of your home location, rounded to four
-  decimal places (about 10 metres), and nothing else.
+- **What is sent:** the coordinates of your home location, rounded to two
+  decimal places (about 1 km), and nothing else. The same applies to Open-Meteo.
 - **How often:** about every half an hour, and never before the forecast MET
   Norway last sent has expired; repeat requests ask "only if changed". If the
   internet is down, or MET Norway asks Homewick to slow down, Homewick carries on
@@ -231,7 +292,7 @@ how far you are happy to travel).
 
 ### What is sent
 
-Your home coordinates, the search radius and the range of dates, along with
+Your home coordinates rounded to about 1 km, the search radius and the range of dates, along with
 your key. Nothing about who is in the family or what is on your calendar.
 Homewick asks at most every six hours and reuses the answer in between.
 
@@ -575,9 +636,9 @@ for that person to tap Confirm.
 
 **What is never sent:** dates of birth; the household name; people's medicines; the addresses saved
 for your home and your places; vehicle registrations; photos and files; PINs; API keys; anyone's
-coordinates; the contents of lists or events that nobody asked about. **Allergies and diets** are not
-sent unless an admin switches on **Let Ember see allergies and diets** and agrees to it separately;
-then they are sent only with meal questions. The Money area and the smart home are not sent unless an
+coordinates; the contents of lists or events that nobody asked about. **Allergies and diets** are sent
+only for grown-ups who have agreed to share their own, never for children, and then only with meal
+questions. The Money area and the smart home are not sent unless an
 admin opens them to Ember. Anything typed into a chat, an event, a list or a note is sent as it is when
 Ember needs it, so an address typed into an event's place goes with that event. If someone asks "where is Tom?" and Tom shares his location with the family,
 Ember is given a **place label** ("At School", "Near home") and how long ago, never coordinates.
@@ -731,6 +792,23 @@ the family calendar for everyone, like any other event.
   off, events from Google are read-only in Homewick and nothing is written to
   Google. With it on: events **made in Homewick after connecting** that
   include you go to your "New Homewick events go here" calendar, immediately.
+- **Before it goes on, you see what would leave.** Switching it on shows the
+  rule in words and a list of the upcoming Homewick events that match it right
+  now (title and date, and how many in all), and only takes effect when you
+  press **Turn on**. The rule: events that include you go to your "New Homewick
+  events go here" calendar, **even when they also include other family
+  members**, so their plans (a child's appointment you are going to, say) can
+  end up in your Google account; with "Whole-family events too", events with
+  nobody picked go as well. The list is worked out with the sync's own rule, so
+  it cannot say one thing while the sync does another. An event already in
+  Homewick is not sent the moment you switch on: it goes the next time it is
+  added or changed in Homewick, as every new matching event does. The same
+  check appears when, with sending on, you choose a calendar for new Homewick
+  events or add whole-family events to it. The server refuses either change
+  without that confirmation (`confirmSendToGoogle` on `PUT /api/gcal/options`,
+  `confirmSend` on `PUT /api/gcal/links`; the list is `GET
+  /api/gcal/send-preview`), and the activity history records who switched it
+  on, when, which calendar takes new events and how many events matched.
   If two parents are both connected and an event includes both (or is for the
   whole family and both have switched that on), it is added to both Google
   calendars and still appears only once in Homewick.
@@ -738,7 +816,8 @@ the family calendar for everyone, like any other event.
   switch on), for events that came from Google and for events Homewick sent
   there.
 - **Not sent to Google:** events that were already in Homewick before you
-  connected; events imported from a `.ics` file (unless you later edit one);
+  connected, or imported from a `.ics` file, until one of them is changed in
+  Homewick (then it goes, if it matches the rule above);
   events from subscribed calendar links; birthdays; and events that do not
   include a connected adult. An event that came from one person's Google
   calendar is never copied into another person's.
@@ -956,7 +1035,12 @@ rules than everything else.
 
 - **Off until you switch it on.** Nobody's location is collected until that
   person turns on **Share my location** under **Settings → Location** on their
-  own device. Nobody else — not even an admin — can switch it on for them.
+  own device. Nobody else — not even an admin — can switch it on for another
+  grown-up.
+- **Children: the parents and guardians decide.** A child's sharing is off and
+  a child cannot switch it on. An admin switches it on for them under
+  **Settings → Location → Children**. The child is told, sees the sharing sign,
+  and can switch it off again whenever they like.
 - **Each person decides who sees it.** **Who can see where I am** offers
   everyone, the grown-ups, chosen people, or only you. It starts as the
   grown-ups only. With only you, Homewick still uses your location for your

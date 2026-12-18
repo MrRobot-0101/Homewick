@@ -52,6 +52,7 @@ export type PlanMode =
   | 'while-were-there'
   | 'weekend-away'
   | 'mystery-day-out'
+  | 'big-day-out'
   // Memories
   | 'been-there-before'
   | 'remember-when'
@@ -188,6 +189,11 @@ export interface PlanStopDetails {
   /** Provider rights: may this stop's details go to an AI provider or be read aloud? */
   aiAllowed: boolean;
   speechAllowed: boolean;
+  /**
+   * The Discover listing this stop is (0.9.4): its event id, so the app can show the provider's own card (title,
+   * times, price and credit, verbatim) wherever the plan appears. Null for places and ideas.
+   */
+  eventId?: ID | null;
 }
 
 export interface PlanStop {
@@ -458,6 +464,16 @@ export interface TasteProfile {
   onboarded: boolean;
   /** Demo only: the learned topics are fixed samples; nothing is learned from visitors. */
   sample?: boolean;
+  /** A child nobody has turned learning on for: only an admin can (Discover settings). Learning is off until then. */
+  needsParent?: boolean;
+}
+
+/** GET /api/discover/planner/children (admins): each child and whether an admin has turned learning on for them. */
+export interface ChildLearning {
+  memberId: ID;
+  name: string;
+  /** Off unless an admin turned it on. Off also removes what was learned and stops suggestions for that child. */
+  learning: boolean;
 }
 
 export type TasteExplicitInput = Partial<TasteExplicit>;
@@ -541,6 +557,22 @@ export interface RegionalStatus {
   lastError: string | null;
   cells: number;
   items: number;
+}
+
+/** Discover's view of the regional catalogue's events (Homewick Cloud), for the Events list. */
+export interface CatalogueEventsStatus {
+  /** The catalogue is set up and switched on here. False on self-hosted servers, and in shadow mode. */
+  active: boolean;
+  /** The household has a home position (coordinates) to look near. */
+  hasHome: boolean;
+  /** The household's location name, when it has one. */
+  locationName: string | null;
+  /** When the catalogue last answered for this household's areas. */
+  lastSuccessAt: IsoDateTime | null;
+  /** Upcoming catalogue events now in Discover. */
+  events: number;
+  /** Providers whose terms require a credit where their listings appear (e.g. 'datathistle'). */
+  credits: string[];
 }
 
 export interface PlannerSettings {

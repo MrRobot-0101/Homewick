@@ -90,6 +90,8 @@ export const CATEGORY_LABELS: Record<LocalEventCategory, string> = {
   family: 'Family days out',
   'sports-exhibitions': 'Sports and exhibitions',
   community: 'Community events',
+  cinema: 'Cinema',
+  workshops: 'Workshops and classes',
   free: 'Free events',
   'date-night': 'Date-night activities',
 };
@@ -140,8 +142,8 @@ const RULES: Rule[] = [
   },
   {
     cat: 'family',
-    title: /\b(family|families|kids|children'?s?|toddlers?|baby|babies|junior|half[- ]term|puppets?|story ?time|storytelling|meet (santa|father christmas)|grotto|soft play|little ones|tots|teddy|dinosaurs?|fairy|princess|superhero|panto|pantomime|lego|messy play)\b/i,
-    tag: /\b(family|kids|children)\b/i,
+    title: /\b(family|families|kids|children'?s?|toddlers?|baby|babies|junior|half[- ]term|puppets?|story ?time|storytelling|meet (santa|father christmas)|grotto|soft play|little ones|tots|teddy|dinosaurs?|fairy|princess|superhero|panto|pantomime|lego|messy play|rhyme ?time|bounce and rhyme|baby bounce|stay and play|under[- ]?(5|fives)s?|sensory play)\b/i,
+    tag: /\b(family|kids|children|toddlers?|babies|baby)\b/i,
   },
   {
     cat: 'sports-exhibitions',
@@ -150,8 +152,20 @@ const RULES: Rule[] = [
   },
   {
     cat: 'community',
-    title: /\b(community|charity|fundrais\w*|volunteer\w*|library|coffee morning|quiz|bingo|talk|lecture|workshop|club|class|clinic|open day|heritage open|memorial|remembrance|church|village|scouts?|guides|gang show)\b/i,
-    tag: /\b(community|charity|workshop|heritage|history)\b/i,
+    title: /\b(community|charity|fundrais\w*|volunteer\w*|library|coffee morning|quiz|bingo|talk|lecture|workshop|club|class|clinic|open day|heritage open|memorial|remembrance|church|village|scouts?|guides|gang show|natter|scrabble|chess|board games?|book club|reading group|walking group|social group|meet[- ]?up|drop[- ]in|repair caf[eé])\b/i,
+    tag: /\b(community|charity|workshop|heritage|history|volunteer\w*)\b/i,
+  },
+  {
+    // The same rules as the Cloud regional catalogue's (regional_providers.py), for listings that carry no category.
+    cat: 'workshops',
+    title: /\b(workshops?|class(es)?|courses?|lessons?|tutorials?|masterclass(es)?|knit(ting)?|crochet|sewing|quilting|pottery|life drawing|watercolou?r|calligraphy|coding|code club|conversational (french|german|spanish|italian|welsh|japanese|mandarin|portuguese)|language caf[eé]|(french|german|spanish|italian|welsh|british sign language|bsl) (for beginners|class|conversation)|for beginners|learn to)\b/i,
+    tag: /\b(workshops?|class(es)?|courses?|craft(s)?|learning)\b/i,
+  },
+  {
+    // Films: their own category. Only clear signs (a tag, or the word in the title), never a guess from a description.
+    cat: 'cinema',
+    title: /\b(cinema|film screening|movie night|film club|event cinema|nt live|met opera live|royal opera house live)\b/i,
+    tag: /\b(cinema|films?|movies?|event cinema)\b/i,
   },
 ];
 
@@ -194,6 +208,11 @@ export function categorise(e: CategoriseInput): Categorised {
   if (!cats.size && /\b(arena|stadium|ground)\b/i.test(venue)) cats.add('sports-exhibitions');
   if (!cats.size && /\b(museum|gallery)\b/i.test(venue)) cats.add('sports-exhibitions');
 
+  // A film is a film: never also theatre, family or music because of words in its title (as the catalogue does).
+  if (cats.has('cinema')) {
+    for (const c of [...cats]) if (c !== 'cinema') cats.delete(c);
+  }
+
   const priced = typeof e.priceMin === 'number' || typeof e.priceMax === 'number';
   const free =
     e.free === true ||
@@ -210,6 +229,18 @@ export function categorise(e: CategoriseInput): Categorised {
   const topical = [...cats].filter((c) => c !== 'free' && c !== 'date-night');
   if (!topical.length) cats.add('community');
   return { categories: ALL_CATEGORIES.filter((c) => cats.has(c)), free, dateNight };
+}
+
+/**
+ * The listing's only category is the "community" given to a listing no rule matched (0.9.4): its categories say
+ * nothing about what kind of event it is, so Ember is told the type is not listed rather than "Community event".
+ */
+export function onlyFallbackCategory(e: { title: string; description?: string | null; categories: LocalEventCategory[] }): boolean {
+  const topical = e.categories.filter((c) => c !== 'free' && c !== 'date-night');
+  if (topical.length !== 1 || topical[0] !== 'community') return false;
+  const rule = RULES.find((r) => r.cat === 'community')!;
+  const title = decodeEntities(e.title);
+  return !(rule.title?.test(title) || rule.text?.test(`${title} ${decodeEntities(e.description ?? '')}`));
 }
 
 /* ───────────────────────── Status from the title ───────────────────────── */

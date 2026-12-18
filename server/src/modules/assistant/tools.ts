@@ -99,6 +99,11 @@ export interface ToolDef {
   area?: ModuleKey;
   /** For grown-ups: not offered to children. The routes behind the tool still decide — this only keeps the tool list short and clear. */
   adultOnly?: boolean;
+  /**
+   * Ends the reply (0.9.4): when the model writes its answer and calls only tools like this in the same message, the
+   * tools run (their cards are shown) and the turn ends without another model call. Saves an AI request per question.
+   */
+  terminal?: boolean;
   schema: JsonSchema & { type: 'object'; properties: Record<string, JsonSchema> };
   /** For tools that need confirming: a quick check before the card is shown, so a doomed action is never offered. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inputs are validated against `schema` first
@@ -197,7 +202,8 @@ export async function call<T>(
     }
     return { ok, status: res.statusCode, data: parsed as T, message };
   } catch (err) {
-    ctx.app.log.warn({ err, url }, 'assistant tool request failed');
+    // The path only: a query string can carry what the person asked about (a search, a name, a date).
+    ctx.app.log.warn({ err, path }, 'assistant tool request failed');
     return { ok: false, status: 500, data: null as T, message: 'Something went wrong inside Homewick' };
   }
 }
@@ -1651,6 +1657,11 @@ export function precheckTool(name: string, input: unknown, ctx: ToolContext): st
 }
 
 /** Run one tool call. Always resolves: problems come back as an error result the model can relay. */
+/** True when every named tool ends the reply (ToolDef.terminal). */
+export function allTerminal(names: string[]): boolean {
+  return names.length > 0 && names.every((n) => TOOLS_BY_NAME.get(n)?.terminal === true);
+}
+
 export async function runTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   const fail = (message: string): ToolOutcome => ({ content: JSON.stringify({ error: message }), isError: true, actions: [] });
   const tool = TOOLS_BY_NAME.get(name);

@@ -717,6 +717,11 @@ export interface GoogleSyncConflict {
 /** PUT /api/gcal/options (adult) → GoogleSyncStatus. Months: past 0–24, future 1–36. */
 export interface GoogleSyncOptionsInput {
   sendToGoogle?: boolean;
+  /**
+   * Required (true) to switch sending ON: the member has seen GET /api/gcal/send-preview and agreed. Without it
+   * the server refuses with 409 `confirm_required`. Not needed to switch it off.
+   */
+  confirmSendToGoogle?: boolean;
   importPastMonths?: number;
   importFutureMonths?: number;
 }
@@ -755,6 +760,30 @@ export type GoogleCalendarLinkInput = Pick<GoogleCalendarLink, 'googleCalendarId
  */
 export interface GoogleLinksInput {
   links: GoogleCalendarLinkInput[];
+  /**
+   * While sending to Google is on, a change that lets more events leave Homewick (a calendar newly taking new
+   * Homewick events, or newly taking whole-family events) is refused (409 `confirm_required`) unless this is true:
+   * the member has seen GET /api/gcal/send-preview for it and agreed.
+   */
+  confirmSend?: boolean;
+}
+
+/**
+ * GET /api/gcal/send-preview (adult; optional `?calendar=<googleCalendarId>&family=1` to ask about a calendar that
+ * is not yet the one for new Homewick events). What would leave Homewick for the member's Google calendar:
+ * the same rule the sync uses, applied to upcoming events now.
+ */
+export interface GoogleSendPreview {
+  /** The calendar new Homewick events would go to; null when none is chosen (then only edits to Google's own events go back). */
+  target: { googleCalendarId: string; name: string; wholeFamily: boolean } | null;
+  /** Upcoming Homewick events that match the rule, soonest first (at most 50). `others`: other family members the event includes. */
+  events: { id: ID; title: string; start: string; end: string; allDay: boolean; repeats: boolean; others: number }[];
+  /** How many upcoming events match in all. */
+  total: number;
+  /** How far ahead "upcoming" looks, in months. */
+  months: number;
+  /** The member's calendars set to both ways. */
+  twoWayCalendars: string[];
 }
 
 /** POST /api/gcal/connect body. `returnTo: "app"` finishes on a page that hands back to the Android app. */
@@ -1258,11 +1287,75 @@ export interface AssistantStatus extends EmberStatus {
 
 /** Something the assistant did on the user's behalf, shown as a tappable chip under its reply. */
 export interface AssistantAction {
-  kind: 'event' | 'list' | 'chore' | 'reminder' | 'link';
+  /** `pick`: something Ember suggests, shown as a card the app draws from its own data (never Ember's words). */
+  kind: 'event' | 'list' | 'chore' | 'reminder' | 'link' | 'pick';
   /** "Added Dentist to Tuesday 3pm" */
   label: string;
   /** In-app path (or absolute URL for kind "link"). */
   url: string;
+  /** Only for kind `pick`. */
+  pick?: EmberPick;
+}
+
+/**
+ * "Ember picks, app shows" (0.9.3). Ember chooses from candidates and says why in its own words; the card is drawn by
+ * the app. An event card is the Discover listing itself, read live by id (so a listing that has expired from the
+ * provider's permitted cache shows as gone, and nothing of a restricted listing is kept in the chat). A place card
+ * carries the open-data facts it shows (OpenStreetMap, food hygiene ratings, Wikidata), which may be kept.
+ */
+export interface EmberPick {
+  type: 'event' | 'place' | 'plan';
+  /** Discover event id (type `event`). */
+  eventId?: ID;
+  /**
+   * The showing Ember chose (type `event`, 0.9.4): the local day, and that day's start times from the listing (the
+   * first is the one suggested). The card shows this showing rather than the listing's first; an empty `times` means
+   * the listing gives no time for that day. Ignored by the card when the day is outside the listing's dates.
+   */
+  showing?: { date: IsoDate; times: string[] } | null;
+  place?: EmberPickPlace;
+  /** A Plan my day option (type `plan`, 0.9.4): its times and costs as the planner worked them out. */
+  plan?: EmberPickPlan;
+  /** Ember's reason, in its own words (never a listing's description). */
+  why: string | null;
+}
+
+/**
+ * One planned option as a card under Ember's reply (0.9.4): every time and £ figure Ember may mention about a plan is
+ * on it. A stop from a listing whose provider allows only picks (Data Thistle) carries its Discover event id and no
+ * title: the card draws that listing itself, verbatim with its credit.
+ */
+export interface EmberPickPlan {
+  planId: ID;
+  optionId: ID;
+  /** The option's title, or null when it is named after a picks-only listing (the stop's own card names it). */
+  title: string | null;
+  date: IsoDate;
+  leaveAt: string;
+  returnAt: string;
+  /** "£12.40", "£0" */
+  total: string;
+  totalIncludesEstimates: boolean;
+  unknownCosts: number;
+  stops: { start: string; end: string; kind: 'activity' | 'meal' | 'break'; title: string | null; eventId: ID | null; showing: string | null; cost: string | null; hoursNote: string | null }[];
+}
+
+export interface EmberPickPlace {
+  name: string;
+  /** "Café", "Museum"… */
+  kind: string;
+  town: string | null;
+  distance: string | null;
+  /** "Free", "£5 per person", "Price not listed" */
+  price: string;
+  /** Opening hours on the day asked about, when known ("10:00–16:00"), or "Closed". */
+  hours: string | null;
+  hygiene: { rating: string; date: string; url: string } | null;
+  notable: string | null;
+  facilities: string[];
+  url: string | null;
+  /** Data credits to show with the card. */
+  credits: string[];
 }
 
 export interface ChatMessage {
@@ -1366,7 +1459,8 @@ export interface LocationPrefs {
   travelMode: TravelMode;
   /**
    * Who receives my location. 'nobody' = used only for my own reminders (same as `visibleToFamily: false`).
-   * Only the member themself can change this, or turn sharing on.
+   * Only the member themself can change this. Only they can turn sharing on, unless they are a child: then
+   * only an admin can (PUT /api/location/children/:id).
    */
   shareWith?: LocationShareWith;
   /** With `shareWith: 'chosen'`: the people who receive it. */
@@ -1383,6 +1477,17 @@ export interface LocationPrefs {
   lastSharedAt?: IsoDateTime | null;
   /** Read-only: the most hours a position is kept (set by an admin). */
   keptForHours?: number;
+  /** Read-only: a child whose sharing is off. Only an admin can turn it on for them. */
+  needsParent?: boolean;
+}
+
+/** GET /api/location/children · PUT /api/location/children/:id `{ sharing }` (admins). Never where anyone is. */
+export interface ChildLocationSharing {
+  memberId: ID;
+  name: string;
+  sharing: boolean;
+  state: LocationSharingState;
+  shareWith: LocationShareWith;
 }
 
 export type LocationShareWith = 'everyone' | 'adults' | 'chosen' | 'nobody';

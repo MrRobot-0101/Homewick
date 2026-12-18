@@ -6,6 +6,7 @@
  * plans with stable plan/stop ids and a version number. Saving, sharing, voting, confirming to the calendar and
  * feedback all live here. Nothing is booked, bought or moved without someone confirming it.
  */
+import { isCatalogueSource } from '../../../core/providers/service.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
 import type {
@@ -28,6 +29,8 @@ import { modeEffects, MODES } from './modes.js';
 import { atHomeIdeas, fromLocalEvent, savedLeads } from './places.js';
 import { plannerStore, type PlanRow } from './store.js';
 import { tasteService } from './taste.js';
+import { catalogueSourceId } from './catalogue-events.js';
+import { rankThings, type EventInput, type ThingsQuery, type ThingsResult } from './things.js';
 import { approximate, haversineKm, reachKm } from './travel.js';
 
 export interface Viewer {
@@ -48,6 +51,21 @@ interface PlanBody {
 
 const PREP_MINUTES = 30;
 const DEFAULT_WINDOW = { start: '09:30', end: '18:00' };
+/** Less than this left of today's window (from 15 minutes from now) and nobody chose the day: plan tomorrow. */
+export const MIN_MINUTES_LEFT = 90;
+
+/**
+ * The day to plan when nobody said which: today, unless today's time window has already ended or too little of it is
+ * left for anything to fit (opened at 23:40, "today 09:30–18:00" can only say nothing fits), then tomorrow. A day
+ * someone chose is never changed.
+ */
+export function assumedDay(input: { date: string; today: string; chosen: boolean; window: { start: string; end: string }; nowMinutes: number }): { date: string; rolled: boolean } {
+  if (input.chosen || input.date !== input.today) return { date: input.date, rolled: false };
+  const toMin = (c: string) => Number(c.slice(0, 2)) * 60 + Number(c.slice(3, 5));
+  const start = Math.max(toMin(input.window.start), input.nowMinutes + 15);
+  if (toMin(input.window.end) - start >= MIN_MINUTES_LEFT) return { date: input.date, rolled: false };
+  return { date: addDays(input.today, 1), rolled: true };
+}
 const MAX_REQUEST_TEXT = 500;
 
 export function createPlanner(app: FastifyInstance, deps: { events: EventService; history: ReturnType<typeof ideaHistory>; regionalPlaces?: (near: { latitude: number; longitude: number }, km: number) => PlannerPlace[] }) {
@@ -226,6 +244,13 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     }
     questions.push(...effects.questions);
 
+    // Nobody chose the day and today's time has passed: tomorrow instead ("today", "tonight" and "in the next hour"
+    // modes mean today, so they keep it).
+    const day = effects.time === 'today' || effects.time === 'tonight' || effects.time === 'hour' || effects.time === 'magic'
+      ? { date: base.date, rolled: false }
+      : assumedDay({ date: base.date, today: today(), chosen: said.has('date'), window: base.window, nowMinutes: minutesOf(localTime(tz())) });
+    base.date = day.date;
+
     // Real free time: busy calendar entries (and getting ready) trim the window. An empty calendar is not a promise.
     const free = freeWindow(base.date, base.memberIds, base.window);
     const windowEndSource: EngineInput['windowEndSource'] = free.endFromCalendar ? 'calendar' : said.has('window') ? 'you' : 'default';
@@ -236,7 +261,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const p = party(base);
     const people = base.memberIds.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean) as string[];
     const extra = [base.guests.adults ? `${base.guests.adults} more ${base.guests.adults === 1 ? 'adult' : 'adults'}` : '', base.guests.children ? `${base.guests.children} ${base.guests.children === 1 ? 'child' : 'children'}` : ''].filter(Boolean);
-    assumptions.push({ key: 'date', label: 'Day', value: `${dayWord(base.date)} ${base.date.slice(8)}/${base.date.slice(5, 7)}`, source: said.has('date') ? 'you' : 'default' });
+    assumptions.push({ key: 'date', label: 'Day', value: `${dayWord(base.date)} ${base.date.slice(8)}/${base.date.slice(5, 7)}${day.rolled ? " (assumed: today's time has passed)" : ''}`, source: said.has('date') ? 'you' : 'default' });
     assumptions.push({ key: 'window', label: 'Time', value: `${base.window.start}–${base.window.end}${free.endFromCalendar ? ' (before your next plans)' : ''}${free.startFromCalendar ? ' (after your earlier plans)' : ''}`, source: free.endFromCalendar || free.startFromCalendar ? 'calendar' : src('window') });
     assumptions.push({ key: 'people', label: 'Who', value: [...people, ...extra].join(', ') || `${p.adults} ${p.adults === 1 ? 'adult' : 'adults'}`, source: src('people') });
     assumptions.push({ key: 'budget', label: 'Budget', value: base.budgetMinor === null ? 'No limit set' : `${pounds(base.budgetMinor)} all in`, source: src('budget') });
@@ -275,6 +300,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       // Both are listings, so both sit behind the same entitlement as Discover's local events.
       if (entitled(app, 'discover.localIntegrations')) {
         for (const p of deps.regionalPlaces?.(origin, reach) ?? []) {
+          // A catalogue event is also a Discover listing: the plan shows that listing's own card (0.9.4).
+          if (p.kind === 'event') p.listingId = deps.events.store.link(catalogueSourceId(p.provider), p.id)?.eventId ?? null;
           places.push(p);
           if (!sources.has(p.provider)) sources.set(p.provider, { id: p.provider, label: p.providerLabel, attribution: p.rights.attribution });
         }
@@ -282,6 +309,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       try {
         const page = deps.events.list({ from: r.date, to: r.date, includeCancelled: false }, { role: viewer.role, memberId: viewer.memberId });
         for (const e of page.events) {
+          // Catalogue listings are already here as regional places (with their own rights): not twice.
+          if (e.sources.some((x) => isCatalogueSource(x.sourceId))) continue;
           const sid = e.sources[0]?.sourceId ?? 'discover';
           const p = fromLocalEvent(e, { ai: app.providers.sourceAllowsAi(sid), speech: app.providers.sourceAllowsSpoken(sid), attribution: e.sources[0]?.label ?? null });
           if (p && keep(p)) {
@@ -487,7 +516,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   /** Mystery: the stop's time and travel stay visible (and its cost in the totals); what and where do not. */
   function hide(s: PlanOption['stops'][number]) {
-    return { ...s, title: 'Mystery stop', placeId: null, town: null, latitude: null, longitude: null, details: { ...s.details, website: null, bookingUrl: null, directionsUrl: null, evidenceUrl: null, openingHours: null } };
+    return { ...s, title: 'Mystery stop', placeId: null, town: null, latitude: null, longitude: null, details: { ...s.details, website: null, bookingUrl: null, directionsUrl: null, evidenceUrl: null, openingHours: null, eventId: null } };
   }
 
   function previewPlan(request: PlanRequest, b: PlanBody, viewer: Viewer): Plan {
@@ -908,6 +937,81 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     app.bus.publish('discover');
   }
 
+  /**
+   * Things to do (Ember's find_things_to_do): ranked candidates from the place cache and Discover's events, for the
+   * party going (the household, or just the person asking, plus any guests). Members' ages come from their
+   * birthdays here and never leave this function: the result says only whether something suits the ages.
+   */
+  async function things(input: ThingsQuery & { people?: 'household' | 'me'; adults?: number; children?: number; maxTravelMinutes?: number; transport?: PlanRequest['transport'] }, viewer: Viewer): Promise<ThingsResult & { from: IsoDate; to: IsoDate; hasHome: boolean; weather: { date: IsoDate; summary: string; rainChance: number | null }[]; party: { adults: number; children: number } }> {
+    if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Sign in as a member');
+    const t = today();
+    const from = input.from < t ? t : input.from;
+    const to = input.to < from ? from : input.to > addDays(from, 13) ? addDays(from, 13) : input.to;
+    const s = settings();
+    const profile = taste.explicitOf(viewer.memberId);
+    const transport = input.transport ?? profile?.transport ?? s.defaultTransport;
+    const minutes = input.maxTravelMinutes ?? profile?.maxTravelMinutes ?? s.defaultMaxTravelMinutes;
+    const maxKm = reachKm(minutes + 5, transport) + 2;
+    const everyone = input.people !== 'me' && viewer.role !== 'child';
+    const memberIds = everyone ? app.listMembers().map((m) => m.id) : [viewer.memberId];
+    const pt = party({ date: from, memberIds, guests: { adults: 0, children: 0, childAges: [] } } as unknown as PlanRequest);
+    // A headcount the person gave ("four of us", "me and the kids") overrides the household's: unknown ages stay unknown (-1).
+    if (input.adults !== undefined) pt.adults = input.adults;
+    else if (!everyone && viewer.role === 'child') pt.adults = 0;
+    if (input.children !== undefined) pt.childAges = [...pt.childAges.slice(0, input.children), ...Array(Math.max(0, input.children - pt.childAges.length)).fill(-1)];
+    const origin = homeOrigin();
+    const places: PlannerPlace[] = [];
+    if (app.config.demo) places.push(...demoPlaces(new Date()));
+    else if (origin && entitled(app, 'discover.localIntegrations')) places.push(...(deps.regionalPlaces?.(origin, maxKm) ?? []));
+    // Catalogue listings carry every showing; Discover keeps one event per listing: join them by the source link.
+    const showings = new Map<string, string[]>();
+    for (const p of places) {
+      if (p.kind !== 'event' || !p.event?.performances?.length) continue;
+      const link = deps.events.store.link(catalogueSourceId(p.provider), p.id);
+      if (link) showings.set(link.eventId, [...(showings.get(link.eventId) ?? []), ...p.event.performances]);
+    }
+    const events: EventInput[] = [];
+    try {
+      for (const e of deps.events.list({ from, to, includeCancelled: false }, { role: viewer.role, memberId: viewer.memberId }).events) {
+        const sids = e.sources.map((x) => x.sourceId);
+        events.push({
+          event: e,
+          ai: sids.length > 0 && sids.every((x) => app.providers.sourceAllowsAi(x)),
+          picks: sids.length > 0 && sids.every((x) => app.providers.sourceAllowsAiPicks(x)),
+          credits: e.credits ?? [],
+          ...(showings.has(e.id) ? { performances: showings.get(e.id) } : {}),
+        });
+      }
+    } catch (err) {
+      app.log.warn({ err: (err as Error).message }, 'things: local events unavailable');
+    }
+    const dates: IsoDate[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+    const weather = new Map<IsoDate, { rainChance: number | null; summary: string }>();
+    const holidays = new Set<IsoDate>();
+    for (const d of dates) {
+      const w = await weatherFor(d);
+      if (w && !w.stale) weather.set(d, { rainChance: w.rainChance, summary: w.summary });
+      if (await isBankHoliday(d)) holidays.add(d);
+    }
+    const result = rankThings({ ...input, from, to }, {
+      places,
+      events,
+      origin: origin ?? { latitude: 0, longitude: 0 },
+      maxKm: origin ? maxKm : 0,
+      transport,
+      party: pt,
+      weather,
+      bankHolidays: holidays,
+      taste: taste.group(memberIds, Math.floor(Date.parse(from) / 86_400_000), viewer.memberId),
+      today: t,
+      nowMinutes: minutesOf(localTime(tz())),
+      timezone: tz(),
+    });
+    // Head counts only (never ages or birthdays), so Ember needs no separate look at the family list.
+    return { ...result, from, to, hasHome: !!origin, weather: [...weather].map(([date, w]) => ({ date, ...w })), party: { adults: pt.adults, children: pt.childAges.length } };
+  }
+
   /** For Ember: words to describe a plan, with listing details only where the provider allows AI use. */
   function forModel(p: Plan) {
     return p.options.map((o) => ({
@@ -925,7 +1029,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   return {
     store, taste, preview, start, get, list, edit, undo, share, vote, confirmPreview, confirm, cancel, remove, feedback, memories, alternatives,
-    settings: settingsFor, saveSettings, forModel, magicWindow, busy, today, tz, homeOrigin, resolve, clockWords, weekday,
+    settings: settingsFor, saveSettings, forModel, magicWindow, busy, today, tz, homeOrigin, resolve, clockWords, weekday, things,
   };
 }
 

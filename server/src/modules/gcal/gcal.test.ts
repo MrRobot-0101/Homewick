@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSyncStatus, HouseholdSettings } from '@homewick/shared';
+import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSendPreview, GoogleSyncStatus, HouseholdSettings } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { calendarHooks } from '../calendar/hooks.js';
 import type { EventRecord } from '../calendar/store.js';
@@ -317,7 +317,8 @@ async function connect(api: Api = t.api, email = 'alex@example.test'): Promise<v
 }
 
 async function setLinks(links: unknown[], api: Api = t.api): Promise<GoogleSyncStatus> {
-  const res = await api<GoogleSyncStatus>('PUT', '/api/gcal/links', { links });
+  // Confirmed, as the page does after showing what would go to Google (see "before sending to Google is switched on").
+  const res = await api<GoogleSyncStatus>('PUT', '/api/gcal/links', { links, confirmSend: true });
   expect(res.status).toBe(200);
   await settle();
   return res.body;
@@ -325,7 +326,7 @@ async function setLinks(links: unknown[], api: Api = t.api): Promise<GoogleSyncS
 
 /** Switch on "Also send Homewick changes to Google" for whoever `api` is signed in as. */
 async function sendOn(api: Api = t.api, on = true): Promise<GoogleSyncStatus> {
-  const res = await api<GoogleSyncStatus>('PUT', '/api/gcal/options', { sendToGoogle: on });
+  const res = await api<GoogleSyncStatus>('PUT', '/api/gcal/options', on ? { sendToGoogle: true, confirmSendToGoogle: true } : { sendToGoogle: false });
   expect(res.status).toBe(200);
   await settle();
   return res.body;
@@ -1852,6 +1853,111 @@ describe('sending to Google is a separate switch, off by default', () => {
     expect(JSON.stringify(adultView.body)).not.toMatch(/fake-(access|refresh)|fake-client-secret/);
     const childView = await as(child.cookie)<{ entries: { summary: string }[] }>('GET', '/api/activity?module=gcal');
     expect(childView.body.entries ?? []).toEqual([]);
+  });
+});
+
+describe('before sending to Google is switched on: what would leave, and a confirm', () => {
+  const inDays = (days: number, hour = 10) => {
+    const d = new Date(Date.now() + days * 86_400_000);
+    d.setUTCHours(hour, 0, 0, 0);
+    return d.toISOString();
+  };
+  const at = (days: number) => ({ start: inDays(days), end: inDays(days, 11) });
+
+  it('is off for a new connection, and an API call cannot switch it on without confirming', async () => {
+    await configure();
+    await connect();
+    expect((await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body.sendToGoogle).toBe(false);
+    expect(t.app.db.prepare('SELECT send_to_google AS on_ FROM gcal_accounts').get()).toEqual({ on_: 0 });
+
+    for (const body of [{ sendToGoogle: true }, { sendToGoogle: true, confirmSendToGoogle: false }]) {
+      const res = await t.api<{ error: string }>('PUT', '/api/gcal/options', body);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('confirm_required');
+    }
+    expect((await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body.sendToGoogle).toBe(false);
+    expect(t.app.db.prepare('SELECT send_to_google AS on_ FROM gcal_accounts').get()).toEqual({ on_: 0 });
+
+    // Confirmed, it goes on (and is recorded); switching off never needs confirming.
+    expect((await t.api<GoogleSyncStatus>('PUT', '/api/gcal/options', { sendToGoogle: true, confirmSendToGoogle: true })).body.sendToGoogle).toBe(true);
+    expect((await t.api<GoogleSyncStatus>('PUT', '/api/gcal/options', { sendToGoogle: false })).body.sendToGoogle).toBe(false);
+    // Changing only the import range is not switching anything on.
+    expect((await t.api('PUT', '/api/gcal/options', { importFutureMonths: 6 })).status).toBe(200);
+  });
+
+  it('the preview lists exactly what the sync then sends, by the same rule', async () => {
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    const mia = await t.addMember({ name: 'Mia', role: 'child' });
+    g.put(CAL, timed('g1', 'From Google', inDays(3), inDays(3, 11)));
+    await configure();
+    await connect();
+    await setLinks([{ googleCalendarId: CAL, pushTarget: true, pushFamilyEvents: true }]);
+
+    const made = [
+      await create({ title: 'Alex only', ...at(2), memberIds: [t.admin.id] }),
+      await create({ title: 'Mia’s dentist with Alex', ...at(4), memberIds: [t.admin.id, mia.member.id] }),
+      await create({ title: 'Whole family', ...at(6), memberIds: [] }),
+      await create({ title: 'Sam only', ...at(8), memberIds: [sam.member.id] }),
+      await create({ title: 'Mia only', ...at(9), memberIds: [mia.member.id] }),
+    ];
+    // Sending is off: nothing has gone.
+    expect(writes()).toHaveLength(0);
+
+    const preview = await t.api<GoogleSendPreview>('GET', '/api/gcal/send-preview');
+    expect(preview.status).toBe(200);
+    expect(preview.body.target).toMatchObject({ googleCalendarId: CAL, wholeFamily: true });
+    expect(preview.body.twoWayCalendars).toEqual([CAL]);
+    expect(preview.body.total).toBe(3);
+    expect(preview.body.events.map((e) => e.title)).toEqual(['Alex only', 'Mia’s dentist with Alex', 'Whole family']);
+    expect(preview.body.events.find((e) => e.title === 'Mia’s dentist with Alex')!.others).toBe(1);
+
+    // Asking about whole-family events off: the family one drops out.
+    const narrower = await t.api<GoogleSendPreview>('GET', `/api/gcal/send-preview?calendar=${encodeURIComponent(CAL)}&family=0`);
+    expect(narrower.body.events.map((e) => e.title)).toEqual(['Alex only', 'Mia’s dentist with Alex']);
+
+    // Switch on (confirmed), then touch every event made in Homewick: Google receives exactly the preview's list.
+    await sendOn();
+    for (const e of made) await t.api('PATCH', `/api/events/${e.id}`, { description: 'touched' });
+    await settle();
+    await engine().drain();
+    const sent = g.live(CAL).map((e) => e.summary).filter((title) => title !== 'From Google').sort();
+    expect(sent).toEqual(preview.body.events.map((e) => e.title).sort());
+
+    // The activity history says who switched it on, and how many events matched when they confirmed.
+    const log = await t.api<{ entries: { summary: string; changes?: { field: string; to: string | null }[] }[] }>('GET', '/api/activity?module=gcal');
+    if (log.status !== 404) {
+      const entry = log.body.entries.find((e) => e.summary === 'Alex turned on sending Homewick changes to Google')!;
+      expect(entry.changes).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'Upcoming events matching, when confirmed', to: '3' })]));
+    }
+  });
+
+  it('with no calendar for new events yet, the preview is empty and says so', async () => {
+    await configure();
+    await connect();
+    await setLinks([{ googleCalendarId: CAL }]);
+    await create({ title: 'Alex only', ...at(2), memberIds: [t.admin.id] });
+    const preview = await t.api<GoogleSendPreview>('GET', '/api/gcal/send-preview');
+    expect(preview.body).toMatchObject({ target: null, events: [], total: 0, twoWayCalendars: [CAL] });
+  });
+
+  it('while on, a calendar newly taking new or whole-family Homewick events needs confirming too', async () => {
+    await configure();
+    await connect();
+    await sendOn();
+    await setLinks([{ googleCalendarId: CAL }]);
+    const put = (links: unknown[], confirmSend?: boolean) => t.api<{ error?: string }>('PUT', '/api/gcal/links', { links, ...(confirmSend === undefined ? {} : { confirmSend }) });
+
+    const refused = await put([{ googleCalendarId: CAL, pushTarget: true }]);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('confirm_required');
+    expect((await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body.links[0]).toMatchObject({ pushTarget: false });
+    expect((await put([{ googleCalendarId: CAL, pushTarget: true }], true)).status).toBe(200);
+
+    expect((await put([{ googleCalendarId: CAL, pushTarget: true, pushFamilyEvents: true }])).status).toBe(409);
+    expect((await put([{ googleCalendarId: CAL, pushTarget: true, pushFamilyEvents: true }], true)).status).toBe(200);
+    // Narrowing, or saving without widening, needs nothing.
+    expect((await put([{ googleCalendarId: CAL, pushTarget: true, pushFamilyEvents: true, categoryId: 'cat-work' }])).status).toBe(200);
+    expect((await put([{ googleCalendarId: CAL, pushTarget: false }])).status).toBe(200);
   });
 });
 

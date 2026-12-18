@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Deal, FreeDay, NearbyEvent, Suggestion } from '@homewick/shared';
 import { registerPlanner } from './planner/routes.js';
 import type { HomewickModule } from '../../core/types.js';
-import { addDays, badRequest, isIsoDate, localDate, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, isIsoDate, localDate, parse } from '../../core/util.js';
 import { createDiscoverService } from './service.js';
 import { discoverMigrations } from './store.js';
 import { setupSources } from './sources/setup.js';
@@ -79,6 +79,8 @@ const mod: HomewickModule = {
 
     app.get('/api/discover/deals', async (req): Promise<Deal[]> => {
       const q = parse(dealsQuery, req.query);
+      // Deals are adverts for things to buy: never shown to a child's account.
+      if (req.auth?.role === 'child') return [];
       const deals = await service.deals();
       return q.kind ? deals.filter((d) => d.kind === q.kind) : deals;
     });
@@ -95,18 +97,22 @@ const mod: HomewickModule = {
 
     app.get('/api/discover/suggestions', async (req): Promise<Suggestion[]> => {
       const q = parse(suggestionsQuery, req.query);
-      const list = await service.suggestions(q.audience ?? null, q.focus, req.auth?.memberId);
+      const child = req.auth?.role === 'child';
+      // A child's ideas are built without the deal feeds, so none carries a deal or its link.
+      const list = await service.suggestions(q.audience ?? null, q.focus, req.auth?.memberId, { deals: !child });
       // Evenings out for the grown-ups ("just the two of you") are not offered to the children.
-      return req.auth?.role === 'child' ? list.filter((s) => s.audience !== 'couple') : list;
+      return child ? list.filter((s) => s.audience !== 'couple') : list;
     });
 
     app.get('/api/discover/personalisation', async (req) => {
       const member = req.auth?.memberId;
-      return { available: !!member && !app.config.demo, enabled: !!member && service.history.enabled(member) };
+      // Not available to a child until an admin has turned learning on for them.
+      return { available: !!member && !app.config.demo && !service.history.locked(member), enabled: !!member && service.history.enabled(member) };
     });
 
     app.put('/api/discover/personalisation', async (req) => {
       const { enabled } = parse(z.object({ enabled: z.boolean() }), req.body);
+      if (enabled && req.auth?.memberId && service.history.locked(req.auth.memberId)) throw forbidden('A parent or guardian can turn this on for you');
       if (req.auth?.memberId) service.history.setEnabled(req.auth.memberId, enabled);
       return { ok: true };
     });
@@ -145,7 +151,7 @@ const mod: HomewickModule = {
     });
     localEvents.attach(sources);
     // Plan my day (0.9.0): one planner for every Discover experience, under /api/discover.
-    registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources });
+    registerPlanner(app, { events: localEvents.service, history: service.history, runner: sources, ingestEvents: (items, meta) => localEvents.ingest(items, meta) });
     // Offers & memberships (offers/routes.ts): the offers ingest, routes, feeds and Ember data.
     registerOffers(app, sources);
   },

@@ -471,6 +471,7 @@ export function createSourceRunner(app: FastifyInstance, opts: RunnerOptions) {
         runs: state.runs(a.id),
         licensed,
         providerId: provider?.id ?? null,
+        unavailableHere: provider ? ['not-for-this-deployment', 'withdrawn'].includes(app.providers.state(provider.id)) : false,
       };
     },
   };

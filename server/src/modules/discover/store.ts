@@ -54,6 +54,30 @@ export const discoverMigrations: Migration[] = [
     `,
   },
   ...plannerMigrations,
+  {
+    // 0.9.1: nothing is learned about a child unless an admin turns it on for that child. Until now learning was
+    // on for everyone, so what was learned about each child is removed here, once: Discover taps, the planner's
+    // signals and topics, place marks (never "never suggest again": that is a choice, not a guess) and waiting
+    // suggestions. A marker stops the same old calendar entries rebuilding it if an admin turns learning on later.
+    // What a child told Ember themselves (planner_taste.explicit) is kept. Grown-ups are not touched.
+    id: 'discover-012-child-learning',
+    sql: `
+      CREATE TABLE discover_child_learning (
+        member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        enabled_by TEXT,
+        enabled_at TEXT NOT NULL
+      );
+      DELETE FROM discover_idea_taps WHERE member_id IN (SELECT id FROM members WHERE role = 'child');
+      DELETE FROM planner_signals WHERE member_id IN (SELECT id FROM members WHERE role = 'child');
+      DELETE FROM planner_taste_topics WHERE member_id IN (SELECT id FROM members WHERE role = 'child');
+      DELETE FROM planner_place_marks WHERE mark <> 'never' AND member_id IN (SELECT id FROM members WHERE role = 'child');
+      DELETE FROM planner_proactive WHERE member_id IN (SELECT id FROM members WHERE role = 'child');
+      INSERT OR IGNORE INTO planner_taste (member_id, updated_at)
+        SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM members WHERE role = 'child';
+      UPDATE planner_taste SET reset_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE member_id IN (SELECT id FROM members WHERE role = 'child');
+    `,
+  },
 ];
 
 export interface EventWindow {

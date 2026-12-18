@@ -79,6 +79,11 @@ export interface DiscoverSourceStatus {
   licensed?: boolean;
   /** The provider registry entry this source belongs to (null for demo sources). */
   providerId?: string | null;
+  /**
+   * Never available on this kind of server (e.g. OpenStreetMap places on Homewick Cloud): nothing an admin can
+   * switch on or set up, so the page shows the reason instead of a switch.
+   */
+  unavailableHere?: boolean;
 }
 
 export interface DiscoverSourcesOverview {
@@ -117,6 +122,8 @@ export type LocalEventCategory =
   | 'family'
   | 'sports-exhibitions'
   | 'community'
+  | 'cinema'
+  | 'workshops'
   | 'free'
   | 'date-night';
 
@@ -169,6 +176,13 @@ export interface LocalEvent {
   status: LocalEventStatus;
   statusNote: string | null;
   sources: LocalEventSourceLink[];
+  /** Youngest age the source says the event is for (18 for "adults only"), when it says. */
+  ageMin?: number | null;
+  /**
+   * Credits a provider's terms require next to its listings (provider ids, e.g. 'datathistle'), shown with the
+   * event. Empty for the household's own sources.
+   */
+  credits?: string[];
   firstSeenAt: IsoDateTime;
   updatedAt: IsoDateTime;
   sequence: number;

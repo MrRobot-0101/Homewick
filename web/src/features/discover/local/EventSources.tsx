@@ -93,6 +93,8 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
   const configText = lines ?? s.config.join('\n');
   // Not licensed to run on this server (core/providers): the message says why; nothing here can switch it on.
   const unlicensed = s.licensed === false;
+  // Never available on this kind of server (OpenStreetMap places on Homewick Cloud): the reason, and no switch.
+  const unavailable = unlicensed && s.unavailableHere === true;
 
   return (
     <Card className={clsx('lev-src', `lev-src--${s.status}`)}>
@@ -106,13 +108,13 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
             </a>
           </span>
         </div>
-        <Switch checked={s.enabled} disabled={unlicensed} label={<span className="sr-only">Use {s.label}</span>} onChange={(enabled) => actions.patch.mutate({ id: s.id, patch: { enabled } })} />
+        {!unavailable && <Switch checked={s.enabled} disabled={unlicensed} label={<span className="sr-only">Use {s.label}</span>} onChange={(enabled) => actions.patch.mutate({ id: s.id, patch: { enabled } })} />}
       </div>
       <div className="lev-src__badges">
-        <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : unlicensed ? 'Off: needs setting up' : STATUS_TEXT[s.status]}</span>
+        <span className={clsx('lev-pill', `lev-pill--${s.status}`)}>{running ? 'Collecting now…' : unavailable ? 'Not available here' : unlicensed ? 'Off: needs setting up' : STATUS_TEXT[s.status]}</span>
       </div>
       {s.message && <p className="lev-src__msg">{s.message}</p>}
-      {unlicensed && <p className="lev-src__msg muted">See Settings → Integrations → Data providers.</p>}
+      {unlicensed && !unavailable && <p className="lev-src__msg muted">See Settings → Integrations → Data providers.</p>}
       {s.lastError && s.status !== 'ok' && <p className="lev-src__err">Last error: {s.lastError}</p>}
       <dl className="lev-src__facts">
         <div>
@@ -206,11 +208,13 @@ function SourceCard({ s, running }: { s: DiscoverSourceStatus; running: boolean 
         </div>
       )}
 
-      <div className="lev-row">
-        <Button size="sm" icon={<RefreshCw size={16} className={clsx(running && 'lev-spin')} />} disabled={unlicensed || !s.ready || running} loading={actions.sync.isPending && actions.sync.variables === s.id} onClick={() => actions.sync.mutate(s.id)}>
-          Sync now
-        </Button>
-      </div>
+      {!unavailable && (
+        <div className="lev-row">
+          <Button size="sm" icon={<RefreshCw size={16} className={clsx(running && 'lev-spin')} />} disabled={unlicensed || !s.ready || running} loading={actions.sync.isPending && actions.sync.variables === s.id} onClick={() => actions.sync.mutate(s.id)}>
+            Sync now
+          </Button>
+        </div>
+      )}
 
       <details className="lev-details">
         <summary>Terms and recent runs</summary>

@@ -149,8 +149,9 @@ export type WeatherProviderId = 'met-norway' | 'open-meteo-forecast';
 
 export function buildForecastUrl(latitude: number, longitude: number, timezone: string, units: Units, base = FORECAST_URL, apiKey?: string): string {
   const params = new URLSearchParams({
-    latitude: latitude.toFixed(4),
-    longitude: longitude.toFixed(4),
+    // Two decimal places: about 1 km. Enough for a forecast; the home's exact location never leaves the household.
+    latitude: latitude.toFixed(2),
+    longitude: longitude.toFixed(2),
     timezone,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day',
     hourly: 'temperature_2m,precipitation_probability,weather_code,is_day',

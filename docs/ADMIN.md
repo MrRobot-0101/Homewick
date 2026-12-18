@@ -117,6 +117,23 @@ If you're the only admin and you've forgotten your own PIN, see
 [INSTALL.md](INSTALL.md#troubleshooting): there's a command for it on the
 server.
 
+### Lost every trusted device (or moved the household)
+
+When no admin can use a trusted device, nobody can approve a new one: the app
+just says it is waiting for a parent. Whoever runs the server makes a
+**recovery link** for an admin (`recovery-link "<name>"`, or `reset-pin` for
+the old wording; see [SECURITY.md](SECURITY.md#recovery)). On Homewick Cloud,
+ask support: they make one from the Cloud console. It works once, for 30
+minutes, and makes the device it is opened on trusted. **Copy the link and
+paste it into the browser you will use Homewick in** (or open it in the
+Homewick app): a device is trusted in the browser that opened the link, not in
+the app that showed it to you.
+
+If a lost or stolen device may still be trusted, the server can also **reset
+every trusted device** (`reset-devices`, optionally keeping wall displays).
+Everyone, admins included, has to sign in again; an admin uses a recovery link
+first and then approves everyone else in Settings → Trusted devices.
+
 After five wrong PINs for one person, signing in as them pauses for a minute,
 then longer each time (up to an hour). Failed attempts appear in the activity
 log, for admins only.
@@ -316,8 +333,16 @@ connect one.
 
 ## Location sharing
 
-Location sharing is each person's own choice, in **Settings → Location**.
-Nobody can switch it on for someone else, admins included.
+Location sharing is each grown-up's own choice, in **Settings → Location**.
+Nobody can switch it on for another grown-up, admins included.
+
+**Children.** A child's sharing is off, and a child cannot switch it on
+themselves. An admin switches it on for them under **Settings → Location →
+Children**. The child is told with a notification, sees the sharing sign in
+the app, and can switch it off again at any time. Their phone still asks its
+own permission before it sends anything. To begin with only the grown-ups
+receive it. A child who was already sharing before 0.9.1 carries on until they
+or an admin switch it off.
 
 - **Who can see where I am:** **Everyone**, **Grown-ups**, **Chosen** (pick
   people) or **Only me**. The page lists exactly who receives it. Grown-ups

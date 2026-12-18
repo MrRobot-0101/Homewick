@@ -65,6 +65,11 @@ export interface ProviderDefinition {
    * agreements. On a Cloud household it never runs locally and has nothing to set up; self-hosted is unchanged.
    */
   cloudProvided?: boolean;
+  /**
+   * Why it never runs on Homewick Cloud (`permissions.cloud: false` for a reason other than its licence): shown
+   * to the admin in place of "Not licensed for this server".
+   */
+  notOnCloud?: string;
   notes?: string;
 }
 
@@ -91,7 +96,11 @@ export const PROVIDERS: ProviderDefinition[] = [
       documentation: ['https://www.openstreetmap.org/copyright', 'https://opendatacommons.org/licenses/odbl/1-0/', 'https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances', 'https://dev.overpass-api.de/overpass-doc/en/preface/commons.html'],
       reviewedOn: '2026-12-14',
     },
-    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 7 * 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
+    // Never on Homewick Cloud, whatever the admin's switch or a stored "on" says (fail closed): every query sends the
+    // home's coordinates (4 decimal places, about 11 m) to a public server, and nearby places only need a broad area.
+    // A Cloud household's places come from the regional catalogue, which is asked about a coarse area only.
+    permissions: { commercial: true, cloud: false, selfHosted: true, cache: true, cacheMaxMinutes: 7 * 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
+    notOnCloud: 'Not available on Homewick Cloud: it would send your home’s exact location to a public server. Places come from the Homewick Cloud regional catalogue instead, which is only asked about a broad area.',
     attribution: { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
     rateLimit: { summary: 'At most one area query a day per household, under the public instance\'s fair-use limits.', minIntervalMinutes: 24 * HOUR },
     requestIdentification: 'The Homewick User-Agent.',

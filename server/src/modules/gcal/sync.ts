@@ -75,10 +75,10 @@ import type { FastifyInstance } from 'fastify';
 import type { ID, IntegrationStatus } from '@homewick/shared';
 import { nowIso, newId, zonedToUtc, addDays } from '../../core/util.js';
 import type { LocalEventChange } from '../calendar/hooks.js';
-import { startFloatOf } from '../calendar/occurrences.js';
+import { occurrencesOf, startFloatOf } from '../calendar/occurrences.js';
 import { lastOccurrence } from '../calendar/recurrence.js';
 import type { EventRecord, Store as CalendarStore } from '../calendar/store.js';
-import { DAY, toIso } from '../calendar/time.js';
+import { DAY, parseRange, toIso } from '../calendar/time.js';
 import {
   GoogleApiError,
   deleteEvent,
@@ -137,6 +137,51 @@ export interface ImportOutcome {
   failed: string[];
 }
 
+/**
+ * The rule for an event made in Homewick and a member's "New Homewick events go here" calendar: events that
+ * include that member (whoever else they include), and, with "Whole-family events too", events with nobody
+ * picked. Pure, so the sync (`queueSave`) and the preview shown before sending is switched on cannot drift apart.
+ */
+export function ruleMatches(e: Pick<EventRecord, 'memberIds'>, target: Pick<Link, 'pushTarget' | 'direction' | 'pushFamily'>, memberId: ID): boolean {
+  if (!target.pushTarget || target.direction !== 'two-way') return false;
+  return e.memberIds.length === 0 ? target.pushFamily : e.memberIds.includes(memberId);
+}
+
+/**
+ * Does this Homewick event go to `target` (by the rule above) the next time it is added or changed in Homewick?
+ * `rows` are the event's ties to Google calendars as they are now. An event that came from a Google calendar
+ * (any tie not made by the rule) stays where it came from, and an event already on one of the target account's
+ * calendars is not sent a second copy.
+ */
+export function sendsByRule(
+  e: Pick<EventRecord, 'memberIds' | 'source'>,
+  rows: readonly Pick<EventLink, 'byRule' | 'accountId'>[],
+  target: Pick<Link, 'pushTarget' | 'direction' | 'pushFamily' | 'accountId'>,
+  memberId: ID,
+): boolean {
+  if (e.source !== 'local') return false;
+  if (!rows.every((r) => r.byRule)) return false;
+  if (rows.some((r) => r.accountId === target.accountId)) return false;
+  return ruleMatches(e, target, memberId);
+}
+
+/** At most this many events are listed in a preview (the count covers them all). */
+export const SEND_PREVIEW_LIMIT = 50;
+
+/** What switching on sending to Google (or choosing a calendar for new Homewick events) would let leave Homewick. */
+export interface SendPreview {
+  /** The calendar new Homewick events would go to, if there is one. */
+  target: { googleCalendarId: string; name: string; wholeFamily: boolean } | null;
+  /** Upcoming Homewick events that match the rule now, soonest first (at most SEND_PREVIEW_LIMIT). */
+  events: { id: ID; title: string; start: string; end: string; allDay: boolean; repeats: boolean; others: number }[];
+  /** How many upcoming events match in all. */
+  total: number;
+  /** How far ahead "upcoming" looks, in months (the member's import range). */
+  months: number;
+  /** The member's calendars set to both ways: changes made in Homewick to their events go back to them. */
+  twoWayCalendars: string[];
+}
+
 /** A whole number of months within limits; anything unusable becomes the default. */
 export function clampMonths(value: unknown, fallback: number, max: number, min: number): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
@@ -171,6 +216,11 @@ export interface Engine {
   writes(link: Link): boolean;
   /** The member's "send to Google" switch changed: make their Google events editable or read-only to match. */
   applySendMode(accountId: ID): boolean;
+  /**
+   * Which upcoming Homewick events would go to this member's Google calendar once sending is on (or once
+   * `target` is the calendar for new Homewick events). Uses `sendsByRule`, the sync's own rule.
+   */
+  previewSend(accountId: ID, target?: { googleCalendarId: string; pushFamily: boolean } | null): SendPreview;
   /**
    * Bring in a member's linked calendars again over the import window. Safe to repeat: events Homewick already
    * has (same Google event id, or the same iCalUID through another calendar) are matched, never doubled.
@@ -382,8 +432,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   /** Does an event made in Homewick belong on this member's push-target calendar? */
   function qualifies(e: Pick<EventRecord, 'memberIds'>, link: Link, account: Account): boolean {
-    if (!link.pushTarget || !writes(link)) return false;
-    return e.memberIds.length === 0 ? link.pushFamily : e.memberIds.includes(account.memberId);
+    return writes(link) && ruleMatches(e, link, account.memberId);
   }
 
   function markPending(m: EventLink, pending: 'upsert' | 'delete'): void {
@@ -475,17 +524,11 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       rows = gs.eventLinksOfEvent(e.id);
     }
 
-    // An event that is only ever on calendars "because of who it is for" is re-checked on every edit.
-    if (rows.every((r) => r.byRule)) {
-      const have = new Set(rows.map((r) => r.accountId));
-      for (const target of gs.pushTargets().filter(writes)) {
-        if (have.has(target.accountId)) continue;
-        const account = gs.account(target.accountId);
-        if (account && qualifies(e, target, account)) {
-          add(target, true);
-          have.add(target.accountId);
-        }
-      }
+    // An event that is only ever on calendars "because of who it is for" is re-checked on every edit
+    // (`sendsByRule`, also what the preview before switching sending on lists).
+    for (const target of gs.pushTargets().filter(writes)) {
+      const account = gs.account(target.accountId);
+      if (account && sendsByRule(e, rows, target, account.memberId)) add(target, true);
     }
     return queued;
   }
@@ -1360,6 +1403,46 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     return changed;
   }
 
+  function previewSend(accountId: ID, override?: { googleCalendarId: string; pushFamily: boolean } | null): SendPreview {
+    const account = gs.account(accountId);
+    const months = clampMonths(account?.importFutureMonths, IMPORT_FUTURE_DEFAULT, IMPORT_FUTURE_MAX, 1);
+    const empty: SendPreview = { target: null, events: [], total: 0, months, twoWayCalendars: [] };
+    if (!account) return empty;
+    const links = gs.linksOf(accountId);
+    const twoWayCalendars = links.filter((l) => l.direction === 'two-way').map((l) => l.name);
+    // The calendar that would take new Homewick events: the one asked about, or the one chosen now.
+    const chosen = override ? links.find((l) => l.googleCalendarId === override.googleCalendarId) : links.find((l) => l.pushTarget && l.direction === 'two-way');
+    if (!chosen || chosen.direction !== 'two-way') return { ...empty, twoWayCalendars };
+    const target: Link = override ? { ...chosen, pushTarget: true, pushFamily: override.pushFamily } : chosen;
+
+    const from = new Date(now());
+    const until = new Date(now());
+    until.setUTCMonth(until.getUTCMonth() + months);
+    const range = parseRange(tz(), from.toISOString(), until.toISOString(), true);
+    const matches: { e: EventRecord; start: string; end: string }[] = [];
+    for (const e of cal.localEvents()) {
+      if (!sendsByRule(e, gs.eventLinksOfEvent(e.id).filter((r) => !r.cancelled), target, account.memberId)) continue;
+      const next = occurrencesOf(e, range, tz())[0];
+      if (next) matches.push({ e, start: next.occurrenceStart, end: next.occurrenceEnd });
+    }
+    matches.sort((a, b) => startFloatOf({ ...a.e, start: a.start }, tz()) - startFloatOf({ ...b.e, start: b.start }, tz()) || a.e.title.localeCompare(b.e.title));
+    return {
+      target: { googleCalendarId: target.googleCalendarId, name: target.name, wholeFamily: target.pushFamily },
+      events: matches.slice(0, SEND_PREVIEW_LIMIT).map(({ e, start, end }) => ({
+        id: e.id,
+        title: e.title,
+        start,
+        end,
+        allDay: e.allDay,
+        repeats: Boolean(e.rrule),
+        others: e.memberIds.filter((id) => id !== account.memberId).length,
+      })),
+      total: matches.length,
+      months,
+      twoWayCalendars,
+    };
+  }
+
   async function importLink(link: Link, account: Account, range: ImportRange | undefined, out: ImportOutcome): Promise<boolean> {
     const { from, until } = importWindow(account, range);
     const page = await withToken(account.id, (t) =>
@@ -1435,6 +1518,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
     relink,
     writes,
     applySendMode,
+    previewSend,
     importAccount,
     close() {
       closed = true;

@@ -502,7 +502,7 @@ describe('Ticketmaster mapping', () => {
     expect(`${url.origin}${url.pathname}`).toBe('https://app.ticketmaster.com/discovery/v2/events.json');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       apikey: 'k3y',
-      latlong: '51.4545,-2.5879',
+      latlong: '51.45,-2.59',
       radius: '40',
       unit: 'km',
       startDateTime: '2026-06-09T23:00:00Z', // local midnight, BST
@@ -862,7 +862,7 @@ describe('discover API', () => {
 
       const [request] = callsTo(fetchMock, TM_HOST);
       expect(request.searchParams.get('apikey')).toBe('tm-test-key');
-      expect(request.searchParams.get('latlong')).toBe('51.4545,-2.5879');
+      expect(request.searchParams.get('latlong')).toBe('51.45,-2.59');
       expect(request.searchParams.get('radius')).toBe('40');
       expect(request.searchParams.get('startDateTime')).toBe('2026-06-09T23:00:00Z');
       expect(request.searchParams.get('endDateTime')).toBe('2026-06-30T22:59:59Z');
@@ -1306,6 +1306,16 @@ describe('discover API', () => {
       const kidList = forKid.json() as Suggestion[];
       expect(kidList.length).toBeGreaterThan(0);
       expect(kidList.some((s) => s.audience === 'couple')).toBe(false);
+
+      // Nor any deal: a child's ideas carry no deal, no deal link, and the deals list is empty for them.
+      expect(list.some((s) => s.dealId !== null)).toBe(true);
+      expect(kidList.some((s) => s.dealId !== null)).toBe(false);
+      expect(JSON.stringify(kidList)).not.toContain('deals.example.co.uk');
+      expect(JSON.stringify(kidList)).not.toContain('offers.example.org');
+      const kidDeals = await t.app.inject({ method: 'GET', url: '/api/discover/deals', headers: { cookie: kid.cookie } });
+      expect(kidDeals.statusCode).toBe(200);
+      expect(kidDeals.json()).toEqual([]);
+      expect((await t.api<Deal[]>('GET', '/api/discover/deals')).body.length).toBeGreaterThan(0);
     });
 
     it('wraps strong nearby events, and keeps the same show to one card', async () => {

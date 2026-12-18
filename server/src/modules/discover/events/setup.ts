@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { SourceRunner } from '../sources/runner.js';
-import type { SourcedEvent } from '../sources/types.js';
+import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';
 import { createEventIngest } from './ingest.js';
 import { registerEventRoutes, type ExtraFeed } from './routes.js';
 import { createEventService, type EventService } from './service.js';
@@ -10,6 +10,8 @@ export interface LocalEvents {
   /** Add a feed at /ical/discover/<household token>/<key>.ics (used by the offers area). */
   registerFeed(feed: ExtraFeed): void;
   attach(runner: SourceRunner): void;
+  /** The events ingest, for sources that are not run by the sources runner (the Cloud regional catalogue). */
+  ingest(items: SourcedEvent[], meta: IngestMeta): IngestResult;
 }
 
 const byApp = new WeakMap<FastifyInstance, LocalEvents>();
@@ -26,6 +28,7 @@ export function setupLocalEvents(app: FastifyInstance): LocalEvents {
   const api: LocalEvents = {
     service,
     registerFeed: (feed) => routes.registerFeed(feed),
+    ingest: (items, meta) => ingest.ingest(items, meta),
     attach(runner) {
       runner.setIngest('events', (items, meta) => ingest.ingest(items as SourcedEvent[], meta), (sourceId) => service.store.countStoredForSource(sourceId, service.today()));
       runner.afterRuns((outcomes) => {

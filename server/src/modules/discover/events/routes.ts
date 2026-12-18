@@ -383,7 +383,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     const tz = svc.tz();
     const from = addDays(svc.today(), -7);
     const to = addDays(svc.today(), 400);
-    const links = (e: EventRow) => [...new Map(svc.visibleLinks(e.id).map((l) => [l.sourceId, { label: l.label, url: l.data.url }])).values()];
+    const links = (e: EventRow) => [...new Map(svc.store.links(e.id).filter((l) => app.providers.sourceAllowsFeeds(l.sourceId)).map((l) => [l.sourceId, { label: l.label, url: l.data.url }])).values()];
     const items = (rows: EventRow[]) => rows.slice(0, 3000).map((e) => toFeedItem(e, links(e)));
     if (tok.kind === 'member') {
       if (key !== 'me' || !tok.memberId) throw notFound('Not found');
@@ -393,7 +393,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
       } catch {
         throw notFound('Not found');
       }
-      const rows = svc.forMember(tok.memberId, from, to).filter((e) => member.role !== 'child' || !e.dateNight || e.categories.includes('family'));
+      const rows = svc.forMember(tok.memberId, from, to).filter((e) => member.role !== 'child' || ((!e.dateNight || e.categories.includes('family')) && !((svc.ageMinOf(e.id) ?? 0) >= 18)));
       return sendIcs(reply, buildFeed({ name: `Discover: ${member.name}`, description: `Local events chosen for ${member.name} by Homewick Discover`, timezone: tz, items: items(rows) }), 'me');
     }
     if (key === 'local-events') {

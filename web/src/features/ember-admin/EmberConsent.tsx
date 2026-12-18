@@ -1,14 +1,15 @@
 /**
  * Ember's privacy note, and agreeing to it. One copy of the words (packages/shared/src/ember-disclaimer.ts), shown
- * in the guided setup and in Settings → Ember AI. Ember is switched on, and allergies and diets are shared with it,
- * only from here: the server refuses the plain switches.
+ * in the guided setup and in Settings → Ember AI. Ember is switched on only from here: the server refuses the plain
+ * switch. Allergies and diets are each person's own choice (../assistant/DietarySharing.tsx).
  */
 import { useEffect, useState } from 'react';
-import { emberDietaryConsent, emberDisclaimer, type EmberAdminState, type EmberConsentState } from '@homewick/shared';
+import { emberDisclaimer, type EmberAdminState, type EmberConsentState } from '@homewick/shared';
 import { Button, Checkbox, Modal, Switch } from '../../ui';
 import { Notice, Panel } from '../settings/components';
 import { SettingsSection } from '../settings/SettingsSection';
-import { useAgreeToDietary, useAgreeToEmber, useSaveConfig } from './data';
+import { useAgreeToEmber, useSaveConfig } from './data';
+import { useDietarySharing } from '../assistant/DietarySharing';
 
 /** The note itself. */
 export function EmberDisclaimerText({ hosting }: { hosting: EmberConsentState['hosting'] }) {
@@ -67,41 +68,6 @@ export function EmberConsentDialog({ open, onClose, consent, enable }: { open: b
       <EmberDisclaimerText hosting={consent.hosting} />
       <Checkbox checked={ticked} onChange={setTicked} label={enable ? d.confirm : 'I have read this and agree to Ember staying on for this household'} />
       <p className="muted emb-note__small">Homewick records which admin agreed and when. It is kept on your Homewick server.</p>
-    </Modal>
-  );
-}
-
-export function DietaryConsentDialog({ open, onClose, consent }: { open: boolean; onClose: () => void; consent: EmberConsentState }) {
-  const agree = useAgreeToDietary();
-  const [ticked, setTicked] = useState(false);
-  useEffect(() => {
-    if (open) setTicked(false);
-  }, [open]);
-  const d = emberDietaryConsent();
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={d.title}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Keep it off
-          </Button>
-          <Button variant="primary" disabled={!ticked} loading={agree.isPending} onClick={() => agree.mutate({ version: consent.dietaryVersion }, { onSuccess: onClose })}>
-            Share them with Ember
-          </Button>
-        </>
-      }
-    >
-      <div className="emb-note">
-        <ul>
-          {d.points.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
-      </div>
-      <Checkbox checked={ticked} onChange={setTicked} label={d.confirm} />
     </Modal>
   );
 }
@@ -168,25 +134,25 @@ export function ConsentPanel({ state }: { state: EmberAdminState }) {
   );
 }
 
-/** Settings → Ember AI → Privacy: "Let Ember see allergies and diets". On only through its own explicit yes. */
+/**
+ * Settings → Ember AI → Privacy: the household gate for sharing allergies and diets. It never shares anyone's: each
+ * grown-up agrees for themselves in Meals → Who eats what; children's are never shared. Off stops it for everyone.
+ */
 export function DietarySwitch({ state }: { state: EmberAdminState }) {
   const save = useSaveConfig();
-  const [asking, setAsking] = useState(false);
-  const d = state.consent.dietary;
+  const sharing = useDietarySharing();
+  const on = state.config.privacy.dietaryOptIn;
+  const names = (sharing.data?.people ?? []).filter((p) => p.sharing).map((p) => p.name);
   return (
-    <>
-      <Switch
-        checked={state.config.privacy.shareDietary}
-        onChange={(v) => (v ? setAsking(true) : save.mutate((x) => ({ ...x, privacy: { ...x.privacy, shareDietary: false } })))}
-        label="Let Ember see allergies and diets"
-        description={
-          state.config.privacy.shareDietary && d
-            ? `Health information. ${d.memberName ?? 'An admin'} agreed on ${when(d.at)}.`
-            : 'Off: Ember is not told about them and reminds people to check ingredients.'
-        }
-        disabled={state.consent.needed}
-      />
-      <DietaryConsentDialog open={asking} onClose={() => setAsking(false)} consent={state.consent} />
-    </>
+    <Switch
+      checked={on}
+      onChange={(v) => save.mutate((x) => ({ ...x, privacy: { ...x.privacy, dietaryOptIn: v } }))}
+      label="Let people share their allergies and diets with Ember"
+      description={
+        on
+          ? `Each grown-up decides for themselves in Meals → Who eats what. An admin cannot agree for anyone else, and children’s are never shared. ${names.length ? `Shared now for: ${names.join(', ')}.` : 'Nobody shares them yet.'}`
+          : 'Off: nobody’s allergies and diets are sent to Ember, and nobody can switch it on for themselves.'
+      }
+    />
   );
 }

@@ -4,7 +4,7 @@
  */
 import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pageSecurityPolicy } from '../app.js';
+import { neverStored, pageSecurityPolicy } from '../app.js';
 import { createTestApp, type TestApp } from '../test/helpers.js';
 import { redactLogUrl } from './proxy.js';
 
@@ -62,6 +62,19 @@ describe('what browsers are told', () => {
     expect(policy).toContain("object-src 'none'");
     // A different script written into the page would not match.
     expect(pageSecurityPolicy(page.replace('setColours()', 'somethingElse()'))).not.toBe(policy);
+  });
+
+  it('never to keep medicines, what was said to Ember, or where people are', async () => {
+    for (const url of ['/api/medicines', '/api/medicines/today', '/api/assistant/conversations', '/api/assistant/memory', '/api/assistant/briefing', '/api/admin/ember/children', '/api/location/family', '/api/places', '/api/place-reminders']) {
+      const r = await t.app.inject({ method: 'GET', url, headers: { cookie: t.cookie } });
+      expect(r.headers['cache-control'], url).toBe('no-store');
+    }
+    // Ordinary reads, and the switches the app needs offline, are left alone.
+    for (const url of ['/api/members', '/api/assistant/status', '/api/assistant/prefs', '/api/location/prefs']) {
+      const r = await t.app.inject({ method: 'GET', url, headers: { cookie: t.cookie } });
+      expect(r.headers['cache-control'], url).toBeUndefined();
+    }
+    expect(neverStored('/api/medicines-not-this')).toBe(false);
   });
 
   it('asks for https only where the household is known to live at an https address', async () => {

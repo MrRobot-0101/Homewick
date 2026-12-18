@@ -16,7 +16,7 @@ describe('Ticketmaster Discovery API (needs a key: request shape and documented 
   it('asks for events around home, within the radius and the 12-month window, 200 a page', () => {
     const url = new URL(buildTmUrl(testContext({ key: 'k' }), 2));
     expect(url.origin + url.pathname).toBe('https://app.ticketmaster.com/discovery/v2/events.json');
-    expect(Object.fromEntries(url.searchParams)).toMatchObject({ latlong: '52.2000,-1.2000', radius: '40', unit: 'km', size: '200', page: '2', startDateTime: '2026-12-07T00:00:00Z' });
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ latlong: '52.20,-1.20', radius: '40', unit: 'km', size: '200', page: '2', startDateTime: '2026-12-07T00:00:00Z' });
     expect(url.searchParams.get('endDateTime')).toBe('2027-12-07T23:59:59Z');
   });
 

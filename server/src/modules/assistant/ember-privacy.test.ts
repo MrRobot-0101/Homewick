@@ -8,6 +8,8 @@
  *  - Upgrading: a Homewick Cloud household is switched off until an admin agrees; a self-hosted household that
  *    added its own provider carries on and is shown the note.
  *  - The guided setup's optional Ember step.
+ *  - Allergies and diets: only for the grown-ups with their own yes, never a child's, never a yes an admin gives
+ *    for others, and never the household-wide yes of early 0.9.1 builds.
  *
  * Every name, date and address here is made up.
  */
@@ -25,6 +27,8 @@ import {
   type Briefing,
   type EmberAdminState,
   type EmberConfig,
+  type EmberDietaryConsent,
+  type EmberDietaryState,
   type Member,
   type OnboardingState,
   type Recipe,
@@ -32,9 +36,9 @@ import {
 import { agreeToDietary, agreeToEmber, createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import './chat.js';
 import { HOUSEHOLD_OFF } from './access.js';
-import { CONSENT_MESSAGE, hasConsent } from './consent.js';
+import { CONSENT_MESSAGE, dietaryConsentCounts, dietarySharers, hasConsent } from './consent.js';
 import { runTick } from './jobs.js';
-import { ageOn, birthdaySoon, DIETARY_NOT_SHARED, personFacts, plainDislike } from './minimise.js';
+import { ageOn, birthdaySoon, DIETARY_NOT_SHARED, dietaryPartlyShared, personFacts, plainDislike } from './minimise.js';
 import type { LlmClientFactory, LlmMessage, LlmRequest } from './model.js';
 import { buildContext } from './prompt.js';
 import { ProviderError } from './providers/index.js';
@@ -220,7 +224,7 @@ async function tool(app: TestApp, name: string, input: Record<string, unknown> =
 
 /** Things that must never be in a request to a provider for this family, whatever is switched on. */
 const NEVER = [HOUSEHOLD, '1985-03-14', '1987-12-09', '2017-12-10', '1985', '1987', '2017', 'Acorn Road', 'BS1 1AA', 'Larch Lane', 'BS2 2BB', TEST_PIN];
-/** And these while "Let Ember see allergies and diets" is off. */
+/** And these while nobody has agreed to share their allergies and diets. */
 const HEALTH = ['peanut', 'kiwi', 'vegetarian', 'gluten', 'allergic', 'doesNotSuit'];
 
 function expectNone(sent: string, words: string[]) {
@@ -292,7 +296,7 @@ describe('what is said about a person', () => {
     expect(context).toContain('check the ingredients');
     // Shared: the prompt says where they come from, and still holds none of them.
     const shared = buildContext({ settings: t.app.settings.get(), members, me: members[0], now: NOW, shareDietary: true });
-    expect(shared).toContain('the meal tools give you what the family has saved');
+    expect(shared).toContain('only for the people who agreed to share theirs');
     expectNone(shared, [...NEVER, ...HEALTH]);
   });
 });
@@ -373,23 +377,39 @@ describe('what reaches a provider', () => {
     expect(model.sent()).toContain('birthday');
   });
 
-  it('allergies and diets are sent only once an admin agrees, and then only in the meal tools’ results', async () => {
+  it('allergies and diets are sent only for the people who agreed, from the next request, and only in the meal tools’ results', async () => {
     t = await createTestApp();
     const state = assistantState(t.app);
     state.now = () => NOW;
-    await family(t);
-    await agreeToDietary(t.app, t.cookie);
-    const model = addProvider(state, [{ tools: [{ name: 'get_meal_planning_context', input: {} }] }, { text: 'Planned.' }]);
+    const { bea, sam } = await family(t);
+    // Bea agrees for herself. Nobody has agreed for Sam.
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
+    const plan = { tools: [{ name: 'get_meal_planning_context', input: {} }] };
+    const model = addProvider(state, [plan, { text: 'Planned.' }, plan, { text: 'Planned.' }]);
 
     await chat(t, 'What could we cook this week?');
     expect(model.requests).toHaveLength(2);
     // Never in the prompt, nor before a meal tool was used.
     expectNone(JSON.stringify(model.requests[0]), HEALTH);
     expectNone(JSON.stringify(model.requests[1].system), HEALTH);
-    const results = JSON.stringify(model.requests[1].messages);
-    expect(results).toContain('peanuts');
-    expect(results).toContain('vegetarian');
-    expect(results).toContain('doesNotSuit');
+    const first = JSON.stringify(model.requests[1].messages);
+    expect(first).toContain('vegetarian');
+    // Sam's allergies, his health-like dislike, and the recipe that does not suit him: none of it.
+    expectNone(first, ['peanut', 'kiwi', 'gluten', 'allergic', 'doesNotSuit', 'Satay']);
+    expect(first).toContain('mushrooms');
+
+    // Nobody can agree for Sam, a child: not the admin, not Bea, not Sam. The next request still has none of his.
+    for (const cookie of [t.cookie, bea.cookie, sam.cookie]) {
+      const res = await t.app.inject({ method: 'POST', url: `/api/assistant/dietary-sharing/${sam.member.id}`, headers: { cookie }, payload: { version: EMBER_DIETARY_CONSENT_VERSION, accept: true } });
+      expect(res.statusCode).toBe(403);
+    }
+    await chat(t, 'And what about next week?');
+    expect(model.requests).toHaveLength(4);
+    expectNone(JSON.stringify(model.requests[2]), HEALTH);
+    expectNone(JSON.stringify(model.requests[3].system), HEALTH);
+    const second = JSON.stringify(model.requests[3].messages.at(-1));
+    expect(second).toContain('vegetarian');
+    expectNone(second, ['peanut', 'kiwi', 'gluten', 'allergic', 'doesNotSuit', 'Satay']);
     expectNone(model.sent(), NEVER);
   });
 });
@@ -427,9 +447,9 @@ describe('tool results', () => {
     for (const r of [people, places, occasions, comingUp, cars]) expectNone(r.content, NEVER);
   });
 
-  it('meal tools leave out allergies, diets and the warnings about them until an admin agrees', async () => {
+  it('meal tools leave out allergies, diets and the warnings about them for everyone who has not agreed', async () => {
     t = await createTestApp();
-    const { satay } = await family(t);
+    const { satay, bea } = await family(t);
     const today = new Date().toISOString().slice(0, 10);
     // A meal planned by hand on the Meals page, where the warning is shown to the family.
     const planned = await t.api('PUT', '/api/meals/plan', { date: today, recipeId: satay.id });
@@ -460,13 +480,26 @@ describe('tool results', () => {
     expect(plan.data.dietaryNeeds).toBe(DIETARY_NOT_SHARED);
     expectNone(plan.content, ['peanuts', 'kiwi', 'vegetarian', 'allergic', 'Sam']);
 
-    // With the admin's agreement, the same tools say it.
-    await agreeToDietary(t.app, t.cookie);
+    // An admin's yes for themselves says nothing about anyone else.
+    await agreeToDietary(t.app, t.cookie, t.admin.id);
+    const adminOnly = await tool(t, 'get_meal_planning_context');
+    expectNone(adminOnly.content, HEALTH);
+    expect(adminOnly.data.dietaryNeeds).toBe(dietaryPartlyShared(['Alex']));
+
+    // Bea agrees for herself: the same tools say her diet, and still nothing of Sam's, a child.
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
     const shared = await tool(t, 'get_meal_planning_context');
-    expect(shared.data.eaters.find((e: { name: string }) => e.name === 'Sam').allergies).toEqual(['peanuts', 'kiwi fruit']);
+    expect(shared.data.eaters.find((e: { name: string }) => e.name === 'Bea').diets).toEqual(['vegetarian']);
+    expect(shared.data.eaters.find((e: { name: string }) => e.name === 'Sam')).toEqual({ name: 'Sam', child: true, dislikes: ['mushrooms'] });
     expect(shared.data.allergyRule).toContain('Never tell anyone a meal is safe');
-    expect(shared.data.recipes.find((r: { recipe: string }) => r.recipe === 'Satay noodles').doesNotSuit).toEqual(['Sam']);
-    expect((await tool(t, 'get_meals', { weekStart: today })).data.meals[0].warnings.join(' ')).toContain('peanut');
+    expect(shared.data.dietaryNeeds).toBe(dietaryPartlyShared(['Alex', 'Bea']));
+    // The recipe that does not suit Sam is still not offered at all.
+    expect(shared.data.recipes.map((r: { recipe: string }) => r.recipe)).toEqual(['Tomato soup']);
+    expectNone(shared.content, ['peanut', 'kiwi', 'gluten', 'allergic', 'doesNotSuit']);
+    const sharedWeek = await tool(t, 'get_meals', { weekStart: today });
+    expect(sharedWeek.data.meals[0].warnings).toBeUndefined();
+    expect(sharedWeek.data.meals[0].allergyCheck).toBeUndefined();
+    expectNone(sharedWeek.content, ['peanut', 'kiwi', 'allergic']);
   });
 });
 
@@ -481,8 +514,10 @@ describe('a new household', () => {
 
     const before = await t.api<EmberAdminState>('GET', '/api/admin/ember');
     expect(before.body.config.enabled).toBe(false);
-    expect(before.body.config.privacy.shareDietary).toBe(false);
-    expect(before.body.consent).toMatchObject({ disclaimerVersion: EMBER_DISCLAIMER_VERSION, hosting: 'self-hosted', record: null, needed: true, notice: false, dietary: null });
+    // The household gate is on, but it shares nobody's allergies and diets: that is each person's own yes.
+    expect(before.body.config.privacy.dietaryOptIn).toBe(true);
+    expect(dietarySharers(t.app, state.ember).size).toBe(0);
+    expect(before.body.consent).toMatchObject({ disclaimerVersion: EMBER_DISCLAIMER_VERSION, hosting: 'self-hosted', record: null, needed: true, notice: false });
     for (const cookie of [t.cookie, bea.cookie]) {
       const status = (await t.app.inject({ method: 'GET', url: '/api/assistant/status', headers: { cookie } })).json() as AssistantStatus;
       expect(status).toMatchObject({ available: false, chat: false, enabled: false, reason: HOUSEHOLD_OFF });
@@ -520,36 +555,177 @@ describe('a new household', () => {
     expect((await t.api('PUT', '/api/admin/ember/config', { ...config, enabled: true })).status).toBe(200);
   });
 
-  it('keeps allergies and diets behind their own explicit yes from an admin', async () => {
+  it('keeps allergies and diets behind each person’s own yes, which needs Ember agreed to first', async () => {
     t = await createTestApp({ ember: 'new' });
     const state = assistantState(t.app);
     const dietary = { version: EMBER_DIETARY_CONSENT_VERSION, accept: true };
     // Not before Ember itself has been agreed to.
-    expect((await t.api('POST', '/api/admin/ember/consent/dietary', dietary)).status).toBe(409);
+    expect((await t.api('POST', `/api/assistant/dietary-sharing/${t.admin.id}`, dietary)).status).toBe(409);
+    // The admin route of early 0.9.1 builds is gone.
+    expect((await t.api('POST', '/api/admin/ember/consent/dietary', dietary)).status).toBe(404);
     await agreeToEmber(t.app, t.cookie);
+    // A settings page from early 0.9.1 still sends the old switch: it is accepted and means nothing.
     const config = (await t.api<EmberAdminState>('GET', '/api/admin/ember')).body.config;
-    // The switch alone is refused.
-    const forced = await t.api('PUT', '/api/admin/ember/config', { ...config, privacy: { ...config.privacy, shareDietary: true } });
-    expect(forced.status).toBe(409);
-    expect((await t.api('POST', '/api/admin/ember/consent/dietary', { version: 'old', accept: true })).status).toBe(409);
-    expect((await t.api('POST', '/api/admin/ember/consent/dietary', { version: EMBER_DIETARY_CONSENT_VERSION })).status).toBe(400);
-    expect(state.ember.config().privacy.shareDietary).toBe(false);
+    expect((await t.api('PUT', '/api/admin/ember/config', { ...config, privacy: { ...config.privacy, shareDietary: true } })).status).toBe(200);
+    expect(state.ember.config().privacy).not.toHaveProperty('shareDietary');
+    expect(dietarySharers(t.app, state.ember).size).toBe(0);
+  });
+});
 
-    const agreed = await t.api<EmberAdminState['consent']>('POST', '/api/admin/ember/consent/dietary', dietary);
-    expect(agreed.status).toBe(200);
-    expect(agreed.body.dietary).toMatchObject({ version: EMBER_DIETARY_CONSENT_VERSION, memberId: t.admin.id, memberName: 'Alex' });
-    expect(state.ember.config().privacy.shareDietary).toBe(true);
-    // A settings page from before 0.9.1 does not know the switch: saving it changes nothing here.
-    const { shareDietary: _unknown, ...oldPrivacy } = state.ember.config().privacy;
-    expect((await t.api('PUT', '/api/admin/ember/config', { ...state.ember.config(), privacy: oldPrivacy })).status).toBe(200);
-    expect(state.ember.config().privacy.shareDietary).toBe(true);
+/* ───────────────────────────────────── Allergies and diets: each person’s own yes ───────────────────────────────────── */
 
-    // Switching it off withdraws the yes: switching it on again asks again.
-    const on = state.ember.config();
-    expect((await t.api('PUT', '/api/admin/ember/config', { ...on, privacy: { ...on.privacy, shareDietary: false } })).status).toBe(200);
-    expect(state.ember.dietaryConsent()).toBeNull();
-    expect((await t.api<EmberAdminState>('GET', '/api/admin/ember')).body.consent.dietary).toBeNull();
-    expect((await t.api('PUT', '/api/admin/ember/config', { ...on, privacy: { ...on.privacy, shareDietary: true } })).status).toBe(409);
+describe('allergies and diets: each person’s own yes', () => {
+  const give = (cookie: string, memberId: string, extra: Record<string, unknown> = {}) =>
+    t!.app.inject({ method: 'POST', url: `/api/assistant/dietary-sharing/${memberId}`, headers: { cookie }, payload: { version: EMBER_DIETARY_CONSENT_VERSION, accept: true, ...extra } });
+  const stop = (cookie: string, memberId: string) => t!.app.inject({ method: 'DELETE', url: `/api/assistant/dietary-sharing/${memberId}`, headers: { cookie } });
+  const view = async (cookie: string) => (await t!.app.inject({ method: 'GET', url: '/api/assistant/dietary-sharing', headers: { cookie } })).json() as EmberDietaryState;
+  const sharers = () => [...dietarySharers(t!.app, assistantState(t!.app).ember)].sort();
+  const log = () => assistantState(t!.app).ember.activity().map((a) => a.summary).join('\n');
+
+  it('an admin cannot agree for another grown-up, and a child cannot agree at all', async () => {
+    t = await createTestApp();
+    const { bea, sam } = await family(t);
+    const state = assistantState(t.app);
+    // The admin, for Bea: not even with the parent or guardian tick.
+    expect((await give(t.cookie, bea.member.id)).statusCode).toBe(403);
+    expect((await give(t.cookie, bea.member.id, { guardian: true })).statusCode).toBe(403);
+    // Bea, for the admin.
+    expect((await give(bea.cookie, t.admin.id)).statusCode).toBe(403);
+    // Sam, for himself, with or without the tick.
+    expect((await give(sam.cookie, sam.member.id)).statusCode).toBe(403);
+    expect((await give(sam.cookie, sam.member.id, { guardian: true })).statusCode).toBe(403);
+    // Nor can the admin stop a yes that is Bea's to give.
+    expect((await stop(t.cookie, bea.member.id)).statusCode).toBe(403);
+    expect(state.ember.dietaryConsents()).toEqual({});
+    expect(sharers()).toEqual([]);
+    expectNone((await tool(t, 'get_meal_planning_context')).content, HEALTH);
+  });
+
+  it('a grown-up agrees for themselves, with what they agreed to recorded', async () => {
+    t = await createTestApp();
+    const { bea, sam } = await family(t);
+    const state = assistantState(t.app);
+    expect((await give(bea.cookie, bea.member.id, { accept: false })).statusCode).toBe(400);
+    expect((await give(bea.cookie, bea.member.id, { version: '2026-12' })).statusCode).toBe(409);
+    const res = await give(bea.cookie, bea.member.id);
+    expect(res.statusCode).toBe(200);
+    const record = state.ember.dietaryConsents()[bea.member.id];
+    expect(record).toMatchObject({ memberId: bea.member.id, basis: 'self', givenBy: bea.member.id, givenByName: 'Bea', version: EMBER_DIETARY_CONSENT_VERSION, hosting: 'self-hosted', withdrawnAt: null });
+    expect(Date.parse(record.at)).toBeGreaterThan(Date.now() - 60_000);
+    expect(sharers()).toEqual([bea.member.id]);
+    expect(log()).toContain(`Bea agreed to share their own allergies and diets with Ember (version ${EMBER_DIETARY_CONSENT_VERSION})`);
+
+    // Bea sees herself and the children; the admin sees that Bea shares, but not her record; Sam sees only himself.
+    const hers = await view(bea.cookie);
+    expect(hers.people.map((p) => p.name)).toEqual(['Bea', 'Sam']);
+    expect(hers.people[0]).toMatchObject({ sharing: true, canGive: true, canWithdraw: true, record: { basis: 'self' } });
+    expect(hers.people[1]).toMatchObject({ sharing: false, canGive: false, canWithdraw: false, record: null });
+    const admins = await view(t.cookie);
+    expect(admins.people.find((p) => p.name === 'Bea')).toMatchObject({ sharing: true, record: null, canGive: false, canWithdraw: false });
+    const his = await view(sam.cookie);
+    expect(his.people).toEqual([expect.objectContaining({ name: 'Sam', sharing: false, canGive: false })]);
+  });
+
+  it('a child’s allergies and diets are never shared, whatever records exist', async () => {
+    t = await createTestApp();
+    const { bea, sam } = await family(t);
+    const state = assistantState(t.app);
+    // Nobody can agree for Sam: not Bea, not the admin, not with a "parent or guardian" field, not Sam himself.
+    for (const cookie of [bea.cookie, t.cookie, sam.cookie]) {
+      expect((await give(cookie, sam.member.id)).statusCode).toBe(403);
+      expect((await give(cookie, sam.member.id, { guardian: true })).statusCode).toBe(403);
+    }
+    expect(state.ember.dietaryConsents()).toEqual({});
+    // Records written by anything else (an early build, a restored backup, a hand edit) are ignored for a child:
+    // a parent's yes, and a yes in his own name.
+    const base = { version: EMBER_DIETARY_CONSENT_VERSION, hosting: 'self-hosted' as const, at: '2026-12-10T10:00:00.000Z', withdrawnAt: null, withdrawnBy: null, withdrawnByName: null };
+    for (const record of [
+      { ...base, memberId: sam.member.id, basis: 'parent-or-guardian', givenBy: bea.member.id, givenByName: 'Bea' },
+      { ...base, memberId: sam.member.id, basis: 'self', givenBy: sam.member.id, givenByName: 'Sam' },
+    ]) {
+      state.ember.putJson('dietaryConsents', { [sam.member.id]: record });
+      expect(dietaryConsentCounts(t.app, sam.member, record as unknown as EmberDietaryConsent)).toBe(false);
+      expect(sharers()).toEqual([]);
+      const context = await tool(t, 'get_meal_planning_context');
+      expectNone(context.content, HEALTH);
+      expect(context.data.eaters.find((e: { name: string }) => e.name === 'Sam')).toEqual({ name: 'Sam', child: true, dislikes: ['mushrooms'] });
+      expect((await view(bea.cookie)).people.find((p) => p.name === 'Sam')).toMatchObject({ sharing: false, canGive: false });
+    }
+    // Even with every grown-up sharing, the household is not "everyone": a note nobody can tie to a person stays out.
+    await agreeToDietary(t.app, t.cookie, t.admin.id);
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
+    expect(sharers()).toEqual([t.admin.id, bea.member.id].sort());
+    expectNone((await tool(t, 'get_meal_planning_context')).content, ['peanut', 'kiwi', 'gluten', 'allergic', 'doesNotSuit']);
+  });
+
+  it('withdrawing stops sharing from the next request, and the household switch only ever takes it away', async () => {
+    t = await createTestApp();
+    const state = assistantState(t.app);
+    state.now = () => NOW;
+    const { bea, sam } = await family(t);
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
+    const plan = { tools: [{ name: 'get_meal_planning_context', input: {} }] };
+    const model = addProvider(state, [plan, { text: 'One.' }, plan, { text: 'Two.' }, plan, { text: 'Three.' }]);
+    const lastResult = (i: number) => JSON.stringify(model.requests[i].messages.at(-1));
+
+    await chat(t, 'What could we cook this week?');
+    expect(lastResult(1)).toContain('vegetarian');
+
+    // Only Bea can stop hers (not the admin, not Sam): one tap, nothing to confirm.
+    expect((await stop(t.cookie, bea.member.id)).statusCode).toBe(403);
+    expect((await stop(sam.cookie, bea.member.id)).statusCode).toBe(403);
+    expect((await stop(bea.cookie, bea.member.id)).statusCode).toBe(200);
+    expect(state.ember.dietaryConsents()[bea.member.id]).toMatchObject({ withdrawnBy: bea.member.id, withdrawnByName: 'Bea' });
+    expect(Date.parse(state.ember.dietaryConsents()[bea.member.id].withdrawnAt!)).toBeGreaterThan(Date.now() - 60_000);
+    expect(log()).toContain('Bea stopped sharing their allergies and diets with Ember');
+    expect(sharers()).toEqual([]);
+    await chat(t, 'And next week?');
+    expectNone(lastResult(3), HEALTH);
+    expect(lastResult(3)).toContain('not shared');
+
+    // Bea agrees again; then the admin switches the household gate off: nobody's are sent, and nobody can agree.
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
+    const config = state.ember.config();
+    expect((await t.api('PUT', '/api/admin/ember/config', { ...config, privacy: { ...config.privacy, dietaryOptIn: false } })).status).toBe(200);
+    expect(log()).toContain('Stopped sharing allergies and diets with Ember for everyone in the household');
+    expect(sharers()).toEqual([]);
+    const refused = await give(t.cookie, t.admin.id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error).toBe('dietary_off');
+    await chat(t, 'And the week after?');
+    expectNone(lastResult(5), HEALTH);
+    // Back on: each person's own yes counts again, and nobody else's appears.
+    expect((await t.api('PUT', '/api/admin/ember/config', { ...config, privacy: { ...config.privacy, dietaryOptIn: true } })).status).toBe(200);
+    expect(sharers()).toEqual([bea.member.id]);
+  });
+
+  it('a household-wide yes from an early 0.9.1 build is not turned into anyone’s own', async () => {
+    t = await createTestApp();
+    const { bea } = await family(t);
+    const state = assistantState(t.app);
+    // As main after PR #18 left it: the switch on, one yes from the admin for everyone, and this check not yet run.
+    state.ember.putJson('dietaryConsent', { version: '2026-12', hosting: 'self-hosted', memberId: t.admin.id, memberName: 'Alex', at: '2026-12-10T10:00:00.000Z' });
+    state.ember.putJson('config', { ...state.ember.config(), privacy: { ...state.ember.config().privacy, shareDietary: true } });
+    // And a per-person record to the old wording, as no build ever wrote: it would not count either.
+    const old: EmberDietaryConsent = { memberId: bea.member.id, basis: 'self', givenBy: bea.member.id, givenByName: 'Bea', version: '2026-12', hosting: 'self-hosted', at: '2026-12-10T10:00:00.000Z', withdrawnAt: null, withdrawnBy: null, withdrawnByName: null };
+    state.ember.saveDietaryConsent(old);
+    t.app.db.prepare("DELETE FROM ember_settings WHERE key = 'dietaryPerPersonChecked'").run();
+
+    upgradeEmber(t.app, state.ember);
+    expect(state.ember.getJson('dietaryConsent')).toBeNull();
+    expect(state.ember.getJson<EmberConfig>('config')!.privacy).not.toHaveProperty('shareDietary');
+    expect(sharers()).toEqual([]);
+    const said = 'the household-wide agreement (given by Alex on 2026-12-10) was not carried over. Nobody’s are shared until each grown-up agrees for themselves.';
+    expect(log()).toContain(said);
+    const context = await tool(t, 'get_meal_planning_context');
+    expectNone(context.content, HEALTH);
+    expect(context.data.dietaryNeeds).toBe(DIETARY_NOT_SHARED);
+    // Once only.
+    upgradeEmber(t.app, state.ember);
+    expect(log().split(said).length).toBe(2);
+    // Each person can then agree as usual.
+    await agreeToDietary(t.app, bea.cookie, bea.member.id);
+    expect(sharers()).toEqual([bea.member.id]);
   });
 });
 
@@ -686,8 +862,8 @@ describe('upgrading a household from before 0.9.1', () => {
 
     expect(state.ember.config().enabled).toBe(true);
     expect(state.ember.consent()).toMatchObject({ kind: 'existing-setup', memberId: null, hosting: 'self-hosted' });
-    // Allergies and diets stop being sent all the same: that needs its own yes.
-    expect(state.ember.config().privacy.shareDietary).toBe(false);
+    // Nobody's allergies and diets are sent: that needs each person's own yes.
+    expect(dietarySharers(t.app, state.ember).size).toBe(0);
     const reply = await chat(t, 'Write a poem about our week, and compare it with last week?');
     expect(reply.text).toContain('Still here.');
     expect(model.requests).toHaveLength(1);
@@ -735,17 +911,21 @@ describe('upgrading a household from before 0.9.1', () => {
     gw = await new FakeGateway().start();
     t = await createTestApp({ ember: 'new', config: { aiGateway: { url: gw.url, token: TOKEN } } });
     const state = assistantState(t.app);
-    // As restored from a self-hosted backup: Ember on, allergies shared, agreed to there.
+    // As restored from a self-hosted backup: Ember on, and the admin's own allergies shared, agreed to there.
     state.ember.saveConsent({ kind: 'accepted', version: EMBER_DISCLAIMER_VERSION, hosting: 'self-hosted', memberId: t.admin.id, memberName: 'Alex', at: '2026-12-01T10:00:00.000Z' });
-    state.ember.saveDietaryConsent({ version: EMBER_DIETARY_CONSENT_VERSION, hosting: 'self-hosted', memberId: t.admin.id, memberName: 'Alex', at: '2026-12-01T10:00:00.000Z' });
-    state.ember.saveConfig({ ...state.ember.config(), enabled: true, privacy: { ...state.ember.config().privacy, shareDietary: true } });
+    const mine: EmberDietaryConsent = { memberId: t.admin.id, basis: 'self', givenBy: t.admin.id, givenByName: 'Alex', version: EMBER_DIETARY_CONSENT_VERSION, hosting: 'self-hosted', at: '2026-12-01T10:00:00.000Z', withdrawnAt: null, withdrawnBy: null, withdrawnByName: null };
+    state.ember.saveDietaryConsent(mine);
+    state.ember.saveConfig({ ...state.ember.config(), enabled: true });
 
     upgradeEmber(t.app, state.ember);
     expect(state.ember.consent()).toBeNull();
-    expect(state.ember.dietaryConsent()).toBeNull();
-    expect(state.ember.config()).toMatchObject({ enabled: false, privacy: { shareDietary: false } });
+    expect(state.ember.config()).toMatchObject({ enabled: false });
+    // The yes to share allergies named the other kind of server: it does not count here, even once Ember is agreed to again.
+    expect(dietaryConsentCounts(t.app, { id: t.admin.id, role: 'admin' }, mine)).toBe(false);
     expect((await chat(t, 'Plan our Saturday')).status).toBe(403);
     expect(gw.bodies).toHaveLength(0);
+    await agreeToEmber(t.app, t.cookie);
+    expect(dietarySharers(t.app, state.ember).size).toBe(0);
   });
 });
 
@@ -803,10 +983,20 @@ describe('the privacy note', () => {
     expect(EMBER_DISCLAIMER_VERSION).toMatch(/^\d{4}-\d{2}(\.\d+)?$/);
   });
 
-  it('calls allergies and diets health information, and asks for an explicit yes', () => {
-    const d = emberDietaryConsent();
-    expect(d.version).toBe(EMBER_DIETARY_CONSENT_VERSION);
-    expect(d.points.join(' ')).toContain('health information');
-    expect(d.confirm).toContain('I agree');
+  it('asks each grown-up for an explicit yes to sharing allergies and diets: what, with whom, why, optional, how to stop', () => {
+    const mine = emberDietaryConsent('cloud');
+    const text = mine.points.join(' ');
+    expect(mine.version).toBe(EMBER_DIETARY_CONSENT_VERSION);
+    expect(EMBER_DIETARY_CONSENT_VERSION).not.toBe('2026-12');
+    for (const said of ['allergies and diets', 'health information', 'Anthropic, in the United States', 'suggest meals', 'warn about your allergies', 'optional', 'off until you switch it on', 'To stop', 'An admin cannot agree for you', 'Children’s allergies and diets are never shared']) {
+      expect(text, said).toContain(said);
+    }
+    expect(mine.confirm).toBe('I agree to share my allergies and diets with Ember’s AI provider');
+    const own = emberDietaryConsent('self-hosted').points.join(' ');
+    expect(own).toContain('the AI provider an admin has set up');
+    expect(own).not.toContain('Anthropic');
+    // The main note no longer says an admin decides.
+    expect(textOf('cloud')).toContain('unless a grown-up agrees to share their own');
+    expect(textOf('cloud')).toContain('children’s are never shared');
   });
 });

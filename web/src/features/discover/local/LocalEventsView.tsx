@@ -13,7 +13,8 @@ import { oneOf, useUrlState } from '../urlState';
 import { AddLocalSheet } from './AddLocalSheet';
 import { useDiscoverPrefs, useLocalEvents } from './data';
 import { EventsMonth } from './EventsMonth';
-import { LOCAL_CATEGORY_LABEL } from './format';
+import { CatalogueNote, useCatalogueStatus } from './CatalogueNote';
+import { EVENT_GROUP_LABEL, groupEvents, LOCAL_CATEGORY_LABEL } from './format';
 import { LocalEventCard } from './LocalEventCard';
 
 export type LocalSection = 'whats-on' | 'days-out' | 'food-drink' | 'date-nights' | 'saved' | 'calendar';
@@ -42,6 +43,8 @@ const WHATS_ON: LocalEventCategory[] = [
   'car-shows',
   'sports-exhibitions',
   'community',
+  'cinema',
+  'workshops',
 ];
 
 interface SectionSpec {
@@ -64,10 +67,14 @@ const SECTIONS: Record<LocalSection, SectionSpec> = {
 
 const DISTANCES = ['', '5', '10', '25', '50'] as const;
 
+/** Sections whose list can be shown under category headings. */
+const GROUPABLE = new Set<LocalSection>(['whats-on', 'days-out']);
+type Layout = 'grouped' | 'date';
+
 /** One Discover section of local events: quick ranges, filters, then a list (or a month calendar). */
 export function LocalEventsView({ section }: { section: LocalSection }) {
   const spec = SECTIONS[section];
-  const { isAdmin, isAdult } = useAuth();
+  const { isAdmin, isAdult, role } = useAuth();
   const settings = useSettings();
   const prefs = useDiscoverPrefs();
   const [params, setParams] = useUrlState();
@@ -121,6 +128,13 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
     if (section === 'days-out' && cat === 'all') return all.filter((e) => e.categories.some((c) => DAYS_OUT.includes(c)));
     return all;
   }, [list.data, section, cat]);
+
+  const catalogue = useCatalogueStatus(role !== null && role !== 'display');
+  // Grouped by category when the list has every category in it. The default on Homewick Cloud (where the regional
+  // catalogue fills the list); by date elsewhere, as before. Either way the family can switch.
+  const groupable = GROUPABLE.has(section) && cat === 'all';
+  const layout: Layout = oneOf(params.get('layout'), ['grouped', 'date'] as const, catalogue.data?.active ? 'grouped' : 'date');
+  const groups = useMemo(() => (groupable && layout === 'grouped' ? groupEvents(events) : null), [groupable, layout, events]);
 
   const homeKnown = prefs.data ? prefs.data.home.latitude !== null : true;
   const units = settings?.units ?? 'metric';
@@ -206,6 +220,8 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
         )}
       </div>
 
+      {!locked && section !== 'saved' && <CatalogueNote />}
+
       {locked ? (
         <DiscoverPlusLock />
       ) : section === 'calendar' ? (
@@ -251,13 +267,41 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
               </>
             )}
           </p>
-          <ul className="dsc-grid dsc-grid--events">
-            {events.map((e) => (
-              <li key={e.id}>
-                <LocalEventCard event={e} today={today} units={units} onAdd={setAdding} />
-              </li>
-            ))}
-          </ul>
+          {groupable && (
+            <FilterChips
+              label="Show events"
+              options={[
+                { value: 'grouped' as const, label: 'By category' },
+                { value: 'date' as const, label: 'By date' },
+              ]}
+              value={layout}
+              onChange={(v) => setParams({ layout: v === (catalogue.data?.active ? 'grouped' : 'date') ? null : v })}
+            />
+          )}
+          {groups ? (
+            groups.map((g) => (
+              <section key={g.group} className="lev-group" aria-labelledby={`lev-group-${g.group}`}>
+                <h3 id={`lev-group-${g.group}`} className="lev-group__title">
+                  {EVENT_GROUP_LABEL[g.group]} <span className="muted">({g.events.length})</span>
+                </h3>
+                <ul className="dsc-grid dsc-grid--events">
+                  {g.events.map((e) => (
+                    <li key={e.id}>
+                      <LocalEventCard event={e} today={today} units={units} onAdd={setAdding} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          ) : (
+            <ul className="dsc-grid dsc-grid--events">
+              {events.map((e) => (
+                <li key={e.id}>
+                  <LocalEventCard event={e} today={today} units={units} onAdd={setAdding} />
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       )}
       {isAdult && section !== 'saved' && <p className="lev-foot muted">Always check the official page before you go.</p>}

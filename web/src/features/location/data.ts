@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  ChildLocationSharing,
   GeocodeResult,
   ID,
   List,
@@ -29,6 +30,7 @@ export const keys = {
   reminders: ['places', 'reminders'] as const,
   lists: ['lists', 'for-place-reminders'] as const,
   settings: ['locations', 'settings'] as const,
+  children: ['locations', 'children'] as const,
 };
 
 export const DEFAULT_PREFS: LocationPrefs = {
@@ -84,6 +86,23 @@ export function useSaveLocationSettings() {
     mutationFn: (patch: Partial<LocationAdminSettings>) => api.put<LocationAdminSettings>('/api/location/settings', patch),
     onSuccess: (data) => {
       qc.setQueryData(keys.settings, data);
+      qc.invalidateQueries({ queryKey: ['locations'] });
+    },
+  });
+}
+
+/* ───────── Children's sharing (admins): the parents and guardians decide ───────── */
+
+export function useChildSharing(enabled = true) {
+  return useQuery({ queryKey: keys.children, queryFn: () => api.get<ChildLocationSharing[]>('/api/location/children'), enabled, staleTime: 60_000 });
+}
+
+export function useSetChildSharing() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { memberId: string; sharing: boolean }) => api.put<ChildLocationSharing[]>(`/api/location/children/${encodeURIComponent(v.memberId)}`, { sharing: v.sharing }),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.children, data);
       qc.invalidateQueries({ queryKey: ['locations'] });
     },
   });
