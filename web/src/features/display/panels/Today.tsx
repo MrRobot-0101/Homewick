@@ -2,8 +2,9 @@ import { useMemo, type CSSProperties } from 'react';
 import { format, parseISO } from 'date-fns';
 import { CalendarOff, MapPin, Sunrise } from 'lucide-react';
 import clsx from 'clsx';
-import type { Category, EventOccurrence, ID, IsoDate, Member } from '@homewick/shared';
+import type { Category, EventOccurrence, ID, IsoDate, ListWithItems, Member } from '@homewick/shared';
 import { useCategories, useMemberMap, useTimeFormatter } from '../../../lib/hooks';
+import { countDay, dueTomorrow, todayMeta, tomorrowOrder } from '../counts';
 import { useFitSteps } from '../fit';
 import { addDaysIso, coversWholeDay, occDays, occEnd, occStart, occursOn, sortForDay, useMinute } from '../time';
 import { Faces, Panel, Quiet } from './Panel';
@@ -127,6 +128,7 @@ export function TodayPanel({
   unavailable,
   loading,
   hideBirthdays,
+  lists = [],
 }: {
   day: IsoDate;
   events: EventOccurrence[];
@@ -135,6 +137,8 @@ export function TodayPanel({
   loading: boolean;
   /** The clock already announces birthdays; don't say it twice. */
   hideBirthdays: boolean;
+  /** The lists this display shows: open items due tomorrow are brought forward in the evening. */
+  lists?: ListWithItems[];
 }) {
   const now = useMinute();
   const fmt = useTimeFormatter();
@@ -166,11 +170,14 @@ export function TodayPanel({
     const nothingToday = chips.length === 0 && timed.length === 0;
 
     const tail: Item[] = [];
-    const next = events.filter((e) => occursOn(e, tomorrow)).sort(sortForDay(tomorrow));
+    // Tomorrow's first appointment leads, so a long list of all-day things cannot push it off the screen.
+    const next = tomorrowOrder(events, tomorrow);
+    const kit = evening ? dueTomorrow(lists, tomorrow) : [];
     if (evening) {
       if (nothingToday) tail.push({ t: 'note', key: 'today-none', text: 'Nothing in the diary today' });
       tail.push({ t: 'heading', key: 'tomorrow', text: 'Tomorrow', sub: format(parseISO(tomorrow), 'EEEE d MMMM') });
       if (next.length === 0) tail.push({ t: 'note', key: 'tomorrow-none', text: 'Nothing planned yet' });
+      if (kit.length) tail.push({ t: 'note', key: 'tomorrow-kit', text: `Get ready: ${kit.join(', ')}` });
       next.forEach((ev) => tail.push({ t: 'tomorrow', key: `t-${ev.occurrenceId}`, ev, day: tomorrow }));
     }
     /*
@@ -192,8 +199,9 @@ export function TodayPanel({
         ]);
       }
     }
-    return { chips, phased, doneCount, tail, spare, empty: nothingToday && !evening };
-  }, [events, day, tomorrow, now, evening, hideBirthdays]);
+    const counts = countDay(events, day, (ev) => Math.max(occEnd(ev).getTime(), occStart(ev).getTime() + 60_000) <= now);
+    return { chips, phased, doneCount, tail, spare, counts, empty: nothingToday && !evening };
+  }, [events, day, tomorrow, now, evening, hideBirthdays, lists]);
 
   /*
    * Fitting, roomiest first: show everything; if that overflows, fold away
@@ -202,7 +210,7 @@ export function TodayPanel({
    * the current and next ones too; and only then trim from the end with
    * "+N more".
    */
-  const { chips, phased, doneCount, tail, spare, empty } = base;
+  const { chips, phased, doneCount, tail, spare, counts, empty } = base;
   const fullLength = (chips.length ? 1 : 0) + phased.length + tail.length;
   // The first steps drop the look-ahead days, furthest first; only then does today itself start to give way.
   const extra = spare.length;
@@ -226,14 +234,8 @@ export function TodayPanel({
   const items = all.slice(0, shown);
   const hiddenCount = all.length - shown;
 
-  const remaining = phased.filter((p) => p.phase !== 'done').length;
-  const metaParts: string[] = [];
-  if (fold > 0) metaParts.push(`${fold} earlier`);
-  if (phased.length && remaining === 0) metaParts.push('all done for today');
-  else if (remaining > 0 && (remaining < phased.length || fold > 0)) metaParts.push(`${remaining} to come`);
-  else if (phased.length > 1) metaParts.push(`${phased.length} things on`);
-  const metaText = metaParts.join(' · ');
-  const meta = metaText ? metaText.charAt(0).toUpperCase() + metaText.slice(1) : '';
+  // One count for the heading, the same visible events the briefing counts: timed and all-day apart.
+  const meta = todayMeta(counts, fold);
 
   const renderItem = (it: Item) => {
     switch (it.t) {

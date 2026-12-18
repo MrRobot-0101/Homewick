@@ -9,7 +9,7 @@
  * - `fit.tsx`    "+N more" truncation so nothing ever overflows
  * - `panels/*`   the panels themselves (`panels/AuxSlot.tsx` hosts the cards owned by other features)
  */
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useEntitled, useLicence } from '../../lib/licence';
@@ -59,7 +59,10 @@ import {
   useAutoReload,
   useDisplayTheme,
   useFullscreen,
+  lastUpdateText,
+  showNotice,
   useIdle,
+  useLastUpdate,
   useNotice,
   useOffline,
   usePixelShift,
@@ -69,6 +72,7 @@ import {
   type DisplayMode,
 } from './kiosk';
 import { buildPlan, panelToDrop, sanitizePanels, type Cell, type Row } from './layout';
+import { useTimeFormatter } from '../../lib/hooks';
 import { isNightAt, occursOn, useClock, useHour, useToday } from './time';
 import { AuxSlot } from './panels/AuxSlot';
 import { BinsPanel } from './panels/Bins';
@@ -296,6 +300,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
             loading={events.data === undefined && events.isPending}
             unavailable={events.data === undefined && events.isError}
             hideBirthdays={has.clock && on('clock')}
+            lists={lists}
           />
         );
       case 'upcoming':
@@ -432,6 +437,17 @@ function DisplayShell() {
   usePixelShift(stageRef);
   useAutoReload(isDisplay, rootRef);
   const offline = useOffline();
+  const lastUpdate = useLastUpdate();
+  const fmtTime = useTimeFormatter();
+  // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
+  const showUpdate = useCallback(() => showNotice(lastUpdateText(lastUpdate, fmtTime), 6000), [lastUpdate, fmtTime]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) showUpdate();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showUpdate]);
   const notice = useNotice();
   const fullscreen = useFullscreen();
 
@@ -471,6 +487,7 @@ function DisplayShell() {
             <span className="sr-only">Offline — showing the last update</span>
           </div>
         )}
+        <button type="button" className="wd-update" onClick={showUpdate} aria-label="When did this last update?" title={lastUpdateText(lastUpdate, fmtTime)} />
         <OutboxStatus variant="display" />
         {notice && (
           <div className="wd-pill wd-notice" role="status">

@@ -289,6 +289,37 @@ export function useOffline(): boolean {
   return useSyncExternalStore(subscribe, get);
 }
 
+/** The newest successful update among the given times (epoch ms; 0 or missing means never), or null when there is none. */
+export function latestSuccess(times: ReadonlyArray<number | undefined>): number | null {
+  let best = 0;
+  for (const t of times) if (typeof t === 'number' && Number.isFinite(t) && t > best) best = t;
+  return best > 0 ? best : null;
+}
+
+/** "Last updated 14:32", or "Waiting for the first update" before anything has loaded. */
+export function lastUpdateText(at: number | null, fmt: (d: Date) => string): string {
+  return at === null ? 'Waiting for the first update' : `Last updated ${fmt(new Date(at)).trim()}`;
+}
+
+/** When anything on screen last loaded successfully (epoch ms), or null. Only changes when data arrives. */
+export function useLastUpdate(): number | null {
+  const qc = useQueryClient();
+  const subscribe = useCallback((notify: () => void) => qc.getQueryCache().subscribe(notify), [qc]);
+  const get = useCallback(
+    () =>
+      latestSuccess(
+        qc
+          .getQueryCache()
+          .getAll()
+          .filter((q) => q.getObserversCount() > 0)
+          .map((q) => q.state.dataUpdatedAt),
+      ) ?? 0,
+    [qc],
+  );
+  const v = useSyncExternalStore(subscribe, get);
+  return v > 0 ? v : null;
+}
+
 /* ───────── Fullscreen ───────── */
 
 export function useFullscreen(): { supported: boolean; active: boolean; toggle: () => void } {
