@@ -132,3 +132,15 @@
 .pln-area p { margin: 0; }
 .provider-credit a { color: inherit; } .provider-credit a + a { margin-left: 0.35em; text-decoration: underline; }
 .pln-listing { margin: var(--space-2) 0; animation: none; }
+
+/* "Continue your plan": under the prompt, so a draft is one tap away */
+.pln-continue { display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md, 12px); background: var(--surface-2, var(--surface)); color: inherit; text-decoration: none; }
+.pln-continue span { display: flex; flex-direction: column; }
+.pln-continue small { color: var(--text-2); }
+
+/* Challenges and memories sit below the planner, closed until wanted */
+.pln-fold { border-top: 1px solid var(--border); padding: 4px 0; }
+.pln-fold__summary { display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-weight: 600; cursor: pointer; list-style: none; }
+.pln-fold__summary::-webkit-details-marker { display: none; }
+.pln-fold__chev { margin-left: auto; transition: transform 0.15s; }
+.pln-fold[open] > .pln-fold__summary .pln-fold__chev { transform: rotate(180deg); }

@@ -20,7 +20,7 @@ import type { ideaHistory } from '../preferences.js';
 import { normaliseKey } from '../text.js';
 import { pounds } from './costs.js';
 import { applyEdit } from './edits.js';
-import { buildTimeline, clockWords, dayWord, excludedBecause, instantOf, plan as runEngine, type EngineInput, type GroupTaste } from './engine.js';
+import { buildTimeline, clockLabel, clockWords, dayShort, dayWord, excludedBecause, instantOf, plan as runEngine, type EngineInput, type GroupTaste } from './engine.js';
 import { demoPlaces } from './fixtures.js';
 import { clock, minutesOf } from './hours.js';
 import { partyFromIntent, readIntent, stripPrivate } from './intent.js';
@@ -261,11 +261,14 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const p = party(base);
     const people = base.memberIds.map((id) => members.find((m) => m.id === id)?.name).filter(Boolean) as string[];
     const extra = [base.guests.adults ? `${base.guests.adults} more ${base.guests.adults === 1 ? 'adult' : 'adults'}` : '', base.guests.children ? `${base.guests.children} ${base.guests.children === 1 ? 'child' : 'children'}` : ''].filter(Boolean);
-    assumptions.push({ key: 'date', label: 'Day', value: `${dayWord(base.date)} ${base.date.slice(8)}/${base.date.slice(5, 7)}${day.rolled ? " (assumed: today's time has passed)" : ''}`, source: said.has('date') ? 'you' : 'default' });
-    assumptions.push({ key: 'window', label: 'Time', value: `${base.window.start}–${base.window.end}${free.endFromCalendar ? ' (before your next plans)' : ''}${free.startFromCalendar ? ' (after your earlier plans)' : ''}`, source: free.endFromCalendar || free.startFromCalendar ? 'calendar' : src('window') });
+    const hh = (c: string) => clockLabel(c, app.settings.get().timeFormat);
+    // Say plainly when the day was not chosen: today (or tomorrow, once today's time has passed) is an assumption, not a request.
+    const dayNote = day.rolled ? " (assumed: today's time has passed)" : !said.has('date') ? (base.date === today() ? ' (assumed: today)' : ' (assumed: you did not say which day)') : '';
+    assumptions.push({ key: 'date', label: 'Day', value: `${dayShort(base.date)}${dayNote}`, source: said.has('date') ? 'you' : 'default' });
+    assumptions.push({ key: 'window', label: 'Time', value: `${hh(base.window.start)}–${hh(base.window.end)}${free.endFromCalendar ? ' (before your next plans)' : ''}${free.startFromCalendar ? ' (after your earlier plans)' : ''}`, source: free.endFromCalendar || free.startFromCalendar ? 'calendar' : src('window') });
     assumptions.push({ key: 'people', label: 'Who', value: [...people, ...extra].join(', ') || `${p.adults} ${p.adults === 1 ? 'adult' : 'adults'}`, source: src('people') });
     assumptions.push({ key: 'budget', label: 'Budget', value: base.budgetMinor === null ? 'No limit set' : `${pounds(base.budgetMinor)} all in`, source: src('budget') });
-    assumptions.push({ key: 'travel', label: 'Journey', value: `Up to ${base.maxTravelMinutes} minutes each way${intent?.distanceKm ? ` (your ${Math.round(intent.distanceKm)} km, estimated)` : ''}`, source: src('travel', profile?.maxTravelMinutes) });
+    assumptions.push({ key: 'travel', label: 'Journey', value: `Up to ${base.maxTravelMinutes} minutes each way${intent?.distanceKm ? ` (your ${app.settings.get().units === 'imperial' ? `${Math.round(intent.distanceKm * 0.621371)} miles` : `${Math.round(intent.distanceKm)} km`}, estimated)` : ''}`, source: src('travel', profile?.maxTravelMinutes) });
     assumptions.push({ key: 'transport', label: 'Getting there', value: TRANSPORT_LABEL[base.transport], source: src('transport', profile?.transport) });
     assumptions.push({ key: 'origin', label: 'Starting from', value: `Around ${base.origin.label}`, source: form.origin ? 'you' : 'settings' });
     const reqs = Object.entries(base.requirements).filter(([k, v]) => v === true && k !== 'meal').map(([k]) => ({ dog: 'with the dog', stepFree: 'step-free', lessWalking: 'less walking', indoorOnly: 'indoors', avoidCrowds: 'quieter places' })[k as 'dog']);

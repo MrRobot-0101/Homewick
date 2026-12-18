@@ -45,13 +45,13 @@ describe('Plan my day opened at 23:40', () => {
     const r = await t.api('POST', '/api/discover/plans/preview', {});
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect((r.body as Plan).request.date).toBe('2026-12-17');
-    expect(day(r.body)).toMatchObject({ value: "Thursday 17/12 (assumed: today's time has passed)", source: 'default' });
+    expect(day(r.body)).toMatchObject({ value: "Thu 17 Dec (assumed: today's time has passed)", source: 'default' });
   });
 
   it('keeps today when someone chose it', async () => {
     const r = await t.api('POST', '/api/discover/plans/preview', { request: { date: '2026-12-16' } });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect((r.body as Plan).request.date).toBe('2026-12-16');
-    expect(day(r.body)).toMatchObject({ value: 'Wednesday 16/12', source: 'you' });
+    expect(day(r.body)).toMatchObject({ value: 'Wed 16 Dec', source: 'you' });
   });
 });

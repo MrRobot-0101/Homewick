@@ -4,19 +4,22 @@ import { Accessibility, Car, ChevronDown, Dog, ExternalLink, Home, Lock, LockOpe
 import type { Plan, PlanCostLine, PlanOption, PlanStop } from '@homewick/shared';
 import { Button } from '../../../ui';
 import { EventPick } from '../../assistant/PickCard';
-import { safeUrl } from '../format';
+import { useSettings } from '../../../lib/hooks';
+import { formatDistance, safeUrl } from '../format';
+import { clockLabel, priceLabel } from './format';
 import { pounds, useAlternatives } from './data';
 
 const MODE_WORD = { car: 'drive', 'public-transport': 'by bus or train', walk: 'walk', cycle: 'cycle' } as const;
 
 function Leg({ stop }: { stop: PlanStop }) {
+  const units = useSettings()?.units ?? 'metric';
   const leg = stop.travelFromPrevious;
   if (!leg) return null;
   return (
     <li className="pln-leg" aria-label={`About ${leg.minutes} minutes ${MODE_WORD[leg.mode]}${leg.basis === 'estimate' ? ', estimated' : ''}`}>
       <span className="pln-leg__line" aria-hidden="true" />
       <span>
-        {leg.minutes} min {MODE_WORD[leg.mode]} · {leg.km} km{leg.basis === 'estimate' && <span className="pln-tag">estimate</span>}
+        {leg.minutes} min {MODE_WORD[leg.mode]} · {formatDistance(leg.km, units)}{leg.basis === 'estimate' && <span className="pln-tag">estimate</span>}
       </span>
     </li>
   );
@@ -36,6 +39,7 @@ function Link({ href, children }: { href: string | null; children: string }) {
 
 function StopCard({ stop, date, lines, editable, onLock, onSwap, swapping }: { stop: PlanStop; date: string; lines: PlanCostLine[]; editable: boolean; onLock: () => void; onSwap: () => void; swapping: boolean }) {
   const [open, setOpen] = useState(false);
+  const tf = useSettings()?.timeFormat ?? '24h';
   const d = stop.details;
   const icon = stop.kind === 'meal' ? <Utensils size={18} aria-hidden="true" /> : stop.kind === 'home' ? <Home size={18} aria-hidden="true" /> : <MapPin size={18} aria-hidden="true" />;
   const cost = lines.reduce((a, l) => a + (l.amountMinor ?? 0), 0);
@@ -43,7 +47,7 @@ function StopCard({ stop, date, lines, editable, onLock, onSwap, swapping }: { s
   if (stop.kind === 'home') {
     return (
       <li className="pln-stop pln-stop--home">
-        <time className="pln-stop__time">{stop.start}</time>
+        <time className="pln-stop__time">{clockLabel(stop.start, tf)}</time>
         <div className="pln-stop__body">
           <strong>
             {icon} {stop.title}
@@ -55,8 +59,8 @@ function StopCard({ stop, date, lines, editable, onLock, onSwap, swapping }: { s
   return (
     <li className={clsx('pln-stop', stop.locked && 'is-locked')}>
       <time className="pln-stop__time">
-        {stop.start}
-        <span>–{stop.end}</span>
+        {clockLabel(stop.start, tf)}
+        <span>–{clockLabel(stop.end, tf)}</span>
       </time>
       <div className="pln-stop__body">
         <div className="pln-stop__head">
@@ -164,10 +168,11 @@ function Alternatives({ plan, option, stop, onPick, onClose }: { plan: Plan; opt
 
 export function Timeline({ plan, option, editable, onLock, onSwapTo }: { plan: Plan; option: PlanOption; editable: boolean; onLock: (stop: PlanStop) => void; onSwapTo: (stop: PlanStop, placeId: string) => void }) {
   const [swapping, setSwapping] = useState<string | null>(null);
+  const tf = useSettings()?.timeFormat ?? '24h';
   return (
-    <ol className="pln-timeline" aria-label={`Timeline: leave ${option.leaveAt}, home ${option.returnAt}`}>
+    <ol className="pln-timeline" aria-label={`Timeline: leave ${clockLabel(option.leaveAt, tf)}, home ${clockLabel(option.returnAt, tf)}`}>
       <li className="pln-stop pln-stop--home">
-        <time className="pln-stop__time">{option.leaveAt}</time>
+        <time className="pln-stop__time">{clockLabel(option.leaveAt, tf)}</time>
         <div className="pln-stop__body">
           <strong>
             <Navigation size={18} aria-hidden="true" /> Leave {plan.request.origin.kind === 'trip' ? plan.request.origin.label : 'home'}
@@ -196,14 +201,13 @@ export function Timeline({ plan, option, editable, onLock, onSwapTo }: { plan: P
   );
 }
 
-export function MoneyBreakdown({ option, budgetMinor }: { option: PlanOption; budgetMinor: number | null }) {
+export function MoneyBreakdown({ option, budgetMinor, people = 0 }: { option: PlanOption; budgetMinor: number | null; people?: number }) {
   const m = option.money;
-  const total = m.confirmedMinor + m.estimatedMinor;
   const verdict = m.withinBudget === 'yes' ? `Within your ${pounds(budgetMinor!)}` : m.withinBudget === 'uncertain' ? `May fit your ${pounds(budgetMinor!)}: check the unknowns` : m.withinBudget === 'no' ? `Over your ${pounds(budgetMinor!)}` : null;
   return (
     <section className="pln-money" aria-label="What it costs">
       <p className="pln-money__total">
-        <Ticket size={18} aria-hidden="true" /> <strong>{pounds(total)}</strong> for everyone{m.estimatedMinor ? ', including estimates' : ''}
+        <Ticket size={18} aria-hidden="true" /> <strong>{priceLabel(m, people)}</strong>
         {verdict && <span className={`pln-verdict pln-verdict--${m.withinBudget}`}>{verdict}</span>}
       </p>
       <ul className="pln-lines">

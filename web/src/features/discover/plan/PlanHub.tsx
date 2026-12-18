@@ -1,12 +1,30 @@
 import { useState } from 'react';
+import { format } from 'date-fns';
 import { Link } from 'react-router-dom';
-import { Flag, History, Plus, Trophy, X } from 'lucide-react';
+import { ChevronDown, Flag, History, PencilLine, Plus, Trophy, Undo2, X } from 'lucide-react';
 import type { ChallengeTemplate } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Select, TextInput } from '../../../ui';
+import { planDay, titleWithoutDay, draftToContinue } from './format';
 import { useChallengeChange, useChallenges, useMemories, usePlans } from './data';
 import { PlanStart } from './PlanStart';
 import './plan.css';
+
+/** A plan the person started and has not put on the calendar: one tap to carry on, with its day and title. */
+function ContinuePlan() {
+  const plans = usePlans();
+  const draft = draftToContinue(plans.data ?? [], format(new Date(), 'yyyy-MM-dd'));
+  if (!draft) return null;
+  return (
+    <Link to={`/discover/plan/${draft.id}`} className="pln-continue">
+      <PencilLine size={18} aria-hidden="true" />
+      <span>
+        <strong>Continue your plan</strong>
+        <small>{planDay(draft.date)} · {titleWithoutDay(draft.title)}</small>
+      </span>
+    </Link>
+  );
+}
 
 const STATUS_WORD = { draft: 'Draft', shared: 'Shared', confirmed: 'On the calendar', cancelled: 'Cancelled', done: 'Done' } as const;
 
@@ -22,7 +40,7 @@ function YourPlans() {
           <li key={p.id}>
             <Link to={`/discover/plan/${p.id}`} className="pln-listitem">
               <strong>{p.title}</strong>
-              <span>{STATUS_WORD[p.status]}{p.feedbackDue ? ' · how did it go?' : ''}</span>
+              <span>{planDay(p.date)} · {STATUS_WORD[p.status]}{p.feedbackDue ? ' · how did it go?' : ''}</span>
             </Link>
           </li>
         ))}
@@ -51,10 +69,11 @@ function Challenges() {
   const shown = all.filter((c) => !c.dismissed);
   const hidden = all.filter((c) => c.dismissed);
   return (
-    <section className="pln-section" aria-labelledby="pln-challenges">
-      <h2 id="pln-challenges" className="pln-h">
-        <Trophy size={20} aria-hidden="true" /> Challenges
-      </h2>
+    <details className="pln-fold">
+      <summary id="pln-challenges" className="pln-fold__summary">
+        <Trophy size={18} aria-hidden="true" /> Family challenges · {shown.length} active
+        <ChevronDown size={16} aria-hidden="true" className="pln-fold__chev" />
+      </summary>
       <p className="pln-small">Progress counts outings you mark “We went”, and anything you tick yourselves. Nothing is shared outside the household.</p>
       <ul className="pln-challenges">
         {shown.map((c) => (
@@ -63,9 +82,11 @@ function Challenges() {
               <div className="pln-challenge__head">
                 <strong>{c.title}</strong>
                 <span>{c.scope === 'personal' ? 'Just you' : 'Household'}</span>
-                <button type="button" className="h-iconbtn h-iconbtn--ghost h-iconbtn--sm" aria-label={`Hide ${c.title}`} onClick={() => change.patch.mutate({ id: c.id, patch: { dismissed: true } })}>
-                  <X size={16} />
-                </button>
+                {c.canManage !== false && (
+                  <button type="button" className="h-iconbtn h-iconbtn--ghost h-iconbtn--sm" aria-label={`Hide ${c.title}`} onClick={() => change.patch.mutate({ id: c.id, patch: { dismissed: true } })}>
+                    <X size={16} />
+                  </button>
+                )}
               </div>
               <progress max={c.target} value={Math.min(c.progress, c.target)} aria-label={`${c.progress} of ${c.target}`} />
               <p className="pln-small">
@@ -76,11 +97,11 @@ function Challenges() {
                 <ul className="pln-entries">
                   {c.entries.slice(-5).map((e) => (
                     <li key={e.id}>
-                      {e.title} <small>{e.date}</small>
-                      {e.source === 'manual' && (
-                        <button type="button" className="dsc-textlink" onClick={() => change.untick.mutate({ id: c.id, entryId: e.id })}>
+                      {e.title} <small>{planDay(e.date)}</small>
+                      {e.source === 'manual' && c.canManage !== false && (
+                        <Button size="sm" variant="ghost" icon={<Undo2 size={16} />} onClick={() => change.untick.mutate({ id: c.id, entryId: e.id })}>
                           Undo
-                        </button>
+                        </Button>
                       )}
                     </li>
                   ))}
@@ -101,10 +122,10 @@ function Challenges() {
           </li>
         ))}
       </ul>
-      {hidden.length > 0 && (
+      {hidden.some((c) => c.canManage !== false) && (
         <p className="pln-small">
           Hidden:{' '}
-          {hidden.map((c) => (
+          {hidden.filter((c) => c.canManage !== false).map((c) => (
             <button key={c.id} type="button" className="dsc-textlink" onClick={() => change.patch.mutate({ id: c.id, patch: { dismissed: false } })}>
               {c.title} (show again)
             </button>
@@ -128,7 +149,7 @@ function Challenges() {
           Start
         </Button>
       </form>
-    </section>
+    </details>
   );
 }
 
@@ -137,10 +158,11 @@ function Memories() {
   const memories = useMemories(range);
   const list = memories.data ?? [];
   return (
-    <section className="pln-section" aria-labelledby="pln-memories">
-      <h2 id="pln-memories" className="pln-h">
-        <History size={20} aria-hidden="true" /> {range === 'year' ? 'Our year together' : 'Remember when'}
-      </h2>
+    <details className="pln-fold">
+      <summary id="pln-memories" className="pln-fold__summary">
+        <History size={18} aria-hidden="true" /> {range === 'year' ? 'Our year together' : 'Remember when'}
+        <ChevronDown size={16} aria-hidden="true" className="pln-fold__chev" />
+      </summary>
       <div className="pln-chips">
         <button type="button" className={`h-chip h-chip--clickable${range === 'year' ? ' is-selected' : ''}`} aria-pressed={range === 'year'} onClick={() => setRange('year')}>This year</button>
         <button type="button" className={`h-chip h-chip--clickable${range === 'all' ? ' is-selected' : ''}`} aria-pressed={range === 'all'} onClick={() => setRange('all')}>All outings</button>
@@ -151,14 +173,14 @@ function Memories() {
         <ul className="pln-list">
           {list.map((m) => (
             <li key={m.planId} className="pln-memory">
-              <strong>{m.title}</strong> <small>{m.date}</small>
+              <strong>{m.title}</strong> <small>{planDay(m.date)}</small>
               {m.memory && <p>{m.memory}</p>}
               {m.albumId && <Link to={`/photos/${m.albumId}`}>Photos</Link>}
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </details>
   );
 }
 
@@ -166,6 +188,7 @@ export function PlanHub() {
   return (
     <div className="pln-hub">
       <PlanStart />
+      <ContinuePlan />
       <YourPlans />
       <Challenges />
       <Memories />
