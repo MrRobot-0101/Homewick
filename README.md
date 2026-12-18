@@ -22,7 +22,7 @@ Self-hosted Free requires no account or subscription. Plus is an optional £39.9
 > [!WARNING]
 > **Early release.** Homewick is in active development. It runs a real household every day, but things are
 > likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
-> pin a release (`HOMEWICK_TAG=0.8.5`) if you would rather update when you choose.
+> pin a release (`HOMEWICK_TAG=0.9.5`) if you would rather update when you choose.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
@@ -37,7 +37,8 @@ This overview includes Free and Plus features. New installations start on Free; 
 
 ### Everyday organisation
 
-- **Calendar:** month, week and agenda views, repeating events, categories, reminders and birthdays. Subscribe
+- **Calendar:** month, week and agenda views, repeating events (type "School run every weekday at 8:30am until
+  12 February" and Quick Add reads it), categories, reminders and birthdays. Subscribe
   to school or club calendars, import `.ics` files and publish a private calendar link for your phone's
   calendar app.
 - **Lists:** a shared shopping list sorted into aisles, to-dos with owners and due dates, and any other lists
@@ -61,10 +62,11 @@ This overview includes Free and Plus features. New installations start on Free; 
   running low and a log of who gave what. Private to each grown-up and the carers they choose; never on the wall
   display or sent to Ember. Homewick keeps track; it doesn't give medical advice.
 - **Photos:** family albums, favourites on the wall display and "on this day".
-- **Discover:** ideas for things to do from the weather, your free days and your interests, and offers and
-  memberships you add yourself. Local event listings, deal feeds and price feeds are part of Plus.
+- **Discover:** ideas for things to do from the weather, your free days and your interests, one card per film or
+  show with every showing under it, and offers and memberships you add yourself. Local event listings, deal feeds and price feeds are part of Plus.
 - **Plan my day:** say what you want ("Saturday, four of us, £60, home by five") and get up to three plans with
-  times, travel, opening hours and an itemised cost, from local places, your calendar and the weather.
+  times, travel, opening hours and an itemised cost, from local places, your calendar and the weather. Family
+  challenges keep private outings private. Plan my day is part of Free.
 
 ### Home and money
 
@@ -79,7 +81,8 @@ This overview includes Free and Plus features. New installations start on Free; 
 ### Smart home and wall displays
 
 - **Wall display:** a calm, always-on board for a tablet or monitor: clock, weather, today's plans, bins,
-  chores, lists and a photo slideshow. Each display can have its own layout, switched by time of day.
+  chores, lists and a photo slideshow, plus Ember's briefing. Each display can have its own layout, switched by
+  time of day, and a tap on the corner shows when it last updated.
 - **Smart home:** a friendly front for your own Home Assistant: rooms, lights, heating, who is home and a
   few chosen scenes.
 
@@ -156,7 +159,7 @@ to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 docker compose pull && docker compose up -d
 ```
 
-`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.8.5` in
+`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.9.5` in
 `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).

@@ -394,6 +394,10 @@ providers, Ember's set-up and the licence cannot be changed. The nightly
 backup does not run. Everyday things (events, lists, chores, plans, colours)
 can be tried and are put back when the demo resets.
 
+Nothing in the demo can ring a real number. Phone numbers are shown as plain
+text rather than call links, and the emergency page says its address is a
+sample. A real household keeps its call links.
+
 ## Other protections
 
 - **Cross-site requests.** Every change must come from the household's own
@@ -425,6 +429,11 @@ can be tried and are put back when the demo resets.
   told to use https only.
 - **Settings are checked before they are stored.** The household's settings
   keep only what Homewick knows, each with the right type and size.
+- **Private outings in family challenges.** A private or surprise outing counts
+  towards a household challenge as "An outing", with its date and never its name
+  or town, unless everyone who can see the challenge can also see the plan.
+  Homewick checks this again when a plan's sharing or the household's members
+  change. "12 dates this year" is for grown-ups only.
 - **Changing a PIN** signs that person out on every other device.
 - **Names are unique** in a household, so a request to trust a device says
   plainly who it is for.

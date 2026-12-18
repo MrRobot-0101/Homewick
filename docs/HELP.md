@@ -51,6 +51,11 @@ carry on: you stay signed in.
 works once, for 24 hours. Opening it lets you choose a new PIN and signs out
 your other devices.
 
+**No grown-up can get in?** Whoever looks after the Homewick server can make
+a one-time recovery link for a family admin. It lasts 30 minutes and trusts
+the device it is opened on. That admin can then approve everyone else's
+devices. See [SECURITY.md](SECURITY.md#recovery).
+
 **"Too many wrong PINs"?** After five wrong tries, signing in as you pauses
 for a minute, then longer each time. Wait, or ask an admin for a reset link.
 
@@ -80,6 +85,17 @@ coming up from the other areas.
   use the up and down arrow keys, or use the arrow buttons.
 - **Changed too much?** **Reset to default** puts every card back where it
   started. Your shortcuts stay as they are.
+- **Your next appointment** sits under the greeting, for example "18:30 ·
+  Family film night · In 1 hour". Tap it to open the event. All-day notes go on
+  their own line below it. Once today's last event has started, it shows
+  "Tomorrow" instead.
+- **Dinner** shows what to prepare on its own line, for example "Defrost
+  chicken breasts".
+- **Children** see the trip countdown and packing on Today. Passports and
+  payments are left to the grown-ups.
+- **Chores:** unfinished chores come first. When you tick one, it stays for a
+  few seconds with an **Undo** button, then moves into a small **Done** group
+  below.
 - **Admins** may see a **Finish setting up** card. It goes once every step is
   done or skipped, or you can hide it; the guide stays in Settings.
 
@@ -133,6 +149,25 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 
 - **Add an event** with the **+** button, or tap a day and choose **Add
   event**.
+- **Quick Add:** type the whole event in one line, such as "School run every
+  weekday at 8:30am until 12 February". Homewick understands times like
+  "quarter to 8am" and "half past 6pm", and a repeat with an end date. Before
+  you save, it shows the first date and time (**First on**), how it **Repeats**
+  and when it **Stops**. A repeat that starts on a weekday begins on the next
+  one, and "until" ends it on that date. If part of the line can't be acted on
+  (such as "except school holidays"), Homewick highlights it and offers a button:
+  **Add to notes**, or **Set the end** for an end date it could not read.
+- **Filters:** the busiest categories sit in a row above the calendar. The rest
+  are behind **Filters**, which shows how many are on, for example **Filters
+  (2)**. **Reset** clears them all.
+- **A busy day:** click it to see every event in full. Month, Week and Agenda
+  are larger to tap on a phone.
+- **Reminders** arrive on your phone at the time they are due, such as "Dentist
+  at 09:00", with the date and time included so they still make sense if your
+  phone was offline. A timed reminder that has not reached you within 30
+  minutes of the event starting is dropped rather than shown late. If Homewick
+  cannot read the calendar, bins or chores for a moment, it tries again a minute
+  later, so the reminder is late rather than lost.
 - **Trips, vet visits and date nights** can go on the calendar from their own
   page. They show once, not twice, and if you delete the calendar event the
   trip or visit offers to add it again.
@@ -266,7 +301,8 @@ your pharmacist or doctor.
   with a relevant allergy.
 - **Children** can ask for a meal with **I'd like…**. A grown-up can put it in
   the plan or say "not this time".
-- **Ember sees your allergies and diets only if you agree.** Use the switch on
+- **Ember sees your allergies and diets only if you agree** (it is off until
+  you switch it on). Use the switch on
   your card in **Who eats what**. Switch it off at any time; it applies from
   the next message. Children's are never shared with Ember.
 
@@ -283,8 +319,13 @@ your pharmacist or doctor.
 - Its best ideas appear as **cards** under its reply, drawn by the app: the exact
   name, times, prices and links from the listing. Ember's own words are the short
   line on each card saying why it suits you.
-- **Prices are never guessed.** When a listing gives no price, the card and Ember
-  say **Price not listed**. Check times and prices with the venue before you go.
+- **Prices are never guessed.** A price reads "£28 for four" when it is the
+  listing's own, or "About £28 for four" when some of it is estimated. When a
+  listing gives no price, the card and Ember say **Price not listed**. If a total
+  leaves something out, such as parking, it says so. Check times and prices with
+  the venue before you go.
+- **Ember says when it has assumed a day.** If you don't give one and today is
+  nearly over, it plans tomorrow and tells you.
 - Listings from **Data Thistle** keep Data Thistle's logo and **Add or update an
   event** link on their card. Ember never writes its own description of them.
 - An event's card shows **the showing Ember suggests** (the day and time), with
@@ -315,6 +356,35 @@ your pharmacist or doctor.
   Homewick Cloud are checked when you open the list; an admin can choose
   **Refresh now**. Homewick Cloud's listings cover about the next two weeks.
 - **Children** don't see events their listing says are for adults only.
+- **Search and filters.** Search, **Today**, **This weekend** and **Pick dates**
+  are always on show. Everything else (dates, category, distance from home,
+  budget and **Free events only**) is under **All filters**, with a count of
+  what is on. **Clear all** switches them off. Going back from an event keeps your
+  place in the list. If nothing is listed, Discover offers to widen the dates.
+- **One card per film, class or show.** When something is listed at several
+  venues or on several days, you see one card with the earliest showing. Choose
+  **Choose showing** to see every showing with its own format, time, venue,
+  town, price and source. **Add**, **Save** and **Hide** then act on the one you
+  pick. **Hide all** hides every showing at once. A message offers **Undo**. For
+  more than 100 showings it says **Hide first 100** instead. Different events with the
+  same name, such as a library workshop and a film, stay separate.
+
+### Plan my day
+
+**Discover → Plan my day** helps you plan an outing. The box where you say what
+you would like comes first.
+
+- **Continue your plan** appears when you have a draft or a shared plan that is
+  not yet in the past.
+- **Family challenges** and memories fold away below. A challenge counts outings
+  you mark "We went". A private or surprise outing counts as "An outing" with its
+  date, never its name or town, unless everyone who sees the challenge can see the
+  plan. "12 dates this year" is for grown-ups only.
+- **Dates and prices.** Dates read like "Sat 19 Dec", and times and distances
+  follow your household settings. Prices read "£28 for four", "About £28 for
+  four" or **Price not listed**, and say what a total leaves out.
+- **Children** get their own example. They are told when a grown-up needs to add
+  a plan to the calendar.
 
 ## Trips
 
@@ -332,8 +402,12 @@ your pharmacist or doctor.
 
 ## Our home
 
+- **Needs attention** (overdue things first) and **Coming up** are separate, so
+  the quieter things don't crowd out what is overdue.
 - **Emergency** (in Our home) shows who to ring and where things are, such as
-  the stopcock. Children can see it too.
+  the stopcock. Children can see it too, under the menu item **Emergency help**.
+  On the public demo, phone numbers are plain text and the page says its
+  address is a sample.
 - **Meter readings:** if you save the same reading twice by mistake, Homewick
   says **Already saved**. A reading lower than last time is questioned: say
   whether it's a new meter or a correction. Corrections keep the old reading

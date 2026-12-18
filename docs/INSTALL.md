@@ -62,7 +62,23 @@ Optional settings go in a file called `.env` next to `compose.yaml`; the
 defaults are fine to start with. [`.env.example`](../.env.example) lists them
 all.
 
-One of those settings is worth knowing about from the start: Homewick can fetch
+These are worth knowing about:
+
+- **`HOMEWICK_UMASK`** sets who on the machine can read the files Homewick makes
+  (the database, backups and photos). The default, `027`, lets Homewick's own user
+  and group read them and nobody else. Set `022` if another account has to read the
+  backups directly.
+- **`NODE_OPTIONS=--max-old-space-size=256`** is for a small machine such as a
+  Raspberry Pi with 1 GB. It caps the memory the server's JavaScript may use before it
+  tidies up harder. Homewick normally needs about 100 MB. Leave it unset unless memory
+  is tight.
+- **`HOMEWICK_SETUP_TOKEN`** lets you choose your own setup code (see
+  [Open it](#3-open-it)).
+
+`compose.yaml` also keeps Docker's own log of Homewick small, with up to three
+files of 10 MB each, so it cannot fill an SD card over the years.
+
+One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
 `HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
 image is about 300 MB bigger. See
@@ -512,7 +528,8 @@ release, so updating is one line, from the folder that holds `compose.yaml`:
 docker compose pull && docker compose up -d
 ```
 
-There is no script to run and nothing to check out. As the new version starts, **before it changes anything**:
+There is no script to run and nothing to check out. Updating to 0.9.5 needs no action: its new database
+migrations only add indexes, which Homewick builds itself when it starts. As the new version starts, **before it changes anything**:
 
 1. Homewick looks at which version last ran on your household's data.
 2. If it was an older version, it makes a backup in its backup folder (the `homewick-backups` volume, or wherever
@@ -535,7 +552,7 @@ To see that it worked: **Settings → About** shows the version, and **Settings 
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.8.5`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.5`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 ### Going back to the previous version
