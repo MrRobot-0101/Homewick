@@ -57,11 +57,12 @@
 
 **One card per film or show in Discover**
 
-- **No more pages of the same film.** When a film, class or show is listed at several venues (or on several days),
-  Discover now shows it once, at the nearest venue, with **Also at N other venues** on the card. Open that to see each
-  venue with its dates and distance, and tap one for its own details. Format tags like "(2D)", "IMAX" or "Subtitled"
-  no longer make the same film look different.
-- **Hiding a grouped card hides every listing of it**, so it doesn't come back from the next venue along.
+- **No more pages of the same film.** When a film or show is listed at several venues (or on several days), Discover
+  now shows it once, saying how many showings there are and at how many venues. **Choose showing** lists each one
+  with its own format, day and time, venue, town, distance, price and source, and Add, Save and Hide act on the one
+  you pick. Format tags like "(2D)", "IMAX" or "Subtitled" no longer make the same film look like a different one,
+  but each showing keeps its own.
+- **Hide all** hides every showing of it in one step, and can be undone, so it doesn't come back from the next venue.
 - Saved events and the month calendar still show each listing on its own.
 
 **Performance and long-running servers** (from a review and a 20-minute soak of about 500,000 requests: no memory

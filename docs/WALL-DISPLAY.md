@@ -324,6 +324,23 @@ visitors can touch it.
 
 ## Good to know
 
+- **Today's count.** The heading and Ember's briefing count the same way:
+  "3 timed · 1 all day". When the timed events are over it says "No more timed
+  events", and never "all done" while an all-day item is still showing.
+- **In the evening** the panel leads with tomorrow's first appointment. A "Get
+  ready" line lists anything on your lists that is due tomorrow. Long shopping
+  names wrap instead of being cut off.
+- **When did it last update?** Tap the top corner of the screen, or press **i** on
+  a keyboard, to see "Last updated 14:32". If Homewick cannot read the calendar it
+  says so ("Calendar delayed" or "Calendar unavailable") and the display keeps
+  showing what it last knew.
+- **Ember is still on the display.** Its briefing sits just under the clock.
+  Ember's flame stays still there, because its animation kept the screen
+  redrawing all day.
+- **Polling.** While its live connection is up, the display hears about changes at
+  once and only checks for them every 5 minutes as a safety net. Without the live
+  connection it checks as often as each panel needs (as often as every minute).
+
 - **It looks after itself.** The display keeps itself up to date as things
   change, reloads itself quietly in the small hours and when a new version of
   Homewick arrives, and hides the mouse pointer when nobody is using it.

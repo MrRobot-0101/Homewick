@@ -254,6 +254,18 @@ shows, events) and places known to be open come first.
 estimate when child prices are not listed); when a listing gives none, Ember says **Price not listed**. Food places
 rarely list prices: Ember says **Menu prices not listed**.
 
+**Price wording (0.9.5).** A plan's price, on its card and in Ember's reply, is worded the same everywhere: "£28 for
+four" when every figure is listed, "About £28 for four" when estimates are in it, and **Price not listed** when
+nothing is known. When only part of the day has a figure, it says what the figure leaves out ("£28 for four, not
+counting parking at Beach car park"). Ember may only repeat the card's wording.
+
+**A day Ember assumed (0.9.5).** If you do not name a day and today's time has passed, the plan is for tomorrow and
+Ember says which day it planned and why. A day you name is never changed.
+
+**Calendar outages (0.9.5).** If the calendar cannot be read, Ember's briefing says "I couldn’t check the calendar
+just now." and it is tried again, rather than saying the day is clear. Nothing is suggested from a calendar Ember
+could not read.
+
 **Ember picks, the app shows.** Ember then picks its best two to four and they appear under its reply as **cards**
 the app draws from its own data. Ember's own words are only the short "why" line on each card.
 
