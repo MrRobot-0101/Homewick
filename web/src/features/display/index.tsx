@@ -62,6 +62,7 @@ import {
   lastUpdateText,
   showNotice,
   useIdle,
+  useCalendarDelay,
   useLastUpdate,
   useNotice,
   useOffline,
@@ -438,9 +439,12 @@ function DisplayShell() {
   useAutoReload(isDisplay, rootRef);
   const offline = useOffline();
   const lastUpdate = useLastUpdate();
+  const delayed = useCalendarDelay();
   const fmtTime = useTimeFormatter();
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
-  const showUpdate = useCallback(() => showNotice(lastUpdateText(lastUpdate, fmtTime), 6000), [lastUpdate, fmtTime]);
+  const updateText = delayed === null ? lastUpdateText(lastUpdate, fmtTime)
+    : delayed ? `Calendar delayed · ${lastUpdateText(delayed, fmtTime)}` : 'Calendar unavailable · Waiting for the first update';
+  const showUpdate = useCallback(() => showNotice(updateText, 6000), [updateText]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) showUpdate();
@@ -487,7 +491,7 @@ function DisplayShell() {
             <span className="sr-only">Offline — showing the last update</span>
           </div>
         )}
-        <button type="button" className="wd-update" onClick={showUpdate} aria-label="When did this last update?" title={lastUpdateText(lastUpdate, fmtTime)} />
+        <button type="button" className="wd-update" onClick={showUpdate} aria-label="When did this last update?" title={updateText} />
         <OutboxStatus variant="display" />
         {notice && (
           <div className="wd-pill wd-notice" role="status">

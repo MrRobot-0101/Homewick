@@ -412,6 +412,21 @@ describe('challenges and private outings', () => {
     const titles = (await mine(kit.cookie, c.id))!.entries.map((e) => e.title);
     expect(titles).toContain(shared.title);
     expect(titles.filter((x) => x === 'An outing')).toHaveLength(1);
+
+    const share = t.app.db.prepare('UPDATE planner_plans SET shared_with = ? WHERE id = ?');
+    share.run('[]', shared.id);
+    for (const cookie of [kit.cookie, sam.cookie]) {
+      const seen = (await mine(cookie, c.id))!;
+      expect(seen.progress).toBe(2);
+      expect(seen.entries.map((e) => e.title)).toEqual(['An outing', 'An outing']);
+    }
+    share.run(JSON.stringify(everyone.filter((id) => id !== sam.member.id)), shared.id);
+    expect((await mine(kit.cookie, c.id))!.entries.map((e) => e.title)).toContain(shared.title);
+    const newChild = await t.addMember({ name: 'Jo', role: 'child' });
+    expect((await mine(newChild.cookie, c.id))!.entries.map((e) => e.title)).not.toContain(shared.title);
+    share.run(JSON.stringify([...everyone, newChild.member.id]), shared.id);
+    t.app.db.prepare('DELETE FROM planner_plans WHERE id = ?').run(shared.id);
+    expect((await mine(sam.cookie, c.id))!.entries.map((e) => e.title)).not.toContain(shared.title);
   });
 
   it('counts the final outcome once: went, didn\'t go, went, and two people marking the same trip', async () => {

@@ -94,7 +94,7 @@ export function toEv(tz: string, e: EventOccurrence): Ev {
     ...common,
     allDay: false,
     date: localDate(tz, start),
-    endDate: localDate(tz, end),
+    endDate: localDate(tz, new Date(Math.max(start.getTime(), end.getTime() - 1))),
     time: localTime(tz, start),
     endTime: localTime(tz, end),
     startMs: start.getTime(),
@@ -172,6 +172,7 @@ export function wetDuring(forecast: WeatherForecast | null, tz: string, ev: Ev):
 /* ─────────────────────────────────── Facts ──────────────────────────────────── */
 
 export interface EventFact {
+  continues?: boolean;
   title: string;
   /** Local "HH:mm", or null when all-day. */
   time: string | null;
@@ -183,6 +184,7 @@ export interface EventFact {
 }
 
 export interface BriefingFacts {
+  calendarAvailable?: boolean;
   kind: BriefingKind;
   /** Who it is for. `name` null = the whole household (wall display). */
   audience: { memberId: ID | null; name: string | null; isChild: boolean };
@@ -270,7 +272,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
   const switchedOff = settings.disabledModules ?? [];
   const showArea = (area: ModuleKey) => !switchedOff.includes(area) && (!displayAreas || displayAreas.includes(area));
   const [occurrences, forecast, bins, chores, lists, holidays] = await Promise.all([
-    settle<EventOccurrence[]>(() => services.events?.occurrences(today, horizon) ?? [], []),
+    settle<EventOccurrence[] | null>(() => services.events?.occurrences(today, horizon) ?? null, null),
     settle<WeatherForecast | null>(() => services.weather?.forecast() ?? null, null),
     settle<BinCollection[]>(() => services.bins?.upcoming(10) ?? [], []),
     settle<ChoreOccurrence[]>(() => (showArea('chores') ? (services.chores?.schedule(today, lastFocus) ?? []) : []), []),
@@ -282,31 +284,31 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
   const renewals =
     member && member.role !== 'child' ? await settle<RenewalView[]>(() => services.renewals?.upcoming(RENEWAL_LOOKAHEAD_DAYS, member.id) ?? [], []) : [];
 
-  const all = occurrences.map((e) => toEv(tz, e)).sort((a, b) => a.startMs - b.startMs);
+  const all = (occurrences ?? []).map((e) => toEv(tz, e)).sort((a, b) => a.startMs - b.startMs);
   const mine = all.filter((e) => !e.birthday && involves(e, memberId));
 
-  const toFact = (e: Ev): EventFact => ({
-    title: e.title,
-    time: e.time,
-    endTime: e.endTime,
-    allDay: e.allDay,
-    location: e.location,
-    who: e.memberIds.map((id) => nameOf.get(id)).filter((n): n is string => Boolean(n)),
+  const days = focus.map((date) => {
+    const whole = (e: Ev) => e.allDay || (e.date < date && date < e.endDate);
+    const events = mine
+      .filter((e) => e.date <= date && date <= e.endDate)
+      .sort((a, b) => Number(whole(b)) - Number(whole(a)) || a.startMs - b.startMs)
+      .map((e): EventFact => ({
+        title: e.title,
+        time: whole(e) ? null : e.date < date ? '00:00' : e.time,
+        endTime: whole(e) || date < e.endDate ? null : e.endTime,
+        continues: !whole(e) && e.date < date,
+        allDay: whole(e),
+        location: e.location,
+        who: e.memberIds.map((id) => nameOf.get(id)).filter((n): n is string => Boolean(n)),
+      }));
+    return { date, events };
   });
-  const onDate = (e: Ev, date: IsoDate) => (e.allDay ? e.date <= date && date <= e.endDate : e.date === date);
-  const days = focus.map((date) => ({
-    date,
-    events: mine
-      .filter((e) => onDate(e, date))
-      .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startMs - b.startMs)
-      .map(toFact),
-  }));
 
-  const clashes = findClashes(mine.filter((e) => inFocus(e.date))).map((c) => {
+  const clashes = findClashes(mine).filter((c) => inFocus(c.b.date)).map((c) => {
     const names = c.shared === 'everyone' ? [] : c.shared.map((id) => nameOf.get(id)).filter((n): n is string => Boolean(n));
     let who = 'everyone';
     if (names.length) who = member && names.length === 1 && names[0] === member.name ? 'you' : joinList(names);
-    return { date: c.a.date, first: c.a.title, second: c.b.title, at: c.b.time ?? c.a.time ?? '', who };
+    return { date: c.b.date, first: c.a.title, second: c.b.title, at: c.b.time ?? c.a.time ?? '', who };
   });
 
   const weatherDays = (forecast?.available ? (forecast.daily ?? []) : [])
@@ -365,6 +367,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
     .map((h) => ({ name: oneLine(h.name, 60), date: h.date, endDate: h.endDate, type: h.type }));
 
   const facts: BriefingFacts = {
+    calendarAvailable: occurrences !== null,
     kind,
     audience: { memberId, name: member?.name ?? null, isChild: member?.role === 'child' },
     householdName: settings.householdName,
@@ -389,7 +392,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
     holidays: holidayFacts,
     idea: null,
   };
-  facts.idea = await findIdea(app, facts, mine, forecast);
+  if (facts.calendarAvailable) facts.idea = await findIdea(app, facts, mine, forecast);
   return facts;
 }
 
@@ -404,7 +407,7 @@ async function findIdea(app: FastifyInstance, facts: BriefingFacts, events: Ev[]
       if (i === 0 && facts.nowTime >= '12:00') continue;
       const day = (forecast.daily ?? []).find((d) => d.date === date);
       if (!day || day.outdoorScore < 65) continue;
-      const busy = events.some((e) => (e.allDay ? e.date <= date && date <= e.endDate : e.date === date));
+      const busy = events.some((e) => e.date <= date && date <= e.endDate);
       if (busy) continue;
       const rel = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : weekdayName(date);
       return `${rel} looks ${day.summary.toLowerCase()} (${Math.round(day.tempMax)}${facts.weather.unit}) with nothing in the calendar — a good day to get out.`;
@@ -442,6 +445,7 @@ function greeting(facts: BriefingFacts): string {
 function eventLine(facts: BriefingFacts, e: EventFact): string {
   const t = (hhmm: string) => fmtTime(hhmm, facts.timeFormat);
   let line = e.allDay || !e.time ? `All day: ${e.title}` : `${t(e.time)}${e.endTime && e.endTime !== e.time ? `–${t(e.endTime)}` : ''} ${e.title}`;
+  if (e.continues && e.endTime) line = `${e.title} · Continues until ${t(e.endTime)}`;
   if (e.location) line += ` · ${e.location}`;
   // On the household briefing, say whose it is; a personal briefing is already about that person.
   if (facts.audience.memberId === null && e.who.length) line += ` (${joinList(e.who)})`;
@@ -540,7 +544,11 @@ function section(title: string, lines: string[]): string | null {
   return lines.length ? `**${title}**\n${lines.join('\n')}` : null;
 }
 
+const CALENDAR_UNAVAILABLE = 'I couldn’t check the calendar just now.';
+export const TEMPORARY_BRIEFING = 'calendar-unavailable';
+
 function headlineFor(facts: BriefingFacts): string {
+  if (facts.calendarAvailable === false) return CALENDAR_UNAVAILABLE;
   const t = (hhmm: string) => fmtTime(hhmm, facts.timeFormat);
   const dayWord = facts.kind === 'evening' ? 'tomorrow' : 'today';
   const parts: string[] = [];
@@ -559,6 +567,10 @@ function headlineFor(facts: BriefingFacts): string {
     const allDayCount = events.filter((e) => e.allDay || !e.time).length;
     const timedCount = events.length - allDayCount;
     if (events.length === 0) parts.push(`Nothing in the calendar ${dayWord}.`);
+    else if (first.continues && first.endTime) {
+      const count = allDayCount ? `${timedCount} timed · ${allDayCount} all day` : plural(events.length, 'thing');
+      parts.push(`${count} ${dayWord}. ${first.title} continues until ${t(first.endTime)}.`);
+    }
     // Both kinds: say so in the same split the wall display shows ("3 timed · 1 all day"), so the two never disagree.
     else if (timedCount > 0 && allDayCount > 0) parts.push(`${timedCount} timed · ${allDayCount} all day ${dayWord}, starting with ${first.title} at ${t(first.time!)}.`);
     else if (first.allDay || !first.time) parts.push(`${plural(events.length, 'thing')} ${dayWord}, including ${first.title}.`);
@@ -587,7 +599,8 @@ export function composeRules(facts: BriefingFacts): Composed {
     const last = facts.focus[facts.focus.length - 1];
     blocks.push(`${greeting(facts)} — here's the week ahead, ${shortDate(focusDay)} to ${shortDate(last)}.`);
     const busy = facts.days.filter((d) => d.events.length > 0);
-    if (busy.length === 0) blocks.push('The calendar is clear all week — room for something nice.');
+    if (facts.calendarAvailable === false) blocks.push(CALENDAR_UNAVAILABLE);
+    else if (busy.length === 0) blocks.push('The calendar is clear all week — room for something nice.');
     for (const day of busy) blocks.push(section(longDate(day.date), day.events.map((e) => eventLine(facts, e))));
     blocks.push(section('Heads up', headsUp(facts).map((l) => `- ${l}`)));
     if (facts.binsAhead.length) {
@@ -607,7 +620,8 @@ export function composeRules(facts: BriefingFacts): Composed {
         : `${greeting(facts)} — a look ahead to tomorrow, ${longDate(focusDay)}.`,
     );
     const events = facts.days[0]?.events ?? [];
-    blocks.push(
+    if (facts.calendarAvailable === false) blocks.push(CALENDAR_UNAVAILABLE);
+    else blocks.push(
       events.length
         ? section(isMorning ? 'Today' : 'Tomorrow', events.map((e) => eventLine(facts, e)))
         : `Nothing in the calendar ${isMorning ? 'today' : 'tomorrow'} — a clear run.`,
@@ -751,6 +765,11 @@ export async function generateBriefing(app: FastifyInstance, state: AssistantSta
   const version = state.eventsVersion;
   const facts = await gatherFacts(app, input);
   const rules = composeRules(facts);
+  // Do not send incomplete facts to the model or cache a failed calendar read.
+  if (facts.calendarAvailable === false) {
+    if (input.memberId === null) state.householdBriefingVersion = -1;
+    return { id: TEMPORARY_BRIEFING, kind: input.kind, memberId: input.memberId, ...rules, generatedBy: 'rules', createdAt: new Date().toISOString() };
+  }
   // A display limited to some areas gets a briefing made for it on the spot; it is never kept for the other screens.
   if (input.displayAreas) {
     return { id: 'display', kind: input.kind, memberId: null, text: rules.text, headline: rules.headline, generatedBy: 'rules', createdAt: new Date().toISOString() };

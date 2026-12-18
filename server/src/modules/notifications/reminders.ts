@@ -35,8 +35,6 @@ const ALL_DAY_ANCHOR_HOUR = 9;
 /** How far past the window we look for events whose reminders fall inside it (covers "4 weeks before"). */
 const EVENT_LOOKAHEAD_DAYS = 29;
 const MINUTE = 60_000;
-/** A reminder sent within this long of its fire time still counts as "on time" and may use the countdown wording. */
-const ON_TIME_MS = 2 * MINUTE;
 /** A timed event's reminder is dropped once it began this long ago: telling someone about it then is noise. */
 export const EXPIRES_AFTER_START_MS = 30 * MINUTE;
 const DAY = 86_400_000;
@@ -108,11 +106,8 @@ const eventUrl = (day: string, occ: EventOccurrence): string =>
 /**
  * The wording of one event reminder, or null when it is no longer worth sending.
  *
- * Sent at the intended moment (`sentAt` is within a couple of minutes of `fireAt`, or not given) it is the countdown
- * ("School run in 15 minutes"). Sent late (after downtime, or a retry) a countdown would be wrong, so it names the
- * local start time instead: "School run at 09:00", or "School run started at 09:00" once it has begun. Days are
- * counted from when it is sent. Once a timed event began more than half an hour ago, or an all-day event is over, it
- * is dropped: the household has already found out the hard way.
+ * Scheduled previews can use a countdown. The feed and queued phone pushes may
+ * be read much later, so always name the local time and date there.
  */
 function eventText(
   occ: EventOccurrence,
@@ -123,8 +118,7 @@ function eventText(
   timeFormat: HouseholdSettings['timeFormat'],
 ): { title: string; body: string; url: string; expiresAt: string } | null {
   const name = occ.title.trim() || 'Event';
-  const late = sentAt !== null && sentAt.getTime() - fireAt.getTime() > ON_TIME_MS;
-  const fromDate = late ? localDate(tz, sentAt) : localDate(tz, fireAt);
+  const fromDate = localDate(tz, sentAt ?? fireAt);
   const location = occ.location?.trim();
 
   if (occ.allDay) {
@@ -132,10 +126,10 @@ function eventText(
     const lastDay = occ.occurrenceEnd?.slice(0, 10);
     const finalDay = lastDay && isIsoDate(lastDay) && lastDay > day ? lastDay : day;
     const expires = zonedToUtc(tz, addDays(finalDay, 1), '00:00');
-    if (late && sentAt.getTime() >= expires.getTime()) return null;
+    if (sentAt && sentAt.getTime() >= expires.getTime()) return null;
     const span = finalDay > day ? `Until ${shortDay(finalDay)}` : 'All day';
     return {
-      title: `${name} ${relativeDay(fromDate, day)}`,
+      title: `${name} ${sentAt ? shortDay(day) : relativeDay(fromDate, day)}`,
       body: [span, location].filter(Boolean).join(' · '),
       url: eventUrl(day, occ),
       expiresAt: expires.toISOString(),
@@ -144,18 +138,18 @@ function eventText(
 
   const start = new Date(occ.occurrenceStart);
   const expires = new Date(start.getTime() + EXPIRES_AFTER_START_MS);
-  if (late && sentAt.getTime() > expires.getTime()) return null;
+  if (sentAt && sentAt.getTime() >= expires.getTime()) return null;
   const day = localDate(tz, start);
   const when = relativeDay(fromDate, day);
   const at = clock(tz, start, timeFormat);
   let title: string;
-  if (late) {
+  if (sentAt) {
     if (sentAt.getTime() >= start.getTime()) title = `${name} started at ${at}`;
-    else title = `${name}${when === 'today' ? '' : ` ${when}`} at ${at}`;
+    else title = `${name}${day === fromDate ? '' : ` on ${shortDay(day)}`} at ${at}`;
   } else if (minutes <= 0) title = `${name} is starting now`;
   else if (minutes <= 180) title = `${name} in ${duration(minutes)}`;
   else title = `${name} ${when === 'today' ? 'later today' : when}`;
-  const whenLabel = when.startsWith('on ') ? when.slice(3) : capitalise(when);
+  const whenLabel = sentAt ? shortDay(day) : when.startsWith('on ') ? when.slice(3) : capitalise(when);
   return {
     title,
     body: [`${whenLabel} at ${at}`, location].filter(Boolean).join(' · '),
@@ -519,7 +513,8 @@ function deliver(app: FastifyInstance, rt: ReturnType<typeof getRuntime>, r: Due
     const area = moduleForKind(r.kind);
     if (area && !app.moduleEnabled(area)) return 'skipped';
     // Do not let a push service hold a reminder past the point it stops being useful.
-    const ttlSeconds = r.expiresAt ? Math.max(60, Math.floor((Date.parse(r.expiresAt) - now.getTime()) / 1000)) : undefined;
+    const ttlSeconds = r.expiresAt ? Math.floor((Date.parse(r.expiresAt) - now.getTime()) / 1000) : undefined;
+    if (ttlSeconds !== undefined && ttlSeconds < 1) return 'skipped';
     const { created } = rt.dispatch({ kind: r.kind, title: r.title, body: r.body, url: r.url, memberIds: [r.memberId], dedupeKey: r.id, pref: r.pref }, { ttlSeconds });
     return created.length ? 'sent' : 'skipped';
   } catch (err) {

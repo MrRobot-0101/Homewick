@@ -188,6 +188,7 @@ export interface AssistantStore {
   latestBriefing(memberId: ID | null): (Briefing & { localDate: IsoDate }) | null;
 
   /** Atomically record that a job did something. False when the key was already taken. */
+  releaseBriefing(key: string): void;
   claim(key: string, kind: JobKeyKind, memberId: ID | null, localDate: IsoDate): boolean;
   countClaims(kind: JobKeyKind, memberId: ID | null, localDate: IsoDate): number;
   /** Drop briefings and job keys from before `beforeDate`. */
@@ -239,6 +240,7 @@ export function createStore(db: Database.Database): AssistantStore {
     latestHousehold: db.prepare(
       'SELECT id, kind, member_id, text, headline, generated_by, created_at, local_date FROM assistant_briefings WHERE member_id IS NULL ORDER BY seq DESC LIMIT 1',
     ),
+    releaseBriefing: db.prepare("DELETE FROM assistant_job_keys WHERE key = ? AND kind = 'briefing'"),
     claim: db.prepare('INSERT OR IGNORE INTO assistant_job_keys (key, kind, member_id, local_date, created_at) VALUES (?, ?, ?, ?, ?)'),
     countClaims: db.prepare(
       'SELECT COUNT(*) AS n FROM assistant_job_keys WHERE kind = ? AND member_id IS ? AND local_date = ?',
@@ -334,6 +336,7 @@ export function createStore(db: Database.Database): AssistantStore {
       return row ? { ...toBriefing(row), localDate: row.local_date } : null;
     },
 
+    releaseBriefing: (key) => { q.releaseBriefing.run(key); },
     claim: (key, kind, memberId, localDate) => q.claim.run(key, kind, memberId, localDate, nowIso()).changes > 0,
     countClaims: (kind, memberId, localDate) => (q.countClaims.get(kind, memberId, localDate) as { n: number }).n,
     prune(beforeDate) {

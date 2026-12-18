@@ -7,6 +7,19 @@ const NOW = new Date(2026, 11, 18, 9, 0);
 const parse = (text: string) => parseQuickAdd(text, NOW, 1);
 
 describe('quick add: series end', () => {
+  it.each(['except school holidays until 12 February', 'until 12 February except school holidays'])('keeps the end in %s', (suffix) => {
+    const r = parse('Training every Monday at 5pm ' + suffix);
+    expect(r.until).toBe('2027-02-12');
+    expect(r.unrecognised).toEqual([{ text: 'except school holidays', reason: 'exclusion', field: 'notes' }]);
+  });
+
+  it.each([
+    ['quarter to 8am', '07:45'], ['quarter to eight', '07:45'], ['half past 6pm', '18:30'],
+    ['quarter to twelve pm', '11:45'], ['quarter to 12am', '23:45'], ['ten past twelve am', '00:10'],
+  ])('resolves the target hour in %s', (phrase, time) => {
+    expect(parse('Gym tomorrow at ' + phrase)).toMatchObject({ title: 'Gym', time, unrecognised: [] });
+  });
+
   it('reads "until 12 February" as the end of the series, not the first date', () => {
     const r = parse('School run every weekday at 8:30am until 12 February');
     expect(r.title).toBe('School run');

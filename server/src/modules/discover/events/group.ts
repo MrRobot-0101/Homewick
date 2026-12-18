@@ -47,16 +47,18 @@ function kindOf(e: LocalEvent): Kind {
   return 'other';
 }
 
-/**
- * What must match, beyond the title, before two listings count as one thing. Films and stage shows are the same
- * production wherever they play, so the kind is enough. Anything else (a class, a club, a market) is only the same
- * thing at the same place: "The Workshop" at two libraries may be two different workshops, so those stay apart.
- * The sources give no shared production identifier today; if one is added, it should decide here first.
- */
+// Only films have a strong cross-venue identity in the current feeds.
+// A stage title such as "Open Mic" needs both its venue and its discipline.
 function identity(e: LocalEvent): string {
   const kind = kindOf(e);
-  if (kind === 'film' || kind === 'stage') return kind;
-  return `${kind}|${e.venue.trim().toLowerCase()}|${e.town.trim().toLowerCase()}`;
+  if (kind === 'film') return kind;
+  const venue = e.venue.trim().toLowerCase();
+  const town = e.town.trim().toLowerCase();
+  if (kind === 'stage') {
+    const discipline = e.categories.filter((c) => c === 'music' || c === 'comedy-theatre').sort();
+    return JSON.stringify([kind, discipline, venue || e.id, town]);
+  }
+  return `${kind}|${venue}|${town}`;
 }
 
 const near = (e: { distanceKm: number | null }) => (e.distanceKm === null ? Number.POSITIVE_INFINITY : e.distanceKm);

@@ -47,6 +47,17 @@ describe('showingKey', () => {
 });
 
 describe('groupShowings', () => {
+  it('keeps unrelated stage nights apart but groups repeat dates at the same venue', () => {
+    const out = groupShowings([
+      ev('Open Mic', 'Grand', '2026-12-18', 1, { categories: ['music'] }),
+      ev('Open Mic', 'Grand', '2026-12-19', 1, { categories: ['music'] }),
+      ev('Open Mic', 'Grand', '2026-12-20', 1, { categories: ['comedy-theatre'] }),
+      ev('Open Mic', 'Royal', '2026-12-20', 2, { categories: ['music'] }),
+    ]);
+    expect(out).toHaveLength(3);
+    expect(out[0].alsoAt).toHaveLength(1);
+  });
+
   it('folds the same title at several venues into the nearest listing', () => {
     const list = [
       ev('Starfall Rising', 'Larkmoor Picturehouse', '2026-12-18', 12),

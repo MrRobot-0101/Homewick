@@ -911,8 +911,9 @@ describe('assistant module', () => {
       s.discover = undefined;
       const res = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' });
       expect(res.status).toBe(200);
-      expect(res.body.text).toContain('Nothing in the calendar today');
-      expect(res.body.headline).toBe('Nothing in the calendar today.');
+      expect(res.body.text).toContain('I couldn’t check the calendar just now.');
+      expect(res.body.headline).toBe('I couldn’t check the calendar just now.');
+      expect(res.body.text).not.toMatch(/clear run|nothing in the calendar|Idea:/i);
     });
 
     it('finds clashes only between events that share someone', () => {
@@ -939,6 +940,41 @@ describe('assistant module', () => {
       });
       expect(parseAiBriefing('', 'fallback')).toBeNull();
       expect(parseAiBriefing('HEADLINE: only this\n\nshort', 'fallback')).toBeNull();
+    });
+
+    it('retries on the next display read without an event edit and skips AI during an outage', async () => {
+      stubServices(t);
+      setApiKey(t, 'sk-ant-test');
+      const state = assistantState(t.app);
+      state.now = () => NOW;
+      const model = fakeModel([]);
+      state.llmFactory = model.factory;
+      t.app.services.events = { occurrences: () => { throw new Error('offline'); } };
+      for (const kind of ['morning', 'evening', 'weekly']) {
+        const { body } = await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind, scope: 'household' });
+        expect(body.headline).toBe('I couldn’t check the calendar just now.');
+        expect(body.text).not.toMatch(/clear|nothing in the calendar|Idea:/i);
+      }
+      expect(model.requests).toHaveLength(0);
+      const read = async () => (await t.api<Briefing>('GET', '/api/assistant/briefing?scope=household')).body;
+      expect((await read()).headline).toContain('couldn’t check');
+      stubServices(t, { events: [occurrence({ id: 'new', title: 'Swimming', start: '2026-06-08T16:00:00Z', end: '2026-06-08T17:00:00Z' })] });
+      expect((await read()).text).toContain('Swimming');
+    });
+
+    it.each([
+      ['2026-03-29', '2026-03-28', '09:00'], ['2026-10-25', '2026-10-24', '10:00'],
+    ])('counts overnight events on %s but excludes midnight endings', async (date, previous, end) => {
+      const start = previous + 'T20:30:00Z';
+      stubServices(t, { events: [
+        occurrence({ id: 'shift', title: 'Night shift', start, end: date + 'T' + end + ':00Z' }),
+        occurrence({ id: 'early', title: 'Ends at midnight', start, end: date.endsWith('03-29') ? date + 'T00:00:00Z' : previous + 'T23:00:00Z' }),
+        occurrence({ id: 'books', title: 'Books', start: date, end: date, allDay: true }),
+      ] });
+      const facts = await gatherFacts(t.app, { kind: 'morning', memberId: null, now: new Date(date + 'T07:00:00Z') });
+      expect(composeRules(facts).headline).toContain('1 timed · 1 all day');
+      expect(composeRules(facts).text).toContain('Night shift · Continues until 10:00');
+      expect(composeRules(facts).text).not.toContain('Ends at midnight');
     });
 
     it('composes from facts alone', async () => {

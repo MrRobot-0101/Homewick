@@ -109,7 +109,7 @@ export function useHideListings() {
       const n = v.ids.length;
       if (!v.on) return toast(n === 1 ? 'Shown again' : `${n} showings shown again`, 'success');
       showActionToast({
-        message: n === 1 ? 'Hidden. You won’t see this showing in lists.' : `Hidden all ${n} showings. You won’t see them in lists.`,
+        message: n === 1 ? 'Hidden. You won’t see this showing in lists.' : `Hidden ${n} showings. You won’t see them in lists.`,
         actionLabel: 'Undo',
         duration: 8000,
         onAction: () => send({ ids: v.ids, on: false }).then(refresh, toastError),

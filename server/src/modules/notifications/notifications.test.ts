@@ -682,8 +682,8 @@ describe('the minute job', () => {
     const due = await runReminderTick(t.app, new Date('2026-06-10T15:00:20.000Z'));
     await settle();
     expect(due.map((r) => r.id)).toEqual(['event:m1:2026-06-10T16:00:00.000Z:60']);
-    expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Football in 1 hour']);
-    expect(pushes().map((p) => p.payload.title)).toEqual(['Football in 1 hour']);
+    expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Football at 17:00']);
+    expect(pushes().map((p) => p.payload.title)).toEqual(['Football at 17:00']);
 
     // Ticking again does not repeat it. The last tick is written down whenever something was sent (and every ten
     // minutes otherwise), so a quiet minute does not write to the database.

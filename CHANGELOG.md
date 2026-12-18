@@ -11,12 +11,17 @@
 - **Reminders are not lost when something fails for a moment.** If the calendar, bins or chores cannot be read, or a
   notification cannot be stored, the reminder is sent a minute later instead of never, and only once. Daily digests
   wait rather than go out with something missing.
-- **Late reminders tell the time, not a countdown.** A reminder that arrives late says "School run at 09:00" or
-  "School run started at 09:00", not "in 15 minutes". Nothing is sent for an event that began more than 30 minutes
-  ago, and a delayed phone notification expires.
+- **Reminders stay accurate when a phone reconnects.** The notification feed and phone alerts include the local
+  date and time. Timed reminders expire 30 minutes after the start.
+- **Today opens the right repeat.** Quick Add understands "quarter to 8am" and "half past 6pm" and keeps the
+  end date even after an exclusion. The home icon stays visible on very small phones.
+- **Ember reports calendar outages** and retries. Overnight appointments count on each day they touch.
+  Tap the wall display's update indicator to check whether the calendar is delayed.
+- **Discover keeps different venues' stage nights separate.** For more than 100 showings, you can hide the
+  first 100 in one go and undo that same selection.
 - **Private outings stay private in family challenges.** A private or surprise outing counts towards a household
   challenge as "An outing" with its date, never its name or town, unless everyone who sees the challenge can see the
-  plan. Changing "We went" to "Didn't go" and back counts the final answer once, and two people marking the same
+  plan. Homewick checks this again when sharing or household membership changes. Changing "We went" to "Didn't go" and back counts the final answer once, and two people marking the same
   trip count once. "12 dates this year" is for grown-ups only, and children no longer get controls they cannot use.
 - **The public demo is safe to explore.** Phone numbers on the demo are plain text (calls disabled), and the
   emergency page says its address is a sample. Real households keep their call links.

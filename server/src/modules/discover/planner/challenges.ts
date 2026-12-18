@@ -4,6 +4,7 @@
  * from outings someone confirmed with "We went" and from manual ticks: a calendar entry alone never counts.
  * Nothing is shared or published automatically. Dismissing hides a challenge; undoing brings it back.
  */
+import { MODES } from './modes.js';
 import type { FastifyInstance } from 'fastify';
 import type { Challenge, ChallengeInput, ChallengeTemplate, ID, IsoDate, PlanOption, PlanRequest } from '@homewick/shared';
 import { addDays, badRequest, forbidden, localDate, newId, notFound, nowIso } from '../../../core/util.js';
@@ -26,6 +27,9 @@ export function challengeService(app: FastifyInstance) {
   const db = app.db;
   const tz = () => app.settings.get().timezone || 'Europe/London';
   const q = {
+    visibleEntries: db.prepare(`SELECT e.id, e.title, e.date, e.source, p.owner_id, p.shared_with, p.private, p.request
+      FROM planner_challenge_entries e LEFT JOIN planner_plans p ON p.id = e.plan_id
+      WHERE e.challenge_id = ? ORDER BY e.date`),
     all: db.prepare('SELECT * FROM planner_challenges ORDER BY created_at'),
     get: db.prepare('SELECT * FROM planner_challenges WHERE id = ?'),
     insert: db.prepare('INSERT INTO planner_challenges (id, template, title, scope, owner_id, target, start_date, end_date, dismissed, completed_at, created_at) VALUES (@id, @template, @title, @scope, @owner_id, @target, @start_date, @end_date, 0, NULL, @created_at)'),
@@ -39,16 +43,35 @@ export function challengeService(app: FastifyInstance) {
 
   // The date-night challenge is for grown-ups: a child neither sees it nor its entries (even if one was set up before this rule).
   const adultsOnly = (r: Row) => r.template === 'twelve-dates';
-  const canSee = (r: Row, member: ID, role?: string) => (r.scope === 'household' ? !(role === 'child' && adultsOnly(r)) : r.owner_id === member);
+  const canSee = (r: Row, member: ID, role?: string) => !(role === 'child' && adultsOnly(r)) && (r.scope === 'household' || r.owner_id === member);
   const canChange = (r: Row, member: ID, role: string) => r.owner_id === member || (r.scope === 'household' && (role === 'admin' || role === 'adult'));
 
   function present(r: Row, member?: ID, role?: string): Challenge & { canManage?: boolean } {
-    const entries = q.entries.all(r.id) as { id: ID; title: string; date: string; source: 'outing' | 'manual' }[];
+    // Sharing, membership and roles can all change after the outing was counted.
+    // The same rule applies to titles saved by older versions of Homewick.
+    const entries = q.visibleEntries.all(r.id) as {
+      id: ID; title: string; date: string; source: 'outing' | 'manual';
+      owner_id: ID | null; shared_with: string | null; private: number | null; request: string | null;
+    }[];
+    const audience = app.listMembers().filter((m) => canSee(r, m.id, m.role));
+    function titleFor(e: typeof entries[number]): string {
+      if (e.source === 'manual') return e.title;
+      if (!e.owner_id || !e.shared_with || !e.request || !audience.length || (r.scope === 'household' && e.private !== 0)) return 'An outing';
+      try {
+        const ids: unknown = JSON.parse(e.shared_with);
+        const modes: unknown = JSON.parse(e.request).modes;
+        if (!Array.isArray(ids) || !Array.isArray(modes)) return 'An outing';
+        const restricted = modes.some((mode) => MODES.find((m) => m.mode === mode)?.adultsOnly !== false);
+        return audience.every((m) => m.id === e.owner_id || (ids.includes(m.id) && !(restricted && m.role === 'child'))) ? e.title : 'An outing';
+      } catch {
+        return 'An outing';
+      }
+    }
     return {
       id: r.id, template: r.template, title: r.title, scope: r.scope, ownerId: r.owner_id, target: r.target, progress: entries.length,
       rule: r.template === 'custom' ? 'Tick it off yourselves, or count outings you mark "We went".' : TEMPLATES[r.template].rule,
       startDate: r.start_date, endDate: r.end_date, dismissed: r.dismissed === 1, completedAt: r.completed_at,
-      entries: entries.map((e) => ({ id: e.id, title: e.title, date: e.date, source: e.source })),
+      entries: entries.map((e) => ({ id: e.id, title: titleFor(e), date: e.date, source: e.source })),
       canManage: member === undefined ? undefined : canChange(r, member, role ?? ''),
     };
   }
