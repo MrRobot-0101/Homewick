@@ -9,7 +9,8 @@ import type { Scope } from './data';
 import { atTime, isDayString, isTimeString, parseDay, type TimeFormatter, type WeekStart } from './dates';
 import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, type Draft, type DraftErrors } from './editorModel';
 import { useModalFocus } from './hooks';
-import { parseQuickAdd } from './quickAdd';
+import { parseQuickAdd, type QuickUnrecognised } from './quickAdd';
+import { readQuickAdd } from './quickAddSummary';
 import { buildRRule, describeRRule, rruleWeekday, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatEnds, type RepeatFreq, type RepeatState } from './recurrence';
 
 interface EventEditorProps {
@@ -24,6 +25,24 @@ interface EventEditorProps {
   fmt: TimeFormatter;
   onClose: () => void;
   onSubmit: (draft: Draft) => void;
+}
+
+/** The typed line with the phrases that were not understood picked out. */
+function markPhrases(text: string, phrases: string[]): ReactNode {
+  const lower = text.toLowerCase();
+  const spans = phrases
+    .map((p) => ({ at: lower.indexOf(p.toLowerCase()), len: p.length }))
+    .filter((s) => s.at >= 0)
+    .sort((a, b) => a.at - b.at);
+  const out: ReactNode[] = [];
+  let pos = 0;
+  for (const s of spans) {
+    if (s.at < pos) continue;
+    out.push(text.slice(pos, s.at), <mark key={s.at}>{text.slice(s.at, s.at + s.len)}</mark>);
+    pos = s.at + s.len;
+  }
+  out.push(text.slice(pos));
+  return out;
 }
 
 /** A labelled group of controls (chips, pickers) — like Field, but without wrapping several buttons in one <label>. */
@@ -95,15 +114,17 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
     update((d) => withQuickAdd(d, parseQuickAdd(text, new Date(), weekStartsOn), initial));
   };
   const quickParsed = quick.trim() ? parseQuickAdd(quick, new Date(), weekStartsOn) : null;
-  const quickHint = quickParsed && (quickParsed.date || quickParsed.time || quickParsed.allDay || quickParsed.repeat)
-    ? [
-        quickParsed.date ? format(parseDay(quickParsed.date), 'EEE d MMM') : null,
-        quickParsed.allDay ? 'all day' : quickParsed.time ? `${fmt(atTime(draft.startDate, quickParsed.time))}${quickParsed.endTime ? ` – ${fmt(atTime(draft.startDate, quickParsed.endTime))}` : ''}` : null,
-        quickParsed.repeat && startValid ? describeRRule(buildRRule(draft.repeat, draft.startDate), draft.allDay ? parseDay(draft.startDate) : atTime(draft.startDate, draft.startTime)).replace(/^E/, 'e') : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : null;
+  const reading = quickParsed ? readQuickAdd(quickParsed, draft, fmt) : null;
+  // Open the field a problem is about, so the next step is obvious: the end date, or the notes with the phrase added.
+  const fixProblem = (item: QuickUnrecognised) => {
+    if (item.field === 'end') {
+      if (draft.repeat.freq !== 'none' && draft.repeat.ends !== 'until') changeEnds('until');
+      window.setTimeout(() => formRef.current?.querySelector<HTMLElement>(draft.repeat.freq !== 'none' ? '[data-field="until"]' : '[data-field="repeat"]')?.focus(), 30);
+    } else {
+      update((d) => (d.description.includes(item.text) ? d : { ...d, description: d.description ? `${d.description}\n${item.text}` : item.text }));
+      window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[data-field="notes"]')?.focus(), 30);
+    }
+  };
   // A new event that has already happened is almost always a slip ("Saturday" typed on Saturday evening).
   const inPast = mode === 'new' && startValid && (draft.allDay ? draft.startDate < format(new Date(), 'yyyy-MM-dd') : atTime(draft.startDate, draft.startTime).getTime() < Date.now() - 60_000);
 
@@ -177,10 +198,39 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
               <span className="sr-only">Quick add: type the event in one line</span>
               <input type="text" value={quick} onChange={(e) => onQuick(e.target.value)} placeholder="Quick add — “Dentist Tue 3pm”" autoComplete="off" enterKeyHint="done" />
             </label>
-            {quickHint && (
-              <p className="cal-quick__hint" aria-live="polite">
-                Got it: <strong>{quickHint}</strong>
-              </p>
+            {reading && (reading.rows.length > 0 || reading.problems.length > 0) && (
+              <div className="cal-quick__read" aria-live="polite">
+                {reading.rows.length > 0 && (
+                  <dl>
+                    {reading.rows.map((row) => (
+                      <div key={row.label}>
+                        <dt>{row.label}</dt>
+                        <dd>{row.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {reading.problems.length > 0 && (
+                  <div className="cal-quick__problems" role="alert">
+                    <p className="cal-quick__echo">
+                      <span className="sr-only">Not understood: </span>
+                      {markPhrases(quick, reading.problems.map((p) => p.item.text))}
+                    </p>
+                    <ul>
+                      {reading.problems.map(({ item, message }) => (
+                        <li key={item.text}>
+                          <span>
+                            <strong>“{item.text}”</strong> was not understood. {message}
+                          </span>
+                          <Button variant="ghost" type="button" onClick={() => fixProblem(item)}>
+                            {item.field === 'end' ? 'Set the end' : 'Add to notes'}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
             {inPast && <p className="cal-quick__hint cal-quick__hint--warn">This is in the past.</p>}
           </div>
@@ -215,7 +265,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         ) : (
           <div className="cal-form__repeat">
             <Field label="Repeat">
-              <Select value={draft.repeat.freq} onChange={(e) => changeFreq(e.target.value as RepeatFreq)}>
+              <Select data-field="repeat" value={draft.repeat.freq} onChange={(e) => changeFreq(e.target.value as RepeatFreq)}>
                 {REPEAT_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -311,7 +361,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         </Group>
 
         <Field label="Notes">
-          <TextArea value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Anything worth remembering — what to bring, who is driving…" maxLength={4000} />
+          <TextArea data-field="notes" value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Anything worth remembering — what to bring, who is driving…" maxLength={4000} />
         </Field>
         <p className="cal-form__note">Visible to everyone at home and on the wall display.</p>
       </form>

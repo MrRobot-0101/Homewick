@@ -109,3 +109,19 @@ describe('quick add in the editor draft', () => {
     expect(d.repeat).toMatchObject({ freq: 'weekly', weekdays: [0], ends: 'until', until: '2027-02-12' });
   });
 });
+
+describe('quick add reading', () => {
+  it('lists the first date, repeat and end, and the part it did not understand', async () => {
+    const { readQuickAdd } = await import('./quickAddSummary');
+    const blank = { title: '', description: '', location: '', allDay: false, startDate: '2026-12-18', startTime: '10:00', endDate: '2026-12-18', endTime: '11:00', categoryId: null, memberIds: [], reminders: [], repeat: { freq: 'none', weekdays: [], ends: 'never', until: '', count: '10', custom: null } } as unknown as Draft;
+    const fmt = (v: string | Date) => { const d = new Date(v); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const parsed = parse('Swimming every Monday at 5pm until 12 February except school holidays');
+    const reading = readQuickAdd(parsed, withQuickAdd(blank, parsed, blank), fmt);
+    expect(reading.rows).toEqual([
+      { label: 'First on', value: 'Mon 21 Dec 2026, 17:00' },
+      { label: 'Repeats', value: 'every week on Monday' },
+      { label: 'Stops', value: 'after Fri 12 Feb 2027' },
+    ]);
+    expect(reading.problems.map((p) => p.item.text)).toEqual(['except school holidays']);
+  });
+});

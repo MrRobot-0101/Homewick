@@ -67,6 +67,9 @@ export function MonthView({ range, month, selectedKey, todayKey, today, occs, by
   const rangeEnd = dayKey(range.end);
   const tabKey = selectedKey >= rangeStart && selectedKey <= rangeEnd ? selectedKey : dayKey(new Date(month.getFullYear(), month.getMonth(), 1));
 
+  // A day with events opens its full list (titles are cut short in the grid); an empty day goes straight to adding one.
+  const openDay = (day: string) => ((byDay.get(day)?.length ?? 0) > 0 ? onShowDay(day) : onAdd(day));
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>, day: string) => {
     const d = parseDay(day);
     let next: Date | null = null;
@@ -98,7 +101,7 @@ export function MonthView({ range, month, selectedKey, todayKey, today, occs, by
       case 'Enter':
       case ' ':
         e.preventDefault();
-        onAdd(day);
+        openDay(day);
         return;
       default:
         return;
@@ -167,7 +170,7 @@ export function MonthView({ range, month, selectedKey, todayKey, today, occs, by
                         holiday && (holiday.type === 'bank' ? 'is-bank' : 'is-school'),
                       )}
                       style={{ gridColumn: i + 1 }}
-                      onClick={() => (compact ? onSelect(key) : onAdd(key))}
+                      onClick={() => (compact ? onSelect(key) : openDay(key))}
                       onKeyDown={(e) => onKeyDown(e, key)}
                     >
                       {/* The marks are a glance at what the name below says in words. */}
