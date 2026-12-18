@@ -1021,7 +1021,9 @@ export function createTripsStore(app: FastifyInstance) {
       pick.when.phase === 'now'
         ? (itinerary(pick.row, bookings, q.plan.all(pick.row.id) as PlanRow[], viewer).find((d) => d.date === pick.when.localToday)?.entries ?? [])
         : [];
-    return { today: ctx.today, trip: summarise(pick.row, viewer, ctx, { bookings, packing }), todayEntries };
+    const trip = summarise(pick.row, viewer, ctx, { bookings, packing });
+    // Passport and paperwork nags are for the responsible adult: Today shows a child the countdown and their packing, not admin.
+    return { today: ctx.today, trip: isAdultViewer(viewer) ? trip : { ...trip, documentWarnings: [] }, todayEntries };
   }
 
   function documents(viewer: Viewer): TravelDocumentView[] {

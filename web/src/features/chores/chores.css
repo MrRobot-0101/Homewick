@@ -309,3 +309,8 @@
 .chore-preview li + li { border-top: 1px solid var(--border); }
 .chore-preview__date { flex: none; font-weight: 600; }
 .chore-preview__who { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; color: var(--text-2); text-align: right; }
+
+/* A fresh tick waits a few seconds with a plain Undo, then the chore moves into the compact Done group. */
+.chore-card__undo { flex: none; min-height: var(--tap); padding: 0 var(--space-2); border: none; background: none; color: var(--accent); font-weight: 650; text-decoration: underline; }
+.chores-done > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); cursor: pointer; font-weight: 650; color: var(--text-2); }
+.chores-cards--compact .chore-card { padding-block: var(--space-2); }
