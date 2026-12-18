@@ -7,6 +7,7 @@ import { Attachments } from '../../attachments/Attachments';
 import { dayLabel, longDate, relativeDays } from '../format';
 import { Fact, Pill } from '../parts';
 import { TodayBoard } from '../TodayBoard';
+import { PhoneLink } from '../../demo';
 
 /** Today's ticks for this pet, then who they are. */
 export function OverviewSection({ profile }: { profile: PetProfile }) {
@@ -90,9 +91,9 @@ export function OverviewSection({ profile }: { profile: PetProfile }) {
                 <Fact label="Practice">{pet.vet.name}</Fact>
                 <Fact label="Phone">
                   {pet.vet.phone && (
-                    <a href={`tel:${pet.vet.phone.replace(/[^\d+]/g, '')}`} className="pets-tel">
+                    <PhoneLink href={`tel:${pet.vet.phone.replace(/[^\d+]/g, '')}`} label="Call the vet" className="pets-tel">
                       <Phone size={15} aria-hidden /> {pet.vet.phone}
-                    </a>
+                    </PhoneLink>
                   )}
                 </Fact>
                 <Fact label="Address">{pet.vet.address}</Fact>

@@ -679,6 +679,7 @@
     "PUT /api/bins/council": "Plus: bins.councilIntegration",
     "PUT /api/discover/local/:id/hidden": "Plus: discover.localIntegrations",
     "PUT /api/discover/local/:id/saved": "Plus: discover.localIntegrations",
+    "PUT /api/discover/local/hidden": "Plus: discover.localIntegrations",
     "PUT /api/discover/offers/prefs": "Free",
     "PUT /api/discover/personalisation": "Free",
     "PUT /api/discover/planner/children/:id": "Free",

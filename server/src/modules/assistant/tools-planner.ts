@@ -60,7 +60,7 @@ export function forModel(o: PlanOption, people = 0) {
     home: o.returnAt,
     stops: o.stops.filter((s) => s.kind !== 'home').map((s) => `${s.start}–${s.end} ${title(s)}${s.travelFromPrevious ? ` (about ${s.travelFromPrevious.minutes} min ${s.travelFromPrevious.basis === 'estimate' ? 'estimated ' : ''}travel)` : ''}`),
     // Worded exactly as the card words it: "£28 for four", "About £28 for four" or "Price not listed", with what a part-known total leaves out.
-    total: priceWords(o.money, people).text,
+    total: priceWords(o.money, people, o.stops.filter((s) => !s.details.aiAllowed).map((s) => s.title)).text,
     unknownCosts: o.money.unknown.length,
     withinBudget: o.money.withinBudget,
     stillToCheck: o.checks.filter((c) => o.stops.every((s) => s.details.aiAllowed || !c.includes(s.title))).slice(0, 3),
@@ -101,7 +101,8 @@ export function planPick(p: Plan, o: PlanOption): AssistantAction {
     date: p.request.date,
     leaveAt: o.leaveAt,
     returnAt: o.returnAt,
-    total: priceWords(o.money, headCount(p)).text,
+    // The same words the model was given, so a listing that may not be named to the model is not named here either.
+    total: priceWords(o.money, headCount(p), o.stops.filter((s) => !s.details.aiAllowed).map((s) => s.title)).text,
     totalIncludesEstimates: o.money.estimatedMinor > 0,
     unknownCosts: o.money.unknown.length,
     stops: o.stops

@@ -13,9 +13,10 @@ const DT = { attribution: 'Event listings by Data Thistle (datathistle.com)', ai
 
 /** The coming Friday and Saturday (never today). */
 export function evalDays(today: string): { friday: string; saturday: string } {
-  const sat = addDays(today, (6 - weekday(today) + 7) % 7 || 7);
+  // The coming Friday (never today) and the Saturday straight after it: picked separately, a Friday's "next
+  // Friday" fell a week after its "next Saturday", and listings that run Friday then Saturday went backwards.
   const fri = addDays(today, (5 - weekday(today) + 7) % 7 || 7);
-  return { friday: fri, saturday: sat };
+  return { friday: fri, saturday: addDays(fri, 1) };
 }
 
 function osm(id: number, name: string, lat: number, lon: number, osmTag: string, categories: string[], extra: Partial<RegionalItem> = {}): RegionalItem {

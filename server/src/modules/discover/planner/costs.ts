@@ -140,9 +140,14 @@ const NUMBER_WORDS = ['no one', 'one', 'two', 'three', 'four', 'five', 'six', 's
  * is listed, "About £28 for four" when estimates are in it, "Price not listed" when nothing is known, and, when only
  * part of the day has a figure, what that figure leaves out ("£28 for four, not counting parking at Beach car park").
  */
-export function priceWords(m: PlanMoney, people: number): { text: string; excluded: string[] } {
+/**
+ * `unnamed`: names that must not appear in the words (places whose listings may not be given to an AI model or read
+ * aloud); "parking at <name>" then reads "parking at one stop".
+ */
+export function priceWords(m: PlanMoney, people: number, unnamed: readonly string[] = []): { text: string; excluded: string[] } {
   const total = m.confirmedMinor + m.estimatedMinor;
-  const excluded = m.unknown.slice(0, 20);
+  const hide = unnamed.filter((n) => n.length > 0);
+  const excluded = m.unknown.slice(0, 20).map((x) => hide.reduce((t, n) => t.split(n).join('one stop'), x));
   const known = total > 0 || m.lines.some((l) => l.amountMinor !== null);
   if (!known) return { text: 'Price not listed', excluded };
   const who = people > 0 ? ` for ${people <= 10 ? NUMBER_WORDS[people] : people}` : '';

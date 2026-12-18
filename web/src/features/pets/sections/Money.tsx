@@ -8,6 +8,7 @@ import { Attachments } from '../../attachments/Attachments';
 import { petsApi, usePetsAction } from '../api';
 import { COST_KINDS, FREQUENCIES, dayLabel, monthlyAmount, numberFrom, perLabel, pounds, relativeDays, todayIso } from '../format';
 import { Fact, Pill, Row } from '../parts';
+import { PhoneLink } from '../../demo';
 
 export function MoneySection({ profile }: { profile: PetProfile }) {
   const { isAdult } = useAuth();
@@ -59,13 +60,13 @@ export function MoneySection({ profile }: { profile: PetProfile }) {
                 )}
               </div>
               {p.claimsPhone && (
-                <a href={`tel:${p.claimsPhone.replace(/[^\d+]/g, '')}`} className="pets-callvet">
+                <PhoneLink href={`tel:${p.claimsPhone.replace(/[^\d+]/g, '')}`} label="Call the insurer" className="pets-callvet">
                   <Phone size={18} aria-hidden />
                   <span>
                     <strong>Claims line</strong>
                     <span>{p.claimsPhone}</span>
                   </span>
-                </a>
+                </PhoneLink>
               )}
               <dl className="pets-facts">
                 <Fact label="Renewal">{p.nextRenewalDate && dayLabel(p.nextRenewalDate)}</Fact>
