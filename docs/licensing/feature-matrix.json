@@ -451,6 +451,13 @@
       "plus": true
     },
     {
+      "id": "plan-my-day",
+      "group": "At home",
+      "label": "Plan my day (plans from places, your calendar and the weather)",
+      "free": true,
+      "plus": true
+    },
+    {
       "id": "discover-offers",
       "group": "At home",
       "label": "Member offers and memberships you add yourself",

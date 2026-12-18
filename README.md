@@ -13,7 +13,11 @@ Homewick is a private, self-hosted household app. It keeps the family calendar, 
 pets, trips and the house itself in one place, on a small computer in your own home. Everyone sees it on their
 phone, and on a screen on the kitchen wall.
 
-Self-hosted Free requires no account or subscription. Plus is an optional £39.99 one-off licence for UK customers. There is no telemetry in the self-hosted app. Your household data stays on your own server. Prefer not to run a server? Homewick Cloud is available separately from £6.99 per month.
+- **See tomorrow's school kit tonight.**
+- **Add milk once and everyone sees it.**
+- **Find a Saturday outing that fits the family budget.**
+
+Self-hosted Free requires no account or subscription. Plus is an optional £39.99 one-off licence for UK customers. There is no telemetry in the self-hosted app. Your household data stays on your own server. Prefer not to run a server? Homewick Cloud, hosted for you from £6.99 a month, is not open to new households yet.
 
 > [!WARNING]
 > **Early release.** Homewick is in active development. It runs a real household every day, but things are
@@ -57,8 +61,10 @@ This overview includes Free and Plus features. New installations start on Free; 
   running low and a log of who gave what. Private to each grown-up and the carers they choose; never on the wall
   display or sent to Ember. Homewick keeps track; it doesn't give medical advice.
 - **Photos:** family albums, favourites on the wall display and "on this day".
-- **Discover:** ideas for things to do from the weather, your free days and your interests, plus local events
-  and deal feeds you choose.
+- **Discover:** ideas for things to do from the weather, your free days and your interests, and offers and
+  memberships you add yourself. Local event listings, deal feeds and price feeds are part of Plus.
+- **Plan my day:** say what you want ("Saturday, four of us, £60, home by five") and get up to three plans with
+  times, travel, opening hours and an itemised cost, from local places, your calendar and the weather.
 
 ### Home and money
 

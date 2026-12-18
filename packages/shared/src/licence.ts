@@ -168,6 +168,7 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('At home', 'renewals', 'Basic renewal reminders'),
   row('At home', 'renewals-advanced', 'Advanced renewal and tariff management', 'renewals.advanced'),
   row('At home', 'discover', 'Basic Discover suggestions'),
+  row('At home', 'plan-my-day', 'Plan my day (plans from places, your calendar and the weather)'),
   row('At home', 'discover-offers', 'Member offers and memberships you add yourself'),
   row('At home', 'discover-local', 'Local events and deals, offer imports and price feeds', 'discover.localIntegrations'),
   row('At home', 'home-assistant', 'Home Assistant integration', 'integrations.homeAssistant'),
