@@ -2,6 +2,54 @@
 
 ## 0.9.5
 
+**Fixes before 1.0** (from the 1.0 release review)
+
+- **Quick Add reads repeats properly.** "School run every weekday at 8:30am until 12 February" now starts on the
+  next weekday and stops on 12 February, instead of starting on it. "Every Monday" stays on Mondays, "half past two"
+  is 14:30, and anything Quick Add cannot act on ("except school holidays") is highlighted with a button to fix it,
+  instead of "Got it". Before saving you see the first date, time, repeat and when it stops.
+- **Reminders are not lost when something fails for a moment.** If the calendar, bins or chores cannot be read, or a
+  notification cannot be stored, the reminder is sent a minute later instead of never, and only once. Daily digests
+  wait rather than go out with something missing.
+- **Late reminders tell the time, not a countdown.** A reminder that arrives late says "School run at 09:00" or
+  "School run started at 09:00", not "in 15 minutes". Nothing is sent for an event that began more than 30 minutes
+  ago, and a delayed phone notification expires.
+- **Private outings stay private in family challenges.** A private or surprise outing counts towards a household
+  challenge as "An outing" with its date, never its name or town, unless everyone who sees the challenge can see the
+  plan. Changing "We went" to "Didn't go" and back counts the final answer once, and two people marking the same
+  trip count once. "12 dates this year" is for grown-ups only, and children no longer get controls they cannot use.
+- **The public demo is safe to explore.** Phone numbers on the demo are plain text (calls disabled), and the
+  emergency page says its address is a sample. Real households keep their call links.
+- **Discover's one-card-per-film, refined.** By date, each card leads with its earliest showing and cards are in time
+  order. Different events that share a name (a library workshop and a film) are no longer merged. Every showing keeps
+  its own format, time, venue, town, price and source. Cards with several showings have **Choose showing**, so Add,
+  Save and Hide act on the one you pick; **Hide all** is one step and can be undone.
+
+**Easier to use every day**
+
+- **Today:** your next appointment sits under the greeting ("18:30 · Family film night · In 1 hour"), with all-day
+  notes on their own line and "Tomorrow" once today's last event has started. Dinner preparation reads "Defrost
+  chicken breasts" on its own line. On small phones the header shows just the household icon.
+- **Children:** Today keeps the trip countdown and packing, and leaves passports and payments to the grown-ups.
+  Unfinished chores come first; a ticked chore stays a few seconds for Undo, then moves to a small "Done" group.
+  A child's Our home menu item reads **Emergency help**.
+- **Plan my day:** the prompt comes first, with **Continue your plan** when you have a draft; family challenges and
+  memories fold away below. Dates read "Sat 19 Dec", times and distances follow your household settings, and children
+  get their own example and are told when a grown-up needs to add a plan to the calendar.
+- **Ember and plan prices** say "£28 for four", "About £28 for four" or "Price not listed", and what a total leaves
+  out. Ember explains a day it assumed.
+- **Wall display:** the Today count and Ember's briefing agree ("3 timed · 1 all day"), "No more timed events" once
+  they are over (never "all done" while an all-day item shows), tomorrow's first appointment leads in the evening
+  with a "Get ready" line for list items due tomorrow, long shopping names wrap, and tapping the top corner (or
+  pressing "i") shows when the board last updated.
+- **Calendar:** extra categories sit behind **Filters (n)** with Reset, Month, Week and Agenda are easier to tap on a
+  phone, and clicking a busy day shows every event in full.
+- **Discover:** Search, Today, This weekend and Pick dates up front, the rest under **All filters** with a count and
+  Clear all. Coming back from an event keeps your place, and an empty list offers to widen the dates.
+- **Our home** separates **Needs attention** (overdue first) from a quieter **Coming up**.
+- **The demo household** no longer has school runs or a bake sale at Christmas, and has a Sunday roast.
+- Plan my day is listed as a Free feature in the edition comparison.
+
 **One card per film or show in Discover**
 
 - **No more pages of the same film.** When a film, class or show is listed at several venues (or on several days),
