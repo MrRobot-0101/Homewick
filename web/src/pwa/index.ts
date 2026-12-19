@@ -445,6 +445,45 @@ export async function subscribeToPush(): Promise<void> {
   }
 }
 
+/** This device's push address, when it has one. */
+export async function currentPushEndpoint(): Promise<string | null> {
+  if (!hasServiceWorker()) return null;
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  const sub = await reg?.pushManager.getSubscription().catch(() => null);
+  return sub?.endpoint ?? null;
+}
+
+/**
+ * Start this device's push subscription again from scratch: used when the server says its record is missing, the
+ * push service has dropped it, or it was made with an older key. Permission is already granted, so nothing prompts.
+ */
+export async function renewPushSubscription(): Promise<void> {
+  const reg = await activeRegistration();
+  if (!reg) throw new PushError('not-ready', 'Still getting ready. Try again in a moment.');
+  const old = await reg.pushManager.getSubscription().catch(() => null);
+  if (old) {
+    await forgetSubscription(old.endpoint).catch(() => undefined);
+    await old.unsubscribe().catch(() => undefined);
+  }
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: await serverKey() });
+  await saveSubscription(sub);
+}
+
+/** Who runs the push service at this address, in words. */
+export function pushServiceName(endpoint: string | null): string {
+  let host = '';
+  try {
+    host = endpoint ? new URL(endpoint).hostname : '';
+  } catch {
+    /* unknown */
+  }
+  if (host.endsWith('googleapis.com')) return 'Google’s notification service';
+  if (host.endsWith('apple.com')) return 'Apple’s notification service';
+  if (host.endsWith('mozilla.com')) return 'Firefox’s notification service';
+  if (host.endsWith('windows.com')) return 'Microsoft’s notification service';
+  return 'the phone’s notification service';
+}
+
 /** Turn push off for this device (other devices are unaffected). */
 export async function unsubscribeFromPush(): Promise<void> {
   if (!hasServiceWorker()) return;

@@ -1231,6 +1231,27 @@ export interface UpcomingReminder {
   fireAt: IsoDateTime;
 }
 
+/**
+ * What happened to a test push (POST /api/notifications/test), for the device that asked when it sends its address:
+ *  - sent: the push service accepted it.
+ *  - missing: the server has no live record of this device (it signed out, or the record was removed).
+ *  - expired: the push service says this device's subscription has gone; the record has been removed.
+ *  - rejected: the push service refused the server's credentials for this subscription (it was made with an older key).
+ *  - failed: the server couldn't reach the push service, or it gave another error.
+ *  - demo: a demo server never sends notifications.
+ */
+export type PushTestOutcome = 'sent' | 'missing' | 'expired' | 'rejected' | 'failed' | 'demo';
+
+export interface PushTestResult {
+  ok: true;
+  /** Devices the push service accepted the test for. */
+  devices: number;
+  /** Devices it could not be delivered to. */
+  failed: number;
+  /** Only when the request named this device's address. */
+  thisDevice?: PushTestOutcome;
+}
+
 /* ──────────────────────────────── Realtime ──────────────────────────────── */
 
 /**

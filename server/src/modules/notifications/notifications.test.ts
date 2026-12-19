@@ -422,11 +422,34 @@ describe('feed', () => {
     await subscribe(t.cookie, 'alex-phone');
     const res = await as(sam.cookie, 'POST', '/api/notifications/test');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, devices: 1 });
+    expect(res.body).toEqual({ ok: true, devices: 1, failed: 0 });
     expect(pushedTo()).toEqual(['sam-phone']);
     expect(pushes()[0].payload.kind).toBe('system');
     expect(await feed(sam.cookie)).toHaveLength(1);
     expect(await feed(t.cookie)).toHaveLength(0);
+  });
+
+  it('says what happened to the test on the device that asked', async () => {
+    await subscribe(sam.cookie, 'sam-phone');
+    const endpoint = subscription('sam-phone').endpoint;
+    const test = async (ep: string) => (await as(sam.cookie, 'POST', '/api/notifications/test', { endpoint: ep })).body;
+
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 1, failed: 0, thisDevice: 'sent' });
+    // A device the server has no record of (here: never saved) is "missing", so the page can set it up again.
+    expect((await test('https://fcm.googleapis.com/fcm/send/other')).thisDevice).toBe('missing');
+
+    // The push service refused the key the subscription was made with: the device can subscribe again.
+    push.sendNotification.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { statusCode: 403 }));
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 0, failed: 1, thisDevice: 'rejected' });
+
+    // The server couldn't reach the push service.
+    push.sendNotification.mockRejectedValueOnce(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }));
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 0, failed: 1, thisDevice: 'failed' });
+
+    // The push service says the subscription has gone: it is removed and reported as expired.
+    push.sendNotification.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 }));
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 0, failed: 0, thisDevice: 'expired' });
+    expect((await test(endpoint)).thisDevice).toBe('missing');
   });
 
   it('prunes notifications after about 60 days', async () => {
@@ -716,5 +739,45 @@ describe('the minute job', () => {
     const due = await runReminderTick(t.app, new Date('2026-06-10T14:00:00.000Z')); // eight hours later
     expect(due.map((r) => r.id)).toEqual(['event:recent:2026-06-10T13:50:00.000Z:0']);
     expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Just missed started at 14:50']);
+  });
+});
+
+describe('push relay (HOMEWICK_PUSH_PROXY)', () => {
+  it('accepts only a plain http://host:port address', async () => {
+    const { pushProxy } = await import('./service.js');
+    expect(pushProxy('http://172.29.240.33:18393')).toBe('http://172.29.240.33:18393');
+    expect(pushProxy(' http://relay.local:18393/ ')).toBe('http://relay.local:18393');
+    expect(pushProxy(undefined)).toBeNull();
+    expect(pushProxy('')).toBeNull();
+    expect(pushProxy('https://172.29.240.33:18393')).toBeNull();
+    expect(pushProxy('http://172.29.240.33')).toBeNull();
+    expect(pushProxy('http://user:pw@172.29.240.33:18393')).toBeNull();
+    expect(pushProxy('http://172.29.240.33:18393/path')).toBeNull();
+    expect(pushProxy('socks5://172.29.240.33:1080')).toBeNull();
+    expect(pushProxy('not a url')).toBeNull();
+  });
+
+  it('sends through the relay when set, and directly (guarded agent) when not', async () => {
+    await subscribe(sam.cookie, 'sam');
+    await send({ kind: 'system', title: 'Direct', body: '', url: '/', memberIds: [sam.member.id] });
+    await settle();
+    const direct = push.sendNotification.mock.calls.at(-1)![2] as { proxy?: string; agent?: unknown };
+    expect(direct.proxy).toBeUndefined();
+    expect(direct.agent).toBeDefined();
+    await t.close();
+
+    process.env.HOMEWICK_PUSH_PROXY = 'http://172.29.240.33:18393';
+    try {
+      t = await createTestApp();
+      const ren = await t.addMember({ name: 'Ren', role: 'adult' });
+      await subscribe(ren.cookie, 'ren');
+      await send({ kind: 'system', title: 'Relayed', body: '', url: '/', memberIds: [ren.member.id] });
+      await settle();
+      const relayed = push.sendNotification.mock.calls.at(-1)![2] as { proxy?: string; agent?: unknown };
+      expect(relayed.proxy).toBe('http://172.29.240.33:18393');
+      expect(relayed.agent).toBeUndefined();
+    } finally {
+      delete process.env.HOMEWICK_PUSH_PROXY;
+    }
   });
 });

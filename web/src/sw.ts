@@ -123,7 +123,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title || 'Homewick', {
       body: payload.body ?? '',
-      icon: '/icons/icon-192.png',
+      // Full-bleed tile: Android crops the large icon to a circle, which the rounded home-screen tile does not survive well.
+      icon: '/icons/notification-192.png',
       badge: '/icons/badge-96.png',
       // One system notification per Homewick notification: a re-delivery replaces rather than stacks.
       tag: data.id ? `homewick-${data.id}` : undefined,

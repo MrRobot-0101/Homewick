@@ -42,11 +42,17 @@ export interface PushPayload {
   id: string;
 }
 
+/** One subscription's push: accepted, gone (404/410, deleted), credentials refused (401/403) or another failure. */
+export type PushResult = 'sent' | 'pruned' | 'rejected' | 'failed';
+
 export interface PushOutcome {
   sent: number;
   /** Subscriptions the push service reported as gone (404/410); they have been deleted. */
   pruned: number;
+  /** Includes credentials refused. */
   failed: number;
+  /** Each subscription's result, by its address. */
+  byEndpoint: Map<string, PushResult>;
 }
 
 export interface DispatchResult {
@@ -98,6 +104,24 @@ function vapidSubject(app: FastifyInstance): string {
   return 'mailto:homewick@homewick.invalid';
 }
 
+/**
+ * Homewick Cloud households have no direct internet access: the engine gives each one a relay to a push-only proxy
+ * on the host (`HOMEWICK_PUSH_PROXY=http://<gateway>:<port>`), which allows only the browser makers' push services
+ * on port 443. Push uses it when set; nothing else does. Only a plain http:// proxy address with a port is accepted:
+ * anything else is ignored (and logged), so a mistyped value cannot point pushes somewhere unexpected.
+ */
+export function pushProxy(raw = process.env.HOMEWICK_PUSH_PROXY): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'http:' || !u.hostname || !u.port || u.username || u.password || (u.pathname !== '/' && u.pathname !== '')) return null;
+    return `http://${u.host}`;
+  } catch {
+    return null;
+  }
+}
+
 function loadOrCreateVapid(store: Store): VapidKeys {
   const existing = store.getVapid();
   if (existing) return existing;
@@ -138,8 +162,11 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
 
   // Pushes are only ever sent over connections whose address was checked: the push service's name must resolve to public addresses.
   const agent = new https.Agent({ lookup: guardedLookup as never });
+  // Through the host's push relay instead (Homewick Cloud): it resolves the name and applies the same public-address rule.
+  const proxy = pushProxy();
+  if (process.env.HOMEWICK_PUSH_PROXY?.trim() && !proxy) app.log.warn('HOMEWICK_PUSH_PROXY is not an http://host:port address; sending push directly');
 
-  async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high', ttl: number): Promise<'sent' | 'pruned' | 'failed'> {
+  async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high', ttl: number): Promise<PushResult> {
     // A subscription saved before addresses were limited to the browser makers' push services is dropped, never sent to.
     if (!isPushEndpoint(sub.endpoint)) {
       bookkeeping('prune', () => store.deleteSubscription(sub.id));
@@ -151,7 +178,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
         TTL: ttl,
         urgency,
         timeout: PUSH_TIMEOUT_MS,
-        agent,
+        ...(proxy ? { proxy } : { agent }),
       });
       bookkeeping('touch', () => store.touchSubscription(sub.id, nowIso()));
       return 'sent';
@@ -163,17 +190,20 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
         return 'pruned';
       }
       app.log.warn({ err, status, endpoint: hostOf(sub.endpoint) }, 'web push failed');
-      return 'failed';
+      // 401/403: the push service refused this server's key for the subscription (made with an older key). The device
+      // can fix that by subscribing again; anything else is the server's connection or the push service.
+      return status === 401 || status === 403 ? 'rejected' : 'failed';
     }
   }
 
   function pushAll(jobs: { sub: SubscriptionRow; payload: PushPayload }[], urgency: 'normal' | 'high', ttl: number): Promise<PushOutcome> {
-    const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0 };
+    const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0, byEndpoint: new Map() };
     if (!jobs.length) return Promise.resolve(outcome);
     const p = Promise.all(
       jobs.map(async ({ sub, payload }) => {
         const result = await pushOne(sub, JSON.stringify(payload), urgency, ttl).catch(() => 'failed' as const);
-        outcome[result] += 1;
+        outcome[result === 'rejected' ? 'failed' : result] += 1;
+        outcome.byEndpoint.set(sub.endpoint, result);
       }),
     ).then(
       () => outcome,
