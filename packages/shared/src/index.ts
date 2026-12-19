@@ -568,6 +568,18 @@ export interface CalendarEvent {
   /** Album of photos attached to this event, if any. */
   albumId: ID | null;
   /**
+   * The exact place, when one was picked on the map. `location` stays the words people see (the place's name, or
+   * its address); this adds where it really is. Null for a typed location, and always for feed and birthday events.
+   */
+  place: EventPlace | null;
+  /** People coming who aren't in the household, from the household's saved guests (see `Guest`). */
+  guestIds: ID[];
+  /**
+   * A group booking: what it costs and who pays what. Null when the event isn't one (the "Group booking" tick is
+   * off). Grown-ups only: always null for children and wall displays, as trip costs are.
+   */
+  booking: GroupBooking | null;
+  /**
    * "local" for events made in Homewick; "feed" for read-only events imported from a subscribed calendar;
    * "birthday" for read-only virtual yearly events generated from member birthdays (id `birthday-<memberId>`).
    */
@@ -600,10 +612,137 @@ export interface EventOccurrence extends CalendarEvent {
 export type EventInput = Partial<
   Pick<
     CalendarEvent,
-    'description' | 'location' | 'categoryId' | 'memberIds' | 'allDay' | 'rrule' | 'reminders' | 'albumId'
+    'description' | 'location' | 'categoryId' | 'memberIds' | 'allDay' | 'rrule' | 'reminders' | 'albumId' | 'place' | 'guestIds'
   >
 > &
-  Pick<CalendarEvent, 'title' | 'start' | 'end'>;
+  Pick<CalendarEvent, 'title' | 'start' | 'end'> & {
+    /** Null turns the group booking off (its shares are removed). Grown-ups only: a child's request may not set it. */
+    booking?: GroupBookingInput | null;
+  };
+
+/* ─────────────────────────── Places, guests and shared costs ─────────────────────────── */
+
+/** An exact place, chosen from a map search or by dropping a pin. */
+export interface EventPlace {
+  /** What people call it, e.g. "Center Parcs Longleat Forest". For a dropped pin, the nearest address or "Pinned place". */
+  name: string;
+  /** The full address on one line, e.g. "Center Parcs, Warminster, BA12 7PU, United Kingdom". May be empty for a pin. */
+  address: string;
+  /** WGS84, rounded to 6 decimal places (about 10 cm) by the server. */
+  lat: number;
+  lon: number;
+  /** "search": a result from the place search. "pin": placed or moved by hand on the map. */
+  source: 'search' | 'pin';
+  /** The OpenStreetMap object a search result came from, e.g. "way/24365411". Null for a pin. */
+  osmRef: string | null;
+}
+
+/**
+ * GET /api/places/search?q=<text> → PlaceSearchResult[] (signed-in members, not displays; at most 8, best first).
+ * Searches the place-search provider (OpenStreetMap Nominatim) for a name or address, preferring the household's
+ * country. Searches only when asked (never as people type), at most one request a second for the whole server, cached.
+ * 503 { error, code: 'provider-off' } while the provider is switched off or not allowed on this server.
+ *
+ * GET /api/places/reverse?lat=&lon= → PlaceSearchResult | null: the nearest address to a dropped pin. Same rules.
+ *
+ * GET /api/map/status → MapStatus: whether search and the map can be shown, and the credit to show.
+ * GET /api/map/tiles/:z/:x/:y.png → a 256 px map tile, fetched by this server from the map-tile provider and cached,
+ * so the household's address and the person's IP never reach the provider. 404 while maps are off.
+ */
+export interface PlaceSearchResult {
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+  osmRef: string | null;
+  /** A short kind in words, e.g. "Holiday park", "Train station", "House". Empty when unknown. */
+  kind: string;
+}
+
+export interface MapStatus {
+  /** Place search can run (provider on and allowed). */
+  search: boolean;
+  /** Map tiles can be shown. False until an admin switches the map provider on (Settings → Integrations). */
+  tiles: boolean;
+  /** Credits to show on the map and under search results, e.g. "© OpenStreetMap contributors". */
+  attribution: { text: string; url: string }[];
+  /** Highest zoom the tile provider serves. */
+  maxZoom: number;
+}
+
+/**
+ * Someone who isn't in the household but comes along to things: grandparents, friends, a child's best mate.
+ * Saved for the household so they can be picked again and included in shared costs. A name only: no contact details.
+ *
+ *   GET    /api/guests              (adults and children; not displays)  → Guest[] (by name)
+ *   POST   /api/guests              (adult, GuestInput)                  → Guest
+ *   PATCH  /api/guests/:id          (adult, Partial<GuestInput>)         → Guest
+ *   DELETE /api/guests/:id          (adult)                              → { ok: true }
+ * Removing a guest takes them off every event. Their shares in costs stay as history, with `guestId` null and the
+ * name kept. Realtime topic "guests" (and "events" / "trips" when those change).
+ */
+export interface Guest {
+  id: ID;
+  /** "Nan", "The Smiths", "Ava (Sam's friend)". 1–60 characters, unique in the household ignoring case. */
+  name: string;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+export type GuestInput = Pick<Guest, 'name'>;
+
+/** One person's part of a shared cost: a household member or a saved guest. */
+export interface BookingShare {
+  /** Exactly one of `memberId` / `guestId` is set, except for a removed guest's share (both null). */
+  memberId: ID | null;
+  guestId: ID | null;
+  /** The person's name when the share was last saved, so history still reads after someone is removed. */
+  name: string;
+  /** Their part, in pounds (2 decimal places). */
+  amount: number;
+  /** They have paid their part. */
+  paid: boolean;
+  paidAt: IsoDateTime | null;
+}
+
+/**
+ * How a cost is split. "equal": the server divides the total evenly, giving leftover pennies to the first people.
+ * "custom": each amount is set by hand and they must add up to the total, to the penny.
+ */
+export interface CostSplit {
+  split: 'equal' | 'custom';
+  shares: BookingShare[];
+  /** When everyone should have paid by. Null when not said. */
+  dueBy: IsoDate | null;
+  /** Worked out by the server. */
+  paidTotal: number;
+  outstanding: number;
+}
+
+/** A group booking on a calendar event: the whole cost, who booked it, and each person's share. */
+export interface GroupBooking extends CostSplit {
+  /** Total in pounds, 0.01 to 1,000,000. */
+  total: number;
+  /** The household member who paid up front and is owed the shares. Null when not said. */
+  bookedBy: ID | null;
+}
+
+export interface BookingShareInput {
+  memberId?: ID | null;
+  guestId?: ID | null;
+  /** Required for "custom"; ignored for "equal". */
+  amount?: number;
+  paid?: boolean;
+}
+export interface CostSplitInput {
+  split: 'equal' | 'custom';
+  /** 1–50 people, each at most once. */
+  shares: BookingShareInput[];
+  dueBy?: IsoDate | null;
+}
+export interface GroupBookingInput extends CostSplitInput {
+  total: number;
+  bookedBy?: ID | null;
+}
 
 /** A subscribed external calendar (ICS URL), re-imported periodically. */
 export interface CalendarFeed {
