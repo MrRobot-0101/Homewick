@@ -1,5 +1,15 @@
 # What's new in Homewick
 
+## Unreleased
+
+**Areas you switch off stay out of the way**
+
+- **Today's shortcuts follow the areas switch.** With Photos off there is no **Add photos**, and with Lists off no
+  **Add to list**. The shortcuts tidy into two or three tiles.
+- **Nothing else points into a switched-off area either.** That covers search results, Ember's suggested
+  questions and action buttons, Discover's settings pages, an event's photo album link, and Discover plan links to
+  Photos, Trips and Occasions.
+
 ## 0.9.6
 
 **Phone notifications**
