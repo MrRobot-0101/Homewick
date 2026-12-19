@@ -13,6 +13,13 @@
   wait rather than go out with something missing.
 - **Reminders stay accurate when a phone reconnects.** The notification feed and phone alerts include the local
   date and time. Timed reminders expire 30 minutes after the start.
+- **Send a test fixes what it can and says what it can't.** If the server has lost track of this phone, the push
+  service has dropped it, or it was set up with an older key, the test sets notifications up again by itself and
+  tries once more. If the Homewick server can't reach the phone's notification service (Google, Apple, Firefox or
+  Microsoft), it now says that, instead of asking you to turn notifications off and on. The demo says it doesn't
+  send notifications.
+- **Home-screen shortcuts have the Homewick icon.** Add event, Shopping list and Ask Ember no longer show as white
+  squares on Android. The icons appear once Android refreshes the installed app, which can take a day.
 - **Today opens the right repeat.** Quick Add understands "quarter to 8am" and "half past 6pm" and keeps the
   end date even after an exclusion. The home icon stays visible on very small phones.
 - **Ember reports calendar outages** and retries. Overnight appointments count on each day they touch.

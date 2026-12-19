@@ -42,11 +42,17 @@ export interface PushPayload {
   id: string;
 }
 
+/** One subscription's push: accepted, gone (404/410, deleted), credentials refused (401/403) or another failure. */
+export type PushResult = 'sent' | 'pruned' | 'rejected' | 'failed';
+
 export interface PushOutcome {
   sent: number;
   /** Subscriptions the push service reported as gone (404/410); they have been deleted. */
   pruned: number;
+  /** Includes credentials refused. */
   failed: number;
+  /** Each subscription's result, by its address. */
+  byEndpoint: Map<string, PushResult>;
 }
 
 export interface DispatchResult {
@@ -139,7 +145,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
   // Pushes are only ever sent over connections whose address was checked: the push service's name must resolve to public addresses.
   const agent = new https.Agent({ lookup: guardedLookup as never });
 
-  async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high', ttl: number): Promise<'sent' | 'pruned' | 'failed'> {
+  async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high', ttl: number): Promise<PushResult> {
     // A subscription saved before addresses were limited to the browser makers' push services is dropped, never sent to.
     if (!isPushEndpoint(sub.endpoint)) {
       bookkeeping('prune', () => store.deleteSubscription(sub.id));
@@ -163,17 +169,20 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
         return 'pruned';
       }
       app.log.warn({ err, status, endpoint: hostOf(sub.endpoint) }, 'web push failed');
-      return 'failed';
+      // 401/403: the push service refused this server's key for the subscription (made with an older key). The device
+      // can fix that by subscribing again; anything else is the server's connection or the push service.
+      return status === 401 || status === 403 ? 'rejected' : 'failed';
     }
   }
 
   function pushAll(jobs: { sub: SubscriptionRow; payload: PushPayload }[], urgency: 'normal' | 'high', ttl: number): Promise<PushOutcome> {
-    const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0 };
+    const outcome: PushOutcome = { sent: 0, pruned: 0, failed: 0, byEndpoint: new Map() };
     if (!jobs.length) return Promise.resolve(outcome);
     const p = Promise.all(
       jobs.map(async ({ sub, payload }) => {
         const result = await pushOne(sub, JSON.stringify(payload), urgency, ttl).catch(() => 'failed' as const);
-        outcome[result] += 1;
+        outcome[result === 'rejected' ? 'failed' : result] += 1;
+        outcome.byEndpoint.set(sub.endpoint, result);
       }),
     ).then(
       () => outcome,

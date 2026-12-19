@@ -422,11 +422,34 @@ describe('feed', () => {
     await subscribe(t.cookie, 'alex-phone');
     const res = await as(sam.cookie, 'POST', '/api/notifications/test');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, devices: 1 });
+    expect(res.body).toEqual({ ok: true, devices: 1, failed: 0 });
     expect(pushedTo()).toEqual(['sam-phone']);
     expect(pushes()[0].payload.kind).toBe('system');
     expect(await feed(sam.cookie)).toHaveLength(1);
     expect(await feed(t.cookie)).toHaveLength(0);
+  });
+
+  it('says what happened to the test on the device that asked', async () => {
+    await subscribe(sam.cookie, 'sam-phone');
+    const endpoint = subscription('sam-phone').endpoint;
+    const test = async (ep: string) => (await as(sam.cookie, 'POST', '/api/notifications/test', { endpoint: ep })).body;
+
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 1, failed: 0, thisDevice: 'sent' });
+    // A device the server has no record of (here: never saved) is "missing", so the page can set it up again.
+    expect((await test('https://fcm.googleapis.com/fcm/send/other')).thisDevice).toBe('missing');
+
+    // The push service refused the key the subscription was made with: the device can subscribe again.
+    push.sendNotification.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { statusCode: 403 }));
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 0, failed: 1, thisDevice: 'rejected' });
+
+    // The server couldn't reach the push service.
+    push.sendNotification.mockRejectedValueOnce(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }));
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 0, failed: 1, thisDevice: 'failed' });
+
+    // The push service says the subscription has gone: it is removed and reported as expired.
+    push.sendNotification.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 }));
+    expect(await test(endpoint)).toEqual({ ok: true, devices: 0, failed: 0, thisDevice: 'expired' });
+    expect((await test(endpoint)).thisDevice).toBe('missing');
   });
 
   it('prunes notifications after about 60 days', async () => {

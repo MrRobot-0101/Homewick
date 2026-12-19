@@ -3,11 +3,22 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellOff, BellRing, Download, Info, Send, ShieldAlert, Smartphone, TriangleAlert } from 'lucide-react';
 import clsx from 'clsx';
-import type { ModuleKey, NotificationPrefs } from '@homewick/shared';
+import type { ModuleKey, NotificationPrefs, PushTestResult } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useSettings } from '../../lib/hooks';
-import { getPushStatus, isIos, PushError, subscribeToPush, unsubscribeFromPush, useInstallPrompt, type PushStatus } from '../../pwa';
+import {
+  currentPushEndpoint,
+  getPushStatus,
+  isIos,
+  PushError,
+  pushServiceName,
+  renewPushSubscription,
+  subscribeToPush,
+  unsubscribeFromPush,
+  useInstallPrompt,
+  type PushStatus,
+} from '../../pwa';
 import { Button, LoadingBlock, Spinner, Switch, TextInput, toast, toastError } from '../../ui';
 import { SettingsSection } from '../settings/SettingsSection';
 import { notificationKeys } from './data';
@@ -24,6 +35,25 @@ export function NotificationSettings() {
 }
 
 /* ───────────────────────────── This device ───────────────────────────── */
+
+const REPAIRABLE = new Set(['missing', 'expired', 'rejected']);
+
+/**
+ * Send a test to this device. When the server has no working record of it (signed out, dropped by the push service,
+ * or made with an older key) the subscription is started again once and the test repeated, so "turn it off and on"
+ * is done for you.
+ */
+async function sendTestPush(): Promise<{ res: PushTestResult; endpoint: string | null }> {
+  const send = (endpoint: string | null) => api.post<PushTestResult>('/api/notifications/test', endpoint ? { endpoint } : {});
+  let endpoint = await currentPushEndpoint();
+  let res = await send(endpoint);
+  if (res.thisDevice && REPAIRABLE.has(res.thisDevice)) {
+    await renewPushSubscription();
+    endpoint = await currentPushEndpoint();
+    res = await send(endpoint);
+  }
+  return { res, endpoint };
+}
 
 type Tone = 'on' | 'off' | 'warn' | 'info';
 
@@ -72,12 +102,17 @@ function DeviceSection() {
     onSettled: refresh,
   });
   const test = useMutation({
-    mutationFn: () => api.post<{ ok: true; devices: number }>('/api/notifications/test'),
-    onSuccess: (res) =>
-      res.devices > 0
-        ? toast('Test sent', 'success')
-        : toast("Couldn't reach this device. Turn notifications off and on again.", 'error'),
+    mutationFn: sendTestPush,
+    onSuccess: ({ res, endpoint }) => {
+      const outcome = res.thisDevice ?? (res.devices > 0 ? 'sent' : 'missing');
+      if (outcome === 'sent') toast('Test sent', 'success');
+      else if (outcome === 'demo') toast('The demo doesn’t send notifications. They work on your own Homewick.', 'info');
+      else if (outcome === 'failed')
+        toast(`Homewick couldn’t reach ${pushServiceName(endpoint)}. Check your Homewick server is online and can reach the internet, then try again.`, 'error');
+      else toast("Couldn't set this device up for notifications. Turn notifications off and on again.", 'error');
+    },
     onError: toastError,
+    onSettled: refresh,
   });
   const install = useMutation({
     mutationFn: promptInstall,

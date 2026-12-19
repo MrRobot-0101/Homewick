@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AppNotification, NotificationPrefs, UpcomingReminder } from '@homewick/shared';
+import type { AppNotification, NotificationPrefs, PushTestResult, UpcomingReminder } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
 import type { AuthContext } from '../../core/types.js';
 import { forbidden, nowIso, parse } from '../../core/util.js';
@@ -56,6 +56,7 @@ const subscribeSchema = z.object({
 const ownsSubscription = (sub: SubscriptionRow, auth: AuthContext): boolean => (sub.member_id !== null && sub.member_id === auth.memberId) || sub.session_id === auth.sessionId;
 
 const endpointSchema = z.object({ endpoint: z.string().min(1).max(2048) });
+const testSchema = z.object({ endpoint: z.string().min(1).max(2048).optional() });
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(64)).max(500).optional() });
 
 const clampInt = (raw: unknown, fallback: number, min: number, max: number): number => {
@@ -159,8 +160,13 @@ const mod: HomewickModule = {
       );
     });
 
-    app.post('/api/notifications/test', async (req): Promise<{ ok: true; devices: number }> => {
+    // The page sends this device's address so it can be told what happened to its own push, and put it right.
+    app.post('/api/notifications/test', async (req): Promise<PushTestResult> => {
       const memberId = req.auth!.memberId!;
+      const { endpoint } = parse(testSchema, req.body ?? {});
+      // A demo server blocks every outside connection, so a push could never leave it.
+      if (app.config.demo) return { ok: true, devices: 0, failed: 0, ...(endpoint ? { thisDevice: 'demo' as const } : {}) };
+      const known = endpoint ? store.memberSubscriptions(memberId, nowIso()).some((s) => s.endpoint === endpoint) : false;
       const { pushed } = rt.dispatch({
         kind: 'system',
         title: 'Homewick is all set',
@@ -169,7 +175,12 @@ const mod: HomewickModule = {
         memberIds: [memberId],
       });
       const outcome = await pushed;
-      return { ok: true, devices: outcome.sent };
+      const result: PushTestResult = { ok: true, devices: outcome.sent, failed: outcome.failed };
+      if (endpoint) {
+        const own = known ? outcome.byEndpoint.get(endpoint) : undefined;
+        result.thisDevice = !own ? 'missing' : own === 'pruned' ? 'expired' : own;
+      }
+      return result;
     });
 
     /* ───────────── Jobs ───────────── */

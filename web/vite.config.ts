@@ -16,6 +16,12 @@ const api = process.env.HOMEWICK_API ?? process.env.HEARTH_API ?? 'http://localh
 const browsers = ['chrome89', 'edge89', 'firefox89', 'safari15'];
 const src = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
+const shortcutIcons = [
+  { src: '/icons/shortcut-96.png', sizes: '96x96', type: 'image/png' },
+  { src: '/icons/shortcut-192.png', sizes: '192x192', type: 'image/png' },
+  { src: '/icons/shortcut-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+];
+
 export default defineConfig({
   plugins: [
     react(),
@@ -47,10 +53,11 @@ export default defineConfig({
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Without icons Android draws each shortcut as a plain white square. The maskable one is preferred where supported.
         shortcuts: [
-          { name: 'Add event', url: '/calendar?new=1' },
-          { name: 'Shopping list', url: '/lists?type=shopping' },
-          { name: 'Ask Ember', url: '/assistant' },
+          { name: 'Add event', url: '/calendar?new=1', icons: shortcutIcons },
+          { name: 'Shopping list', url: '/lists?type=shopping', icons: shortcutIcons },
+          { name: 'Ask Ember', url: '/assistant', icons: shortcutIcons },
         ],
         share_target: {
           action: '/share-target',
