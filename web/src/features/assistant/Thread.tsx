@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
+import { moduleOfPath, useModuleEnabled } from '../../shell/areas';
 import { format, isSameDay, isToday, isYesterday } from 'date-fns';
 import { BellRing, CalendarDays, Check, ChevronRight, CircleAlert, ExternalLink, ListChecks, RotateCcw, ShieldCheck, Sparkles, SprayCan, X, type LucideIcon } from 'lucide-react';
 import type { AssistantAction, ChatMessage } from '@homewick/shared';
@@ -20,10 +21,13 @@ const ACTION_ICONS: Record<AssistantAction['kind'], LucideIcon> = {
 
 /** Something Ember did, as a tappable chip: in-app paths go through the router, web links open in a new tab. */
 function ActionChip({ action }: { action: AssistantAction }) {
+  const enabled = useModuleEnabled();
   const Icon = ACTION_ICONS[action.kind] ?? Sparkles;
   const url = action.url?.trim() ?? '';
   const external = /^https?:\/\//i.test(url);
-  const internal = !external && url.startsWith('/') && !url.startsWith('//');
+  // A link into an area that has since been switched off would only lead to "not available": show it as plain text.
+  const target = url.startsWith('/') ? moduleOfPath(url) : null;
+  const internal = !external && url.startsWith('/') && !url.startsWith('//') && !(target && !enabled(target));
   const body = (
     <>
       <span className="ember-action__icon">
