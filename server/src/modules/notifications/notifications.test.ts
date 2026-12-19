@@ -741,3 +741,43 @@ describe('the minute job', () => {
     expect((await feed(t.cookie)).map((n) => n.title)).toEqual(['Just missed started at 14:50']);
   });
 });
+
+describe('push relay (HOMEWICK_PUSH_PROXY)', () => {
+  it('accepts only a plain http://host:port address', async () => {
+    const { pushProxy } = await import('./service.js');
+    expect(pushProxy('http://172.29.240.33:18393')).toBe('http://172.29.240.33:18393');
+    expect(pushProxy(' http://relay.local:18393/ ')).toBe('http://relay.local:18393');
+    expect(pushProxy(undefined)).toBeNull();
+    expect(pushProxy('')).toBeNull();
+    expect(pushProxy('https://172.29.240.33:18393')).toBeNull();
+    expect(pushProxy('http://172.29.240.33')).toBeNull();
+    expect(pushProxy('http://user:pw@172.29.240.33:18393')).toBeNull();
+    expect(pushProxy('http://172.29.240.33:18393/path')).toBeNull();
+    expect(pushProxy('socks5://172.29.240.33:1080')).toBeNull();
+    expect(pushProxy('not a url')).toBeNull();
+  });
+
+  it('sends through the relay when set, and directly (guarded agent) when not', async () => {
+    await subscribe(sam.cookie, 'sam');
+    await send({ kind: 'system', title: 'Direct', body: '', url: '/', memberIds: [sam.member.id] });
+    await settle();
+    const direct = push.sendNotification.mock.calls.at(-1)![2] as { proxy?: string; agent?: unknown };
+    expect(direct.proxy).toBeUndefined();
+    expect(direct.agent).toBeDefined();
+    await t.close();
+
+    process.env.HOMEWICK_PUSH_PROXY = 'http://172.29.240.33:18393';
+    try {
+      t = await createTestApp();
+      const ren = await t.addMember({ name: 'Ren', role: 'adult' });
+      await subscribe(ren.cookie, 'ren');
+      await send({ kind: 'system', title: 'Relayed', body: '', url: '/', memberIds: [ren.member.id] });
+      await settle();
+      const relayed = push.sendNotification.mock.calls.at(-1)![2] as { proxy?: string; agent?: unknown };
+      expect(relayed.proxy).toBe('http://172.29.240.33:18393');
+      expect(relayed.agent).toBeUndefined();
+    } finally {
+      delete process.env.HOMEWICK_PUSH_PROXY;
+    }
+  });
+});

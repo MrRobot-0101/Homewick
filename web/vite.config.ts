@@ -16,10 +16,11 @@ const api = process.env.HOMEWICK_API ?? process.env.HEARTH_API ?? 'http://localh
 const browsers = ['chrome89', 'edge89', 'firefox89', 'safari15'];
 const src = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-const shortcutIcons = [
-  { src: '/icons/shortcut-96.png', sizes: '96x96', type: 'image/png' },
-  { src: '/icons/shortcut-192.png', sizes: '192x192', type: 'image/png' },
-  { src: '/icons/shortcut-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+/** Each long-press shortcut has its own glyph (rendered by scripts/gen-icons.mjs), so Android does not draw them as white squares or three identical houses. */
+const shortcutIcons = (name: 'event' | 'shopping' | 'ember') => [
+  { src: `/icons/shortcut-${name}-96.png`, sizes: '96x96', type: 'image/png' },
+  { src: `/icons/shortcut-${name}-192.png`, sizes: '192x192', type: 'image/png' },
+  { src: `/icons/shortcut-${name}-maskable-192.png`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
 ];
 
 export default defineConfig({
@@ -55,9 +56,9 @@ export default defineConfig({
         ],
         // Without icons Android draws each shortcut as a plain white square. The maskable one is preferred where supported.
         shortcuts: [
-          { name: 'Add event', url: '/calendar?new=1', icons: shortcutIcons },
-          { name: 'Shopping list', url: '/lists?type=shopping', icons: shortcutIcons },
-          { name: 'Ask Ember', url: '/assistant', icons: shortcutIcons },
+          { name: 'Add event', url: '/calendar?new=1', icons: shortcutIcons('event') },
+          { name: 'Shopping list', url: '/lists?type=shopping', icons: shortcutIcons('shopping') },
+          { name: 'Ask Ember', url: '/assistant', icons: shortcutIcons('ember') },
         ],
         share_target: {
           action: '/share-target',

@@ -104,6 +104,24 @@ function vapidSubject(app: FastifyInstance): string {
   return 'mailto:homewick@homewick.invalid';
 }
 
+/**
+ * Homewick Cloud households have no direct internet access: the engine gives each one a relay to a push-only proxy
+ * on the host (`HOMEWICK_PUSH_PROXY=http://<gateway>:<port>`), which allows only the browser makers' push services
+ * on port 443. Push uses it when set; nothing else does. Only a plain http:// proxy address with a port is accepted:
+ * anything else is ignored (and logged), so a mistyped value cannot point pushes somewhere unexpected.
+ */
+export function pushProxy(raw = process.env.HOMEWICK_PUSH_PROXY): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'http:' || !u.hostname || !u.port || u.username || u.password || (u.pathname !== '/' && u.pathname !== '')) return null;
+    return `http://${u.host}`;
+  } catch {
+    return null;
+  }
+}
+
 function loadOrCreateVapid(store: Store): VapidKeys {
   const existing = store.getVapid();
   if (existing) return existing;
@@ -144,6 +162,9 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
 
   // Pushes are only ever sent over connections whose address was checked: the push service's name must resolve to public addresses.
   const agent = new https.Agent({ lookup: guardedLookup as never });
+  // Through the host's push relay instead (Homewick Cloud): it resolves the name and applies the same public-address rule.
+  const proxy = pushProxy();
+  if (process.env.HOMEWICK_PUSH_PROXY?.trim() && !proxy) app.log.warn('HOMEWICK_PUSH_PROXY is not an http://host:port address; sending push directly');
 
   async function pushOne(sub: SubscriptionRow, payload: string, urgency: 'normal' | 'high', ttl: number): Promise<PushResult> {
     // A subscription saved before addresses were limited to the browser makers' push services is dropped, never sent to.
@@ -157,7 +178,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
         TTL: ttl,
         urgency,
         timeout: PUSH_TIMEOUT_MS,
-        agent,
+        ...(proxy ? { proxy } : { agent }),
       });
       bookkeeping('touch', () => store.touchSubscription(sub.id, nowIso()));
       return 'sent';
