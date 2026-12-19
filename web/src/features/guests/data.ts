@@ -1,0 +1,28 @@
+import { useMemo } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Guest, GuestInput, ID } from '@homewick/shared';
+import { api } from '../../lib/api';
+
+/** The household's saved guests. The first key is the realtime topic "guests". */
+export function useGuests(): Guest[] {
+  return useQuery({ queryKey: ['guests'], queryFn: () => api.get<Guest[]>('/api/guests'), staleTime: 5 * 60_000 }).data ?? [];
+}
+
+export function useGuestMap(): Map<ID, Guest> {
+  const guests = useGuests();
+  return useMemo(() => new Map(guests.map((g) => [g.id, g])), [guests]);
+}
+
+/** Add, rename and remove guests. Removing or renaming touches events and trips too, so they refresh. */
+export function useGuestMutations() {
+  const qc = useQueryClient();
+  const settle = () => {
+    void qc.invalidateQueries({ queryKey: ['guests'] });
+    void qc.invalidateQueries({ queryKey: ['events'] });
+    void qc.invalidateQueries({ queryKey: ['trips'] });
+  };
+  const create = useMutation({ mutationFn: (input: GuestInput) => api.post<Guest>('/api/guests', input), onSuccess: settle });
+  const rename = useMutation({ mutationFn: ({ id, name }: { id: ID; name: string }) => api.patch<Guest>(`/api/guests/${encodeURIComponent(id)}`, { name }), onSuccess: settle });
+  const remove = useMutation({ mutationFn: (id: ID) => api.delete(`/api/guests/${encodeURIComponent(id)}`), onSuccess: settle });
+  return { create, rename, remove };
+}

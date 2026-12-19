@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import type { ID, TripBooking, TripBookingInput, TripBookingType, TripDetail } from '@homewick/shared';
+import { useMembers } from '../../lib/hooks';
+import { CostSplitEditor } from '../costs/CostSplitEditor';
+import { checkCost, costDraftFrom, costSplitInput, emptyCost, memberRef, type CostDraft, type PersonRef } from '../costs/costModel';
 import { Button, Field, MemberPicker, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCreateBooking, useUpdateBooking } from './api';
 import { BOOKING_TYPES, bookingMeta, isDate, parseAmount } from './format';
@@ -21,6 +24,8 @@ interface Draft {
   flightNumber: string;
   checkIn: string;
   memberIds: ID[];
+  /** Sharing the cost between people, with who has paid. */
+  split: CostDraft;
   cost: string;
   paid: string;
   balanceDueDate: string;
@@ -81,6 +86,7 @@ function blank(type: TripBookingType, trip: TripDetail): Draft {
     flightNumber: '',
     checkIn: '',
     memberIds: [],
+    split: emptyCost(),
     cost: '',
     paid: '',
     balanceDueDate: '',
@@ -106,6 +112,7 @@ const fromBooking = (b: TripBooking): Draft => ({
   flightNumber: b.flightNumber,
   checkIn: b.checkInOpensHours ? String(b.checkInOpensHours) : '',
   memberIds: b.memberIds,
+  split: costDraftFrom(b.costSplit),
   cost: amountText(b.cost),
   paid: amountText(b.paid),
   balanceDueDate: b.balanceDueDate ?? '',
@@ -123,6 +130,7 @@ export interface BookingTarget {
 export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDetail; target: BookingTarget | null; onClose: () => void; onSaved?: (b: TripBooking) => void }) {
   const create = useCreateBooking();
   const update = useUpdateBooking();
+  const members = useMembers();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [otherDay, setOtherDay] = useState(false);
@@ -137,7 +145,7 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
     setShowErrors(false);
     setDraft(b ? fromBooking(b) : null);
     setOtherDay(Boolean(b?.endDate && b.endDate !== b.startDate));
-    setMoneyOpen(Boolean(b && (b.cost !== null || b.paid || b.balanceDueDate || b.cancelBy)));
+    setMoneyOpen(Boolean(b && (b.cost !== null || b.paid || b.balanceDueDate || b.cancelBy || b.costSplit)));
     setMoreOpen(Boolean(b && (b.contactPhone || b.contactUrl || b.notes || b.memberIds.length)));
   }, [target]);
 
@@ -176,9 +184,17 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
     paid: Number.isNaN(paid) ? 'Just the number, like 300' : cost !== null && paid !== null && !Number.isNaN(cost) && paid > cost ? 'More than the total cost' : null,
     balanceDueDate: dateError(draft.balanceDueDate),
     cancelBy: dateError(draft.cancelBy),
+    // Splitting needs a cost to split, and the shares have to add up to it.
+    split: draft.split.on && cost !== null && !Number.isNaN(cost) && cost > 0 ? checkCost(draft.split, draft.cost).problem : null,
   };
   const invalid = Object.values(errors).some(Boolean);
-  const moneyInvalid = Boolean(errors.cost || errors.paid || errors.balanceDueDate || errors.cancelBy);
+  const moneyInvalid = Boolean(errors.cost || errors.paid || errors.balanceDueDate || errors.cancelBy || errors.split);
+  const canSplit = cost !== null && !Number.isNaN(cost) && cost > 0;
+  // Everyone the booking is for (or the whole trip), ready to share the cost.
+  const going: PersonRef[] = (draft.memberIds.length ? draft.memberIds : trip.memberIds).flatMap((id) => {
+    const m = members.find((x) => x.id === id);
+    return m ? [memberRef(m)] : [];
+  });
   const balance = cost !== null && !Number.isNaN(cost) ? Math.max(0, cost - (paid && !Number.isNaN(paid) ? paid : 0)) : null;
 
   const submit = (e: FormEvent) => {
@@ -207,6 +223,7 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
       paid: paid ?? 0,
       balanceDueDate: draft.balanceDueDate || null,
       cancelBy: draft.cancelBy || null,
+      ...(draft.split.on && canSplit ? { costSplit: costSplitInput(draft.split) } : editing?.costSplit ? { costSplit: null } : {}),
       contactPhone: draft.contactPhone.trim(),
       contactUrl: draft.contactUrl.trim(),
       notes: draft.notes.trim(),
@@ -348,6 +365,9 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
                 <TextInput type="date" value={draft.cancelBy} onChange={(e) => set({ cancelBy: e.target.value })} />
               </Field>
             </div>
+            {canSplit && (
+              <CostSplitEditor kind="trip" value={draft.split} onChange={(split) => set({ split })} going={going} totalText={draft.cost} showErrors={showErrors} />
+            )}
           </div>
         </details>
 

@@ -219,6 +219,15 @@ function restore(qc: QueryClient, snapshot: Snapshot | undefined): void {
 let tempCounter = 0;
 export const isTempId = (id: ID): boolean => id.startsWith('tmp-');
 
+/**
+ * The event as it will look once saved, for showing straight away. A group booking's shares need names the form
+ * doesn't carry, so a changed booking waits for the server's answer; switching one off shows at once.
+ */
+function withoutBooking(input: Partial<EventInput>): Omit<Partial<EventInput>, 'booking'> & Pick<Partial<CalendarEvent>, 'booking'> {
+  const { booking, ...rest } = input;
+  return booking === null ? { ...rest, booking: null } : rest;
+}
+
 function draftEvent(input: Partial<EventInput>, base: Partial<CalendarEvent>, createdBy: ID | null): CalendarEvent {
   const now = new Date().toISOString();
   return {
@@ -235,13 +244,16 @@ function draftEvent(input: Partial<EventInput>, base: Partial<CalendarEvent>, cr
     exdates: [],
     reminders: [],
     albumId: null,
+    place: null,
+    guestIds: [],
+    booking: null,
     source: 'local',
     feedId: null,
     createdBy,
     createdAt: now,
     updatedAt: now,
     ...base,
-    ...input,
+    ...withoutBooking(input),
   };
 }
 
@@ -289,7 +301,7 @@ export function useEventMutations(meId: ID | null) {
       const whole = !occ.isRecurring || scope === 'all';
       const base = eventOf(occ);
       const next: CalendarEvent = whole
-        ? { ...base, ...input }
+        ? { ...base, ...withoutBooking(input) }
         : draftEvent(input, { ...base, start: occ.occurrenceStart, end: occ.occurrenceEnd, exdates: [], rrule: scope === 'one' ? null : base.rrule }, base.createdBy);
       if (!whole && scope === 'one') next.rrule = null;
       return patchRanges(qc, (data, from, to) => {

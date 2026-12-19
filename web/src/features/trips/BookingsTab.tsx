@@ -7,7 +7,9 @@ import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Modal, toast, toastError } from '../../ui';
 import { PlusBadge, PlusLock } from '../../lib/licence';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
-import { useDeleteBooking } from './api';
+import { CostSplitView } from '../costs/CostSplitView';
+import { splitWithPaid } from '../costs/costModel';
+import { useDeleteBooking, useUpdateBooking } from './api';
 import { BookingEditor, type BookingTarget } from './BookingEditor';
 import { bookingMeta, dateLabel, dayLabel, inDays, linkHost, money, useToday } from './format';
 import { People, Pill } from './parts';
@@ -77,6 +79,7 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
   const { isAdult } = useAuth();
   const today = useToday();
   const remove = useDeleteBooking();
+  const update = useUpdateBooking();
   if (!booking) return null;
   const meta = bookingMeta(booking.type);
   const when = whenLine(booking);
@@ -137,6 +140,20 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
           <Fact label="Cost">
             {money(booking.cost)}
             {booking.balance ? ` — ${money(booking.paid ?? 0)} paid, ${money(booking.balance)} to pay${booking.balanceDueDate ? ` by ${dateLabel(booking.balanceDueDate)}` : ''}` : ' — paid in full'}
+          </Fact>
+        )}
+        {booking.costSplit && booking.cost !== null && (
+          <Fact label="Who has paid">
+            <CostSplitView
+              split={booking.costSplit}
+              total={booking.cost}
+              busy={update.isPending}
+              onTogglePaid={
+                isAdult && !booking.costSplit.shares.some((s) => !s.memberId && !s.guestId)
+                  ? (index, paid) => update.mutate({ tripId: trip.id, id: booking.id, patch: { costSplit: splitWithPaid(booking.costSplit!, index, paid) } }, { onError: toastError })
+                  : undefined
+              }
+            />
           </Fact>
         )}
         {booking.cancelBy && (
