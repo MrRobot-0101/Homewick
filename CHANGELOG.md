@@ -1,5 +1,17 @@
 # What's new in Homewick
 
+## 0.9.7
+
+**Wall displays**
+
+- **Set up a wall display without typing the household's address (Homewick Cloud).** On the display (a Raspberry Pi
+  in kiosk mode, say), open **start.homewick.app**: it shows a code. In Homewick, go to Settings → Trusted devices →
+  Pair a wall display, enter the code and confirm with your PIN. The display opens your household by itself, signed
+  in as a look-only display. It remembers your household: the next time it opens start.homewick.app, it goes straight
+  to your display. If you remove the display in Trusted devices, it goes back to start.homewick.app and shows a new
+  code. The household never contacts start.homewick.app; your phone hands the display a one-time ticket that lasts
+  ten minutes. start.homewick.app/reset makes a display forget its household. Self-hosted households pair as before.
+
 ## 0.9.6
 
 **Phone notifications**

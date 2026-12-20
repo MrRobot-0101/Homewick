@@ -18,7 +18,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
+import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, StartPairing, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
 import { describeDevice } from './devices.js';
@@ -31,6 +31,10 @@ export const LEGACY_DEVICE_COOKIE = 'hearth_device';
 export const LEGACY_REQUEST_COOKIE = 'hearth_device_request';
 /** A pairing code shown on a new device works for this long. */
 export const PAIR_CODE_MINUTES = 10;
+/** A start.homewick.app pairing: how long the display has to arrive with its ticket. */
+export const START_MINUTES = 10;
+/** The start site wall displays open instead of typing the household's address (Homewick Cloud only). */
+export const START_ORIGIN = 'https://start.homewick.app';
 /** A request made by signing in, an invite or a display link waits this long for a parent. */
 export const REQUEST_MINUTES = 60;
 /** After approval, the device has this long to collect its credential (it does so on its next check, within seconds). */
@@ -311,6 +315,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     db.prepare(`UPDATE devices SET status = 'expired', pair_code_hash = NULL WHERE status = 'pending' AND expires_at < ?`).run(now);
     // Approved but never collected (the device went away): the credential can no longer be collected.
     db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL WHERE status = 'approved' AND token_hash IS NULL AND requested_via NOT IN ('migrated') AND approved_at < ?`).run(new Date(Date.now() - COLLECT_HOURS * 3_600_000).toISOString());
+    // A display paired with a start.homewick.app code that never arrived: its ticket lasts only its ten minutes.
+    db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL WHERE status = 'approved' AND token_hash IS NULL AND requested_via = 'start' AND expires_at < ?`).run(now);
     // Signed in before trusted devices: what was not confirmed or collected within the transition stops being trusted.
     const ended = db.prepare(`SELECT id FROM devices WHERE status = 'approved' AND requested_via = 'migrated' AND expires_at < ? AND (decided_at IS NULL OR token_hash IS NULL)`).all(now) as { id: string }[];
     for (const { id } of ended) {
@@ -514,6 +520,36 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     return { device: trustOf(row) };
   });
 
+  /**
+   * A wall display sent here by start.homewick.app collects the credential a parent approved for it (`startPairing`),
+   * with the ticket from its URL fragment. Once only, within START_MINUTES; a display already trusted here is given
+   * the new credential (it is being set up again).
+   */
+  app.post('/api/auth/device/start-ticket', { config: { public: true } }, async (req, reply): Promise<DeviceTrust> => {
+    const ip = clientKey(String(req.ip ?? ''));
+    if (tooMany(`ticket:${ip}`, 20, 3_600_000) || tooMany('ticket:all', 600, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
+    const { ticket } = parse(z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }), req.body);
+    expireOld();
+    const hash = sha256(ticket);
+    const r = db.prepare(`SELECT * FROM devices WHERE request_hash = ? AND requested_via = 'start' AND status = 'approved' AND token_hash IS NULL AND expires_at >= ?`).get(hash, nowIso()) as DeviceRow | undefined;
+    if (!r) throw httpError(404, 'bad_ticket', 'This set-up link has expired or was already used. Get a new code on the display.');
+    // Spent in the same statement that checks it, so two tabs racing with one ticket cannot both collect.
+    const spent = db.prepare('UPDATE devices SET request_hash = NULL, user_agent = ?, network = ? WHERE id = ? AND request_hash = ? AND token_hash IS NULL').run(String(req.headers['user-agent'] ?? '').slice(0, 300), networkOf(String(req.ip ?? '')), r.id, hash);
+    if (spent.changes !== 1) throw httpError(404, 'bad_ticket', 'This set-up link has expired or was already used. Get a new code on the display.');
+    if (!r.display_link_id) {
+      const linkId = newId();
+      db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(linkId, r.name || 'Wall display', sha256(randomToken()), nowIso(), '{}');
+      db.prepare('UPDATE devices SET display_link_id = ? WHERE id = ?').run(linkId, r.id);
+    }
+    store.issue(req, reply, r.id);
+    const row = store.byId(r.id)!;
+    req.homewickDevice = row;
+    deps.startDisplaySession(req, reply, row);
+    deps.activity(req, { action: 'device-joined', recordType: 'device', recordId: row.id, summary: `${label(row)} arrived from start.homewick.app and is now a trusted device`, memberId: null });
+    app.bus.publish('members');
+    return { status: 'approved', kind: 'display', via: 'start', expiresAt: null };
+  });
+
   app.delete('/api/auth/device/request', { config: { public: true } }, async (req, reply) => {
     const token = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (token && token.length <= 100) {
@@ -621,7 +657,34 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   // Wrong codes, per parent session: five, then a pause.
   const codeMisses = new Map<string, { n: number; until: number }>();
-  app.post('/api/security/devices/pair', { config: { admin: true } }, async (req): Promise<TrustedDevice> => {
+  /**
+   * start.homewick.app (Homewick Cloud): the code is the start site's, not ours. The parent has just proved their PIN,
+   * so the display is approved now, waiting to be collected with a one-time ticket that only the parent's browser
+   * receives. That browser hands {code, ticket} to the start site (this server never contacts it: cloud households
+   * have no internet access); the display collects it at /display/join, within START_MINUTES. Only the ticket's hash
+   * is kept. New display settings are made when the display arrives, so a code that goes nowhere leaves nothing behind.
+   */
+  const startPairing = (req: FastifyRequest, parent: { id: ID; name: string }, opts: { name: string; displayLinkId: ID | null }): StartPairing => {
+    if (opts.displayLinkId && !db.prepare('SELECT 1 FROM display_links WHERE id = ?').get(opts.displayLinkId)) throw notFound('No such display settings');
+    const ticket = randomToken();
+    const now = Date.now();
+    const id = newId();
+    db.prepare(
+      `INSERT INTO devices (id, kind, name, user_agent, status, request_hash, requested_via, network, requested_at, expires_at, decided_by, decided_at, approved_at, display_link_id)
+       VALUES (?, 'display', ?, '', 'approved', ?, 'start', '', ?, ?, ?, ?, ?, ?)`,
+    ).run(id, opts.name, sha256(ticket), new Date(now).toISOString(), new Date(now + START_MINUTES * 60_000).toISOString(), parent.id, new Date(now).toISOString(), new Date(now).toISOString(), opts.displayLinkId);
+    deps.activity(req, { action: 'device-approved', recordType: 'device', recordId: id, summary: `${parent.name} paired the wall display "${opts.name}" with a code from start.homewick.app` });
+    return { start: { deviceId: id, ticket, householdName: app.settings.get().householdName, origin: START_ORIGIN } };
+  };
+
+  // A start.homewick.app code that the start site did not know (or was already used): the ticket is withdrawn.
+  app.delete<{ Params: { id: string } }>('/api/security/devices/start/:id', { config: { admin: true } }, async (req) => {
+    memberOnly(req);
+    db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL WHERE id = ? AND requested_via = 'start' AND status = 'approved' AND token_hash IS NULL`).run(req.params.id);
+    return { ok: true };
+  });
+
+  app.post('/api/security/devices/pair', { config: { admin: true } }, async (req): Promise<TrustedDevice | StartPairing> => {
     memberOnly(req);
     const body = parse(
       z.object({
@@ -640,6 +703,11 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     expireOld();
     const code = normaliseCode(body.code);
     const r = code.length === 8 ? (db.prepare(`SELECT * FROM devices WHERE pair_code_hash = ? AND status = 'pending'`).get(sha256(code)) as DeviceRow | undefined) : undefined;
+    // Not one of this household's own codes: on Homewick Cloud, a wall display's code from start.homewick.app.
+    if (!r && body.kind === 'display' && code.length === 8 && app.config.cloud) {
+      if (tooMany(`start:${key}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many displays paired in a short time. Try again later.');
+      return startPairing(req, parent, { name: body.name ?? 'Wall display', displayLinkId: body.displayLinkId ?? null });
+    }
     if (!r) {
       const m = codeMisses.get(key) ?? { n: 0, until: 0 };
       m.n += 1;

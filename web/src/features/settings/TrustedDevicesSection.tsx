@@ -7,8 +7,9 @@ import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { Check, Laptop, Pencil, Plus, ShieldCheck, ShieldOff, Smartphone, Tablet, Trash2, Tv, X } from 'lucide-react';
-import type { ActivityPage, DisplayLink, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
+import type { ActivityPage, DisplayLink, StartPairing, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
 import { api } from '../../lib/api';
+import { claimStartCode } from '../../lib/startSite';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { PlusNotice, useLicence } from '../../lib/licence';
@@ -28,6 +29,7 @@ const STATUS: Record<TrustedDevice['status'], { label: string; tone: Tone }> = {
 };
 const VIA: Record<TrustedDevice['via'], string> = {
   code: 'paired with a code',
+  start: 'paired with start.homewick.app',
   'sign-in': 'asked by signing in',
   invite: 'asked with an invite link',
   'display-link': 'asked with an old display link',
@@ -366,18 +368,26 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
           body: display ? 'It shows the family dashboard only.' : 'It gets no parent permissions.',
           confirmLabel: display ? 'Pair' : 'Approve',
         },
-        (parentPin) =>
-          api.post<TrustedDevice>('/api/security/devices/pair', {
+        async (parentPin) => {
+          const r = await api.post<TrustedDevice | StartPairing>('/api/security/devices/pair', {
             code: clean,
             parentPin,
             kind,
             ...(name.trim() ? { name: name.trim() } : {}),
             ...(displayLink ? { displayLinkId: displayLink.id } : {}),
-          }),
+          });
+          // Homewick Cloud: a code from start.homewick.app. Hand the display its ticket there.
+          if ('start' in r) {
+            await claimStartCode(clean, r);
+            return { name: name.trim() || displayLink?.name || 'The display', start: true };
+          }
+          return { name: r.name, start: false };
+        },
       ),
     onSuccess: (r) => {
       if (!r) return;
-      toast(display ? `${r.name} is paired` : `${r.name} is now trusted`, 'success');
+      if (r.start) toast(`${r.name} will open in a few seconds`, 'success');
+      else toast(display ? `${r.name} is paired` : `${r.name} is now trusted`, 'success');
       invalidate();
       onClose();
     },
@@ -409,7 +419,11 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
         <PlusNotice feature="displays.multiple">Free includes one wall display. Plus allows more.</PlusNotice>
       ) : (
       <form id={formId} className="set-form" onSubmit={submit} noValidate>
-        <p className="muted">On the {display ? 'screen' : 'device'}, choose “{display ? 'Set up as a wall display' : 'Show a code for a parent'}”.</p>
+        <p className="muted">
+          {display && licence.data?.cloud
+            ? 'On the screen, open start.homewick.app, or open this household’s address and choose “Set up as a wall display”.'
+            : `On the ${display ? 'screen' : 'device'}, choose “${display ? 'Set up as a wall display' : 'Show a code for a parent'}”.`}
+        </p>
         <Field label="Code">
           <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={12} placeholder="ABCD-EFGH" autoFocus />
         </Field>
