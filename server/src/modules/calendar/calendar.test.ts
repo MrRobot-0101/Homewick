@@ -158,8 +158,8 @@ describe('events CRUD', () => {
     // Exactly the contract's keys — no internals leak.
     expect(Object.keys(event).sort()).toEqual(
       [
-        'albumId', 'allDay', 'categoryId', 'createdAt', 'createdBy', 'description', 'end', 'exdates', 'feedId', 'id',
-        'location', 'memberIds', 'reminders', 'rrule', 'source', 'start', 'title', 'updatedAt',
+        'albumId', 'allDay', 'booking', 'categoryId', 'createdAt', 'createdBy', 'description', 'end', 'exdates', 'feedId', 'id',
+        'guestIds', 'location', 'memberIds', 'place', 'reminders', 'rrule', 'source', 'start', 'title', 'updatedAt',
       ].sort(),
     );
 

@@ -18,7 +18,7 @@ function occurrence(over: Partial<EventOccurrence> & Pick<EventOccurrence, 'id' 
   const start = over.start;
   return {
     description: '', location: '', categoryId: null, memberIds: [], allDay: false, end: start, rrule: null, exdates: [], reminders: [],
-    albumId: null, source: 'local', feedId: null, createdBy: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    albumId: null, place: null, guestIds: [], booking: null, source: 'local', feedId: null, createdBy: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
     occurrenceId: `${over.id}:${start}`, occurrenceStart: start, occurrenceEnd: over.end ?? start, isRecurring: false, ...over,
   };
 }

@@ -44,6 +44,7 @@ import type {
 } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { addDays, localDate, notFound } from '../../core/util.js';
+import { loadShares, toPence, viewSplit } from '../guests/shares.js';
 import { addMonths, checkPassport, daysBetween, documentStatus, longDate, PASSPORT_NUDGE_MONTHS, ruleForCountry, RULES_REVIEWED, RULES_SOURCE } from './rules.js';
 
 /** A real IANA time zone name this server understands. */
@@ -217,6 +218,15 @@ export const tripsMigrations: Migration[] = [
       );
     `,
   },
+  {
+    // A booking's cost can be split between people (members and saved guests). The shares themselves live in
+    // cost_shares (guests module, in pence); these say how it is split and when it is due.
+    id: 'trips-004-cost-split',
+    sql: `
+      ALTER TABLE trips_bookings ADD COLUMN split_kind TEXT;
+      ALTER TABLE trips_bookings ADD COLUMN split_due_by TEXT;
+    `,
+  },
 ];
 
 /* ─────────────────────────────────── Rows ──────────────────────────────────── */
@@ -264,6 +274,9 @@ export interface BookingRow {
   paid: number;
   balance_due: string | null;
   cancel_by: string | null;
+  /** How the cost is split between people ('equal' / 'custom'), or null when it is not. The shares are in cost_shares. */
+  split_kind: 'equal' | 'custom' | null;
+  split_due_by: string | null;
   phone: string;
   url: string;
   notes: string;
@@ -600,6 +613,7 @@ export function createTripsStore(app: FastifyInstance) {
       paid: adult ? row.paid : null,
       balance: adult && row.cost !== null ? balanceOf(row) : null,
       balanceDueDate: adult ? row.balance_due : null,
+      costSplit: adult && row.cost !== null && row.split_kind ? viewSplit({ split: row.split_kind === 'custom' ? 'custom' : 'equal', dueBy: row.split_due_by, shares: loadShares(app.db, { tripBooking: row.id }) }, toPence(row.cost)) : null,
       cancelBy: adult ? row.cancel_by : null,
       contactPhone: display ? '' : row.phone,
       contactUrl: display ? '' : row.url,

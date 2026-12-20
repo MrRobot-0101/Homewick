@@ -1067,6 +1067,9 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
       // The phone's own calendar app already reminds about these; Homewick stays quiet unless someone adds a reminder here.
       reminders: [],
       albumId: null,
+      place: null,
+      guestIds: [],
+      booking: null,
       source: sourceFor(link),
       feedId: null,
       createdBy: account.memberId,

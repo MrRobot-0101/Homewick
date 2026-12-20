@@ -78,6 +78,9 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
           // Subscribed calendars never ping the family: their alarms are left behind.
           reminders: [],
           albumId: null,
+          place: null,
+          guestIds: [],
+          booking: null,
           source: 'feed',
           feedId: feed.id,
           createdBy: null,
@@ -278,6 +281,10 @@ export function registerFeeds(app: FastifyInstance, store: Store): void {
           exdates: rrule ? draft.exdates : [],
           reminders: draft.reminders,
           albumId: before?.albumId ?? null,
+          // Re-importing a file refreshes the event's words and times; where it is and who is coming stay as they were.
+          place: before?.place ?? null,
+          guestIds: before?.guestIds ?? [],
+          booking: before?.booking ?? null,
           source: 'local',
           feedId: null,
           createdBy: before ? before.createdBy : actor,

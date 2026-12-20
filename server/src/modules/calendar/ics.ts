@@ -530,6 +530,8 @@ export function buildIcs(input: IcsExportInput): string {
     if (repeating) data.repeating = repeating;
     if (e.description) data.description = e.description;
     if (e.location) data.location = e.location;
+    // Where it is on the map. Only the point: no costs, and never who is coming.
+    if (e.place) data.location = { title: e.location || e.place.name, geo: { lat: e.place.lat, lon: e.place.lon } };
     const category = e.categoryId ? categoryNames.get(e.categoryId) : undefined;
     if (category) data.categories = [{ name: category }];
     if (e.reminders.length > 0) {
