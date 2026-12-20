@@ -9,6 +9,7 @@ import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal } from '../../ui'
 import { isTempId, useFeedName, useTravelEstimate, type Scope } from './data';
 import { describeWhen, joinList, parseDay, relativeDay, type Occ, type TimeFormatter } from './dates';
 import { reminderLabel } from './editorModel';
+import { useModuleEnabled } from '../../shell/areas';
 import { useModalFocus } from './hooks';
 import { eventColor } from './parts';
 import { describeRRule } from './recurrence';
@@ -64,6 +65,7 @@ interface EventDetailsProps {
 export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose, onEdit, onDelete }: EventDetailsProps) {
   useModalFocus(open);
   const navigate = useNavigate();
+  const photosOn = useModuleEnabled()('photos');
   const settings = useSettings();
   const categories = useCategories();
   const memberMap = useMemberMap();
@@ -195,7 +197,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
           </DetailRow>
         )}
 
-        {occ.albumId && (
+        {occ.albumId && photosOn && (
           <DetailRow icon={<Images size={20} />} label="Photos">
             <Button size="sm" onClick={() => navigate(`/photos/${occ.albumId}`)}>
               Open the photo album
