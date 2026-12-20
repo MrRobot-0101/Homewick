@@ -2,7 +2,7 @@
   "helperRelease": "0.173.9",
   "total": 351,
   "reviewed": 7,
-  "liveVerified": 0,
+  "liveVerified": 1,
   "addressLists": 0,
   "drift": null,
   "councils": [
@@ -6299,7 +6299,7 @@
       "name": "Wyre",
       "review": "reviewed",
       "reviewedOn": "2026-12-20",
-      "support": "Rules checked; not yet tried on the council’s site",
+      "support": "Dates matched the council’s own site for one test property",
       "identifier": "UPRN",
       "paths": [
         "UPRN: UPRN"
@@ -6310,7 +6310,7 @@
       "fixture": "reviewed rules: 1 valid path(s) accepted, 4 invalid combination(s) refused (and per-council regression tests in council.test.ts)",
       "invalidChecked": 4,
       "ambiguity": "None possible from Homewick's side: an identifier is typed, never matched.",
-      "live": "Not done. Needs a consenting test property and a person to compare the dates with the council's site."
+      "live": "Done 2026-12-20: one consenting property, every date the same as the council's own page."
     },
     {
       "id": "WyreForestDistrictCouncil",

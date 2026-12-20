@@ -1363,8 +1363,8 @@ describe('council bins: rules for the councils the helper reads in its own way',
     const reviewed = list.filter((c) => c.capability.review.level === 'reviewed').map((c) => c.id).sort();
     expect(reviewed).toEqual(['BlackpoolCouncil', 'CrawleyBoroughCouncil', 'FenlandDistrictCouncil', 'GloucesterCityCouncil', 'NewarkAndSherwoodDC', 'TamworthBoroughCouncil', 'WyreCouncil']);
     expect(list.every((c) => c.addressSearch === false)).toBe(true); // no address button anywhere: no resolver is installed
-    expect(list.every((c) => c.capability.support !== 'live_verified')).toBe(true);
-    expect(list.find((c) => c.id === 'WyreCouncil')!.capability.review).toMatchObject({ reviewedOn: '2026-12-20', against: '0.173.9', liveVerifiedOn: null });
+    expect(list.filter((c) => c.capability.support === 'live_verified').map((c) => c.id)).toEqual(['WyreCouncil']);
+    expect(list.find((c) => c.id === 'WyreCouncil')!.capability.review).toMatchObject({ reviewedOn: '2026-12-20', against: '0.173.9', liveVerifiedOn: '2026-12-20' });
     expect(list.find((c) => c.id === 'GloucesterCityCouncil')!.capability.browser).toBe('required');
   });
 });

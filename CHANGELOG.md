@@ -63,8 +63,9 @@
   `HOMEWICK_VARIANT=-council` in your `.env`; `COUNCIL_BINS=1` is only for building from source.
 - **Privacy:** server logs no longer include the helper's error text, which could quote a postcode, property number
   or web address. Only the kind of error is logged.
-- None of these councils has yet been compared with its own website on a real address; see
-  `docs/reports/council-coverage.md` for what has and has not been checked.
+- Wyre has been compared with the council's own page for one test property, and every date matched. The other
+  councils have not yet been tried on a real address; see `docs/reports/council-coverage.md` for what has and has not
+  been checked.
 
 **Calendar colours**
 

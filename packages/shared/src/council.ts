@@ -80,7 +80,7 @@ export interface CouncilReview {
   reviewedOn: string | null;
   /** The helper release that was read. */
   against: string;
-  /** Nobody has verified a result against a council's own site yet; set when someone does. */
+  /** The day someone compared a real result with the council's own page (one consenting property), or null. */
   liveVerifiedOn: string | null;
   /** One plain sentence on what was (not) checked. */
   basis: string;
@@ -278,9 +278,13 @@ const none = { search: null, heldSlots: [] as CouncilFieldSlot[], heldReason: ''
  * what that code reads (the helper receives only `postcode`, `number` = house or
  * USRN, `uprn` = UPRN or the council's own ID, and the web address).
  */
-const REVIEWED: Record<string, Omit<CouncilCapability, 'id' | 'review' | 'support' | 'browser'> & { basis: string; browser?: 'none' | 'required' }> = {
+const REVIEWED: Record<string, Omit<CouncilCapability, 'id' | 'review' | 'support' | 'browser'> & { basis: string; browser?: 'none' | 'required'; liveVerifiedOn?: string }> = {
   WyreCouncil: {
     ...none,
+    // One property, with its owner's say-so, looked up through Homewick's own path with helper 0.173.9: five bin types,
+    // every date the same as Wyre's own page for that property. One property on one day; a later change to Wyre's page
+    // would not show here until someone looks again.
+    liveVerifiedOn: '2026-12-20',
     basis: 'Reads only the UPRN and builds the council address from it; no postcode check.',
     fields: [
       TRUE_UPRN({
@@ -434,11 +438,11 @@ export const REVIEWED_COUNCIL_IDS: readonly string[] = Object.keys(REVIEWED);
 export function capabilityFor(entry: CouncilCapabilityInput, opts: { builtinSearch?: boolean } = {}): CouncilCapability {
   const r = REVIEWED[entry.id];
   if (!r || opts.builtinSearch) return baselineCapability(entry, opts);
-  const { basis, browser, ...rest } = r;
+  const { basis, browser, liveVerifiedOn, ...rest } = r;
   return {
     id: entry.id,
-    review: reviewed(basis),
-    support: 'fixture_only',
+    review: { ...reviewed(basis), liveVerifiedOn: liveVerifiedOn ?? null },
+    support: liveVerifiedOn ? 'live_verified' : 'fixture_only',
     browser: browser ?? (entry.needsBrowser ? 'required' : 'none'),
     ...rest,
   };
@@ -707,7 +711,7 @@ export const SERVER_SIDE_FAILURES: readonly CouncilFailureReason[] = ['not_insta
 export function supportLabel(support: CouncilSupport): string {
   switch (support) {
     case 'live_verified':
-      return 'Checked against the council’s own site';
+      return 'Dates matched the council’s own site for one test property';
     case 'fixture_only':
       return 'Rules checked; not yet tried on the council’s site';
     default:

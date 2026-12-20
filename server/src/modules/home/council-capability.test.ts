@@ -61,13 +61,14 @@ describe('council capability: the bundled list', () => {
       const keys = new Set(c.fields.map((f) => f.key));
       expect(c.paths.length).toBeGreaterThan(0);
       for (const p of c.paths) for (const k of p.keys) expect(keys.has(k), `${e.id} ${k}`).toBe(true);
-      // Nothing is ever claimed to have been checked on a council's own site.
-      expect(c.support).not.toBe('live_verified');
-      expect(c.review.liveVerifiedOn).toBeNull();
+      // Only Wyre has been compared with the council's own site (one consenting property, 20 Dec 2026).
+      const live = e.id === 'WyreCouncil';
+      expect(c.support === 'live_verified').toBe(live);
+      expect(c.review.liveVerifiedOn).toBe(live ? '2026-12-20' : null);
       expect(c.browser === 'required').toBe(e.needsBrowser);
       if (c.review.level === 'reviewed') {
         reviewed++;
-        expect(c.support).toBe('fixture_only');
+        expect(c.support).toBe(live ? 'live_verified' : 'fixture_only');
         expect(c.review.reviewedOn).toBe('2026-12-20');
         expect(c.review.against).toBe('0.173.9');
       } else {
