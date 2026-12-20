@@ -1,5 +1,18 @@
 # What's new in Homewick
 
+## Unreleased
+
+**Weather, bank holidays and bin days**
+
+- **Weather, postcodes, bank holidays and bin days work on Homewick Cloud.** Cloud households have no direct internet
+  access, so the forecast, postcode and place search, bank holidays and council bin days couldn't be fetched. They now
+  go through a relay on the cloud server that only allows those services. Self-hosted servers are unchanged: they keep
+  connecting directly. (Operators: set `HOMEWICK_DATA_PROXY=http://host:port` only if your server reaches these
+  services through a CONNECT proxy.)
+- **An old forecast says it's old.** If the forecast couldn't be updated for over three hours, the home screen and the
+  wall display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a
+  day it isn't shown at all, only that it couldn't update since then.
+
 ## 0.9.7
 
 **Wall displays**

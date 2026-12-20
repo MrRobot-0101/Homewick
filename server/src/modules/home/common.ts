@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { dataFetch } from '../../core/data-proxy.js';
 import { isIsoDate } from '../../core/util.js';
 
 /** A provider answered, but not with a 2xx. `status` lets callers treat 404 as "no such thing". */
@@ -15,11 +16,12 @@ const USER_AGENT = 'Homewick (+https://homewick.app/)';
 
 /**
  * GET a JSON document from an external provider. Uses `globalThis.fetch` at
- * call time (so tests can stub it), times out, and throws on any failure —
- * callers decide what the fallback is.
+ * call time (so tests can stub it), or the data relay when HOMEWICK_DATA_PROXY
+ * is set (core/data-proxy), times out, and throws on any failure — callers
+ * decide what the fallback is.
  */
 export async function fetchJson(url: string, timeoutMs = 8_000, opts: { userAgent?: string } = {}): Promise<unknown> {
-  const res = await globalThis.fetch(url, {
+  const res = await dataFetch(url, {
     headers: { accept: 'application/json', 'user-agent': opts.userAgent ?? USER_AGENT },
     signal: AbortSignal.timeout(timeoutMs),
   });

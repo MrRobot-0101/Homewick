@@ -99,7 +99,8 @@ const NO_AGENDA: AgendaItem[] = [];
 const NO_HOLIDAYS: Holiday[] = [];
 
 function usableForecast(f: WeatherForecast | undefined): WeatherForecast | null {
-  if (!f || !f.available || !f.current) return null;
+  // A stale forecast has no "now" (it was only true when fetched) but its days still say what's coming, and that it is old.
+  if (!f || !f.available || (!f.current && !f.stale)) return null;
   return { ...f, hourly: Array.isArray(f.hourly) ? f.hourly : [], daily: Array.isArray(f.daily) ? f.daily : [] };
 }
 

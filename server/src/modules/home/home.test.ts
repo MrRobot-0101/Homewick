@@ -8,6 +8,8 @@ import { parseBankHolidays } from './holidays.js';
 import { createWeatherService, describeWeatherCode, outdoorScore, parseOpenMeteo } from './weather.js';
 import { describeMetSymbol, feelsLikeC, parseMetNorway, sunTimes } from './metno.js';
 import { providerConfig } from '../../core/config.js';
+import { setOutboundTransport, type OutboundInit } from '../../core/outbound.js';
+import { councilState } from './council/index.js';
 
 /* ───────────────────────────── fetch stubbing ───────────────────────────── */
 
@@ -264,7 +266,8 @@ const bankHolidayFixture = () => ({
 /** Sunday 6 December 2026, 14:20 in Bristol (GMT). */
 const NOW = '2026-12-06T14:20:00.000Z';
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 let t: TestApp;
 
@@ -523,19 +526,54 @@ describe('home: weather (Open-Meteo, where the operator holds the commercial sub
     await t.api('GET', '/api/weather');
 
     vi.stubGlobal('fetch', vi.fn(offline));
-    advance(2 * DAY);
+    advance(20 * HOUR); // 10:20 the next morning
     // A second service on the same database has nothing in memory, like a restarted server.
     const restarted = createWeatherService(t.app);
     const w = await restarted.forecast();
     expect(w.available).toBe(true);
     expect(w.fetchedAt).toBe(NOW);
-    expect(w.daily[0].date).toBe('2026-12-08');
-    expect(w.daily).toHaveLength(8);
-    expect(w.hourly[0].time).toBe('2026-12-08T14:00:00.000Z');
+    expect(w.daily[0].date).toBe('2026-12-07');
+    expect(w.daily).toHaveLength(9);
+    expect(w.hourly[0].time).toBe('2026-12-07T10:00:00.000Z');
 
     // Once nothing in the cache is about today any more, say so rather than show the past.
     advance(20 * DAY);
     expect(await restarted.forecast()).toMatchObject({ available: false, hourly: [], daily: [], current: null });
+  });
+
+  it('marks a forecast that could not be updated for over three hours as stale, and stops showing it after a day', async () => {
+    stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast()) });
+    const fresh = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(fresh.stale).toBeUndefined();
+    expect(fresh.current).not.toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(offline));
+    // Up to three hours old: shown as it is, with "now" (missed refreshes are normal for a while).
+    advance(3 * HOUR);
+    const late = await createWeatherService(t.app).forecast();
+    expect(late).toMatchObject({ available: true, fetchedAt: NOW });
+    expect(late.stale).toBeUndefined();
+    expect(late.current).not.toBeNull();
+
+    // Past three hours: still the forecast, but marked stale with when it is from, and no "now" (it was only true then).
+    advance(MINUTE);
+    const stale = await createWeatherService(t.app).forecast();
+    expect(stale).toMatchObject({ available: true, stale: true, fetchedAt: NOW, current: null });
+    expect(stale.hourly[0].time).toBe('2026-12-06T17:00:00.000Z');
+    expect(stale.daily[0].date).toBe('2026-12-06');
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body).toMatchObject({ stale: true, current: null });
+
+    // Past a day: not shown as this week's weather at all; only when it is from.
+    advance(21 * HOUR);
+    const gone = await createWeatherService(t.app).forecast();
+    expect(gone).toMatchObject({ available: false, stale: true, fetchedAt: NOW, current: null, hourly: [], daily: [], attribution: null });
+
+    // Back online: fresh again, and the stale mark goes.
+    stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast({ currentTime: '2026-12-07T14:15' })) });
+    const back = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(back.available).toBe(true);
+    expect(back.stale).toBeUndefined();
+    expect(back.fetchedAt).toBe(new Date(Date.now()).toISOString());
   });
 
   it('is unavailable, not an error, with no location or nothing cached', async () => {
@@ -1183,5 +1221,101 @@ describe('home: geocoding licences', () => {
     const [url] = urlsOf(fetchMock);
     expect(url.searchParams.get('apikey')).toBe('om-test-key');
     await t.close();
+  });
+});
+
+describe('home: the data relay (HOMEWICK_DATA_PROXY, Homewick Cloud)', () => {
+  const RELAY = 'http://172.29.240.33:18394';
+  let relayed: { url: URL; init: OutboundInit }[];
+
+  /** Answer requests sent through the relay (the outbound transport), routing by hostname like `stubFetch`. */
+  function stubRelay(routes: Record<string, Handler>) {
+    relayed = [];
+    setOutboundTransport(async (url, init) => {
+      relayed.push({ url, init });
+      const handler = routes[url.hostname];
+      if (!handler) throw new Error('The proxy refused the connection (HTTP 403)');
+      return handler(url);
+    });
+  }
+
+  afterEach(() => {
+    setOutboundTransport(null);
+    vi.unstubAllEnvs();
+  });
+
+  const hostsRelayed = () => relayed.map((r) => r.url.hostname);
+
+  it('sends the MET Norway forecast through the relay when set, never directly', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp();
+    const direct = stubFetch({});
+    stubRelay({ 'api.met.no': () => metResponse() });
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(w).toMatchObject({ available: true, fetchedAt: NOW });
+    expect(direct).not.toHaveBeenCalled();
+    expect(relayed).toHaveLength(1);
+    expect(relayed[0].url.href).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=51.45&lon=-2.59');
+    expect(relayed[0].init.proxy).toBe(RELAY);
+    expect(relayed[0].init.headers?.['user-agent']).toMatch(/^Homewick\//);
+  });
+
+  it('on Homewick Cloud, sends the Open-Meteo forecast and place search through the relay', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp(NOW, OPEN_METEO_LICENSED, true);
+    const direct = stubFetch({});
+    stubRelay({
+      'customer-api.open-meteo.com': () => json(winterForecast()),
+      'customer-geocoding-api.open-meteo.com': () => json({ results: [{ name: 'Larkmoor', latitude: 52.2, longitude: -1.2, country: 'United Kingdom', country_code: 'GB' }] }),
+    });
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.available).toBe(true);
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Larkmoor')).body).toHaveLength(1);
+    expect(direct).not.toHaveBeenCalled();
+    expect(hostsRelayed()).toEqual(['customer-api.open-meteo.com', 'customer-geocoding-api.open-meteo.com']);
+    expect(relayed.every((r) => r.init.proxy === RELAY)).toBe(true);
+  });
+
+  it('sends postcode lookups, place search and bank holidays through the relay', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp();
+    const direct = stubFetch({});
+    stubRelay({
+      'api.postcodes.io': () => json(postcodeFixture),
+      'geocoding-api.open-meteo.com': () => json(placeSearchFixture),
+      'www.gov.uk': () => json(bankHolidayFixture()),
+    });
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=bs1%204dj')).body[0].name).toBe('BS1 4DJ, Bristol');
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Bristol')).body[0].name).toBe('Bristol, England, United Kingdom');
+    expect((await t.api<Holiday[]>('GET', '/api/holidays?from=2026-12-01&to=2026-12-31')).body.map((h) => h.name)).toEqual(['Christmas Day', 'Boxing Day']);
+    expect(direct).not.toHaveBeenCalled();
+    expect(hostsRelayed()).toEqual(['api.postcodes.io', 'geocoding-api.open-meteo.com', 'www.gov.uk']);
+    expect(relayed.every((r) => r.init.proxy === RELAY)).toBe(true);
+  });
+
+  it('gives built-in councils a fetch that goes through the relay', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp();
+    const direct = stubFetch({});
+    stubRelay({ 'bins.example-council.gov.uk': () => json({ ok: true }) });
+    const res = await councilState(t.app).fetch('https://bins.example-council.gov.uk/api?uprn=1', { headers: { accept: 'application/json' } });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(direct).not.toHaveBeenCalled();
+    expect(relayed[0].init).toMatchObject({ proxy: RELAY, method: 'GET', headers: { accept: 'application/json' } });
+  });
+
+  it('connects directly, as before, when the variable is unset or not an http://host:port address', async () => {
+    for (const value of [undefined, 'socks5://172.29.240.33:1080']) {
+      if (value) vi.stubEnv('HOMEWICK_DATA_PROXY', value);
+      await setUp();
+      stubRelay({});
+      const direct = stubFetch({ 'api.met.no': () => metResponse(), 'www.gov.uk': () => json(bankHolidayFixture()), 'api.postcodes.io': () => json(postcodeFixture), 'x.example-council.gov.uk': () => json({}) });
+      expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.available).toBe(true);
+      await t.api('GET', '/api/holidays?from=2026-12-01&to=2026-12-31');
+      await t.api('GET', '/api/geocode?q=bs1%204dj');
+      await councilState(t.app).fetch('https://x.example-council.gov.uk/');
+      expect(urlsOf(direct).map((u) => u.hostname)).toEqual(['api.met.no', 'www.gov.uk', 'api.postcodes.io', 'x.example-council.gov.uk']);
+      expect(relayed).toEqual([]);
+      await t.close();
+    }
   });
 });

@@ -991,6 +991,12 @@ export interface WeatherDay {
 export interface WeatherForecast {
   /** False when no location is configured or the provider is unreachable and nothing is cached. */
   available: boolean;
+  /**
+   * True when the forecast couldn't be updated for over three hours: `fetchedAt` says when it is from, and `current`
+   * is null (it was only true then). Past a day (or once its days are over) `available` is false as well, and only
+   * `fetchedAt` is kept, so the page can say since when it couldn't update. Absent when the forecast is up to date.
+   */
+  stale?: boolean;
   locationName: string;
   units: 'metric' | 'imperial';
   fetchedAt: IsoDateTime | null;

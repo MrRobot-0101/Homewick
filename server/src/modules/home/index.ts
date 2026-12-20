@@ -1,3 +1,4 @@
+import { warnIfDataProxyIgnored } from '../../core/data-proxy.js';
 import type { HomewickModule } from '../../core/types.js';
 import { binMigrations, registerBins } from './bins.js';
 import { councilMigrations, registerCouncil } from './council/index.js';
@@ -14,6 +15,7 @@ const mod: HomewickModule = {
   name: 'home',
   migrations: [...weatherMigrations, ...binMigrations, ...holidayMigrations, ...councilMigrations],
   register(app) {
+    warnIfDataProxyIgnored(app);
     registerWeather(app);
     registerGeocode(app);
     const bins = registerBins(app);
