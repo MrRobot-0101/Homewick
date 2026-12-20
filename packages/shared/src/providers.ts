@@ -16,9 +16,11 @@ export type ProviderId =
   | 'wowcher'
   | 'awin'
   | 'ics-feeds'
-  | 'osm-overpass';
+  | 'osm-overpass'
+  | 'osm-nominatim'
+  | 'osm-tiles';
 
-export type ProviderCategory = 'weather' | 'geocoding' | 'postcodes' | 'holidays' | 'events' | 'offers' | 'places';
+export type ProviderCategory = 'weather' | 'geocoding' | 'postcodes' | 'holidays' | 'events' | 'offers' | 'places' | 'maps';
 
 /**
  * - approved: the published terms allow this use (commercial included), with the conditions recorded here.
