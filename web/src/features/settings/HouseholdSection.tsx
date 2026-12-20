@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { MapPin, Search, X } from 'lucide-react';
-import { PLACEHOLDERS, type GeocodeResult, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
-import { SimulatedTag } from '../demo';
-import { api, qs } from '../../lib/api';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { MapPin, X } from 'lucide-react';
+import { PLACEHOLDERS, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
+import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers, useUpdateSettings } from '../../lib/hooks';
-import { Field, IconButton, LoadingBlock, SegmentedControl, Select, Spinner, TextInput, toast, toastError } from '../../ui';
+import { Button, Field, IconButton, LoadingBlock, SegmentedControl, Select, TextInput, toast, toastError } from '../../ui';
+import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/LocationPicker';
 import { SettingsSection } from './SettingsSection';
 import { AdminOnlyNotice, ErrorNote, FormGroup, Panel, SaveRow, useDraft, useReportUnsaved } from './components';
 
@@ -21,13 +21,8 @@ const UNITS_LABEL: Record<HouseholdSettings['units'], string> = { metric: 'Metri
 const TIME_LABEL: Record<HouseholdSettings['timeFormat'], string> = { '24h': '24-hour (18:30)', '12h': '12-hour (6:30 pm)' };
 const WEEK_LABEL: Record<HouseholdSettings['weekStartsOn'], string> = { 1: 'Monday', 0: 'Sunday' };
 
-const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
-
 interface HouseholdDraft {
   householdName: string;
-  locationName: string;
-  latitude: number | null;
-  longitude: number | null;
   postcode: string;
   timezone: string;
   units: HouseholdSettings['units'];
@@ -38,9 +33,6 @@ interface HouseholdDraft {
 
 const toDraft = (s: HouseholdSettings): HouseholdDraft => ({
   householdName: s.householdName,
-  locationName: s.locationName,
-  latitude: s.latitude,
-  longitude: s.longitude,
   postcode: s.postcode,
   timezone: s.timezone,
   units: s.units,
@@ -168,24 +160,10 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
         </Panel>
       </SettingsSection>
 
-      <SettingsSection title="Where home is">
+      <SettingsSection title="Where home is" description="Used for the weather, and to measure distances.">
         <Panel>
-          <LocationPicker
-            locationName={d.locationName}
-            latitude={d.latitude}
-            longitude={d.longitude}
-            onPick={(place, query) =>
-              draft.set({
-                locationName: place.name,
-                latitude: place.latitude,
-                longitude: place.longitude,
-                // Searching by postcode? Fill the postcode box in too, unless they've already typed one.
-                ...(UK_POSTCODE.test(query.trim()) && !d.postcode.trim() ? { postcode: query.trim().toUpperCase() } : {}),
-              })
-            }
-            onClear={() => draft.set({ locationName: '', latitude: null, longitude: null })}
-          />
-          <Field label="Postcode" hint="Optional." error={postcodeError}>
+          <WeatherLocation settings={settings} />
+          <Field label="Postcode" hint="Optional. Saved with your Save changes button. Choosing a postcode above can offer to fill this in.">
             <TextInput className="set-short" value={d.postcode} onChange={(e) => draft.set({ postcode: e.target.value })} maxLength={12} autoComplete="postal-code" autoCapitalize="characters" placeholder={PLACEHOLDERS.postcode} />
           </Field>
         </Panel>
@@ -265,42 +243,29 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
   );
 }
 
-/* ───────── Location search ───────── */
+/* ───────── Weather location ───────── */
 
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = window.setTimeout(() => setV(value), ms);
-    return () => window.clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
+/**
+ * Where the weather is for. Saves on its own (name and both coordinates together, through the usual settings
+ * route), not with the form's Save button, so a failed change leaves the previous location exactly as it was.
+ */
+function WeatherLocation({ settings }: { settings: HouseholdSettings }) {
+  const update = useUpdateSettings();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const position = coords(settings.latitude, settings.longitude);
+  const hasLocation = settings.latitude !== null && settings.longitude !== null;
+  // For a household that never had a position: start from what it already told us, without sending any of it anywhere.
+  const prefill = settings.postcode.trim() || settings.locationName.trim();
 
-function LocationPicker({
-  locationName,
-  latitude,
-  longitude,
-  onPick,
-  onClear,
-}: {
-  locationName: string;
-  latitude: number | null;
-  longitude: number | null;
-  onPick: (place: GeocodeResult, query: string) => void;
-  onClear: () => void;
-}) {
-  const [query, setQuery] = useState('');
-  const term = useDebounced(query.trim(), 350);
-  const active = term.length >= 3 && term === query.trim();
-  const search = useQuery({
-    queryKey: ['geocode', term],
-    queryFn: () => api.get<GeocodeResult[]>(`/api/geocode${qs({ q: term })}`),
-    enabled: term.length >= 3,
-    staleTime: 600_000,
-    retry: false,
-  });
-  const position = coords(latitude, longitude);
-  const waiting = query.trim().length >= 3 && (!active || search.isFetching);
+  async function confirm(loc: ConfirmedLocation): Promise<void> {
+    // One request: the label and both numbers together, plus the postcode only if the person asked for it.
+    const saved = await update.mutateAsync({ locationName: loc.locationName, latitude: loc.latitude, longitude: loc.longitude, ...(loc.postcode ? { postcode: loc.postcode } : {}) });
+    // Today, the wall display and the other tabs ask for the forecast again (other devices hear it from the server).
+    await qc.invalidateQueries({ queryKey: ['weather'] });
+    toast(`Weather is now for ${saved.locationName}`, 'success');
+    setOpen(false);
+  }
 
   return (
     <div className="set-location">
@@ -309,47 +274,39 @@ function LocationPicker({
           <MapPin size={20} />
         </span>
         <div className="set-place__text">
-          <strong>{locationName || 'No home location yet'}</strong>
-          <span className="muted tabular">{position ?? (locationName ? 'No map position yet.' : 'Search below to set it.')}</span>
+          <strong>{settings.locationName || (hasLocation ? 'Weather location' : 'No weather location yet')}</strong>
+          <span className="muted tabular">{position ?? (settings.locationName ? 'No map position yet, so no weather.' : 'Without one, there is no weather.')}</span>
         </div>
-        {(locationName || position) && (
-          <IconButton label="Clear home location" onClick={onClear}>
+        {hasLocation && (
+          <IconButton label="Clear the weather location" onClick={() => void clear()}>
             <X size={18} />
           </IconButton>
         )}
       </div>
-      <Field label={locationName ? 'Change it' : 'Find your town'}>
-        <span className="set-search">
-          <Search size={18} className="set-search__icon" aria-hidden />
-          <TextInput type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={PLACEHOLDERS.townOrPostcode} autoComplete="off" enterKeyHint="search" onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
-          {waiting && (
-            <span className="set-search__busy">
-              <Spinner size={16} />
-            </span>
-          )}
-        </span>
-      </Field>
-      {active && !search.isFetching && search.isError && <p className="set-search__note">Place search isn't available just now.</p>}
-      {active && !search.isFetching && search.data && search.data.length === 0 && <p className="set-search__note">No places found for "{term}".</p>}
-      {active && search.data && search.data.length > 0 && (
-        <ul className="set-results" aria-label="Places found">
-          {search.data.slice(0, 6).map((r) => (
-            <li key={`${r.latitude},${r.longitude},${r.name}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  onPick(r, query);
-                  setQuery('');
-                }}
-              >
-                <MapPin size={16} aria-hidden />
-                <span>{r.name}</span>
-                {r.simulated && <SimulatedTag title="A made-up place for the demo." />}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {!open ? (
+        <div>
+          <Button onClick={() => setOpen(true)}>{hasLocation ? 'Change weather location' : 'Set weather location'}</Button>
+        </div>
+      ) : (
+        <LocationPicker savedPostcode={settings.postcode} initialQuery={hasLocation ? '' : prefill} activeName={hasLocation ? settings.locationName : ''} onConfirm={confirm} />
+      )}
+      {open && (
+        <div>
+          <Button variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+        </div>
       )}
     </div>
   );
+
+  async function clear() {
+    try {
+      await update.mutateAsync({ locationName: '', latitude: null, longitude: null });
+      await qc.invalidateQueries({ queryKey: ['weather'] });
+      toast('Weather location cleared', 'success');
+    } catch (err) {
+      toastError(err);
+    }
+  }
 }

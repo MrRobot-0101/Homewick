@@ -1,0 +1,26 @@
+.wl { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.wl__row { display: flex; gap: var(--space-2); align-items: stretch; }
+.wl__row > input { flex: 1; min-width: 0; }
+.wl__note { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text); }
+.wl__note > svg { flex: none; margin-top: 2px; color: var(--text-2); }
+.wl__note p { margin: 0; }
+.wl__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2) !important; }
+.wl__results { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.wl__results li + li { border-top: 1px solid var(--border); }
+.wl__results button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--tap); padding: 0 var(--space-3); border: none; background: var(--surface); text-align: left; color: var(--text); }
+.wl__results button:hover { background: var(--surface-2); }
+.wl__confirm { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-md); background: var(--surface); }
+.wl__confirm p { margin: 0; }
+.wl__confirm-place { display: flex; gap: var(--space-3); align-items: flex-start; }
+.wl__confirm-place > svg { flex: none; margin-top: 2px; color: var(--accent); }
+.wl__confirm-place > div { display: flex; flex-direction: column; min-width: 0; }
+.wl__buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.wl__error { margin: 0; color: var(--danger, #b3261e); }
+.wl__toggle { align-self: flex-start; }
+.wl__manual { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.wl__manual h4, .wl__manual p { margin: 0; }
+.wl__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.wl__device { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.wl__skip { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.wl__link { border: none; background: none; padding: 0; min-height: 32px; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.wl__skip .h-btn { padding-left: 0; }

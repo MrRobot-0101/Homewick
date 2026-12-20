@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
-import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type GeocodeResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
+import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
 import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { forgetJoinCode, readJoinCode } from '../../lib/joinCode';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, toast, toastError } from '../../ui';
 import { DemoBadge, SimulatedTag } from '../demo';
+import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/LocationPicker';
 import './auth.css';
 
 export const AVATAR_OPTIONS = ['🦊', '🐻', '🦉', '🐙', '🦁', '🐼', '🦄', '🐢', '🐸', '🐧', '🦖', '🐝', '🌻', '🚀', '⚽', '🎸'];
@@ -124,19 +125,13 @@ export function SetupPage() {
   const [color, setColor] = useState('#D9603B');
   const [pin, setPin] = useState('');
   const [pinAgain, setPinAgain] = useState('');
-  const [place, setPlace] = useState('');
-  const [picked, setPicked] = useState<GeocodeResult | null>(null);
+  // The weather location, once confirmed in the picker; null when skipped or not chosen yet.
+  const [home, setHome] = useState<ConfirmedLocation | null>(null);
+  const [skipped, setSkipped] = useState(false);
   const [busy, setBusy] = useState(false);
   // Only asked for when whoever installed Homewick set one (HOMEWICK_SETUP_TOKEN): the server says so.
   const [needsCode, setNeedsCode] = useState(Boolean(status.setupCodeRequired));
   const [setupToken, setSetupToken] = useState('');
-
-  const search = useQuery({
-    queryKey: ['geocode', place],
-    queryFn: () => api.get<GeocodeResult[]>(`/api/geocode${qs({ q: place })}`).catch(() => [] as GeocodeResult[]),
-    enabled: place.trim().length >= 3 && place !== picked?.name,
-    staleTime: 600_000,
-  });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -146,7 +141,8 @@ export function SetupPage() {
         householdName: householdName.trim(),
         member: { name: name.trim(), avatar, color, pin },
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(picked ? { locationName: picked.name, latitude: picked.latitude, longitude: picked.longitude } : place ? { locationName: place } : {}),
+        // Name and both coordinates go together, or none of them do: a place typed but not chosen is never sent.
+        ...(home ? { locationName: home.locationName, latitude: home.latitude, longitude: home.longitude, ...(home.postcode ? { postcode: home.postcode } : {}) } : {}),
       };
       await api.post('/api/auth/setup', { ...body, ...(setupToken ? { setupToken: setupToken.trim() } : {}) });
       await refresh();
@@ -177,41 +173,30 @@ export function SetupPage() {
           <PinInput value={pin} onChange={setPin} />
         </Field>
         <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />
-        <Field label="Where's home?">
-          <TextInput
-            value={place}
-            onChange={(e) => {
-              setPlace(e.target.value);
-              setPicked(null);
-            }}
-            placeholder={PLACEHOLDERS.town}
-          />
-        </Field>
-        {!picked && (search.data?.length ?? 0) > 0 && (
-          <ul className="auth__places">
-            {search.data!.slice(0, 5).map((r) => (
-              <li key={`${r.latitude},${r.longitude}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPicked(r);
-                    setPlace(r.name);
-                  }}
-                >
-                  <MapPin size={16} /> {r.name}
-                  {r.simulated && <SimulatedTag title="A made-up place for the demo." />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {place.trim().length >= 3 && !picked && !search.isFetching && (
-          <p className="muted auth__hint" role="status">
-            {(search.data?.length ?? 0) > 0
-              ? 'Pick your town from the list.'
-              : 'Couldn’t find that place. You can set it later in Settings → Household.'}
-          </p>
-        )}
+        <div className="auth__where">
+          <strong>Where should the weather be for?</strong>
+          {home ? (
+            <div className="auth__where-set" role="status">
+              <MapPin size={18} aria-hidden />
+              <span>
+                Weather will be for <strong>{home.locationName}</strong>.
+                {home.postcode ? ` Postcode ${home.postcode} will be saved.` : ''}
+              </span>
+              <button type="button" className="wl__link" onClick={() => setHome(null)}>
+                Change
+              </button>
+            </div>
+          ) : skipped ? (
+            <div className="auth__where-set" role="status">
+              <span>No weather for now. You can set it later in Settings → Household.</span>
+              <button type="button" className="wl__link" onClick={() => setSkipped(false)}>
+                Set it now
+              </button>
+            </div>
+          ) : (
+            <LocationPicker savedPostcode="" onConfirm={(loc) => setHome(loc)} onSkip={() => setSkipped(true)} />
+          )}
+        </div>
         {needsCode && (
           <Field
             label="Setup code"
