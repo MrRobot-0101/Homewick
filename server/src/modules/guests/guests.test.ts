@@ -209,7 +209,7 @@ describe('event places', () => {
     expect(res.body.match(/^GEO:/gm)).toHaveLength(1);
     expect(res.body).toMatch(/LOCATION:Center Parcs Longleat Forest/);
     expect(res.body).not.toContain('Nanny');
-    expect(res.body).not.toContain('123');
+    expect(res.body).not.toMatch(/\b123(\.00)?\b/); // the cost, as a number on its own (timestamps such as T012345Z contain the digits)
     expect(res.body).not.toMatch(/booking|owed|paid/i);
   });
 
