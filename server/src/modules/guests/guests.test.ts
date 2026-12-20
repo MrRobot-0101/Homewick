@@ -376,7 +376,9 @@ describe('privacy', () => {
       expect(occurrence!.booking).toBeNull();
       expect(occurrence!.place?.name).toBe('Center Parcs Longleat Forest');
     }
-    expect(JSON.stringify((await as(t, jo.cookie, 'GET', `/api/events/${event.id}`)).body)).not.toContain('80');
+    // Nothing about the money anywhere in what a child gets (checked by field, not by digits: ids and times can hold "80").
+    const childJson = JSON.stringify((await as(t, jo.cookie, 'GET', `/api/events/${event.id}`)).body);
+    for (const field of ['"total"', '"amount"', '"shares"', '"paidTotal"', '"outstanding"', '"bookedBy"']) expect(childJson).not.toContain(field);
   });
 
   it('refuses a child who sends any booking, even null, on create or change', async () => {
