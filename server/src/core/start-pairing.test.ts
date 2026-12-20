@@ -122,6 +122,32 @@ describe('pairing a wall display with a start.homewick.app code', () => {
     expect((await startPair({ displayLinkId: 'nope' })).status).toBe(404);
   });
 
+  it('on Homewick Free, a ticket waiting for its screen holds the one wall display place', async () => {
+    t = await cloudApp();
+    const first = (await startPair()).body.start;
+    // A second screen cannot be paired while the first one's ticket is unused.
+    const second = await startPair({ name: 'Hall' });
+    expect(second.status).toBe(403);
+    expect((second.body as unknown as { error: string }).error).toBe('plus_required');
+    // Withdrawn, the place is free again; the screen that then arrives is the household's one display, not paused.
+    expect((await t.api('DELETE', `/api/security/devices/start/${first.deviceId}`)).status).toBe(200);
+    const hall = (await startPair({ name: 'Hall' })).body.start;
+    const got = await redeem(hall.ticket);
+    expect(got.status).toBe(200);
+    const settings = await t.app.inject({ method: 'GET', url: '/api/settings', headers: { cookie: got.cookie } });
+    expect(settings.statusCode).toBe(200);
+    // Collected, it still counts: no third pairing.
+    expect((await startPair({ name: 'Landing' })).status).toBe(403);
+  });
+
+  it('on Homewick Free, an expired ticket gives its place back', async () => {
+    t = await cloudApp();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect((await startPair()).status).toBe(200);
+    vi.setSystemTime(Date.now() + (START_MINUTES * 60 + 5) * 1000);
+    expect((await startPair({ name: 'Hall' })).status).toBe(200);
+  });
+
   it('limits how fast tickets can be tried', async () => {
     t = await cloudApp();
     let last = 0;
