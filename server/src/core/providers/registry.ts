@@ -107,6 +107,53 @@ export const PROVIDERS: ProviderDefinition[] = [
     // A new outbound host: an admin switches it on deliberately.
     enabledByDefault: false,
   },
+  {
+    id: 'osm-nominatim',
+    label: 'OpenStreetMap place search (Nominatim)',
+    category: 'geocoding',
+    homepage: 'https://nominatim.org/',
+    hosts: ['nominatim.openstreetmap.org'],
+    licence: {
+      status: 'approved',
+      summary:
+        'Place and address search for events ("Center Parcs Longleat"), from OpenStreetMap data under the Open Database Licence 1.0 with "© OpenStreetMap contributors". ' +
+        'The public Nominatim usage policy allows light use: at most one request a second for the whole application, a valid identifying User-Agent, no search-as-you-type and no bulk geocoding, and results should be cached. ' +
+        'Homewick searches only when someone presses search, queues requests one a second server-wide, and caches answers for 24 hours. ' +
+        'What leaves the server is the words typed into the search, the household\'s two-letter country (to prefer nearby places) and, when someone drops a pin to find its address, that pin\'s coordinates. Never the home\'s own coordinates, and never who is searching.',
+      documentation: ['https://operations.osmfoundation.org/policies/nominatim/', 'https://www.openstreetmap.org/copyright', 'https://opendatacommons.org/licenses/odbl/1-0/'],
+      reviewedOn: '2026-12-19',
+    },
+    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
+    attribution: { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL 1.0' },
+    rateLimit: { summary: 'At most one request a second for the whole server, a short queue, 20 uncached searches a minute per person, answers cached for 24 hours. No search-as-you-type.', requestsPerSecond: 1 },
+    requestIdentification: 'The Homewick User-Agent.',
+    enabledByDefault: true,
+  },
+  /* ───────────────────────────────────── Maps ───────────────────────────────────── */
+  {
+    id: 'osm-tiles',
+    label: 'OpenStreetMap map tiles',
+    category: 'maps',
+    homepage: 'https://operations.osmfoundation.org/policies/tiles/',
+    hosts: ['tile.openstreetmap.org'],
+    licence: {
+      status: 'agreement-required',
+      summary:
+        'Map pictures for choosing a place on a map. OpenStreetMap\'s own tile servers are volunteer-run and their policy allows light, personal use only: attribution is required, a valid User-Agent is sent, tiles are cached for at least 7 days, and nothing is bulk-downloaded or prefetched. ' +
+        'Heavy use, including distributing an app that uses these tiles, needs permission from the OpenStreetMap Foundation, which Homewick does not have. ' +
+        'So it is for a household running Homewick itself, not commercially, and only once an admin switches it on. It never runs on Homewick Cloud or on a commercial server. An operator can use their own tile service instead (HOMEWICK_MAP_TILE_URL).',
+      documentation: ['https://operations.osmfoundation.org/policies/tiles/', 'https://www.openstreetmap.org/copyright', 'docs/reports/provider-licensing.md'],
+      reviewedOn: '2026-12-19',
+    },
+    // commercial: false means a commercial server never runs it, whatever approval is recorded. Personal self-hosted use needs no agreement.
+    permissions: { commercial: false, cloud: false, selfHosted: true, cache: true, cacheMaxMinutes: 7 * 24 * HOUR, redistribution: false, aiSummaries: false, spokenBriefings: false },
+    notOnCloud: 'Not available on Homewick Cloud: OpenStreetMap’s tile servers don’t allow it, so the map needs a tile service of Homewick’s own. Place search still works; the map comes back when that is in place.',
+    attribution: { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL 1.0' },
+    rateLimit: { summary: 'Tiles are fetched only for what is on screen, at most two at a time, and kept for at least 7 days. Nothing is prefetched or downloaded in bulk.' },
+    requestIdentification: 'The Homewick User-Agent.',
+    enabledByDefault: false,
+    personalUseWithoutAgreement: true,
+  },
   /* ───────────────────────────────────── Weather ───────────────────────────────────── */
   {
     id: 'met-norway',

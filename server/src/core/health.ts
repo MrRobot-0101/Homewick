@@ -46,6 +46,8 @@ const STATUSES: readonly IntegrationStatus[] = ['ok', 'warning', 'error', 'off',
 export const INTEGRATION_LABELS: Record<string, string> = {
   weather: 'Weather (Open-Meteo)',
   geocode: 'Place search (Open-Meteo and postcodes.io)',
+  places: 'Place search (OpenStreetMap)',
+  'map-tiles': 'Map tiles',
   'bank-holidays': 'Bank holidays (GOV.UK)',
   'council-bins': 'Bin days from the council',
   anthropic: 'Ember (Anthropic)',

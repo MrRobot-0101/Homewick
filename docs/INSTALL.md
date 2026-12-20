@@ -74,6 +74,17 @@ These are worth knowing about:
   is tight.
 - **`HOMEWICK_SETUP_TOKEN`** lets you choose your own setup code (see
   [Open it](#3-open-it)).
+- **Maps for events.** Searching for a place and choosing it on a map uses
+  OpenStreetMap. Place search works as soon as Homewick can reach the internet. The
+  map pictures come from OpenStreetMap's own tile servers only if an admin switches
+  them on (Settings, Integrations); their rules allow light, personal use only. To use
+  a tile service of your own instead (and so use the map anywhere), set
+  **`HOMEWICK_MAP_TILE_URL`** to an `https://` address containing `{z}`, `{x}` and
+  `{y}`, **`HOMEWICK_MAP_TILE_ATTRIBUTION`** to the credit it needs (`text` or
+  `text|https://link`) and, if it stops short of zoom 19, **`HOMEWICK_MAP_MAX_ZOOM`**.
+  Following that service's terms is up to you. **`HOMEWICK_MAPS_PROXY=http://host:port`**
+  sends place search and map tiles through a CONNECT proxy, for a server with no direct
+  internet access (Homewick Cloud sets this). Only that exact form is used.
 
 `compose.yaml` also keeps Docker's own log of Homewick small, with up to three
 files of 10 MB each, so it cannot fill an SD card over the years.
