@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WeatherForecast } from '@homewick/shared';
-import { staleForecastNote } from './weatherAge';
+import { displayableForecast, staleForecastNote } from './weatherAge';
 
 const clock = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const local = (s: string) => new Date(s); // no offset: local time, like the household's clock
@@ -31,6 +31,27 @@ describe('staleForecastNote', () => {
 
   it('says only since when it could not update, once the forecast is too old to show', () => {
     const gone = forecast({ available: false, stale: true });
+    expect(staleForecastNote(gone, local('2026-12-20T09:00:00'), clock)).toBe('Couldn’t update the forecast since Tue 14:15');
+  });
+});
+
+describe('displayableForecast (the wall display)', () => {
+  const now = { temperature: 9, feelsLike: 7, condition: 'cloudy', summary: 'Cloudy', isDay: true } as unknown as NonNullable<WeatherForecast['current']>;
+
+  it('shows an up-to-date forecast, and nothing when there is none', () => {
+    expect(displayableForecast(forecast({ current: now }))).not.toBeNull();
+    expect(displayableForecast(undefined)).toBeNull();
+    expect(displayableForecast(forecast({ available: false, fetchedAt: null }))).toBeNull();
+    expect(displayableForecast(forecast({ current: null }))).toBeNull();
+  });
+
+  it('keeps a stale forecast with no "now", for its days and its note', () => {
+    expect(displayableForecast(forecast({ stale: true }))).not.toBeNull();
+  });
+
+  it('keeps a forecast too old to show at all, so the screen can say since when it could not update', () => {
+    const gone = displayableForecast(forecast({ available: false, stale: true }));
+    expect(gone).not.toBeNull();
     expect(staleForecastNote(gone, local('2026-12-20T09:00:00'), clock)).toBe('Couldn’t update the forecast since Tue 14:15');
   });
 });
