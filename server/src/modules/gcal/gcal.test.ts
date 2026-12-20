@@ -1399,8 +1399,9 @@ describe('changed in both places: last writer wins', () => {
     expect(after.booking).toEqual(edited.body.booking);
     expect(after.booking!.shares[0]!.paidAt).toBeTruthy();
 
-    // Nothing about them went to Google either.
-    expect(JSON.stringify(g.event(CAL, googleId))).not.toMatch(/Nan|longleat|90/i);
+    // Nothing about them went to Google either: not the guest, the place or the booking. (Names of things and whole
+    // values, never bare digits: Google's ids and times are full of them.)
+    expect(JSON.stringify(g.event(CAL, googleId))).not.toMatch(/"Nan"|longleat|BA12 7PU|"(?:total|shares|booking|guestIds|place|paid)"/i);
   });
 
   it('overwrites Google when Homewick changed it later (found on push)', async () => {
