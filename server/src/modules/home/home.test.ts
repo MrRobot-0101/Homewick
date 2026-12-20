@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Bin, BinCollection, BinOverride, GeocodeResult, Holiday, WeatherCondition, WeatherForecast } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Bin, BinCollection, BinOverride, GeocodeOutcome, GeocodeResult, Holiday, WeatherCondition, WeatherForecast } from '@homewick/shared';
+import { buildApp } from '../../app.js';
+import { cookieFrom, createTestApp, deviceOnly, TEST_PIN, type TestApp } from '../../test/helpers.js';
+import { scrub } from './common.js';
 import { addDays } from '../../core/util.js';
 import { expandBinDates, normaliseBinRule } from './bins.js';
 import { GEOCODE_RATE_LIMIT } from './geocode.js';
@@ -8,6 +13,8 @@ import { parseBankHolidays } from './holidays.js';
 import { createWeatherService, describeWeatherCode, outdoorScore, parseOpenMeteo } from './weather.js';
 import { describeMetSymbol, feelsLikeC, parseMetNorway, sunTimes } from './metno.js';
 import { providerConfig } from '../../core/config.js';
+import { setOutboundTransport, type OutboundInit } from '../../core/outbound.js';
+import { councilState } from './council/index.js';
 
 /* ───────────────────────────── fetch stubbing ───────────────────────────── */
 
@@ -264,7 +271,8 @@ const bankHolidayFixture = () => ({
 /** Sunday 6 December 2026, 14:20 in Bristol (GMT). */
 const NOW = '2026-12-06T14:20:00.000Z';
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 let t: TestApp;
 
@@ -523,19 +531,54 @@ describe('home: weather (Open-Meteo, where the operator holds the commercial sub
     await t.api('GET', '/api/weather');
 
     vi.stubGlobal('fetch', vi.fn(offline));
-    advance(2 * DAY);
+    advance(20 * HOUR); // 10:20 the next morning
     // A second service on the same database has nothing in memory, like a restarted server.
     const restarted = createWeatherService(t.app);
     const w = await restarted.forecast();
     expect(w.available).toBe(true);
     expect(w.fetchedAt).toBe(NOW);
-    expect(w.daily[0].date).toBe('2026-12-08');
-    expect(w.daily).toHaveLength(8);
-    expect(w.hourly[0].time).toBe('2026-12-08T14:00:00.000Z');
+    expect(w.daily[0].date).toBe('2026-12-07');
+    expect(w.daily).toHaveLength(9);
+    expect(w.hourly[0].time).toBe('2026-12-07T10:00:00.000Z');
 
     // Once nothing in the cache is about today any more, say so rather than show the past.
     advance(20 * DAY);
     expect(await restarted.forecast()).toMatchObject({ available: false, hourly: [], daily: [], current: null });
+  });
+
+  it('marks a forecast that could not be updated for over three hours as stale, and stops showing it after a day', async () => {
+    stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast()) });
+    const fresh = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(fresh.stale).toBeUndefined();
+    expect(fresh.current).not.toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(offline));
+    // Up to three hours old: shown as it is, with "now" (missed refreshes are normal for a while).
+    advance(3 * HOUR);
+    const late = await createWeatherService(t.app).forecast();
+    expect(late).toMatchObject({ available: true, fetchedAt: NOW });
+    expect(late.stale).toBeUndefined();
+    expect(late.current).not.toBeNull();
+
+    // Past three hours: still the forecast, but marked stale with when it is from, and no "now" (it was only true then).
+    advance(MINUTE);
+    const stale = await createWeatherService(t.app).forecast();
+    expect(stale).toMatchObject({ available: true, stale: true, fetchedAt: NOW, current: null });
+    expect(stale.hourly[0].time).toBe('2026-12-06T17:00:00.000Z');
+    expect(stale.daily[0].date).toBe('2026-12-06');
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body).toMatchObject({ stale: true, current: null });
+
+    // Past a day: not shown as this week's weather at all; only when it is from.
+    advance(21 * HOUR);
+    const gone = await createWeatherService(t.app).forecast();
+    expect(gone).toMatchObject({ available: false, stale: true, fetchedAt: NOW, current: null, hourly: [], daily: [], attribution: null });
+
+    // Back online: fresh again, and the stale mark goes.
+    stubFetch({ 'customer-api.open-meteo.com': () => json(winterForecast({ currentTime: '2026-12-07T14:15' })) });
+    const back = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(back.available).toBe(true);
+    expect(back.stale).toBeUndefined();
+    expect(back.fetchedAt).toBe(new Date(Date.now()).toISOString());
   });
 
   it('is unavailable, not an error, with no location or nothing cached', async () => {
@@ -621,14 +664,15 @@ describe('home: geocode', () => {
     expect(urlsOf(fetchMock).at(-1)!.href).toBe('https://api.postcodes.io/outcodes/BS1');
   });
 
-  it('falls back to the place search for an unknown postcode, and to [] when everything fails', async () => {
+  it('answers [] for an unknown postcode (without asking the town search) and when everything fails', async () => {
     const fetchMock = stubFetch({
       'api.postcodes.io': () => json({ status: 404, error: 'Invalid postcode' }, 404),
       'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.4 }), // no `results` key = no matches
     });
     const unknown = await anon('ZZ9 9ZZ');
     expect(unknown).toEqual({ status: 200, body: [] });
-    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io', 'geocoding-api.open-meteo.com']);
+    // A full postcode the provider does not know is "no match": it is never passed on to the town search.
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io']);
 
     // Provider down: [] and a 200, and the failure is not cached.
     const down = stubFetch({});
@@ -1183,5 +1227,354 @@ describe('home: geocoding licences', () => {
     const [url] = urlsOf(fetchMock);
     expect(url.searchParams.get('apikey')).toBe('om-test-key');
     await t.close();
+  });
+});
+
+describe('home: the data relay (HOMEWICK_DATA_PROXY, Homewick Cloud)', () => {
+  const RELAY = 'http://172.29.240.33:18394';
+  let relayed: { url: URL; init: OutboundInit }[];
+
+  /** Answer requests sent through the relay (the outbound transport), routing by hostname like `stubFetch`. */
+  function stubRelay(routes: Record<string, Handler>) {
+    relayed = [];
+    setOutboundTransport(async (url, init) => {
+      relayed.push({ url, init });
+      const handler = routes[url.hostname];
+      if (!handler) throw new Error('The proxy refused the connection (HTTP 403)');
+      return handler(url);
+    });
+  }
+
+  afterEach(() => {
+    setOutboundTransport(null);
+    vi.unstubAllEnvs();
+  });
+
+  const hostsRelayed = () => relayed.map((r) => r.url.hostname);
+
+  it('sends the MET Norway forecast through the relay when set, never directly', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp();
+    const direct = stubFetch({});
+    stubRelay({ 'api.met.no': () => metResponse() });
+    const w = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(w).toMatchObject({ available: true, fetchedAt: NOW });
+    expect(direct).not.toHaveBeenCalled();
+    expect(relayed).toHaveLength(1);
+    expect(relayed[0].url.href).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=51.45&lon=-2.59');
+    expect(relayed[0].init.proxy).toBe(RELAY);
+    expect(relayed[0].init.headers?.['user-agent']).toMatch(/^Homewick\//);
+  });
+
+  it('on Homewick Cloud, sends the Open-Meteo forecast and place search through the relay', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp(NOW, OPEN_METEO_LICENSED, true);
+    const direct = stubFetch({});
+    stubRelay({
+      'customer-api.open-meteo.com': () => json(winterForecast()),
+      'customer-geocoding-api.open-meteo.com': () => json({ results: [{ name: 'Larkmoor', latitude: 52.2, longitude: -1.2, country: 'United Kingdom', country_code: 'GB' }] }),
+    });
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.available).toBe(true);
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Larkmoor')).body).toHaveLength(1);
+    expect(direct).not.toHaveBeenCalled();
+    expect(hostsRelayed()).toEqual(['customer-api.open-meteo.com', 'customer-geocoding-api.open-meteo.com']);
+    expect(relayed.every((r) => r.init.proxy === RELAY)).toBe(true);
+  });
+
+  it('sends postcode lookups, place search and bank holidays through the relay', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp();
+    const direct = stubFetch({});
+    stubRelay({
+      'api.postcodes.io': () => json(postcodeFixture),
+      'geocoding-api.open-meteo.com': () => json(placeSearchFixture),
+      'www.gov.uk': () => json(bankHolidayFixture()),
+    });
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=bs1%204dj')).body[0].name).toBe('BS1 4DJ, Bristol');
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Bristol')).body[0].name).toBe('Bristol, England, United Kingdom');
+    expect((await t.api<Holiday[]>('GET', '/api/holidays?from=2026-12-01&to=2026-12-31')).body.map((h) => h.name)).toEqual(['Christmas Day', 'Boxing Day']);
+    expect(direct).not.toHaveBeenCalled();
+    expect(hostsRelayed()).toEqual(['api.postcodes.io', 'geocoding-api.open-meteo.com', 'www.gov.uk']);
+    expect(relayed.every((r) => r.init.proxy === RELAY)).toBe(true);
+  });
+
+  it('gives built-in councils a fetch that goes through the relay', async () => {
+    vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+    await setUp();
+    const direct = stubFetch({});
+    stubRelay({ 'bins.example-council.gov.uk': () => json({ ok: true }) });
+    const res = await councilState(t.app).fetch('https://bins.example-council.gov.uk/api?uprn=1', { headers: { accept: 'application/json' } });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(direct).not.toHaveBeenCalled();
+    expect(relayed[0].init).toMatchObject({ proxy: RELAY, method: 'GET', headers: { accept: 'application/json' } });
+  });
+
+  it('connects directly, as before, when the variable is unset or not an http://host:port address', async () => {
+    for (const value of [undefined, 'socks5://172.29.240.33:1080']) {
+      if (value) vi.stubEnv('HOMEWICK_DATA_PROXY', value);
+      await setUp();
+      stubRelay({});
+      const direct = stubFetch({ 'api.met.no': () => metResponse(), 'www.gov.uk': () => json(bankHolidayFixture()), 'api.postcodes.io': () => json(postcodeFixture), 'x.example-council.gov.uk': () => json({}) });
+      expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.available).toBe(true);
+      await t.api('GET', '/api/holidays?from=2026-12-01&to=2026-12-31');
+      await t.api('GET', '/api/geocode?q=bs1%204dj');
+      await councilState(t.app).fetch('https://x.example-council.gov.uk/');
+      expect(urlsOf(direct).map((u) => u.hostname)).toEqual(['api.met.no', 'www.gov.uk', 'api.postcodes.io', 'x.example-council.gov.uk']);
+      expect(relayed).toEqual([]);
+      await t.close();
+    }
+  });
+});
+
+/* ─────────────────── Location: status, caching, saving, privacy ─────────────────── */
+
+describe('home: location search with a status', () => {
+  beforeEach(() => setUp());
+
+  const lookup = async (q: string, cookie = t.deviceCookie) => {
+    const res = await t.app.inject({ method: 'GET', url: `/api/geocode/lookup?q=${encodeURIComponent(q)}`, headers: { cookie } });
+    return { status: res.statusCode, body: res.json() as GeocodeOutcome };
+  };
+  const pc = { 'api.postcodes.io': () => json(postcodeFixture) };
+
+  it('says ok with the places, and tells the kind of search', async () => {
+    stubFetch(pc);
+    const res = await lookup('BS1 4DJ');
+    expect(res.body).toMatchObject({ status: 'ok', kind: 'postcode', message: '', results: [{ name: 'BS1 4DJ, Bristol' }] });
+  });
+
+  it('says no-match when the provider answers that nothing is there, and remembers that for a while only', async () => {
+    const fetchMock = stubFetch({ 'api.postcodes.io': () => json({ status: 404, error: 'Invalid postcode' }, 404) });
+    expect((await lookup('ZZ9 9ZZ')).body).toMatchObject({ status: 'no-match', results: [] });
+    await lookup('zz9 9zz');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    advance(61 * 60_000);
+    await lookup('ZZ9 9ZZ');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('says invalid, and sends nothing, for text that cannot be searched or is a street address', async () => {
+    const fetchMock = stubFetch({ ...pc, 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    for (const q of ['b', '??', 'x'.repeat(101), '12 Acorn Road', '12 Acorn Road, BS1 4DJ', 'Flat 3 Acorn House', 'Acorn Road BS1 4DJ']) {
+      expect((await lookup(q)).body, q).toMatchObject({ status: 'invalid', results: [] });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The existing route still answers with an empty array.
+    const old = await t.app.inject({ method: 'GET', url: '/api/geocode?q=12%20Acorn%20Road', headers: { cookie: t.deviceCookie } });
+    expect(old.json()).toEqual([]);
+  });
+
+  it('says offline, timeout, throttled and unavailable apart, and never remembers them', async () => {
+    const cases: [Handler, string][] = [
+      [offline, 'offline'],
+      [() => {
+        throw new DOMException('timed out', 'TimeoutError');
+      }, 'timeout'],
+      [() => json({}, 429), 'throttled'],
+      [() => json({}, 503), 'unavailable'],
+      [() => new Response('<html>oops</html>', { status: 200 }), 'unavailable'],
+    ];
+    for (const [handler, status] of cases) {
+      const fetchMock = stubFetch({ 'api.postcodes.io': handler });
+      expect((await lookup('BS1 4DJ')).body, status).toMatchObject({ status, results: [] });
+      expect((await lookup('BS1 4DJ')).body.status, status).toBe(status);
+      expect(fetchMock, `${status} is asked again, not remembered`).toHaveBeenCalledTimes(2);
+    }
+    // And once it is back, the answer is a real one (the failures left nothing behind).
+    stubFetch(pc);
+    expect((await lookup('BS1 4DJ')).body.status).toBe('ok');
+    // The array route is unchanged for the same failures.
+    stubFetch({ 'api.postcodes.io': offline });
+    advance(25 * 3_600_000);
+    expect((await t.app.inject({ method: 'GET', url: '/api/geocode?q=BS1%204DJ', headers: { cookie: t.deviceCookie } })).json()).toEqual([]);
+  });
+
+  it('says disabled when the provider is switched off, does not remember that as "no match", and works again when it is back on', async () => {
+    const fetchMock = stubFetch({ ...pc, 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    expect((await t.api('PATCH', '/api/admin/providers/postcodes-io', { enabled: false })).status).toBe(200);
+    expect((await lookup('BS1 4DJ')).body).toMatchObject({ status: 'disabled', kind: 'postcode', results: [] });
+    expect((await lookup('Bristol')).body.status).toBe('ok'); // town search is a different provider
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['geocoding-api.open-meteo.com']);
+    expect((await t.api('PATCH', '/api/admin/providers/postcodes-io', { enabled: true })).status).toBe(200);
+    expect((await lookup('BS1 4DJ')).body.status).toBe('ok');
+    // An answer already remembered is not served once its provider is switched off.
+    expect((await t.api('PATCH', '/api/admin/providers/postcodes-io', { enabled: false })).status).toBe(200);
+    expect((await lookup('BS1 4DJ')).body.status).toBe('disabled');
+    expect((await t.app.inject({ method: 'GET', url: '/api/geocode?q=BS1%204DJ', headers: { cookie: t.deviceCookie } })).json()).toEqual([]);
+  });
+
+  it('says disabled for Northern Ireland postcodes without the licence, and for town search on Cloud without the subscription', async () => {
+    const fetchMock = stubFetch({ ...pc, 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    expect((await lookup('BT1 1AA')).body).toMatchObject({ status: 'disabled', kind: 'postcode' });
+    expect((await lookup('BT7')).body).toMatchObject({ status: 'disabled', kind: 'outcode' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await t.close();
+    await setUp(NOW, {}, true);
+    const cloud = await lookup('Bristol');
+    expect(cloud.body).toMatchObject({ status: 'disabled', kind: 'place', results: [] });
+    expect(cloud.body.message).toMatch(/postcode/i);
+    expect((await lookup('BS1 4DJ')).body.status).toBe('ok'); // postcodes work on Cloud
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io']);
+  });
+
+  it('says throttled when a person asks too often, and cached answers stay free', async () => {
+    stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+    for (let i = 0; i < GEOCODE_RATE_LIMIT; i++) expect((await lookup(`place ${i}`)).body.status).toBe('ok');
+    expect((await lookup('one too many')).body).toMatchObject({ status: 'throttled', retryAfterSeconds: 60 });
+    expect((await lookup('place 3')).body.status).toBe('ok');
+  });
+
+  it('asks for sign-in once the household is set up', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/api/geocode/lookup?q=Bristol' })).statusCode).toBe(401);
+  });
+
+  it('the first-run path keeps its own small cache and cannot poison or evict the household’s', async () => {
+    await t.close();
+    // A server nobody has set up yet.
+    const fresh = await buildApp({ dbFile: ':memory:', dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-geo-')), disableJobs: true });
+    try {
+      const fetchMock = stubFetch({ 'api.postcodes.io': () => json(postcodeFixture), 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+      const anonymous = (q: string) => fresh.inject({ method: 'GET', url: `/api/geocode/lookup?q=${encodeURIComponent(q)}`, remoteAddress: '203.0.113.9' });
+      expect((await anonymous('BS1 4DJ')).json().status).toBe('ok');
+      // Fill past the first-run cache: nothing stays beyond its own limit.
+      for (let i = 0; i < 20; i++) await anonymous(`town ${i}`);
+      const before = fetchMock.mock.calls.length;
+      // Set the household up, then the same search from the household is asked afresh (the setup page wrote nothing to the shared cache).
+      const setup = await fresh.inject({ method: 'POST', url: '/api/auth/setup', payload: { householdName: 'Test', member: { name: 'Alex', pin: TEST_PIN }, timezone: 'Europe/London' } });
+      expect(setup.statusCode).toBe(200);
+      const cookie = deviceOnly(cookieFrom(setup));
+      const household = await fresh.inject({ method: 'GET', url: '/api/geocode/lookup?q=BS1%204DJ', headers: { cookie } });
+      expect(household.json().status).toBe('ok');
+      expect(fetchMock.mock.calls.length).toBe(before + 1);
+    } finally {
+      await fresh.close();
+    }
+  });
+});
+
+describe('home: saving a location', () => {
+  beforeEach(() => setUp());
+  const patch = (body: unknown) => t.api('PATCH', '/api/settings', body);
+
+  it('refuses one coordinate on its own, or a bad one, and keeps what was saved', async () => {
+    expect((await patch({ latitude: 51.5 })).status).toBe(400);
+    expect((await patch({ longitude: -2.5 })).status).toBe(400);
+    expect((await patch({ latitude: 51.5, longitude: null })).status).toBe(400);
+    expect((await patch({ latitude: null, longitude: -2.5 })).status).toBe(400);
+    expect((await patch({ latitude: 91, longitude: 0 })).status).toBe(400);
+    expect((await patch({ latitude: 0, longitude: 181 })).status).toBe(400);
+    expect((await patch({ latitude: 'x', longitude: 0 })).status).toBe(400);
+    const s = (await t.api<{ latitude: number; longitude: number; locationName: string }>('GET', '/api/settings')).body;
+    expect(s).toMatchObject({ latitude: 51.4545, longitude: -2.5879, locationName: 'Bristol' });
+  });
+
+  it('accepts zero, accepts both together, and lets both be cleared together', async () => {
+    expect((await patch({ locationName: 'Null Island', latitude: 0, longitude: 0 })).body).toMatchObject({ latitude: 0, longitude: 0, locationName: 'Null Island' });
+    expect((await patch({ locationName: 'Cardiff', latitude: 51.48, longitude: -3.18 })).status).toBe(200);
+    expect((await patch({ latitude: null, longitude: null })).body).toMatchObject({ latitude: null, longitude: null });
+    // Other settings are not held up by a position they do not mention.
+    expect((await patch({ postcode: 'BS1 4DJ' })).status).toBe(200);
+  });
+
+  it('refuses a half position at setup and creates nobody', async () => {
+    await t.close();
+    const fresh = await buildApp({ dbFile: ':memory:', dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-geo-')), disableJobs: true });
+    try {
+      const body = { householdName: 'Test', member: { name: 'Alex', pin: TEST_PIN } };
+      const half = await fresh.inject({ method: 'POST', url: '/api/auth/setup', payload: { ...body, locationName: 'Bristol', latitude: 51.4 } });
+      expect(half.statusCode).toBe(400);
+      // Nothing was created, so setup can still be done.
+      const status = await fresh.inject({ method: 'GET', url: '/api/auth/status' });
+      expect(status.json().setupComplete).toBe(false);
+      expect((await fresh.inject({ method: 'POST', url: '/api/auth/setup', payload: { ...body, locationName: 'Bristol', latitude: 51.4, longitude: -2.6 } })).statusCode).toBe(200);
+    } finally {
+      await fresh.close();
+    }
+  });
+});
+
+describe('home: the forecast follows the saved location', () => {
+  beforeEach(() => setUp());
+  const patch = (body: unknown) => t.api('PATCH', '/api/settings', body);
+
+  it('saves a location while the forecast is down, and never shows the old place’s forecast under the new name', async () => {
+    stubFetch({ 'api.met.no': () => metResponse() });
+    const bristol = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(bristol).toMatchObject({ available: true, locationName: 'Bristol' });
+
+    stubFetch({ 'api.met.no': offline });
+    const saved = await patch({ locationName: 'Edinburgh', latitude: 55.9533, longitude: -3.1883 });
+    expect(saved.status).toBe(200);
+    const edinburgh = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(edinburgh).toMatchObject({ available: false, locationName: 'Edinburgh', current: null, daily: [], hourly: [] });
+
+    // Back to the first place during the outage: ITS last forecast, still with the time it was fetched.
+    await patch({ locationName: 'Bristol', latitude: 51.4545, longitude: -2.5879 });
+    advance(3 * 3_600_000);
+    const again = (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+    expect(again.locationName).toBe('Bristol');
+    expect(again.fetchedAt).toBe(bristol.fetchedAt);
+  });
+
+  it('asks for the new place as soon as it is saved, and tells connected devices to refresh', async () => {
+    const fetchMock = stubFetch({ 'api.met.no': () => metResponse() });
+    await t.api('GET', '/api/weather');
+    const publish = vi.spyOn(t.app.bus, 'publish');
+    await patch({ locationName: 'Edinburgh', latitude: 55.9533, longitude: -3.1883 });
+    await t.api('GET', '/api/weather');
+    const lastUrl = urlsOf(fetchMock).at(-1)!;
+    expect(lastUrl.searchParams.get('lat')).toBe('55.95');
+    expect(lastUrl.searchParams.get('lon')).toBe('-3.19');
+    expect(publish.mock.calls.map((c) => c[0])).toContain('weather');
+  });
+
+  it('needs no council helper and works on the Free edition', async () => {
+    await t.close();
+    await setUp(NOW, {});
+    t = await createTestApp({ edition: 'free' });
+    const fetchMock = stubFetch({ 'api.met.no': () => metResponse() });
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body.available).toBe(true);
+    expect((await patch({ locationName: 'Edinburgh', latitude: 55.9533, longitude: -3.1883 })).status).toBe(200);
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body).toMatchObject({ available: true, locationName: 'Edinburgh' });
+    // Only the forecast was asked for: no council, address or property request of any kind.
+    expect(new Set(urlsOf(fetchMock).map((u) => u.hostname))).toEqual(new Set(['api.met.no']));
+    // And the location code itself has no council in it.
+    const source = fs.readFileSync(new URL('./geocode.ts', import.meta.url), 'utf8') + fs.readFileSync(new URL('./weather.ts', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/council|uprn/i);
+  });
+});
+
+describe('home: diagnostics name the step and leave out what is private', () => {
+  beforeEach(() => setUp());
+
+  it('logs and reports a failed search without the postcode, address or reply', async () => {
+    const lines: string[] = [];
+    const reports: unknown[] = [];
+    const health = t.app.services.health!;
+    const report = health.report.bind(health);
+    health.report = (name, state) => {
+      reports.push(state);
+      report(name, state);
+    };
+    const spy = vi.spyOn(t.app.log, 'warn').mockImplementation(((...args: unknown[]) => void lines.push(JSON.stringify(args))) as never);
+    // An error that carries the whole address, as some network libraries' do.
+    stubFetch({
+      'api.postcodes.io': () => {
+        throw Object.assign(new TypeError('request to https://api.postcodes.io/postcodes/BS14DJ?lat=51.451327&lon=-2.597927 failed'), { cause: { code: 'ECONNRESET', message: 'secret reply 51.451327' } });
+      },
+    });
+    const res = await t.app.inject({ method: 'GET', url: '/api/geocode/lookup?q=BS1%204DJ', headers: { cookie: t.deviceCookie } });
+    expect(res.json().status).toBe('offline');
+    expect(reports.length).toBeGreaterThan(0);
+    const everything = lines.join('\n') + JSON.stringify(reports) + res.body;
+    expect(lines.join('')).toContain('postcode lookup');
+    for (const secret of ['BS14DJ', 'BS1 4DJ', '51.451327', '-2.597927', 'secret reply', 'api.postcodes.io/postcodes']) expect(everything).not.toContain(secret);
+    spy.mockRestore();
+  });
+
+  it('scrubs addresses, postcodes, coordinates, long numbers and keys from any message', () => {
+    const text = scrub('GET https://x.example/a?postcode=BS1+4DJ&apikey=abc123 failed for BS1 4DJ at 51.4545,-2.5879 property 100012345678 token=zzz');
+    for (const secret of ['https://', 'BS1 4DJ', '51.4545', '-2.5879', '100012345678', 'abc123', 'zzz']) expect(text).not.toContain(secret);
+    expect(text).toContain('failed');
   });
 });

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { dataFetch } from '../../core/data-proxy.js';
 import { isIsoDate } from '../../core/util.js';
 
 /** A provider answered, but not with a 2xx. `status` lets callers treat 404 as "no such thing". */
@@ -15,11 +16,12 @@ const USER_AGENT = 'Homewick (+https://homewick.app/)';
 
 /**
  * GET a JSON document from an external provider. Uses `globalThis.fetch` at
- * call time (so tests can stub it), times out, and throws on any failure —
- * callers decide what the fallback is.
+ * call time (so tests can stub it), or the data relay when HOMEWICK_DATA_PROXY
+ * is set (core/data-proxy), times out, and throws on any failure — callers
+ * decide what the fallback is.
  */
 export async function fetchJson(url: string, timeoutMs = 8_000, opts: { userAgent?: string } = {}): Promise<unknown> {
-  const res = await globalThis.fetch(url, {
+  const res = await dataFetch(url, {
     headers: { accept: 'application/json', 'user-agent': opts.userAgent ?? USER_AGENT },
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -55,24 +57,80 @@ export function isRealDate(value: unknown): value is string {
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Log a provider hiccup without ever throwing. */
-export function warn(app: FastifyInstance, what: string, err: unknown): void {
-  let detail = err instanceof Error ? err.message : String(err);
-  // Node's fetch hides the real reason (ENOTFOUND, ECONNREFUSED…) in `cause`.
-  const cause = err instanceof Error ? (err.cause as { code?: unknown; message?: unknown } | undefined) : undefined;
-  if (cause && (typeof cause.code === 'string' || typeof cause.message === 'string')) detail += ` (${String(cause.code ?? cause.message)})`;
-  app.log.warn({ err: detail }, what);
+/** Why a request to an outside service failed, in a fixed vocabulary that says nothing about what was asked for. */
+export type FailureKind = 'timeout' | 'offline' | 'refused' | 'throttled' | 'unavailable' | 'rejected' | 'unreadable' | 'unknown';
+
+const causeOf = (err: unknown): { code?: unknown } | undefined => (err instanceof Error ? (err.cause as { code?: unknown } | undefined) : undefined);
+
+/** Sort a failure into a kind: from the HTTP status or the network error code only, never from message text. */
+export function failureKind(err: unknown): FailureKind {
+  if (err instanceof ProviderError) {
+    if (err.status === 429) return 'throttled';
+    if (err.status >= 500) return 'unavailable';
+    return 'rejected';
+  }
+  const e = err as { name?: string; code?: unknown } | null;
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'timeout';
+  if (err instanceof SyntaxError) return 'unreadable';
+  const c = causeOf(err)?.code;
+  const code = typeof c === 'string' ? c : typeof e?.code === 'string' ? e.code : '';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'EHOSTUNREACH') return 'offline';
+  if (code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return 'refused';
+  if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT' || code === 'UND_ERR_HEADERS_TIMEOUT') return 'timeout';
+  // Node's fetch says only "fetch failed" when it never got an answer at all.
+  if (err instanceof TypeError && /fetch failed/i.test(err.message)) return 'offline';
+  if (err instanceof Error && /^(Unexpected|Geocoding provider)/.test(err.message)) return 'unreadable';
+  return 'unknown';
 }
 
-/** The provider's host and the plain reason (timeout, refused, HTTP 503), for the admin's Integrations page. Never a key. */
+/**
+ * Take out of a piece of text anything that could identify a household before it is logged or shown to an admin:
+ * web addresses (which carry the postcode or coordinates), postcodes, coordinates, long numbers (property
+ * references) and anything that looks like a key. Plain words stay, so the message is still useful.
+ */
+export function scrub(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/gi, '[address]')
+    .replace(/\b(api[_-]?key|apikey|key|token|secret|password)=\S+/gi, '$1=[hidden]')
+    .replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi, '[postcode]')
+    .replace(/-?\d{1,3}\.\d{3,}/g, '[number]')
+    .replace(/\b\d{6,}\b/g, '[number]')
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[hidden]')
+    .slice(0, 160);
+}
+
+/**
+ * Log a provider hiccup without ever throwing. Only the failing step, the kind of failure and the host's name
+ * are logged: never the request address, what was asked for, or what the provider replied.
+ */
+export function warn(app: FastifyInstance, what: string, err: unknown): void {
+  const kind = failureKind(err);
+  const code = causeOf(err)?.code;
+  const detail = err instanceof ProviderError ? err.message : typeof code === 'string' ? code : kind === 'unknown' && err instanceof Error ? scrub(err.message) : '';
+  app.log.warn({ failure: kind, ...(detail ? { detail } : {}) }, what);
+}
+
+/** The provider's host and the plain reason (timeout, refused, HTTP 503), for the admin's Integrations page. Never a key, address or reply. */
 export function failureReason(err: unknown): string {
   if (err instanceof ProviderError) return err.message;
-  const e = err as { name?: string; message?: string; cause?: { code?: unknown } } | null;
-  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'it took too long to answer';
-  const code = e?.cause && typeof e.cause.code === 'string' ? e.cause.code : null;
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return "the address couldn't be found (no internet connection?)";
-  if (code === 'ECONNREFUSED' || code === 'ECONNRESET') return 'the connection was refused';
-  return e?.message ? String(e.message).slice(0, 160) : 'unknown error';
+  switch (failureKind(err)) {
+    case 'timeout':
+      return 'it took too long to answer';
+    case 'offline':
+      return "the address couldn't be found (no internet connection?)";
+    case 'refused':
+      return 'the connection was refused';
+    case 'throttled':
+      return 'it is asking us to slow down';
+    case 'unavailable':
+      return 'it is not working just now';
+    case 'unreadable':
+      return 'it gave an answer Homewick could not read';
+    default: {
+      const e = err as { message?: string } | null;
+      return e?.message ? scrub(String(e.message)) : 'unknown error';
+    }
+  }
 }
 
 /** Tell the Integrations page how an outside service did. Never throws. */

@@ -13,6 +13,7 @@ import { isoDate } from './time';
 import { WeatherIcon, isWet, weatherTone } from './WeatherIcon';
 import { SimulatedTag } from '../demo';
 import { WeatherCredit } from '../../ui/WeatherCredit';
+import { staleForecastNote } from './weatherAge';
 
 const HOURS_SHOWN = 12;
 const deg = (n: number) => `${Math.round(n)}°`;
@@ -77,6 +78,10 @@ export function WeatherStrip({ now }: { now: Date }) {
   if (q.isPending) return <WeatherSkeleton />;
   const forecast = q.data;
   if (!forecast) return null;
+  const staleNote = staleForecastNote(forecast, now, fmt);
+  // A reply written for the place that was set before this one (a late answer, or another device still catching up):
+  // never shown under the new name. The forecast is asked for again as soon as the settings say the place changed.
+  if (settings && forecast.locationName !== settings.locationName) return <WeatherSkeleton />;
 
   if (!forecast.available) {
     // A location is set but the forecast could not be fetched: say so quietly rather than asking for a location again.
@@ -87,7 +92,7 @@ export function WeatherStrip({ now }: { now: Date }) {
             <CloudOff size={20} aria-hidden />
           </span>
           <span className="home-nudge__text">
-            <strong>No forecast right now</strong>
+            <strong>{staleNote ?? (forecast.locationName ? `No forecast for ${forecast.locationName} right now` : 'No forecast right now')}</strong>
           </span>
         </div>
       );
@@ -139,6 +144,7 @@ export function WeatherStrip({ now }: { now: Date }) {
     sun = { rising: true, time: tomorrow.sunrise };
   }
 
+
   const showFeels = head.feelsLike !== null && Math.round(head.feelsLike) !== Math.round(head.temperature);
 
   return (
@@ -162,6 +168,7 @@ export function WeatherStrip({ now }: { now: Date }) {
               {forecast.locationName}
               <SimulatedTag title="A made-up forecast for the demo." />
             </span>
+            {staleNote && <span className="home-weather__stale">{staleNote}</span>}
             {day && (
               <span className="home-weather__brief tabular">
                 High {deg(day.tempMax)} · Low {deg(day.tempMin)} · Rain {Math.round(day.precipitationChance)}%

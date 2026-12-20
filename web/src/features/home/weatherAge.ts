@@ -1,0 +1,23 @@
+import { differenceInCalendarDays, format } from 'date-fns';
+import type { WeatherForecast } from '@homewick/shared';
+
+/** When a stale forecast is from: "14:15" today, "Tue 14:15" this week, "12 Dec 14:15" before that. */
+function fetchedWhen(at: Date, now: Date, clock: (d: Date) => string): string {
+  const days = differenceInCalendarDays(now, at);
+  const time = clock(at).trim();
+  if (days <= 0) return time;
+  return `${format(at, days < 7 ? 'EEE' : 'd MMM')} ${time}`;
+}
+
+/**
+ * The plain line for a forecast the server couldn't update (it marks it `stale`): "Forecast from Tue 14:15 —
+ * couldn't update", or, once it is too old to show at all, "Couldn't update the forecast since Tue 14:15". Null for
+ * an up-to-date forecast.
+ */
+export function staleForecastNote(forecast: WeatherForecast | null | undefined, now: Date, clock: (d: Date) => string): string | null {
+  if (!forecast?.stale || !forecast.fetchedAt) return null;
+  const at = new Date(forecast.fetchedAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const when = fetchedWhen(at, now, clock);
+  return forecast.available ? `Forecast from ${when} — couldn’t update` : `Couldn’t update the forecast since ${when}`;
+}

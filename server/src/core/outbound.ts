@@ -187,9 +187,9 @@ export interface OutboundInit {
   resolver?: Resolver;
   /**
    * Reach an https:// host through a CONNECT proxy (`http://host:port`) instead of directly, for a household with
-   * no direct internet (Homewick Cloud). The proxy resolves the name itself, so only the address as written can
-   * be checked here (literal private addresses and local names are refused) and the proxy must apply its own
-   * egress rules, as with `viaEnvProxy`. The proxy address comes from the operator, never from a visitor.
+   * no direct internet (Homewick Cloud's relays, e.g. `HOMEWICK_DATA_PROXY`). The proxy resolves the name itself, so
+   * only the address as written can be checked here (literal private addresses and local names are refused) and the
+   * proxy must apply its own egress rules, as with `viaEnvProxy`. The proxy address comes from the operator, never from a visitor.
    */
   proxy?: string;
 }
@@ -255,7 +255,7 @@ function viaConnectProxy(url: URL, init: OutboundInit): Promise<Response> {
     connect.once('connect', (res, socket) => {
       if (res.statusCode !== 200) {
         socket.destroy();
-        return fail(new Error(`The maps proxy refused the connection (HTTP ${res.statusCode ?? 0})`));
+        return fail(new Error(`The proxy refused the connection (HTTP ${res.statusCode ?? 0})`));
       }
       const secure = tls.connect({ socket, servername: net.isIP(host) ? undefined : host });
       const req = https.request(

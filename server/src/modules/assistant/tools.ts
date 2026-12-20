@@ -1008,6 +1008,7 @@ const TOOL_DEFS: ToolDef[] = [
       return {
         data: {
           available: true,
+          ...(w.stale && w.fetchedAt ? { stale: `Couldn't update: this forecast is from ${isoLocal(ctx.tz, w.fetchedAt)}. Say so.` } : {}),
           location: w.locationName,
           units: w.units === 'imperial' ? '°F, mph' : '°C, km/h',
           ...(w.current

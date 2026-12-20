@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
-import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type GeocodeResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
+import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
 import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { forgetJoinCode, readJoinCode } from '../../lib/joinCode';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, toast, toastError } from '../../ui';
 import { DemoBadge, SimulatedTag } from '../demo';
+import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/LocationPicker';
 import './auth.css';
 
 export const AVATAR_OPTIONS = ['🦊', '🐻', '🦉', '🐙', '🦁', '🐼', '🦄', '🐢', '🐸', '🐧', '🦖', '🐝', '🌻', '🚀', '⚽', '🎸'];
@@ -124,19 +125,13 @@ export function SetupPage() {
   const [color, setColor] = useState('#D9603B');
   const [pin, setPin] = useState('');
   const [pinAgain, setPinAgain] = useState('');
-  const [place, setPlace] = useState('');
-  const [picked, setPicked] = useState<GeocodeResult | null>(null);
+  // The weather location, once confirmed in the picker; null when skipped or not chosen yet.
+  const [home, setHome] = useState<ConfirmedLocation | null>(null);
+  const [skipped, setSkipped] = useState(false);
   const [busy, setBusy] = useState(false);
   // Only asked for when whoever installed Homewick set one (HOMEWICK_SETUP_TOKEN): the server says so.
   const [needsCode, setNeedsCode] = useState(Boolean(status.setupCodeRequired));
   const [setupToken, setSetupToken] = useState('');
-
-  const search = useQuery({
-    queryKey: ['geocode', place],
-    queryFn: () => api.get<GeocodeResult[]>(`/api/geocode${qs({ q: place })}`).catch(() => [] as GeocodeResult[]),
-    enabled: place.trim().length >= 3 && place !== picked?.name,
-    staleTime: 600_000,
-  });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -146,7 +141,8 @@ export function SetupPage() {
         householdName: householdName.trim(),
         member: { name: name.trim(), avatar, color, pin },
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(picked ? { locationName: picked.name, latitude: picked.latitude, longitude: picked.longitude } : place ? { locationName: place } : {}),
+        // Name and both coordinates go together, or none of them do: a place typed but not chosen is never sent.
+        ...(home ? { locationName: home.locationName, latitude: home.latitude, longitude: home.longitude, ...(home.postcode ? { postcode: home.postcode } : {}) } : {}),
       };
       await api.post('/api/auth/setup', { ...body, ...(setupToken ? { setupToken: setupToken.trim() } : {}) });
       await refresh();
@@ -177,41 +173,30 @@ export function SetupPage() {
           <PinInput value={pin} onChange={setPin} />
         </Field>
         <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />
-        <Field label="Where's home?">
-          <TextInput
-            value={place}
-            onChange={(e) => {
-              setPlace(e.target.value);
-              setPicked(null);
-            }}
-            placeholder={PLACEHOLDERS.town}
-          />
-        </Field>
-        {!picked && (search.data?.length ?? 0) > 0 && (
-          <ul className="auth__places">
-            {search.data!.slice(0, 5).map((r) => (
-              <li key={`${r.latitude},${r.longitude}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPicked(r);
-                    setPlace(r.name);
-                  }}
-                >
-                  <MapPin size={16} /> {r.name}
-                  {r.simulated && <SimulatedTag title="A made-up place for the demo." />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {place.trim().length >= 3 && !picked && !search.isFetching && (
-          <p className="muted auth__hint" role="status">
-            {(search.data?.length ?? 0) > 0
-              ? 'Pick your town from the list.'
-              : 'Couldn’t find that place. You can set it later in Settings → Household.'}
-          </p>
-        )}
+        <div className="auth__where">
+          <strong>Where is home, for the weather?</strong>
+          {home ? (
+            <div className="auth__where-set" role="status">
+              <MapPin size={18} aria-hidden />
+              <span>
+                Weather will be for <strong>{home.locationName}</strong>.
+                {home.postcode ? ` Postcode ${home.postcode} will be saved.` : ''}
+              </span>
+              <button type="button" className="wl__link" onClick={() => setHome(null)}>
+                Change
+              </button>
+            </div>
+          ) : skipped ? (
+            <div className="auth__where-set" role="status">
+              <span>No weather for now. You can set it later in Settings → Household.</span>
+              <button type="button" className="wl__link" onClick={() => setSkipped(false)}>
+                Set it now
+              </button>
+            </div>
+          ) : (
+            <LocationPicker savedPostcode="" onConfirm={(loc) => setHome(loc)} onSkip={() => setSkipped(true)} />
+          )}
+        </div>
         {needsCode && (
           <Field
             label="Setup code"
@@ -384,8 +369,9 @@ export function JoinPage() {
     setBusy(true);
     try {
       const result = await api.post<JoinResult>('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, ...(pin ? { pin } : {}) } });
-      // On a device the household has not approved yet, the next page says a parent has been asked.
-      if (!result.session) toast('Done. A parent now needs to approve this phone.', 'success');
+      // On a device the household has not approved yet, the next page says a family admin has been asked. Every new
+      // device is approved this way, whoever is joining, so the wording must not suggest the person is a child.
+      if (!result.session) toast('Done. A family admin now needs to approve this phone.', 'success');
       forgetJoinCode();
       await refresh();
       navigate('/', { replace: true });
@@ -436,7 +422,7 @@ export function JoinPage() {
         {twice && <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />}
         {invite.data.needsApproval && (
           <p className="auth__notice">
-            <ShieldCheck size={16} aria-hidden /> A parent then approves this device.
+            <ShieldCheck size={16} aria-hidden /> This device is new to the household, so a family admin then approves it. That’s the same for everyone.
           </p>
         )}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={(!existing && !name.trim()) || !pinOk}>
@@ -600,7 +586,7 @@ export function NewDevicePage() {
     const display = device.kind === 'display';
     if (isCode && code) {
       return (
-        <AuthFrame title={display ? 'Pair this wall display' : 'Ask a parent to approve this device'} subtitle="Show this code to a parent.">
+        <AuthFrame title={display ? 'Pair this wall display' : 'Ask a family admin to approve this device'} subtitle="Show this code to a family admin.">
           <div className="auth__code" aria-label={`Pairing code ${code.split('').join(' ')}`}>
             {code}
           </div>
@@ -625,8 +611,12 @@ export function NewDevicePage() {
       );
     }
     return (
-      <AuthFrame title="Waiting for a parent" subtitle={isCode ? 'Start again for a new code.' : 'A parent has been asked to approve this device.'}>
-        {!isCode && <p className="muted auth__hint">This request lasts {minutesLeft(device.expiresAt)}.</p>}
+      <AuthFrame title="Waiting for approval" subtitle={isCode ? 'Start again for a new code.' : 'A family admin has been asked to approve this device.'}>
+        {!isCode && (
+          <p className="muted auth__hint">
+            Every new phone, tablet or computer is approved once, whoever it belongs to. This request lasts {minutesLeft(device.expiresAt)}.
+          </p>
+        )}
         <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
           {isCode ? 'Start again' : 'Cancel the request'}
         </Button>
@@ -635,7 +625,7 @@ export function NewDevicePage() {
   }
 
   if (device.status === 'rejected' || device.status === 'expired' || device.status === 'revoked') {
-    const title = device.status === 'rejected' ? 'A parent did not approve this device' : device.status === 'expired' ? 'The request ran out' : 'This device was removed';
+    const title = device.status === 'rejected' ? 'A family admin did not approve this device' : device.status === 'expired' ? 'The request ran out' : 'This device was removed';
     return (
       <AuthFrame title={title} subtitle="Nothing on this device was shared.">
         <Button variant="primary" onClick={() => void refresh()}>
@@ -662,7 +652,7 @@ export function NewDevicePage() {
             <PinInput value={pin} onChange={setPin} />
           </Field>
           <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!name.trim() || pin.length < PIN_RULES.childMin} aria-describedby="auth-no-pin">
-            Ask a parent
+            Ask a family admin
           </Button>
           <p id="auth-no-pin" className="muted auth__hint">
             No PIN? Go back and show a code instead.
@@ -681,15 +671,15 @@ export function NewDevicePage() {
         <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'member' })}>
           <Smartphone size={24} aria-hidden />
           <span>
-            <strong>Show a code for a parent</strong>
-            <small>Quickest when a parent is with you.</small>
+            <strong>Show a code for a family admin</strong>
+            <small>Quickest when they are with you.</small>
           </span>
         </button>
         <button className="auth__choice" disabled={busy} onClick={() => setMode('sign-in')}>
           <KeyRound size={24} aria-hidden />
           <span>
             <strong>Ask with my name and PIN</strong>
-            <small>A parent gets a notification.</small>
+            <small>The family admins get a notification.</small>
           </span>
         </button>
         <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'display' })}>
@@ -793,7 +783,7 @@ export function PinUpdatePage() {
         <Button variant="ghost" onClick={() => void logout()}>
           Sign out instead
         </Button>
-        <p className="muted auth__hint">Forgotten it? Ask another parent for a reset link.</p>
+        <p className="muted auth__hint">Forgotten it? Ask another family admin for a reset link.</p>
       </form>
     </AuthFrame>
   );

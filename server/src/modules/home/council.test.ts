@@ -473,6 +473,8 @@ describe('council bins: running the helper', () => {
       ['KeyError: \'collections\'', 'changed'],
       ['selenium.common.exceptions.TimeoutException: Message: ', 'changed'],
       ['collect_data.py: error: unrecognized arguments: --whatever', 'changed'],
+      // The server's own relay would not carry the request (Homewick Cloud): not an outage at the council.
+      ["requests.exceptions.ProxyError: HTTPSConnectionPool(host='example.gov.uk', port=443): Max retries exceeded (Caused by ProxyError('Unable to connect to proxy', OSError('Tunnel connection failed: 403 Forbidden')))", 'restricted'],
       ['', 'changed'],
     ];
     for (const [stderr, reason] of cases) expect([stderr, classifyHelperFailure(TRACEBACK(stderr), council, false)]).toEqual([stderr, reason]);

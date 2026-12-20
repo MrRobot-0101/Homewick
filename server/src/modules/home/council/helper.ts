@@ -42,6 +42,7 @@ import path from 'node:path';
 import type { CouncilFailureReason } from '@homewick/shared';
 import { COUNCIL_ID, helperUrl, type CouncilEntry } from './list.js';
 import { LookupFailure, safeErrorSummary, type LookupDetails, type RawCollection } from './types.js';
+import { dataProxyEnv } from '../../../core/data-proxy.js';
 import { networkGuardActive } from '../../../core/demo.js';
 
 export const HELPER_MODULE = 'uk_bin_collection.uk_bin_collection.collect_data';
@@ -117,13 +118,24 @@ export function buildHelperArgs(council: CouncilEntry, details: LookupDetails, w
   return args;
 }
 
-/** PATH, HOME, LANG, TZ — and nothing else of the server's environment. */
-export function helperEnv(home: string, timezone: string): NodeJS.ProcessEnv {
+/**
+ * PATH, HOME, LANG, TZ — and nothing else of the server's environment, except the data relay when one is set
+ * (HOMEWICK_DATA_PROXY, Homewick Cloud): then `HTTPS_PROXY`/`https_proxy`, which Python `requests` honours, with
+ * `NO_PROXY` keeping the browser helper (`webdriver`) and loopback direct.
+ */
+export function helperEnv(home: string, timezone: string, webdriver: string | null = null): NodeJS.ProcessEnv {
+  let browserHost = '';
+  try {
+    browserHost = webdriver ? new URL(webdriver).hostname.replace(/^\[|\]$/g, '') : '';
+  } catch {
+    /* not an address: nothing to keep direct */
+  }
   return {
     PATH: process.env.PATH || '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     HOME: home,
     LANG: 'C.UTF-8',
     TZ: timezone || 'Europe/London',
+    ...dataProxyEnv([browserHost]),
   };
 }
 
@@ -194,6 +206,9 @@ export function classifyHelperFailure(output: string, council: Pick<CouncilEntry
   ) {
     return 'address';
   }
+  // The server's own way out (the data relay on Homewick Cloud) would not carry the request: not the council's fault,
+  // and not something the household can fix by trying again.
+  if (/ProxyError|Tunnel connection failed|Cannot connect to proxy/i.test(text)) return 'restricted';
   // The site asked to be asked less often: its own reason, not an outage.
   if (/\b429\b[^\n]{0,30}(?:Error|Too Many)|(?:status(?: code)?|HTTP)\W{0,3}429\b|Too Many Requests|rate[ -]?limit/i.test(text)) return 'rate_limit';
   if (/(?:Client Error|HTTPError)[^\n]*\b(?:401|403|404|410)\b|\b(?:401|403|404|410) Client Error/i.test(text)) return 'changed';
@@ -279,7 +294,7 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
       try {
         child = spawn(file, args, {
           cwd: workDir,
-          env: helperEnv(workDir, timezone),
+          env: helperEnv(workDir, timezone, webdriver()),
           shell: false,
           detached: process.platform !== 'win32',
           windowsHide: true,

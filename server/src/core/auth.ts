@@ -33,6 +33,7 @@ import { hashPin, pinMeetsRules, pinProblem, verifyPin } from './pins.js';
 import { deviceKey, hereKey, personKey, PIN_RULES_DEVICE, PIN_RULES_HERE, PIN_RULES_PERSON, PinLimits, pinLimitMigrations } from './pin-limits.js';
 import { createDeviceStore, registerTrust, trustMigrations, unverifiedMigrated, type DeviceRow, type Trust, clientKey } from './trust.js';
 import { isDemoDataDir, networkGuardActive } from './demo.js';
+import { coordinateProblem } from './settings.js';
 
 export { hashPin, isWeakPin, verifyPin } from './pins.js';
 
@@ -720,7 +721,7 @@ export function registerAuth(app: FastifyInstance): void {
     const cfg = req.routeOptions.config ?? {};
     if (cfg.public) {
       // Place search is for the first-run setup page; after that only trusted devices may use it.
-      if (path === '/api/geocode' && setupComplete() && ((!req.auth && !req.homewickDevice) || unverifiedMigrated(req.homewickDevice))) throw httpError(401, 'unauthenticated', 'Please sign in');
+      if ((path === '/api/geocode' || path === '/api/geocode/lookup') && setupComplete() && ((!req.auth && !req.homewickDevice) || unverifiedMigrated(req.homewickDevice))) throw httpError(401, 'unauthenticated', 'Please sign in');
       return;
     }
     if (!req.auth) throw httpError(401, 'unauthenticated', 'Please sign in');
@@ -1015,6 +1016,9 @@ export function registerAuth(app: FastifyInstance): void {
       }),
       req.body,
     );
+    // Checked before anything is created: a half position must not leave a member behind and no household.
+    const position = coordinateProblem(body.latitude, body.longitude);
+    if (position) throw httpError(400, 'validation', position);
     if (app.config.setupToken) {
       // A few wrong codes are a typing slip; many are someone guessing.
       const from = clientKey(String(req.ip ?? ''));
@@ -1051,7 +1055,7 @@ export function registerAuth(app: FastifyInstance): void {
   /** A device the household has approved for people (not a wall display), or a refusal saying why. */
   const memberDevice = (req: FastifyRequest): DeviceRow => {
     const here = req.homewickDevice;
-    if (!here) throw httpError(403, 'device_not_trusted', 'This device needs a parent’s approval before anyone can sign in here.');
+    if (!here) throw httpError(403, 'device_not_trusted', 'This device needs a family admin’s approval before anyone can sign in here.');
     if (here.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Sign in on your own phone or computer.');
     return here;
   };

@@ -87,6 +87,22 @@ export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> 
   };
 }
 
+/**
+ * A position is a pair. Both numbers (zero is a real place), or both null to clear it; one on its own, a number out of
+ * range or one that is not finite is refused, so a half-saved position can never leave the weather pointing somewhere
+ * the label does not say. Returns the problem in words, or null.
+ */
+export function coordinateProblem(latitude: unknown, longitude: unknown): string | null {
+  const given = (v: unknown) => v !== undefined;
+  if (!given(latitude) && !given(longitude)) return null;
+  if (!given(latitude) || !given(longitude)) return 'latitude and longitude: send both together, or neither';
+  if (latitude === null && longitude === null) return null;
+  if (latitude === null || longitude === null) return 'latitude and longitude: clear both together, or set both';
+  if (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) return 'latitude: expected a number from -90 to 90';
+  if (typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return 'longitude: expected a number from -180 to 180';
+  return null;
+}
+
 /** At most this many time-of-day layout changes. */
 export const MAX_SCHEDULE = 12;
 
@@ -130,8 +146,8 @@ const INTEGRATION_FIELDS = {
 const HOUSEHOLD_FIELDS = {
   householdName: z.string().trim().min(1, 'give the household a name').max(80),
   locationName: line(160),
-  latitude: z.number().min(-90).max(90).nullable(),
-  longitude: z.number().min(-180).max(180).nullable(),
+  latitude: z.number().finite().min(-90).max(90).nullable(),
+  longitude: z.number().finite().min(-180).max(180).nullable(),
   postcode: line(16),
   country: z.string().regex(/^[A-Za-z]{2}$/, 'expected a two-letter country code'),
   bankHolidayRegion: z.enum(['england-and-wales', 'scotland', 'northern-ireland']),
@@ -243,6 +259,8 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
       const stored = row ? (JSON.parse(row.value) as Record<string, unknown>) : {};
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw badRequest('Expected an object');
       const { display, integrations, security, appearance, ...rest } = parse(settingsPatchSchema, patch) as SettingsPatch;
+      const position = coordinateProblem(rest.latitude, rest.longitude);
+      if (position) throw badRequest(position);
       if ('timezone' in rest && !isTimeZone(rest.timezone)) throw badRequest(`timezone: ${TIME_ZONE_MESSAGE}`);
       // Start from what is stored, without anything this version does not know.
       const known = new Set([...Object.keys(HOUSEHOLD_FIELDS), 'timezone', 'disabledModules', 'appearance', 'security', 'display', 'integrations']);

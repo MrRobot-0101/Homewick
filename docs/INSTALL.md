@@ -84,6 +84,9 @@ These are worth knowing about:
   Following that service's terms is up to you. **`HOMEWICK_MAPS_PROXY=http://host:port`**
   sends place search and map tiles through a CONNECT proxy, for a server with no direct
   internet access (Homewick Cloud sets this). Only that exact form is used.
+  **`HOMEWICK_DATA_PROXY=http://host:port`** does the same for the weather forecast,
+  postcode search, bank holidays and council bin days. Leave both unset on a normal
+  self-hosted server: everything then connects directly, as it always has.
 
 `compose.yaml` also keeps Docker's own log of Homewick small, with up to three
 files of 10 MB each, so it cannot fill an SD card over the years.

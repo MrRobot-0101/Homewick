@@ -366,6 +366,7 @@
 }
 .wd-now__rain > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wd-now__rain.is-wet { color: var(--info); }
+.wd-now__stale { font-size: var(--fs-sm); font-weight: 650; color: var(--warning); }
 .wd-now__rain svg { width: 1.1em; height: 1.1em; }
 
 .wd-days {

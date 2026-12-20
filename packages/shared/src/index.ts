@@ -1132,6 +1132,12 @@ export interface WeatherDay {
 export interface WeatherForecast {
   /** False when no location is configured or the provider is unreachable and nothing is cached. */
   available: boolean;
+  /**
+   * True when the forecast couldn't be updated for over three hours: `fetchedAt` says when it is from, and `current`
+   * is null (it was only true then). Past a day (or once its days are over) `available` is false as well, and only
+   * `fetchedAt` is kept, so the page can say since when it couldn't update. Absent when the forecast is up to date.
+   */
+  stale?: boolean;
   locationName: string;
   units: 'metric' | 'imperial';
   fetchedAt: IsoDateTime | null;
@@ -1731,6 +1737,29 @@ export interface GeocodeResult {
   longitude: number;
   /** Demo mode only: a made-up place, not a real one. Absent on a real install. */
   simulated?: true;
+}
+
+/**
+ * What a place search found, and if it found nothing, why. `GET /api/geocode/lookup?q=` always answers 200 with this
+ * (apart from signing in), so the page can tell "nothing there" from "could not ask".
+ * - ok: `results` has at least one place.
+ * - no-match: the provider answered and knows nothing by that name.
+ * - invalid: the words typed cannot be searched (too short or long, or a street address: only a town or postcode is ever sent).
+ * - disabled: this server is not allowed to ask (provider off, not licensed here, or Northern Ireland postcodes).
+ * - offline / timeout / throttled / unavailable: the provider could not be reached, was too slow, asked us to slow down, or failed.
+ * Only `ok` and `no-match` are ever remembered; the rest are tried afresh next time.
+ */
+export type GeocodeStatus = 'ok' | 'no-match' | 'invalid' | 'disabled' | 'offline' | 'timeout' | 'throttled' | 'unavailable';
+/** What kind of search it was: a full postcode, the outward half ("BS1"), or a place name. */
+export type GeocodeKind = 'postcode' | 'outcode' | 'place';
+export interface GeocodeOutcome {
+  status: GeocodeStatus;
+  results: GeocodeResult[];
+  kind: GeocodeKind | null;
+  /** A plain sentence for the person, in the app's own words. Empty when status is ok. */
+  message: string;
+  /** For `throttled`: roughly how long to wait. */
+  retryAfterSeconds?: number;
 }
 
 /** GET /api/location/travel?eventId=&occurrenceStart= — estimate for the caller. */

@@ -45,6 +45,7 @@ import type {
   IsoDate,
   SessionRole,
 } from '@homewick/shared';
+import { dataFetch } from '../../../core/data-proxy.js';
 import type { Migration } from '../../../core/types.js';
 import { addDays, badRequest, httpError, localDate, notFound, parse, zonedToUtc } from '../../../core/util.js';
 import type { BinsInternals } from '../bins.js';
@@ -313,8 +314,8 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
   };
 
   const state: CouncilState = {
-    // Looked up on every call so a test (or anything else) replacing the global is honoured.
-    fetch: (input, init) => globalThis.fetch(input, init),
+    // `globalThis.fetch` looked up on every call (so a test replacing the global is honoured), or the data relay.
+    fetch: (input, init) => dataFetch(input, init),
     now: () => new Date(),
     random: Math.random,
     helper: createHelper(

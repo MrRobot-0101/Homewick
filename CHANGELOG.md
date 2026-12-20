@@ -2,6 +2,70 @@
 
 ## 0.9.8
 
+**Joining on a new phone**
+
+- **"Waiting for a parent" is now "Waiting for approval".** Every new phone, tablet or computer is approved once by
+  a family admin, whoever it belongs to. The screens used to say a parent had to approve it, which made a grown-up
+  joining the household look as if they were being treated as a child. They now say "family admin" throughout, and
+  explain that it is the same for everyone. Nothing about who can do what has changed.
+
+**Weather and where home is**
+
+- **One simple step to set the weather location.** In first-run setup and in **Settings → Household**, type your
+  town, postcode or the first half of a postcode, press **Search**, check the area it found, and choose **Use this
+  postcode for weather** (or **Use this area for weather**). The weather follows straight away on Today, the wall
+  display and everyone's devices. No street, house number or council is needed, and nothing is sent until you
+  press Search.
+- **Skip it and set it later.** Setup has **Skip for now**. A household with no weather location is offered **Set
+  weather location**, with your saved postcode or town already in the box; it is only looked up when you press
+  Search.
+- **It says what went wrong.** No match, search switched off, no internet, too slow and too busy each get their own
+  plain message, with **Try again** where that can help. You can always type a latitude and longitude instead, or
+  use this device's location once (it asks first, and is rounded to about a kilometre).
+- **Your location and your forecast are kept apart.** The location saves even when the forecast is down. If a
+  change fails, the previous location stays and the page says so. A forecast for the old place is never shown under
+  the new name, and a forecast that could not be renewed says when it is from.
+- **Postcode stays optional.** Searching by a different postcode offers to save it as the household postcode; it is
+  never changed without the tick.
+- **Fixed:** a place typed in setup but not chosen could be saved as a name with no position, which gave no weather.
+  A failed search could be remembered as "nothing found" for a day. Only a town or postcode is ever sent to the
+  place search; anything that looks like a street address is stopped first. Server logs no longer include what was
+  searched for.
+
+**Weather, postcodes and bank holidays on Homewick Cloud**
+
+- **A way out for Cloud households.** Cloud households have no direct internet access, so the forecast, postcode
+  search and bank holidays could not be fetched. They can now go through a relay on the cloud server that only
+  allows those services, once the operator turns it on. Council bin days use the same relay for the council sites the
+  operator allows. Self-hosted servers are unchanged: they keep connecting directly. (Operators: set
+  `HOMEWICK_DATA_PROXY=http://host:port` only if your server reaches these services through a CONNECT proxy.)
+- **An old forecast says it's old.** If the forecast couldn't be updated for over three hours, Today and the wall
+  display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a day
+  it isn't shown at all, only that it couldn't update since then. Ember says so too.
+
+**Bin days from your council**
+
+- **Each council is asked for exactly what it needs.** Wyre, Blackpool, Crawley, Gloucester, Tamworth, Fenland and
+  Newark and Sherwood have their own checked forms, with the right labels and links. Wyre takes a UPRN of up to 12
+  digits and nothing else (a postcode or street typed there used to be sent on as if it were one). Crawley asks for
+  both its references, Gloucester for a postcode and UPRN, Tamworth for its nine-digit reference, and Fenland and
+  Newark for their own property numbers. The other councils work as before and are marked as not individually
+  checked.
+- **Homewick never guesses your property.** It no longer falls back to the first address a council returns. A saved
+  connection the council could now misread is paused, keeps the dates it has, and asks you to choose your property
+  again.
+- **Clearer reasons when it doesn't work.** The council listing no dates, its site being down, its page having
+  changed, being asked to slow down, needing a browser, the helper not being installed and Homewick Cloud's limits
+  each get their own message. "No bin data found" is no longer reported as a wrong address.
+- **Bins and weather are separate.** A failed bin look-up never touches your weather location or forecast, and
+  changing where the weather is for never moves your bin connection. Adding bins by hand is offered at every step.
+- **Set-up instructions corrected.** The ready-made image with the council helper is chosen with
+  `HOMEWICK_VARIANT=-council` in your `.env`; `COUNCIL_BINS=1` is only for building from source.
+- **Privacy:** server logs no longer include the helper's error text, which could quote a postcode, property number
+  or web address. Only the kind of error is logged.
+- None of these councils has yet been compared with its own website on a real address; see
+  `docs/reports/council-coverage.md` for what has and has not been checked.
+
 **Calendar colours**
 
 - **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24
