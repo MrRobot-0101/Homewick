@@ -19,6 +19,7 @@ import { AppearanceSection } from './AppearanceSection';
 import { FamilySection } from './FamilySection';
 import { HouseholdSection } from './HouseholdSection';
 import { CategoriesSection } from './CategoriesSection';
+import { GuestsSection } from '../guests/GuestsSection';
 import { DisplaySection } from './DisplaySection';
 import { DevicesSection } from './DevicesSection';
 import { TrustedDevicesSection } from './TrustedDevicesSection';
@@ -71,6 +72,7 @@ export default function SettingsFeature() {
             <Route path="family" element={<SectionPage slug="family"><FamilySection /></SectionPage>} />
             <Route path="household" element={<SectionPage slug="household"><HouseholdSection /></SectionPage>} />
             <Route path="categories" element={<SectionPage slug="categories"><CategoriesSection /></SectionPage>} />
+            <Route path="guests" element={<SectionPage slug="guests"><GuestsSection /></SectionPage>} />
             <Route path="calendars" element={<SectionPage slug="calendars"><CalendarsSection /></SectionPage>} />
             <Route path="bins" element={<SectionPage slug="bins"><BinsSection /></SectionPage>} />
             <Route path="school-holidays" element={<SectionPage slug="school-holidays"><SchoolHolidaysSection /></SectionPage>} />
