@@ -1,6 +1,6 @@
 # What's new in Homewick
 
-## Unreleased
+## 0.9.8
 
 **Calendar colours**
 
