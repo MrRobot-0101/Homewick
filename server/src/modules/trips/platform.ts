@@ -14,6 +14,7 @@ import type { ID, SearchHit, SessionRole, Visibility } from '@homewick/shared';
 import type { Actor } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
 import { forbidden, httpError } from '../../core/util.js';
+import { loadShares, replaceShares, type ShareRow } from '../guests/shares.js';
 import { BOOKING_META, BOOKING_TYPES, bookingTitle, ids, type BookingRow, type IdeaRow, type PackingRow, type PlanRow, type SpendRow, type TripRow, type TripsStore } from './store.js';
 
 export interface TripSnapshot {
@@ -24,10 +25,14 @@ export interface TripSnapshot {
   packing: PackingRow[];
   budget: { trip_id: string; category: string; amount: number }[];
   spends: SpendRow[];
+  /** Each booking's split cost, by booking id. */
+  shares?: Record<ID, ShareRow[]>;
 }
 export interface BookingSnapshot {
   booking: BookingRow;
   tripName: string;
+  /** Who was to pay what, so putting the booking back puts the split back. */
+  shares?: ShareRow[];
 }
 export interface IdeaSnapshot {
   idea: IdeaRow;
@@ -66,9 +71,11 @@ export function trashPut(app: FastifyInstance, req: FastifyRequest, item: { reco
 
 export function snapshotTrip(app: FastifyInstance, store: TripsStore, row: TripRow): TripSnapshot {
   const { q } = store;
+  const bookings = q.bookings.all(row.id) as BookingRow[];
   return {
     trip: { ...row, calendar_event_id: null },
-    bookings: q.bookings.all(row.id) as BookingRow[],
+    bookings,
+    shares: Object.fromEntries(bookings.filter((b) => b.split_kind).map((b) => [b.id, loadShares(app.db, { tripBooking: b.id })])),
     plan: q.plan.all(row.id) as PlanRow[],
     ideas: q.ideas.all(row.id) as IdeaRow[],
     packing: q.packing.all(row.id) as PackingRow[],
@@ -121,7 +128,10 @@ export function registerTripsPlatform(app: FastifyInstance, store: TripsStore): 
       const known = members();
       db.transaction(() => {
         insert('trips', { ...s.trip, calendar_event_id: null, member_ids: keepList(known, s.trip.member_ids), created_by: keep(known, s.trip.created_by) });
-        for (const b of s.bookings ?? []) insert('trips_bookings', { ...b, member_ids: keepList(known, b.member_ids) });
+        for (const b of s.bookings ?? []) {
+          insert('trips_bookings', { ...b, member_ids: keepList(known, b.member_ids) });
+          if (b.split_kind && s.shares?.[b.id]) replaceShares(db, { tripBooking: b.id }, s.shares[b.id]!);
+        }
         for (const p of s.plan ?? []) insert('trips_plan_items', { ...p, created_by: keep(known, p.created_by) });
         for (const i of s.ideas ?? []) insert('trips_ideas', { ...i, hearts: keepList(known, i.hearts), created_by: keep(known, i.created_by) });
         // A personal packing list of someone who has since left the family stays gone.
@@ -150,7 +160,10 @@ export function registerTripsPlatform(app: FastifyInstance, store: TripsStore): 
       if (!isAdult(by.role)) throw forbidden('Ask a grown-up to put a booking back');
       if (!tripExists(s.booking.trip_id)) throw httpError(409, 'conflict', `Put the trip “${s.tripName}” back first`);
       if (q.booking.get(s.booking.id, s.booking.trip_id)) throw httpError(409, 'conflict', 'That booking is already back');
-      insert('trips_bookings', { ...s.booking, member_ids: keepList(members(), s.booking.member_ids) });
+      db.transaction(() => {
+        insert('trips_bookings', { ...s.booking, member_ids: keepList(members(), s.booking.member_ids) });
+        if (s.booking.split_kind && s.shares) replaceShares(db, { tripBooking: s.booking.id }, s.shares);
+      })();
       changed();
     },
     purge(snapshot) {

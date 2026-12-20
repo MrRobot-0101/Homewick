@@ -1021,7 +1021,7 @@ describe('pulling from Google', () => {
       rrule: null,
       exdates: [],
       reminders: [30],
-      albumId: null,
+      albumId: null, place: null, guestIds: [], booking: null,
       source: 'local',
       feedId: null,
       createdBy: t.admin.id,
@@ -1378,6 +1378,29 @@ describe('changed in both places: last writer wins', () => {
     expect((await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body).toMatchObject({ title: 'Dentist — rescheduled', location: 'New surgery' });
     expect(g.event(CAL, googleId)!.summary).toBe('Dentist — rescheduled');
     expect((await t.api<GoogleSyncStatus>('GET', '/api/gcal/status')).body.pendingChanges).toBe(0);
+  });
+
+  it('keeps the place, guests and group booking when Google changes the event', async () => {
+    const { event, googleId } = await seeded();
+    const nan = (await t.api<{ id: string }>('POST', '/api/guests', { name: 'Nan' })).body;
+    const place = { name: 'Center Parcs Longleat Forest', address: 'Warminster, BA12 7PU', lat: 51.186312, lon: -2.266316, source: 'search', osmRef: 'way/24365411' };
+    const booking = { total: 90, split: 'equal', bookedBy: t.admin.id, shares: [{ memberId: t.admin.id, paid: true }, { guestId: nan.id }] };
+    const edited = await t.api<CalendarEvent>('PATCH', `/api/events/${event.id}`, { place, guestIds: [nan.id], booking });
+    expect(edited.status).toBe(200);
+    await settle();
+
+    // Google changes the title and the time; a pull brings them in.
+    g.put(CAL, { id: googleId, summary: 'Dentist — rescheduled', location: 'New surgery', start: { dateTime: '2026-07-01T11:00:00.000Z' }, end: { dateTime: '2026-07-01T11:30:00.000Z' } }, Date.now() + HOUR);
+    await sync();
+    const after = (await t.api<CalendarEvent>('GET', `/api/events/${event.id}`)).body;
+    expect(after).toMatchObject({ title: 'Dentist — rescheduled', location: 'New surgery', start: '2026-07-01T11:00:00.000Z' });
+    expect(after.place).toEqual(edited.body.place);
+    expect(after.guestIds).toEqual([nan.id]);
+    expect(after.booking).toEqual(edited.body.booking);
+    expect(after.booking!.shares[0]!.paidAt).toBeTruthy();
+
+    // Nothing about them went to Google either.
+    expect(JSON.stringify(g.event(CAL, googleId))).not.toMatch(/Nan|longleat|90/i);
   });
 
   it('overwrites Google when Homewick changed it later (found on push)', async () => {

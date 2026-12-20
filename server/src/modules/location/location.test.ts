@@ -61,7 +61,7 @@ function occurrence(over: Partial<EventOccurrence> & { id: string; start: string
     rrule: null,
     exdates: [],
     reminders: [],
-    albumId: null,
+    albumId: null, place: null, guestIds: [], booking: null,
     source: 'local',
     feedId: null,
     createdBy: null,

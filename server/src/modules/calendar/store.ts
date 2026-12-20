@@ -1,8 +1,9 @@
 /** Tables, row mapping and queries for the calendar module. */
 import type Database from 'better-sqlite3';
-import type { CalendarEvent, CalendarFeed, Category, ID } from '@homewick/shared';
+import type { CalendarEvent, CalendarFeed, Category, EventPlace, GroupBooking, ID } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
 import { newId, nowIso } from '../../core/util.js';
+import { loadShares, removeShares, replaceShares, rowsOf, toPence, toPounds, viewSplit } from '../guests/shares.js';
 import { lastOccurrence } from './recurrence.js';
 import { DAY, dayMs, toFloat } from './time.js';
 
@@ -86,6 +87,30 @@ export const migrations: Migration[] = [
     id: 'calendar-002-range-index',
     sql: `CREATE INDEX IF NOT EXISTS calendar_events_end ON calendar_events (end_ms, start_ms);`,
   },
+  {
+    // Exact places, saved guests and group bookings. A place is kept as JSON on the event; guests are a join table;
+    // a booking is its own row with its shares in cost_shares (pence). Removing an event, guest or member tidies these.
+    id: 'calendar-003-places-guests-bookings',
+    sql: `
+      ALTER TABLE calendar_events ADD COLUMN place TEXT;
+
+      CREATE TABLE event_guests (
+        event_id TEXT NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+        guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (event_id, guest_id)
+      );
+      CREATE INDEX event_guests_by_guest ON event_guests (guest_id);
+
+      CREATE TABLE event_bookings (
+        event_id TEXT PRIMARY KEY REFERENCES calendar_events(id) ON DELETE CASCADE,
+        total_pence INTEGER NOT NULL,
+        split TEXT NOT NULL,
+        booked_by TEXT REFERENCES members(id) ON DELETE SET NULL,
+        due_by TEXT
+      );
+    `,
+  },
 ];
 
 /* ───────────────────────────── Categories ───────────────────────────── */
@@ -131,6 +156,7 @@ interface EventRow {
   tz: string | null;
   series_id: string | null;
   series_start: string | null;
+  place: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -147,6 +173,19 @@ function jsonArray<T>(text: string, keep: (v: unknown) => v is T): T[] {
 const isString = (v: unknown): v is string => typeof v === 'string';
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** A stored place, or null if what is stored is not a place (it is checked again on the way out). */
+function parsePlace(text: string | null): EventPlace | null {
+  if (!text) return null;
+  try {
+    const p = JSON.parse(text) as Partial<EventPlace>;
+    if (typeof p.name !== 'string' || typeof p.address !== 'string' || !isNumber(p.lat) || !isNumber(p.lon)) return null;
+    return { name: p.name, address: p.address, lat: p.lat, lon: p.lon, source: p.source === 'pin' ? 'pin' : 'search', osmRef: typeof p.osmRef === 'string' ? p.osmRef : null };
+  } catch {
+    return null;
+  }
+}
+
+/** The row's own fields; guests and the booking are filled in by the store (see `hydrate`). */
 const toRecord = (r: EventRow): EventRecord => ({
   id: r.id,
   title: r.title,
@@ -161,6 +200,9 @@ const toRecord = (r: EventRow): EventRecord => ({
   exdates: jsonArray(r.exdates, isString),
   reminders: jsonArray(r.reminders, isNumber),
   albumId: r.album_id,
+  place: parsePlace(r.place),
+  guestIds: [],
+  booking: null,
   source: r.source,
   feedId: r.feed_id,
   createdBy: r.created_by,
@@ -188,6 +230,9 @@ export function publicEvent(e: EventRecord): CalendarEvent {
     exdates: e.exdates,
     reminders: e.reminders,
     albumId: e.albumId,
+    place: e.place,
+    guestIds: e.guestIds,
+    booking: e.booking,
     source: e.source,
     feedId: e.feedId,
     createdBy: e.createdBy,
@@ -195,6 +240,9 @@ export function publicEvent(e: EventRecord): CalendarEvent {
     updatedAt: e.updatedAt,
   };
 }
+
+/** What a place is kept as: 6 decimal places is about 10 cm. */
+export const roundCoordinate = (n: number): number => Math.round(n * 1e6) / 1e6;
 
 /** Stand-in for "never ends" in the `end_ms` column. */
 const FOREVER = 8_640_000_000_000_000;
@@ -263,20 +311,29 @@ export function createStore(db: Database.Database) {
     upsertEvent: db.prepare(`
       INSERT INTO calendar_events (
         id, title, description, location, category_id, member_ids, all_day, start_at, end_at, start_ms, end_ms,
-        rrule, exdates, reminders, album_id, source, feed_id, uid, tz, series_id, series_start, created_by, created_at, updated_at
+        rrule, exdates, reminders, album_id, place, source, feed_id, uid, tz, series_id, series_start, created_by, created_at, updated_at
       ) VALUES (
         @id, @title, @description, @location, @category_id, @member_ids, @all_day, @start_at, @end_at, @start_ms, @end_ms,
-        @rrule, @exdates, @reminders, @album_id, @source, @feed_id, @uid, @tz, @series_id, @series_start, @created_by, @created_at, @updated_at
+        @rrule, @exdates, @reminders, @album_id, @place, @source, @feed_id, @uid, @tz, @series_id, @series_start, @created_by, @created_at, @updated_at
       )
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title, description = excluded.description, location = excluded.location,
         category_id = excluded.category_id, member_ids = excluded.member_ids, all_day = excluded.all_day,
         start_at = excluded.start_at, end_at = excluded.end_at, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
-        rrule = excluded.rrule, exdates = excluded.exdates, reminders = excluded.reminders, album_id = excluded.album_id,
+        rrule = excluded.rrule, exdates = excluded.exdates, reminders = excluded.reminders, album_id = excluded.album_id, place = excluded.place,
         source = excluded.source, feed_id = excluded.feed_id, uid = excluded.uid, tz = excluded.tz,
         series_id = excluded.series_id, series_start = excluded.series_start, updated_at = excluded.updated_at
     `),
     deleteEvent: db.prepare('DELETE FROM calendar_events WHERE id = ?'),
+    guestsOf: db.prepare('SELECT guest_id FROM event_guests WHERE event_id = ? ORDER BY position'),
+    clearGuests: db.prepare('DELETE FROM event_guests WHERE event_id = ?'),
+    addGuest: db.prepare('INSERT OR IGNORE INTO event_guests (event_id, guest_id, position) SELECT ?, id, ? FROM guests WHERE id = ?'),
+    bookingOf: db.prepare('SELECT * FROM event_bookings WHERE event_id = ?'),
+    upsertBooking: db.prepare(
+      `INSERT INTO event_bookings (event_id, total_pence, split, booked_by, due_by) VALUES (@event_id, @total_pence, @split, (SELECT id FROM members WHERE id = @booked_by), @due_by)
+       ON CONFLICT(event_id) DO UPDATE SET total_pence = excluded.total_pence, split = excluded.split, booked_by = excluded.booked_by, due_by = excluded.due_by`,
+    ),
+    deleteBooking: db.prepare('DELETE FROM event_bookings WHERE event_id = ?'),
     detached: db.prepare('SELECT * FROM calendar_events WHERE series_id = ? ORDER BY series_start, id'),
     detachedFrom: db.prepare('SELECT * FROM calendar_events WHERE series_id = ? AND series_start >= ? ORDER BY series_start, id'),
     deleteDetached: db.prepare('DELETE FROM calendar_events WHERE series_id = ?'),
@@ -297,6 +354,20 @@ export function createStore(db: Database.Database) {
     meta: db.prepare('SELECT value FROM calendar_meta WHERE key = ?'),
     setMeta: db.prepare('INSERT INTO calendar_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
   };
+
+  /** A stored row as a record, with its guests and group booking (only events made in Homewick have any). */
+  function hydrate(row: EventRow): EventRecord {
+    const e = toRecord(row);
+    if (e.source !== 'local') return e;
+    e.guestIds = (q.guestsOf.all(e.id) as { guest_id: string }[]).map((g) => g.guest_id);
+    const b = q.bookingOf.get(e.id) as { total_pence: number; split: string; booked_by: string | null; due_by: string | null } | undefined;
+    if (b) {
+      const split = viewSplit({ split: b.split === 'custom' ? 'custom' : 'equal', dueBy: b.due_by, shares: loadShares(db, { event: e.id }) }, b.total_pence);
+      const booking: GroupBooking = { ...split, total: toPounds(b.total_pence), bookedBy: b.booked_by };
+      e.booking = booking;
+    }
+    return e;
+  }
 
   return {
     transaction: <T>(fn: () => T): T => db.transaction(fn)(),
@@ -327,17 +398,17 @@ export function createStore(db: Database.Database) {
     /* Events */
     event(id: ID): EventRecord | null {
       const row = q.event.get(id) as EventRow | undefined;
-      return row ? toRecord(row) : null;
+      return row ? hydrate(row) : null;
     },
     /** Every event that could have an occurrence in [fromMs, toMs) — a superset; callers expand and filter. */
     eventsInWindow: (fromMs: number, toMs: number): EventRecord[] =>
-      (q.eventsInWindow.all(toMs + SLACK, fromMs - SLACK) as EventRow[]).map(toRecord),
-    localEvents: (): EventRecord[] => (q.localEvents.all() as EventRow[]).map(toRecord),
+      (q.eventsInWindow.all(toMs + SLACK, fromMs - SLACK) as EventRow[]).map(hydrate),
+    localEvents: (): EventRecord[] => (q.localEvents.all() as EventRow[]).map(hydrate),
     localByUid(uid: string): EventRecord | null {
       const row = q.localByUid.get(uid) as EventRow | undefined;
-      return row ? toRecord(row) : null;
+      return row ? hydrate(row) : null;
     },
-    feedEvents: (feedId: ID): EventRecord[] => (q.feedEvents.all(feedId) as EventRow[]).map(toRecord),
+    feedEvents: (feedId: ID): EventRecord[] => (q.feedEvents.all(feedId) as EventRow[]).map(hydrate),
     /** Insert, or overwrite the row with the same id (created_at/created_by of an existing row are kept). */
     saveEvent(e: EventRecord, householdTz: string): void {
       const { startMs, endMs } = boundsOf(e, householdTz);
@@ -357,6 +428,7 @@ export function createStore(db: Database.Database) {
         exdates: JSON.stringify(e.exdates),
         reminders: JSON.stringify(e.reminders),
         album_id: e.albumId,
+        place: e.place ? JSON.stringify(e.place) : null,
         source: e.source === 'feed' ? 'feed' : 'local',
         feed_id: e.feedId,
         uid: e.uid,
@@ -367,12 +439,24 @@ export function createStore(db: Database.Database) {
         created_at: e.createdAt,
         updated_at: e.updatedAt,
       });
+      if (e.source === 'feed') return;
+      // Guests and the booking go with the event. Anyone who has since been removed is left out rather than failing the save.
+      q.clearGuests.run(e.id);
+      e.guestIds.forEach((guestId, position) => q.addGuest.run(e.id, position, guestId));
+      if (e.booking) {
+        const b = e.booking;
+        q.upsertBooking.run({ event_id: e.id, total_pence: toPence(b.total), split: b.split, booked_by: b.bookedBy, due_by: b.dueBy });
+        replaceShares(db, { event: e.id }, rowsOf(b));
+      } else {
+        q.deleteBooking.run(e.id);
+        removeShares(db, { event: e.id });
+      }
     },
     deleteEvent: (id: ID): boolean => q.deleteEvent.run(id).changes > 0,
     /** Occurrences that were detached from a series (all of them, or those from `fromStart` on). */
     detached(seriesId: ID, fromStart?: string): EventRecord[] {
       const rows = fromStart === undefined ? q.detached.all(seriesId) : q.detachedFrom.all(seriesId, fromStart);
-      return (rows as EventRow[]).map(toRecord);
+      return (rows as EventRow[]).map(hydrate);
     },
     /** Remove occurrences that were detached from a series (all of them, or those from `fromStart` on). */
     deleteDetached(seriesId: ID, fromStart?: string): void {

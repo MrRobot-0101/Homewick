@@ -729,6 +729,8 @@ export interface GroupBooking extends CostSplit {
 export interface BookingShareInput {
   memberId?: ID | null;
   guestId?: ID | null;
+  /** Only for a removed person's share, kept as history: both ids null, the name as it was shown. Ignored otherwise. */
+  name?: string;
   /** Required for "custom"; ignored for "equal". */
   amount?: number;
   paid?: boolean;
@@ -1402,6 +1404,7 @@ export type Topic =
   | 'settings'
   | 'categories'
   | 'events'
+  | 'guests'
   | 'feeds'
   | 'lists'
   | 'chores'

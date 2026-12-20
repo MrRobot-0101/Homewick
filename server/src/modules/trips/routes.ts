@@ -19,8 +19,9 @@ import type {
   TripTraveller,
 } from '@homewick/shared';
 import { badRequest, forbidden, httpError, keyedQueue, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { costSplitSchema, loadShares, redivide, replaceShares, resolveSplit, sharesTotal, toPence, type StoredSplit } from '../guests/shares.js';
 import { countryList, daysBetween, isRealDate, longDate } from './rules.js';
-import { snapshotTrip, trashPut, tripsActivity } from './platform.js';
+import { snapshotTrip, trashPut, tripsActivity, type BookingSnapshot } from './platform.js';
 import {
   BOOKING_TYPES,
   BUDGET_CATEGORIES,
@@ -107,6 +108,7 @@ const bookingFields = {
   paid: amount.nullable(),
   balanceDueDate: isoDate.nullable(),
   cancelBy: isoDate.nullable(),
+  costSplit: costSplitSchema.nullable(),
   contactPhone: text(40),
   contactUrl: link,
   notes: text(4000),
@@ -474,18 +476,41 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
 
   const insertBooking = db.prepare(
     `INSERT INTO trips_bookings (id, trip_id, type, title, provider, reference, start_date, start_time, end_date, end_time, place, from_place, to_place, flight_number,
-       checkin_hours, member_ids, cost, paid, balance_due, cancel_by, phone, url, notes, created_at, updated_at)
+       checkin_hours, member_ids, cost, paid, balance_due, cancel_by, split_kind, split_due_by, phone, url, notes, created_at, updated_at)
      VALUES (@id, @trip_id, @type, @title, @provider, @reference, @start_date, @start_time, @end_date, @end_time, @place, @from_place, @to_place, @flight_number,
-       @checkin_hours, @member_ids, @cost, @paid, @balance_due, @cancel_by, @phone, @url, @notes, @created_at, @updated_at)`,
+       @checkin_hours, @member_ids, @cost, @paid, @balance_due, @cancel_by, @split_kind, @split_due_by, @phone, @url, @notes, @created_at, @updated_at)`,
   );
   const updateBooking = db.prepare(
     `UPDATE trips_bookings SET type = @type, title = @title, provider = @provider, reference = @reference, start_date = @start_date, start_time = @start_time,
        end_date = @end_date, end_time = @end_time, place = @place, from_place = @from_place, to_place = @to_place, flight_number = @flight_number,
-       checkin_hours = @checkin_hours, member_ids = @member_ids, cost = @cost, paid = @paid, balance_due = @balance_due, cancel_by = @cancel_by,
+       checkin_hours = @checkin_hours, member_ids = @member_ids, cost = @cost, paid = @paid, balance_due = @balance_due, cancel_by = @cancel_by, split_kind = @split_kind, split_due_by = @split_due_by,
        phone = @phone, url = @url, notes = @notes, updated_at = @updated_at
      WHERE id = @id`,
   );
   const deleteBooking = db.prepare('DELETE FROM trips_bookings WHERE id = ?');
+
+  /**
+   * How a booking's cost ends up split after a request, or null for no split. Nothing is stored here: a bad request
+   * must fail before anything is written.
+   *  - `costSplit` sent: the new split (needs a cost).
+   *  - `costSplit: null`, or the cost cleared: no split.
+   *  - not sent, cost changed: an "equal" split is divided again; a "custom" one must still add up.
+   */
+  function nextSplit(current: BookingRow | null, cost: number | null, sent: z.infer<typeof costSplitSchema> | null | undefined, now: string): StoredSplit | null | 'unchanged' {
+    if (sent === null) return null;
+    if (sent !== undefined) {
+      if (cost === null) throw badRequest('Add the cost of the booking before splitting it');
+      const before = current ? loadShares(db, { tripBooking: current.id }) : [];
+      return resolveSplit(app, sent, toPence(cost), before, now);
+    }
+    if (!current?.split_kind) return 'unchanged';
+    if (cost === null) return null;
+    if (cost === current.cost) return 'unchanged';
+    const stored: StoredSplit = { split: current.split_kind, dueBy: current.split_due_by, shares: loadShares(db, { tripBooking: current.id }) };
+    if (current.split_kind === 'equal') return redivide(stored, toPence(cost));
+    if (sharesTotal(stored.shares) !== toPence(cost)) throw badRequest('The shares no longer add up to the cost');
+    return 'unchanged';
+  }
 
   function checkBooking(row: BookingRow): BookingRow {
     if (row.end_date && !row.start_date) throw badRequest('startDate: add the start date as well as the end date');
@@ -519,13 +544,23 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
       paid: money(input.paid ?? 0),
       balance_due: input.balanceDueDate ?? null,
       cancel_by: input.cancelBy ?? null,
+      split_kind: null,
+      split_due_by: null,
       phone: input.contactPhone ?? '',
       url: input.contactUrl ?? '',
       notes: input.notes ?? '',
       created_at: now,
       updated_at: now,
     });
-    insertBooking.run(row);
+    const split = nextSplit(null, row.cost, input.costSplit, now);
+    if (split && split !== 'unchanged') {
+      row.split_kind = split.split;
+      row.split_due_by = split.dueBy;
+    }
+    db.transaction(() => {
+      insertBooking.run(row);
+      if (split && split !== 'unchanged') replaceShares(db, { tripBooking: row.id }, split.shares);
+    })();
     touch.run(now, trip.id);
     tripsActivity(app, req, { action: 'created', recordType: 'booking', recordId: row.id, summary: `added the booking “${bookingTitle(row)}” to ${trip.name}`, url: `/trips/${trip.id}/bookings` });
     changed();
@@ -562,12 +597,24 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
       notes: patch.notes ?? current.notes,
       updated_at: nowIso(),
     });
-    updateBooking.run(next);
+    const split = nextSplit(current, next.cost, patch.costSplit, next.updated_at);
+    if (split === null) {
+      next.split_kind = null;
+      next.split_due_by = null;
+    } else if (split !== 'unchanged') {
+      next.split_kind = split.split;
+      next.split_due_by = split.dueBy;
+    }
+    db.transaction(() => {
+      updateBooking.run(next);
+      if (split === null) replaceShares(db, { tripBooking: next.id }, []);
+      else if (split !== 'unchanged') replaceShares(db, { tripBooking: next.id }, split.shares);
+    })();
     // Which parts changed, without the figures or the reference: money and references are not for everyone.
     const what = (
       [
         ['dates', current.start_date !== next.start_date || current.end_date !== next.end_date || current.start_time !== next.start_time || current.end_time !== next.end_time],
-        ['payment', current.cost !== next.cost || current.paid !== next.paid || current.balance_due !== next.balance_due || current.cancel_by !== next.cancel_by],
+        ['payment', current.cost !== next.cost || current.paid !== next.paid || current.split_kind !== next.split_kind || current.balance_due !== next.balance_due || current.cancel_by !== next.cancel_by],
         ['details', current.title !== next.title || current.provider !== next.provider || current.place !== next.place || current.flight_number !== next.flight_number],
       ] as const
     ).filter(([, yes]) => yes);
@@ -587,8 +634,9 @@ export function registerTripRoutes(app: FastifyInstance, store: TripsStore): voi
     const { id, bookingId } = req.params as TripParams & { bookingId: string };
     const row = store.bookingRow(id, bookingId);
     const trip = store.tripRow(id);
+    const shares = row.split_kind ? loadShares(db, { tripBooking: row.id }) : undefined; // read before the booking (and its shares) go
     deleteBooking.run(row.id);
-    if (!trashPut(app, req, { recordType: 'trips.booking', recordId: row.id, title: `${bookingTitle(row)} (${trip.name})`, snapshot: { booking: row, tripName: trip.name }, adultOnly: true })) {
+    if (!trashPut(app, req, { recordType: 'trips.booking', recordId: row.id, title: `${bookingTitle(row)} (${trip.name})`, snapshot: { booking: row, tripName: trip.name, shares } satisfies BookingSnapshot, adultOnly: true })) {
       app.services.attachments?.removeFor('trips.booking', row.id);
     }
     tripsActivity(app, req, { action: 'deleted', recordType: 'booking', recordId: row.id, summary: `deleted the booking “${bookingTitle(row)}” from ${trip.name}`, url: `/trips/${id}/bookings` });

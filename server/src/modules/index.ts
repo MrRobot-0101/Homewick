@@ -20,6 +20,7 @@ import money from './money/index.js';
 import vehicles from './vehicles/index.js';
 import meals from './meals/index.js';
 import smarthome from './smarthome/index.js';
+import guests from './guests/index.js';
 
 /** Registration order matters only for migrations; services are resolved lazily. */
-export const modules: HomewickModule[] = [calendar, lists, chores, photos, home, discover, notifications, location, assistant, renewals, gcal, attachments, occasions, pets, medicines, trips, house, money, vehicles, meals, smarthome];
+export const modules: HomewickModule[] = [guests, calendar, lists, chores, photos, home, discover, notifications, location, assistant, renewals, gcal, attachments, occasions, pets, medicines, trips, house, money, vehicles, meals, smarthome];

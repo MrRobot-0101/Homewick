@@ -1,7 +1,7 @@
 /** Categories, events, the occurrence query and the `events` cross-module service. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type ID } from '@homewick/shared';
+import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type EventPlace, type GroupBooking, type ID } from '@homewick/shared';
 import { MEMBER_COLORS } from '../../core/auth.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import {
@@ -20,7 +20,8 @@ import {
 import { continueRule, countBefore, expand, hasAnyOccurrence, lastOccurrence, normaliseRule, shiftUntilTime, truncateBefore } from './recurrence.js';
 import { calendarHooks, type LocalEventChange } from './hooks.js';
 import { calendarPlatform } from './platform.js';
-import { publicEvent, type EventRecord, type Store } from './store.js';
+import { MAX_TOTAL_PENCE, costSplitSchema, resolveSplit, rowsOf, toPence, toPounds, viewSplit } from '../guests/shares.js';
+import { publicEvent, roundCoordinate, type EventRecord, type Store } from './store.js';
 import { isValidIsoDate, parseInstant, parseRange, toIso } from './time.js';
 
 /* ───────────────────────────── Validation ───────────────────────────── */
@@ -32,6 +33,24 @@ const categoryInput = z.object({
   color: hex.optional(),
   icon: z.string().trim().min(1).max(16).optional(),
   sortOrder: z.number().int().min(-100_000).max(100_000).optional(),
+});
+
+const placeSchema = z.object({
+  name: z.string().trim().min(1, 'Give the place a name').max(200, 'Keep the place name to 200 characters or fewer'),
+  address: z.string().trim().max(300, 'Keep the address to 300 characters or fewer').default(''),
+  lat: z.number().min(-90, 'Latitude must be between -90 and 90').max(90, 'Latitude must be between -90 and 90'),
+  lon: z.number().min(-180, 'Longitude must be between -180 and 180').max(180, 'Longitude must be between -180 and 180'),
+  source: z.enum(['search', 'pin']),
+  osmRef: z
+    .string()
+    .regex(/^(node|way|relation)\/\d+$/, 'That map reference is not valid')
+    .nullable()
+    .default(null),
+});
+
+const bookingSchema = costSplitSchema.extend({
+  total: z.number().min(0.01, 'The total must be at least £0.01').max(1_000_000, 'The total can be at most £1,000,000'),
+  bookedBy: z.string().min(1).max(64).nullable().optional(),
 });
 
 const eventShape = {
@@ -46,6 +65,9 @@ const eventShape = {
   rrule: z.string().max(500).nullable(),
   reminders: z.array(z.number().int().min(0).max(525_600)).max(10),
   albumId: z.string().min(1).max(64).nullable(),
+  place: placeSchema.nullable(),
+  guestIds: z.array(z.string().min(1).max(64)).max(50, 'You can add up to 50 guests to one event'),
+  booking: bookingSchema.nullable(),
 };
 const eventCreate = z.object({
   title: eventShape.title,
@@ -59,6 +81,9 @@ const eventCreate = z.object({
   rrule: eventShape.rrule.optional(),
   reminders: eventShape.reminders.optional(),
   albumId: eventShape.albumId.optional(),
+  place: eventShape.place.optional(),
+  guestIds: eventShape.guestIds.optional(),
+  booking: eventShape.booking.optional(),
 });
 const eventPatch = eventCreate.partial();
 type EventPatch = z.infer<typeof eventPatch>;
@@ -166,6 +191,32 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
   }
   const present = (e: EventRecord): CalendarEvent => liveMembers([publicEvent(e)])[0];
 
+  function checkGuests(ids: ID[]): ID[] {
+    const wanted = uniq(ids);
+    const known = new Set((app.db.prepare('SELECT id FROM guests').all() as { id: string }[]).map((g) => g.id));
+    if (wanted.some((id) => !known.has(id))) throw badRequest('One of the guests on this event is not in your saved guests');
+    return wanted;
+  }
+
+  const cleanPlace = (p: z.infer<typeof placeSchema>): EventPlace => ({
+    name: p.name,
+    address: p.address,
+    lat: roundCoordinate(p.lat),
+    lon: roundCoordinate(p.lon),
+    source: p.source,
+    osmRef: p.osmRef,
+  });
+
+  /** A group booking from a request, with the shares worked out and checked. `previous` keeps paid times as they were. */
+  function cleanBooking(input: z.infer<typeof bookingSchema>, previous: GroupBooking | null, now: string): GroupBooking {
+    const totalPence = toPence(input.total);
+    if (totalPence < 1 || totalPence > MAX_TOTAL_PENCE) throw badRequest('The total must be between £0.01 and £1,000,000');
+    const bookedBy = input.bookedBy ?? null;
+    if (bookedBy !== null && !app.listMembers().some((m) => m.id === bookedBy)) throw badRequest('The person who booked it is not in the family');
+    const stored = resolveSplit(app, input, totalPence, previous ? rowsOf(previous) : [], now);
+    return { ...viewSplit(stored, totalPence), total: toPounds(totalPence), bookedBy };
+  }
+
   const cleanReminders = (list: number[]): number[] => uniq(list).sort((a, b) => a - b);
 
   function cleanRule(rule: string | null | undefined): string | null {
@@ -183,7 +234,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
    * the event flips between timed and all-day, and keeps a series' excluded
    * dates and UNTIL lined up when its start moves.
    */
-  function merge(base: EventRecord, patch: EventPatch): EventRecord {
+  function merge(base: EventRecord, patch: EventPatch, now = nowIso()): EventRecord {
     const household = tz();
     const next: EventRecord = { ...base };
     if (patch.title !== undefined) next.title = patch.title;
@@ -193,6 +244,9 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     if (patch.memberIds !== undefined) next.memberIds = checkMembers(patch.memberIds);
     if (patch.reminders !== undefined) next.reminders = cleanReminders(patch.reminders);
     if (patch.albumId !== undefined) next.albumId = patch.albumId;
+    if (patch.place !== undefined) next.place = patch.place === null ? null : cleanPlace(patch.place);
+    if (patch.guestIds !== undefined) next.guestIds = checkGuests(patch.guestIds);
+    if (patch.booking !== undefined) next.booking = patch.booking === null ? null : cleanBooking(patch.booking, base.booking, now);
 
     next.allDay = patch.allDay ?? base.allDay;
     const flipped = next.allDay !== base.allDay;
@@ -371,9 +425,28 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     return { ...out, start: e.occurrenceStart ?? e.start, end: e.occurrenceEnd ?? e.end };
   };
 
+  /**
+   * What each kind of person may see of an event. Costs are for grown-ups, as trip costs are: children and wall
+   * displays are always sent no booking. A wall display is not told who the household's guests are either.
+   */
+  const forViewer = <T extends Parameters<typeof forWall>[1] & { guestIds: ID[]; booking: GroupBooking | null }>(req: FastifyRequest, e: T): T => {
+    const role = req.auth?.role;
+    let out = forWall(req, e);
+    if (out.booking && role !== 'admin' && role !== 'adult') out = { ...out, booking: null };
+    if (role === 'display' && out.guestIds.length > 0) out = { ...out, guestIds: [] };
+    return out;
+  };
+
+  /** A child may not set up (or take away) a group booking: it is money. */
+  const noChildBooking = (req: FastifyRequest): void => {
+    if (req.auth?.role === 'child' && req.body && typeof req.body === 'object' && (req.body as { booking?: unknown }).booking !== undefined) {
+      throw forbidden('Only a grown-up can set up a group booking');
+    }
+  };
+
   app.get('/api/events', async (req): Promise<EventOccurrence[]> => {
     const query = parse(rangeQuery, req.query);
-    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId }).map((o) => forWall(req, o));
+    return occurrences(query.from, query.to, { memberId: query.memberId, categoryId: query.categoryId }).map((o) => forViewer(req, o));
   });
 
   app.get<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
@@ -388,12 +461,13 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     }
     const e = store.event(id);
     if (!e) throw notFound('No such event');
-    return forWall(req, present(e));
+    return forViewer(req, present(e));
   });
 
   /* ─────────────────────────────── Writes ───────────────────────────── */
 
   app.post('/api/events', async (req): Promise<CalendarEvent> => {
+    noChildBooking(req);
     const body = parse(eventCreate, req.body);
     const allDay = body.allDay ?? false;
     const now = nowIso();
@@ -410,6 +484,9 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       exdates: [],
       reminders: cleanReminders(body.reminders ?? []),
       albumId: body.albumId ?? null,
+      place: body.place ? cleanPlace(body.place) : null,
+      guestIds: checkGuests(body.guestIds ?? []),
+      booking: body.booking ? cleanBooking(body.booking, null, now) : null,
       source: 'local',
       feedId: null,
       createdBy: req.auth!.memberId,
@@ -427,13 +504,14 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     platform.created(req, event);
     const created = present(event);
     announce('created', created, req.auth!.memberId);
-    return created;
+    return forViewer(req, created);
   });
 
   app.patch<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<CalendarEvent> => {
     const current = editable(req.params.id);
     // The same rule as deleting: children change what they made or what they are named on, never the grown-ups' plans.
     if (!mayDeleteEvent(current, req.auth!)) throw forbidden('Only a grown-up can change this event');
+    noChildBooking(req);
     const patch = parse(eventPatch, req.body ?? {});
     const scope = resolveScope(current, req.query);
     const household = tz();
@@ -441,7 +519,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     const now = nowIso();
 
     if (scope.kind === 'all') {
-      const next = merge(current, patch);
+      const next = merge(current, patch, now);
       next.updatedAt = now;
       store.saveEvent(next, household);
       app.bus.publish('events');
@@ -449,7 +527,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       platform.updated(req, current, next);
       const result = present(next);
       if (timeChanged(current, next)) announce('moved', result, actor);
-      return result;
+      return forViewer(req, result);
     }
 
     const occ = scope.occurrence;
@@ -457,8 +535,10 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     if (scope.kind === 'one') {
       // Take this date out of the series and stand a one-off event in its place.
       const detached = merge(
-        { ...current, id: newId(), start: occ.start, end: occ.end, rrule: null, exdates: [], uid: null, tz: null },
+        // A group booking belongs to the series as a whole, so a single date starts without one unless it is given here.
+        { ...current, id: newId(), start: occ.start, end: occ.end, rrule: null, exdates: [], uid: null, tz: null, booking: null },
         { ...patch, rrule: null },
+        now,
       );
       Object.assign(detached, { seriesId: current.id, seriesStart: occ.start, createdBy: actor, createdAt: now, updatedAt: now });
       const master: EventRecord = { ...current, exdates: uniq([...current.exdates, occ.start]).sort(), updatedAt: now };
@@ -474,7 +554,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
       platform.updated(req, { ...current, start: occ.start, end: occ.end }, detached, 'one date');
       const result = present(detached);
       if (timeChanged({ allDay: current.allDay, start: occ.start, end: occ.end }, detached)) announce('moved', result, actor);
-      return result;
+      return forViewer(req, result);
     }
 
     // This and following: end the old series the day before, start a new one here.
@@ -488,8 +568,10 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
         rrule: continueRule(current.rrule!, used),
         exdates: current.exdates.filter((x) => !earlier(current.allDay, x, occ.start)),
         uid: null,
+        booking: null, // stays with the series it was made for, unless a new one is given here
       },
       patch,
+      now,
     );
     Object.assign(next, { seriesId: null, seriesStart: null, createdBy: actor, createdAt: now, updatedAt: now });
     const master: EventRecord = {
@@ -511,7 +593,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     platform.updated(req, { ...current, start: occ.start, end: occ.end }, next, 'this and later dates');
     const result = present(next);
     if (timeChanged({ allDay: current.allDay, start: occ.start, end: occ.end }, next)) announce('moved', result, actor);
-    return result;
+    return forViewer(req, result);
   });
 
   app.delete<{ Params: { id: string } }>('/api/events/:id', async (req): Promise<{ ok: true; trashId: ID | null }> => {
@@ -564,7 +646,8 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
   /* ─────────────────────────────── Service ──────────────────────────── */
 
   app.services.events = {
-    occurrences: (from, to) => occurrences(from, to, { clamp: true }),
+    // Other areas (Ember, reminders, the day planner) never get costs or the names behind them: only where and when.
+    occurrences: (from, to) => occurrences(from, to, { clamp: true }).map((o) => (o.booking || o.guestIds.length > 0 ? { ...o, booking: null, guestIds: [] } : o)),
   };
   app.services.calendar = {
     eventExists: (eventId) => calendarHooks(app).store.event(eventId) !== null,
