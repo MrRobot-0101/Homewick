@@ -20,9 +20,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
-import { Check, X } from 'lucide-react';
-import type { ID, Member } from '@homewick/shared';
+import { Check, Plus, X } from 'lucide-react';
+import { contrastRatio, type ID, type Member } from '@homewick/shared';
 import { useMembers } from '../lib/hooks';
+import { ColorWheel } from './ColorWheel';
 import './ui.css';
 
 export { Logo, type LogoProps } from './Logo';
@@ -302,7 +303,16 @@ export function Chip({ children, selected, color, onClick, icon }: { children: R
   );
 }
 
-export const SWATCHES = ['#D9603B', '#C2912B', '#3E8E5A', '#2F7F86', '#4A6FC4', '#8A5CB8', '#C74B7A', '#7A6A58', '#1E2430', '#6B8E23'];
+/**
+ * The colours offered for categories, people, trips and the like. The first ten are the originals and keep their order
+ * (new people and categories take the first one not in use); the rest were added in 0.9.7. All are mid-tones, so they
+ * show as a dot or bar on light and dark screens alike. Anything else can be chosen on the colour wheel.
+ */
+export const SWATCHES = [
+  '#D9603B', '#C2912B', '#3E8E5A', '#2F7F86', '#4A6FC4', '#8A5CB8', '#C74B7A', '#7A6A58', '#1E2430', '#6B8E23',
+  '#C93B3B', '#E5735F', '#E39B2D', '#8DB33A', '#3FB28A', '#2E6B3F', '#3D9BD6', '#2C3E7A', '#5B4FC4', '#A98BD9',
+  '#B53FA0', '#E07A9A', '#5E6B7A', '#B59A6D',
+];
 /** What a screen reader says for each colour, instead of a hex code. */
 const SWATCH_NAMES: Record<string, string> = {
   '#d9603b': 'Orange',
@@ -315,6 +325,20 @@ const SWATCH_NAMES: Record<string, string> = {
   '#7a6a58': 'Brown',
   '#1e2430': 'Charcoal',
   '#6b8e23': 'Olive',
+  '#c93b3b': 'Red',
+  '#e5735f': 'Coral',
+  '#e39b2d': 'Amber',
+  '#8db33a': 'Lime',
+  '#3fb28a': 'Mint',
+  '#2e6b3f': 'Forest green',
+  '#3d9bd6': 'Sky blue',
+  '#2c3e7a': 'Navy',
+  '#5b4fc4': 'Indigo',
+  '#a98bd9': 'Lavender',
+  '#b53fa0': 'Magenta',
+  '#e07a9a': 'Rose',
+  '#5e6b7a': 'Slate',
+  '#b59a6d': 'Sand',
   // Bin colours (Settings → Bins).
   '#2b2f36': 'Black',
   '#6b7280': 'Grey',
@@ -324,14 +348,45 @@ const SWATCH_NAMES: Record<string, string> = {
   '#e0a21a': 'Yellow',
 };
 export const colourName = (c: string) => SWATCH_NAMES[c.toLowerCase()] ?? 'Custom colour';
-export function ColorPicker({ value, onChange, colors = SWATCHES }: { value: string; onChange: (c: string) => void; colors?: string[] }) {
+
+/** White on dark colours, near-black on light ones, for the tick on a chosen swatch. */
+const tickOn = (c: string) => (contrastRatio(c, '#ffffff') >= 2.6 ? '#fff' : '#1e2430');
+
+/**
+ * Swatches plus a colour wheel for anything else. A colour that isn't one of the swatches (chosen on the wheel
+ * earlier) is shown first, chosen, so it can be kept.
+ */
+export function ColorPicker({ value, onChange, colors = SWATCHES, custom = true }: { value: string; onChange: (c: string) => void; colors?: string[]; custom?: boolean }) {
+  const [wheel, setWheel] = useState(false);
+  const current = value?.toLowerCase() ?? '';
+  const shown = current && !colors.some((c) => c.toLowerCase() === current) ? [value, ...colors] : colors;
   return (
-    <div className="h-swatches" role="radiogroup" aria-label="Colour">
-      {colors.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={c.toLowerCase() === value?.toLowerCase()} aria-label={colourName(c)} title={colourName(c)} className="h-swatch" style={{ background: c }} onClick={() => onChange(c)}>
-          {c.toLowerCase() === value?.toLowerCase() && <Check size={16} color="#fff" strokeWidth={3} />}
-        </button>
-      ))}
+    <div className="h-colorpicker">
+      <div className="h-swatches" role="radiogroup" aria-label="Colour">
+        {shown.map((c) => {
+          const on = c.toLowerCase() === current;
+          return (
+            <button key={c} type="button" role="radio" aria-checked={on} aria-label={colourName(c)} title={colourName(c)} className="h-swatch" style={{ background: c }} onClick={() => onChange(c)}>
+              {on && <Check size={16} color={tickOn(c)} strokeWidth={3} />}
+            </button>
+          );
+        })}
+        {custom && (
+          <button type="button" className="h-swatch h-swatch--wheel" aria-label="Choose any colour" title="Choose any colour" aria-expanded={wheel} onClick={() => setWheel((w) => !w)}>
+            <Plus size={16} strokeWidth={3} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {custom && wheel && (
+        <ColorWheel
+          value={value}
+          onCancel={() => setWheel(false)}
+          onPick={(c) => {
+            onChange(c.toUpperCase());
+            setWheel(false);
+          }}
+        />
+      )}
     </div>
   );
 }

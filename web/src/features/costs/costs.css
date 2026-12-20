@@ -1,0 +1,27 @@
+/* Shared costs: the editor (events, trip bookings) and the paid list. */
+.cost { display: flex; flex-direction: column; gap: var(--space-3); }
+.cost__body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.cost__money { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+.cost__money .h-input { flex: 1; min-width: 0; }
+.cost__money--sm { width: 7.5rem; flex: none; }
+.cost__rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.cost__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-1) 0; }
+.cost__row + .cost__row { border-top: 1px solid var(--border); }
+.cost__row--view { grid-template-columns: minmax(0, 1fr) auto auto; }
+.cost__who { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.cost__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.cost__guest { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-3); color: var(--text-2); font-size: var(--text-sm); font-weight: 700; }
+.cost__amount { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.cost__remove { display: inline-grid; place-items: center; width: 32px; height: 32px; border: none; border-radius: 50%; background: transparent; color: var(--text-2); }
+.cost__remove:hover { background: var(--surface-3); color: var(--text); }
+.cost__legend, .cost__note { margin: 0; font-size: var(--text-sm); }
+.cost__add { display: block; }
+.cost__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-3); }
+.cost__gap { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.cost__gap.is-off { color: var(--danger); }
+.cost__gap.is-ok { color: var(--success, var(--accent)); }
+.cost__summary { margin: 0; font-weight: 600; }
+.cost__tick { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-sm); color: var(--text-2); }
+.cost__tick.is-paid { color: var(--success, var(--accent)); font-weight: 600; }
+.cost__paidlabel { font-size: var(--text-sm); color: var(--text-2); }
+.cost-view { width: 100%; display: flex; flex-direction: column; gap: var(--space-2); }

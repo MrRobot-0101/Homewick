@@ -255,7 +255,7 @@ const SECRET_KEY = /(token|secret|password|api_?key|private|credential|pin)/i;
 /** Spreadsheets, by the area people know them as. Only tables that exist are written. */
 export const CSV_TABLES: { area: string; tables: string[] }[] = [
   { area: 'Family members', tables: ['members'] },
-  { area: 'Calendar', tables: ['calendar_events', 'calendar_categories'] },
+  { area: 'Calendar', tables: ['calendar_events', 'calendar_categories', 'event_guests', 'event_bookings', 'guests', 'cost_shares'] },
   { area: 'Lists', tables: ['lists', 'list_items'] },
   { area: 'Chores', tables: ['chores', 'chore_completions'] },
   { area: 'Money', tables: ['money_payments', 'money_spends', 'money_expenses', 'money_incomes', 'money_goals', 'money_goal_contributions', 'money_categories'] },
@@ -274,6 +274,10 @@ const LABELS: Record<string, string> = {
   members: 'Family members',
   calendar_events: 'Calendar events',
   calendar_categories: 'Calendar categories',
+  event_guests: 'Calendar: guests on events',
+  event_bookings: 'Calendar: group bookings',
+  guests: 'Guests',
+  cost_shares: 'Shared costs: who pays what',
   lists: 'Lists',
   list_items: 'List items',
   chores: 'Chores',

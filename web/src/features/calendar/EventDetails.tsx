@@ -1,14 +1,23 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
-import { AlignLeft, Bell, Bike, Cake, CalendarClock, Car, Footprints, Images, MapPin, Pencil, Repeat, Rss, Tag, TrainFront, Trash2, Users } from 'lucide-react';
+import { AlignLeft, Bell, Bike, Cake, CalendarClock, Car, Footprints, Images, MapPin, Pencil, PoundSterling, Repeat, Rss, Tag, TrainFront, Trash2, UserRound, Users } from 'lucide-react';
 import { mayDeleteEvent, type TravelMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useCategories, useMemberMap, useSettings } from '../../lib/hooks';
-import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal } from '../../ui';
-import { isTempId, useFeedName, useTravelEstimate, type Scope } from './data';
+import { Avatar, Button, Chip, EmptyState, LoadingBlock, Modal, toastError } from '../../ui';
+import { safeHref } from '../../lib/safeLink';
+import { CostSplitView } from '../costs/CostSplitView';
+import { bookingWithPaid } from '../costs/costModel';
+import { poundsShort, toPence } from '../costs/split';
+import { useGuestMap } from '../guests/data';
+import { useMapStatus } from '../places/data';
+import { LazyPlaceMap } from '../places/LazyPlaceMap';
+import { directionsLinks } from '../places/links';
+import { isTempId, useEventMutations, useFeedName, useTravelEstimate, type Scope } from './data';
 import { describeWhen, joinList, parseDay, relativeDay, type Occ, type TimeFormatter } from './dates';
 import { reminderLabel } from './editorModel';
+import { useModuleEnabled } from '../../shell/areas';
 import { useModalFocus } from './hooks';
 import { eventColor } from './parts';
 import { describeRRule } from './recurrence';
@@ -64,10 +73,14 @@ interface EventDetailsProps {
 export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose, onEdit, onDelete }: EventDetailsProps) {
   useModalFocus(open);
   const navigate = useNavigate();
+  const photosOn = useModuleEnabled()('photos');
   const settings = useSettings();
   const categories = useCategories();
   const memberMap = useMemberMap();
-  const { role, me } = useAuth();
+  const guestMap = useGuestMap();
+  const { role, me, isAdult } = useAuth();
+  const { update } = useEventMutations(me?.id ?? null);
+  const mapStatus = useMapStatus(Boolean(open && occ?.place));
   const feedName = useFeedName(open && occ?.source === 'feed' ? occ.feedId : null);
   const upcoming = Boolean(occ && occ.e.getTime() > Date.now());
   const travel = useTravelEstimate(occ?.id ?? null, occ?.occurrenceStart ?? null, Boolean(open && occ && occ.location && occ.source !== 'birthday' && !isTempId(occ.id) && upcoming));
@@ -87,6 +100,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
   const recurrence = occ.source === 'birthday' ? 'Every year' : describeRRule(occ.rrule, occ.allDay ? parseDay(occ.start) : new Date(occ.start));
   const category = occ.categoryId ? categories.find((c) => c.id === occ.categoryId) : undefined;
   const people = occ.memberIds.map((id) => memberMap.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const guests = (occ.guestIds ?? []).map((id) => guestMap.get(id)).filter((g): g is NonNullable<typeof g> => Boolean(g));
   const creator = occ.createdBy ? memberMap.get(occ.createdBy) : undefined;
   const readOnly = occ.source !== 'local';
   // Children can delete only their own events or ones they are on (the server says the same).
@@ -137,13 +151,34 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
           </DetailRow>
         )}
 
-        {occ.location && (
+        {(occ.place || occ.location) && (
           <DetailRow icon={<MapPin size={20} />} label="Where">
-            <p>
-              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(occ.location)}`} target="_blank" rel="noopener noreferrer">
-                {occ.location}
-              </a>
-            </p>
+            {occ.place ? (
+              <>
+                <p className="cal-detail__strong">{occ.place.name}</p>
+                {occ.place.address && <p className="muted">{occ.place.address}</p>}
+                {mapStatus?.tiles && (
+                  <div className="place-detail">
+                    <LazyPlaceMap pin={{ lat: occ.place.lat, lon: occ.place.lon }} status={mapStatus} className="place-map--small" label={`Map showing ${occ.place.name}`} />
+                  </div>
+                )}
+                <p className="place-directions">
+                  <span className="muted">Directions:</span>
+                  {directionsLinks(occ.place.lat, occ.place.lon).map((l) => (
+                    <a key={l.label} href={safeHref(l.href)} target="_blank" rel="noopener noreferrer">
+                      {l.label}
+                      <span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  ))}
+                </p>
+              </>
+            ) : (
+              <p>
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(occ.location)}`} target="_blank" rel="noopener noreferrer">
+                  {occ.location}
+                </a>
+              </p>
+            )}
             {travel && travel.minutes !== null && (
               <p className="cal-detail__travel muted">
                 <TravelIcon size={15} aria-hidden="true" />
@@ -175,6 +210,38 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
           )}
         </DetailRow>
 
+        {guests.length > 0 && (
+          <DetailRow icon={<UserRound size={20} />} label="Guests">
+            <div className="cal-detail__people">
+              {guests.map((g) => (
+                <span key={g.id} className="cal-detail__person">
+                  {g.name}
+                </span>
+              ))}
+            </div>
+          </DetailRow>
+        )}
+
+        {isAdult && occ.booking && (
+          <DetailRow icon={<PoundSterling size={20} />} label="Group booking">
+            <p className="cal-detail__strong">{poundsShort(toPence(occ.booking.total))} in total</p>
+            <CostSplitView
+              split={occ.booking}
+              total={occ.booking.total}
+              bookedByName={occ.booking.bookedBy ? memberMap.get(occ.booking.bookedBy)?.name : null}
+              busy={update.isPending || pending}
+              onTogglePaid={
+                readOnly || pending
+                  ? undefined
+                  : (index, paid) => {
+                      const booking = occ.booking && bookingWithPaid(occ.booking, index, paid);
+                      if (booking) update.mutate({ occ, scope: 'all', input: { booking } }, { onError: toastError });
+                    }
+              }
+            />
+          </DetailRow>
+        )}
+
         {category && (
           <DetailRow icon={<Tag size={20} />} label="Category">
             <Chip color={category.color}>
@@ -195,7 +262,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
           </DetailRow>
         )}
 
-        {occ.albumId && (
+        {occ.albumId && photosOn && (
           <DetailRow icon={<Images size={20} />} label="Photos">
             <Button size="sm" onClick={() => navigate(`/photos/${occ.albumId}`)}>
               Open the photo album

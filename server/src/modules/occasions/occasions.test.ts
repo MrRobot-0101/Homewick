@@ -909,7 +909,7 @@ const occurrence = (over: Partial<EventOccurrence>): EventOccurrence => ({
   rrule: null,
   exdates: [],
   reminders: [],
-  albumId: null,
+  albumId: null, place: null, guestIds: [], booking: null,
   source: 'local',
   feedId: null,
   createdBy: null,

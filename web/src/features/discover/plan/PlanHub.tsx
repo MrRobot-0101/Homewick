@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, Flag, History, PencilLine, Plus, Trophy, Undo2, X } from 'lucide-react';
 import type { ChallengeTemplate } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
+import { useModuleEnabled } from '../../../shell/areas';
 import { Button, Card, Select, TextInput } from '../../../ui';
 import { planDay, titleWithoutDay, draftToContinue } from './format';
 import { useChallengeChange, useChallenges, useMemories, usePlans } from './data';
@@ -154,6 +155,7 @@ function Challenges() {
 }
 
 function Memories() {
+  const photosOn = useModuleEnabled()('photos');
   const [range, setRange] = useState<'all' | 'year'>('year');
   const memories = useMemories(range);
   const list = memories.data ?? [];
@@ -175,7 +177,7 @@ function Memories() {
             <li key={m.planId} className="pln-memory">
               <strong>{m.title}</strong> <small>{planDay(m.date)}</small>
               {m.memory && <p>{m.memory}</p>}
-              {m.albumId && <Link to={`/photos/${m.albumId}`}>Photos</Link>}
+              {m.albumId && photosOn && <Link to={`/photos/${m.albumId}`}>Photos</Link>}
             </li>
           ))}
         </ul>
@@ -185,6 +187,7 @@ function Memories() {
 }
 
 export function PlanHub() {
+  const occasionsOn = useModuleEnabled()('occasions');
   return (
     <div className="pln-hub">
       <PlanStart />
@@ -193,8 +196,12 @@ export function PlanHub() {
       <Challenges />
       <Memories />
       <p className="pln-small">
-        <Flag size={14} aria-hidden="true" /> Bucket list ideas live in <Link to="/occasions/bucket">Occasions</Link>. What Ember has learned about you is in{' '}
-        <Link to="/settings/ember-knows">Settings</Link>.
+        {occasionsOn && (
+          <>
+            <Flag size={14} aria-hidden="true" /> Bucket list ideas live in <Link to="/occasions/bucket">Occasions</Link>.{' '}
+          </>
+        )}
+        What Ember has learned about you is in <Link to="/settings/ember-knows">Settings</Link>.
       </p>
     </div>
   );

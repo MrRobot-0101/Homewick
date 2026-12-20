@@ -1,17 +1,87 @@
 # What's new in Homewick
 
-## Unreleased
+## 0.9.8
 
-**Weather, bank holidays and bin days**
+**Joining on a new phone**
 
-- **Weather, postcodes, bank holidays and bin days work on Homewick Cloud.** Cloud households have no direct internet
-  access, so the forecast, postcode and place search, bank holidays and council bin days couldn't be fetched. They now
-  go through a relay on the cloud server that only allows those services. Self-hosted servers are unchanged: they keep
-  connecting directly. (Operators: set `HOMEWICK_DATA_PROXY=http://host:port` only if your server reaches these
-  services through a CONNECT proxy.)
-- **An old forecast says it's old.** If the forecast couldn't be updated for over three hours, the home screen and the
-  wall display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a
-  day it isn't shown at all, only that it couldn't update since then.
+- **"Waiting for a parent" is now "Waiting for approval".** Every new phone, tablet or computer is approved once by
+  a family admin, whoever it belongs to. The screens used to say a parent had to approve it, which made a grown-up
+  joining the household look as if they were being treated as a child. They now say "family admin" throughout, and
+  explain that it is the same for everyone. Nothing about who can do what has changed.
+
+**Weather and where home is**
+
+- **One simple step to set the weather location.** In first-run setup and in **Settings → Household**, type your
+  town, postcode or the first half of a postcode, press **Search**, check the area it found, and choose **Use this
+  postcode for weather** (or **Use this area for weather**). The weather follows straight away on Today, the wall
+  display and everyone's devices. No street, house number or council is needed, and nothing is sent until you
+  press Search.
+- **Skip it and set it later.** Setup has **Skip for now**. A household with no weather location is offered **Set
+  weather location**, with your saved postcode or town already in the box; it is only looked up when you press
+  Search.
+- **It says what went wrong.** No match, search switched off, no internet, too slow and too busy each get their own
+  plain message, with **Try again** where that can help. You can always type a latitude and longitude instead, or
+  use this device's location once (it asks first, and is rounded to about a kilometre).
+- **Your location and your forecast are kept apart.** The location saves even when the forecast is down. If a
+  change fails, the previous location stays and the page says so. A forecast for the old place is never shown under
+  the new name, and a forecast that could not be renewed says when it is from.
+- **Postcode stays optional.** Searching by a different postcode offers to save it as the household postcode; it is
+  never changed without the tick.
+- **Fixed:** a place typed in setup but not chosen could be saved as a name with no position, which gave no weather.
+  A failed search could be remembered as "nothing found" for a day. Only a town or postcode is ever sent to the
+  place search; anything that looks like a street address is stopped first. Server logs no longer include what was
+  searched for.
+
+**Weather, postcodes and bank holidays on Homewick Cloud**
+
+- **A way out for Cloud households.** Cloud households have no direct internet access, so the forecast, postcode
+  search and bank holidays could not be fetched. They can now go through a relay on the cloud server that only
+  allows those services, once the operator turns it on. Council bin days use the same relay for the council sites the
+  operator allows. Self-hosted servers are unchanged: they keep connecting directly. (Operators: set
+  `HOMEWICK_DATA_PROXY=http://host:port` only if your server reaches these services through a CONNECT proxy.)
+- **An old forecast says it's old.** If the forecast couldn't be updated for over three hours, Today and the wall
+  display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a day
+  it isn't shown at all, only that it couldn't update since then. Ember says so too.
+
+**Calendar colours**
+
+- **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24
+  colours to choose from instead of 10: red, coral, amber, lime, mint, forest green, sky blue, navy, indigo,
+  lavender, magenta, rose, slate and sand join the originals. The rainbow **+** opens a colour wheel: drag round it
+  for the colour and out from the middle for its strength, set the brightness, or type a hex code. It warns when a
+  colour would be hard to see on a light or dark screen. A colour chosen on the wheel stays on offer when you edit
+  it later. Existing colours are unchanged.
+
+**Areas you switch off stay out of the way**
+
+- **Today's shortcuts follow the areas switch.** With Photos off there is no **Add photos**, and with Lists off no
+  **Add to list**. The shortcuts tidy into two or three tiles.
+- **Nothing else points into a switched-off area either.** That covers search results, Ember's suggested
+  questions and action buttons, Discover's settings pages, an event's photo album link, and Discover plan links to
+  Photos, Trips and Occasions.
+
+**Where, who and who pays**
+
+- **Exact places on events.** **Find on map** searches OpenStreetMap for a place or address ("Center Parcs
+  Longleat"), shows it on a map where you can drag the pin to the exact spot, and saves the address and
+  position. Events show the address, a small map and directions in Google Maps, Apple Maps or OpenStreetMap, and
+  the calendar link you share with other apps carries the position too. Searches run when you choose Search, never
+  as you type, at most one a second for the whole server, and are cached. Only the words searched for (or a
+  dropped pin's position) leave your Homewick.
+- **The map** is OpenStreetMap's, credited on the map, and comes through your own Homewick server, so OpenStreetMap
+  never sees your address or the person looking. Tiles are kept for at least a week and only what's on screen is
+  fetched. An admin can switch it off in Settings → Integrations, and operators can point it at their own tile service
+  with `HOMEWICK_MAP_TILE_URL`. Search and exact addresses work without a map.
+- **Guests.** Add people who aren't in the household (Nan, the Smiths, a child's friend) to an event. They're saved
+  for the household so you can pick them again, and are managed in **Settings → Guests**. Guests don't appear on
+  the wall display.
+- **Group bookings and split costs.** Tick **Group booking** on an event, or **Split the cost** on a trip booking,
+  to share a cost between household members and guests, equally (the pennies are shared fairly) or with custom
+  amounts, with a paid tick for each person, who booked it and a pay-by date. Costs are for grown-ups only:
+  children and wall displays never see them, and they are never sent to Ember. Removing a guest keeps their share
+  as history.
+- **Homewick Cloud** reaches place search and the map through a relay on the cloud server (`HOMEWICK_MAPS_PROXY`),
+  which keeps to OpenStreetMap's one-search-a-second limit for every household together.
 
 ## 0.9.7
 

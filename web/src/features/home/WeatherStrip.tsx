@@ -79,6 +79,9 @@ export function WeatherStrip({ now }: { now: Date }) {
   const forecast = q.data;
   if (!forecast) return null;
   const staleNote = staleForecastNote(forecast, now, fmt);
+  // A reply written for the place that was set before this one (a late answer, or another device still catching up):
+  // never shown under the new name. The forecast is asked for again as soon as the settings say the place changed.
+  if (settings && forecast.locationName !== settings.locationName) return <WeatherSkeleton />;
 
   if (!forecast.available) {
     // A location is set but the forecast could not be fetched: say so quietly rather than asking for a location again.
@@ -89,7 +92,7 @@ export function WeatherStrip({ now }: { now: Date }) {
             <CloudOff size={20} aria-hidden />
           </span>
           <span className="home-nudge__text">
-            <strong>{staleNote ?? 'No forecast right now'}</strong>
+            <strong>{staleNote ?? (forecast.locationName ? `No forecast for ${forecast.locationName} right now` : 'No forecast right now')}</strong>
           </span>
         </div>
       );
@@ -140,6 +143,7 @@ export function WeatherStrip({ now }: { now: Date }) {
   } else if (tomorrow?.sunrise) {
     sun = { rising: true, time: tomorrow.sunrise };
   }
+
 
   const showFeels = head.feelsLike !== null && Math.round(head.feelsLike) !== Math.round(head.temperature);
 

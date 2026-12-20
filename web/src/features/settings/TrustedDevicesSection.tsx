@@ -365,7 +365,7 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
       withParentPin(
         {
           title: display ? 'Pair this wall display?' : 'Approve this device?',
-          body: display ? 'It shows the family dashboard only.' : 'It gets no parent permissions.',
+          body: display ? 'It shows the family dashboard only.' : 'It gets no admin permissions.',
           confirmLabel: display ? 'Pair' : 'Approve',
         },
         async (parentPin) => {
@@ -422,7 +422,7 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
         <p className="muted">
           {display && licence.data?.cloud
             ? 'On the screen, open start.homewick.app, or open this household’s address and choose “Set up as a wall display”.'
-            : `On the ${display ? 'screen' : 'device'}, choose “${display ? 'Set up as a wall display' : 'Show a code for a parent'}”.`}
+            : `On the ${display ? 'screen' : 'device'}, choose “${display ? 'Set up as a wall display' : 'Show a code for a family admin'}”.`}
         </p>
         <Field label="Code">
           <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={12} placeholder="ABCD-EFGH" autoFocus />

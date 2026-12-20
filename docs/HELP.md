@@ -34,10 +34,11 @@ them. Children's PINs are optional unless your household asks for them (4 to
 12 digits). Homewick won't accept easy ones such as `123456` or `000000`, or a
 family birthday, for grown-ups.
 
-**A new phone or tablet says "This device needs approval".** A parent approves
-every new device. Choose **Show a code for a parent** and ask a parent to type
+**A new phone or tablet says "This device needs approval".** A family admin
+approves every new device, whoever it belongs to, grown-up or child. Choose
+**Show a code for a family admin** and ask them to type
 the code in **Settings → Trusted devices**, or choose **Ask with my name and
-PIN** and a parent gets a notification.
+PIN** and the family admins get a notification.
 
 **Asked to "Please update your PIN"?** Type the PIN you use now; if it is too
 short or too easy, choose a new one. You stay signed in.
@@ -160,6 +161,13 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 - **Filters:** the busiest categories sit in a row above the calendar. The rest
   are behind **Filters**, which shows how many are on, for example **Filters
   (2)**. **Reset** clears them all.
+- **Category colours:** an event takes its category's colour. In **Settings →
+  Categories**, choose from 24 colours, or tap the rainbow **+** for the colour
+  wheel. Drag round the wheel for the colour, out from the middle for how
+  strong it is, set the **Brightness**, or type a hex code such as #2F7F86,
+  then choose **Use this colour**. Homewick warns you if a colour would be hard
+  to see on a light or dark screen. The same colours and wheel are there for
+  people, lists, trips, pets and bins.
 - **A busy day:** click it to see every event in full. Month, Week and Agenda
   are larger to tap on a phone.
 - **Reminders** arrive on your phone at the time they are due, such as "Dentist
@@ -176,6 +184,27 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 - **Google Calendar:** see [Settings → Calendars](#google-calendar). Events
   that come from Google can only be changed in Google unless you've switched
   on **Also send Homewick changes to Google**.
+- **Exact places:** in an event's **Where**, choose **Find on map**. Type a
+  place or address, such as "Center Parcs Longleat", and choose **Search**
+  (Homewick searches when you ask, not as you type). Pick a result, drag the
+  pin if you need the exact spot, and choose **Use this place**. The event then
+  shows the address, a small map and **Directions** in Google Maps, Apple Maps
+  or OpenStreetMap. **Search outside the UK** looks further afield. Place
+  search uses OpenStreetMap: only the words you search for (and a dropped
+  pin's position) leave your Homewick, never your home's address.
+- **The map** comes from OpenStreetMap through your Homewick, credited on the
+  map. An admin can switch it off in **Settings → Integrations**; search and
+  exact addresses still work without it.
+- **Guests:** under **Who's going**, type a name to add someone who isn't in
+  the household, such as "Nan". Grown-ups add new guests; everyone can pick
+  ones already saved. Manage them in **Settings → Guests**. Removing a guest
+  takes them off events, and keeps what they had paid as history. Guests
+  aren't shown on the wall display.
+- **Group booking** (grown-ups): switch it on to share a cost. Enter the
+  total, split it **Equally** or with **Custom amounts** (they must add up),
+  and tick each person when they've paid. You can say who booked it and when
+  everyone should pay by. The event shows, for example, "£120 of £480 paid ·
+  £360 to go". Children don't see costs.
 
 ### Google Calendar
 
@@ -398,6 +427,9 @@ you would like comes first.
 - A trip with nobody on it shows **No travellers yet**.
 - **Add to the family calendar** (on the trip's page) puts the trip on the
   calendar.
+- **Split the cost** (grown-ups): on a booking with a cost, switch it on to
+  share it between the people going and saved guests, equally or with custom
+  amounts, and tick who has paid. The booking shows **Who has paid**.
 - Children can suggest ideas, but don't see costs.
 
 ## Our home

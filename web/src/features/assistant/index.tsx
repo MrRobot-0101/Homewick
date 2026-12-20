@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
 import { ArrowDown, CalendarCheck, CalendarDays, CloudRain, History, MapPin, Settings, ShoppingBasket, SquarePen, Trash2, Utensils, type LucideIcon } from 'lucide-react';
-import type { ID } from '@homewick/shared';
+import type { ID, ModuleKey } from '@homewick/shared';
+import { useModuleEnabled } from '../../shell/areas';
 import { useAuth } from '../../lib/auth';
 import { Button, EmptyState, IconButton, LoadingBlock } from '../../ui';
 import { Ember, type EmberMood } from './Ember';
@@ -13,11 +14,11 @@ import { useChat } from './useChat';
 import './assistant.css';
 import { SimulatedTag } from '../demo';
 
-type Starter = { icon: LucideIcon; text: string };
+type Starter = { icon: LucideIcon; text: string; module?: ModuleKey };
 
 const STARTERS: Starter[] = [
   { icon: CalendarDays, text: "What's on this week?" },
-  { icon: ShoppingBasket, text: 'Add milk and eggs to the shopping list' },
+  { icon: ShoppingBasket, text: 'Add milk and eggs to the shopping list', module: 'lists' },
   { icon: CalendarCheck, text: 'Are we free on Saturday?' },
   { icon: CloudRain, text: 'Any ideas for a rainy Sunday?' },
   { icon: Trash2, text: 'When do the bins go out?' },
@@ -27,7 +28,7 @@ const STARTERS: Starter[] = [
 /** For children: nothing about money, places or other people's whereabouts. */
 const CHILD_STARTERS: Starter[] = [
   { icon: CalendarDays, text: "What's on today?" },
-  { icon: Utensils, text: "What's for dinner this week?" },
+  { icon: Utensils, text: "What's for dinner this week?", module: 'meals' },
   { icon: Trash2, text: 'When do the bins go out?' },
   { icon: CloudRain, text: 'Any ideas for a rainy day?' },
 ];
@@ -36,7 +37,7 @@ const CHILD_STARTERS: Starter[] = [
 const BUILT_IN_STARTERS: Starter[] = [
   { icon: CalendarDays, text: "What's on today?" },
   { icon: CalendarCheck, text: "What's on this week?" },
-  { icon: ShoppingBasket, text: "What's on the shopping list?" },
+  { icon: ShoppingBasket, text: "What's on the shopping list?", module: 'lists' },
   { icon: Trash2, text: 'When is bin day?' },
   { icon: CloudRain, text: "What's the weather like?" },
 ];
@@ -86,7 +87,8 @@ export default function AssistantFeature() {
   const builtInOnly = status.data?.available === true && !status.data.chat;
   const child = status.data?.child ?? false;
   const emberName = status.data?.name || 'Ember';
-  const starters = builtInOnly ? BUILT_IN_STARTERS : child ? CHILD_STARTERS : STARTERS;
+  const enabled = useModuleEnabled();
+  const starters = (builtInOnly ? BUILT_IN_STARTERS : child ? CHILD_STARTERS : STARTERS).filter((s) => !s.module || enabled(s.module));
 
   const adopt = useCallback((id: ID) => navigate(`/assistant/c/${encodeURIComponent(id)}`, { replace: true }), [navigate]);
   const chat = useChat(routeId, adopt);

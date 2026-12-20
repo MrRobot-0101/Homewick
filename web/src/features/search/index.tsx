@@ -7,6 +7,8 @@ import type { SearchHit, SearchResults } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
 import { EmptyState, IconButton, Page, Spinner, TextInput, toastError } from '../../ui';
 import { areaInfo } from './areaInfo';
+import { useModuleEnabled } from '../../shell/areas';
+import { hitVisible } from './hitVisible';
 import './search.css';
 
 const DEBOUNCE_MS = 250;
@@ -57,7 +59,10 @@ export default function SearchPage() {
     if (q.error) toastError(q.error);
   }, [q.error]);
 
-  const hits = term && q.data?.q === term ? q.data.hits : term ? (q.data?.hits ?? []) : [];
+  const enabled = useModuleEnabled();
+  // The server leaves out switched-off areas; this also drops results cached from before one was switched off.
+  const allHits = term && q.data?.q === term ? q.data.hits : term ? (q.data?.hits ?? []) : [];
+  const hits = useMemo(() => allHits.filter((h) => hitVisible(h, enabled)), [allHits, enabled]);
   const waiting = text.trim() !== term || (q.isFetching && q.data?.q !== term);
 
   // Areas in the order of their best match; results within an area keep the server's ranking.

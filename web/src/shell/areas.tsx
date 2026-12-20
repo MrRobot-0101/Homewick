@@ -120,6 +120,12 @@ export function useModuleEnabled(): (module: ModuleKey) => boolean {
   }, [disabled]);
 }
 
+/** The switchable area a path in the app belongs to ("/photos/abc" is photos), or null for everywhere else. */
+export function moduleOfPath(path: string): ModuleKey | null {
+  const first = path.split(/[?#]/)[0]!.split('/')[1] ?? '';
+  return SWITCHABLE_AREAS.find((a) => a.to === `/${first}`)?.module ?? null;
+}
+
 export interface VisibleAreas {
   /** Everything this person can open, in menu order. */
   all: Area[];

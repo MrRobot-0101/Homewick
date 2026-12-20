@@ -8,6 +8,7 @@ import { expect, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Member } from '@homewick/shared';
 import { addDays, localDate } from '../core/util.js';
+import { setOutboundTransport } from '../core/outbound.js';
 import { cookieFrom, createTestApp, pinFor, TEST_PIN, type TestApp } from './helpers.js';
 
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -83,6 +84,8 @@ export function noInternet(): void {
       throw new TypeError(`network blocked in tests: ${url}`);
     }),
   );
+  // Requests through the guarded helper (core/outbound.ts) go through the same stub, so place search and map tiles are refused too.
+  setOutboundTransport((url, init) => globalThis.fetch(url.toString(), { method: init.method ?? 'GET', headers: init.headers, body: init.body, redirect: 'manual', signal: init.signal }));
 }
 const realFetch = globalThis.fetch;
 
