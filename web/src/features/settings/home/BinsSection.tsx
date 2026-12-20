@@ -88,7 +88,7 @@ export function BinsSection() {
 
   return (
     <SectionStack>
-      <CouncilBinsCard bins={bins} />
+      <CouncilBinsCard bins={bins} onAddByHand={isAdult ? () => setEditing('new') : undefined} />
 
       <SettingsSection
         title="Your bins"

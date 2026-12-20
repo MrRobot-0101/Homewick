@@ -1,32 +1,50 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
+import { format, isValid, parseISO } from 'date-fns';
 import { ArrowLeft, ChevronRight, MapPin, RefreshCw, Search } from 'lucide-react';
 import type {
   Bin,
   CouncilAddress,
   CouncilBinMappingInput,
   CouncilBinSuggestion,
-  CouncilBinsStatus,
   CouncilCheckResult,
   CouncilCollection,
   CouncilConnectionInput,
   CouncilFailureReason,
-  CouncilInfo,
-  CouncilLookupInput,
+  CouncilFieldSlot,
+  CouncilFieldSpec,
+  CouncilHosting,
+  CouncilListItem,
+  CouncilStatusPlus,
   ID,
 } from '@homewick/shared';
-import { PLACEHOLDERS } from '@homewick/shared';
+import { PLACEHOLDERS, supportLabel } from '@homewick/shared';
 import { api, ApiRequestError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useSettings } from '../../../lib/hooks';
 import { Button, Field, LoadingBlock, Modal, Select, Spinner, TextInput, toast } from '../../../ui';
 import { CouncilNote } from './CouncilNote';
 import { COUNCIL_KEY, useCouncilList } from './data';
+import {
+  chooseAddress,
+  createRequestGate,
+  editForm,
+  EMPTY_FORM,
+  formForCouncil,
+  formFromConnection,
+  hasInput,
+  layoutFor,
+  localProblems,
+  lookupInput,
+  offeredPostcode,
+  runGated,
+  searchTargetSlot,
+  type CouncilForm,
+} from './councilForm';
 import { BinSwatch, Callout, QueryError } from './parts';
 import { fmtDay, plural } from './util';
 
-/** Where to find a UPRN: the address finder run for councils by GeoPlace. */
-const UPRN_FINDER = 'https://www.findmyaddress.co.uk/search';
 /** How many councils the picker shows at once; typing narrows it down. */
 const PICKER_LIMIT = 40;
 
@@ -55,36 +73,51 @@ export function DateRun({ dates, show = 3 }: { dates: readonly string[]; show?: 
   );
 }
 
-/** What someone who looks after the server can do about a failure. Others are told who to ask. */
-export function ServerHelp({ reason, isAdmin }: { reason: CouncilFailureReason; isAdmin: boolean }) {
+/**
+ * What someone who looks after the server can do about a failure. Others are told who to ask.
+ * The instructions differ by where Homewick runs: on Homewick Cloud there is nothing to install.
+ */
+export function ServerHelp({ reason, isAdmin, hosting = 'self' }: { reason: CouncilFailureReason; isAdmin: boolean; hosting?: CouncilHosting }) {
+  if (reason === 'restricted') {
+    return <p className="hs-council__help">Homewick Cloud doesn’t reach council websites from your household’s server. Add your bin days by hand under “Your bins”.</p>;
+  }
+  if (reason === 'rate_limit') return <p className="hs-council__help">Homewick will try again by itself later. There’s nothing to change.</p>;
   if (reason !== 'not_installed' && reason !== 'needs_browser' && reason !== 'browser' && reason !== 'unknown_council') return null;
+  if (hosting === 'cloud') {
+    return <p className="hs-council__help">Homewick Cloud doesn’t run the council helper. Add your bin days by hand under “Your bins”.</p>;
+  }
   if (!isAdmin) return <p className="hs-council__help">Ask whoever runs your Homewick server.</p>;
   if (reason === 'not_installed') {
     return (
-      <p className="hs-council__help">
-        Set <code>COUNCIL_BINS=1</code> in <code>.env</code>, then run <code>docker compose up -d --build</code>.
-      </p>
+      <div className="hs-council__help">
+        <p>
+          With Docker Compose, put <code>HOMEWICK_VARIANT=-council</code> in <code>.env</code>, then run <code>docker compose pull</code> and <code>docker compose up -d</code>.
+        </p>
+        <p>
+          <code>COUNCIL_BINS=1</code> is only for building Homewick from its source (<code>docker build --build-arg COUNCIL_BINS=1 …</code>).
+        </p>
+      </div>
     );
   }
   if (reason === 'unknown_council') {
     return (
       <p className="hs-council__help">
-        Rebuild: <code>docker compose build --no-cache</code>, then <code>docker compose up -d</code>.
+        Update to the newest council image: <code>docker compose pull</code>, then <code>docker compose up -d</code>. Built from source? Rebuild with <code>--no-cache</code>.
       </p>
     );
   }
   return (
     <p className="hs-council__help">
-      See <code>docs/INTEGRATIONS.md</code>.
+      This council needs the browser helper (<code>COUNCIL_BINS_WEBDRIVER</code>). See <code>docs/INTEGRATIONS.md</code>.
     </p>
   );
 }
 
 type Blocker = 'not_installed' | 'needs_browser' | null;
-const blockerFor = (council: CouncilInfo, helper: CouncilBinsStatus['helper']): Blocker =>
+const blockerFor = (council: CouncilListItem, helper: CouncilStatusPlus['helper']): Blocker =>
   council.provider !== 'helper' ? null : !helper.available ? 'not_installed' : council.needsBrowser && !helper.browser ? 'needs_browser' : null;
 
-function CouncilTag({ council, helper }: { council: CouncilInfo; helper: CouncilBinsStatus['helper'] }) {
+function CouncilTag({ council, helper }: { council: CouncilListItem; helper: CouncilStatusPlus['helper'] }) {
   if (council.provider === 'builtin') return <span className="hs-badge hs-badge--good">Works out of the box</span>;
   const blocker = blockerFor(council, helper);
   if (blocker === 'not_installed') return <span className="hs-badge">Needs the extra helper</span>;
@@ -93,7 +126,7 @@ function CouncilTag({ council, helper }: { council: CouncilInfo; helper: Council
 }
 
 /** Words to search a council by: its name, other names it goes by, and its id split into words. */
-const haystack = (c: CouncilInfo): string => `${c.name} ${c.aliases.join(' ')} ${c.id.replace(/([a-z])([A-Z])/g, '$1 $2')}`.toLowerCase();
+const haystack = (c: CouncilListItem): string => `${c.name} ${c.aliases.join(' ')} ${c.id.replace(/([a-z])([A-Z])/g, '$1 $2')}`.toLowerCase();
 
 /** A council's note is left out when all it says is "find your UPRN with FindMyAddress" — the UPRN box already says that. */
 function worthShowing(note: string): boolean {
@@ -104,39 +137,56 @@ function worthShowing(note: string): boolean {
   return rest.length > 0;
 }
 
+const longDay = (iso: string | null): string => {
+  const d = iso ? parseISO(iso) : null;
+  return d && isValid(d) ? format(d, 'd MMM yyyy') : '';
+};
+
 type Step = 'council' | 'details' | 'bins';
 type Choice = { action: 'existing'; binId: ID } | { action: 'new'; name: string } | { action: 'ignore' };
-interface Form {
-  postcode: string;
-  houseNumber: string;
-  uprn: string;
-  url: string;
-  addressLabel: string;
+
+/** One box of the details form: the council's own label, its hint and its finder links. */
+function FieldHint({ field }: { field: CouncilFieldSpec }) {
+  if (!field.hint && !field.help?.length) return null;
+  return (
+    <>
+      {field.hint}
+      {field.help?.map((h) => (
+        <span key={h.url} className="hs-council__finder">
+          <a href={h.url} target="_blank" rel="noopener noreferrer">
+            {h.label}
+          </a>
+        </span>
+      ))}
+    </>
+  );
 }
-type FieldName = 'postcode' | 'houseNumber' | 'uprn' | 'url';
-const EMPTY_FORM: Form = { postcode: '', houseNumber: '', uprn: '', url: '', addressLabel: '' };
 
 /**
- * Set up (or change) where bin days come from: choose the council, give the
- * address, see what the council lists, and say which Homewick bin each one is.
- * Nothing is saved until the last step.
+ * Set up (or change) where bin days come from, in this order: choose the council; give the postcode (the household's
+ * own, if an adult taps to use it, or any other); choose the property when this council allows it; check what the
+ * council actually lists; confirm and say which Homewick bin each one is. Nothing is saved until the last step, and
+ * bins can always be added by hand instead.
  *
- * `mode`: 'new' starts at the council picker; 'change' opens on the saved
- * details; 'review' asks the council straight away and opens on the bins.
+ * `mode`: 'new' starts at the council picker; 'change' opens on the saved details; 'review' asks the council straight
+ * away and opens on the bins.
  */
-export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilBinsStatus; bins: Bin[]; mode: 'new' | 'change' | 'review'; onClose: () => void }) {
+export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status: CouncilStatusPlus; bins: Bin[]; mode: 'new' | 'change' | 'review'; onClose: () => void; onManual?: () => void }) {
   const qc = useQueryClient();
   const { isAdmin } = useAuth();
+  const household = useSettings();
   const councilsQ = useCouncilList(true);
   const connection = status.connection;
+  const hosting = status.hosting ?? 'self';
+  // Late replies (the household changed council or typed something else meanwhile) are recognised and dropped.
+  const gate = useRef(createRequestGate()).current;
 
   const [step, setStep] = useState<Step>(mode === 'new' || !connection ? 'council' : 'details');
   const [councilId, setCouncilId] = useState<string | null>(mode === 'new' ? null : (connection?.councilId ?? null));
-  const [form, setForm] = useState<Form>(
-    mode !== 'new' && connection ? { postcode: connection.postcode, houseNumber: connection.houseNumber, uprn: connection.uprn, url: connection.url, addressLabel: connection.addressLabel } : EMPTY_FORM,
-  );
+  const [form, setForm] = useState<CouncilForm>(mode !== 'new' ? formFromConnection(connection, connection?.councilId ?? null) : EMPTY_FORM);
   const [addresses, setAddresses] = useState<CouncilAddress[] | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [typeItMyself, setTypeItMyself] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<CouncilFieldSlot, string>>>({});
   const [problem, setProblem] = useState<{ message: string; reason?: CouncilFailureReason } | null>(null);
   const [found, setFound] = useState<{ collections: CouncilCollection[]; suggestions: CouncilBinSuggestion[] } | null>(null);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -146,17 +196,34 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
   const councils = councilsQ.data;
   const council = useMemo(() => councils?.find((c) => c.id === councilId) ?? null, [councils, councilId]);
   const blocker = council ? blockerFor(council, helper) : null;
+  const cap = council?.capability ?? null;
+  const targetSlot = cap ? searchTargetSlot(cap) : null;
+  const searching = Boolean(council?.addressSearch) && !typeItMyself;
 
-  const set = (name: keyof Form, value: string) => {
-    setForm((f) => ({ ...f, [name]: value }));
-    if (name in fieldErrors) setFieldErrors((e) => ({ ...e, [name]: undefined }));
+  /** Anything shown for the old details, and any reply still on its way, no longer applies. */
+  const dropPending = (opts: { addresses?: boolean } = {}) => {
+    gate.cancel();
+    check.reset();
+    findAddresses.reset();
+    setFound(null);
+    setProblem(null);
+    if (opts.addresses) setAddresses(null);
   };
 
-  const pickCouncil = (c: CouncilInfo) => {
-    if (c.id !== councilId) {
-      setForm(connection && connection.councilId === c.id ? { postcode: connection.postcode, houseNumber: connection.houseNumber, uprn: connection.uprn, url: connection.url, addressLabel: connection.addressLabel } : EMPTY_FORM);
-      setAddresses(null);
-      setFound(null);
+  const set = (slot: CouncilFieldSlot, value: string) => {
+    if (!cap) return;
+    const edit = editForm(cap, form, slot, value);
+    setForm(edit.form);
+    if (edit.clearResults) dropPending({ addresses: edit.clearAddresses });
+    if (fieldErrors[slot]) setFieldErrors((e) => ({ ...e, [slot]: undefined }));
+  };
+
+  const pickCouncil = (c: CouncilListItem) => {
+    const next = formForCouncil({ councilId, form }, c.id, connection);
+    if (next.reset) {
+      setForm(next.form);
+      dropPending({ addresses: true });
+      setTypeItMyself(false);
     }
     setCouncilId(c.id);
     setFieldErrors({});
@@ -168,8 +235,8 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
   const showError = (err: unknown) => {
     const message = err instanceof Error ? err.message : 'Something went wrong.';
     const m = err instanceof ApiRequestError && err.status === 400 ? /^(postcode|houseNumber|uprn|url): (.+)$/s.exec(message) : null;
-    if (m && !(m[1] === 'uprn' && council?.addressSearch)) {
-      setFieldErrors({ [m[1] as FieldName]: m[2].charAt(0).toUpperCase() + m[2].slice(1) });
+    if (m && !(m[1] === targetSlot && searching)) {
+      setFieldErrors({ [m[1] as CouncilFieldSlot]: m[2].charAt(0).toUpperCase() + m[2].slice(1) });
       return;
     }
     // Other "box: what is wrong" messages (a 400) lose the box name; anything else is already a plain sentence.
@@ -177,18 +244,18 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
     setProblem({ message: text.charAt(0).toUpperCase() + text.slice(1) });
   };
 
-  const lookupInput = (over: Partial<Form> = {}): CouncilLookupInput => {
-    const f = { ...form, ...over };
-    return { councilId: councilId ?? '', postcode: f.postcode, houseNumber: f.houseNumber, uprn: f.uprn, url: f.url, addressLabel: f.addressLabel };
-  };
+  const input = (over: Partial<CouncilForm> = {}) => lookupInput(council as CouncilListItem, { ...form, ...over });
 
   const check = useMutation({
-    mutationFn: (input: CouncilLookupInput) => api.post<CouncilCheckResult>('/api/bins/council/check', input),
+    mutationFn: (body: ReturnType<typeof lookupInput>) => runGated(gate, () => api.post<CouncilCheckResult>('/api/bins/council/check', body)),
     onMutate: () => {
       setProblem(null);
       setFieldErrors({});
     },
-    onSuccess: (result) => {
+    onSuccess: (reply) => {
+      if (reply.stale) return;
+      if (!reply.ok) return showError(reply.error);
+      const result = reply.value;
       if (!result.ok) {
         setProblem({ message: result.failure.message, reason: result.failure.reason });
         return;
@@ -208,22 +275,24 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
       setFound({ collections: result.collections, suggestions: result.suggestions });
       setStep('bins');
     },
-    onError: showError,
   });
 
   const findAddresses = useMutation({
-    mutationFn: (postcode: string) => api.post<CouncilAddress[]>('/api/bins/council/addresses', { councilId, postcode }),
+    mutationFn: (postcode: string) => runGated(gate, () => api.post<CouncilAddress[]>('/api/bins/council/addresses', { councilId, postcode })),
     onMutate: () => {
       setProblem(null);
       setFieldErrors({});
       setAddresses(null);
     },
-    onSuccess: (list) => setAddresses(list),
-    onError: showError,
+    onSuccess: (reply) => {
+      if (reply.stale) return;
+      if (!reply.ok) return showError(reply.error);
+      setAddresses(reply.value);
+    },
   });
 
   const recheck = useMutation({
-    mutationFn: () => api.get<CouncilBinsStatus>('/api/bins/council?recheck=1'),
+    mutationFn: () => api.get<CouncilStatusPlus>('/api/bins/council?recheck=1'),
     onSuccess: (fresh) => {
       qc.setQueryData(COUNCIL_KEY, fresh);
       setHelper(fresh.helper);
@@ -233,7 +302,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
   });
 
   const save = useMutation({
-    mutationFn: (input: CouncilConnectionInput) => api.put<CouncilBinsStatus>('/api/bins/council', input),
+    mutationFn: (body: CouncilConnectionInput) => api.put<CouncilStatusPlus>('/api/bins/council', body),
     onMutate: () => setProblem(null),
     onSuccess: (fresh) => {
       qc.setQueryData(COUNCIL_KEY, fresh);
@@ -249,7 +318,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
   useEffect(() => {
     if (mode !== 'review' || asked.current || !council || blocker) return;
     asked.current = true;
-    check.mutate(lookupInput());
+    check.mutate(input());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, council, blocker]);
 
@@ -257,31 +326,38 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
 
   const submitDetails = (e: FormEvent) => {
     e.preventDefault();
-    if (!council || blocker || busy) return;
-    if (council.addressSearch) findAddresses.mutate(form.postcode);
-    else check.mutate(lookupInput());
+    if (!council || !cap || blocker || busy) return;
+    if (searching && !(targetSlot && form[targetSlot])) {
+      if (!form.postcode.trim()) return setFieldErrors({ postcode: 'Enter your postcode' });
+      return findAddresses.mutate(form.postcode);
+    }
+    const problems = localProblems(council, form);
+    if (problems) return setFieldErrors(problems);
+    check.mutate(input());
   };
 
-  const chooseAddress = (a: CouncilAddress) => {
-    if (busy) return;
-    setForm((f) => ({ ...f, uprn: a.id, addressLabel: a.label }));
-    check.mutate(lookupInput({ uprn: a.id, addressLabel: a.label }));
+  const chooseFromList = (a: CouncilAddress) => {
+    if (busy || !cap || !council) return;
+    const next = chooseAddress(cap, form, a);
+    setForm(next);
+    check.mutate(lookupInput(council, next));
   };
 
   const submitBins = () => {
-    if (!found || busy) return;
+    if (!found || !council || busy) return;
     const mappings: CouncilBinMappingInput[] = found.suggestions.map((s) => {
       const choice = choices[typeKey(s.type)] ?? { action: 'new', name: s.name };
       if (choice.action === 'existing') return { type: s.type, action: 'existing', binId: choice.binId };
       if (choice.action === 'ignore') return { type: s.type, action: 'ignore' };
       return { type: s.type, action: 'new', name: choice.name.trim() || s.name, color: s.color, icon: s.icon };
     });
-    save.mutate({ ...lookupInput(), mappings });
+    save.mutate({ ...input(), mappings });
   };
 
   const formId = 'hs-council-form';
-  const title = step === 'council' ? 'Choose your council' : step === 'details' ? (council ? `${council.name}: your address` : 'Your address') : 'Match up your bins';
+  const title = step === 'council' ? 'Choose your council' : step === 'details' ? (council ? `${council.name}: your property` : 'Your property') : 'Check the dates and match up your bins';
 
+  const showCheck = council && cap && !blocker && !searching;
   const footer =
     step === 'council' ? (
       <Button variant="ghost" onClick={onClose}>
@@ -295,8 +371,8 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        {council && !blocker && !council.addressSearch && (
-          <Button variant="primary" type="submit" form={formId} loading={check.isPending}>
+        {showCheck && (
+          <Button variant="primary" type="submit" form={formId} loading={check.isPending} disabled={!hasInput(cap, form)}>
             Check
           </Button>
         )}
@@ -315,12 +391,51 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
       </>
     );
 
+  /** Always on offer: bins by hand need no council, no helper and no Plus. */
+  const manualOffer = onManual && (
+    <p className="hs-council__manual">
+      Not for you? <button type="button" className="hs-council__linkbutton" onClick={() => { onClose(); onManual(); }}>Add your bins by hand instead</button>
+    </p>
+  );
+
+  const renderField = (f: CouncilFieldSpec) => {
+    const common = { value: form[f.slot], onChange: (e: { target: { value: string } }) => set(f.slot, f.slot === 'postcode' ? e.target.value.toUpperCase() : e.target.value) };
+    const offer = f.slot === 'postcode' ? offeredPostcode(household?.postcode, form.postcode) : null;
+    return (
+      <div key={f.key} className="hs-council__fieldwrap">
+        <Field label={f.label} error={fieldErrors[f.slot]} hint={<FieldHint field={f} />}>
+          {f.slot === 'postcode' ? (
+            <TextInput {...common} placeholder={PLACEHOLDERS.postcode} autoComplete="postal-code" autoCapitalize="characters" spellCheck={false} maxLength={12} />
+          ) : f.slot === 'url' ? (
+            <TextInput {...common} type="url" inputMode="url" autoComplete="off" spellCheck={false} maxLength={2000} placeholder="https://" />
+          ) : f.kind === 'house' ? (
+            <TextInput {...common} autoComplete="off" maxLength={100} />
+          ) : (
+            <TextInput {...common} inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={20} placeholder={f.placeholder} />
+          )}
+        </Field>
+        {offer && (
+          <Button variant="ghost" className="hs-council__usesaved" onClick={() => set('postcode', offer)}>
+            Use my household postcode ({offer})
+          </Button>
+        )}
+      </div>
+    );
+  };
+
   let body: ReactNode;
   if (councilsQ.isPending) body = <LoadingBlock label="Loading the list of councils…" />;
   else if (councilsQ.isError || !councils) body = <QueryError error={councilsQ.error} onRetry={() => councilsQ.refetch()} what="the list of councils" />;
-  else if (step === 'council' || !council) body = <CouncilPicker councils={councils} helper={helper} current={councilId} onPick={pickCouncil} />;
+  else if (step === 'council' || !council || !cap) body = (
+    <>
+      <CouncilPicker councils={councils} helper={helper} current={councilId} onPick={pickCouncil} />
+      {manualOffer}
+    </>
+  );
   else if (step === 'details') {
     const waiting = check.isPending ? `Asking ${council.name}…` : null;
+    const layout = layoutFor(cap);
+    const reviewed = cap.review.level === 'reviewed';
     body = (
       <form id={formId} className="hs-form" onSubmit={submitDetails} noValidate>
         <div className="hs-council__chosen">
@@ -331,56 +446,56 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
         {blocker === 'not_installed' && (
           <Callout
             tone="warning"
-            title={`${council.name} needs the extra council helper`}
+            title={hosting === 'cloud' ? `${council.name} can't be asked from Homewick Cloud` : `${council.name} needs the extra council helper`}
             action={
-              <Button icon={<RefreshCw size={16} />} onClick={() => recheck.mutate()} loading={recheck.isPending}>
-                Check again
-              </Button>
+              hosting === 'cloud' ? undefined : (
+                <Button icon={<RefreshCw size={16} />} onClick={() => recheck.mutate()} loading={recheck.isPending}>
+                  Check again
+                </Button>
+              )
             }
           >
-            <ServerHelp reason="not_installed" isAdmin={isAdmin} />
+            <ServerHelp reason={hosting === 'cloud' ? 'restricted' : 'not_installed'} isAdmin={isAdmin} hosting={hosting} />
           </Callout>
         )}
         {blocker === 'needs_browser' && (
           <Callout tone="warning" title={`${council.name} needs the browser helper`}>
-            <ServerHelp reason="needs_browser" isAdmin={isAdmin} />
+            <ServerHelp reason="needs_browser" isAdmin={isAdmin} hosting={hosting} />
           </Callout>
         )}
 
-        {!blocker && council.addressSearch && (
+        {!blocker && searching && (
           <>
             <div className="hs-council__findrow">
-              <Field label="Postcode" error={fieldErrors.postcode}>
-                <TextInput value={form.postcode} onChange={(e) => set('postcode', e.target.value.toUpperCase())} placeholder={PLACEHOLDERS.postcode} autoComplete="postal-code" autoCapitalize="characters" spellCheck={false} maxLength={12} />
-              </Field>
-              <Button variant={addresses || form.uprn ? 'secondary' : 'primary'} type="submit" icon={<Search size={18} />} loading={findAddresses.isPending} disabled={check.isPending}>
+              {layout.required.filter((f) => f.slot === 'postcode').map(renderField)}
+              <Button variant={addresses || (targetSlot && form[targetSlot]) ? 'secondary' : 'primary'} type="submit" icon={<Search size={18} />} loading={findAddresses.isPending} disabled={check.isPending}>
                 Find my address
               </Button>
             </div>
 
-            {addresses === null && form.uprn && form.addressLabel && !findAddresses.isPending && (
+            {addresses === null && targetSlot && form[targetSlot] && form.addressLabel && !findAddresses.isPending && (
               <div className="hs-council__current">
                 <MapPin size={18} aria-hidden="true" />
                 <span className="hs-council__current-text">
-                  <span className="muted">Your address</span>
+                  <span className="muted">Your property</span>
                   <strong>{form.addressLabel}</strong>
                 </span>
-                <Button variant="primary" onClick={() => check.mutate(lookupInput())} loading={check.isPending}>
-                  Use this address
+                <Button variant="primary" onClick={() => check.mutate(input())} loading={check.isPending}>
+                  Use this one
                 </Button>
               </div>
             )}
 
-            {addresses !== null && addresses.length === 0 && <Callout tone="warning">No addresses found for that postcode.</Callout>}
+            {addresses !== null && addresses.length === 0 && <Callout tone="warning">No addresses found for that postcode. You can type the number yourself instead.</Callout>}
             {addresses !== null && addresses.length > 0 && (
               <div className="hs-group">
-                <span className="hs-group__label">Choose your address</span>
-                <ul className="hs-council__addresses" aria-label="Addresses at this postcode">
+                <span className="hs-group__label">{addresses.length > 1 ? 'Choose your property: Homewick won’t pick one for you' : 'Is this your property?'}</span>
+                <ul className="hs-council__addresses" aria-label="Properties at this postcode">
                   {addresses.map((a) => {
-                    const chosen = form.uprn === a.id;
+                    const chosen = Boolean(targetSlot) && form[targetSlot as CouncilFieldSlot] === a.id;
                     return (
                       <li key={a.id}>
-                        <button type="button" className={clsx('hs-council__address', chosen && 'is-selected')} aria-pressed={chosen} disabled={busy && !chosen} onClick={() => chooseAddress(a)}>
+                        <button type="button" className={clsx('hs-council__address', chosen && 'is-selected')} aria-pressed={chosen} disabled={busy && !chosen} onClick={() => chooseFromList(a)}>
                           <span>{a.label}</span>
                           {chosen && check.isPending ? <Spinner size={18} /> : <ChevronRight size={18} aria-hidden="true" />}
                         </button>
@@ -390,51 +505,45 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
                 </ul>
               </div>
             )}
+            <Button variant="ghost" onClick={() => setTypeItMyself(true)}>
+              I’ll type the number myself
+            </Button>
           </>
         )}
 
-        {!blocker && !council.addressSearch && (
+        {!blocker && !searching && (
           <>
-            {council.fields.postcode && (
-              <Field label="Postcode" error={fieldErrors.postcode}>
-                <TextInput value={form.postcode} onChange={(e) => set('postcode', e.target.value.toUpperCase())} placeholder={PLACEHOLDERS.postcode} autoComplete="postal-code" autoCapitalize="characters" spellCheck={false} maxLength={12} />
-              </Field>
+            {layout.required.map(renderField)}
+            {layout.alternatives.length > 0 && (
+              <p className="hs-council__either">{layout.alternatives.length === 2 ? 'Fill in one of the next two.' : 'Fill in one of these.'}</p>
             )}
-            {council.fields.houseNumber && council.fields.uprn && <p className="hs-council__either">Fill in one of the next two.</p>}
-            {council.fields.houseNumber && (
-              <Field label="House name or number" error={fieldErrors.houseNumber}>
-                <TextInput value={form.houseNumber} onChange={(e) => set('houseNumber', e.target.value)} autoComplete="off" maxLength={100} />
-              </Field>
-            )}
-            {council.fields.uprn && (
-              <Field
-                label="UPRN"
-                error={fieldErrors.uprn}
-                hint={
-                  <a href={UPRN_FINDER} target="_blank" rel="noopener noreferrer">
-                    Find your UPRN
-                  </a>
-                }
-              >
-                <TextInput value={form.uprn} onChange={(e) => set('uprn', e.target.value)} inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={20} placeholder="100012345678" />
-              </Field>
-            )}
-            {council.fields.url && (
-              <Field
-                label="Web address of your bin-day page"
-                error={fieldErrors.url}
-                hint={council.urlTemplate ? <code className="hs-council__code">{council.urlTemplate}</code> : undefined}
-              >
-                <TextInput type="url" value={form.url} onChange={(e) => set('url', e.target.value)} inputMode="url" autoComplete="off" spellCheck={false} maxLength={2000} placeholder="https://" />
-              </Field>
-            )}
+            {layout.alternatives.map(renderField)}
           </>
         )}
 
-        {!blocker && worthShowing(council.note) && (
+        {!blocker && (
           <div className="hs-council__notebox">
             <span className="hs-group__label">Good to know for {council.name}</span>
-            <CouncilNote text={council.note} />
+            {reviewed ? (
+              <ul className="hs-council__cautions">
+                {cap.cautions.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            ) : (
+              <>
+                {worthShowing(council.note) && <CouncilNote text={council.note} />}
+                {cap.cautions.map((c) => (
+                  <p key={c} className="hs-council__note">
+                    {c}
+                  </p>
+                ))}
+              </>
+            )}
+            <p className="hs-council__reviewline">
+              {supportLabel(cap.support)}
+              {reviewed && cap.review.reviewedOn ? ` · Details reviewed ${longDay(cap.review.reviewedOn)}` : ''}
+            </p>
           </div>
         )}
 
@@ -446,9 +555,10 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
         {problem && (
           <Callout tone="warning" title="That didn’t work">
             {problem.message}
-            {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} />}
+            {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} hosting={hosting} />}
           </Callout>
         )}
+        {manualOffer}
       </form>
     );
   } else {
@@ -457,7 +567,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
     body = (
       <div className="hs-form">
         <p className="hs-council__lead">
-          {council.name} lists {plural(groups.length, 'bin')} for {form.addressLabel || 'your address'}. Say what each one is.
+          {council.name} lists {plural(groups.length, 'bin')} for {form.addressLabel || 'this property'}. Look at a date or two against your council’s own bin calendar, then say what each one is.
         </p>
         <ul className="hs-council__maps">
           {(found?.suggestions ?? []).map((s) => {
@@ -503,7 +613,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
         {problem && (
           <Callout tone="warning" title="That didn’t save">
             {problem.message}
-            {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} />}
+            {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} hosting={hosting} />}
           </Callout>
         )}
       </div>
@@ -518,7 +628,7 @@ export function CouncilSetup({ status, bins, mode, onClose }: { status: CouncilB
 }
 
 /** Search-as-you-type list of councils: the ones that work out of the box first, then A to Z. */
-function CouncilPicker({ councils, helper, current, onPick }: { councils: CouncilInfo[]; helper: CouncilBinsStatus['helper']; current: string | null; onPick: (c: CouncilInfo) => void }) {
+function CouncilPicker({ councils, helper, current, onPick }: { councils: CouncilListItem[]; helper: CouncilStatusPlus['helper']; current: string | null; onPick: (c: CouncilListItem) => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Landmark, MapPin, Pencil, RefreshCw } from 'lucide-react';
-import type { Bin, CouncilBinsStatus, CouncilConnection, CouncilDisconnectResult } from '@homewick/shared';
+import type { Bin, CouncilConnectionPlus, CouncilDisconnectResult, CouncilHosting, CouncilStatusPlus } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { Button, LoadingBlock, Modal, Switch, toast, toastError } from '../../../ui';
@@ -31,9 +31,10 @@ export function nextCheckText(nextIso: string | null, failing: boolean, now = ne
   return `${what} on ${fmtDay(day)}`;
 }
 
-/** The saved address in one line, from whichever details this council uses. */
-function addressSummary(c: CouncilConnection): string {
+/** The saved address in one line, using the council's own names for what it was given (UPRN, USRN, property ID…). */
+function addressSummary(c: CouncilConnectionPlus): string {
   if (c.addressLabel) return c.addressLabel;
+  if (c.details?.length) return c.details.map((d) => (d.label === 'Postcode' || d.label === 'House' ? d.value : `${d.label} ${d.value}`)).join(' · ');
   const parts = [c.houseNumber, c.postcode].filter(Boolean);
   if (parts.length === 0 && c.uprn) parts.push(`UPRN ${c.uprn}`);
   if (parts.length === 0 && c.url) {
@@ -47,7 +48,7 @@ function addressSummary(c: CouncilConnection): string {
 }
 
 /** Settings → Bin days → "Get bin days from your council". */
-export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
+export function CouncilBinsCard({ bins, onAddByHand }: { bins: Bin[]; onAddByHand?: () => void }) {
   const { isAdult, isAdmin } = useAuth();
   const qc = useQueryClient();
   const statusQ = useCouncilStatus();
@@ -61,7 +62,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
   const connection = status?.connection ?? null;
 
   const refresh = useMutation({
-    mutationFn: () => api.post<CouncilBinsStatus>('/api/bins/council/refresh'),
+    mutationFn: () => api.post<CouncilStatusPlus>('/api/bins/council/refresh'),
     onSuccess: (fresh) => {
       qc.setQueryData(COUNCIL_KEY, fresh);
       qc.invalidateQueries({ queryKey: ['bins'] });
@@ -73,7 +74,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
   });
 
   const recheck = useMutation({
-    mutationFn: () => api.get<CouncilBinsStatus>('/api/bins/council?recheck=1'),
+    mutationFn: () => api.get<CouncilStatusPlus>('/api/bins/council?recheck=1'),
     onSuccess: (fresh) => {
       qc.setQueryData(COUNCIL_KEY, fresh);
       if (!fresh.helper.available) toast("Council helper still not available", 'info');
@@ -105,6 +106,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
           bins={bins}
           canEdit={isAdult}
           isAdmin={isAdmin}
+          hosting={status.hosting ?? 'self'}
           refreshing={refresh.isPending}
           onRefresh={() => refresh.mutate()}
           onChange={() => setSetup('change')}
@@ -125,7 +127,7 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
             </Button>
           }
         >
-          <ServerHelp reason="not_installed" isAdmin={isAdmin} />
+          <ServerHelp reason={status.hosting === 'cloud' ? 'restricted' : 'not_installed'} isAdmin={isAdmin} hosting={status.hosting ?? 'self'} />
         </Callout>
       ) : (
         <Panel>
@@ -140,12 +142,31 @@ export function CouncilBinsCard({ bins }: { bins: Bin[] }) {
               Set up
             </Button>
           </div>
+          {status.drift && isAdmin && <DriftNote drift={status.drift} />}
+          <p className="hs-council__manual">Or add your bins by hand under “Your bins” below: that always works.</p>
         </Panel>
       )}
 
-      {setup && status && <CouncilSetup status={status} bins={bins} mode={setup} onClose={() => setSetup(null)} />}
+      {setup && status && <CouncilSetup status={status} bins={bins} mode={setup} onClose={() => setSetup(null)} onManual={onAddByHand} />}
       {stopping && connection && <StopDialog connection={connection} bins={bins} onClose={() => setStopping(false)} />}
     </SettingsSection>
+  );
+}
+
+/** For whoever runs the server: the installed helper's list is not the one Homewick's reviewed rules were read against. */
+function DriftNote({ drift }: { drift: NonNullable<CouncilStatusPlus['drift']> }) {
+  const parts = [
+    drift.installedVersion && drift.installedVersion !== drift.bundledVersion ? `The helper on this server is version ${drift.installedVersion}; Homewick's rules were checked against ${drift.bundledVersion}.` : '',
+    drift.changed.length ? `${plural(drift.changed.length, 'council')} ask for different details than Homewick expects.` : '',
+    drift.reviewedAffected.length ? `Check ${drift.reviewedAffected.length === 1 ? 'one council' : `${drift.reviewedAffected.length} councils`} that Homewick reviewed by hand: the helper now describes ${drift.reviewedAffected.length === 1 ? 'it' : 'them'} differently.` : '',
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  return (
+    <div className="hs-council__notice">
+      <Callout tone="neutral" title="The helper on this server differs from the one Homewick expects">
+        {parts.join(' ')}
+      </Callout>
+    </div>
   );
 }
 
@@ -154,16 +175,18 @@ function Connected({
   bins,
   canEdit,
   isAdmin,
+  hosting,
   refreshing,
   onRefresh,
   onChange,
   onReview,
   onStop,
 }: {
-  connection: CouncilConnection;
+  connection: CouncilConnectionPlus;
   bins: Bin[];
   canEdit: boolean;
   isAdmin: boolean;
+  hosting: CouncilHosting;
   refreshing: boolean;
   onRefresh: () => void;
   onChange: () => void;
@@ -216,11 +239,23 @@ function Connected({
         </div>
       </div>
 
-      {failed && (
+      {connection.review?.state === 'reconfirm' && (
+        <div className="hs-council__notice">
+          <Callout
+            tone="warning"
+            title={connection.review.held ? 'Choose your property again' : 'Please check this property'}
+            action={canEdit && <Button onClick={onChange}>Choose property</Button>}
+          >
+            {connection.review.message}
+          </Callout>
+        </div>
+      )}
+
+      {failed && failed.reason !== 'reconfirm' && (
         <div className="hs-council__notice">
           <Callout tone="warning" title="Couldn’t get the latest dates">
             {failed.message} {connection.lastFetchedAt ? `Using dates from ${relativeTime(connection.lastFetchedAt)}.` : ''} {next ? `${capitalise(next)}.` : ''}
-            <ServerHelp reason={failed.reason} isAdmin={isAdmin} />
+            <ServerHelp reason={failed.reason} isAdmin={isAdmin} hosting={hosting} />
           </Callout>
         </div>
       )}
@@ -278,7 +313,7 @@ function Connected({
 }
 
 /** Confirm switching the council off, and choose what happens to the dates already fetched. */
-function StopDialog({ connection, bins, onClose }: { connection: CouncilConnection; bins: Bin[]; onClose: () => void }) {
+function StopDialog({ connection, bins, onClose }: { connection: CouncilConnectionPlus; bins: Bin[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [keep, setKeep] = useState(true);
   const fed = bins.filter((b) => b.fromCouncil);
@@ -287,7 +322,7 @@ function StopDialog({ connection, bins, onClose }: { connection: CouncilConnecti
   const stop = useMutation({
     mutationFn: () => api.delete<CouncilDisconnectResult>(`/api/bins/council?keep=${keep ? 1 : 0}`),
     onSuccess: (result) => {
-      qc.setQueryData<CouncilBinsStatus>(COUNCIL_KEY, (old) => (old ? { ...old, connection: null } : old));
+      qc.setQueryData<CouncilStatusPlus>(COUNCIL_KEY, (old) => (old ? { ...old, connection: null } : old));
       qc.invalidateQueries({ queryKey: ['bins'] });
       if (result.needSchedule.length > 0) {
         toast(`Council dates stopped. Add a repeat to ${result.needSchedule.map((b) => b.name).join(', ')}.`, 'info');

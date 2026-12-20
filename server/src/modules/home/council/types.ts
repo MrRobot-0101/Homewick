@@ -70,6 +70,22 @@ export class LookupFailure extends Error {
   }
 }
 
+/**
+ * What may be written to a log about a failure that came from outside (the helper's stderr, a thrown error): the
+ * kind of error and, when there is one, the HTTP status. Never the message itself: council errors quote the
+ * postcode, the property number, the street or the whole web address that was asked about.
+ */
+export function safeErrorSummary(text: string | undefined | null): string {
+  const lines = (text ?? '').trim().split(/\r?\n/).filter((l) => l.trim() !== '');
+  const last = lines[lines.length - 1] ?? '';
+  const kind = /^\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:Error|Exception|Warning|Timeout|Exit))\b/.exec(last)?.[1];
+  const status = /\b([1-5]\d\d) (?:Client|Server) Error\b/.exec((text ?? '').slice(-4000))?.[1];
+  return [kind, status ? `HTTP ${status}` : ''].filter(Boolean).join(' ') || 'no readable error';
+}
+
+/** The kind of a thrown value, for logs ("TypeError"), without its message. */
+export const errorKind = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
+
 /** Every failure in plain words. No jargon: these go straight onto the settings screen and into a notification. */
 export function failureMessage(reason: CouncilFailureReason, councilName: string): string {
   const council = councilName || 'Your council';
@@ -92,20 +108,18 @@ export function failureMessage(reason: CouncilFailureReason, councilName: string
       return `${council} couldn't find that address. Check the details and try again.`;
     case 'no_dates':
       return `${council} isn't listing any upcoming collections for this address at the moment.`;
+    case 'rate_limit':
+      return `${council}'s website asked Homewick to slow down. It will try again later.`;
+    case 'restricted':
+      return `Homewick Cloud limits which websites your household's server can reach, so ${council} can't be asked from here. You can still add your bin days by hand.`;
+    case 'reconfirm':
+      return `Homewick needs you to choose your property again for ${council}. The dates you already have are unchanged.`;
   }
 }
 
 /* ───────────────────────────────── Postcodes ───────────────────────────────── */
 
-const UK_POSTCODE = /^(GIR0AA|[A-PR-UWYZ][A-HK-Y]?\d[A-Z\d]?\d[ABD-HJLNP-UW-Z]{2})$/;
-
-/** "fy1 1aa", "FY11AA" → "FY1 1AA"; null when it is not shaped like a UK postcode. */
-export function normalisePostcode(input: unknown): string | null {
-  if (typeof input !== 'string' || input.length > 16) return null;
-  const compact = input.toUpperCase().replace(/[\s.-]+/g, '');
-  if (!UK_POSTCODE.test(compact)) return null;
-  return `${compact.slice(0, -3)} ${compact.slice(-3)}`;
-}
+export { normalisePostcode } from '@homewick/shared';
 
 /* ────────────────────────────────── Dates ─────────────────────────────────── */
 

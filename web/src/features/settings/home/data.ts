@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Bin, BinCollection, BinOverride, CouncilBinsStatus, CouncilInfo, Holiday, HouseholdSettings, IsoDate, SettingsPatch } from '@homewick/shared';
+import type { Bin, BinCollection, BinOverride, CouncilListItem, CouncilStatusPlus, Holiday, HouseholdSettings, IsoDate, SettingsPatch } from '@homewick/shared';
 import { api, qs } from '../../../lib/api';
 import { useEntitled } from '../../../lib/licence';
 import { useUpdateSettings } from '../../../lib/hooks';
@@ -21,10 +21,10 @@ export const COUNCIL_LIST_KEY = ['bins', 'council', 'list'] as const;
 /** Council look-ups are part of Plus: the status is only asked for when the household has them. */
 export function useCouncilStatus() {
   const enabled = useEntitled('bins.councilIntegration');
-  return useQuery({ queryKey: COUNCIL_KEY, queryFn: () => api.get<CouncilBinsStatus>('/api/bins/council'), enabled });
+  return useQuery({ queryKey: COUNCIL_KEY, queryFn: () => api.get<CouncilStatusPlus>('/api/bins/council'), enabled });
 }
 /** The councils for the picker (a few hundred entries): only fetched while the set-up screen is open. */
-export const useCouncilList = (enabled: boolean) => useQuery({ queryKey: COUNCIL_LIST_KEY, queryFn: () => api.get<CouncilInfo[]>('/api/bins/council/councils'), enabled, staleTime: 60 * 60_000 });
+export const useCouncilList = (enabled: boolean) => useQuery({ queryKey: COUNCIL_LIST_KEY, queryFn: () => api.get<CouncilListItem[]>('/api/bins/council/councils'), enabled, staleTime: 60 * 60_000 });
 
 /** Bank + school holidays overlapping a range (the caller filters by type). */
 export const useHolidays = (from: IsoDate, to: IsoDate) =>
