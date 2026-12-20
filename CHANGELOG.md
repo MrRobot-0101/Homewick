@@ -1,5 +1,16 @@
 # What's new in Homewick
 
+## Unreleased
+
+**Calendar colours**
+
+- **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24
+  colours to choose from instead of 10: red, coral, amber, lime, mint, forest green, sky blue, navy, indigo,
+  lavender, magenta, rose, slate and sand join the originals. The rainbow **+** opens a colour wheel: drag round it
+  for the colour and out from the middle for its strength, set the brightness, or type a hex code. It warns when a
+  colour would be hard to see on a light or dark screen. A colour chosen on the wheel stays on offer when you edit
+  it later. Existing colours are unchanged.
+
 ## 0.9.7
 
 **Wall displays**
