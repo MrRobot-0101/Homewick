@@ -120,7 +120,7 @@ server.
 ### Lost every trusted device (or moved the household)
 
 When no admin can use a trusted device, nobody can approve a new one: the app
-just says it is waiting for a parent. Whoever runs the server makes a
+just says it is waiting for approval. Whoever runs the server makes a
 **recovery link** for an admin (`recovery-link "<name>"`, or `reset-pin` for
 the old wording; see [SECURITY.md](SECURITY.md#recovery)). On Homewick Cloud,
 ask support: they make one from the Cloud console. It works once, for 30

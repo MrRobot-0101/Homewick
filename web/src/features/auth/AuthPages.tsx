@@ -369,8 +369,9 @@ export function JoinPage() {
     setBusy(true);
     try {
       const result = await api.post<JoinResult>('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, ...(pin ? { pin } : {}) } });
-      // On a device the household has not approved yet, the next page says a parent has been asked.
-      if (!result.session) toast('Done. A parent now needs to approve this phone.', 'success');
+      // On a device the household has not approved yet, the next page says a family admin has been asked. Every new
+      // device is approved this way, whoever is joining, so the wording must not suggest the person is a child.
+      if (!result.session) toast('Done. A family admin now needs to approve this phone.', 'success');
       forgetJoinCode();
       await refresh();
       navigate('/', { replace: true });
@@ -421,7 +422,7 @@ export function JoinPage() {
         {twice && <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />}
         {invite.data.needsApproval && (
           <p className="auth__notice">
-            <ShieldCheck size={16} aria-hidden /> A parent then approves this device.
+            <ShieldCheck size={16} aria-hidden /> This device is new to the household, so a family admin then approves it. That’s the same for everyone.
           </p>
         )}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={(!existing && !name.trim()) || !pinOk}>
@@ -585,7 +586,7 @@ export function NewDevicePage() {
     const display = device.kind === 'display';
     if (isCode && code) {
       return (
-        <AuthFrame title={display ? 'Pair this wall display' : 'Ask a parent to approve this device'} subtitle="Show this code to a parent.">
+        <AuthFrame title={display ? 'Pair this wall display' : 'Ask a family admin to approve this device'} subtitle="Show this code to a family admin.">
           <div className="auth__code" aria-label={`Pairing code ${code.split('').join(' ')}`}>
             {code}
           </div>
@@ -610,8 +611,12 @@ export function NewDevicePage() {
       );
     }
     return (
-      <AuthFrame title="Waiting for a parent" subtitle={isCode ? 'Start again for a new code.' : 'A parent has been asked to approve this device.'}>
-        {!isCode && <p className="muted auth__hint">This request lasts {minutesLeft(device.expiresAt)}.</p>}
+      <AuthFrame title="Waiting for approval" subtitle={isCode ? 'Start again for a new code.' : 'A family admin has been asked to approve this device.'}>
+        {!isCode && (
+          <p className="muted auth__hint">
+            Every new phone, tablet or computer is approved once, whoever it belongs to. This request lasts {minutesLeft(device.expiresAt)}.
+          </p>
+        )}
         <Button variant="ghost" onClick={() => void cancel()} loading={busy}>
           {isCode ? 'Start again' : 'Cancel the request'}
         </Button>
@@ -620,7 +625,7 @@ export function NewDevicePage() {
   }
 
   if (device.status === 'rejected' || device.status === 'expired' || device.status === 'revoked') {
-    const title = device.status === 'rejected' ? 'A parent did not approve this device' : device.status === 'expired' ? 'The request ran out' : 'This device was removed';
+    const title = device.status === 'rejected' ? 'A family admin did not approve this device' : device.status === 'expired' ? 'The request ran out' : 'This device was removed';
     return (
       <AuthFrame title={title} subtitle="Nothing on this device was shared.">
         <Button variant="primary" onClick={() => void refresh()}>
@@ -647,7 +652,7 @@ export function NewDevicePage() {
             <PinInput value={pin} onChange={setPin} />
           </Field>
           <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!name.trim() || pin.length < PIN_RULES.childMin} aria-describedby="auth-no-pin">
-            Ask a parent
+            Ask a family admin
           </Button>
           <p id="auth-no-pin" className="muted auth__hint">
             No PIN? Go back and show a code instead.
@@ -666,15 +671,15 @@ export function NewDevicePage() {
         <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'member' })}>
           <Smartphone size={24} aria-hidden />
           <span>
-            <strong>Show a code for a parent</strong>
-            <small>Quickest when a parent is with you.</small>
+            <strong>Show a code for a family admin</strong>
+            <small>Quickest when they are with you.</small>
           </span>
         </button>
         <button className="auth__choice" disabled={busy} onClick={() => setMode('sign-in')}>
           <KeyRound size={24} aria-hidden />
           <span>
             <strong>Ask with my name and PIN</strong>
-            <small>A parent gets a notification.</small>
+            <small>The family admins get a notification.</small>
           </span>
         </button>
         <button className="auth__choice" disabled={busy} onClick={() => void ask({ via: 'code', kind: 'display' })}>
@@ -778,7 +783,7 @@ export function PinUpdatePage() {
         <Button variant="ghost" onClick={() => void logout()}>
           Sign out instead
         </Button>
-        <p className="muted auth__hint">Forgotten it? Ask another parent for a reset link.</p>
+        <p className="muted auth__hint">Forgotten it? Ask another family admin for a reset link.</p>
       </form>
     </AuthFrame>
   );
