@@ -110,7 +110,13 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
     app.bus.publish('settings');
   });
 
-  const displayCount = () => (app.db.prepare('SELECT COUNT(*) AS n FROM display_links').get() as { n: number }).n;
+  // Wall displays this household has, plus start.homewick.app pairings approved but not yet collected: each of those
+  // becomes a display when its screen arrives, so it holds a place until then (or until it expires or is withdrawn).
+  const displayCount = () =>
+    (app.db.prepare('SELECT COUNT(*) AS n FROM display_links').get() as { n: number }).n +
+    (app.db
+      .prepare(`SELECT COUNT(*) AS n FROM devices WHERE requested_via = 'start' AND status = 'approved' AND token_hash IS NULL AND request_hash IS NOT NULL AND display_link_id IS NULL AND expires_at >= ?`)
+      .get(new Date().toISOString()) as { n: number }).n;
 
   /* ── The gate: one hook for every API request, after the sign-in guard. ── */
   app.addHook('onRequest', async (req) => {

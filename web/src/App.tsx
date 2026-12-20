@@ -31,6 +31,8 @@ const FilePage = lazy(() => import('./features/attachments/FilePage'));
 const Settings = lazy(() => import('./features/settings'));
 const Search = lazy(() => import('./features/search'));
 import { readJoinCode } from './lib/joinCode';
+import { cameFromStart } from './lib/startSite';
+import { BackToStart, StartJoinPage } from './features/auth/StartJoinPage';
 import { DisplayRecoveryBoundary } from './features/display/DisplayRecoveryBoundary';
 const Display = lazy(() => import('./features/display'));
 
@@ -43,8 +45,12 @@ export function App() {
 
   // An invite or PIN reset link works whoever was signed in on this browser before.
   if (pathname === '/join' && (!signedIn || readJoinCode() !== null)) return <JoinPage />;
+  // A wall display sent by start.homewick.app with its ticket (Homewick Cloud).
+  if (pathname === '/display/join') return <StartJoinPage />;
   if (!status.setupComplete) return <SetupPage />;
   // A device the household has not approved sees nothing but how to ask (the server sends nothing else).
+  // ...and one it sent that this household does not trust (any more): back there for a new code, not this page's own.
+  if (!signedIn && cameFromStart()) return <BackToStart />;
   if (!signedIn) return status.device?.status === 'approved' && status.device.kind !== 'display' ? <LoginPage /> : <NewDevicePage />;
   if (status.session?.mustSetPin) return <SetPinPage />;
   if (status.session?.pinUpdate) return <PinUpdatePage />;
