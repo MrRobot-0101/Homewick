@@ -149,7 +149,7 @@ function BookingDetail({ trip, booking, onClose, onEdit }: { trip: TripDetail; b
               total={booking.cost}
               busy={update.isPending}
               onTogglePaid={
-                isAdult && !booking.costSplit.shares.some((s) => !s.memberId && !s.guestId)
+                isAdult
                   ? (index, paid) => update.mutate({ tripId: trip.id, id: booking.id, patch: { costSplit: splitWithPaid(booking.costSplit!, index, paid) } }, { onError: toastError })
                   : undefined
               }

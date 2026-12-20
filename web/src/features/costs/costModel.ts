@@ -39,11 +39,19 @@ export const emptyCost = (): CostDraft => ({ on: false, total: '', split: 'equal
 
 const amountText = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
-function rowFromShare(s: BookingShare): CostRow | null {
-  const ref = s.memberId ? { key: memberKey(s.memberId), memberId: s.memberId, guestId: null } : s.guestId ? { key: guestKey(s.guestId), memberId: null, guestId: s.guestId } : null;
-  // A removed guest's share stays as history on the server but can't be edited here.
-  return ref ? { ...ref, name: s.name, amount: amountText(s.amount), paid: s.paid, manual: true } : null;
+function rowFromShare(s: BookingShare, i: number): CostRow {
+  // A removed guest's share stays as history: it has no id any more, only the name it was saved with.
+  const ref = s.memberId
+    ? { key: memberKey(s.memberId), memberId: s.memberId, guestId: null }
+    : s.guestId
+      ? { key: guestKey(s.guestId), memberId: null, guestId: s.guestId }
+      : { key: `h:${i}:${s.name}`, memberId: null, guestId: null };
+  return { ...ref, name: s.name, amount: amountText(s.amount), paid: s.paid, manual: true };
 }
+
+/** Who a share is, as the API takes it: a member, a guest, or (for a removed guest's kept share) just the name. */
+const whoInput = (r: { memberId: ID | null; guestId: ID | null; name: string }) =>
+  r.memberId ? { memberId: r.memberId } : r.guestId ? { guestId: r.guestId } : { name: r.name };
 
 export function costDraftFrom(c: (CostSplit & { total?: number; bookedBy?: ID | null }) | null): CostDraft {
   if (!c) return emptyCost();
@@ -51,7 +59,7 @@ export function costDraftFrom(c: (CostSplit & { total?: number; bookedBy?: ID | 
     on: true,
     total: c.total !== undefined ? amountText(c.total) : '',
     split: c.split,
-    rows: c.shares.map(rowFromShare).filter((r): r is CostRow => r !== null),
+    rows: c.shares.map(rowFromShare),
     removed: [],
     bookedBy: c.bookedBy ?? null,
     dueBy: c.dueBy ?? '',
@@ -126,7 +134,7 @@ function sharesInput(d: CostDraft): CostSplitInput['shares'] {
   return d.rows.map((r) => {
     const n = parsePounds(r.amount);
     return {
-      ...(r.memberId ? { memberId: r.memberId } : { guestId: r.guestId }),
+      ...whoInput(r),
       ...(d.split === 'custom' ? { amount: n === null || Number.isNaN(n) ? 0 : toPounds(toPence(n)) } : {}),
       paid: r.paid,
     };
@@ -144,9 +152,8 @@ export function groupBookingInput(d: CostDraft): GroupBookingInput {
   return { ...costSplitInput(d), total: t === null || Number.isNaN(t) ? 0 : toPounds(toPence(t)), bookedBy: d.bookedBy };
 }
 
-/** A saved booking as the body to send back with one paid tick changed (null when it holds a share we can't send). */
-export function bookingWithPaid(b: GroupBooking, share: number, paid: boolean): GroupBookingInput | null {
-  if (b.shares.some((s) => !s.memberId && !s.guestId)) return null;
+/** A saved booking as the body to send back with one paid tick changed. */
+export function bookingWithPaid(b: GroupBooking, share: number, paid: boolean): GroupBookingInput {
   return { ...splitWithPaid(b, share, paid), total: b.total, bookedBy: b.bookedBy };
 }
 
@@ -154,6 +161,6 @@ export function splitWithPaid(c: CostSplit, share: number, paid: boolean): CostS
   return {
     split: c.split,
     dueBy: c.dueBy,
-    shares: c.shares.map((s, i) => ({ ...(s.memberId ? { memberId: s.memberId } : { guestId: s.guestId }), amount: s.amount, paid: i === share ? paid : s.paid })),
+    shares: c.shares.map((s, i) => ({ ...whoInput(s), amount: s.amount, paid: i === share ? paid : s.paid })),
   };
 }

@@ -176,6 +176,28 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 - **Google Calendar:** see [Settings → Calendars](#google-calendar). Events
   that come from Google can only be changed in Google unless you've switched
   on **Also send Homewick changes to Google**.
+- **Exact places:** in an event's **Where**, choose **Find on map**. Type a
+  place or address, such as "Center Parcs Longleat", and choose **Search**
+  (Homewick searches when you ask, not as you type). Pick a result, drag the
+  pin if you need the exact spot, and choose **Use this place**. The event then
+  shows the address, a small map and **Directions** in Google Maps, Apple Maps
+  or OpenStreetMap. **Search outside the UK** looks further afield. Place
+  search uses OpenStreetMap: only the words you search for (and a dropped
+  pin's position) leave your Homewick, never your home's address.
+- **The map itself** needs a map service. On your own server, an admin can
+  switch on **OpenStreetMap map tiles** in **Settings → Integrations** for light
+  household use. Without it, search and exact addresses still work, just
+  without the picture.
+- **Guests:** under **Who's going**, type a name to add someone who isn't in
+  the household, such as "Nan". Grown-ups add new guests; everyone can pick
+  ones already saved. Manage them in **Settings → Guests**. Removing a guest
+  takes them off events, and keeps what they had paid as history. Guests
+  aren't shown on the wall display.
+- **Group booking** (grown-ups): switch it on to share a cost. Enter the
+  total, split it **Equally** or with **Custom amounts** (they must add up),
+  and tick each person when they've paid. You can say who booked it and when
+  everyone should pay by. The event shows, for example, "£120 of £480 paid ·
+  £360 to go". Children don't see costs.
 
 ### Google Calendar
 
@@ -398,6 +420,9 @@ you would like comes first.
 - A trip with nobody on it shows **No travellers yet**.
 - **Add to the family calendar** (on the trip's page) puts the trip on the
   calendar.
+- **Split the cost** (grown-ups): on a booking with a cost, switch it on to
+  share it between the people going and saved guests, equally or with custom
+  amounts, and tick who has paid. The booking shows **Who has paid**.
 - Children can suggest ideas, but don't see costs.
 
 ## Our home

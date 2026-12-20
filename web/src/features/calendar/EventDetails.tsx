@@ -229,7 +229,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
               bookedByName={occ.booking.bookedBy ? memberMap.get(occ.booking.bookedBy)?.name : null}
               busy={update.isPending || pending}
               onTogglePaid={
-                readOnly || pending || occ.booking.shares.some((s) => !s.memberId && !s.guestId)
+                readOnly || pending
                   ? undefined
                   : (index, paid) => {
                       const booking = occ.booking && bookingWithPaid(occ.booking, index, paid);

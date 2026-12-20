@@ -89,6 +89,23 @@ describe('API conversions', () => {
     expect(d).toMatchObject({ on: true, total: '100', bookedBy: 'mum' });
     expect(d.rows.map((r) => r.amount)).toEqual(['50', '50']);
     expect(bookingWithPaid(b, 1, true)?.shares[1]).toEqual({ guestId: 'nan', amount: 50, paid: true });
-    expect(bookingWithPaid({ ...b, shares: [...b.shares, { memberId: null, guestId: null, name: 'Old', amount: 0, paid: false, paidAt: null }] }, 0, true)).toBeNull();
+    expect(bookingWithPaid({ ...b, shares: [...b.shares, { memberId: null, guestId: null, name: 'Old', amount: 0, paid: false, paidAt: null }] }, 0, true).shares[2]).toEqual({ name: 'Old', amount: 0, paid: false });
+  });
+});
+
+describe('a removed guest’s kept share', () => {
+  it('round-trips by name, and a paid tick can still be changed', async () => {
+    const { costDraftFrom, groupBookingInput, bookingWithPaid } = await import('./costModel');
+    const booking = {
+      total: 90, bookedBy: null, split: 'custom' as const, dueBy: null, paidTotal: 30, outstanding: 60,
+      shares: [
+        { memberId: 'm1', guestId: null, name: 'Sarah', amount: 30, paid: true, paidAt: '2026-12-01T10:00:00.000Z' },
+        { memberId: null, guestId: null, name: 'Old friend', amount: 60, paid: false, paidAt: null },
+      ],
+    };
+    const d = costDraftFrom(booking);
+    expect(d.rows.map((r) => r.name)).toEqual(['Sarah', 'Old friend']);
+    expect(groupBookingInput(d).shares[1]).toEqual({ name: 'Old friend', amount: 60, paid: false });
+    expect(bookingWithPaid(booking, 1, true).shares[1]).toEqual({ name: 'Old friend', amount: 60, paid: true });
   });
 });

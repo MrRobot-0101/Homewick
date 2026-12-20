@@ -1,5 +1,30 @@
 # What's new in Homewick
 
+## Unreleased
+
+**Where, who and who pays**
+
+- **Exact places on events.** **Find on map** searches OpenStreetMap for a place or address ("Center Parcs
+  Longleat"), shows it on a map where you can drag the pin to the exact spot, and saves the address and
+  position. Events show the address, a small map and directions in Google Maps, Apple Maps or OpenStreetMap, and
+  the calendar link you share with other apps carries the position too. Searches run when you choose Search, never
+  as you type, at most one a second for the whole server, and are cached. Only the words searched for (or a
+  dropped pin's position) leave your Homewick.
+- **The map** comes through your own Homewick server, so OpenStreetMap never sees your address or the person
+  looking. OpenStreetMap's own map tiles are for light personal use, so on a self-hosted server an admin switches
+  **OpenStreetMap map tiles** on in Settings → Integrations; it is off on Homewick Cloud. Operators can point the map at
+  their own tile service with `HOMEWICK_MAP_TILE_URL`. Search and exact addresses work without a map.
+- **Guests.** Add people who aren't in the household (Nan, the Smiths, a child's friend) to an event. They're saved
+  for the household so you can pick them again, and are managed in **Settings → Guests**. Guests don't appear on
+  the wall display.
+- **Group bookings and split costs.** Tick **Group booking** on an event, or **Split the cost** on a trip booking,
+  to share a cost between household members and guests, equally (the pennies are shared fairly) or with custom
+  amounts, with a paid tick for each person, who booked it and a pay-by date. Costs are for grown-ups only:
+  children and wall displays never see them, and they are never sent to Ember. Removing a guest keeps their share
+  as history.
+- **Homewick Cloud** reaches place search through a relay on the cloud server (`HOMEWICK_MAPS_PROXY`), which
+  keeps to OpenStreetMap's one-search-a-second limit for every household together.
+
 ## 0.9.6
 
 **Phone notifications**
