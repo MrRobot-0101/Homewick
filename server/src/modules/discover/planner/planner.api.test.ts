@@ -255,9 +255,11 @@ describe('plans for other people and hidden parts of a plan', () => {
 
   it('hides a mystery stop in the last confirmed copy too', async () => {
     const saved = (await t.api('POST', '/api/discover/plans', { text: FLAGSHIP, request: { modes: ['mystery-day-out'] } })).body as Plan;
-    const hidden = saved.options[0]?.stops.find((s) => s.hidden);
-    expect(hidden, 'the plan has a hidden stop').toBeTruthy();
-    t.app.db.prepare("UPDATE planner_plans SET status = 'confirmed', confirmed_option = json_extract(body, '$.options[0]') WHERE id = ?").run(saved.id);
+    // Tie-breaks follow a seed that includes the (random) member ids, so the first option is sometimes a single stop with
+    // nothing to hide. Confirm whichever option has a hidden stop.
+    const at = saved.options.findIndex((o) => o.stops.some((s) => s.hidden));
+    expect(at, 'the plan has a hidden stop').toBeGreaterThanOrEqual(0);
+    t.app.db.prepare("UPDATE planner_plans SET status = 'confirmed', confirmed_option = json_extract(body, ?) WHERE id = ?").run(`$.options[${at}]`, saved.id);
     const raw = t.app.db.prepare('SELECT confirmed_option FROM planner_plans WHERE id = ?').get(saved.id) as { confirmed_option: string };
     const realTitle = (JSON.parse(raw.confirmed_option) as { stops: { hidden: boolean; title: string }[] }).stops.find((s) => s.hidden)!.title;
     const got = (await t.api('GET', `/api/discover/plans/${saved.id}`)).body as Plan;
