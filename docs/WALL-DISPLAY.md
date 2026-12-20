@@ -51,6 +51,30 @@ sign in on it, and it cannot change settings or approve anything.
 4. The screen moves on by itself and shows the display. Its everyday address is
    your Homewick address followed by `/display`.
 
+### On Homewick Cloud: start.homewick.app
+
+A Homewick Cloud household's address is long, so a display can skip typing it:
+
+1. On the screen, open **start.homewick.app**. It shows a code such as
+   `KX7P-3MRD`, and a new one every ten minutes until it is used.
+2. On your own phone or computer, go to **Settings → Trusted devices → Pair a
+   wall display**, type the code, give the display a name and confirm with
+   your PIN.
+3. Within a couple of seconds the screen says **Connecting to** your
+   household and opens your display.
+
+The screen remembers your household: whenever it opens start.homewick.app
+again (after a reboot, say), it goes straight to your display, with no code.
+If you remove it in **Settings → Trusted devices**, it goes back to
+start.homewick.app and shows a new code. To make a screen forget your
+household by hand, open **start.homewick.app/reset** on it.
+
+Your household never contacts start.homewick.app. Your phone hands the screen
+a one-time ticket through it, which works once, for ten minutes, and
+start.homewick.app keeps nothing about your household. Only someone with
+your PIN can pair a screen, and a paired screen only shows the family
+dashboard. Self-hosted Homewick pairs with its own code, as above.
+
 To give a second screen the same set-up, use the link icon next to that
 display in **Settings → Wall display** and pair the new screen to it.
 
@@ -87,8 +111,8 @@ display that starts by itself when it is switched on.
 
 ### 1. Pair it
 
-Using the Pi's desktop, open Chromium at your Homewick address and pair it
-with a code (see above). Check the display appears, then close Chromium. Use the normal
+Using the Pi's desktop, open Chromium at your Homewick address (on Homewick
+Cloud, at start.homewick.app) and pair it with a code (see above). Check the display appears, then close Chromium. Use the normal
 Chromium window for this, not an incognito one — the pairing is remembered in
 Chromium's ordinary profile.
 
@@ -133,6 +157,24 @@ exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
   --disable-session-crashed-bubble --disable-features=Translate \
   --check-for-update-interval=31536000 \
   "$URL/display"
+```
+
+On **Homewick Cloud**, use this script instead. It opens start.homewick.app,
+which sends a paired screen straight to its household:
+
+```sh
+#!/bin/sh
+# Homewick Cloud wall display: wait for the internet, then open start.homewick.app full screen.
+URL="https://start.homewick.app"
+
+until curl -fsS "$URL/healthz" >/dev/null 2>&1; do
+  sleep 3
+done
+
+exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
+  --disable-session-crashed-bubble --disable-features=Translate \
+  --check-for-update-interval=31536000 \
+  "$URL"
 ```
 
 ```sh

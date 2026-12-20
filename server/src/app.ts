@@ -41,7 +41,8 @@ import { modules } from './modules/index.js';
  * the colours before the first paint): that script is allowed by its hash, worked out from the page as built, so
  * it keeps working when the page changes and nothing else written into a page can ever run.
  */
-export function pageSecurityPolicy(indexHtml: string): string {
+/** Homewick Cloud pages also talk to start.homewick.app (a parent hands a wall display its ticket there; core/trust.ts). */
+export function pageSecurityPolicy(indexHtml: string, opts: { cloud?: boolean } = {}): string {
   const hashes = [...indexHtml.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => `'sha256-${crypto.createHash('sha256').update(m[1] ?? '', 'utf8').digest('base64')}'`);
   return [
     "default-src 'self'",
@@ -52,7 +53,7 @@ export function pageSecurityPolicy(indexHtml: string): string {
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     "media-src 'self' blob: data:",
-    "connect-src 'self'",
+    opts.cloud ? "connect-src 'self' https://start.homewick.app" : "connect-src 'self'",
     "worker-src 'self'",
     "manifest-src 'self'",
     "frame-src 'none'",
@@ -308,11 +309,11 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   for (const m of modules) await m.register(app);
 
   // Serve the built web app (production / Docker). In dev, Vite serves it and proxies /api here.
-  let pagePolicy = pageSecurityPolicy('');
+  let pagePolicy = pageSecurityPolicy('', { cloud: Boolean(config.cloud) });
   if (fs.existsSync(path.join(config.webDist, 'index.html'))) {
     await app.register(fastifyStatic, { root: config.webDist, wildcard: false });
     const index = fs.readFileSync(path.join(config.webDist, 'index.html'));
-    pagePolicy = pageSecurityPolicy(index.toString('utf8'));
+    pagePolicy = pageSecurityPolicy(index.toString('utf8'), { cloud: Boolean(config.cloud) });
     app.setNotFoundHandler((req, reply) => {
       const p = req.url.split('?')[0];
       if (req.method !== 'GET' || p.startsWith('/api/') || p.startsWith('/media/') || p.startsWith('/ical/') || /\.[a-z0-9]+$/i.test(p)) {
