@@ -17,7 +17,9 @@ import { CloudOff } from 'lucide-react';
 import { Button, EmptyState, LoadingBlock, UiProvider } from './ui';
 import { App } from './App';
 import { DemoBadge } from './features/demo';
+import { noteFromStart } from './lib/startSite';
 
+noteFromStart();
 initTheme();
 registerServiceWorker();
 initNative();

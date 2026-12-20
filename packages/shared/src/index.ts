@@ -181,7 +181,7 @@ export interface PinUpgradeInput {
 
 export type DeviceStatus = 'pending' | 'approved' | 'rejected' | 'revoked' | 'expired';
 /** How a device asked to join (or, for older devices, how it came to be trusted). */
-export type DeviceRequestVia = 'code' | 'sign-in' | 'invite' | 'display-link' | 'setup' | 'recovery' | 'migrated' | 'demo';
+export type DeviceRequestVia = 'code' | 'sign-in' | 'invite' | 'display-link' | 'setup' | 'recovery' | 'migrated' | 'demo' | 'start';
 
 /** This browser's standing with the household (in `AuthStatus`). */
 export interface DeviceTrust {
@@ -205,6 +205,15 @@ export interface DeviceRequestResult {
   device: DeviceTrust;
   /** `code` requests only: show this to a parent. Shown once; it lapses with the request. */
   pairCode?: string;
+}
+
+/**
+ * POST /api/security/devices/pair on Homewick Cloud, when the code came from start.homewick.app: the display is
+ * approved and waits for its ticket. The parent's browser hands `ticket` to `origin`/api/claim with the code; the
+ * household never contacts the start site itself.
+ */
+export interface StartPairing {
+  start: { deviceId: ID; ticket: string; householdName: string; origin: string };
 }
 
 /** A device in Settings → Trusted devices (admins). Never carries tokens or full addresses. */
