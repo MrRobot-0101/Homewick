@@ -162,8 +162,8 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
 
       <SettingsSection title="Where home is" description="Used for the weather, and to measure distances.">
         <Panel>
-          <WeatherLocation settings={settings} />
-          <Field label="Postcode" hint="Optional. Saved with your Save changes button. Choosing a postcode above can offer to fill this in.">
+          <WeatherLocation settings={settings} onPostcodeSaved={(postcode) => draft.set({ postcode })} />
+          <Field label="Postcode" hint="Optional. Saved when you press Save changes." error={postcodeError}>
             <TextInput className="set-short" value={d.postcode} onChange={(e) => draft.set({ postcode: e.target.value })} maxLength={12} autoComplete="postal-code" autoCapitalize="characters" placeholder={PLACEHOLDERS.postcode} />
           </Field>
         </Panel>
@@ -249,7 +249,7 @@ function HouseholdForm({ settings }: { settings: HouseholdSettings }) {
  * Where the weather is for. Saves on its own (name and both coordinates together, through the usual settings
  * route), not with the form's Save button, so a failed change leaves the previous location exactly as it was.
  */
-function WeatherLocation({ settings }: { settings: HouseholdSettings }) {
+function WeatherLocation({ settings, onPostcodeSaved }: { settings: HouseholdSettings; onPostcodeSaved: (postcode: string) => void }) {
   const update = useUpdateSettings();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -262,6 +262,8 @@ function WeatherLocation({ settings }: { settings: HouseholdSettings }) {
     // One request: the label and both numbers together, plus the postcode only if the person asked for it.
     const saved = await update.mutateAsync({ locationName: loc.locationName, latitude: loc.latitude, longitude: loc.longitude, ...(loc.postcode ? { postcode: loc.postcode } : {}) });
     // Today, the wall display and the other tabs ask for the forecast again (other devices hear it from the server).
+    // The form below keeps its own copy of the postcode: bring it along, or a later Save changes would put the old one back.
+    if (loc.postcode) onPostcodeSaved(saved.postcode);
     await qc.invalidateQueries({ queryKey: ['weather'] });
     toast(`Weather is now for ${saved.locationName}`, 'success');
     setOpen(false);

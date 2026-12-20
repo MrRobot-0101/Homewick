@@ -174,7 +174,7 @@ export function SetupPage() {
         </Field>
         <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />
         <div className="auth__where">
-          <strong>Where should the weather be for?</strong>
+          <strong>Where is home, for the weather?</strong>
           {home ? (
             <div className="auth__where-set" role="status">
               <MapPin size={18} aria-hidden />

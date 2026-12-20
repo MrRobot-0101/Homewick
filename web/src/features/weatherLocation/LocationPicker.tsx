@@ -100,7 +100,7 @@ export function LocationPicker({ savedPostcode, initialQuery = '', onConfirm, ac
               }}
               placeholder={PLACEHOLDERS.townOrPostcode}
               autoComplete="off"
-              autoCapitalize="characters"
+              autoCapitalize="words"
               enterKeyHint="search"
               onKeyDown={(e) => {
                 // This sits inside other forms (setup, Settings): Enter searches, and does not submit them.
