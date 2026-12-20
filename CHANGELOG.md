@@ -10,10 +10,10 @@
   the calendar link you share with other apps carries the position too. Searches run when you choose Search, never
   as you type, at most one a second for the whole server, and are cached. Only the words searched for (or a
   dropped pin's position) leave your Homewick.
-- **The map** comes through your own Homewick server, so OpenStreetMap never sees your address or the person
-  looking. OpenStreetMap's own map tiles are for light personal use, so on a self-hosted server an admin switches
-  **OpenStreetMap map tiles** on in Settings → Integrations; it is off on Homewick Cloud. Operators can point the map at
-  their own tile service with `HOMEWICK_MAP_TILE_URL`. Search and exact addresses work without a map.
+- **The map** is OpenStreetMap's, credited on the map, and comes through your own Homewick server, so OpenStreetMap
+  never sees your address or the person looking. Tiles are kept for at least a week and only what's on screen is
+  fetched. An admin can switch it off in Settings → Integrations, and operators can point it at their own tile service
+  with `HOMEWICK_MAP_TILE_URL`. Search and exact addresses work without a map.
 - **Guests.** Add people who aren't in the household (Nan, the Smiths, a child's friend) to an event. They're saved
   for the household so you can pick them again, and are managed in **Settings → Guests**. Guests don't appear on
   the wall display.
@@ -22,8 +22,8 @@
   amounts, with a paid tick for each person, who booked it and a pay-by date. Costs are for grown-ups only:
   children and wall displays never see them, and they are never sent to Ember. Removing a guest keeps their share
   as history.
-- **Homewick Cloud** reaches place search through a relay on the cloud server (`HOMEWICK_MAPS_PROXY`), which
-  keeps to OpenStreetMap's one-search-a-second limit for every household together.
+- **Homewick Cloud** reaches place search and the map through a relay on the cloud server (`HOMEWICK_MAPS_PROXY`),
+  which keeps to OpenStreetMap's one-search-a-second limit for every household together.
 
 ## 0.9.6
 

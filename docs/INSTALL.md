@@ -75,10 +75,9 @@ These are worth knowing about:
 - **`HOMEWICK_SETUP_TOKEN`** lets you choose your own setup code (see
   [Open it](#3-open-it)).
 - **Maps for events.** Searching for a place and choosing it on a map uses
-  OpenStreetMap. Place search works as soon as Homewick can reach the internet. The
-  map pictures come from OpenStreetMap's own tile servers only if an admin switches
-  them on (Settings, Integrations); their rules allow light, personal use only. To use
-  a tile service of your own instead (and so use the map anywhere), set
+  OpenStreetMap, credited on the map as "© OpenStreetMap contributors". Place search
+  and the map work as soon as Homewick can reach the internet; an admin can switch
+  either off in Settings, Integrations. To use a tile service of your own instead, set
   **`HOMEWICK_MAP_TILE_URL`** to an `https://` address containing `{z}`, `{x}` and
   `{y}`, **`HOMEWICK_MAP_TILE_ATTRIBUTION`** to the credit it needs (`text` or
   `text|https://link`) and, if it stops short of zoom 19, **`HOMEWICK_MAP_MAX_ZOOM`**.

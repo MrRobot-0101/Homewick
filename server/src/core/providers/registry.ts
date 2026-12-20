@@ -137,22 +137,19 @@ export const PROVIDERS: ProviderDefinition[] = [
     homepage: 'https://operations.osmfoundation.org/policies/tiles/',
     hosts: ['tile.openstreetmap.org'],
     licence: {
-      status: 'agreement-required',
+      status: 'approved',
       summary:
-        'Map pictures for choosing a place on a map. OpenStreetMap\'s own tile servers are volunteer-run and their policy allows light, personal use only: attribution is required, a valid User-Agent is sent, tiles are cached for at least 7 days, and nothing is bulk-downloaded or prefetched. ' +
-        'Heavy use, including distributing an app that uses these tiles, needs permission from the OpenStreetMap Foundation, which Homewick does not have. ' +
-        'So it is for a household running Homewick itself, not commercially, and only once an admin switches it on. It never runs on Homewick Cloud or on a commercial server. An operator can use their own tile service instead (HOMEWICK_MAP_TILE_URL).',
+        'Map pictures for choosing a place on a map, from OpenStreetMap\'s own tile servers. The map data is under the Open Database Licence: show "© OpenStreetMap contributors" and link to the copyright page, which the map does. ' +
+        'The tile usage policy (read 2026-12-20) lets apps use the servers on conditions Homewick meets: the credit is visible on the map, requests carry a distinct User-Agent with a contact, tiles come from exactly https://tile.openstreetmap.org and are kept for at least 7 days (caching headers honoured), only tiles someone is looking at are fetched (no prefetch, bulk or offline download), and no no-cache headers are sent. ' +
+        'The servers are donated and best-effort: heavy or inappropriate use can be blocked without notice, and the policy warns commercial services that access may be withdrawn. Homewick fetches through this server, caches, and limits itself to two fetches at a time. An operator can move to their own or a paid tile service at any time with HOMEWICK_MAP_TILE_URL.',
       documentation: ['https://operations.osmfoundation.org/policies/tiles/', 'https://www.openstreetmap.org/copyright', 'docs/reports/provider-licensing.md'],
-      reviewedOn: '2026-12-19',
+      reviewedOn: '2026-12-20',
     },
-    // commercial: false means a commercial server never runs it, whatever approval is recorded. Personal self-hosted use needs no agreement.
-    permissions: { commercial: false, cloud: false, selfHosted: true, cache: true, cacheMaxMinutes: 7 * 24 * HOUR, redistribution: false, aiSummaries: false, spokenBriefings: false },
-    notOnCloud: 'Not available on Homewick Cloud: OpenStreetMap’s tile servers don’t allow it, so the map needs a tile service of Homewick’s own. Place search still works; the map comes back when that is in place.',
+    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 30 * 24 * HOUR, redistribution: false, aiSummaries: false, spokenBriefings: false },
     attribution: { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL 1.0' },
     rateLimit: { summary: 'Tiles are fetched only for what is on screen, at most two at a time, and kept for at least 7 days. Nothing is prefetched or downloaded in bulk.' },
-    requestIdentification: 'The Homewick User-Agent.',
-    enabledByDefault: false,
-    personalUseWithoutAgreement: true,
+    requestIdentification: 'The Homewick User-Agent, which names the app and gives a contact.',
+    enabledByDefault: true,
   },
   /* ───────────────────────────────────── Weather ───────────────────────────────────── */
   {

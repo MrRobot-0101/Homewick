@@ -185,6 +185,7 @@ describe('place search', () => {
     expect(res.body).toMatchObject({ code: 'provider-off' });
     expect((await t.api('GET', '/api/places/reverse?lat=51&lon=-2')).status).toBe(503);
     expect(sent).not.toHaveBeenCalled();
+    await t.api('PATCH', '/api/admin/providers/osm-tiles', { enabled: false });
     expect((await t.api('GET', '/api/map/status')).body).toMatchObject({ search: false, tiles: false, attribution: [] });
   });
 
@@ -221,10 +222,12 @@ describe('reverse look-up', () => {
 describe('map status and tiles', () => {
   const adminOn = (id: string) => t.api('PATCH', `/api/admin/providers/${id}`, { enabled: true });
 
-  it('is off until an admin switches the tiles on', async () => {
+  it('is on by default with the OpenStreetMap credit, and off once an admin switches the tiles off', async () => {
     t = await createTestApp();
     setTransport(async () => new Response(PNG));
-    expect((await t.api('GET', '/api/map/status')).body).toEqual({ search: true, tiles: false, attribution: [{ text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }], maxZoom: 19 });
+    expect((await t.api('GET', '/api/map/status')).body).toEqual({ search: true, tiles: true, attribution: [{ text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }], maxZoom: 19 });
+    expect((await t.api('PATCH', '/api/admin/providers/osm-tiles', { enabled: false })).status).toBe(200);
+    expect((await t.api('GET', '/api/map/status')).body).toMatchObject({ tiles: false });
     const res = await t.api('GET', '/api/map/tiles/1/0/0.png');
     expect(res.status).toBe(404);
     expect(sent).not.toHaveBeenCalled();
@@ -334,13 +337,12 @@ describe('providers', () => {
   });
   const tilesDef = providerDefinition('osm-tiles');
 
-  it('runs the tiles only on a self-hosted non-commercial server once switched on', () => {
-    expect(evaluate(tilesDef, inputs({})).state).toBe('off-by-default');
-    expect(evaluate(tilesDef, inputs({ on: true })).state).toBe('active');
-    expect(evaluate(tilesDef, inputs({ on: true, commercial: true })).state).toBe('awaiting-approval');
-    const cloud = evaluate(tilesDef, inputs({ cloud: true, on: true }));
-    expect(cloud).toMatchObject({ state: 'not-for-this-deployment', switchable: false });
-    expect(cloud.message).toMatch(/tile servers don’t allow it/);
+  it('runs the tiles by default everywhere, with the credit, and an admin can switch them off', () => {
+    expect(evaluate(tilesDef, inputs({})).state).toBe('active');
+    expect(evaluate(tilesDef, inputs({ commercial: true })).state).toBe('active');
+    expect(evaluate(tilesDef, inputs({ cloud: true })).state).toBe('active');
+    expect(tilesDef.attribution).toMatchObject({ text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' });
+    expect(tilesDef.permissions).toMatchObject({ cache: true, commercial: true, cloud: true });
   });
   it('runs place search by default, on Cloud too', () => {
     const def = providerDefinition('osm-nominatim');

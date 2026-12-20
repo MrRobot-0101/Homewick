@@ -184,10 +184,9 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   or OpenStreetMap. **Search outside the UK** looks further afield. Place
   search uses OpenStreetMap: only the words you search for (and a dropped
   pin's position) leave your Homewick, never your home's address.
-- **The map itself** needs a map service. On your own server, an admin can
-  switch on **OpenStreetMap map tiles** in **Settings → Integrations** for light
-  household use. Without it, search and exact addresses still work, just
-  without the picture.
+- **The map** comes from OpenStreetMap through your Homewick, credited on the
+  map. An admin can switch it off in **Settings → Integrations**; search and
+  exact addresses still work without it.
 - **Guests:** under **Who's going**, type a name to add someone who isn't in
   the household, such as "Nan". Grown-ups add new guests; everyone can pick
   ones already saved. Manage them in **Settings → Guests**. Removing a guest
