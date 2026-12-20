@@ -27,4 +27,40 @@ describe('the maps proxy path in the outbound helper', () => {
       server.close();
     }
   });
+
+  it('sends the request itself through the tunnel, and checks the certificate at the far end', async () => {
+    const http = await import('node:http');
+    const tls = await import('node:tls');
+    const dns = (await import('node:dns')).default;
+    const { vi } = await import('vitest');
+    const { outboundRequest } = await import('./outbound.js');
+    const { FAKE_TLS_CERT, FAKE_TLS_KEY } = await import('../modules/smarthome/fake/tls.js');
+    // A name no resolver knows: if the request left the tunnel and looked the host up itself, it would fail with ENOTFOUND.
+    const host = 'fake-home-assistant.invalid';
+    const lookups = vi.spyOn(dns, 'lookup');
+    let handshakes = 0;
+    const proxy = http.createServer();
+    proxy.on('connect', (_req, socket) => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      // The far end of the tunnel: a TLS server whose certificate this computer has no reason to trust.
+      const far = new tls.TLSSocket(socket, { isServer: true, key: FAKE_TLS_KEY, cert: FAKE_TLS_CERT });
+      far.on('error', () => undefined);
+      handshakes += 1;
+    });
+    await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r));
+    try {
+      const port = (proxy.address() as { port: number }).port;
+      const failure = await outboundRequest(new URL(`https://${host}/forecast`), { proxy: `http://127.0.0.1:${port}` }).then(
+        () => null,
+        (err: NodeJS.ErrnoException) => err,
+      );
+      expect(handshakes).toBe(1);
+      // Refused because of the certificate it was shown through the tunnel: so it spoke to the far end, and checked it.
+      expect(failure?.code).toMatch(/SELF_SIGNED|UNABLE_TO_VERIFY|CERT_/);
+      expect(lookups.mock.calls.some((c) => c[0] === host)).toBe(false);
+    } finally {
+      lookups.mockRestore();
+      proxy.close();
+    }
+  });
 });

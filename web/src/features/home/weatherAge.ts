@@ -21,3 +21,16 @@ export function staleForecastNote(forecast: WeatherForecast | null | undefined, 
   const when = fetchedWhen(at, now, clock);
   return forecast.available ? `Forecast from ${when} — couldn’t update` : `Couldn’t update the forecast since ${when}`;
 }
+
+/**
+ * The forecast a wall display can show, or null when there is nothing worth a panel. A stale forecast has no "now"
+ * (it was only true when fetched) but its days still say what's coming, and that it is old. Past a day the server
+ * sends no forecast at all, only when it last had one: that is kept too, so the screen can say since when it couldn't
+ * update rather than the weather silently vanishing.
+ */
+export function displayableForecast(f: WeatherForecast | undefined): WeatherForecast | null {
+  if (!f) return null;
+  const staleOnly = Boolean(f.stale && f.fetchedAt);
+  if (!staleOnly && (!f.available || !f.current)) return null;
+  return { ...f, hourly: Array.isArray(f.hourly) ? f.hourly : [], daily: Array.isArray(f.daily) ? f.daily : [] };
+}

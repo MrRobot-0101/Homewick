@@ -262,8 +262,9 @@ function viaConnectProxy(url: URL, init: OutboundInit): Promise<Response> {
         url,
         {
           method: init.method ?? 'GET',
+          // No `agent` here, on purpose: given one (even `false`, which makes a fresh agent), Node ignores
+          // `createConnection`, looks the host up itself and connects directly, bypassing the tunnel.
           createConnection: () => secure,
-          agent: false,
           headers: { 'accept-encoding': 'gzip, deflate, br', ...(init.headers ?? {}), ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
         },
         (r) => done(toWebResponse(r, controller)),
