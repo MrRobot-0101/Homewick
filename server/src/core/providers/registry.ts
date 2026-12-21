@@ -246,22 +246,21 @@ export const PROVIDERS: ProviderDefinition[] = [
     id: 'postcodes-io-places',
     label: 'Postcodes.io place names (Great Britain)',
     category: 'geocoding',
-    homepage: 'https://postcodes.io/docs/places/',
+    homepage: 'https://postcodes.io/docs/place/query',
     hosts: ['api.postcodes.io'],
     licence: {
       status: 'approved',
       summary:
-        'Town and village search for the weather location, from postcodes.io\'s place-name endpoint (/places), which serves Ordnance Survey Open Names. Open Names is open data under the Open Government Licence v3.0 (commercial use, caching and sharing allowed with the OS and OGL attribution), so it can run on Homewick Cloud with no subscription. ' +
+        'Town and village search for the weather location, from postcodes.io\'s place-name endpoint (/places), which serves Ordnance Survey Open Names. Ordnance Survey publishes Open Names as free open data (\"free to use for everyone\", read 2026-12-20) and Homewick credits it with the standard OS open-data notice. The OS and postcodes.io pages read on that date did not themselves print the licence wording or required notice, so confirming them is an open item (docs/reports/town-search-options.md). ' +
         'Great Britain only: Open Names has no Northern Ireland places, so a Northern Ireland town simply finds nothing. ' +
         'Same host as the postcode lookup, so it adds no new outside destination. What leaves the server is the words typed into the search, only when someone presses Search; never the home\'s own position or who is searching.',
-      documentation: ['https://postcodes.io/docs/places/', 'https://www.ordnancesurvey.co.uk/products/os-open-names', 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/', 'docs/reports/town-search-options.md'],
+      documentation: ['https://postcodes.io/docs/place/query', 'https://www.ordnancesurvey.co.uk/products/os-open-names', 'docs/reports/town-search-options.md'],
       reviewedOn: '2026-12-20',
     },
     permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
     attribution: {
-      text: 'Place names: contains OS data © Crown copyright and database right, Open Government Licence v3.0',
+      text: 'Place names: contains OS data © Crown copyright and database right',
       url: 'https://www.ordnancesurvey.co.uk/products/os-open-names',
-      licence: 'OGL v3.0',
     },
     rateLimit: { summary: 'No published hard limit; Homewick searches only when someone presses Search, caches answers for 24 hours and allows 30 uncached searches a minute per client.' },
     requestIdentification: 'The Homewick User-Agent.',
@@ -287,7 +286,7 @@ export const PROVIDERS: ProviderDefinition[] = [
     requestIdentification: 'The Homewick User-Agent.',
     enabledByDefault: false,
     personalUseWithoutAgreement: false,
-    notes: 'Northern Ireland households can search for their town instead (where place search is available).',
+    notes: 'Northern Ireland households can search for their town where Open-Meteo place search is allowed (self-hosted, non-commercial); the Great Britain place list has no Northern Ireland places. Otherwise enter the position by hand.',
   },
 
   /* ────────────────────────────────────── Holidays ──────────────────────────────────── */
