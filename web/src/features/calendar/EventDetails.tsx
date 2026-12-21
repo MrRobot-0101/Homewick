@@ -159,7 +159,7 @@ export function EventDetails({ open, occ, loading, fmt, today, todayKey, onClose
                 {occ.place.address && <p className="muted">{occ.place.address}</p>}
                 {mapStatus?.tiles && (
                   <div className="place-detail">
-                    <LazyPlaceMap pin={{ lat: occ.place.lat, lon: occ.place.lon }} status={mapStatus} className="place-map--small" label={`Map showing ${occ.place.name}`} />
+                    <LazyPlaceMap pin={{ lat: occ.place.lat, lon: occ.place.lon }} status={mapStatus} className="place-map--small" label={`Map showing ${occ.place.name}`} unavailableNote="The address above and the directions below still work." />
                   </div>
                 )}
                 <p className="place-directions">
