@@ -46,8 +46,9 @@ app already calls for postcodes, so it adds no new outside destination.
 
 - Verified on 2026-12-20: postcodes.io documents the endpoint and says results come from OS Open Names; OS says Open Names is
   "free to use for everyone", covers Great Britain and is refreshed every three months.
-- **Not verified:** the Open Names licence text and the exact required notice. Neither the OS product pages nor the postcodes.io
-  docs print them. The credit shown is "Place names: contains OS data © Crown copyright and database right". The owner should
-  confirm the wording (see [town-search-options.md](town-search-options.md)).
+- Verified on 2026-12-21: Ordnance Survey's [copyright acknowledgements page](https://www.ordnancesurvey.co.uk/business-government/licensing-agreements/copyright-acknowledgements) says "We use the Open
+  Government Licence (OGL) for OS OpenData" and that the notice to show is "Contains OS data © Crown copyright [and database
+  right] [year]". The Open Government Licence allows commercial and non-commercial use. The credit shown is "Place names:
+  contains OS data © Crown copyright and database right 2026".
 - Great Britain only. A Northern Ireland town finds nothing; BT postcodes remain governed by `postcodes-io-ni`.
 - Only the typed words are sent, only when someone presses Search. Answers are kept for 24 hours; failures are never kept.

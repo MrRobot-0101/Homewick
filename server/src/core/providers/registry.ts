@@ -251,15 +251,15 @@ export const PROVIDERS: ProviderDefinition[] = [
     licence: {
       status: 'approved',
       summary:
-        'Town and village search for the weather location, from postcodes.io\'s place-name endpoint (/places), which serves Ordnance Survey Open Names. Ordnance Survey publishes Open Names as free open data (\"free to use for everyone\", read 2026-12-20) and Homewick credits it with the standard OS open-data notice. The OS and postcodes.io pages read on that date did not themselves print the licence wording or required notice, so confirming them is an open item (docs/reports/town-search-options.md). ' +
+        'Town and village search for the weather location, from postcodes.io\'s place-name endpoint (/places), which serves Ordnance Survey Open Names. Open Names is OS OpenData, which Ordnance Survey licenses under the Open Government Licence (commercial and non-commercial use allowed) and asks to be credited as \"Contains OS data © Crown copyright and database right [year]\" (OS copyright acknowledgements page, read 2026-12-21). ' +
         'Great Britain only: Open Names has no Northern Ireland places, so a Northern Ireland town simply finds nothing. ' +
         'Same host as the postcode lookup, so it adds no new outside destination. What leaves the server is the words typed into the search, only when someone presses Search; never the home\'s own position or who is searching.',
-      documentation: ['https://postcodes.io/docs/place/query', 'https://www.ordnancesurvey.co.uk/products/os-open-names', 'docs/reports/town-search-options.md'],
-      reviewedOn: '2026-12-20',
+      documentation: ['https://postcodes.io/docs/place/query', 'https://www.ordnancesurvey.co.uk/products/os-open-names', 'https://www.ordnancesurvey.co.uk/business-government/licensing-agreements/copyright-acknowledgements', 'docs/reports/town-search-options.md'],
+      reviewedOn: '2026-12-21',
     },
     permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
     attribution: {
-      text: 'Place names: contains OS data © Crown copyright and database right',
+      text: 'Place names: contains OS data © Crown copyright and database right 2026',
       url: 'https://www.ordnancesurvey.co.uk/products/os-open-names',
     },
     rateLimit: { summary: 'No published hard limit; Homewick searches only when someone presses Search, caches answers for 24 hours and allows 30 uncached searches a minute per client.' },

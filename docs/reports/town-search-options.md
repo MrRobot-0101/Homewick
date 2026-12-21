@@ -11,7 +11,7 @@ page could not be read or did not say.
 
 | Option | Commercial use | Cost | Limits and conditions | New outside host | Coverage | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| **postcodes.io Places** (`/places?q=`), data from OS Open Names | OS says Open Names is "free to use for everyone" (verified, [OS page](https://www.ordnancesurvey.co.uk/products/os-open-names)). The licence wording and the required credit notice were **not verified**: neither the OS product pages nor the postcodes.io docs print them. Open Names is OS OpenData, normally under the Open Government Licence with "Contains OS data © Crown copyright and database right [year]" | Free | Default 10, max 100 results per query (verified, [docs](https://postcodes.io/docs/place/query)). No published request limit | **None**: the host Homewick already uses for postcodes, and that the Cloud relay already allows | Great Britain only (verified: OS says Great Britain); no Northern Ireland | **Built** |
+| **postcodes.io Places** (`/places?q=`), data from OS Open Names | OS says Open Names is "free to use for everyone" (verified, [OS page](https://www.ordnancesurvey.co.uk/products/os-open-names)). OS licenses OS OpenData under the Open Government Licence, which allows commercial use, and asks for the notice "Contains OS data © Crown copyright [and database right] [year]" (verified 2026-12-21, [OS copyright acknowledgements](https://www.ordnancesurvey.co.uk/business-government/licensing-agreements/copyright-acknowledgements)) | Free | Default 10, max 100 results per query (verified, [docs](https://postcodes.io/docs/place/query)). No published request limit | **None**: the host Homewick already uses for postcodes, and that the Cloud relay already allows | Great Britain only (verified: OS says Great Britain); no Northern Ireland | **Built** |
 | OpenStreetMap Nominatim | Not banned; policy warns commercial apps it may change without notice (verified, [policy](https://operations.osmfoundation.org/policies/nominatim/)) | Free | 1 request a second for the whole application, no autocomplete, cache results, attribution, ODbL share-alike | None (already an approved provider for event places) | World | Viable as a second option; would put a household's town searches and event searches on one shared 1 req/s budget, and the policy is the least stable |
 | GeoNames web service | Allowed with credit (verified, [export page](https://www.geonames.org/export/)): CC BY | Free tier; premium plans exist, prices not listed on the pages read | A registered account (`username` on every request, verified); 10,000 credits a day and 1,000 an hour per application (verified) | New: `api.geonames.org` | World | Workable but needs an account and a secret key to hold; the free daily cap is shared by every Cloud household |
 | Bundled offline OS Open Names or GeoNames extract | Same licences as above | Free | Download size and format were **not verified** (OS pages read did not list sizes); OS refreshes every three months (verified) | None, no network at all | GB (OS) or world (GeoNames) | Best for privacy and offline use, but adds a data file to ship and a quarterly update job. Not built now |
@@ -29,11 +29,10 @@ Use **postcodes.io Places** as the no-cost town search wherever Open-Meteo's sea
 
 ## Open items for the owner
 
-1. **Confirm the OS Open Names licence terms and notice wording.** The OS page says "free to use for everyone"; the
-   licence text itself and the exact notice (year included) were not on any page that could be read. Homewick shows
-   "Place names: contains OS data © Crown copyright and database right" next to the existing postcodes.io credit. If the
-   owner wants the notice reworded, it is one string in `server/src/core/providers/registry.ts` (`postcodes-io-places`).
-   Until confirmed, the entry's summary says so.
+1. **Licence and notice wording: confirmed on 2026-12-21.** Ordnance Survey's copyright acknowledgements page says OS
+   OpenData is under the Open Government Licence and gives the notice to show. Homewick shows "Place names: contains OS
+   data © Crown copyright and database right 2026"; the year in it should be kept current. It is one string in
+   `server/src/core/providers/registry.ts` (`postcodes-io-places`).
 2. postcodes.io is a free community-run service with no published service level. If Cloud outgrows it, the next steps are
    the offline OS Open Names extract (no network) or Open-Meteo's paid plan.
 

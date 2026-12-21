@@ -30,8 +30,8 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 - **Great Britain postcodes:** postcodes.io (Ideal Postcodes). Contains OS data © Crown copyright and
   database right; contains Royal Mail data © Royal Mail copyright and database right; source: Office for
   National Statistics, licensed under the Open Government Licence v3.0.
-- **Great Britain place names:** postcodes.io place search, from Ordnance Survey Open Names. Contains OS data ©
-  Crown copyright and database right.
+- **Great Britain place names:** postcodes.io place search, from Ordnance Survey Open Names (OS OpenData, Open
+  Government Licence). Contains OS data © Crown copyright and database right 2026.
 - **Northern Ireland postcodes:** not looked up.
 - **Bank holidays:** GOV.UK, © Crown copyright, Open Government Licence v3.0.
 - **Event listings:** Ticketmaster Discovery API, with your own key, under Ticketmaster's terms of use;
