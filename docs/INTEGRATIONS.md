@@ -435,9 +435,19 @@ every night, so a collection moved for a bank holiday turns up by itself, and
 the evening-before reminder follows the real date.
 
 Everything is set up in the app, by any adult: **Settings → Bin days → Get bin
-days from your council → Set up**. Choose your council, give your address,
-look at what the council lists, and say which of your bins each one is (or let
-Homewick make new ones). Nothing is saved until the last step.
+days from your council → Set up**. Type your postcode and press **Find my
+council** (nothing is sent until you press it; one tap fills in the household
+postcode). Homewick names the council that serves it, you confirm or choose
+another, then pick your address from the list where the council has one, or give
+the house number or the property reference it asks for. Look at what the council
+lists, and say which of your bins each one is (or let Homewick make new ones).
+Nothing is saved until the last step, and you can always add your bins by hand.
+
+The postcode goes to the postcode service (postcodes.io) to find the council, and
+to your council's own address list where one is switched on (today only Wyre's;
+the others are built but stay off until each has been tried on the council's site:
+see `docs/reports/council-address-lists.md`). It is never written to the
+household's location or weather settings and never appears in a log.
 
 ### Is my council covered?
 
