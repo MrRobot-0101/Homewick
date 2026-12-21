@@ -6,11 +6,11 @@
  *  - api.met.no Locationforecast       the same made-up forecast, in MET Norway's shape (the default provider)
  *  - api.open-meteo.com/v1/forecast    a made-up ten-day forecast (mild, bright spells, one wet day)
  *  - www.gov.uk/bank-holidays.json     England and Wales bank holidays, worked out by rule
- *  - geocoding-api.open-meteo.com and api.postcodes.io   a few made-up places round Larkmoor (`demo-places.ts`)
+ *  - geocoding-api.open-meteo.com and api.postcodes.io (postcodes, outcodes, places)   a few made-up places round Larkmoor (`demo-places.ts`)
  *
  * Anything else outside is refused.
  */
-import { simulatedPlaceSearch, simulatedPostcodeLookup } from './demo-places.js';
+import { simulatedPlaceSearch, simulatedPlacesLookup, simulatedPostcodeLookup } from './demo-places.js';
 import { addDays, localDate, zonedToUtc } from './util.js';
 
 const json = (body: unknown, status = 200): Response =>
@@ -23,6 +23,7 @@ export function demoFixture(url: URL): Response | null {
   if (url.hostname === 'api.met.no' && url.pathname.startsWith('/weatherapi/locationforecast/2.0/')) return json(simulatedMetForecast(url));
   if (url.hostname === 'www.gov.uk' && url.pathname === '/bank-holidays.json') return json(simulatedBankHolidays());
   if (url.hostname === 'geocoding-api.open-meteo.com' && url.pathname === '/v1/search') return json(simulatedPlaceSearch(url));
+  if (url.hostname === 'api.postcodes.io' && url.pathname === '/places') return json(simulatedPlacesLookup(url));
   if (url.hostname === 'api.postcodes.io' && /^\/(postcodes|outcodes)\/[^/]+$/.test(url.pathname)) {
     // An unknown postcode is a 404, as from the real service: the geocoder then tries the place names.
     const found = simulatedPostcodeLookup(url);

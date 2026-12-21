@@ -196,6 +196,13 @@ export interface CouncilCapabilityInput {
 }
 
 /**
+ * Councils (not individually reviewed) whose own postcode-to-address list the pinned helper's source shows, and that
+ * consume a true UPRN. Whether a button appears also depends on a resolver for the council being live-checked
+ * (server/src/modules/home/council/resolvers); this only says what could fill the UPRN box.
+ */
+export const COUNCIL_LIST_COUNCILS: readonly string[] = ['DoverDistrictCouncil', 'HaringeyCouncil', 'MalvernHillsDC', 'StratfordUponAvonCouncil'];
+
+/**
  * What every council gets until it has been checked by hand: the boxes the list
  * says it has, with the old forgiving rules. Never `reviewed`, never better than 'unverified'.
  * `builtinSearch`: the council has a built-in address search, so the UPRN is picked from a list.
@@ -235,7 +242,7 @@ export function baselineCapability(entry: CouncilCapabilityInput, opts: { builti
     paths,
     chosenPathOnly: false,
     identifier: f.uprn ? 'uprn' : f.url ? 'url' : f.houseNumber ? 'house' : 'postcode',
-    search: opts.builtinSearch ? { needs: ['postcode'], target: 'uprn', possible: ['builtin'] } : null,
+    search: opts.builtinSearch ? { needs: ['postcode'], target: 'uprn', possible: ['builtin'] } : f.uprn && COUNCIL_LIST_COUNCILS.includes(entry.id) ? { needs: ['postcode'], target: 'uprn', possible: ['council-address-list'] } : null,
     help: [],
     browser: entry.needsBrowser ? 'required' : 'none',
     cautions: ["Homewick hasn't checked this council's details one by one yet. Compare the dates it finds with your council's own bin calendar before you save."],
@@ -294,7 +301,7 @@ const REVIEWED: Record<string, Omit<CouncilCapability, 'id' | 'review' | 'suppor
     ],
     paths: [{ id: 'uprn', label: 'UPRN', keys: ['uprn'] }],
     chosenPathOnly: true,
-    search: { needs: ['postcode'], target: 'uprn', possible: ['licensed-property-search'] },
+    search: { needs: ['postcode'], target: 'uprn', possible: ['licensed-property-search', 'council-address-list'] },
     help: [FIND_MY_ADDRESS, WYRE_CHECKER],
     cautions: [
       'Find your UPRN on FindMyAddress, then check it on Wyre’s own page: the collection days it shows should match what Homewick finds.',
@@ -717,4 +724,36 @@ export function supportLabel(support: CouncilSupport): string {
     default:
       return 'Not checked one by one';
   }
+}
+
+/* ───────────────────────── Finding the council from a postcode ───────────────────────── */
+
+/** Distinct answers: the household is told which, never a bare "no". */
+export type CouncilIdentifyOutcome =
+  /** Exactly one council in the list serves this postcode. */
+  | 'found'
+  /** The postcode's district is served by more than one list entry (the list has two entries for it): the household picks. */
+  | 'several'
+  /** The postcode is real, but its council is not one the list covers. */
+  | 'not_in_list'
+  /** The postcode service does not know this postcode (or did not say which council area it is in). */
+  | 'not_found'
+  /** Postcode search is switched off on this server. */
+  | 'disabled'
+  /** A Northern Ireland (BT) postcode, which cannot be looked up on this server. */
+  | 'northern_ireland'
+  /** The postcode service could not be reached or answered oddly. */
+  | 'unavailable';
+
+/** POST /api/bins/council/identify: the postcode goes in the body, never in the address. */
+export interface CouncilIdentifyResult {
+  outcome: CouncilIdentifyOutcome;
+  /** The postcode as normalised ("FY6 0AA"); echoed so a late reply can be matched to what was asked. */
+  postcode: string;
+  /** The council area's name as the postcode service gives it ("Wyre"), when it said. */
+  areaName: string;
+  /** The councils that serve it: one for 'found', more for 'several', none otherwise. */
+  councils: { id: string; name: string }[];
+  /** Plain words for the outcome. */
+  message: string;
 }

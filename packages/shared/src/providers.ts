@@ -9,6 +9,7 @@ export type ProviderId =
   | 'open-meteo-geocoding'
   | 'postcodes-io'
   | 'postcodes-io-ni'
+  | 'postcodes-io-places'
   | 'gov-uk-bank-holidays'
   | 'skiddle-api'
   | 'skiddle-affiliate'

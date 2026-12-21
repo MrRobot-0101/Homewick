@@ -5,7 +5,7 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CostItem, DeletedItem, FormerMemberArchive, GiftIdea, Member, MoneyBudgetMonth, OccasionNote, OccasionsSettings, OccasionView, SearchHit } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { allRoutes, fillPath } from '../../test/scenario-kit.js';
 import { occasionCostLines } from './index.js';
 import { migrations, occasionsState } from './state.js';
@@ -355,7 +355,7 @@ describe('household search and activity', () => {
     // Random ids and times are left out of what is searched: one can happen to contain "95".
     const words = forAlex.map(({ id: _id, at: _at, memberId: _m, recordId: _r, ...rest }: { id?: string; at?: string; memberId?: string | null; recordId: string | null }) => rest);
     expect(words.length).toBe(2);
-    expect(JSON.stringify(words)).not.toMatch(/Kindle|95/);
+    expect(withoutIdsOrTimes(JSON.stringify(words))).not.toMatch(/Kindle|95/);
     expect(await lines(jo.cookie)).toEqual([]);
     expect(await lines(sam.cookie)).toEqual([]);
     expect((await as(t, wall, 'GET', '/api/activity')).raw).not.toContain(gift.id);

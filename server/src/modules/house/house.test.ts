@@ -17,7 +17,7 @@ import type {
   HouseSummary,
   HouseUtility,
 } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
 import { addMonths, daysBetween, houseCtx, isRealDate, monthsUntil, nextDayOfMonth, wholeMonthsBetween } from './common.js';
 import { looksPrivate } from './contacts.js';
 import { ATTACHMENT_TABLES } from './index.js';
@@ -1635,7 +1635,7 @@ describe('emergency lines that sound private', () => {
 
     for (const cookie of [kid.cookie, display]) {
       const seen = await as<HouseEmergencyInfo>(t, cookie, 'GET', '/api/house/emergency');
-      expect(JSON.stringify(seen.body)).not.toContain('4321');
+      expect(withoutIdsOrTimes(JSON.stringify(seen.body))).not.toContain('4321');
       expect(seen.body.places.map((p) => p.label)).toEqual(['Outside tap', 'Key for the shed']);
       expect(seen.body.numbers.some((n) => n.label.startsWith('Alarm company'))).toBe(false);
       expect(seen.body.numbers.some((n) => n.label === 'Neighbour (Sam)')).toBe(true);

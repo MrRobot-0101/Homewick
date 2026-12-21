@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capabilityFor, compareCouncilLists, supportLabel, validateCouncilInput, type CouncilCapability, type CouncilFieldSpec, type CouncilInputValues } from '@homewick/shared';
 import { buildHelperArgs } from '../src/modules/home/council/helper.js';
+import { builtinResolvers } from '../src/modules/home/council/resolver.js';
 import { councilsFromInputJson, snapshotCouncils, snapshotVersion, type CouncilEntry } from '../src/modules/home/council/list.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +43,14 @@ const BAD: Partial<Record<CouncilFieldSpec['rule'], string[]>> = {
   pid: ['AA1 1AA', '1000000000012'],
   postcode: ['not a postcode'],
 };
+
+/** What address list, if any, feeds the picker for this council. */
+function addressListOf(id: string, searchable: boolean): string {
+  const r = builtinResolvers.find((x) => x.councils?.includes(id));
+  if (r?.liveCheckedOn) return `on: the council's own list (${r.id}), live-checked ${r.liveCheckedOn}`;
+  if (r) return `built from the helper's source, switched off until it is tried on the council's site (${r.id})`;
+  return searchable ? 'none available yet' : 'not applicable or not possible (see paths)';
+}
 
 interface Row {
   id: string;
@@ -124,7 +133,7 @@ function row(e: CouncilEntry): Row {
     paths: cap.paths.map((p) => `${p.label}: ${p.keys.map((k) => cap.fields.find((f) => f.key === k)!.label).join(' + ')}`),
     needsBrowser: cap.browser === 'required',
     needsUrl: e.fields.url,
-    addressList: cap.search ? 'none available (a licensed or council address list could supply it; none is installed)' : 'not applicable or not possible (see paths)',
+    addressList: addressListOf(e.id, !!cap.search),
     fixture:
       problems.length > 0
         ? `FAILED: ${problems.join('; ')}`
@@ -174,12 +183,13 @@ md.push(`| Reviewed by hand against the helper's code (0.173.9) | ${reviewedCoun
 md.push(`| Not individually reviewed (derived from the list) | ${rows.length - reviewedCount} |`);
 md.push(`| Need the browser helper | ${rows.filter((r) => r.needsBrowser).length} |`);
 md.push(`| Need the household to paste their own page address | ${rows.filter((r) => r.needsUrl).length} |`);
-md.push(`| With a property address list available today | 0 |`);
+md.push(`| With a council address list switched on (the picker is offered) | ${rows.filter((r) => r.addressList.startsWith('on:')).length} |`);
+md.push(`| With a council address list built but switched off | ${rows.filter((r) => r.addressList.startsWith('built')).length} |`);
 md.push(`| Checked against the council's own website (one test property) | ${liveCount} |`);
 md.push(`| Fixture checks that failed | ${failed.length} |`, '');
 md.push('The browser and web-address groups overlap with the others (a council can be in several). Of the 351, 227 list a field called `uprn`, but only some of those are true UPRNs; for the unreviewed ones the list is the only evidence.', '');
 md.push('## What a household with no address list does', '');
-md.push('Every council can be set up by typing the identifier it consumes (each box says where to find it) or, always, by adding the bins by hand. No address button appears for any council because no resolver is installed. Ambiguous matches cannot be detected by Homewick for house-number councils; the check screen asks the household to compare the dates found with their council\'s own calendar before saving.', '');
+md.push('Every council can be set up by typing the identifier it consumes (each box says where to find it) or, always, by adding the bins by hand. An address button appears only where the council\'s own address list has been tried on the council\'s site (see the table below and `council-address-lists.md`). Ambiguous matches cannot be detected by Homewick for house-number councils; the check screen asks the household to compare the dates found with their council\'s own calendar before saving.', '');
 md.push('## Reviewed councils', '');
 md.push('| Council | Identifier | Input paths | Browser | Fixture | Live |', '|---|---|---|---|---|---|');
 for (const r of rows.filter((x) => x.review === 'reviewed')) md.push(`| ${r.name} (\`${r.id}\`) | ${r.identifier} | ${r.paths.join('<br>')} | ${r.needsBrowser ? 'yes' : 'no'} | ${r.fixture} | ${r.live} |`);
@@ -193,7 +203,7 @@ fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, 'council-coverage.md'), md.join('\n') + '\n');
 fs.writeFileSync(
   path.join(outDir, 'council-coverage.json'),
-  JSON.stringify({ helperRelease: snapshotVersion(), total: rows.length, reviewed: reviewedCount, liveVerified: liveCount, addressLists: 0, drift: driftJson, councils: rows }, null, 2) + '\n',
+  JSON.stringify({ helperRelease: snapshotVersion(), total: rows.length, reviewed: reviewedCount, liveVerified: liveCount, addressLists: rows.filter((r) => r.addressList.startsWith('on:')).length, drift: driftJson, councils: rows }, null, 2) + '\n',
 );
 console.log(`wrote ${rows.length} councils (${reviewedCount} reviewed) to ${outDir}${failed.length ? `; ${failed.length} FAILED fixture checks` : ''}`);
 process.exit(failed.length ? 1 : 0);

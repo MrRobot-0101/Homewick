@@ -6,6 +6,7 @@
  *  - geocoding-api.open-meteo.com/v1/search?name=…   place names, matched by prefix (any word)
  *  - api.postcodes.io/postcodes/<postcode>            full postcodes
  *  - api.postcodes.io/outcodes/<outcode>              the outward half
+ *  - api.postcodes.io/places?q=…                      place names, matched like the Open-Meteo search
  *
  * Every postcode is in "LK", which is not a UK postcode area, so none can belong to a real address.
  * Every answer carries `simulated: true`, which the geocoder passes on to the page.
@@ -87,4 +88,20 @@ export function simulatedPostcodeLookup(url: URL): unknown | null {
     return { status: 200, result: { outcode: p.postcode.split(' ')[0], latitude: p.latitude, longitude: p.longitude, admin_district: [p.name], region: ['England'], country: ['England'], simulated: true } };
   }
   return null;
+}
+
+/** postcodes.io's place-name answer (`/places?q=`), made from the demo places. No match is `result: null`, as from the real service. */
+export function simulatedPlacesLookup(url: URL): unknown {
+  const rows = matchDemoPlaces(url.searchParams.get('q') ?? '').map((p) => ({
+    name_1: p.name,
+    local_type: 'Town',
+    county_unitary: p.county,
+    region: 'England',
+    country: 'England',
+    outcode: p.postcode.split(' ')[0],
+    latitude: p.latitude,
+    longitude: p.longitude,
+    simulated: true,
+  }));
+  return { status: 200, result: rows.length ? rows : null, simulated: true };
 }

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { capabilityFor, type CouncilConnectionPlus, type CouncilListItem } from '@homewick/shared';
 import {
   EMPTY_FORM,
+  asksPostcodeAndHouse,
+  identifyIsFor,
+  postcodeToIdentify,
+  referenceIntro,
   canCheck,
   hasInput,
   chooseAddress,
@@ -178,5 +182,50 @@ describe('council form: the saved household postcode is offered, never used on i
     expect(offeredPostcode('', '')).toBeNull();
     expect(offeredPostcode(undefined, '')).toBeNull();
     expect(offeredPostcode('not a postcode', '')).toBeNull();
+  });
+});
+
+describe('council form: the postcode-first journey', () => {
+  it('asks only for the house when a council takes a postcode and a house, and for nothing else it need not', () => {
+    expect(asksPostcodeAndHouse(generic.capability)).toBe(true);
+    // A council that takes a postcode or a number, or a reference, is not a house-only council.
+    expect(asksPostcodeAndHouse(blackpool.capability)).toBe(false);
+    expect(asksPostcodeAndHouse(wyre.capability)).toBe(false);
+  });
+
+  it('explains a reference number in plain words, and only where one is needed', () => {
+    expect(referenceIntro(wyre.capability)).toMatch(/reference number/);
+    expect(referenceIntro(wyre.capability)).not.toMatch(/UPRN/);
+    expect(referenceIntro(crawley.capability)).toMatch(/reference numbers/);
+    expect(referenceIntro(generic.capability)).toBeNull();
+    expect(referenceIntro(bromley.capability)).toBeNull();
+  });
+
+  it('only sends a postcode that looks like one, and ignores a reply for another postcode', () => {
+    expect(postcodeToIdentify('fy6 0aa')).toBe('FY6 0AA');
+    expect(postcodeToIdentify('FY6')).toBeNull();
+    expect(identifyIsFor({ postcode: 'FY6 0AA' }, 'fy60aa')).toBe(true);
+    expect(identifyIsFor({ postcode: 'FY6 0AA' }, 'FY6 0AB')).toBe(false);
+    expect(identifyIsFor(null, 'FY6 0AA')).toBe(false);
+  });
+
+  it('changing the postcode clears the chosen address; choosing never happens by itself', () => {
+    const picked = chooseAddress(wyre.capability, { ...EMPTY_FORM, postcode: 'FY6 0AA' }, { id: '100000000001', label: '1 Acorn Road' });
+    expect(picked.uprn).toBe('100000000001');
+    const changed = editForm(item('WyreCouncil', fields(false, false, true), { addressSearch: true }).capability, picked, 'postcode', 'FY6 0AB');
+    expect(changed.form).toMatchObject({ uprn: '', addressLabel: '' });
+    expect(changed.clearAddresses).toBe(true);
+    expect(changed.clearResults).toBe(true);
+    // A list never selects for the household: the form starts with no identifier.
+    expect(formForCouncil({ councilId: null, form: EMPTY_FORM }, 'WyreCouncil', null).form.uprn).toBe('');
+  });
+
+  it('a reply that arrives after the household moved on is stale', async () => {
+    const gate = createRequestGate();
+    let release: (v: string) => void = () => undefined;
+    const slow = runGated(gate, () => new Promise<string>((r) => (release = r)));
+    gate.cancel(); // the postcode or council changed
+    release('late');
+    expect(await slow).toMatchObject({ stale: true, ok: true });
   });
 });

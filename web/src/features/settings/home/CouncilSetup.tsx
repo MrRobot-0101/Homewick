@@ -15,11 +15,12 @@ import type {
   CouncilFieldSlot,
   CouncilFieldSpec,
   CouncilHosting,
+  CouncilIdentifyResult,
   CouncilListItem,
   CouncilStatusPlus,
   ID,
 } from '@homewick/shared';
-import { PLACEHOLDERS, supportLabel } from '@homewick/shared';
+import { normalisePostcode, PLACEHOLDERS, supportLabel } from '@homewick/shared';
 import { api, ApiRequestError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
@@ -27,6 +28,7 @@ import { Button, Field, LoadingBlock, Modal, Select, Spinner, TextInput, toast }
 import { CouncilNote } from './CouncilNote';
 import { COUNCIL_KEY, useCouncilList } from './data';
 import {
+  asksPostcodeAndHouse,
   chooseAddress,
   createRequestGate,
   editForm,
@@ -34,13 +36,16 @@ import {
   formForCouncil,
   formFromConnection,
   hasInput,
+  identifyIsFor,
   layoutFor,
   localProblems,
   lookupInput,
   offeredPostcode,
+  referenceIntro,
   runGated,
   searchTargetSlot,
   type CouncilForm,
+  type JourneyStep,
 } from './councilForm';
 import { BinSwatch, Callout, QueryError } from './parts';
 import { fmtDay, plural } from './util';
@@ -142,7 +147,7 @@ const longDay = (iso: string | null): string => {
   return d && isValid(d) ? format(d, 'd MMM yyyy') : '';
 };
 
-type Step = 'council' | 'details' | 'bins';
+type Step = JourneyStep;
 type Choice = { action: 'existing'; binId: ID } | { action: 'new'; name: string } | { action: 'ignore' };
 
 /** One box of the details form: the council's own label, its hint and its finder links. */
@@ -181,7 +186,11 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
   // Late replies (the household changed council or typed something else meanwhile) are recognised and dropped.
   const gate = useRef(createRequestGate()).current;
 
-  const [step, setStep] = useState<Step>(mode === 'new' || !connection ? 'council' : 'details');
+  const [step, setStep] = useState<Step>(mode === 'new' || !connection ? 'postcode' : 'details');
+  // The postcode the household typed on the first step, the council it was matched to, and whether it was carried into the form.
+  const [postcode, setPostcode] = useState('');
+  const [carried, setCarried] = useState(false);
+  const [identified, setIdentified] = useState<CouncilIdentifyResult | null>(null);
   const [councilId, setCouncilId] = useState<string | null>(mode === 'new' ? null : (connection?.councilId ?? null));
   const [form, setForm] = useState<CouncilForm>(mode !== 'new' ? formFromConnection(connection, connection?.councilId ?? null) : EMPTY_FORM);
   const [addresses, setAddresses] = useState<CouncilAddress[] | null>(null);
@@ -205,6 +214,7 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
     gate.cancel();
     check.reset();
     findAddresses.reset();
+    identify.reset();
     setFound(null);
     setProblem(null);
     if (opts.addresses) setAddresses(null);
@@ -229,6 +239,26 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
     setFieldErrors({});
     setProblem(null);
     setStep('details');
+    // The postcode is carried over: it fills the council's own postcode box, and starts the address list where there is one.
+    const pc = normalisePostcode(postcode);
+    const hasList = c.addressSearch && blockerFor(c, helper) === null;
+    setCarried(Boolean(pc) && (hasList || c.capability.fields.some((f) => f.slot === 'postcode')));
+    if (pc) {
+      const base = next.reset ? next.form : form;
+      setForm({ ...base, postcode: pc });
+      if (hasList && (next.reset || addresses === null)) findAddresses.mutate({ councilId: c.id, postcode: pc });
+    }
+  };
+
+  /** Typing a different postcode: the council found, the addresses, the chosen address and any results no longer apply. */
+  const changePostcode = (value: string) => {
+    setPostcode(value);
+    setIdentified(null);
+    setCarried(false);
+    dropPending({ addresses: true });
+    setFieldErrors({});
+    if (cap) setForm(editForm(cap, form, 'postcode', value).form);
+    else setForm((f) => ({ ...f, postcode: value }));
   };
 
   /** Server messages about one box arrive as "postcode: enter your postcode". */
@@ -277,8 +307,23 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
     },
   });
 
+  const identify = useMutation({
+    mutationFn: (pc: string) => runGated(gate, () => api.post<CouncilIdentifyResult>('/api/bins/council/identify', { postcode: pc })),
+    onMutate: () => {
+      setProblem(null);
+      setFieldErrors({});
+      setIdentified(null);
+    },
+    onSuccess: (reply) => {
+      if (reply.stale) return;
+      if (!reply.ok) return showError(reply.error);
+      setIdentified(reply.value);
+      setStep('confirm');
+    },
+  });
+
   const findAddresses = useMutation({
-    mutationFn: (postcode: string) => runGated(gate, () => api.post<CouncilAddress[]>('/api/bins/council/addresses', { councilId, postcode })),
+    mutationFn: (v: { councilId: string; postcode: string }) => runGated(gate, () => api.post<CouncilAddress[]>('/api/bins/council/addresses', v)),
     onMutate: () => {
       setProblem(null);
       setFieldErrors({});
@@ -322,14 +367,14 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, council, blocker]);
 
-  const busy = check.isPending || findAddresses.isPending || save.isPending;
+  const busy = check.isPending || findAddresses.isPending || save.isPending || identify.isPending;
 
   const submitDetails = (e: FormEvent) => {
     e.preventDefault();
     if (!council || !cap || blocker || busy) return;
     if (searching && !(targetSlot && form[targetSlot])) {
       if (!form.postcode.trim()) return setFieldErrors({ postcode: 'Enter your postcode' });
-      return findAddresses.mutate(form.postcode);
+      return findAddresses.mutate({ councilId: council.id, postcode: form.postcode });
     }
     const problems = localProblems(council, form);
     if (problems) return setFieldErrors(problems);
@@ -355,24 +400,49 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
   };
 
   const formId = 'hs-council-form';
-  const title = step === 'council' ? 'Choose your council' : step === 'details' ? (council ? `${council.name}: your property` : 'Your property') : 'Check the dates and match up your bins';
+  const title = step === 'postcode' ? 'Find your council' : step === 'confirm' ? 'Your council' : step === 'council' ? 'Choose your council' : step === 'details' ? (council ? `${council.name}: your property` : 'Your property') : 'Check the dates and match up your bins';
 
   const showCheck = council && cap && !blocker && !searching;
   const footer =
-    step === 'council' ? (
-      <Button variant="ghost" onClick={onClose}>
-        Cancel
-      </Button>
+    step === 'postcode' ? (
+      <>
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="primary" type="submit" form="hs-postcode-form" loading={identify.isPending} disabled={postcode.trim() === ''}>
+          Find my council
+        </Button>
+      </>
+    ) : step === 'confirm' ? (
+      <>
+        <Button variant="ghost" className="hs-footer-start" icon={<ArrowLeft size={18} />} onClick={() => setStep('postcode')}>
+          Postcode
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+      </>
+    ) : step === 'council' ? (
+      <>
+        {mode === 'new' && (
+          <Button variant="ghost" className="hs-footer-start" icon={<ArrowLeft size={18} />} onClick={() => setStep('postcode')}>
+            Postcode
+          </Button>
+        )}
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+      </>
     ) : step === 'details' ? (
       <>
-        <Button variant="ghost" className="hs-footer-start" icon={<ArrowLeft size={18} />} onClick={() => setStep('council')} disabled={busy}>
-          Councils
+        <Button variant="ghost" className="hs-footer-start" icon={<ArrowLeft size={18} />} onClick={() => setStep(identified ? 'confirm' : 'council')} disabled={busy}>
+          Back
         </Button>
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         {showCheck && (
-          <Button variant="primary" type="submit" form={formId} loading={check.isPending} disabled={!hasInput(cap, form)}>
+          <Button variant="primary" type="submit" form={formId} loading={check.isPending} disabled={!hasInput(cap, carried ? { ...form, postcode: '' } : form)}>
             Check
           </Button>
         )}
@@ -426,7 +496,80 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
   let body: ReactNode;
   if (councilsQ.isPending) body = <LoadingBlock label="Loading the list of councils…" />;
   else if (councilsQ.isError || !councils) body = <QueryError error={councilsQ.error} onRetry={() => councilsQ.refetch()} what="the list of councils" />;
-  else if (step === 'council' || !council || !cap) body = (
+  else if (step === 'postcode') {
+    const offer = offeredPostcode(household?.postcode, postcode);
+    body = (
+      <form id="hs-postcode-form" className="hs-form" noValidate onSubmit={(e) => {
+        e.preventDefault();
+        const pc = normalisePostcode(postcode);
+        if (!pc) return setFieldErrors({ postcode: postcode.trim() ? 'That doesn’t look like a UK postcode' : 'Enter your postcode' });
+        if (identifyIsFor(identified, postcode)) return setStep('confirm');
+        identify.mutate(pc);
+      }}>
+        <p className="hs-council__lead">Type the postcode of the home whose bins you want. Homewick works out which council collects them. Nothing is looked up until you press the button.</p>
+        <Field label="Postcode" error={fieldErrors.postcode}>
+          <TextInput
+            value={postcode}
+            onChange={(e) => changePostcode(e.target.value.toUpperCase())}
+            placeholder={PLACEHOLDERS.postcode}
+            autoComplete="postal-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={12}
+            autoFocus
+          />
+        </Field>
+        {offer && (
+          <Button variant="ghost" className="hs-council__usesaved" onClick={() => changePostcode(offer)}>
+            Use our household postcode ({offer})
+          </Button>
+        )}
+        {identify.isPending && (
+          <p className="hs-council__waiting" role="status">
+            <Spinner size={18} /> Finding your council…
+          </p>
+        )}
+        {problem && <Callout tone="warning" title="That didn’t work">{problem.message}</Callout>}
+        <Button variant="ghost" onClick={() => setStep('council')} disabled={identify.isPending}>
+          I’ll choose my council from the list
+        </Button>
+        {manualOffer}
+      </form>
+    );
+  } else if (step === 'confirm' && identified) {
+    const options = identified.councils.map((r) => councils.find((c) => c.id === r.id)).filter((c): c is CouncilListItem => Boolean(c));
+    body = (
+      <div className="hs-form">
+        <p className="hs-council__postcodeline">
+          <span className="muted">Postcode</span> <strong>{identified.postcode}</strong>{' '}
+          <button type="button" className="hs-council__linkbutton" onClick={() => setStep('postcode')}>
+            Change
+          </button>
+        </p>
+        {options.length > 0 ? (
+          <>
+            <p className="hs-council__lead">{options.length === 1 ? `That postcode is in ${identified.areaName || options[0].name}. Is ${options[0].name} your council?` : identified.message}</p>
+            <ul className="hs-council__addresses" aria-label="Councils for this postcode">
+              {options.map((c) => (
+                <li key={c.id}>
+                  <button type="button" className="hs-council__address" onClick={() => pickCouncil(c)}>
+                    <span>{options.length === 1 ? `Yes, ${c.name}` : c.name}</span>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <Callout tone="warning">{identified.message}</Callout>
+        )}
+        <Button variant="ghost" onClick={() => setStep('council')}>
+          {options.length > 0 ? 'No, choose a different council' : 'Choose my council from the list'}
+        </Button>
+        {manualOffer}
+      </div>
+    );
+  } else if (step === 'council' || !council || !cap) body = (
     <>
       <CouncilPicker councils={councils} helper={helper} current={councilId} onPick={pickCouncil} />
       {manualOffer}
@@ -466,12 +609,37 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
 
         {!blocker && searching && (
           <>
-            <div className="hs-council__findrow">
-              {layout.required.filter((f) => f.slot === 'postcode').map(renderField)}
-              <Button variant={addresses || (targetSlot && form[targetSlot]) ? 'secondary' : 'primary'} type="submit" icon={<Search size={18} />} loading={findAddresses.isPending} disabled={check.isPending}>
-                Find my address
-              </Button>
-            </div>
+            {carried && normalisePostcode(form.postcode) ? (
+              <p className="hs-council__postcodeline">
+                <span className="muted">Postcode</span> <strong>{normalisePostcode(form.postcode)}</strong>{' '}
+                <button type="button" className="hs-council__linkbutton" onClick={() => setStep('postcode')} disabled={busy}>
+                  Change
+                </button>
+              </p>
+            ) : (
+              <div className="hs-council__findrow">
+                <Field label="Postcode" error={fieldErrors.postcode}>
+                  <TextInput
+                    value={form.postcode}
+                    onChange={(e) => changePostcode(e.target.value.toUpperCase())}
+                    placeholder={PLACEHOLDERS.postcode}
+                    autoComplete="postal-code"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    maxLength={12}
+                  />
+                </Field>
+                <Button variant={addresses || (targetSlot && form[targetSlot]) ? 'secondary' : 'primary'} type="submit" icon={<Search size={18} />} loading={findAddresses.isPending} disabled={check.isPending}>
+                  Find my address
+                </Button>
+              </div>
+            )}
+
+            {findAddresses.isPending && (
+              <p className="hs-council__waiting" role="status">
+                <Spinner size={18} /> Looking up the addresses…
+              </p>
+            )}
 
             {addresses === null && targetSlot && form[targetSlot] && form.addressLabel && !findAddresses.isPending && (
               <div className="hs-council__current">
@@ -486,11 +654,11 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
               </div>
             )}
 
-            {addresses !== null && addresses.length === 0 && <Callout tone="warning">No addresses found for that postcode. You can type the number yourself instead.</Callout>}
+            {addresses !== null && addresses.length === 0 && <Callout tone="warning">No addresses found for that postcode. You can add your address details yourself instead.</Callout>}
             {addresses !== null && addresses.length > 0 && (
               <div className="hs-group">
-                <span className="hs-group__label">{addresses.length > 1 ? 'Choose your property: Homewick won’t pick one for you' : 'Is this your property?'}</span>
-                <ul className="hs-council__addresses" aria-label="Properties at this postcode">
+                <span className="hs-group__label">{addresses.length > 1 ? 'Choose your address: Homewick won’t pick one for you' : 'Is this your address?'}</span>
+                <ul className="hs-council__addresses" aria-label="Addresses at this postcode">
                   {addresses.map((a) => {
                     const chosen = Boolean(targetSlot) && form[targetSlot as CouncilFieldSlot] === a.id;
                     return (
@@ -505,15 +673,38 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
                 </ul>
               </div>
             )}
-            <Button variant="ghost" onClick={() => setTypeItMyself(true)}>
-              I’ll type the number myself
+            <Button
+              variant="ghost"
+              onClick={() => {
+                // Nothing picked from the list carries over into the by-hand form.
+                dropPending();
+                setForm((f) => ({ ...f, ...(targetSlot ? { [targetSlot]: '' } : {}), addressLabel: '' }));
+                setTypeItMyself(true);
+              }}
+              disabled={busy}
+            >
+              My address isn’t listed
             </Button>
           </>
         )}
 
         {!blocker && !searching && (
           <>
-            {layout.required.map(renderField)}
+            {council.addressSearch && typeItMyself && (
+              <Button variant="ghost" onClick={() => { setTypeItMyself(false); const pc = normalisePostcode(form.postcode); if (pc) findAddresses.mutate({ councilId: council.id, postcode: pc }); }} disabled={busy}>
+                Choose from the address list instead
+              </Button>
+            )}
+            {referenceIntro(cap) && <p className="hs-council__note">{referenceIntro(cap)}</p>}
+            {asksPostcodeAndHouse(cap) && carried && normalisePostcode(form.postcode) && (
+              <p className="hs-council__postcodeline">
+                <span className="muted">Postcode</span> <strong>{normalisePostcode(form.postcode)}</strong>{' '}
+                <button type="button" className="hs-council__linkbutton" onClick={() => setStep('postcode')} disabled={busy}>
+                  Change
+                </button>
+              </p>
+            )}
+            {layout.required.filter((f) => !(f.slot === 'postcode' && asksPostcodeAndHouse(cap) && carried && normalisePostcode(form.postcode))).map(renderField)}
             {layout.alternatives.length > 0 && (
               <p className="hs-council__either">{layout.alternatives.length === 2 ? 'Fill in one of the next two.' : 'Fill in one of these.'}</p>
             )}
@@ -524,7 +715,9 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
         {!blocker && (
           <div className="hs-council__notebox">
             <span className="hs-group__label">Good to know for {council.name}</span>
-            {reviewed ? (
+            {searching ? (
+              <p className="hs-council__note">Look at a date or two against {council.name}’s own bin calendar before you save.</p>
+            ) : reviewed ? (
               <ul className="hs-council__cautions">
                 {cap.cautions.map((c) => (
                   <li key={c}>{c}</li>
@@ -616,6 +809,7 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
             {problem.reason && <ServerHelp reason={problem.reason} isAdmin={isAdmin} hosting={hosting} />}
           </Callout>
         )}
+        {manualOffer}
       </div>
     );
   }

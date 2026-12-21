@@ -32,6 +32,16 @@
   place search; anything that looks like a street address is stopped first. Server logs no longer include what was
   searched for.
 
+**Searching for your town**
+
+- **Town search works on Homewick Cloud.** Setting the weather location by town name used to be unavailable on
+  Cloud (the usual search is for non-commercial use only). Cloud now searches Great Britain's official place names
+  (Ordnance Survey open data, through postcodes.io), with no extra set-up and no new outside service.
+- **Small places too.** On a self-hosted server, a household in Great Britain whose village or hamlet the usual
+  search can't find is now looked up in the same place list.
+- Places with the same name are told apart ("Newport, Wales", "Newport, Isle of Wight"). The list covers Great
+  Britain only: for Northern Ireland and elsewhere on Cloud, enter the position by hand.
+
 **Weather, postcodes and bank holidays on Homewick Cloud**
 
 - **A way out for Cloud households.** Cloud households have no direct internet access, so the forecast, postcode
@@ -42,6 +52,19 @@
 - **An old forecast says it's old.** If the forecast couldn't be updated for over three hours, Today and the wall
   display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a day
   it isn't shown at all, only that it couldn't update since then. Ember says so too.
+
+**Bin days from your postcode**
+
+- **Start with your postcode.** Setting up bin days now begins with your postcode. Homewick finds your council for
+  you (336 of the 351 councils can be found this way) and you confirm it, or pick a different one. Nothing is
+  looked up until you press the button.
+- **Wyre households choose their address from a list.** No property number to hunt for: Homewick asks Wyre's own
+  address list, you pick your address, and it finds your collections. It never picks an address for you.
+- **Clearer when there is no list.** Where a council's look-up takes your house name or number, that is all you are
+  asked for. Where it needs a property reference number, the screen says in plain words what that is and where to
+  find it. Adding bins by hand is offered at every step.
+- Address lists for six more councils (Fenland, Newark and Sherwood, Malvern Hills, Stratford-on-Avon, Haringey and
+  Dover) are built but switched off until each has been tried once on the council's own site.
 
 **Bin days from your council**
 

@@ -29,7 +29,7 @@ does, how to set it up, and exactly what is sent.
 | Feature | Needs setting up? | Service | Cost |
 | --- | --- | --- | --- |
 | Weather | No | MET Norway (or Open-Meteo's commercial API, if the operator has a subscription) | Free |
-| Looking up a place by name | No (Homewick Cloud: postcodes only, unless the operator has an Open-Meteo subscription) | Open-Meteo place search, postcodes.io (Great Britain) | Free |
+| Looking up a place by name | No | Open-Meteo place search (self-hosted, non-commercial); postcodes.io postcodes and place names (Great Britain) | Free |
 | Bank holidays | No | gov.uk | Free |
 | Events near you | Yes — a key (self-hosted, non-commercial use only) | Ticketmaster | Free |
 | Skiddle event feeds, Awin offers | Server operator only, with a signed agreement | Skiddle, Awin | Free to the household |
@@ -90,6 +90,7 @@ on a provider its licence does not allow here is refused (HTTP 409).
 | Open-Meteo forecast, commercial API (optional) | Paid subscription; data CC BY 4.0 | With the operator's subscription | With the operator's subscription | Yes | Yes | "Weather data by Open-Meteo.com" |
 | Open-Meteo place search | Free endpoint non-commercial only | Only with the subscription | Yes (free endpoint) | 24 hours | Yes | GeoNames / Open-Meteo |
 | Postcodes.io, Great Britain | OGL v3.0 (ONS, OS, Royal Mail) | Yes | Yes | 24 hours | Yes | OS / Royal Mail / ONS notice |
+| Postcodes.io place names, Great Britain (OS Open Names) | Free open data from Ordnance Survey; licence wording to be confirmed ([report](reports/town-search-options.md)) | Yes | Yes | 24 hours | Yes | "Contains OS data © Crown copyright and database right" |
 | Postcodes.io, Northern Ireland (BT) | LPS terms; licence needed | No, until licensed | No, until licensed | — | No | — |
 | GOV.UK bank holidays | OGL v3.0 | Yes | Yes | Yes | Yes | GOV.UK, OGL |
 | Skiddle Events API | **Withdrawn** | No | No | — | — | — |
@@ -226,17 +227,23 @@ subscription can use that instead (see
   indoor ideas).
 
 Home is set under **Settings → Household**. Type a town or a postcode and
-pick the right result. That lookup uses Open-Meteo's place search, or
-[postcodes.io](https://postcodes.io) if what you typed looks like a UK
-postcode; only the text you typed is sent. The same page chooses between
-°C and °F.
+pick the right result. That lookup uses Open-Meteo's place search where it is
+allowed, [postcodes.io](https://postcodes.io) for a UK postcode, and
+postcodes.io's place-name list (Ordnance Survey Open Names) for a town where
+Open-Meteo is not allowed; only the text you typed is sent, and only when you
+press Search. The same page chooses between °C and °F.
 
 - **Homewick Cloud and other commercial servers:** Open-Meteo's free place
-  search is non-commercial only, so there it works only if the operator has the
-  Open-Meteo commercial subscription. Otherwise, search by postcode.
+  search is non-commercial only, so town search there uses the postcodes.io
+  place list, which is free and needs no subscription. It covers Great Britain;
+  elsewhere, use the latitude and longitude boxes. (With the Open-Meteo
+  commercial subscription, Open-Meteo is used first, as on any server.)
+- **Self-hosted servers:** Open-Meteo first, which covers the world. If it finds
+  nothing and the household's country is Great Britain, the place list is tried
+  as well, which finds small villages and hamlets.
 - **Northern Ireland (BT) postcodes** are not looked up: their location data is
-  licensed by Land & Property Services on terms Homewick does not yet hold. Type
-  your town instead (where place search is available). A BT postcode is never
+  licensed by Land & Property Services on terms Homewick does not yet hold. The
+  place list has no Northern Ireland places either, so enter the position by hand. A BT postcode is never
   sent to any service, including place search.
 
 The same place lookup is used when you add a saved place, and when Homewick
@@ -439,9 +446,19 @@ every night, so a collection moved for a bank holiday turns up by itself, and
 the evening-before reminder follows the real date.
 
 Everything is set up in the app, by any adult: **Settings → Bin days → Get bin
-days from your council → Set up**. Choose your council, give your address,
-look at what the council lists, and say which of your bins each one is (or let
-Homewick make new ones). Nothing is saved until the last step.
+days from your council → Set up**. Type your postcode and press **Find my
+council** (nothing is sent until you press it; one tap fills in the household
+postcode). Homewick names the council that serves it, you confirm or choose
+another, then pick your address from the list where the council has one, or give
+the house number or the property reference it asks for. Look at what the council
+lists, and say which of your bins each one is (or let Homewick make new ones).
+Nothing is saved until the last step, and you can always add your bins by hand.
+
+The postcode goes to the postcode service (postcodes.io) to find the council, and
+to your council's own address list where one is switched on (today only Wyre's;
+the others are built but stay off until each has been tried on the council's site:
+see `docs/reports/council-address-lists.md`). It is never written to the
+household's location or weather settings and never appears in a log.
 
 ### Festive and bank holiday changes
 

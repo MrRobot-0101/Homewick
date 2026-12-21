@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, CalendarFeed, Category, EventOccurrence } from '@homewick/shared';
-import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
 import { expand, normaliseRule } from './recurrence.js';
 import { parseIcs, vtimezone } from './ics.js';
 import { isPrivateAddress } from './net.js';
@@ -1393,7 +1393,7 @@ describe('access by role', () => {
     const seen = (await as(display)<EventOccurrence[]>('GET', '/api/events?from=2026-03-01&to=2026-03-31')).body.filter((o) => o.source === 'birthday');
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ title: "🎂 Sam's birthday", start: '2026-03-14', end: '2026-03-14', occurrenceStart: '2026-03-14', description: '' });
-    expect(JSON.stringify(seen)).not.toContain('2018');
+    expect(withoutIdsOrTimes(JSON.stringify(seen))).not.toContain('2018');
     expect((await as(display)('GET', `/api/events/birthday-${sam.body.id}`)).status).toBe(404);
 
     // Everyone else is unchanged.
