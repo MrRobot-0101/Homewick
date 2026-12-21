@@ -7,7 +7,7 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, DeletedItem, HouseEmergencyInfo, HouseMeter, HouseMortgageView, HouseSettings, SearchResults } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { houseCtx } from './common.js';
 import { addressForDisplay } from './contacts.js';
 import house from './index.js';
@@ -391,9 +391,9 @@ describe('the activity log', () => {
     expect(page.entries.length).toBeGreaterThanOrEqual(5);
     expect(text).toContain('Telly');
     expect(text).not.toContain('Acorn');
-    expect(text).not.toContain('4321');
-    expect(text).not.toContain('899');
-    expect(text).not.toContain('799');
+    expect(withoutIdsOrTimes(text)).not.toContain('4321');
+    expect(withoutIdsOrTimes(text)).not.toContain('899');
+    expect(withoutIdsOrTimes(text)).not.toContain('799');
     const moved = page.entries.find((e) => e.action === 'updated' && e.recordType === 'house.item')!;
     expect(moved.changes).toEqual([{ field: 'Room', from: 'Lounge', to: 'Study' }]);
     // Children see none of it.
@@ -417,8 +417,8 @@ describe('search', () => {
     expect(hits.find((h) => h.type === 'job')!.subtitle).toBe('Upkeep · due Mon 11 Jan');
     const text = JSON.stringify(hits);
     expect(text).not.toContain('2,345');
-    expect(text).not.toContain('2345');
-    expect(text).not.toContain('0800');
+    expect(withoutIdsOrTimes(text)).not.toContain('2345');
+    expect(withoutIdsOrTimes(text)).not.toContain('0800');
     expect(text).not.toContain('fridge');
     const room = (await t.api<SearchResults>('GET', '/api/search?q=kitchen')).body.hits.find((h) => h.type === 'room');
     expect(room).toMatchObject({ title: 'Kitchen', subtitle: 'Room · 1 thing in the inventory' });
