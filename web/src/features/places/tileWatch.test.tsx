@@ -92,6 +92,31 @@ describe('noticing that map tiles are not arriving', () => {
     expect(t.changes).toEqual([]);
   });
 
+  it('notices failures that arrive a few at a time, well apart', () => {
+    const t = watch();
+    // A slow map service: two tiles give up, and the next two only some seconds later.
+    t.w.failed();
+    t.w.failed();
+    t.settle();
+    expect(t.changes).toEqual([]);
+    t.w.failed();
+    t.w.failed();
+    t.settle();
+    expect(t.changes).toEqual([true]);
+  });
+
+  it('starts the run of failures again when a tile loads in between', () => {
+    const t = watch();
+    t.w.failed();
+    t.w.failed();
+    t.settle();
+    t.w.loaded();
+    t.w.failed();
+    t.w.failed();
+    t.settle();
+    expect(t.changes).toEqual([]);
+  });
+
   it('does nothing after it is stopped', () => {
     const t = watch();
     for (let i = 0; i < 4; i++) t.w.failed();
