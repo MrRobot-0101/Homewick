@@ -1,5 +1,9 @@
 # What's new in Homewick
 
+## Unreleased
+
+- Added browser tests (`npm run test:e2e`) and property tests for cost splits, repeating events and reminders. Nothing changes in the app.
+
 ## 0.9.8
 
 **Joining on a new phone**
