@@ -117,7 +117,25 @@ describe('versions', () => {
     expect(compareVersions('unknown', '0.5.0')).toBeNull();
     expect(shortVersion('0.5.0')).toBe('0.5');
     expect(shortVersion('1.2.3')).toBe('1.2.3');
-    expect(CURRENT).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(CURRENT).toMatch(/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/);
+  });
+
+  it('puts a pre-release before the release it leads up to, and orders alpha < beta < rc by number', () => {
+    expect(compareVersions('1.0.0-rc.1', '1.0.0')).toBeLessThan(0);
+    expect(compareVersions('1.0.0', '1.0.0-rc.9')).toBeGreaterThan(0);
+    expect(compareVersions('1.0.0-alpha.9', '1.0.0-beta.1')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-beta.9', '1.0.0-rc.1')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-rc.10', '1.0.0-rc.9')).toBeGreaterThan(0);
+    expect(compareVersions('1.0.0-rc.1', '1.0.0-rc.1')).toBe(0);
+    // Newer than every earlier release, older than every later one.
+    expect(compareVersions('1.0.0-alpha.1', '0.9.8')).toBeGreaterThan(0);
+    expect(compareVersions('0.9.9-rc.1', '0.9.8')).toBeGreaterThan(0);
+    expect(compareVersions('0.9.9-rc.1', '0.9.9')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-rc.1', '1.0.1')).toBeLessThan(0);
+    // Not a version Homewick publishes: unknown, as before.
+    expect(compareVersions('1.0.0-dev.1', '1.0.0')).toBeNull();
+    expect(compareVersions('1.0.0-rc', '1.0.0')).toBeNull();
+    expect(shortVersion('1.0.0-rc.1')).toBe('1.0.0-rc.1');
   });
 });
 
@@ -317,6 +335,30 @@ describe('starting on a household', () => {
     expect(planStartup(db, m, '0.5.0')).toMatchObject({ kind: 'upgrade', backup: true });
     set('0.6.0');
     expect(planStartup(db, m, '0.5.0')).toMatchObject({ kind: 'downgrade', backup: false });
+    db.close();
+  });
+
+  it('plans with pre-releases: they are versions like any other, with a backup before and a refusal after', () => {
+    const dataDir = tmp();
+    const db = fileDb(dataDir);
+    const m: Migration[] = [{ id: 'backup-001-init', sql: 'CREATE TABLE backup_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)' }];
+    runMigrations(db, m);
+    const set = (v: string) =>
+      db.prepare('INSERT INTO backup_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(VERSION_KEY, JSON.stringify({ version: v }));
+    // A pre-release starting on stable data is an update: backed up first, and recorded (not "unversioned").
+    set('0.9.8');
+    expect(planStartup(db, m, '1.0.0-beta.1')).toMatchObject({ kind: 'upgrade', backup: true });
+    // The same pre-release again, and the next one.
+    set('1.0.0-beta.1');
+    expect(planStartup(db, m, '1.0.0-beta.1')).toMatchObject({ kind: 'same', backup: false });
+    expect(planStartup(db, m, '1.0.0-beta.2')).toMatchObject({ kind: 'upgrade', backup: true });
+    // Going back to stable (or to an earlier pre-release) on data a pre-release has used is refused, like any downgrade.
+    expect(planStartup(db, m, '0.9.8')).toMatchObject({ kind: 'downgrade', backup: false });
+    expect(planStartup(db, m, '1.0.0-alpha.2')).toMatchObject({ kind: 'downgrade', backup: false });
+    // The stable release after a release candidate is an update.
+    set('1.0.0-rc.2');
+    expect(planStartup(db, m, '1.0.0')).toMatchObject({ kind: 'upgrade', backup: true });
+    expect(planStartup(db, m, '1.0.0-rc.1')).toMatchObject({ kind: 'downgrade' });
     db.close();
   });
 });

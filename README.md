@@ -159,8 +159,8 @@ to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 docker compose pull && docker compose up -d
 ```
 
-`latest` always points at the newest approved release. To stay on one release, put `HOMEWICK_TAG=0.9.7` in
-`.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
+`latest` always points at the newest stable release; test versions (pre-releases such as `1.0.0-beta.1`) are
+never installed unless you name them. To stay on one release, put `HOMEWICK_TAG=0.9.7` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
