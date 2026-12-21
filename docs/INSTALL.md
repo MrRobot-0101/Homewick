@@ -377,7 +377,7 @@ router.
    authentication settings:
    - *Browsers* (the installable web app, the wall display): sign in through
      Pangolin's own login page the first time; the browser then remembers it.
-   - *The Android app*: it checks the address before opening it and does not
+   - *The Android app* (a beta you build yourself): it checks the address before opening it and does not
      go through Pangolin's login page, so give it a header instead — either create a **Shareable Link** and use
      its access token (two headers, `P-Access-Token-Id` and `P-Access-Token`
      by default), or switch on **Header Auth** (a username and password, sent

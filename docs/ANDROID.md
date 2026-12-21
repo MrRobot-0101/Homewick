@@ -1,26 +1,30 @@
 # Homewick on an Android phone
 
-There are two ways to put Homewick on a phone. Both are just windows onto your
-own Homewick server — nothing is stored with anyone else.
+**Installing from Chrome is the supported way to put Homewick on an Android phone.**
+There is also an Android app, but it is a beta shell that is **not published**:
+no download is offered, and no release carries an APK. If you want it anyway,
+you can build it yourself with the steps in this guide. Either way, the phone is
+just a window onto your own Homewick server — nothing is stored with anyone
+else.
 
-| | **A. Install from Chrome (PWA)** | **B. The Homewick Android app (APK)** |
+| | **A. Install from Chrome (PWA) — supported** | **B. The Homewick Android app — beta, build it yourself** |
 |---|---|---|
 | Best for | Almost everyone | Servers on plain `http://`, phones without Google services, people who want reminders that never depend on a push service |
 | Needs | Homewick reachable over **HTTPS** | Nothing special — `http://192.168.x.x:4000` works |
-| Install | Chrome menu → *Add to Home screen* → *Install* | Download an APK and sideload it |
+| Install | Chrome menu → *Add to Home screen* → *Install* | Build the APK yourself and install it on the phone (no download is offered) |
 | Reminders | Web Push (through Google's push service, end-to-end encrypted) — arrive even when Homewick is closed | Scheduled **on the phone itself** — arrive even when the app is closed, the phone was restarted, or there is no internet |
 | Instant notices ("Sam added milk") | Yes, pushed | Only while the app is open — see [limitations](#what-the-app-cannot-do) |
 | "Share to Homewick" from the gallery | Yes | No |
 | Works offline | Yes (cached shell) | Partly: HTTPS servers get the same cached shell; on `http://` it needs the server |
 | Location sharing | While Homewick is open, HTTPS only | While the app is open, HTTP or HTTPS |
-| Updates | Automatic | Install a newer APK |
+| Updates | Automatic | Build a newer APK and install it over the old one |
 
 **Recommendation: use A if your Homewick has an HTTPS address** (for example
 through Tailscale: `https://homewick.your-tailnet.ts.net`). It is the full
-experience and it updates itself. Use B when you can't have HTTPS, when web
-push doesn't reach the phone (no Google Play services, aggressive battery
-savers), or simply because you prefer a "real" app. You can use both on
-different phones in the same family.
+experience and it updates itself. B is for people who are comfortable building
+an app, when they can't have HTTPS or when web push doesn't reach the phone (no
+Google Play services, aggressive battery savers). You can use both on different
+phones in the same family.
 
 ---
 
@@ -42,7 +46,10 @@ Android app below.
 
 ---
 
-## B. The Homewick Android app
+## B. The Homewick Android app (beta, build it yourself)
+
+The Android app is a beta and is not published. To use it you build it yourself
+(see [Building locally](#for-developers)).
 
 The app is a thin shell: it shows the very same Homewick web app, loaded from
 your server, and adds a few things a browser can't do.
@@ -110,17 +117,14 @@ browser engine, so what matters is the version of **Android System WebView**
 
 ### Get the APK
 
-The Android app is not published yet. It will be added to the repository's
-**Releases** page as `homewick-<version>.apk`, with a SHA-256 checksum, once
-it has a production signing key and has been tested on real devices. Until
-then, use [A](#a-install-as-an-app-from-chrome-recommended), or build the APK
-yourself (see [Building locally](#for-developers)). A build you make yourself
-is signed with your own key.
+There is no APK to download: the Android app is not published, and no release
+carries one. Use [A](#a-install-as-an-app-from-chrome-recommended), or build the
+APK yourself (see [Building locally](#for-developers)). A build you make
+yourself is signed with your own key.
 
-### Install it (sideloading)
+### Install your own build (sideloading)
 
-1. Get the `.apk` onto the phone — download it in the phone's browser, or send
-   it to yourself.
+1. Get the `.apk` you built onto the phone — send it to yourself, for example.
 2. Tap the file. Android will say it can't install unknown apps from that
    source: tap **Settings**, switch on **Allow from this source**, go back and
    tap **Install**.
@@ -261,7 +265,7 @@ Auth* policy that accepts the token.
 
 ### Updating
 
-Install the newer APK over the old one. Android only lets an update replace an
+Build the newer version and install its APK over the old one. Android only lets an update replace an
 app **signed with the same key**, so keep signing your builds with the same
 keystore. If Android says *App not installed* or *package conflicts with an
 existing package*, the key is different: uninstall the old app first, then
@@ -271,11 +275,9 @@ affected.
 
 ### A properly signed release build
 
-The APK on the releases page is a debug build, signed with a shared debug key.
-A release variant is already built non-debuggable (`assembleRelease`); it only
-needs a signing key that the project owner holds. If you want a release build
-(smaller, not debuggable, signed with your own key — required for any app
-store):
+The `assembleDebug` build in [Building locally](#for-developers) is a debug
+build, signed with a debug key. If you want a release build (smaller, not
+debuggable, signed with your own key — required for any app store):
 
 ```sh
 # once: make a keystore and keep it private — never commit it

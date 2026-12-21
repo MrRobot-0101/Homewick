@@ -6,6 +6,10 @@
 
 - **A calm message when the map cannot load.** If the map pictures cannot be fetched (the map service is down or blocked), the map area now says "Map unavailable" instead of staying blank. The place's name, address and directions links are still shown, place search still works, and an event with a place can still be created and opened. The map comes back by itself when it can load again.
 
+**Documentation**
+
+- **One clear answer about the Android app.** Installing from Chrome is the supported way to put Homewick on an Android phone. The Android app is a beta that is not published, so there is no APK to download; the guide now says so everywhere and keeps the steps for building it yourself.
+
 ## 0.9.8
 
 **Joining on a new phone**
