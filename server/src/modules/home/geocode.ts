@@ -32,6 +32,9 @@ const OUTCODE = /^[A-Z]{1,2}\d[A-Z\d]?$/i;
  */
 const NORTHERN_IRELAND = /^BT/i;
 
+/** The household's country as saved: blank, GB or UK all mean Great Britain's side of things (as for bank holidays). */
+const isGreatBritain = (country: string | null | undefined): boolean => ['', 'GB', 'UK'].includes((country ?? '').trim().toUpperCase());
+
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 /** postcodes.io gives a string for a postcode and an array of strings for an outcode. */
@@ -122,6 +125,60 @@ async function searchPlaces(query: string, preferCountry: string, endpoint: { ur
   return out;
 }
 
+/** The settlement types of OS Open Names worth offering for weather, best first. Roads, hills, stations and the like are not places to live. */
+const SETTLEMENT_RANK: Record<string, number> = { city: 0, town: 1, village: 2, 'suburban area': 3, hamlet: 4, 'other settlement': 5 };
+const PLACES_LIMIT = 20;
+const MAX_RESULTS = 6;
+
+/** "Newport - Casnewydd" → "Newport"; "Bristol, City of" → "Bristol"; "Lancashire" stays. */
+const tidyArea = (name: string): string => tidyDistrict(name.split(' - ')[0]);
+
+/** The family of names for a row, from the most to the least local ("Lancashire", "North West", "England"). */
+function areaOf(r: Record<string, unknown>, own: string): string[] {
+  return [r.county_unitary, r.district_borough, r.region, r.country].map((v) => tidyArea(text(v))).filter((a, i, all) => a && a.toLowerCase() !== own.toLowerCase() && all.indexOf(a) === i);
+}
+
+/**
+ * postcodes.io place names (OS Open Names, Great Britain). Reads as "Poulton-le-Fylde, Lancashire"; when two places
+ * would read the same ("Newport, Wales" and "Newport, Isle of Wight") the country or the next area is added.
+ * Cities and towns come before hamlets, and a name typed in full comes before one that only starts with it.
+ */
+async function searchOpenNames(query: string, ua: string): Promise<GeocodeResult[]> {
+  const result = await postcodesIo(`/places?q=${encodeURIComponent(query)}&limit=${PLACES_LIMIT}`, ua);
+  const rows = (Array.isArray(result) ? result : []).filter(
+    (r): r is Record<string, unknown> => isRecord(r) && finite(r.latitude) && finite(r.longitude) && text(r.name_1) !== '' && text(r.local_type).toLowerCase() in SETTLEMENT_RANK,
+  );
+  const wanted = query.trim().toLowerCase();
+  const ranked = rows
+    .map((row, order) => ({ row, order, exact: text(row.name_1).toLowerCase() === wanted ? 0 : 1, rank: SETTLEMENT_RANK[text(row.local_type).toLowerCase()] }))
+    .sort((a, b) => a.exact - b.exact || a.rank - b.rank || a.order - b.order);
+
+  const labelWith = (row: Record<string, unknown>, depth: number): string => {
+    const own = text(row.name_1);
+    return [own, ...areaOf(row, own).slice(0, depth)].join(', ');
+  };
+  // One area is enough where it tells the places apart; otherwise add the next one (county, then country).
+  const depthFor = (i: number): number => {
+    for (let depth = 1; depth <= 3; depth++) {
+      const mine = labelWith(ranked[i].row, depth);
+      if (ranked.every((o, j) => j === i || labelWith(o.row, depth) !== mine)) return depth;
+    }
+    return 1;
+  };
+  const seen = new Set<string>();
+  const out: GeocodeResult[] = [];
+  ranked.forEach(({ row }, i) => {
+    const latitude = Math.round((row.latitude as number) * 10_000) / 10_000;
+    const longitude = Math.round((row.longitude as number) * 10_000) / 10_000;
+    const name = labelWith(row, depthFor(i));
+    // Two rows that read the same cannot be told apart by the person, so only the better-ranked one is offered.
+    if (seen.has(name) || out.length >= MAX_RESULTS) return;
+    seen.add(name);
+    out.push({ name, latitude, longitude, ...simulated(row) });
+  });
+  return out;
+}
+
 const normalise = (q: string): string => q.trim().replace(/\s+/g, ' ');
 
 /**
@@ -158,6 +215,8 @@ const outcome = (status: GeocodeStatus, kind: GeocodeKind | null, message = '', 
 
 const MESSAGES = {
   'no-match': 'No match. Check the spelling, or try a postcode.',
+  /** From the Great Britain place list only: it has no Northern Ireland or overseas places. */
+  'no-match-gb': 'No match. Check the spelling, or try your postcode. This search covers Great Britain; for anywhere else, enter the position by hand.',
   offline: 'Homewick could not reach the place search. Check this server’s internet connection and try again.',
   timeout: 'The place search took too long to answer. Try again in a moment.',
   throttled: 'The place search is busy. Wait a minute and try again.',
@@ -246,16 +305,39 @@ export function createGeocoder(app: FastifyInstance): Geocoder {
       }
     }
     const endpoint = placeSearchEndpoint();
-    if (!endpoint) {
+    const openNames = app.providers.permits('postcodes-io-places');
+    if (!endpoint && !openNames) {
       return {
         provider: null,
-        outcome: outcome('disabled', 'place', app.providers.deployment === 'cloud' ? 'Searching by town is not available here yet. Use your postcode, or enter the position by hand.' : 'Town search is switched off on this server. Use your postcode, or enter the position by hand.'),
+        outcome: outcome('disabled', 'place', 'Town search is switched off on this server. Use your postcode, or enter the position by hand.'),
       };
     }
+    // Open-Meteo first where it is allowed (it covers the whole world); otherwise the Great Britain place list.
+    if (endpoint) {
+      let miss: GeocodeOutcome;
+      try {
+        const found = await searchPlaces(q, app.settings.get().country ?? '', endpoint, ua);
+        reportHealth(app, 'geocode', true, 'Place search answered');
+        if (found.length) return { provider: 'open-meteo-geocoding', outcome: outcome('ok', 'place', '', found) };
+        miss = outcome('no-match', 'place', MESSAGES['no-match']);
+      } catch (err) {
+        return { provider: null, outcome: failed('town search', 'place', err) };
+      }
+      // Nothing from Open-Meteo for a household in Great Britain: its small villages may be in the place list.
+      if (!openNames || !isGreatBritain(app.settings.get().country)) return { provider: 'open-meteo-geocoding', outcome: miss };
+      try {
+        const found = await searchOpenNames(q, ua);
+        return found.length ? { provider: 'postcodes-io-places', outcome: outcome('ok', 'place', '', found) } : { provider: 'open-meteo-geocoding', outcome: miss };
+      } catch (err) {
+        // The fallback failing must not turn Open-Meteo's real answer into an error, nor be remembered as one.
+        warn(app, 'geocode: place list fallback failed', err);
+        return { provider: null, outcome: miss };
+      }
+    }
     try {
-      const found = await searchPlaces(q, app.settings.get().country ?? '', endpoint, ua);
+      const found = await searchOpenNames(q, ua);
       reportHealth(app, 'geocode', true, 'Place search answered');
-      return { provider: 'open-meteo-geocoding', outcome: found.length ? outcome('ok', 'place', '', found) : outcome('no-match', 'place', MESSAGES['no-match']) };
+      return { provider: 'postcodes-io-places', outcome: found.length ? outcome('ok', 'place', '', found) : outcome('no-match', 'place', MESSAGES['no-match-gb']) };
     } catch (err) {
       return { provider: null, outcome: failed('town search', 'place', err) };
     }

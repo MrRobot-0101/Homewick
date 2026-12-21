@@ -216,6 +216,22 @@ const postcodeFixture = {
   },
 };
 
+/** SYNTHETIC rows in the shape of postcodes.io's /places answer (OS Open Names). Made-up places and values. */
+const placeRow = (name: string, type: string, county: string, region: string, country: string, latitude: number, longitude: number, extra: Record<string, unknown> = {}) => ({
+  name_1: name,
+  local_type: type,
+  county_unitary: county,
+  district_borough: '',
+  region,
+  country,
+  outcode: 'XX1',
+  latitude,
+  longitude,
+  code: `osgb-${name}`,
+  ...extra,
+});
+const placesFixture = (rows: unknown[] | null) => ({ status: 200, result: rows });
+
 const outcodeFixture = {
   status: 200,
   result: {
@@ -1213,12 +1229,15 @@ describe('home: geocoding licences', () => {
     await t.close();
   });
 
-  it('on Homewick Cloud: postcodes via Postcodes.io; place names only with the Open-Meteo subscription', async () => {
+  it('on Homewick Cloud: postcodes and town names via Postcodes.io, never the free Open-Meteo endpoint; Open-Meteo only with the subscription', async () => {
     await setUp(NOW, {}, true);
-    let fetchMock = stubFetch({ 'api.postcodes.io': () => json({ status: 200, result: { postcode: 'BS1 4DJ', latitude: 51.45, longitude: -2.59, admin_district: 'Bristol, City of' } }), 'geocoding-api.open-meteo.com': () => json({ results: [] }) });
+    let fetchMock = stubFetch({
+      'api.postcodes.io': (u) => (u.pathname === '/places' ? json(placesFixture([placeRow('Larkmoor', 'Town', 'Wendleshire', 'East Midlands', 'England', 52.2, -1.2)])) : json({ status: 200, result: { postcode: 'BS1 4DJ', latitude: 51.45, longitude: -2.59, admin_district: 'Bristol, City of' } })),
+      'geocoding-api.open-meteo.com': () => json({ results: [] }),
+    });
     expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=BS1%204DJ')).body[0]).toMatchObject({ name: 'BS1 4DJ, Bristol' });
-    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Larkmoor')).body).toEqual([]);
-    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io']);
+    expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Larkmoor')).body).toEqual([{ name: 'Larkmoor, Wendleshire', latitude: 52.2, longitude: -1.2 }]);
+    expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['api.postcodes.io', 'api.postcodes.io']);
     await t.close();
 
     await setUp(NOW, OPEN_METEO_LICENSED, true);
@@ -1403,13 +1422,15 @@ describe('home: location search with a status', () => {
     expect((await t.app.inject({ method: 'GET', url: '/api/geocode?q=BS1%204DJ', headers: { cookie: t.deviceCookie } })).json()).toEqual([]);
   });
 
-  it('says disabled for Northern Ireland postcodes without the licence, and for town search on Cloud without the subscription', async () => {
+  it('says disabled for Northern Ireland postcodes without the licence, and for town search when every town search is switched off', async () => {
     const fetchMock = stubFetch({ ...pc, 'geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
     expect((await lookup('BT1 1AA')).body).toMatchObject({ status: 'disabled', kind: 'postcode' });
     expect((await lookup('BT7')).body).toMatchObject({ status: 'disabled', kind: 'outcode' });
     expect(fetchMock).not.toHaveBeenCalled();
     await t.close();
     await setUp(NOW, {}, true);
+    // Cloud has no Open-Meteo subscription, so its town search is the postcodes.io place list: switch that off and nothing is left.
+    expect((await t.api('PATCH', '/api/admin/providers/postcodes-io-places', { enabled: false })).status).toBe(200);
     const cloud = await lookup('Bristol');
     expect(cloud.body).toMatchObject({ status: 'disabled', kind: 'place', results: [] });
     expect(cloud.body.message).toMatch(/postcode/i);
@@ -1576,5 +1597,237 @@ describe('home: diagnostics name the step and leave out what is private', () => 
     const text = scrub('GET https://x.example/a?postcode=BS1+4DJ&apikey=abc123 failed for BS1 4DJ at 51.4545,-2.5879 property 100012345678 token=zzz');
     for (const secret of ['https://', 'BS1 4DJ', '51.4545', '-2.5879', '100012345678', 'abc123', 'zzz']) expect(text).not.toContain(secret);
     expect(text).toContain('failed');
+  });
+});
+
+/* ──────────────── Town search from the postcodes.io place list ──────────────── */
+
+describe('home: town search with the postcodes.io place list', () => {
+  const RELAY = 'http://172.29.240.33:18394';
+  const places = (rows: unknown[] | null) => ({ 'api.postcodes.io': () => json(placesFixture(rows)) });
+  const lookup = async (q: string) => {
+    const res = await t.app.inject({ method: 'GET', url: `/api/geocode/lookup?q=${encodeURIComponent(q)}`, headers: { cookie: t.deviceCookie } });
+    return res.json() as GeocodeOutcome;
+  };
+  const newports = [
+    placeRow('Newport', 'Hamlet', 'Shropshire', 'West Midlands', 'England', 52.77, -2.37),
+    placeRow('Newport', 'City', 'Newport - Casnewydd', 'Wales', 'Wales', 51.5842, -2.9977),
+    placeRow('Newport Road', 'Named Road', 'Cardiff', 'Wales', 'Wales', 51.48, -3.16),
+    placeRow('Newport', 'Town', 'Isle of Wight', 'South East', 'England', 50.7, -1.29),
+    placeRow('Newport Pagnell', 'Town', 'Milton Keynes', 'South East', 'England', 52.0867, -0.7236),
+    placeRow('Newport', 'Town', 'Shropshire', 'West Midlands', 'England', 52.7681, -2.3779),
+  ];
+
+  afterEach(() => {
+    setOutboundTransport(null);
+    vi.unstubAllEnvs();
+  });
+
+  describe('on Homewick Cloud (no Open-Meteo subscription)', () => {
+    beforeEach(() => setUp(NOW, {}, true));
+
+    it('searches the place list, never the free Open-Meteo host, and reads naturally, told apart and sorted', async () => {
+      const fetchMock = stubFetch({ ...places(newports), 'geocoding-api.open-meteo.com': () => json(placeSearchFixture), 'customer-geocoding-api.open-meteo.com': () => json(placeSearchFixture) });
+      const out = await lookup('Newport');
+      expect(out).toMatchObject({ status: 'ok', kind: 'place', message: '' });
+      // Exact name first, then cities and towns before the hamlet; the road is not a place; two rows that read the same are offered once.
+      expect(out.results.map((r) => r.name)).toEqual(['Newport, Wales', 'Newport, Isle of Wight', 'Newport, Shropshire', 'Newport Pagnell, Milton Keynes']);
+      const url = urlsOf(fetchMock)[0];
+      expect(url.origin + url.pathname).toBe('https://api.postcodes.io/places');
+      expect(url.searchParams.get('q')).toBe('Newport');
+      expect(url.searchParams.get('limit')).toBe('20');
+      expect(urlsOf(fetchMock).every((u) => u.hostname === 'api.postcodes.io')).toBe(true);
+      expect(out.results.length).toBeLessThanOrEqual(6);
+      for (const r of out.results) expect(`${r.latitude}`.split('.')[1]?.length ?? 0).toBeLessThanOrEqual(4);
+    });
+
+    it('tells two same-named places apart with the country or the next area, and keeps "Poulton-le-Fylde, Lancashire" simple', async () => {
+      stubFetch(places([placeRow('Poulton-le-Fylde', 'Town', 'Lancashire', 'North West', 'England', 53.8484, -2.9941), placeRow('Poulton', 'Village', 'Cheshire West and Chester', 'North West', 'England', 53.03, -2.9)]));
+      expect((await lookup('Poulton')).results.map((r) => r.name)).toEqual(['Poulton, Cheshire West and Chester', 'Poulton-le-Fylde, Lancashire']);
+      stubFetch(places([placeRow('Newport', 'Town', 'Isle of Wight', 'South East', 'England', 50.7, -1.29), placeRow('Newport', 'City', 'Newport - Casnewydd', 'Wales', 'Wales', 51.5842, -2.9977)]));
+      expect((await lookup('Newport city')).results.map((r) => r.name)).toEqual(['Newport, Wales', 'Newport, Isle of Wight']);
+    });
+
+    it('says no-match (Great Britain only, enter by hand) and remembers it for a while; says ok and remembers that', async () => {
+      const fetchMock = stubFetch(places(null));
+      const miss = await lookup('Belfast');
+      expect(miss).toMatchObject({ status: 'no-match', kind: 'place', results: [] });
+      expect(miss.message).toMatch(/Great Britain/);
+      expect(miss.message).toMatch(/by hand/);
+      await lookup('belfast');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      advance(61 * 60_000);
+      await lookup('Belfast');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      stubFetch(places([placeRow('Cardiff', 'City', 'Cardiff', 'Wales', 'Wales', 51.48, -3.18)]));
+      expect((await lookup('Cardiff')).results).toEqual([{ name: 'Cardiff, Wales', latitude: 51.48, longitude: -3.18 }]);
+      const again = stubFetch({});
+      expect((await lookup('cardiff')).status).toBe('ok');
+      expect(again).not.toHaveBeenCalled();
+    });
+
+    it('keeps the typed statuses apart and never remembers a failure', async () => {
+      const cases: [Handler, string][] = [
+        [offline, 'offline'],
+        [() => {
+          throw new DOMException('timed out', 'TimeoutError');
+        }, 'timeout'],
+        [() => json({}, 429), 'throttled'],
+        [() => json({}, 503), 'unavailable'],
+      ];
+      for (const [handler, status] of cases) {
+        const fetchMock = stubFetch({ 'api.postcodes.io': handler });
+        expect(await lookup('Cardiff'), status).toMatchObject({ status, results: [] });
+        await lookup('Cardiff');
+        expect(fetchMock, status).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('sends nothing for street details, and a switched-off place list says disabled and sends nothing', async () => {
+      const fetchMock = stubFetch(places([placeRow('Cardiff', 'City', 'Cardiff', 'Wales', 'Wales', 51.48, -3.18)]));
+      for (const q of ['12 Acorn Road', 'Flat 3 Acorn House', '12 Acorn Road, BS1 4DJ']) expect((await lookup(q)).status, q).toBe('invalid');
+      expect(fetchMock).not.toHaveBeenCalled();
+      // The legacy route still answers with an array.
+      const old = await t.app.inject({ method: 'GET', url: '/api/geocode?q=Cardiff', headers: { cookie: t.deviceCookie } });
+      expect(old.json()).toEqual([{ name: 'Cardiff, Wales', latitude: 51.48, longitude: -3.18 }]);
+      expect((await t.api('PATCH', '/api/admin/providers/postcodes-io-places', { enabled: false })).status).toBe(200);
+      expect((await lookup('Bristol')).status).toBe('disabled');
+      // An answer already remembered is not served once its provider is off.
+      expect((await lookup('Cardiff')).status).toBe('disabled');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('never logs or reports what was typed when the search fails', async () => {
+      const lines: string[] = [];
+      const spy = vi.spyOn(t.app.log, 'warn').mockImplementation(((...args: unknown[]) => void lines.push(JSON.stringify(args))) as never);
+      stubFetch({
+        'api.postcodes.io': () => {
+          throw Object.assign(new TypeError('request to https://api.postcodes.io/places?q=Zzyzxville&limit=20 failed'), { cause: { code: 'ECONNRESET' } });
+        },
+      });
+      const out = await lookup('Zzyzxville');
+      expect(out.status).toBe('offline');
+      const everything = lines.join('\n') + JSON.stringify(out);
+      expect(lines.join('')).toContain('town search');
+      expect(everything).not.toContain('Zzyzxville');
+      spy.mockRestore();
+    });
+
+    it('sends the place search through the relay when HOMEWICK_DATA_PROXY is set', async () => {
+      await t.close();
+      vi.stubEnv('HOMEWICK_DATA_PROXY', RELAY);
+      await setUp(NOW, {}, true);
+      const direct = stubFetch({});
+      const relayed: { url: URL; proxy?: string }[] = [];
+      setOutboundTransport(async (url, init) => {
+        relayed.push({ url, proxy: init.proxy });
+        if (url.hostname !== 'api.postcodes.io') throw new Error('The proxy refused the connection (HTTP 403)');
+        return json(placesFixture([placeRow('Cardiff', 'City', 'Cardiff', 'Wales', 'Wales', 51.48, -3.18)]));
+      });
+      expect((await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Cardiff')).body).toHaveLength(1);
+      expect(direct).not.toHaveBeenCalled();
+      expect(relayed.map((r) => `${r.url.hostname}${r.url.pathname}`)).toEqual(['api.postcodes.io/places']);
+      expect(relayed[0].proxy).toBe(RELAY);
+    });
+  });
+
+  describe('on a self-hosted, non-commercial server', () => {
+    beforeEach(() => setUp());
+
+    it('asks Open-Meteo first and does not touch the place list when it finds something', async () => {
+      const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json(placeSearchFixture), ...places([placeRow('Bristol', 'City', 'Bristol', 'South West', 'England', 51.45, -2.59)]) });
+      expect((await lookup('Bristol')).results[0].name).toBe('Bristol, England, United Kingdom');
+      expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['geocoding-api.open-meteo.com']);
+    });
+
+    it('falls back to the place list only when Open-Meteo finds nothing for a household in Great Britain', async () => {
+      const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.3 }), ...places([placeRow('Tiny Hamlet', 'Hamlet', 'Powys', 'Wales', 'Wales', 52.3, -3.4)]) });
+      expect(await lookup('Tiny Hamlet')).toMatchObject({ status: 'ok', results: [{ name: 'Tiny Hamlet, Powys' }] });
+      expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['geocoding-api.open-meteo.com', 'api.postcodes.io']);
+
+      // A household elsewhere keeps Open-Meteo's answer alone: no place list, no GB results.
+      expect((await t.api('PATCH', '/api/settings', { country: 'US' })).status).toBe(200);
+      const other = stubFetch({ 'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.3 }), ...places([placeRow('Tiny Hamlet', 'Hamlet', 'Powys', 'Wales', 'Wales', 52.3, -3.4)]) });
+      expect(await lookup('Other Hamlet')).toMatchObject({ status: 'no-match' });
+      expect(urlsOf(other).map((u) => u.hostname)).toEqual(['geocoding-api.open-meteo.com']);
+    });
+
+    it('keeps Open-Meteo’s "no match" when the fallback fails, without remembering it', async () => {
+      const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.3 }), 'api.postcodes.io': offline });
+      expect(await lookup('Nowhereville')).toMatchObject({ status: 'no-match' });
+      await lookup('Nowhereville');
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not use the place list at all when it is switched off', async () => {
+      expect((await t.api('PATCH', '/api/admin/providers/postcodes-io-places', { enabled: false })).status).toBe(200);
+      const fetchMock = stubFetch({ 'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.3 }), ...places([placeRow('Tiny Hamlet', 'Hamlet', 'Powys', 'Wales', 'Wales', 52.3, -3.4)]) });
+      expect((await lookup('Tiny Hamlet')).status).toBe('no-match');
+      expect(urlsOf(fetchMock).map((u) => u.hostname)).toEqual(['geocoding-api.open-meteo.com']);
+    });
+  });
+});
+
+/* ───────────── Weather and location stand on their own ───────────── */
+
+describe('home: weather and location need no council', () => {
+  const places = { 'api.postcodes.io': (u: URL) => (u.pathname === '/places' ? json(placesFixture([placeRow('Cardiff', 'City', 'Cardiff', 'Wales', 'Wales', 51.48, -3.18)])) : json(postcodeFixture)) };
+  const patch = (body: unknown) => t.api('PATCH', '/api/settings', body);
+
+  async function saveAndShow(how: 'town' | 'postcode' | 'typed') {
+    const fetchMock = stubFetch({ ...places, 'geocoding-api.open-meteo.com': () => json({ generationtime_ms: 0.2 }), 'api.met.no': () => metResponse() });
+    let place: { name: string; latitude: number; longitude: number };
+    if (how === 'town') place = (await t.api<GeocodeResult[]>('GET', '/api/geocode?q=Cardiff')).body[0];
+    else if (how === 'postcode') place = (await t.api<GeocodeResult[]>('GET', '/api/geocode?q=BS1%204DJ')).body[0];
+    else place = { name: 'Home', latitude: 53.5, longitude: -2.25 };
+    expect(place).toBeTruthy();
+    expect((await patch({ locationName: place.name, latitude: place.latitude, longitude: place.longitude })).status).toBe(200);
+    // What the wall display reads: the same forecast, for this place.
+    const forecast = (await as(await displayCookie(), 'GET', '/api/weather')).body as WeatherForecast;
+    expect(forecast).toMatchObject({ available: true, locationName: place.name });
+    expect(forecast.daily.length).toBeGreaterThan(0);
+    const asked = urlsOf(fetchMock).filter((u) => u.hostname === 'api.met.no').at(-1)!;
+    expect(Number(asked.searchParams.get('lat'))).toBeCloseTo(place.latitude, 1);
+    expect(Number(asked.searchParams.get('lon'))).toBeCloseTo(place.longitude, 1);
+    // Nothing about a council, address or property was asked for.
+    expect(urlsOf(fetchMock).every((u) => ['api.met.no', 'api.postcodes.io', 'geocoding-api.open-meteo.com'].includes(u.hostname))).toBe(true);
+  }
+
+  describe.each([
+    ['Homewick Cloud', true],
+    ['a self-hosted server', false],
+  ])('on %s', (_name, cloud) => {
+    beforeEach(() => setUp(NOW, {}, cloud));
+
+    // On self-hosted the town search asks Open-Meteo first (it finds nothing here) and then the place list.
+    it.each(['town', 'postcode', 'typed'] as const)('saves a location found by %s with no council connection, and the wall display gets its forecast', async (how) => {
+      expect((await t.api('PUT', '/api/bins/council', { councilId: 'not-a-supported-council' })).status).toBe(400);
+      expect((await t.api<{ connection: unknown }>('GET', '/api/bins/council')).body.connection).toBeNull();
+      await saveAndShow(how);
+    });
+  });
+
+  describe('with no council helper, an unsupported council and on the Free edition', () => {
+    it('still saves a location and shows the weather', async () => {
+      t = await createTestApp({ edition: 'free' });
+      // No council helper is installed, and a council that is not in the list cannot be connected.
+      expect((await t.api('PUT', '/api/bins/council', { councilId: 'not-a-supported-council' })).status).toBe(403); // not part of the Free edition
+      expect((await t.api<{ connection?: unknown }>('GET', '/api/bins/council')).body.connection ?? null).toBeNull();
+      await saveAndShow('town');
+      await saveAndShow('typed');
+    });
+  });
+
+  it('saves the location while the forecast provider is down, then shows the forecast once it is back', async () => {
+    await setUp();
+    stubFetch({ ...places, 'api.met.no': offline });
+    const place = (await t.api<GeocodeResult[]>('GET', '/api/geocode?q=BS1%204DJ')).body[0];
+    expect((await patch({ locationName: place.name, latitude: place.latitude, longitude: place.longitude })).status).toBe(200);
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body).toMatchObject({ available: false, locationName: place.name });
+    expect((await t.api<{ latitude: number }>('GET', '/api/settings')).body.latitude).toBeCloseTo(place.latitude, 4);
+    stubFetch({ 'api.met.no': () => metResponse() });
+    advance(31 * MINUTE);
+    expect((await t.api<WeatherForecast>('GET', '/api/weather')).body).toMatchObject({ available: true, locationName: place.name });
   });
 });
