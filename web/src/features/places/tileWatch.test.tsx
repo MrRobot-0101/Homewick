@@ -73,6 +73,25 @@ describe('noticing that map tiles are not arriving', () => {
     expect(t.changes).toEqual([true]);
   });
 
+  it('notices the tiles stopping after the map had already loaded', () => {
+    const t = watch();
+    for (let i = 0; i < 12; i++) t.w.loaded();
+    // The service goes away while someone moves the map: every tile asked for now fails.
+    for (let i = 0; i < 4; i++) t.w.failed();
+    t.settle();
+    expect(t.changes).toEqual([true]);
+    expect(t.w.unavailable()).toBe(true);
+  });
+
+  it('still ignores a failure when other tiles load during the settling time', () => {
+    const t = watch();
+    for (let i = 0; i < 12; i++) t.w.loaded();
+    for (let i = 0; i < 3; i++) t.w.failed();
+    t.w.loaded();
+    t.settle();
+    expect(t.changes).toEqual([]);
+  });
+
   it('does nothing after it is stopped', () => {
     const t = watch();
     for (let i = 0; i < 4; i++) t.w.failed();

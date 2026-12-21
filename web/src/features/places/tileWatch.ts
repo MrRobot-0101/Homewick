@@ -2,7 +2,7 @@
  * Notices when a map's tiles are not arriving, so the map can say so instead of staying blank.
  *
  * One tile that fails to load is normal and is ignored. The map counts as unavailable only when, over a short
- * settling time after the first failure, several tiles failed and none loaded at all. As soon as any tile loads
+ * settling time after the first failure, several tiles failed and none loaded in that time. As soon as any tile loads
  * again, the map is available again. It only listens to what the map already requests; it sends nothing itself.
  */
 export interface TileWatchOptions {
@@ -53,6 +53,12 @@ export function createTileWatch(options: TileWatchOptions): TileWatch {
       set(false);
     },
     failed() {
+      if (timer === null && !down) {
+        // A new settling window starts here. Tiles that loaded before it say nothing about the service now, so only
+        // what happens inside the window is counted.
+        ok = 0;
+        bad = 0;
+      }
       bad++;
       if (timer !== null || down) return;
       timer = setTimer(() => {
