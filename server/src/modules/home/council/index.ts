@@ -26,6 +26,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
+import { capabilityFor, compareCouncilLists, describeSavedDetails, reviewSaved, validateCouncilInput } from '@homewick/shared';
 import type {
   Bin,
   CouncilAddress,
@@ -33,10 +34,13 @@ import type {
   CouncilBinsStatus,
   CouncilCheckResult,
   CouncilCollection,
-  CouncilConnection,
+  CouncilCapability,
+  CouncilConnectionPlus,
   CouncilDisconnectResult,
+  CouncilDrift,
   CouncilFailure,
-  CouncilInfo,
+  CouncilListItem,
+  CouncilStatusPlus,
   ID,
   IsoDate,
   SessionRole,
@@ -48,10 +52,12 @@ import type { BinsInternals } from '../bins.js';
 import { queryString, reportHealth, safeTimezone } from '../common.js';
 import { builtinCouncils } from './builtin/index.js';
 import { createHelper, type Helper } from './helper.js';
-import { installedCouncils, snapshotCouncils, type CouncilEntry } from './list.js';
+import { installedCouncils, snapshotCouncils, snapshotVersion, type CouncilEntry } from './list.js';
 import { lookFor, suggestBins, tidyName } from './match.js';
+import { builtinResolvers, resolverFor, usableResults, type AddressResolver, type ResolverContext } from './resolver.js';
 import {
   LookupFailure,
+  errorKind,
   failureMessage,
   normaliseCollections,
   normalisePostcode,
@@ -119,6 +125,8 @@ export interface CouncilState {
   /** 0..1, for the jitter in refresh times. */
   random: () => number;
   helper: Helper;
+  /** Things that can turn a postcode into a council's property identifier. None ship today; tests (and later releases) add them. */
+  resolvers: AddressResolver[];
   /** One pass of the background job: fetch if it is time. Says what it did. */
   tick(): Promise<'no-connection' | 'not-due' | 'refreshed' | 'failed'>;
 }
@@ -167,44 +175,57 @@ function parseJson<T>(text: string | null, fallback: T): T {
 /* ───────────────────────────────── Councils ──────────────────────────────── */
 
 interface Resolved {
-  info: CouncilInfo;
+  info: CouncilListItem;
   /** The helper's entry (helper councils). */
   entry: CouncilEntry | null;
   builtin: BuiltinCouncil | null;
+  resolver: AddressResolver | null;
 }
 
-const fromEntry = (e: CouncilEntry): CouncilInfo => ({
-  id: e.id,
-  name: e.name,
-  aliases: e.aliases,
-  provider: 'helper',
-  addressSearch: false,
-  fields: e.fields,
-  urlTemplate: e.urlTemplate,
-  needsBrowser: e.needsBrowser,
-  note: e.note,
-});
+const fromEntry = (e: CouncilEntry, resolver: AddressResolver | null): CouncilListItem => {
+  const capability = capabilityFor(e);
+  return {
+    id: e.id,
+    name: e.name,
+    aliases: e.aliases,
+    provider: 'helper',
+    addressSearch: resolver !== null,
+    fields: e.fields,
+    urlTemplate: e.urlTemplate,
+    needsBrowser: e.needsBrowser,
+    note: e.note,
+    capability,
+  };
+};
 
-const fromBuiltin = (b: BuiltinCouncil, entry: CouncilEntry | undefined): CouncilInfo => ({
-  id: b.id,
-  name: b.name,
-  aliases: b.aliases ?? entry?.aliases ?? [],
-  provider: 'builtin',
-  addressSearch: typeof b.searchAddresses === 'function',
-  fields: b.fields,
-  urlTemplate: null,
-  needsBrowser: false,
-  note: b.note ?? '',
-});
+const fromBuiltin = (b: BuiltinCouncil, entry: CouncilEntry | undefined): CouncilListItem => {
+  const builtinSearch = typeof b.searchAddresses === 'function';
+  return {
+    id: b.id,
+    name: b.name,
+    aliases: b.aliases ?? entry?.aliases ?? [],
+    provider: 'builtin',
+    addressSearch: builtinSearch,
+    fields: b.fields,
+    urlTemplate: null,
+    needsBrowser: false,
+    note: b.note ?? '',
+    capability: capabilityFor({ id: b.id, fields: b.fields, needsBrowser: false }, { builtinSearch }),
+  };
+};
 
 /** Built-in councils first, then the helper's, each by name. A council with a built-in provider always uses it. */
-function resolveCouncils(helperList: CouncilEntry[]): Map<string, Resolved> {
+function resolveCouncils(helperList: CouncilEntry[], resolvers: readonly AddressResolver[], rctx: ResolverContext): Map<string, Resolved> {
   const byId = new Map(helperList.map((e) => [e.id, e]));
   const out = new Map<string, Resolved>();
   for (const b of [...builtinCouncils].sort((a, c) => a.name.localeCompare(c.name, 'en-GB'))) {
-    out.set(b.id, { info: fromBuiltin(b, byId.get(b.id)), entry: null, builtin: b });
+    out.set(b.id, { info: fromBuiltin(b, byId.get(b.id)), entry: null, builtin: b, resolver: null });
   }
-  for (const e of helperList) if (!out.has(e.id)) out.set(e.id, { info: fromEntry(e), entry: e, builtin: null });
+  for (const e of helperList) {
+    if (out.has(e.id)) continue;
+    const resolver = resolverFor(capabilityFor(e), resolvers, rctx);
+    out.set(e.id, { info: fromEntry(e, resolver), entry: e, builtin: null, resolver });
+  }
   return out;
 }
 
@@ -243,55 +264,15 @@ const addressSearchSchema = z.object({ councilId: z.string().min(1).max(100), po
 const oneLine = (s: string | undefined) => (s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
- * The address details for a council, checked and tidied: only the boxes that
- * council uses are kept (nothing else is ever passed on), and each must look
- * like what it claims to be. Throws a 400 saying which box is wrong.
+ * The address details for a council, checked and tidied by that council's own
+ * rules (see packages/shared/src/council.ts): only the boxes the chosen way of
+ * identifying the property uses are kept, and each must look like what it
+ * claims to be. Throws a 400 saying which box is wrong.
  */
-export function detailsFor(info: CouncilInfo, input: z.infer<typeof lookupSchema>, urlHost: string | null): LookupDetails {
-  const f = info.fields;
-  const details: LookupDetails = { postcode: '', houseNumber: '', uprn: '', url: '', addressLabel: oneLine(input.addressLabel).slice(0, 200) };
-
-  if (f.postcode) {
-    const raw = oneLine(input.postcode);
-    if (!raw) throw badRequest('postcode: enter your postcode');
-    const postcode = normalisePostcode(raw);
-    if (!postcode) throw badRequest("postcode: that doesn't look like a UK postcode");
-    details.postcode = postcode;
-  }
-  if (f.houseNumber) {
-    details.houseNumber = oneLine(input.houseNumber);
-    if (details.houseNumber.length > 100) throw badRequest('houseNumber: that is too long');
-  }
-  if (f.uprn) {
-    details.uprn = oneLine(input.uprn).replace(/\s+/g, '');
-    if (details.uprn && !/^[A-Za-z0-9]{1,20}$/.test(details.uprn)) throw badRequest('uprn: a UPRN is a number of up to 12 digits');
-  }
-  if (info.addressSearch) {
-    if (!details.uprn) throw badRequest('uprn: choose your address from the list first');
-  } else if (f.houseNumber && f.uprn) {
-    if (!details.houseNumber && !details.uprn) throw badRequest('houseNumber: enter your house name or number, or your UPRN');
-  } else {
-    if (f.houseNumber && !details.houseNumber) throw badRequest('houseNumber: enter your house name or number');
-    if (f.uprn && !details.uprn) throw badRequest('uprn: enter your UPRN');
-  }
-  if (f.url) {
-    const raw = oneLine(input.url);
-    if (!raw) throw badRequest('url: paste the web address of your bin-day page');
-    if (raw.length > 2000) throw badRequest('url: that web address is too long');
-    let parsed: URL;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      throw badRequest('url: that is not a complete web address (it should start with https://)');
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw badRequest('url: the web address should start with https://');
-    if (/X{4,}/.test(raw)) throw badRequest('url: replace the XXXX part with the details from your own bin-day page');
-    // The helper will fetch this address from the server, so it has to be the council's own site.
-    const bare = (h: string) => h.toLowerCase().replace(/^www\./, '');
-    if (urlHost && bare(parsed.hostname) !== bare(urlHost)) throw badRequest(`url: the web address should be on ${urlHost}`);
-    details.url = parsed.href;
-  }
-  return details;
+export function detailsFor(info: CouncilListItem, input: z.infer<typeof lookupSchema>, urlHost: string | null): LookupDetails {
+  const checked = validateCouncilInput(info.capability, input, { urlHost });
+  if (!checked.ok) throw badRequest(checked.message);
+  return { ...checked.values, addressLabel: oneLine(input.addressLabel).slice(0, 200) };
 }
 
 const hostOf = (url: string | null): string | null => {
@@ -339,8 +320,9 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     random: Math.random,
     helper: createHelper(
       { python: app.config.councilBinsPython, webdriver: app.config.councilBinsWebdriver, timeoutMs: app.config.councilBinsTimeoutMs },
-      (message, detail) => app.log.warn({ detail }, message),
+      (message, detail) => app.log.warn({ detail }, message), // `detail` is only ever an error kind, never the helper's own text
     ),
+    resolvers: [...builtinResolvers],
     tick: () => tick(),
   };
   states.set(app, state);
@@ -359,9 +341,17 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     return age > (cached.available ? 6 * HOUR : MINUTE) ? state.helper.probe(true) : cached;
   }
 
-  async function councils(): Promise<Map<string, Resolved>> {
+  const resolverContext = (): ResolverContext => ({ fetch: state.fetch, cloud: Boolean(app.config.cloud) });
+  const hosting = () => (app.config.cloud ? ('cloud' as const) : ('self' as const));
+
+  /** The councils in use: the installed helper's own list when there is one, else the bundled snapshot. */
+  async function councilList(): Promise<{ list: CouncilEntry[]; installed: boolean; version: string | null }> {
     const helper = await probe();
-    return resolveCouncils((helper.available ? installedCouncils(helper.inputJson) : null) ?? snapshotCouncils());
+    const installed = helper.available ? installedCouncils(helper.inputJson) : null;
+    return { list: installed ?? snapshotCouncils(), installed: installed !== null, version: helper.version };
+  }
+  async function councils(): Promise<Map<string, Resolved>> {
+    return resolveCouncils((await councilList()).list, state.resolvers, resolverContext());
   }
   async function council(id: string): Promise<Resolved> {
     const found = (await councils()).get(id);
@@ -374,6 +364,17 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     const reason = err instanceof LookupFailure ? err.reason : 'changed';
     return { reason, message: failureMessage(reason, name), at: iso() };
   };
+  /** What a helper council needs when the helper is not there: on Homewick Cloud that is a restriction, elsewhere a missing install. */
+  const missingHelper = () => new LookupFailure(app.config.cloud ? 'restricted' : 'not_installed');
+
+  /** Does the installed list differ from the bundled one in a way that matters? Cached per installed list. */
+  const driftCache = new WeakMap<CouncilEntry[], CouncilDrift | null>();
+  async function drift(): Promise<CouncilDrift | null> {
+    const { list, installed, version } = await councilList();
+    if (!installed) return null;
+    if (!driftCache.has(list)) driftCache.set(list, compareCouncilLists(snapshotCouncils(), list, snapshotVersion(), version));
+    return driftCache.get(list) ?? null;
+  }
 
   /* ───────────────────────────── One lookup at a time ───────────────────────── */
 
@@ -396,8 +397,9 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
           app.log.warn({ council: c.info.id, reason: err.reason, detail: err.detail }, 'council bin lookup failed');
           throw err;
         }
-        app.log.warn({ council: c.info.id, err }, 'council bin lookup failed unexpectedly');
-        throw new LookupFailure('changed', err instanceof Error ? err.message : String(err));
+        // Only the kind of error: its text can quote the postcode, a property number or the whole web address.
+        app.log.warn({ council: c.info.id, errorKind: errorKind(err) }, 'council bin lookup failed unexpectedly');
+        throw new LookupFailure('changed', errorKind(err));
       }
       const list = normaliseCollections(Array.isArray(rows) ? rows : [], today());
       if (list.length === 0) throw new LookupFailure('no_dates', rows.length ? 'every date listed has passed' : 'nothing listed');
@@ -420,7 +422,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
   }
 
   /** The last successful check, so that Save straight after Check does not ask the council again. */
-  let lastCheck: { key: string; collections: CouncilCollection[]; at: number } | null = null;
+  let lastCheck: { key: string; collections: CouncilCollection[]; at: number; memberId: ID | null } | null = null;
   const checkKey = (id: string, d: LookupDetails) => JSON.stringify([id, d.postcode, d.houseNumber, d.uprn, d.url]);
 
   /* ─────────────────────────────── Applying a fetch ─────────────────────────── */
@@ -510,6 +512,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
   }
 
   const detailsOf = (r: Row): LookupDetails => ({ postcode: r.postcode, houseNumber: r.house_number, uprn: r.uprn, url: r.url, addressLabel: r.address_label });
+  const reviewOf = (c: Resolved, r: Row) => reviewSaved(c.info.capability, { postcode: r.postcode, houseNumber: r.house_number, uprn: r.uprn, url: r.url }, urlHostOf(c));
 
   /** Fetch for the saved connection and record how it went. Shared by the button and the job; never rejects. */
   let refreshing: Promise<boolean> | null = null;
@@ -519,9 +522,13 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
       if (!r) return false;
       try {
         const c = (await councils()).get(r.council_id);
-        if (!c) throw new LookupFailure(r.provider === 'helper' && !(await probe()).available ? 'not_installed' : 'unknown_council');
-        if (c.info.provider === 'helper' && !(await probe()).available) throw new LookupFailure('not_installed');
-        const collections = await lookup(c, detailsOf(r));
+        if (!c) throw r.provider === 'helper' && !(await probe()).available ? missingHelper() : new LookupFailure('unknown_council');
+        if (c.info.provider === 'helper' && !(await probe()).available) throw missingHelper();
+        // Under today's rules for this council, is the saved property one Homewick can safely ask about? If not, nothing is
+        // asked and nothing is replaced: the dates already held stay, and the household is told to choose the property again.
+        const review = reviewOf(c, r);
+        if (review.held || !review.values) throw new LookupFailure('reconfirm', 'saved details held');
+        const collections = await lookup(c, { ...review.values, addressLabel: r.address_label });
         if (row()?.council_id !== r.council_id) return false; // disconnected or changed meanwhile
         recordSuccess(collections);
         return true;
@@ -570,23 +577,25 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
 
   /* ─────────────────────────────────── Status ───────────────────────────────── */
 
-  async function status(role: SessionRole): Promise<CouncilBinsStatus> {
+  async function status(role: SessionRole): Promise<CouncilStatusPlus> {
     const helper = await probe();
     const all = await councils();
     const builtin = [...all.values()].filter((c) => c.info.provider === 'builtin').length;
     const r = row();
-    let connection: CouncilConnection | null = null;
+    const grownUp = role === 'admin' || role === 'adult';
+    let connection: CouncilConnectionPlus | null = null;
     if (r) {
-      const grownUp = role === 'admin' || role === 'adult';
       const mappings = mappingsOf(r);
       const day = today();
       const collections = collectionsOf(r).filter((c) => c.date >= day);
       const decided = new Set(mappings.map((m) => typeKey(m.type)));
       const unmapped = [...new Map(collections.filter((c) => !decided.has(typeKey(c.type))).map((c) => [typeKey(c.type), c.type])).values()];
+      const known = all.get(r.council_id);
+      const review = known ? reviewOf(known, r) : null;
       connection = {
         councilId: r.council_id,
         councilName: r.council_name,
-        provider: all.get(r.council_id)?.info.provider ?? (r.provider === 'builtin' ? 'builtin' : 'helper'),
+        provider: known?.info.provider ?? (r.provider === 'builtin' ? 'builtin' : 'helper'),
         // Where the family lives is for the grown-ups who set this up, not for a child's phone or a wall display.
         postcode: grownUp ? r.postcode : '',
         houseNumber: grownUp ? r.house_number : '',
@@ -601,42 +610,50 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
         lastError: parseJson<CouncilFailure | null>(r.last_error, null),
         consecutiveFailures: r.consecutive_failures,
         nextRefreshAt: r.next_refresh_at,
+        details: grownUp && known ? describeSavedDetails(known.info.capability, { postcode: r.postcode, houseNumber: r.house_number, uprn: r.uprn }) : [],
+        review: review ? { state: review.state, held: review.held, message: review.message } : { state: 'ok', held: false, message: '' },
+        capability: known ? { review: known.info.capability.review, support: known.info.capability.support, browser: known.info.capability.browser } : null,
       };
     }
     return {
       builtinCouncils: builtin,
       helper: { available: helper.available, version: helper.version, browser: state.helper.webdriver() !== null, councils: all.size - builtin },
       connection,
+      hosting: hosting(),
+      drift: grownUp ? await drift() : null,
     };
   }
 
   /* ─────────────────────────────────── Routes ───────────────────────────────── */
 
-  app.get('/api/bins/council', async (req): Promise<CouncilBinsStatus> => {
+  app.get('/api/bins/council', async (req): Promise<CouncilStatusPlus> => {
     const role = req.auth!.role;
     // "Look again" after installing the helper, without restarting the server.
     if (queryString(req.query, 'recheck') === '1' && (role === 'admin' || role === 'adult')) await probe(true);
     return status(role);
   });
 
-  app.get('/api/bins/council/councils', async (): Promise<CouncilInfo[]> => [...(await councils()).values()].map((c) => c.info));
+  app.get('/api/bins/council/councils', async (): Promise<CouncilListItem[]> => [...(await councils()).values()].map((c) => c.info));
 
   app.post('/api/bins/council/addresses', { config: { adult: true } }, async (req): Promise<CouncilAddress[]> => {
     const input = parse(addressSearchSchema, req.body);
     const c = await council(input.councilId);
-    const search = c.builtin?.searchAddresses;
-    if (!search) throw badRequest("councilId: this council's addresses can't be searched — fill in the boxes instead");
+    // Either the council's own built-in search, or a resolver that is permitted here and supplies what this council consumes.
+    const builtinSearch = c.builtin?.searchAddresses;
+    const resolver = c.resolver;
+    if (!builtinSearch && !resolver) throw badRequest("councilId: this council's addresses can't be searched — fill in the boxes instead");
     const postcode = normalisePostcode(oneLine(input.postcode));
     if (!postcode) throw badRequest("postcode: that doesn't look like a UK postcode");
     return guarded('addresses', async () => {
       try {
-        const found = await exclusive(() => search.call(c.builtin, postcode, ctx()));
-        return found
-          .filter((a) => a && typeof a.id === 'string' && a.id !== '' && typeof a.label === 'string')
-          .map((a) => ({ id: a.id, label: oneLine(a.label).slice(0, 200) || a.id }));
+        const found = await exclusive(() => (builtinSearch ? builtinSearch.call(c.builtin, postcode, ctx()) : resolver!.resolve(postcode, resolverContext())));
+        const list = builtinSearch
+          ? found.filter((a) => a && typeof a.id === 'string' && a.id !== '' && typeof a.label === 'string').map((a) => ({ id: a.id, label: a.label }))
+          : usableResults(c.info.capability, found);
+        return list.map((a) => ({ id: a.id, label: oneLine(a.label).slice(0, 200) || a.id }));
       } catch (err) {
         const f = failure(err, c.info.name);
-        app.log.warn({ council: c.info.id, reason: f.reason, detail: err instanceof LookupFailure ? err.detail : String(err) }, 'council address search failed');
+        app.log.warn({ council: c.info.id, reason: f.reason, detail: err instanceof LookupFailure ? err.detail : errorKind(err) }, 'council address search failed');
         throw httpError(502, `council_${f.reason}`, f.message);
       }
     });
@@ -648,9 +665,9 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     const details = detailsFor(c.info, input, urlHostOf(c));
     return guarded('check', async () => {
       try {
-        if (c.info.provider === 'helper' && !(await probe()).available) throw new LookupFailure('not_installed');
+        if (c.info.provider === 'helper' && !(await probe()).available) throw missingHelper();
         const collections = await lookup(c, details);
-        lastCheck = { key: checkKey(c.info.id, details), collections, at: state.now().getTime() };
+        lastCheck = { key: checkKey(c.info.id, details), collections, at: state.now().getTime(), memberId: req.auth?.memberId ?? null };
         return { ok: true, collections, suggestions: suggestBins(collections.map((x) => x.type), bins.list()) };
       } catch (err) {
         return { ok: false, failure: failure(err, c.info.name) };
@@ -658,7 +675,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     });
   });
 
-  app.put('/api/bins/council', { config: { adult: true } }, async (req): Promise<CouncilBinsStatus> => {
+  app.put('/api/bins/council', { config: { adult: true } }, async (req): Promise<CouncilStatusPlus> => {
     const input = parse(connectionSchema, req.body);
     const c = await council(input.councilId);
     const details = detailsFor(c.info, input, urlHostOf(c));
@@ -669,14 +686,15 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     // The collections to start from: a check made just now, else what this same connection already holds, else ask.
     let collections: CouncilCollection[];
     let fresh = true;
-    if (lastCheck && lastCheck.key === key && state.now().getTime() - lastCheck.at < CHECK_REUSE_MS) {
+    // Reused only for the same adult who made it, a few minutes ago, for exactly these details.
+    if (lastCheck && lastCheck.key === key && lastCheck.memberId === (req.auth?.memberId ?? null) && state.now().getTime() - lastCheck.at < CHECK_REUSE_MS) {
       collections = lastCheck.collections;
     } else if (sameAddress && before.last_fetched_at) {
       collections = collectionsOf(before);
       fresh = false;
     } else {
       try {
-        if (c.info.provider === 'helper' && !(await probe()).available) throw new LookupFailure('not_installed');
+        if (c.info.provider === 'helper' && !(await probe()).available) throw missingHelper();
         collections = await lookup(c, details);
       } catch (err) {
         const f = failure(err, c.info.name);
@@ -754,7 +772,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     return status(req.auth!.role);
   });
 
-  app.post('/api/bins/council/refresh', { config: { adult: true } }, async (req): Promise<CouncilBinsStatus> => {
+  app.post('/api/bins/council/refresh', { config: { adult: true } }, async (req): Promise<CouncilStatusPlus> => {
     if (!row()) throw notFound('Bin days are not connected to a council');
     await refresh();
     return status(req.auth!.role);

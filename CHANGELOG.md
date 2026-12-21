@@ -43,6 +43,30 @@
   display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a day
   it isn't shown at all, only that it couldn't update since then. Ember says so too.
 
+**Bin days from your council**
+
+- **Each council is asked for exactly what it needs.** Wyre, Blackpool, Crawley, Gloucester, Tamworth, Fenland and
+  Newark and Sherwood have their own checked forms, with the right labels and links. Wyre takes a UPRN of up to 12
+  digits and nothing else (a postcode or street typed there used to be sent on as if it were one). Crawley asks for
+  both its references, Gloucester for a postcode and UPRN, Tamworth for its nine-digit reference, and Fenland and
+  Newark for their own property numbers. The other councils work as before and are marked as not individually
+  checked.
+- **Homewick never guesses your property.** It no longer falls back to the first address a council returns. A saved
+  connection the council could now misread is paused, keeps the dates it has, and asks you to choose your property
+  again.
+- **Clearer reasons when it doesn't work.** The council listing no dates, its site being down, its page having
+  changed, being asked to slow down, needing a browser, the helper not being installed and Homewick Cloud's limits
+  each get their own message. "No bin data found" is no longer reported as a wrong address.
+- **Bins and weather are separate.** A failed bin look-up never touches your weather location or forecast, and
+  changing where the weather is for never moves your bin connection. Adding bins by hand is offered at every step.
+- **Set-up instructions corrected.** The ready-made image with the council helper is chosen with
+  `HOMEWICK_VARIANT=-council` in your `.env`; `COUNCIL_BINS=1` is only for building from source.
+- **Privacy:** server logs no longer include the helper's error text, which could quote a postcode, property number
+  or web address. Only the kind of error is logged.
+- Wyre has been compared with the council's own page for one test property, and every date matched. The other
+  councils have not yet been tried on a real address; see `docs/reports/council-coverage.md` for what has and has not
+  been checked.
+
 **Calendar colours**
 
 - **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24

@@ -219,17 +219,26 @@ export function parseSnapshot(doc: unknown): CouncilEntry[] {
 }
 
 let snapshot: CouncilEntry[] | null = null;
+let snapshotRelease = '';
 
 /** The committed snapshot (councils.json next to this file). */
 export function snapshotCouncils(): CouncilEntry[] {
   if (!snapshot) {
     try {
-      snapshot = parseSnapshot(JSON.parse(fs.readFileSync(new URL('./councils.json', import.meta.url), 'utf8')));
+      const doc: unknown = JSON.parse(fs.readFileSync(new URL('./councils.json', import.meta.url), 'utf8'));
+      snapshot = parseSnapshot(doc);
+      snapshotRelease = isRecord(doc) && typeof doc.version === 'string' ? doc.version : '';
     } catch {
       snapshot = [];
     }
   }
   return snapshot;
+}
+
+/** The helper release the committed snapshot was made from ("0.173.9"), '' if unknown. */
+export function snapshotVersion(): string {
+  snapshotCouncils();
+  return snapshotRelease;
 }
 
 const installedCache = new Map<string, { mtimeMs: number; councils: CouncilEntry[] }>();

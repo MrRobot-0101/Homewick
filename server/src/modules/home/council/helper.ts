@@ -41,7 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CouncilFailureReason } from '@homewick/shared';
 import { COUNCIL_ID, helperUrl, type CouncilEntry } from './list.js';
-import { LookupFailure, type LookupDetails, type RawCollection } from './types.js';
+import { LookupFailure, safeErrorSummary, type LookupDetails, type RawCollection } from './types.js';
 import { dataProxyEnv } from '../../../core/data-proxy.js';
 import { networkGuardActive } from '../../../core/demo.js';
 
@@ -200,20 +200,28 @@ export function classifyHelperFailure(output: string, council: Pick<CouncilEntry
     return council.needsBrowser && !browserConfigured ? 'needs_browser' : 'browser';
   }
   if (
-    /Invalid UPRN|Invalid USRN|Invalid house number|Invalid postcode|Postcode not found|postcode (?:is )?(?:not (?:found|valid|recognised)|invalid)|address(?:es)? (?:was |were )?not found|no address(?:es)? (?:found|match)|(?:could not|couldn't|unable to|cannot|failed to) (?:find|locate|match)[^\n]{0,40}(?:address|property|postcode|uprn|house)|no matching (?:address|property)|No bin data found|requires a (?:UPRN|postcode|house)/i.test(
+    /Invalid UPRN|Invalid USRN|Invalid house number|Invalid postcode|Postcode not found|postcode (?:is )?(?:not (?:found|valid|recognised)|invalid)|address(?:es)? (?:was |were )?not found|no address(?:es)? (?:found|match)|(?:could not|couldn't|unable to|cannot|failed to) (?:find|locate|match)[^\n]{0,40}(?:address|property|postcode|uprn|house)|no matching (?:address|property)|was not offered for postcode|has no collection information for|requires a (?:UPRN|postcode|house)/i.test(
       text,
     )
   ) {
     return 'address';
   }
+  // The server's own way out (the data relay on Homewick Cloud) would not carry the request: not the council's fault,
+  // and not something the household can fix by trying again.
+  if (/ProxyError|Tunnel connection failed|Cannot connect to proxy/i.test(text)) return 'restricted';
+  // The site asked to be asked less often: its own reason, not an outage.
+  if (/\b429\b[^\n]{0,30}(?:Error|Too Many)|(?:status(?: code)?|HTTP)\W{0,3}429\b|Too Many Requests|rate[ -]?limit/i.test(text)) return 'rate_limit';
   if (/(?:Client Error|HTTPError)[^\n]*\b(?:401|403|404|410)\b|\b(?:401|403|404|410) Client Error/i.test(text)) return 'changed';
   if (
-    /ConnectionError|ConnectTimeout|ReadTimeout|MaxRetryError|NameResolutionError|NewConnectionError|Temporary failure in name resolution|Name or service not known|SSLError|ConnectionResetError|RemoteDisconnected|ChunkedEncodingError|TimeoutError|timed out|Connection refused|\b(?:429|5\d\d) (?:Client|Server) Error|Too Many Requests/i.test(
+    /ConnectionError|ConnectTimeout|ReadTimeout|MaxRetryError|NameResolutionError|NewConnectionError|Temporary failure in name resolution|Name or service not known|SSLError|ConnectionResetError|RemoteDisconnected|ChunkedEncodingError|TimeoutError|timed out|Connection refused|\b5\d\d (?:Client|Server) Error/i.test(
       text,
     )
   ) {
     return 'site';
   }
+  // "No bin data found" is what some helper code says when the page loaded but held no dates. That is not proof the
+  // address is wrong (the council may list nothing right now, or have changed its page), so it is not called an invalid address.
+  if (/No bin data found|No valid collection dates found|No collection data found/i.test(text)) return 'no_dates';
   return 'changed';
 }
 
@@ -395,17 +403,18 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
 
     if (res.spawnError) {
       probed = null; // it was there a moment ago: look again next time
-      throw new LookupFailure('not_installed', res.spawnError.message);
+      throw new LookupFailure('not_installed', `could not start (${res.spawnError.code ?? 'error'})`);
     }
     if (res.timedOut) throw new LookupFailure('timeout', `stopped after ${Math.round(settings.timeoutMs / 1000)}s`);
     if (res.overflowed) throw new LookupFailure('changed', 'printed far more than a list of collections');
 
-    const lastLine = res.stderr.trim().split(/\r?\n/).pop()?.slice(0, 300) ?? '';
+    // Only the kind of error ever reaches a log: the text quotes the postcode, property number, street or web address.
+    const lastLine = safeErrorSummary(res.stderr);
     if (res.code !== 0) {
       const reason = classifyHelperFailure(`${res.stdout.slice(-2000)}\n${res.stderr}`, council, browser !== null);
       if (reason === 'not_installed') probed = null;
       log(`council helper exited with status ${res.code} for ${council.id}`, lastLine);
-      throw new LookupFailure(reason, lastLine || `exit status ${res.code}`);
+      throw new LookupFailure(reason, lastLine);
     }
     const rows = parseHelperOutput(res.stdout);
     if (!rows) {

@@ -2001,7 +2001,13 @@ export type CouncilFailureReason =
   /** The address was not found or the details were not accepted. */
   | 'address'
   /** The lookup worked but listed no upcoming collections. */
-  | 'no_dates';
+  | 'no_dates'
+  /** The council's website asked Homewick to slow down. */
+  | 'rate_limit'
+  /** Homewick Cloud limits the websites a household's server can reach, so this council can't be asked from here. */
+  | 'restricted'
+  /** The saved property can't be confidently identified under today's rules: nothing was asked, nothing was replaced. */
+  | 'reconfirm';
 
 export interface CouncilFailure {
   reason: CouncilFailureReason;
@@ -2107,6 +2113,7 @@ export interface CouncilDisconnectResult {
 
 /* ───────────────────────────── Household modules ──────────────────────────── */
 // Each of these has its own file so that modules can evolve their contracts independently.
+export * from './council.js';
 export * from './household.js';
 export * from './admin.js';
 export * from './attachments.js';

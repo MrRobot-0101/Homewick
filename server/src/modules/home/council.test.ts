@@ -24,11 +24,17 @@ import type {
   UpcomingReminder,
 } from '@homewick/shared';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
+import { providerConfig } from '../../core/config.js';
+import type { AddressResolver } from './council/resolver.js';
+import type { CouncilListItem, CouncilStatusPlus, HouseholdSettings, WeatherForecast } from '@homewick/shared';
 import { councilState } from './council/index.js';
 import { HELPER_MODULE, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';
 import { councilsFromInputJson, snapshotCouncils, tidyNote } from './council/list.js';
 import { binKind, lookFor, suggestBins } from './council/match.js';
-import { normaliseCollections, normaliseDate, normalisePostcode } from './council/types.js';
+import { LookupFailure, normaliseCollections, normaliseDate, normalisePostcode, safeErrorSummary } from './council/types.js';
+
+/** A server whose operator holds an Open-Meteo commercial subscription, so the forecast can come from a stubbed provider. */
+const OPEN_METEO_LICENSED = { HOMEWICK_PROVIDER_APPROVALS: 'open-meteo-forecast=OM-TEST,open-meteo-geocoding=OM-TEST', HOMEWICK_OPEN_METEO_API_KEY: 'om-test-key' };
 
 /* ──────────────────────────────── The stand-in ─────────────────────────────── */
 
@@ -137,6 +143,9 @@ interface SetUp {
   helper?: Scenario | null;
   webdriver?: string;
   timeoutMs?: number;
+  edition?: 'free' | 'plus';
+  /** Open-Meteo is licensed on this server (so the weather route can really answer from a stubbed provider). */
+  weather?: boolean;
 }
 
 async function setUp(opts: SetUp = {}) {
@@ -151,7 +160,7 @@ async function setUp(opts: SetUp = {}) {
   else delete process.env.COUNCIL_BINS_WEBDRIVER;
   if (opts.timeoutMs) process.env.COUNCIL_BINS_TIMEOUT_MS = String(opts.timeoutMs);
   else delete process.env.COUNCIL_BINS_TIMEOUT_MS;
-  t = await createTestApp();
+  t = await createTestApp({ edition: opts.edition, ...(opts.weather ? { config: { providers: providerConfig(OPEN_METEO_LICENSED, false) } } : {}) });
   councilState(t.app).random = () => 0.5; // nightly fetch at 03:30, retries 6 h 07 min 30 s later
 }
 
@@ -178,7 +187,7 @@ async function displayCookie(): Promise<string> {
   return (await t.pairDisplay('Hall')).cookie;
 }
 
-const status = async () => (await t.api<CouncilBinsStatus>('GET', '/api/bins/council')).body;
+const status = async () => (await t.api<CouncilStatusPlus>('GET', '/api/bins/council')).body;
 const allBins = async () => (await t.api<Bin[]>('GET', '/api/bins')).body;
 const upcoming = async (days = 30) => (await t.api<BinCollection[]>('GET', `/api/bins/upcoming?days=${days}`)).body;
 const summary = (list: BinCollection[]) =>
@@ -186,7 +195,7 @@ const summary = (list: BinCollection[]) =>
 const check = (body: Record<string, unknown>) => t.api<CouncilCheckResult>('POST', '/api/bins/council/check', body);
 /** The same, for requests expected to be refused (the body is then an ApiError). */
 const checkRaw = (body: Record<string, unknown>) => t.api<any>('POST', '/api/bins/council/check', body);
-const save = (body: Record<string, unknown>) => t.api<CouncilBinsStatus>('PUT', '/api/bins/council', body);
+const save = (body: Record<string, unknown>) => t.api<CouncilStatusPlus>('PUT', '/api/bins/council', body);
 const tick = () => councilState(t.app).tick();
 
 /** A UPRN-only council from the list, and one that takes a postcode and house number. */
@@ -450,7 +459,11 @@ describe('council bins: running the helper', () => {
       ['ValueError: Invalid UPRN. Please check the provided UPRN.', 'address'],
       ['ValueError: Invalid house number. Please check the provided PAON.', 'address'],
       ['ValueError: Exception: Invalid postcode Status: 404', 'address'],
-      ['ValueError: No bin data found for provided UPRN..', 'address'],
+      // "No bin data found" alone is not proof the address is wrong: the page may simply list nothing readable.
+      ['ValueError: No bin data found for provided UPRN..', 'no_dates'],
+      ['ValueError: No valid collection dates found in API response', 'no_dates'],
+      ['ValueError: Invalid UPRN. Please check the provided UPRN. (No bin data found)', 'address'],
+      ['requests.exceptions.HTTPError: 429 Client Error: Too Many Requests for url: https://example.gov.uk', 'rate_limit'],
       ['Exception: Address not found', 'address'],
       ["requests.exceptions.ConnectionError: HTTPSConnectionPool(host='example.gov.uk', port=443): Max retries exceeded", 'site'],
       ['requests.exceptions.ReadTimeout: HTTPSConnectionPool(host=…): Read timed out. (read timeout=120)', 'site'],
@@ -460,6 +473,8 @@ describe('council bins: running the helper', () => {
       ['KeyError: \'collections\'', 'changed'],
       ['selenium.common.exceptions.TimeoutException: Message: ', 'changed'],
       ['collect_data.py: error: unrecognized arguments: --whatever', 'changed'],
+      // The server's own relay would not carry the request (Homewick Cloud): not an outage at the council.
+      ["requests.exceptions.ProxyError: HTTPSConnectionPool(host='example.gov.uk', port=443): Max retries exceeded (Caused by ProxyError('Unable to connect to proxy', OSError('Tunnel connection failed: 403 Forbidden')))", 'restricted'],
       ['', 'changed'],
     ];
     for (const [stderr, reason] of cases) expect([stderr, classifyHelperFailure(TRACEBACK(stderr), council, false)]).toEqual([stderr, reason]);
@@ -529,7 +544,7 @@ describe('council bins: running the helper', () => {
   it('says so when the helper is not installed, and notices when it is', async () => {
     await setUp({ helper: { installed: false } });
     let s = await status();
-    expect(s).toEqual({ builtinCouncils: 0, helper: { available: false, version: null, browser: false, councils: 351 }, connection: null });
+    expect(s).toEqual({ builtinCouncils: 0, helper: { available: false, version: null, browser: false, councils: 351 }, connection: null, hosting: 'self', drift: null });
     // The picker still works from the snapshot, and the lookup explains itself without being run.
     expect((await t.api<CouncilInfo[]>('GET', '/api/bins/council/councils')).body).toHaveLength(351);
     const res = await check(ABERDEEN);
@@ -547,7 +562,7 @@ describe('council bins: running the helper', () => {
     // Installed later: "look again" finds it without a restart (and so does a minute's wait).
     setScenario({ installed: true, run: { stdout: USUAL } });
     expect((await status()).helper.available).toBe(false); // cached
-    s = (await t.api<CouncilBinsStatus>('GET', '/api/bins/council?recheck=1')).body;
+    s = (await t.api<CouncilStatusPlus>('GET', '/api/bins/council?recheck=1')).body;
     expect(s.helper.available).toBe(true);
     advance(5_000);
     expect((await check(ABERDEEN)).body.ok).toBe(true);
@@ -698,6 +713,9 @@ describe('council bins: connecting', () => {
       lastError: null,
       consecutiveFailures: 0,
       nextRefreshAt: '2026-12-07T03:30:00.000Z', // tomorrow's small hours
+      details: [{ label: 'UPRN', value: '9051150000' }],
+      review: { state: 'ok', held: false, message: '' },
+      capability: { review: expect.objectContaining({ level: 'baseline' }), support: 'unverified', browser: 'none' },
     });
     expect(res.body.connection!.collections).toHaveLength(5);
     expect(summary(await upcoming())).toEqual(['2026-12-10 Recycling', '2026-12-14 Garden Waste', '2026-12-17 General Waste', '2026-12-24 Recycling', '2026-12-31 General Waste']);
@@ -1219,4 +1237,569 @@ describe('council bins: keeping up to date', () => {
     // Seventeen real helper processes are started here (about 1.3 s on a quiet machine), so it is given more
     // than the default five seconds for when the whole suite is running at once.
   }, 15_000);
+});
+
+/* ─────────────────────── Provider-specific rules (the seven) ───────────────────── */
+
+/** The helper's arguments after "-m module id url", for the one lookup the stand-in has seen. */
+const lastArgs = () => lookups().at(-1)!.args.slice(4);
+const nextCheck = () => advance(5_000);
+const MAN_PC = 'AA1 1AA';
+
+describe('council bins: rules for the councils the helper reads in its own way', () => {
+  it('Wyre: only a UPRN of 1 to 12 digits reaches the helper; a postcode, street text or 13 digits are refused with a reason', async () => {
+    await setUp();
+    const refused = async (uprn: string) => {
+      nextCheck();
+      const res = await checkRaw({ councilId: 'WyreCouncil', uprn });
+      expect([uprn, res.status, res.body.error]).toEqual([uprn, 400, 'validation']);
+      return res.body.message as string;
+    };
+    expect(await refused('AA1 1AA')).toMatch(/^uprn: that is a postcode/);
+    expect(await refused('12 Acorn Road')).toMatch(/^uprn: .*digits only/);
+    expect(await refused('1000000000012')).toBe('uprn: a UPRN has no more than 12 digits');
+    expect(await refused('')).toBe('uprn: enter your UPRN');
+    expect(lookups()).toHaveLength(0);
+
+    nextCheck();
+    expect((await check({ councilId: 'WyreCouncil', uprn: ' 0000 0000 0123 ', postcode: MAN_PC, houseNumber: '12' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--uprn=000000000123', '--skip_get_url']); // leading zeros kept, nothing else forwarded
+    expect(lookups()[0].args[3]).toBe('https://www.wyre.gov.uk/bins-rubbish-recycling');
+
+    const list = (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body;
+    const wyre = list.find((c) => c.id === 'WyreCouncil')!;
+    expect(wyre.capability.fields[0].help!.map((h) => h.url)).toEqual(['https://www.findmyaddress.co.uk/search', 'https://www.wyre.gov.uk/bincollectionsearch']);
+  });
+
+  it('Wyre: a correct UPRN with nothing readable is "no dates", never "wrong address"', async () => {
+    await setUp({ helper: { byCouncil: { WyreCouncil: { exit: 0, stdout: '{"bins": []}' } } } });
+    const res = await check({ councilId: 'WyreCouncil', uprn: '100000000001' });
+    expect(res.body).toMatchObject({ ok: false, failure: { reason: 'no_dates' } });
+    setScenario({ byCouncil: { WyreCouncil: { exit: 1, stderr: TRACEBACK('ValueError: No bin data found for provided UPRN..') } } });
+    nextCheck();
+    expect((await check({ councilId: 'WyreCouncil', uprn: '100000000001' })).body).toMatchObject({ ok: false, failure: { reason: 'no_dates' } });
+    setScenario({ byCouncil: { WyreCouncil: { exit: 1, stderr: TRACEBACK('ValueError: Invalid UPRN. Please check the provided UPRN.') } } });
+    nextCheck();
+    expect((await check({ councilId: 'WyreCouncil', uprn: '100000000001' })).body).toMatchObject({ ok: false, failure: { reason: 'address' } });
+  });
+
+  it('Blackpool: postcode with a UPRN or with a house number; the UPRN wins when both are given', async () => {
+    await setUp();
+    const go = async (body: Record<string, unknown>) => {
+      nextCheck();
+      return check({ councilId: 'BlackpoolCouncil', ...body });
+    };
+    expect((await go({ postcode: 'aa11aa', houseNumber: 'Flat 2, 14a' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--postcode=AA1 1AA', '--number=Flat 2, 14a', '--skip_get_url']);
+    expect((await go({ postcode: MAN_PC, uprn: '100000000001' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--postcode=AA1 1AA', '--uprn=100000000001', '--skip_get_url']);
+    expect((await go({ postcode: MAN_PC, uprn: '100000000001', houseNumber: '61' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--postcode=AA1 1AA', '--uprn=100000000001', '--skip_get_url']);
+    const before = lookups().length;
+    nextCheck();
+    expect((await checkRaw({ councilId: 'BlackpoolCouncil', postcode: MAN_PC })).status).toBe(400);
+    nextCheck();
+    expect((await checkRaw({ councilId: 'BlackpoolCouncil', uprn: '100000000001' })).body.message).toBe('postcode: enter your postcode');
+    expect(lookups()).toHaveLength(before);
+  });
+
+  it('Crawley: needs both references and sends both', async () => {
+    await setUp();
+    expect((await checkRaw({ councilId: 'CrawleyBoroughCouncil', uprn: '100000000001' })).body.message).toBe('houseNumber: enter your USRN (the number for your street)');
+    nextCheck();
+    expect((await checkRaw({ councilId: 'CrawleyBoroughCouncil', uprn: '100000000001', houseNumber: '123456789' })).status).toBe(400);
+    expect(lookups()).toHaveLength(0);
+    nextCheck();
+    expect((await check({ councilId: 'CrawleyBoroughCouncil', uprn: '100000000001', houseNumber: '10000001' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--number=10000001', '--uprn=100000000001', '--skip_get_url']);
+  });
+
+  it('Gloucester: postcode and UPRN, the browser helper first, and the house number never sent', async () => {
+    await setUp();
+    expect((await checkRaw({ councilId: 'GloucesterCityCouncil', postcode: MAN_PC, houseNumber: '111' })).body.message).toMatch(/^uprn: enter your UPRN/);
+    nextCheck();
+    // No browser helper: it says so in plain words and nothing is started.
+    expect((await check({ councilId: 'GloucesterCityCouncil', postcode: MAN_PC, uprn: '100000000001' })).body).toMatchObject({ ok: false, failure: { reason: 'needs_browser' } });
+    expect(lookups()).toHaveLength(0);
+    await t.close();
+    await setUp({ webdriver: 'http://selenium:4444' });
+    expect((await check({ councilId: 'GloucesterCityCouncil', postcode: MAN_PC, uprn: '100000000001', houseNumber: '111' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--postcode=AA1 1AA', '--uprn=100000000001', '--skip_get_url', '--web_driver=http://selenium:4444']);
+  });
+
+  it('Tamworth: a nine-digit local reference; a UPRN-length number is refused', async () => {
+    await setUp();
+    expect((await checkRaw({ councilId: 'TamworthBoroughCouncil', uprn: '100000000001' })).body.message).toBe('uprn: the reference is exactly 9 digits');
+    expect(lookups()).toHaveLength(0);
+    nextCheck();
+    expect((await check({ councilId: 'TamworthBoroughCouncil', uprn: '100000001' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--uprn=100000001', '--skip_get_url']);
+  });
+
+  it('Fenland: the chosen PremiseID goes straight through and a postcode is never sent or saved', async () => {
+    await setUp();
+    expect((await checkRaw({ councilId: 'FenlandDistrictCouncil', postcode: MAN_PC })).body.message).toBe('uprn: enter your Fenland property number');
+    nextCheck();
+    expect((await check({ councilId: 'FenlandDistrictCouncil', uprn: '10000', postcode: MAN_PC })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--uprn=10000', '--skip_get_url']);
+    const saved = await save({ councilId: 'FenlandDistrictCouncil', uprn: '10000', postcode: MAN_PC, createMissing: true });
+    expect(saved.status).toBe(200);
+    expect(saved.body.connection).toMatchObject({ councilId: 'FenlandDistrictCouncil', uprn: '10000', postcode: '', review: { state: 'ok', held: false } });
+  });
+
+  it('Newark and Sherwood: a confirmed property ID only; a postcode and house number can never reach the first-property fallback', async () => {
+    await setUp();
+    expect((await checkRaw({ councilId: 'NewarkAndSherwoodDC', postcode: MAN_PC, houseNumber: '3' })).body.message).toBe('uprn: enter your property ID');
+    expect(lookups()).toHaveLength(0);
+    nextCheck();
+    expect((await check({ councilId: 'NewarkAndSherwoodDC', uprn: '100000000001', postcode: MAN_PC, houseNumber: '3' })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--uprn=100000000001', '--skip_get_url']);
+  });
+
+  it('puts the reviewed rules, labels and the date of the review into the list the screen reads', async () => {
+    await setUp();
+    const list = (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body;
+    expect(list).toHaveLength(351);
+    const reviewed = list.filter((c) => c.capability.review.level === 'reviewed').map((c) => c.id).sort();
+    expect(reviewed).toEqual(['BlackpoolCouncil', 'CrawleyBoroughCouncil', 'FenlandDistrictCouncil', 'GloucesterCityCouncil', 'NewarkAndSherwoodDC', 'TamworthBoroughCouncil', 'WyreCouncil']);
+    expect(list.every((c) => c.addressSearch === false)).toBe(true); // no address button anywhere: no resolver is installed
+    expect(list.filter((c) => c.capability.support === 'live_verified').map((c) => c.id)).toEqual(['WyreCouncil']);
+    expect(list.find((c) => c.id === 'WyreCouncil')!.capability.review).toMatchObject({ reviewedOn: '2026-12-20', against: '0.173.9', liveVerifiedOn: '2026-12-20' });
+    expect(list.find((c) => c.id === 'GloucesterCityCouncil')!.capability.browser).toBe('required');
+  });
+});
+
+/* ───────────────────────────── Address resolution ─────────────────────────── */
+
+describe('council bins: finding the property is separate from fetching the dates', () => {
+  const resolver = (over: Partial<AddressResolver> = {}): AddressResolver => ({
+    id: 'fake',
+    kind: 'licensed-property-search',
+    supplies: 'uprn',
+    permitted: () => true,
+    resolve: async () => [
+      { id: '100000000001', label: '1 Example Road' },
+      { id: 'not a uprn', label: 'Broken' },
+      { id: '100000000002', label: '2 Example Road' },
+      { id: '100000000001', label: 'Repeated' },
+      { id: '1000000000012', label: 'Too long' },
+    ],
+    ...over,
+  });
+  const councilsNow = async () => (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body;
+  const search = (councilId: string) => t.api<any>('POST', '/api/bins/council/addresses', { councilId, postcode: 'aa11aa' });
+
+  it('offers no address search while no permitted resolver exists, and refuses the request', async () => {
+    await setUp();
+    expect((await councilsNow()).some((c) => c.addressSearch)).toBe(false);
+    const res = await search('WyreCouncil');
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/can't be searched/);
+  });
+
+  it('does not offer a resolver that is not permitted here, or one that supplies the wrong kind of ID', async () => {
+    await setUp();
+    const state = councilState(t.app);
+    state.resolvers.push(resolver({ permitted: () => false }));
+    expect((await councilsNow()).some((c) => c.addressSearch)).toBe(false);
+    state.resolvers.length = 0;
+    state.resolvers.push(resolver({ supplies: 'pid', kind: 'licensed-property-search' }));
+    expect((await councilsNow()).find((c) => c.id === 'WyreCouncil')!.addressSearch).toBe(false);
+    // A council that needs two references (Crawley) is not finished by an address list that supplies only one.
+    state.resolvers.length = 0;
+    state.resolvers.push(resolver());
+    const now = await councilsNow();
+    expect(now.find((c) => c.id === 'WyreCouncil')!.addressSearch).toBe(true);
+    expect(now.find((c) => c.id === 'GloucesterCityCouncil')!.addressSearch).toBe(true);
+    expect(now.find((c) => c.id === 'CrawleyBoroughCouncil')!.addressSearch).toBe(false);
+    // A council's own number (a PID) is never filled from a national search.
+    expect(now.find((c) => c.id === 'NewarkAndSherwoodDC')!.addressSearch).toBe(false);
+    expect(now.find((c) => c.id === 'AberdeenCityCouncil')!.addressSearch).toBe(false);
+  });
+
+  it('lists only usable, de-duplicated IDs, and the helper fetches the dates for the one chosen, unchanged', async () => {
+    await setUp();
+    councilState(t.app).resolvers.push(resolver());
+    const found = await search('WyreCouncil');
+    expect(found.status).toBe(200);
+    expect(found.body).toEqual([
+      { id: '100000000001', label: '1 Example Road' },
+      { id: '100000000002', label: '2 Example Road' },
+    ]);
+    nextCheck();
+    expect((await check({ councilId: 'WyreCouncil', uprn: found.body[1].id, addressLabel: found.body[1].label })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--uprn=100000000002', '--skip_get_url']);
+    // The picked ID is held to the same rule as a typed one.
+    nextCheck();
+    expect((await checkRaw({ councilId: 'WyreCouncil', uprn: 'not a uprn' })).status).toBe(400);
+  });
+
+  it('a council’s own address list can supply that council’s own number (Newark), and a failing resolver says why without saving anything', async () => {
+    await setUp();
+    const state = councilState(t.app);
+    state.resolvers.push(resolver({ kind: 'council-address-list', supplies: 'pid', councils: ['NewarkAndSherwoodDC'], resolve: async () => [{ id: '100000000009', label: 'A property' }] }));
+    const list = await councilsNow();
+    expect(list.filter((c) => c.addressSearch).map((c) => c.id)).toEqual(['NewarkAndSherwoodDC']);
+    const found = await search('NewarkAndSherwoodDC');
+    expect(found.body).toEqual([{ id: '100000000009', label: 'A property' }]);
+    nextCheck();
+    expect((await check({ councilId: 'NewarkAndSherwoodDC', uprn: found.body[0].id })).body.ok).toBe(true);
+
+    state.resolvers.length = 0;
+    state.resolvers.push(
+      resolver({
+        resolve: async () => {
+          throw new LookupFailure('site', 'AA1 1AA https://secret.example/?uprn=100000000001');
+        },
+      }),
+    );
+    nextCheck();
+    const failed = await search('WyreCouncil');
+    expect(failed.status).toBe(502);
+    expect(failed.body.error).toBe('council_site');
+    expect(JSON.stringify(failed.body)).not.toMatch(/AA1|secret|100000000001/);
+  });
+});
+
+/* ─────────────────────────────── Saved connections ───────────────────────────── */
+
+describe('council bins: connections saved by earlier versions', () => {
+  /** Save through the routes (so bins, mappings and dates are real), then make the saved row look like an older version's. */
+  async function saved(row: Partial<Record<'council_id' | 'council_name' | 'postcode' | 'house_number' | 'uprn' | 'url', string>>) {
+    expect((await save({ ...ABERDEEN, createMissing: true })).status).toBe(200);
+    const sets = Object.keys(row).map((k) => `${k} = @${k}`);
+    if (sets.length > 0) t.app.db.prepare(`UPDATE home_council SET ${sets.join(', ')} WHERE id = 1`).run(row);
+  }
+
+  it('refreshes a connection that is still safe, exactly as before', async () => {
+    await setUp();
+    await saved({});
+    const before = await status();
+    advance(DAY);
+    expect(await tick()).toBe('refreshed');
+    expect(lookups()).toHaveLength(2);
+    expect((await status()).connection!.mappings).toEqual(before.connection!.mappings);
+  });
+
+  it('Crawley saved with its UPRN and USRN keeps refreshing with both', async () => {
+    await setUp();
+    await saved({ council_id: 'CrawleyBoroughCouncil', council_name: 'Crawley', uprn: '100000000001', house_number: '10000001' });
+    const s = (await status()).connection!;
+    expect(s).toMatchObject({ details: [{ label: 'UPRN', value: '100000000001' }, { label: 'USRN', value: '10000001' }], review: { state: 'ok', held: false } });
+    advance(DAY);
+    expect(await tick()).toBe('refreshed');
+    expect(lastArgs()).toEqual(['--number=10000001', '--uprn=100000000001', '--skip_get_url']);
+  });
+
+  it('Blackpool saved with all three boxes now asks with the postcode and UPRN only', async () => {
+    await setUp();
+    await saved({ council_id: 'BlackpoolCouncil', council_name: 'Blackpool', postcode: MAN_PC, house_number: '61', uprn: '100000000001' });
+    advance(DAY);
+    expect(await tick()).toBe('refreshed');
+    expect(lastArgs()).toEqual(['--postcode=AA1 1AA', '--uprn=100000000001', '--skip_get_url']);
+  });
+
+  it('Tamworth saved with a UPRN-length number keeps refreshing, and the household is asked to look', async () => {
+    await setUp();
+    await saved({ council_id: 'TamworthBoroughCouncil', council_name: 'Tamworth Borough', uprn: '100000000001' });
+    expect((await status()).connection!.review).toMatchObject({ state: 'reconfirm', held: false });
+    advance(DAY);
+    expect(await tick()).toBe('refreshed');
+    expect(lastArgs()).toEqual(['--uprn=100000000001', '--skip_get_url']);
+  });
+
+  it('Fenland saved with a postcode is not refreshed: the dates and bins stay, and nothing is asked', async () => {
+    await setUp();
+    await saved({ council_id: 'FenlandDistrictCouncil', council_name: 'Fenland', postcode: MAN_PC, uprn: '10000' });
+    const before = (await status()).connection!;
+    expect(before.review).toMatchObject({ state: 'reconfirm', held: true });
+    const binsBefore = await allBins();
+    const upcomingBefore = await upcoming();
+    advance(DAY);
+    const asked = lookups().length;
+    expect(await tick()).toBe('failed');
+    expect(lookups()).toHaveLength(asked); // the council was not asked
+    const after = (await status()).connection!;
+    expect(after.lastError).toMatchObject({ reason: 'reconfirm' });
+    expect(after.collections).toEqual(before.collections);
+    expect(after.mappings).toEqual(before.mappings);
+    expect(await allBins()).toEqual(binsBefore);
+    expect(await upcoming()).toEqual(upcomingBefore);
+    // Choosing the property again clears the hold.
+    const fixed = await save({ councilId: 'FenlandDistrictCouncil', uprn: '10000', createMissing: true });
+    expect(fixed.status).toBe(200);
+    expect(fixed.body.connection).toMatchObject({ postcode: '', review: { state: 'ok', held: false }, lastError: null });
+  });
+
+  it('Gloucester saved without a UPRN, and Wyre saved with a postcode as its UPRN, are held rather than guessed', async () => {
+    await setUp({ webdriver: 'http://selenium:4444' });
+    await saved({ council_id: 'GloucesterCityCouncil', council_name: 'Gloucester', postcode: MAN_PC, house_number: '111', uprn: '' });
+    advance(DAY);
+    expect(await tick()).toBe('failed');
+    expect(lookups()).toHaveLength(1); // only the save's own check
+    expect((await status()).connection).toMatchObject({ review: { held: true }, lastError: { reason: 'reconfirm' } });
+    t.app.db.prepare("UPDATE home_council SET council_id = 'WyreCouncil', council_name = 'Wyre', postcode = '', house_number = '', uprn = 'AA11AA' WHERE id = 1").run();
+    advance(7 * HOUR);
+    expect(await tick()).toBe('failed');
+    expect(lookups()).toHaveLength(1);
+    expect((await status()).connection!.review.message).toMatch(/Your dates are unchanged/);
+  });
+
+  it('a failed look-up keeps the previous dates and mappings, and a failed re-save changes nothing', async () => {
+    await setUp();
+    await saved({});
+    const before = (await status()).connection!;
+    setScenario({ run: { exit: 1, stderr: TRACEBACK("requests.exceptions.ConnectionError: HTTPSConnectionPool(host='x', port=443)") } });
+    advance(DAY);
+    expect(await tick()).toBe('failed');
+    const after = (await status()).connection!;
+    expect(after.lastError).toMatchObject({ reason: 'site' });
+    expect(after.collections).toEqual(before.collections);
+    expect(after.mappings).toEqual(before.mappings);
+    nextCheck();
+    const refused = await save({ councilId: 'WyreCouncil', uprn: '100000000001' });
+    expect(refused.status).toBe(502);
+    expect((await status()).connection).toMatchObject({ councilId: 'AberdeenCityCouncil', mappings: before.mappings });
+  });
+
+  it('only the adult who checked can have that check reused by a save', async () => {
+    await setUp();
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    expect((await check(ABERDEEN)).body.ok).toBe(true);
+    expect(lookups()).toHaveLength(1);
+    expect((await as(sam.cookie, 'PUT', '/api/bins/council', { ...ABERDEEN, createMissing: true })).status).toBe(200);
+    expect(lookups()).toHaveLength(2); // asked again: the check belonged to someone else
+    // Children and displays see neither the address nor the review detail.
+    const child = await t.addMember({ name: 'Robin', role: 'child' });
+    const seen = (await as(child.cookie, 'GET', '/api/bins/council')).body as CouncilStatusPlus;
+    expect(seen.connection).toMatchObject({ uprn: '', details: [] });
+    expect(seen.drift).toBeNull();
+  });
+});
+
+/* ───────────────────────────── Nothing in logs ─────────────────────────────── */
+
+describe('council bins: what reaches a log', () => {
+  const SECRETS = ['AA9 9AA', 'AA99AA', '100000000099', 'Acorn Road', 'secret-council.example', 'pid=424242'];
+
+  it('never contains the postcode, property number, street or web address, even when the helper’s error text does', async () => {
+    const text = `ValueError: UPRN 100000000099 was not offered for postcode AA9 9AA at 12 Acorn Road. Gloucester returned 3 address(es); see https://secret-council.example/bins?pid=424242`;
+    await setUp({ webdriver: 'http://selenium:4444', helper: { run: { exit: 1, stderr: TRACEBACK(text) } } });
+    const seen: unknown[] = [];
+    for (const level of ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const) vi.spyOn(t.app.log, level).mockImplementation(((...a: unknown[]) => void seen.push(a)) as never);
+    const res = await check({ councilId: 'GloucesterCityCouncil', postcode: 'AA9 9AA', uprn: '100000000099' });
+    expect(res.body).toMatchObject({ ok: false, failure: { reason: 'address' } });
+    expect(seen.length).toBeGreaterThan(0); // something was logged: the reason and the council, which is fine
+    for (const secret of SECRETS) {
+      expect(JSON.stringify(seen), secret).not.toContain(secret);
+      expect(JSON.stringify(res.body), secret).not.toContain(secret);
+    }
+    expect(safeErrorSummary(TRACEBACK(text))).toBe('ValueError');
+    expect(safeErrorSummary(TRACEBACK('requests.exceptions.HTTPError: 503 Server Error: Service Unavailable for url: https://secret-council.example/x'))).toBe('requests.exceptions.HTTPError HTTP 503');
+    expect(safeErrorSummary('')).toBe('no readable error');
+  });
+
+  it('does not log a provider’s unexpected error text either', async () => {
+    await setUp();
+    const seen: unknown[] = [];
+    vi.spyOn(t.app.log, 'warn').mockImplementation(((...a: unknown[]) => void seen.push(a)) as never);
+    const state = councilState(t.app);
+    state.resolvers.push({
+      id: 'x',
+      kind: 'licensed-property-search',
+      supplies: 'uprn',
+      permitted: () => true,
+      resolve: async () => {
+        throw new TypeError('Failed to parse URL from https://secret-council.example/?postcode=AA9%209AA');
+      },
+    });
+    nextCheck();
+    expect((await t.api('POST', '/api/bins/council/addresses', { councilId: 'WyreCouncil', postcode: 'AA9 9AA' })).status).toBe(502);
+    expect(JSON.stringify(seen)).not.toMatch(/secret-council|AA9/);
+  });
+});
+
+/* ──────────────────────── Failure kinds and where it runs ─────────────────────── */
+
+describe('council bins: telling failures apart', () => {
+  it('names a rate limit, an outage, a changed page and a page with no dates differently', async () => {
+    await setUp({
+      helper: {
+        byCouncil: {
+          AberdeenCityCouncil: { exit: 1, stderr: TRACEBACK('requests.exceptions.HTTPError: 429 Client Error: Too Many Requests for url: https://example.gov.uk') },
+          LeedsCityCouncil: { exit: 1, stderr: TRACEBACK('requests.exceptions.HTTPError: 503 Server Error: Service Unavailable for url: https://example.gov.uk') },
+          ManchesterCityCouncil: { exit: 1, stderr: TRACEBACK("AttributeError: 'NoneType' object has no attribute 'find_all'") },
+          BristolCityCouncil: { exit: 1, stderr: TRACEBACK('ValueError: No valid collection dates found in API response') },
+        },
+      },
+    });
+    const reason = async (body: Record<string, unknown>) => {
+      nextCheck();
+      const res = await check(body);
+      return res.body.ok ? 'ok' : res.body.failure.reason;
+    };
+    expect(await reason(ABERDEEN)).toBe('rate_limit');
+    expect(await reason({ councilId: 'LeedsCityCouncil', uprn: '1' })).toBe('site');
+    expect(await reason({ councilId: 'ManchesterCityCouncil', uprn: '1' })).toBe('changed');
+    expect(await reason({ councilId: 'BristolCityCouncil', uprn: '1' })).toBe('no_dates');
+    const { failureMessage } = await import('./council/types.js');
+    expect(failureMessage('rate_limit', 'Aberdeen City')).toBe("Aberdeen City's website asked Homewick to slow down. It will try again later.");
+    expect(failureMessage('restricted', 'Aberdeen City')).toMatch(/Homewick Cloud limits which websites/);
+    expect(failureMessage('reconfirm', 'Aberdeen City')).toMatch(/choose your property again/);
+  });
+
+  it('on Homewick Cloud a missing helper is a restriction, not an install step', async () => {
+    await setUp({ helper: null });
+    expect((await check(ABERDEEN)).body).toMatchObject({ ok: false, failure: { reason: 'not_installed' } });
+    (t.app.config as { cloud: unknown }).cloud = { installationId: '6f1c2a4e-1b2c-4d5e-8f90-123456789abc', licenceFile: 'x', statusFile: 'y' };
+    nextCheck();
+    expect((await check(ABERDEEN)).body).toMatchObject({ ok: false, failure: { reason: 'restricted' } });
+    expect((await status()).hosting).toBe('cloud');
+    expect((await save({ ...ABERDEEN, createMissing: true })).body).toMatchObject({ error: 'council_restricted' });
+  });
+
+  it('warns an admin when the installed helper’s list differs from the bundled one', async () => {
+    const site = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-drift-'));
+    try {
+      const pkg = path.join(site, 'uk_bin_collection');
+      fs.mkdirSync(path.join(pkg, 'tests'), { recursive: true });
+      fs.mkdirSync(path.join(site, 'uk_bin_collection-9.9.9.dist-info'));
+      const doc: Record<string, unknown> = {
+        WyreCouncil: { wiki_name: 'Wyre', url: 'https://www.wyre.gov.uk/', postcode: 'AA1 1AA', skip_get_url: true },
+        BrandNewCouncil: { wiki_name: 'Brand New', url: 'https://new.example.gov.uk', uprn: '1', skip_get_url: true },
+      };
+      for (let i = 0; i < 24; i++) doc[`Filler${i}Council`] = { wiki_name: `Filler ${i}`, url: 'https://filler.example.gov.uk', postcode: 'AA1 1AA' };
+      fs.writeFileSync(path.join(pkg, 'tests', 'input.json'), JSON.stringify(doc));
+      await setUp({ helper: { packageDir: pkg, run: { stdout: USUAL } } });
+      const s = await status();
+      expect(s.drift).toMatchObject({ bundledVersion: '0.173.9', installedVersion: '9.9.9', added: expect.arrayContaining(['BrandNewCouncil']), changed: ['WyreCouncil'], reviewedAffected: expect.arrayContaining(['WyreCouncil']) });
+      expect(s.drift!.removed.length).toBe(350);
+      // A drifted council keeps its reviewed rules (with the date and release they were read against); it is not silently re-derived.
+      const wyre = (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body.find((c) => c.id === 'WyreCouncil')!;
+      expect(wyre.capability.review.level).toBe('reviewed');
+    } finally {
+      fs.rmSync(site, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ──────────────────── Independence from the forecast and location ─────────────────── */
+
+describe('council bins: weather, location and bins do not depend on each other', () => {
+  const stubForecast = (works = true) => {
+    const hours = Array.from({ length: 24 }, (_, h) => `2026-12-06T${String(h).padStart(2, '0')}:00`);
+    const body = {
+      utc_offset_seconds: 0,
+      timezone: 'Europe/London',
+      current: { time: '2026-12-06T14:15', temperature_2m: 8, apparent_temperature: 6, relative_humidity_2m: 80, weather_code: 61, wind_speed_10m: 17, is_day: 1 },
+      hourly: { time: hours, temperature_2m: hours.map(() => 7), precipitation_probability: hours.map(() => 10), weather_code: hours.map(() => 3), is_day: hours.map(() => 1) },
+      daily: {
+        time: ['2026-12-06'],
+        weather_code: [3],
+        temperature_2m_max: [9],
+        temperature_2m_min: [3],
+        precipitation_probability_max: [20],
+        precipitation_sum: [0.2],
+        wind_speed_10m_max: [14],
+        sunrise: ['2026-12-06T08:00'],
+        sunset: ['2026-12-06T16:00'],
+        uv_index_max: [0.8],
+      },
+    };
+    const mock = vi.fn(async () => {
+      if (!works) throw new TypeError('fetch failed');
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  };
+  const settings = async () => (await t.api<HouseholdSettings>('GET', '/api/settings')).body;
+  const where = (s: HouseholdSettings) => ({ locationName: s.locationName, latitude: s.latitude, longitude: s.longitude, postcode: s.postcode });
+  const forecast = async () => (await t.api<WeatherForecast>('GET', '/api/weather')).body;
+
+  it('a failed council check, save or refresh never touches the saved location or the forecast', async () => {
+    await setUp({ weather: true, helper: { run: { exit: 1, stderr: TRACEBACK('ValueError: Invalid UPRN. Please check the provided UPRN.') } } });
+    stubForecast();
+    const home = where(await settings());
+    expect(home.locationName).toBe('Bristol');
+    const w1 = await forecast();
+    expect(w1.available).toBe(true);
+
+    expect((await check(ABERDEEN)).body).toMatchObject({ ok: false });
+    nextCheck();
+    expect((await save({ ...ABERDEEN, createMissing: true })).status).toBe(502);
+    expect((await t.api('POST', '/api/bins/council/refresh')).status).toBe(404);
+    expect(where(await settings())).toEqual(home);
+    const w2 = await forecast();
+    expect(w2.available).toBe(true);
+    expect(w2.locationName).toBe('Bristol');
+
+    // Even with a saved connection that is failing every night.
+    setScenario({ run: { stdout: USUAL } });
+    nextCheck();
+    expect((await save({ ...ABERDEEN, createMissing: true })).status).toBe(200);
+    setScenario({ run: { exit: 1, stderr: TRACEBACK("requests.exceptions.ConnectionError: HTTPSConnectionPool(host='x', port=443)") } });
+    advance(DAY);
+    expect(await tick()).toBe('failed');
+    expect(where(await settings())).toEqual(home);
+    at(NOW);
+    expect((await forecast()).available).toBe(true);
+  });
+
+  it('changing the forecast area never moves, refreshes or rewrites an existing bin connection', async () => {
+    await setUp({ weather: true });
+    stubForecast();
+    expect((await save({ ...BURY, createMissing: true })).status).toBe(200);
+    const before = (await status()).connection!;
+    const asked = lookups().length;
+    const moved = await t.api<HouseholdSettings>('PATCH', '/api/settings', { locationName: 'Leeds', latitude: 53.8, longitude: -1.55, postcode: 'AA2 2AA' });
+    expect(moved.status).toBe(200);
+    expect(where(await settings())).toEqual({ locationName: 'Leeds', latitude: 53.8, longitude: -1.55, postcode: 'AA2 2AA' });
+    const after = (await status()).connection!;
+    expect(after).toEqual(before);
+    expect(after).toMatchObject({ postcode: 'BL9 0SW', houseNumber: '3' }); // the bin connection kept its own address
+    expect(lookups()).toHaveLength(asked); // and nobody asked the council about the new area
+    advance(DAY);
+    expect(await tick()).toBe('refreshed');
+    expect(lastArgs()).toEqual(expect.arrayContaining(['--postcode=BL9 0SW', '--number=3'])); // still the same property
+    expect((await forecast()).locationName).toBe('Leeds');
+  });
+
+  it('bin look-ups keep working while the forecast provider is down', async () => {
+    await setUp({ weather: true });
+    stubForecast(false);
+    expect((await forecast()).available).toBe(false);
+    expect((await check(ABERDEEN)).body.ok).toBe(true);
+    nextCheck();
+    expect((await save({ ...ABERDEEN, createMissing: true })).status).toBe(200);
+    advance(DAY);
+    expect(await tick()).toBe('refreshed');
+    expect((await upcoming()).length).toBeGreaterThan(0);
+  });
+
+  it('a household with no helper and an unsupported council can still set up and keep bins by hand', async () => {
+    await setUp({ helper: null });
+    expect((await check(ABERDEEN)).body).toMatchObject({ ok: false, failure: { reason: 'not_installed' } });
+    const bin = await t.api<Bin>('POST', '/api/bins', { name: 'Black bin', color: '#263238', icon: '🗑️', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-10' });
+    expect(bin.status).toBe(200);
+    expect((await upcoming()).length).toBeGreaterThan(0);
+    expect((await t.api('PATCH', '/api/settings', { locationName: 'Leeds', latitude: 53.8, longitude: -1.55 })).status).toBe(200);
+  });
+
+  it('on the Free edition the council routes are Plus, and bins by hand still work', async () => {
+    await setUp({ edition: 'free', helper: null });
+    for (const [method, url, body] of [
+      ['GET', '/api/bins/council', undefined],
+      ['POST', '/api/bins/council/check', ABERDEEN],
+      ['PUT', '/api/bins/council', { ...ABERDEEN, createMissing: true }],
+      ['POST', '/api/bins/council/addresses', { councilId: 'WyreCouncil', postcode: MAN_PC }],
+    ] as const) {
+      const res = await t.api<any>(method, url, body);
+      expect([method, url, res.status, res.body.error]).toEqual([method, url, 403, 'plus_required']);
+    }
+    expect(lookups()).toHaveLength(0);
+    const bin = await t.api<Bin>('POST', '/api/bins', { name: 'Black bin', color: '#263238', icon: '🗑️', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-10' });
+    expect(bin.status).toBe(200);
+    expect((await upcoming()).length).toBeGreaterThan(0);
+  });
 });

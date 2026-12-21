@@ -454,20 +454,31 @@ council's website works belongs to them.
 
 ### Switching on the helper
 
-**With Docker Compose** — set this in `.env`, then rebuild:
+**With Docker Compose** — use the ready-made image that includes the helper.
+Put this in `.env`, then pull and restart:
 
 ```sh
-COUNCIL_BINS=1
+HOMEWICK_VARIANT=-council
 ```
 
 ```sh
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-That build downloads the helper and the Python it needs. It adds roughly
-300 MB to the image and takes a few minutes (longer on a Raspberry Pi). Then
-go back to **Settings → Bin days**; if the list still says the helper is
-needed, press **Check again**.
+That image is about 300 MB bigger than the standard one. Then go back to
+**Settings → Bin days**; if the list still says the helper is needed, press
+**Check again**.
+
+**Building Homewick from its source yourself** — only then is `COUNCIL_BINS=1`
+the switch: it is a build argument (`docker build --build-arg COUNCIL_BINS=1 -t homewick .`),
+not something to put in `.env` for the ready-made image. The build downloads
+the helper and the Python it needs and takes a few minutes (longer on a
+Raspberry Pi).
+
+**Homewick Cloud** does not run the helper, and its restricted network does not
+let a household's server reach council websites, so the set-up screen says so
+instead of asking you to install anything. Bins by hand always work.
 
 **Without Docker (Route B in [INSTALL.md](INSTALL.md))** — the helper needs
 Python 3.12 or newer (`python3 --version`; Debian 13, Ubuntu 24.04 and newer
@@ -492,9 +503,9 @@ To use one, give the helper a browser to drive:
 
 1. In `compose.yaml`, uncomment the `selenium` service (it is under
    "Optional: a web browser for council bin days").
-2. In `.env`, set `COUNCIL_BINS=1` and
+2. In `.env`, set `HOMEWICK_VARIANT=-council` (if it is not already) and
    `COUNCIL_BINS_WEBDRIVER=http://selenium:4444`.
-3. `docker compose up -d --build`
+3. `docker compose pull` and `docker compose up -d`
 
 The browser is a separate container of about 1 GB that uses several hundred MB
 of memory while a look-up runs, so it is a lot to ask of a small Raspberry Pi.
@@ -502,6 +513,63 @@ It publishes no ports, and should stay that way: anything that can reach it
 can use the browser. Without Docker, any Selenium server will do — put its
 address in `COUNCIL_BINS_WEBDRIVER`. One council (Midlothian) needs a browser
 with a visible window on the server itself, which Homewick does not support.
+
+### Setting it up: what each council asks for
+
+Councils do not all identify a property the same way. Homewick keeps a reviewed
+table of what each one needs (`packages/shared/src/council.ts`), and the set-up
+screen asks for exactly that, with the council's own names for each number:
+
+- a **UPRN** (the national number for a property, up to 12 digits);
+- a **UPRN and a USRN** (the number for your street), both required (Crawley);
+- a council's **own reference**: a nine-digit property reference (Tamworth), a
+  PremiseID (Fenland) or a property ID (Newark and Sherwood). These are not
+  UPRNs and a UPRN finder will not give them to you;
+- a postcode and **house name or number**, where a council matches on those;
+- the **web address of your own bin-day page**, only ever on the council's own site.
+
+The steps are the same everywhere: choose your council; use your household's
+postcode if you tap to say so, or type another; choose your property when the
+screen can offer a list (it cannot yet: see below); press **Check** to see the
+dates the council actually lists; then confirm and save. Nothing is saved
+before the last step, and nothing in the set-up ever changes your weather
+location, or the other way round. You can always add bins by hand instead.
+
+Homewick never picks a property for you. If it cannot be sure which property is
+yours it asks you to type or choose it, and it will not guess a UPRN, take the
+first match from a list, or accept a partial match.
+
+**Which councils have been checked.** Seven councils (Wyre, Blackpool,
+Crawley, Gloucester, Tamworth, Fenland, Newark and Sherwood) were read, by hand, against
+the helper's own code for version 0.173.9, and their rules are exact. The
+other 344 are marked on screen as not checked one by one: Homewick asks for
+the boxes the list shows and cannot say more. **No council has been checked
+against its own website yet**, so the screen never says a council is
+"supported", only what was checked and when. The full per-council picture is in
+[docs/reports/council-coverage.md](reports/council-coverage.md).
+
+**Address lists.** A button to choose your property from a list appears only
+when something that is allowed on your server can supply the right kind of number
+for your council. Nothing does today. Looking up a UPRN from a postcode needs a
+licensed address service; none is built in, and nothing about it will be turned on
+without its terms being checked first. Until then you type the number yourself
+(each box says where to find it).
+
+**Saved connections from earlier versions** keep working. If Homewick can no
+longer be sure a saved property is the right one (for example a connection
+saved with only a postcode where the council would pick the first property at
+that postcode), it stops asking the council, keeps the dates it has, and asks
+you to choose the property again.
+
+**When the helper and Homewick disagree.** If the helper on your server is a
+different version from the one Homewick's rules were checked against, or its own
+list describes a council differently, an admin sees a note under **Settings →
+Bin days**.
+
+**Checking a council yourself.** `server/scripts/council-smoke-check.ts` asks one
+council about one property, by hand, so that a person with permission can compare the dates
+with the council's own site. It is not part of the tests and runs nowhere
+automatically. See the comments at the top of the file.
 
 ### What is sent, and to whom
 
@@ -557,7 +625,12 @@ The helper's volunteers usually catch up with a changed website within days.
 To get their fix, update the helper:
 
 ```sh
-# Docker: rebuild without the saved copy, so the newest helper is downloaded
+# Docker, ready-made image: the helper's version is fixed for each Homewick release,
+# so pull the newest Homewick
+docker compose pull
+docker compose up -d
+
+# Docker, built from source: rebuild without the saved copy, so the newest helper is downloaded
 docker compose build --pull --no-cache
 docker compose up -d
 
