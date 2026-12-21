@@ -7,6 +7,7 @@ import { useClock, useToday } from '../time';
 import { WeatherIcon, WET } from '../WeatherIcon';
 import { SimulatedTag } from '../../demo';
 import { WeatherCredit } from '../../../ui/WeatherCredit';
+import { staleForecastNote } from '../../home/weatherAge';
 
 const deg = (n: number): string => `${Math.round(n)}°`;
 
@@ -34,7 +35,18 @@ export function WeatherNow({ forecast, className }: { forecast: WeatherForecast;
   const fmt = useTimeFormatter();
   const hourMs = useClock((m) => m - (m % 3_600_000));
   const now = forecast.current;
-  if (!now) return null;
+  const staleNote = staleForecastNote(forecast, new Date(hourMs), fmt);
+  if (!now) {
+    if (!staleNote) return null;
+    return (
+      <section className={clsx('wd-now', 'wd-now--stale', className)} aria-label="Weather now">
+        <div className="wd-now__text">
+          <p className="wd-now__stale">{staleNote}</p>
+          <WeatherCredit forecast={forecast} link={false} className="wd-now__credit" />
+        </div>
+      </section>
+    );
+  }
   const rain = rainOutlook(forecast, hourMs, fmt);
   const showFeels = Math.abs(now.feelsLike - now.temperature) >= 1.5;
   return (
@@ -55,6 +67,7 @@ export function WeatherNow({ forecast, className }: { forecast: WeatherForecast;
             <span>{rain.text}</span>
           </p>
         )}
+        {staleNote && <p className="wd-now__stale">{staleNote}</p>}
         <WeatherCredit forecast={forecast} link={false} className="wd-now__credit" />
       </div>
     </section>

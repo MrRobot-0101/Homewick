@@ -8,6 +8,7 @@ import type {
   WeatherHour,
   WeatherNow,
 } from '@homewick/shared';
+import { dataFetch } from '../../core/data-proxy.js';
 import type { Migration } from '../../core/types.js';
 import { localDate, nowIso, zonedToUtc } from '../../core/util.js';
 import { providerDefinition } from '../../core/providers/registry.js';
@@ -35,6 +36,13 @@ export const WEATHER_THROTTLED_MS = 15 * 60_000;
 export const WEATHER_TTL_MS = 30 * 60_000;
 /** After a failed fetch, wait this long before trying again (stale data is served meanwhile). */
 export const WEATHER_RETRY_MS = 2 * 60_000;
+/**
+ * A forecast this old has missed several refreshes (one every WEATHER_TTL_MS): it is still shown, but marked `stale`
+ * with its fetch time, and without the "now" conditions, which were only true when it was fetched.
+ */
+export const WEATHER_STALE_MS = 3 * 3_600_000;
+/** Past this, a forecast that couldn't be updated is not shown at all (only that it couldn't be updated). */
+export const WEATHER_MAX_AGE_MS = 24 * 3_600_000;
 const FORECAST_DAYS = 10;
 const HOUR_MS = 3_600_000;
 
@@ -411,7 +419,7 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
     const previous = cached(loc.key);
     const headers: Record<string, string> = { accept: 'application/json', 'user-agent': app.providers.userAgent() };
     if (previous?.lastModified) headers['if-modified-since'] = previous.lastModified;
-    const res = await globalThis.fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    const res = await dataFetch(url, { headers, signal: AbortSignal.timeout(10_000) });
     const fetchedAt = nowIso();
     const expiresHeader = res.headers.get('expires');
     const expires = expiresHeader && Number.isFinite(Date.parse(expiresHeader)) ? new Date(Date.parse(expiresHeader)).toISOString() : null;
@@ -450,17 +458,24 @@ export function createWeatherService(app: FastifyInstance): WeatherService {
   }
 
   function shape(data: StoredWeather, s: HouseholdSettings, loc: Location, now: number): WeatherForecast {
+    const age = now - Date.parse(data.fetchedAt);
+    // Not stale while the provider said its answer holds (MET Norway's Expires), nor when the time can't be read.
+    const stale = Number.isFinite(age) && age > WEATHER_STALE_MS && !(data.expiresAt && now < Date.parse(data.expiresAt));
+    // Too old to present as this week's weather: say only when it is from, so the page can say it couldn't update.
+    if (stale && age > WEATHER_MAX_AGE_MS) return { ...unavailable(s), fetchedAt: data.fetchedAt, stale: true };
     const today = localDate(loc.timezone, new Date(now));
     // The hour in progress counts as the first of the "next 24".
     const hourly = data.hours.filter((h) => Date.parse(h.time) > now - HOUR_MS).slice(0, 24);
     const daily = data.days.filter((d) => d.date >= today).slice(0, FORECAST_DAYS);
-    if (hourly.length === 0 && daily.length === 0) return unavailable(s); // cache too old to say anything about today
+    if (hourly.length === 0 && daily.length === 0) return { ...unavailable(s), ...(stale ? { fetchedAt: data.fetchedAt, stale: true } : {}) }; // cache too old to say anything about today
     return {
       available: true,
+      ...(stale ? { stale: true } : {}),
       locationName: s.locationName ?? '',
       units: loc.units,
       fetchedAt: data.fetchedAt,
-      current: data.current,
+      // "Now" was measured when the forecast was fetched: hours later it isn't now any more.
+      current: stale ? null : data.current,
       hourly,
       daily,
       attribution: attributionOf(data.provider ?? loc.provider),

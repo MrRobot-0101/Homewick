@@ -24,13 +24,24 @@
   use this device's location once (it asks first, and is rounded to about a kilometre).
 - **Your location and your forecast are kept apart.** The location saves even when the forecast is down. If a
   change fails, the previous location stays and the page says so. A forecast for the old place is never shown under
-  the new name, and a forecast that has not been renewed for a while shows when it was last updated.
+  the new name, and a forecast that could not be renewed says when it is from.
 - **Postcode stays optional.** Searching by a different postcode offers to save it as the household postcode; it is
   never changed without the tick.
 - **Fixed:** a place typed in setup but not chosen could be saved as a name with no position, which gave no weather.
   A failed search could be remembered as "nothing found" for a day. Only a town or postcode is ever sent to the
   place search; anything that looks like a street address is stopped first. Server logs no longer include what was
   searched for.
+
+**Weather, postcodes and bank holidays on Homewick Cloud**
+
+- **A way out for Cloud households.** Cloud households have no direct internet access, so the forecast, postcode
+  search and bank holidays could not be fetched. They can now go through a relay on the cloud server that only
+  allows those services, once the operator turns it on. Council bin days use the same relay for the council sites the
+  operator allows. Self-hosted servers are unchanged: they keep connecting directly. (Operators: set
+  `HOMEWICK_DATA_PROXY=http://host:port` only if your server reaches these services through a CONNECT proxy.)
+- **An old forecast says it's old.** If the forecast couldn't be updated for over three hours, Today and the wall
+  display say when it's from ("Forecast from Tue 14:15 — couldn't update") and stop showing its "now". After a day
+  it isn't shown at all, only that it couldn't update since then. Ember says so too.
 
 **Calendar colours**
 

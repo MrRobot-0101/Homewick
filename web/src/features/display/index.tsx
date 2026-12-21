@@ -89,6 +89,7 @@ import { SuggestionsPanel } from './panels/Suggestions';
 import { TodayPanel } from './panels/Today';
 import { UpcomingPanel } from './panels/Upcoming';
 import { WeatherDays, WeatherNow, WeatherPanel } from './panels/Weather';
+import { displayableForecast } from '../home/weatherAge';
 import './display.css';
 
 /** Used only when settings cannot be loaded at all (mirrors the server default). */
@@ -98,10 +99,6 @@ const NO_EVENTS: EventOccurrence[] = [];
 const NO_AGENDA: AgendaItem[] = [];
 const NO_HOLIDAYS: Holiday[] = [];
 
-function usableForecast(f: WeatherForecast | undefined): WeatherForecast | null {
-  if (!f || !f.available || !f.current) return null;
-  return { ...f, hourly: Array.isArray(f.hourly) ? f.hourly : [], daily: Array.isArray(f.daily) ? f.daily : [] };
-}
 
 /* ───────── Which layout is showing ───────── */
 
@@ -171,7 +168,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
   const smartHome = useDisplaySmartHome(on('home') && homeAssistant);
   const pets = useDisplayPets(on('pets'));
 
-  const forecast = usableForecast(weather.data);
+  const forecast = displayableForecast(weather.data);
   const eventList = events.data ?? NO_EVENTS;
   const holidayList = holidays.data ?? NO_HOLIDAYS;
   const binList = (bins.data ?? []).filter((c) => c.date >= today && c.bins?.length);
