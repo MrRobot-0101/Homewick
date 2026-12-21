@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CollectionNote } from '@homewick/shared';
 import { CollectionNotes } from './CollectionNotes';
 
-const moved: CollectionNote = { kind: 'council_moved', text: 'Wyre’s festive notice says collections due on Friday 25 December will be made on Thursday 24 December.', url: 'https://example.invalid/notice', originalDate: '2026-12-25' };
+const moved: CollectionNote = { kind: 'council_moved', text: 'Wyre’s notice of changed collection days says collections due on Friday 25 December will be made on Thursday 24 December.', url: 'https://example.invalid/notice', originalDate: '2026-12-25' };
 const bank: CollectionNote = { kind: 'bank_holiday', text: 'Christmas Day is a bank holiday. Check your council’s website.', url: null };
 
 describe('CollectionNotes', () => {

@@ -261,7 +261,7 @@ export function evaluateNotice(notice: StoredNotice, date: IsoDate): { kind: 'mo
 /** The sentence a household reads. */
 export function describeVerdict(src: Pick<NoticeSource, 'shortName'>, date: IsoDate, verdict: { kind: 'moved'; to: IsoDate } | { kind: 'unclear' }): string {
   if (verdict.kind === 'moved') {
-    return `${src.shortName}'s festive notice says collections due on ${longDate(date)} will be made on ${longDate(verdict.to)}. ${src.shortName}'s page for your address still shows the ${ordinal(dayOfMonth(date))}.`;
+    return `${src.shortName}'s notice of changed collection days says collections due on ${longDate(date)} will be made on ${longDate(verdict.to)}. ${src.shortName}'s page for your address still shows the ${ordinal(dayOfMonth(date))}.`;
   }
   return `${src.shortName} has published changes around these dates and Homewick can't tell which applies to you. Check ${src.shortName}'s notice before you put bins out.`;
 }

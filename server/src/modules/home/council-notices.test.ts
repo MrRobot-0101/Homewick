@@ -148,7 +148,7 @@ describe('official notices on the upcoming collections', () => {
     expect(moved.originalDate).toBe('2026-12-25');
     expect(moved.binNames!.sort()).toEqual(['Blue bin', 'Food caddy']);
     expect(moved.text).toBe(
-      "Wyre's festive notice says collections due on Friday 25 December will be made on Thursday 24 December. Wyre's page for your address still shows the 25th.",
+      "Wyre's notice of changed collection days says collections due on Friday 25 December will be made on Thursday 24 December. Wyre's page for your address still shows the 25th.",
     );
     expect(moved.url).toBe(WYRE_NOTICE_URL);
 
@@ -274,7 +274,7 @@ describe('official notices on the upcoming collections', () => {
     expect(ids).not.toContain('bin:2026-12-25');
     expect(ids).toContain('bin:2026-12-24');
     const thursday = reminders.find((r) => r.id === 'bin:2026-12-24')!;
-    expect(thursday.body).toContain("Wyre's festive notice says collections due on Friday 25 December will be made on Thursday 24 December");
+    expect(thursday.body).toContain("Wyre's notice of changed collection days says collections due on Friday 25 December will be made on Thursday 24 December");
     expect(thursday.fireAt).toBe('2026-12-23T19:00:00.000Z'); // the evening before the SHOWN date
 
     const owner = await t.api<{ id: string }>('GET', '/api/members/me').catch(() => null);
