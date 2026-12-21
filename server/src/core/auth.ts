@@ -1051,7 +1051,7 @@ export function registerAuth(app: FastifyInstance): void {
   /** A device the household has approved for people (not a wall display), or a refusal saying why. */
   const memberDevice = (req: FastifyRequest): DeviceRow => {
     const here = req.homewickDevice;
-    if (!here) throw httpError(403, 'device_not_trusted', 'This device needs a parent’s approval before anyone can sign in here.');
+    if (!here) throw httpError(403, 'device_not_trusted', 'This device needs a family admin’s approval before anyone can sign in here.');
     if (here.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Sign in on your own phone or computer.');
     return here;
   };

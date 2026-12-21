@@ -2,6 +2,13 @@
 
 ## 0.9.8
 
+**Joining on a new phone**
+
+- **"Waiting for a parent" is now "Waiting for approval".** Every new phone, tablet or computer is approved once by
+  a family admin, whoever it belongs to. The screens used to say a parent had to approve it, which made a grown-up
+  joining the household look as if they were being treated as a child. They now say "family admin" throughout, and
+  explain that it is the same for everyone. Nothing about who can do what has changed.
+
 **Calendar colours**
 
 - **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24

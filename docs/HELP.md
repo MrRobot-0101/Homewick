@@ -34,10 +34,11 @@ them. Children's PINs are optional unless your household asks for them (4 to
 12 digits). Homewick won't accept easy ones such as `123456` or `000000`, or a
 family birthday, for grown-ups.
 
-**A new phone or tablet says "This device needs approval".** A parent approves
-every new device. Choose **Show a code for a parent** and ask a parent to type
+**A new phone or tablet says "This device needs approval".** A family admin
+approves every new device, whoever it belongs to, grown-up or child. Choose
+**Show a code for a family admin** and ask them to type
 the code in **Settings → Trusted devices**, or choose **Ask with my name and
-PIN** and a parent gets a notification.
+PIN** and the family admins get a notification.
 
 **Asked to "Please update your PIN"?** Type the PIN you use now; if it is too
 short or too easy, choose a new one. You stay signed in.
