@@ -1810,6 +1810,8 @@ describe('home: weather and location need no council', () => {
 
   describe('with no council helper, an unsupported council and on the Free edition', () => {
     it('still saves a location and shows the weather', async () => {
+      await setUp();
+      await t.close();
       t = await createTestApp({ edition: 'free' });
       // No council helper is installed, and a council that is not in the list cannot be connected.
       expect((await t.api('PUT', '/api/bins/council', { councilId: 'not-a-supported-council' })).status).toBe(403); // not part of the Free edition
