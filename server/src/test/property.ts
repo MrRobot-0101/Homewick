@@ -5,11 +5,9 @@
  *   PROPERTY_SEED=123 npm test -w server -- property      run with another seed
  *   PROPERTY_RUNS=2000 npm test -w server -- property     look much harder (the default keeps the suite quick)
  */
-import type { Parameters } from 'fast-check';
-
 export const PROPERTY_SEED = Number(process.env.PROPERTY_SEED) || 20260901;
 
 /** `runs` is how many cases to try by default; PROPERTY_RUNS replaces it. */
-export function property(runs: number): Parameters {
-  return { seed: PROPERTY_SEED, numRuns: Number(process.env.PROPERTY_RUNS) || runs, endOnFailure: false };
+export function property(runs: number): { seed: number; numRuns: number } {
+  return { seed: PROPERTY_SEED, numRuns: Number(process.env.PROPERTY_RUNS) || runs };
 }
