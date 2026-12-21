@@ -24,6 +24,7 @@ export function CollectionNotes({ notes, links = true, className }: { notes: Col
             {n.kind === 'council_moved' ? <CalendarClock size={16} /> : n.kind === 'council_unclear' ? <TriangleAlert size={16} /> : <Landmark size={16} />}
           </span>
           <span className="coll-note__body">
+            {n.kind !== 'bank_holiday' && n.binNames?.length ? <strong>{n.binNames.join(', ')}: </strong> : null}
             <span>{n.text}</span>
             {links && n.url && (
               <>
