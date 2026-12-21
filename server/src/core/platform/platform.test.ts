@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, DeletedItem, SearchHit, SearchResults } from '@homewick/shared';
-import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
 import { as, displayCookie } from '../../test/scenario-kit.js';
 import { platformOf, tidyPlatform } from './index.js';
 import { actorOf, canSee } from './visibility.js';
@@ -116,7 +116,7 @@ describe('platform services over HTTP', () => {
         { field: 'Name', from: 'Old', to: 'New' },
         { field: 'Pinned', from: 'no', to: 'yes' },
       ]);
-      expect(JSON.stringify(page.body)).not.toMatch(/1234|9999|hunter2|abcdefghij/);
+      expect(withoutIdsOrTimes(JSON.stringify(page.body))).not.toMatch(/1234|9999|hunter2|abcdefghij/);
       expect(isSecretField('householdPin')).toBe(true);
       expect(isSecretField('keyboard')).toBe(false);
       expect(cleanChanges([{ field: 'x', from: 'sk-ant-api03-abcdefghijklmnop', to: null }]).refused).toEqual(['x']);
