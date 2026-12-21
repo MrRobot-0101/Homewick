@@ -1,8 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 import type { TestServer } from './server.ts';
 
-/** The greeting on Today: proof that someone is signed in and the app has loaded. */
-export const todayGreeting = (page: Page) => page.getByRole('heading', { name: /^Good (morning|afternoon|evening)/ });
+/**
+ * The greeting on Today: proof that someone is signed in and the app has loaded. The words change with the time of
+ * day ("Hello" in the small hours) and on a birthday, so every form is matched and the tests pass at any hour.
+ */
+export const todayGreeting = (page: Page) =>
+  page.getByRole('heading', { level: 1, name: /^(Hello|Good (morning|afternoon|evening)|Happy birthday)/ });
 
 export interface Person {
   household: string;
