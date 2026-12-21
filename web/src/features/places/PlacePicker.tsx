@@ -186,7 +186,7 @@ export function PlacePicker({ initial, onClose, onPick }: { initial: EventPlace 
 
             {showMap && (
               <div className="place-mapwrap" ref={mapRef}>
-                <LazyPlaceMap pin={picked ? { lat: picked.lat, lon: picked.lon } : null} interactive onPin={movePin} status={status} className="place-map--picker" label="Map. Tap to place the pin, or drag it to move it." />
+                <LazyPlaceMap pin={picked ? { lat: picked.lat, lon: picked.lon } : null} interactive onPin={movePin} status={status} className="place-map--picker" label="Map. Tap to place the pin, or drag it to move it." unavailableNote="You can still search for a place above, or type it in the Where box." />
                 <p className="place-note muted">{picked ? 'Drag the pin, or tap the map, to be exact.' : 'Tap the map to drop a pin.'}</p>
               </div>
             )}

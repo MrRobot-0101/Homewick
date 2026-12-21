@@ -1,14 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
 import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
 import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { deviceLimitMessage } from '../../lib/deviceLimit';
 import { forgetJoinCode, readJoinCode } from '../../lib/joinCode';
-import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, toast, toastError } from '../../ui';
+import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { DemoBadge, SimulatedTag } from '../demo';
 import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/LocationPicker';
+import { askBeforeReplacing, whoWouldBeSignedOut } from './joinGuard';
 import './auth.css';
 
 export const AVATAR_OPTIONS = ['🦊', '🐻', '🦉', '🐙', '🦁', '🐼', '🦄', '🐢', '🐸', '🐧', '🦖', '🐝', '🌻', '🚀', '⚽', '🎸'];
@@ -321,7 +323,7 @@ interface InviteInfo {
 
 /** Opened from an invite link/QR, or a PIN reset link: /join?code=… */
 export function JoinPage() {
-  const { refresh } = useAuth();
+  const { refresh, me } = useAuth();
   const navigate = useNavigate();
   const [code] = useState(() => readJoinCode() ?? '');
   const invite = useQuery({
@@ -340,6 +342,20 @@ export function JoinPage() {
     document.title = 'Join · Homewick';
   }, []);
 
+  // Already signed in here as someone else: ask before the invite can sign them out. Cancel goes back to the app.
+  const signedOut = invite.data ? whoWouldBeSignedOut(me, invite.data.member?.id ?? null) : null;
+  const [agreed, setAgreed] = useState<{ replaceSession?: true } | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!signedOut || asked.current) return;
+    asked.current = true;
+    void askBeforeReplacing(signedOut, confirmDialog).then((answer) => {
+      if (answer) return setAgreed(answer);
+      forgetJoinCode();
+      navigate('/', { replace: true });
+    });
+  }, [signedOut, navigate]);
+
   if (invite.isLoading) return <LoadingBlock />;
   if (invite.isError || !invite.data) {
     const used = invite.error instanceof ApiRequestError && invite.error.code === 'invite_used';
@@ -352,6 +368,7 @@ export function JoinPage() {
       </AuthFrame>
     );
   }
+  if (signedOut && !agreed) return <LoadingBlock />;
   const existing = invite.data.member;
   const reset = invite.data.kind === 'reset';
   // Someone new joins as whatever the admin chose; the server decides it, this only shows it.
@@ -368,7 +385,7 @@ export function JoinPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const result = await api.post<JoinResult>('/api/auth/join', existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, ...(pin ? { pin } : {}) } });
+      const result = await api.post<JoinResult>('/api/auth/join', { ...(existing ? { code, ...(pin ? { pin } : {}) } : { code, member: { name: name.trim(), avatar, color, ...(pin ? { pin } : {}) } }), ...agreed });
       // On a device the household has not approved yet, the next page says a family admin has been asked. Every new
       // device is approved this way, whoever is joining, so the wording must not suggest the person is a child.
       if (!result.session) toast('Done. A family admin now needs to approve this phone.', 'success');
@@ -376,7 +393,9 @@ export function JoinPage() {
       await refresh();
       navigate('/', { replace: true });
     } catch (err) {
-      toastError(err);
+      const limit = deviceLimitMessage(err);
+      if (limit) toast(limit, 'error');
+      else toastError(err);
     } finally {
       setBusy(false);
     }
@@ -550,7 +569,9 @@ export function NewDevicePage() {
       setPin('');
       await refresh();
     } catch (err) {
-      toastError(err);
+      const limit = deviceLimitMessage(err);
+      if (limit) toast(limit, 'error');
+      else toastError(err);
       setPin('');
     } finally {
       setBusy(false);

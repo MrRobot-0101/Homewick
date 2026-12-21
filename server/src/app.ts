@@ -250,6 +250,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (err instanceof HttpError) {
       status = err.statusCode;
       body = { ...err.details, error: err.code, message: err.message };
+      if (typeof err.details?.retryAfterSeconds === 'number') reply.header('Retry-After', String(err.details.retryAfterSeconds));
     } else if (err instanceof ZodError) {
       status = 400;
       const first = err.issues[0];

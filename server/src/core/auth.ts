@@ -1184,9 +1184,15 @@ export function registerAuth(app: FastifyInstance): void {
   });
 
   app.post('/api/auth/join', { config: { public: true } }, async (req, reply): Promise<JoinResult> => {
-    const body = parse(z.object({ code: z.string().max(40), member: memberInput.optional(), pin: pinSchema.optional() }), req.body);
+    const body = parse(z.object({ code: z.string().max(40), member: memberInput.optional(), pin: pinSchema.optional(), replaceSession: z.boolean().optional() }), req.body);
     if (req.homewickDevice?.kind === 'display') throw httpError(403, 'display_device', 'This is a wall display. Open the link on your own phone or computer.');
     const inv = liveInvite(body.code);
+    // This device is already signed in as someone else: joining would sign them out here, so it only goes ahead when
+    // the request says the person agreed. Checked first, before anything is changed or any PIN is tried.
+    const signedInAs = req.auth?.memberId && req.auth.memberId !== inv.member_id ? memberRow(req.auth.memberId) : undefined;
+    if (signedInAs && body.replaceSession !== true) {
+      throw httpError(409, 'session_in_use', `This device is signed in as ${signedInAs.name}. Opening this invite would sign ${signedInAs.name} out here.`);
+    }
     // Someone's existing PIN is checked first, outside the transaction below, so a wrong one stays in the activity log.
     const invited = inv.member_id ? memberRow(inv.member_id) : undefined;
     if (invited && pinAsk(inv, invited) === 'existing') {

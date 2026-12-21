@@ -23,8 +23,9 @@ an app, show notifications, share location or accept photos from the share
 sheet. If you are still on `http://…:4000`, do the
 [HTTPS section of INSTALL.md](INSTALL.md#https-needed-for-phones) first, and
 set `PUBLIC_URL` so that the links and QR codes Homewick makes use the secure
-address. (If HTTPS really is not possible, the native Android app in
-[ANDROID.md](ANDROID.md) works over plain `http://`.)
+address. (If HTTPS really is not possible, the beta Android app described in
+[ANDROID.md](ANDROID.md) works over plain `http://`, but it is not published:
+you would build it yourself.)
 
 If you use Tailscale for HTTPS, install the Tailscale app on each phone and
 sign it in before going any further.
@@ -102,9 +103,10 @@ If Chrome only offers a plain shortcut with no "Install", the address is not
 Homewick updates itself: when a new version is installed on the server, phones
 pick it up within the hour or the next time the app is opened.
 
-There is also a small native Android app, for phones that cannot use the
-Chrome route or for families who want reminders that do not depend on Google's
-push service. It is described in [ANDROID.md](ANDROID.md).
+Installing from Chrome is the supported way on a phone. There is also a small
+beta Android app, for phones that cannot use the Chrome route. It is not
+published, so there is nothing to download; people who want it can build it
+themselves with the steps in [ANDROID.md](ANDROID.md).
 
 ## Behind a reverse proxy that needs a header (Pangolin, Cloudflare Access service tokens, etc.)
 

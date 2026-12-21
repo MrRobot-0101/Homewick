@@ -207,7 +207,7 @@ const BLOCKED_HELP = isNativeShell()
   : "Allow Location in this browser's site settings.";
 
 const UNSUPPORTED_HELP =
-  "Needs an https address or the Homewick app.";
+  "Needs an https address.";
 
 function SharingPanel() {
   const { me } = useAuth();

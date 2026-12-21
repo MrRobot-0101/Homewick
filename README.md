@@ -149,7 +149,9 @@ boxes, running without Docker, and running from source with Node.js 22.
 
 ## Android app
 
-The Android app is in development. For now, install Homewick from the browser: open your Homewick address in
+Installing from Chrome is the supported way on an Android phone. The Android app is a beta shell that is not
+published, and no release carries an APK; people who want it can build it themselves (see
+[docs/ANDROID.md](docs/ANDROID.md)). To install Homewick from the browser: open your Homewick address in
 Chrome, then menu → **Add to Home screen** → **Install**. On iPhone or iPad, use Safari → **Share** → **Add
 to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 

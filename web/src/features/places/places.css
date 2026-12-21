@@ -23,6 +23,10 @@
 .place-map--small { height: 170px; }
 .place-map--loading { display: grid; place-items: center; }
 .place-map--picker.place-map--loading { height: 320px; }
+.place-map__unavailable { position: absolute; inset: 0; z-index: 900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-3); text-align: center; background: var(--surface-2); color: var(--text-2); }
+.place-map__unavailable p { margin: 0; }
+.place-map__unavailable-title { font-weight: 600; color: var(--text); }
+.place-map__unavailable-note { font-size: var(--text-sm); }
 .place-map .leaflet-container { font: inherit; background: var(--surface-2); }
 .place-map .leaflet-control-zoom a { color: #21372d; }
 .place-credit { margin: 0; font-size: 0.75rem; color: var(--text-2); }
