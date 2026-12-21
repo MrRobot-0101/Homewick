@@ -66,3 +66,13 @@ describe('demo places', () => {
     expect(demoFixture(new URL('https://api.postcodes.io/random/postcodes'))).toBeNull();
   });
 });
+
+describe('demo place list (postcodes.io /places)', () => {
+  it('answers from the made-up places only, and says nothing found as null', async () => {
+    const { simulatedPlacesLookup } = await import('./demo-places.js');
+    const hit = simulatedPlacesLookup(new URL('https://api.postcodes.io/places?q=Larkmoor&limit=20')) as { result: { name_1: string; simulated: boolean }[] };
+    expect(hit.result.map((r) => r.name_1)).toEqual(['Larkmoor', 'Larkmoor Green']);
+    expect(hit.result.every((r) => r.simulated)).toBe(true);
+    expect((simulatedPlacesLookup(new URL('https://api.postcodes.io/places?q=Cardiff')) as { result: unknown }).result).toBeNull();
+  });
+});

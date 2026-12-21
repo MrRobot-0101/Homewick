@@ -100,7 +100,8 @@ export function explain(status: GeocodeStatus, serverMessage = ''): Explanation 
     case 'ok':
       return { title: '', retry: false, manual: false };
     case 'no-match':
-      return { title: 'Nothing found for that. Check the spelling, or try your postcode.', retry: false, manual: false };
+      // Where the place list answered (Great Britain only) the server says so, and that entering the position by hand always works.
+      return { title: serverMessage && /by hand/i.test(serverMessage) ? serverMessage : 'Nothing found for that. Check the spelling, or try your postcode.', retry: false, manual: false };
     case 'invalid':
       return { title: serverMessage || 'Type just your town or postcode.', retry: false, manual: false };
     case 'disabled':

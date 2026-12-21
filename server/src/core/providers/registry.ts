@@ -243,6 +243,31 @@ export const PROVIDERS: ProviderDefinition[] = [
     enabledByDefault: true,
   },
   {
+    id: 'postcodes-io-places',
+    label: 'Postcodes.io place names (Great Britain)',
+    category: 'geocoding',
+    homepage: 'https://postcodes.io/docs/place/query',
+    hosts: ['api.postcodes.io'],
+    licence: {
+      status: 'approved',
+      summary:
+        'Town and village search for the weather location, from postcodes.io\'s place-name endpoint (/places), which serves Ordnance Survey Open Names. Open Names is OS OpenData, which Ordnance Survey licenses under the Open Government Licence (commercial and non-commercial use allowed) and asks to be credited as \"Contains OS data © Crown copyright and database right [year]\" (OS copyright acknowledgements page, read 2026-12-21). ' +
+        'Great Britain only: Open Names has no Northern Ireland places, so a Northern Ireland town simply finds nothing. ' +
+        'Same host as the postcode lookup, so it adds no new outside destination. What leaves the server is the words typed into the search, only when someone presses Search; never the home\'s own position or who is searching.',
+      documentation: ['https://postcodes.io/docs/place/query', 'https://www.ordnancesurvey.co.uk/products/os-open-names', 'https://www.ordnancesurvey.co.uk/business-government/licensing-agreements/copyright-acknowledgements', 'docs/reports/town-search-options.md'],
+      reviewedOn: '2026-12-21',
+    },
+    permissions: { commercial: true, cloud: true, selfHosted: true, cache: true, cacheMaxMinutes: 24 * HOUR, redistribution: true, aiSummaries: true, spokenBriefings: true },
+    attribution: {
+      text: 'Place names: contains OS data © Crown copyright and database right 2026',
+      url: 'https://www.ordnancesurvey.co.uk/products/os-open-names',
+    },
+    rateLimit: { summary: 'No published hard limit; Homewick searches only when someone presses Search, caches answers for 24 hours and allows 30 uncached searches a minute per client.' },
+    requestIdentification: 'The Homewick User-Agent.',
+    enabledByDefault: true,
+    notes: 'Where Open-Meteo place search is not allowed (Homewick Cloud without an Open-Meteo subscription) this is the town search. On a self-hosted server it is the fallback when Open-Meteo finds nothing for a household in Great Britain.',
+  },
+  {
     id: 'postcodes-io-ni',
     label: 'Postcodes.io (Northern Ireland, BT)',
     category: 'postcodes',
@@ -261,7 +286,7 @@ export const PROVIDERS: ProviderDefinition[] = [
     requestIdentification: 'The Homewick User-Agent.',
     enabledByDefault: false,
     personalUseWithoutAgreement: false,
-    notes: 'Northern Ireland households can search for their town instead (where place search is available).',
+    notes: 'Northern Ireland households can search for their town where Open-Meteo place search is allowed (self-hosted, non-commercial); the Great Britain place list has no Northern Ireland places. Otherwise enter the position by hand.',
   },
 
   /* ────────────────────────────────────── Holidays ──────────────────────────────────── */

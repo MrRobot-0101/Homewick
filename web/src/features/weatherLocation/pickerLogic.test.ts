@@ -95,6 +95,11 @@ describe('location picker: telling failures apart', () => {
   it('uses the server’s own words where they say more', () => {
     expect(explain('disabled', 'Town search is switched off on this server.').title).toBe('Town search is switched off on this server.');
   });
+  it('keeps the plain no-match words, but uses the server’s where it explains the Great Britain place list', () => {
+    expect(explain('no-match', 'No match. Check the spelling, or try a postcode.').title).toMatch(/^Nothing found/);
+    const gb = 'No match. Check the spelling, or try your postcode. This search covers Great Britain; for anywhere else, enter the position by hand.';
+    expect(explain('no-match', gb).title).toBe(gb);
+  });
   it('treats no answer at all as offline, and a 429 as throttled', () => {
     expect(outcomeFromError({ status: 0, code: 'offline' }).status).toBe('offline');
     expect(outcomeFromError({ status: 429, code: 'rate_limited' }).status).toBe('throttled');
