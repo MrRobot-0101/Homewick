@@ -239,7 +239,9 @@ describe('an event over a range of days', () => {
       fc.property(eventArb, rangeArb, ({ ev, tz }, r) => {
         const first = dateText(r.from);
         const last = dateText(r.from + r.length);
-        const middle = r.from + Math.floor(r.length * r.split);
+        // The cut always leaves at least one day for the second half. Without that, a cut on the last day would ask
+        // for a second half that starts after the range ends, which is read as a single moment, not as nothing.
+        const middle = r.from + Math.min(r.length - 1, Math.floor(r.length * r.split));
         const whole = occurrencesOf(ev, parseRange(tz, first, last), tz).map((o) => o.occurrenceStart);
         const a = occurrencesOf(ev, parseRange(tz, first, dateText(middle)), tz).map((o) => o.occurrenceStart);
         const b = occurrencesOf(ev, parseRange(tz, dateText(middle + 1), last), tz).map((o) => o.occurrenceStart);
