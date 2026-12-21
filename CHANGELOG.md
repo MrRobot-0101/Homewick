@@ -66,6 +66,20 @@
 - Address lists for six more councils (Fenland, Newark and Sherwood, Malvern Hills, Stratford-on-Avon, Haringey and
   Dover) are built but switched off until each has been tried once on the council's own site.
 
+**Bank holidays and changed collection days**
+
+- **A bin day on a bank holiday gets a reminder to check.** When a collection falls on a bank holiday, Homewick
+  says so and links to your council's page. It never moves a collection because of a bank holiday alone.
+- **Wyre's festive changes are applied when they are clear.** Wyre publishes a table of changed days. If it clearly
+  moves a collection that the page for your address still shows on the old day, Homewick shows the new day, keeps
+  the original date beside it, and explains why with a link to Wyre's notice.
+- **When it isn't clear, nothing moves.** If Wyre's notice and the page for your address can't be reconciled,
+  Homewick leaves the date alone, warns you and links to Wyre so you can check before putting bins out.
+- Reminders, the wall display, the calendar and Ember all follow the day Homewick shows and carry the explanation.
+  A change you record yourself always wins over a council notice.
+- Other councils publish their changes in ways Homewick can't read reliably yet (see
+  `docs/reports/collection-changes.md`), so they get the bank-holiday reminder only.
+
 **Bin days from your council**
 
 - **Each council is asked for exactly what it needs.** Wyre, Blackpool, Crawley, Gloucester, Tamworth, Fenland and
