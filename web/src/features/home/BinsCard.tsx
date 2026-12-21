@@ -9,6 +9,7 @@ import { api, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { HomeCard, Skeleton } from './parts';
 import { isoDate } from './time';
+import { CollectionNotes } from './CollectionNotes';
 
 /** From late afternoon, tomorrow's collection becomes tonight's job. */
 const PUT_OUT_FROM_HOUR = 16;
@@ -94,15 +95,17 @@ export function BinsCard({ now }: { now: Date }) {
         <strong>{p.title}</strong>
         <span>
           {p.sub}
-          {next.moved && ' · changed from the usual day'}
+          {(next.moved || next.notes?.some((n) => n.kind === 'council_moved')) && ' · changed from the usual day'}
         </span>
       </div>
       <BinChips bins={next.bins} />
+      <CollectionNotes notes={next.notes} />
       {after && (
         <p className="home-bins__then">
           <span>Then {format(parseISO(after.date), 'EEEE d MMM')}:</span> {after.bins.map((b) => b.name).join(', ')}
         </p>
       )}
+      {after && <CollectionNotes notes={after.notes?.filter((n) => n.kind !== 'bank_holiday')} />}
     </HomeCard>
   );
 }

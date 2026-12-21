@@ -86,6 +86,18 @@ function joinNames(names: string[]): string {
 /* ───────────────────────────── Event reminders ───────────────────────────── */
 
 /** When a reminder `minutes` before an occurrence fires, or null if the occurrence is malformed. */
+/**
+ * The text of a bin reminder. It follows the date shown (a council's official notice may have moved it: the reminder
+ * says so), and a warning from the council's notice is passed on. A bank holiday alone never changes it.
+ */
+function reminderBody(c: BinCollection): string {
+  const moved = c.notes?.find((n) => n.kind === 'council_moved');
+  const unclear = c.notes?.find((n) => n.kind === 'council_unclear');
+  if (moved) return `The council has moved this collection: it is tomorrow, ${longDay(c.date)}. ${moved.text}`;
+  const base = c.moved ? `Collection has moved this time — it is tomorrow, ${longDay(c.date)}.` : `Put them out ready for tomorrow's collection (${weekdayName(c.date)}).`;
+  return unclear ? `${base} ${unclear.text}` : base;
+}
+
 export function eventReminderInstant(tz: string, occ: Pick<EventOccurrence, 'allDay' | 'occurrenceStart'>, minutes: number): Date | null {
   if (occ.allDay) {
     const day = occ.occurrenceStart.slice(0, 10);
@@ -319,9 +331,7 @@ export function computeDue(
           id: `bin:${c.date}`,
           kind: 'bin',
           title: `Bins ${when}: ${names}`,
-          body: c.moved
-            ? `Collection has moved this time — it is tomorrow, ${longDay(c.date)}.`
-            : `Put them out ready for tomorrow's collection (${weekdayName(c.date)}).`,
+          body: reminderBody(c),
           url: '/',
           fireAt: fireAt.toISOString(),
         });

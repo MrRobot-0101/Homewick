@@ -61,6 +61,8 @@ export interface HolidaysService {
   between(from: IsoDate, to: IsoDate): Promise<Holiday[]>;
   /** Fetch gov.uk now. Resolves true when the stored bank holidays changed. */
   refresh(): Promise<boolean>;
+  /** Bank holidays for the household's region from the saved copy only. [] when there is none (never a guess). */
+  bankHolidaysSaved(from: IsoDate, to: IsoDate): { date: IsoDate; name: string }[];
   /** Refresh when the cache is missing or older than a week. */
   refreshIfDue(): Promise<boolean>;
 }
@@ -147,6 +149,15 @@ export function createHolidaysService(app: FastifyInstance): HolidaysService {
       const due = refreshWhenDue();
       return due ? due.promise : false;
     },
+    bankHolidaysSaved(from, to) {
+      try {
+        const s = app.settings.get();
+        if (!isUk(s) || !isRealDate(from) || !isRealDate(to) || to < from) return [];
+        return (q.range.all(divisionOf(s), from, to) as { date: string; title: string }[]).map((r) => ({ date: r.date, name: r.title }));
+      } catch {
+        return [];
+      }
+    },
     async between(fromInput, toInput) {
       const from = String(fromInput ?? '').slice(0, 10);
       const to = String(toInput ?? '').slice(0, 10);
@@ -187,7 +198,7 @@ export function registerHolidays(app: FastifyInstance): HolidaysService {
     return service.between(from, to);
   });
 
-  app.services.holidays = { between: (from, to) => service.between(from, to) };
+  app.services.holidays = { between: (from, to) => service.between(from, to), bankHolidaysSaved: (from, to) => service.bankHolidaysSaved(from, to) };
 
   // Checked daily, fetched weekly: a missed run (server asleep, no network) is retried the next day.
   app.scheduler.every(

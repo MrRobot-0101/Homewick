@@ -2,7 +2,7 @@ import vm from 'node:vm';
 import * as rruleNs from 'rrule';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
-import type { Bin, BinCollection, BinOverride, ID, IsoDate, SearchHit } from '@homewick/shared';
+import type { Bin, BinCollection, BinOverride, CollectionNote, ID, IsoDate, SearchHit } from '@homewick/shared';
 import type { Actor, Migration } from '../../core/types.js';
 import { whoDid } from '../../core/platform/names.js';
 import { addDays, badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
@@ -184,6 +184,16 @@ const binCreateSchema = z.object({
 const binPatchSchema = z.object({ ...binFields, rrule: z.string().max(300) }).partial();
 const overrideSchema = z.object({ binId: z.string().min(1), originalDate: isoDate, newDate: isoDate.nullable() });
 
+/**
+ * What the council connection lends to the bins: an official notice that may move or question a fetched date, and the
+ * council's public page for the household to check. Both only ever apply to bins the council feeds.
+ */
+export interface CollectionNoticeSource {
+  check(date: IsoDate): { kind: 'moved'; to: IsoDate; text: string; url: string; readAt: string } | { kind: 'unclear'; text: string; url: string; readAt: string } | null;
+  /** The council's own public page, when Homewick knows one. */
+  officialUrl(): string | null;
+}
+
 export interface BinsService {
   /** Collections from household-local today through today + `days`, soonest first. */
   upcoming(days: number): BinCollection[];
@@ -211,6 +221,8 @@ export interface BinsInternals {
   dropStaleOverrides(id: ID, from: IsoDate): void;
   /** Called (inside the delete) whenever a bin is deleted through the routes. */
   onDeleted(listener: (id: ID) => void): void;
+  /** The council connection says how official notices and its public page apply (see CollectionNoticeSource). */
+  setNoticeSource(source: CollectionNoticeSource | null): void;
 }
 
 export function registerBins(app: FastifyInstance): BinsInternals {
@@ -248,6 +260,7 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     linked: db.prepare('SELECT id FROM home_bins WHERE council_linked = 1 ORDER BY created_at, rowid'),
   };
   const deletedListeners: ((id: ID) => void)[] = [];
+  let noticeSource: CollectionNoticeSource | null = null;
   const today = (): IsoDate => localDate(safeTimezone(app.settings.get().timezone));
 
   const getBin = (id: string): BinRow => {
@@ -324,22 +337,45 @@ export function registerBins(app: FastifyInstance): BinsInternals {
       else datesByBin.set(d.bin_id, [d.date]);
     }
 
-    const byDate = new Map<IsoDate, { bins: Map<ID, BinCollection['bins'][number]>; moved: boolean; estimated: boolean }>();
-    const add = (date: IsoDate, bin: BinRow, moved: boolean, estimated: boolean) => {
+    const byDate = new Map<IsoDate, { bins: Map<ID, BinCollection['bins'][number]>; moved: boolean; estimated: boolean; notes: CollectionNote[]; council: boolean }>();
+    const add = (date: IsoDate, bin: BinRow, moved: boolean, estimated: boolean, note?: CollectionNote) => {
       let slot = byDate.get(date);
-      if (!slot) byDate.set(date, (slot = { bins: new Map(), moved: false, estimated: false }));
+      if (!slot) byDate.set(date, (slot = { bins: new Map(), moved: false, estimated: false, notes: [], council: false }));
       if (slot.bins.has(bin.id)) return;
       slot.bins.set(bin.id, { id: bin.id, name: bin.name, color: bin.color, icon: bin.icon });
       if (moved) slot.moved = true;
       if (estimated) slot.estimated = true;
+      if (bin.council_linked === 1) slot.council = true;
+      if (note) {
+        const same = slot.notes.find((n) => n.kind === note.kind && n.text === note.text);
+        if (same) same.binNames = [...(same.binNames ?? []), bin.name];
+        else slot.notes.push({ ...note, binNames: [bin.name] });
+      }
     };
+
+    // An official council notice may move a council-fed bin's fetched date by a few days either way, so look a little beyond the range.
+    const scanFrom = addDays(from, -7);
+    const scanTo = addDays(to, 7);
 
     // Bins come out in creation order, so a date's bins are listed in that order too.
     for (const bin of q.active.all() as BinRow[]) {
       const known = datesByBin.get(bin.id) ?? [];
       const overrides = overridesByBin.get(bin.id) ?? [];
       const displaced = new Set(overrides.filter((o) => o.new_date !== o.original_date).map((o) => o.original_date));
-      for (const c of scheduled(bin, from, to, known)) if (!displaced.has(c.date)) add(c.date, bin, false, c.estimated);
+      const official = bin.council_linked === 1 ? noticeSource : null;
+      for (const c of scheduled(bin, official ? scanFrom : from, official ? scanTo : to, known)) {
+        if (displaced.has(c.date)) continue; // the family's own change wins
+        const verdict = official && !c.estimated ? official.check(c.date) : null;
+        if (verdict?.kind === 'moved' && verdict.to >= from) {
+          if (verdict.to <= to) {
+            add(verdict.to, bin, false, false, { kind: 'council_moved', text: verdict.text, url: verdict.url, originalDate: c.date, readAt: verdict.readAt });
+          }
+          continue;
+        }
+        if (c.date < from || c.date > to) continue;
+        if (verdict) add(c.date, bin, false, c.estimated, { kind: 'council_unclear', text: verdict.text, url: verdict.url, readAt: verdict.readAt });
+        else add(c.date, bin, false, c.estimated);
+      }
       for (const o of overrides) {
         if (o.new_date === null || o.new_date === o.original_date || o.new_date < from || o.new_date > to) continue;
         // Ignore overrides left behind by a schedule change: only a real collection can move.
@@ -348,9 +384,26 @@ export function registerBins(app: FastifyInstance): BinsInternals {
       }
     }
 
+    // A bank holiday is only ever a caution: no date is moved because of one. No saved bank holiday data → nothing said.
+    const bank = new Map<IsoDate, string>();
+    for (const h of app.services.holidays?.bankHolidaysSaved?.(from, to) ?? []) if (!bank.has(h.date)) bank.set(h.date, h.name);
+    const officialUrl = noticeSource?.officialUrl() ?? null;
+
     return [...byDate.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, slot]) => ({ date, bins: [...slot.bins.values()], moved: slot.moved, ...(slot.estimated ? { estimated: true } : {}) }));
+      .map(([date, slot]) => {
+        const notes = [...slot.notes];
+        const holiday = bank.get(date);
+        if (holiday) {
+          const url = slot.council ? officialUrl : null;
+          notes.push({
+            kind: 'bank_holiday',
+            text: `${holiday} is a bank holiday. Councils often collect on a different day around bank holidays, so check ${url ? "the council's page" : "your council's website"}.`,
+            url,
+          });
+        }
+        return { date, bins: [...slot.bins.values()], moved: slot.moved, ...(slot.estimated ? { estimated: true } : {}), ...(notes.length ? { notes } : {}) };
+      });
   }
 
   /** Every bin with its optional council facts filled in. */
@@ -573,6 +626,9 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     },
     onDeleted(listener) {
       deletedListeners.push(listener);
+    },
+    setNoticeSource(source) {
+      noticeSource = source;
     },
   };
 }

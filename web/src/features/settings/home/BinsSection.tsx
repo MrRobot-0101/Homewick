@@ -13,6 +13,7 @@ import { BinModal } from './BinModal';
 import { BankHolidayNotice, OverrideList, OverrideModal } from './BinOverrides';
 import { CouncilBinsCard } from './CouncilBins';
 import { describeSchedule } from './binSchedule';
+import { CollectionNotes } from '../../home/CollectionNotes';
 import { BINS_KEY, UPCOMING_DAYS, useBinOverrides, useBins, useCouncilStatus, useHolidays, useUpcomingCollections } from './data';
 import { BinSwatch, DateBadge, Meta, Panel, QueryError, ReadOnlyNote, SectionStack } from './parts';
 import { addDaysIso, capitalise, fmtDay, relativeDay, todayIso } from './util';
@@ -283,6 +284,7 @@ function CollectionRow({ collection, today }: { collection: BinCollection; today
           {collection.moved && <span className="hs-meta-accent">Moved from the usual day</span>}
           {collection.estimated && <span>Estimated — the council hasn’t published this date yet</span>}
         </Meta>
+        <CollectionNotes notes={collection.notes} />
       </div>
     </li>
   );

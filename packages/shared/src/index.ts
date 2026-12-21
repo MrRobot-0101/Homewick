@@ -1208,6 +1208,26 @@ export interface BinCollection {
    * ahead yet, and the date comes from the bin's own repeat rule instead.
    */
   estimated?: boolean;
+  /**
+   * Things to tell the household about this day, never a change of date made from a bank holiday alone:
+   * `bank_holiday` (a caution), `council_moved` (an official council notice moved a collection here: see `originalDate`),
+   * `council_unclear` (the council has published changes Homewick cannot apply with confidence).
+   */
+  notes?: CollectionNote[];
+}
+
+export interface CollectionNote {
+  kind: 'bank_holiday' | 'council_moved' | 'council_unclear';
+  /** Plain words, ready to show. */
+  text: string;
+  /** The council's official page, when there is one (never for hand-entered bins). */
+  url: string | null;
+  /** `council_moved`: the date the council's property page still shows. */
+  originalDate?: IsoDate;
+  /** The bins the note is about (names), when only some of those on the day are affected. */
+  binNames?: string[];
+  /** When the notice was read, for council notices. */
+  readAt?: string;
 }
 
 export interface Holiday {

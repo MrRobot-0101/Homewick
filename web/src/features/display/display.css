@@ -629,6 +629,9 @@
   background: var(--bin);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 28%, transparent);
 }
+.wd-bins { flex-wrap: wrap; }
+.wd-bins__notes { flex: 1 1 100%; margin: 0; font-size: var(--fs-sm); }
+.wd--compact .wd-bins__notes { grid-column: 1 / -1; }
 .wd-bins__after { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wd-bins.is-urgent { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .wd-bins.is-urgent .wd-bins__icon { background: var(--accent); color: var(--text-on-accent); animation: wd-breathe 5s ease-in-out infinite; }

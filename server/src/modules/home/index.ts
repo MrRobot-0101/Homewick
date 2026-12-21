@@ -2,6 +2,7 @@ import { warnIfDataProxyIgnored } from '../../core/data-proxy.js';
 import type { HomewickModule } from '../../core/types.js';
 import { binMigrations, registerBins } from './bins.js';
 import { councilMigrations, registerCouncil } from './council/index.js';
+import { noticeMigrations } from './council/notices.js';
 import { registerGeocode } from './geocode.js';
 import { holidayMigrations, registerHolidays } from './holidays.js';
 import { registerWeather, weatherMigrations } from './weather.js';
@@ -13,7 +14,7 @@ import { registerWeather, weatherMigrations } from './weather.js';
  */
 const mod: HomewickModule = {
   name: 'home',
-  migrations: [...weatherMigrations, ...binMigrations, ...holidayMigrations, ...councilMigrations],
+  migrations: [...weatherMigrations, ...binMigrations, ...holidayMigrations, ...councilMigrations, ...noticeMigrations],
   register(app) {
     warnIfDataProxyIgnored(app);
     registerWeather(app);

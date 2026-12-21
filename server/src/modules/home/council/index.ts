@@ -56,6 +56,7 @@ import { createHelper, type Helper } from './helper.js';
 import { identifyCouncil } from './identify.js';
 import { installedCouncils, snapshotCouncils, snapshotVersion, type CouncilEntry } from './list.js';
 import { lookFor, suggestBins, tidyName } from './match.js';
+import { noticeMigrations, registerNotices } from './notices.js';
 import { builtinResolvers, resolverFor, usableResults, type AddressResolver, type ResolverContext } from './resolver.js';
 import {
   LookupFailure,
@@ -336,6 +337,20 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
   const iso = (d: Date = state.now()) => d.toISOString();
   const row = () => q.get.get() as Row | undefined;
 
+  // Official notices (festive changes) for councils whose notice has been reviewed: see ./notices.ts.
+  const notices = registerNotices(app, { fetch: () => state.fetch, now: () => state.now(), connectedCouncilId: () => row()?.council_id ?? null });
+  bins.setNoticeSource({
+    check: (date) => notices.check(date),
+    officialUrl: () => {
+      const r = row();
+      const entry = r ? snapshotCouncils().find((e) => e.id === r.council_id) : undefined;
+      if (!entry) return null;
+      const help = capabilityFor(entry).help.find((h) => h.official && /^https:\/\//.test(h.url));
+      if (help) return help.url;
+      return /^https:\/\/[^{}\s]+$/.test(entry.url) ? entry.url : null; // the council's fixed public page, never one with a property in it
+    },
+  });
+
   /** The helper's state, looked at again when it has been missing for a minute or present for six hours. */
   async function probe(force = false) {
     const cached = await state.helper.probe(force);
@@ -538,6 +553,8 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
       } catch (err) {
         if (row()?.council_id === r.council_id) recordFailure(failure(err, r.council_name));
         return false;
+      } finally {
+        await notices.refreshIfDue(); // alongside the nightly fetch, once a day at most; never rejects
       }
     })().finally(() => {
       refreshing = null;
@@ -778,6 +795,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     })();
     lastCheck = null;
     app.bus.publish('bins');
+    await notices.refreshIfDue();
 
     // Saved from what was already held: bring it up to date now. A failure here is recorded, not thrown.
     if (!fresh) await refresh();
