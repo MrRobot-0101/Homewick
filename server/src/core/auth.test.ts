@@ -78,6 +78,49 @@ describe('core auth', () => {
     expect(reuse.statusCode).toBe(410);
   });
 
+  describe('opening an invite on a device that is already signed in', () => {
+    const newPerson = { member: { name: 'Sam' }, pin: TEST_PIN };
+
+    it('is refused with a clear status unless the request says the person agreed, and changes nothing', async () => {
+      const invite = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
+      const refused = await call(t.app, t.cookie, 'POST', '/api/auth/join', { code: invite.body.code, ...newPerson });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toBe('session_in_use');
+      expect(refused.body.message).toContain('signed in as Alex');
+      // The person who was signed in still is, and the invite can still be used.
+      expect((await call(t.app, t.cookie, 'GET', '/api/auth/status')).body.session.member.name).toBe('Alex');
+      expect((await t.api('GET', '/api/members')).body).toHaveLength(1);
+      const agreed = await call(t.app, t.cookie, 'POST', '/api/auth/join', { code: invite.body.code, ...newPerson, replaceSession: true });
+      expect(agreed.status).toBe(200);
+      expect(agreed.body.session.member.name).toBe('Sam');
+      // The earlier session was ended by the change.
+      expect((await call(t.app, t.cookie, 'GET', '/api/members')).status).toBe(401);
+    });
+
+    it('does not ask when nobody is signed in on the device', async () => {
+      const invite = await t.api('POST', '/api/auth/invites', { role: 'adult', parentPin: TEST_PIN });
+      const joined = await call(t.app, t.deviceCookie, 'POST', '/api/auth/join', { code: invite.body.code, ...newPerson });
+      expect(joined.status).toBe(200);
+      expect(joined.body.session.member.name).toBe('Sam');
+    });
+
+    it('does not ask when someone opens their own invite again', async () => {
+      const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+      const invite = await t.api('POST', '/api/auth/invites', { memberId: sam.member.id, parentPin: TEST_PIN });
+      const joined = await call(t.app, sam.cookie, 'POST', '/api/auth/join', { code: invite.body.code, pin: TEST_PIN });
+      expect(joined.status).toBe(200);
+      expect(joined.body.session.member.name).toBe('Sam');
+    });
+
+    it('asks when the invite is for a different member, and checks no PIN before they agree', async () => {
+      const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+      const invite = await t.api('POST', '/api/auth/invites', { memberId: sam.member.id, parentPin: TEST_PIN });
+      const refused = await call(t.app, t.cookie, 'POST', '/api/auth/join', { code: invite.body.code, pin: '000000' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toBe('session_in_use');
+    });
+  });
+
   it('checks PINs and keeps displays read-only', async () => {
     const bad = await login(t, t.admin.id, '0000');
     expect(bad.status).toBe(401);
