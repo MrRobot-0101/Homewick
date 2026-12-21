@@ -220,6 +220,7 @@
     "GET /api/gcal/send-preview": "Plus: calendar.googleSync",
     "GET /api/gcal/status": "Free",
     "GET /api/geocode": "Free",
+    "GET /api/geocode/lookup": "Free",
     "GET /api/guests": "Free",
     "GET /api/health": "Free",
     "GET /api/holidays": "Free",

@@ -9,6 +9,29 @@
   joining the household look as if they were being treated as a child. They now say "family admin" throughout, and
   explain that it is the same for everyone. Nothing about who can do what has changed.
 
+**Weather and where home is**
+
+- **One simple step to set the weather location.** In first-run setup and in **Settings → Household**, type your
+  town, postcode or the first half of a postcode, press **Search**, check the area it found, and choose **Use this
+  postcode for weather** (or **Use this area for weather**). The weather follows straight away on Today, the wall
+  display and everyone's devices. No street, house number or council is needed, and nothing is sent until you
+  press Search.
+- **Skip it and set it later.** Setup has **Skip for now**. A household with no weather location is offered **Set
+  weather location**, with your saved postcode or town already in the box; it is only looked up when you press
+  Search.
+- **It says what went wrong.** No match, search switched off, no internet, too slow and too busy each get their own
+  plain message, with **Try again** where that can help. You can always type a latitude and longitude instead, or
+  use this device's location once (it asks first, and is rounded to about a kilometre).
+- **Your location and your forecast are kept apart.** The location saves even when the forecast is down. If a
+  change fails, the previous location stays and the page says so. A forecast for the old place is never shown under
+  the new name, and a forecast that has not been renewed for a while shows when it was last updated.
+- **Postcode stays optional.** Searching by a different postcode offers to save it as the household postcode; it is
+  never changed without the tick.
+- **Fixed:** a place typed in setup but not chosen could be saved as a name with no position, which gave no weather.
+  A failed search could be remembered as "nothing found" for a day. Only a town or postcode is ever sent to the
+  place search; anything that looks like a street address is stopped first. Server logs no longer include what was
+  searched for.
+
 **Calendar colours**
 
 - **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24

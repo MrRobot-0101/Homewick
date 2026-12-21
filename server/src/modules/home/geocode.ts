@@ -1,7 +1,7 @@
-import type { FastifyInstance } from 'fastify';
-import type { GeocodeResult } from '@homewick/shared';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { GeocodeKind, GeocodeOutcome, GeocodeResult, GeocodeStatus, ProviderId } from '@homewick/shared';
 import { httpError } from '../../core/util.js';
-import { failureReason, fetchJson, isRecord, ProviderError, queryString, reportHealth, warn } from './common.js';
+import { failureKind, failureReason, fetchJson, isRecord, ProviderError, queryString, reportHealth, warn } from './common.js';
 
 /** Open-Meteo place search: the free endpoint (non-commercial use) and the commercial one (an API key). */
 export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -10,6 +10,12 @@ export const POSTCODES_URL = 'https://api.postcodes.io';
 
 const CACHE_TTL_MS = 24 * 3_600_000;
 const CACHE_MAX = 500;
+/** "No such place" is remembered for less time than a place: a new postcode or a typo fixed should not wait a day. */
+const NO_MATCH_TTL_MS = 3_600_000;
+/** What nobody signed in (the first-run page) may keep. */
+const SETUP_CACHE_MAX = 30;
+/** Uncached searches allowed from everyone not yet signed in, together, per minute. */
+export const SETUP_GEOCODE_RATE_LIMIT = 90;
 const MIN_QUERY = 2;
 const MAX_QUERY = 100;
 /** Uncached searches allowed per client per minute on the public route. */
@@ -80,7 +86,7 @@ async function searchPlaces(query: string, preferCountry: string, endpoint: { ur
   if (endpoint.apiKey) params.set('apikey', endpoint.apiKey);
   const body = await fetchJson(`${endpoint.url}?${params.toString()}`, 8_000, { userAgent: ua });
   if (!isRecord(body)) throw new Error('Unexpected geocoding response');
-  if (body.error) throw new Error(`Geocoding provider error: ${String(body.reason ?? 'unknown')}`);
+  if (body.error) throw new Error('Geocoding provider error');
   // No matches: Open-Meteo omits `results` altogether.
   const rows = (Array.isArray(body.results) ? body.results : []).filter(
     (r): r is Record<string, unknown> => isRecord(r) && finite(r.latitude) && finite(r.longitude) && text(r.name) !== '',
@@ -118,28 +124,88 @@ async function searchPlaces(query: string, preferCountry: string, endpoint: { ur
 
 const normalise = (q: string): string => q.trim().replace(/\s+/g, ' ');
 
+/**
+ * A full postcode somewhere in longer text ("12 Acorn Road, BS1 4DJ"), a house number first ("12 Acorn Road"),
+ * or a flat: street details, which are never sent to a town search.
+ */
+const EMBEDDED_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
+const HOUSE_NUMBER_FIRST = /^\d+[a-z]?\s*[,-]?\s+\p{L}/iu;
+const FLAT = /\b(flat|apartment|apt|unit)\s+\d/i;
+const NUMBER_THEN_STREET = /\b\d+[a-z]?\s+[\p{L}'. ]+\s(road|rd|street|st|lane|ln|avenue|ave|close|drive|dr|way|court|crescent|gardens|terrace|grove|place|walk|mews|row)\b/iu;
+
+/** Why this text cannot be searched, or null when it can. */
+export function invalidQuery(q: string): string | null {
+  if (q.length < MIN_QUERY) return 'Type at least two characters: a town, a postcode or the first part of one (like BS1).';
+  if (q.length > MAX_QUERY) return 'That is too long. Type just a town or a postcode.';
+  if (!/[\p{L}\d]/u.test(q)) return 'Type a town, or a postcode.';
+  const full = FULL_POSTCODE.test(q);
+  if (!full && (EMBEDDED_POSTCODE.test(q) || HOUSE_NUMBER_FIRST.test(q) || FLAT.test(q) || NUMBER_THEN_STREET.test(q))) {
+    return 'Type just your town or postcode, without the house number or street. Weather only needs the area.';
+  }
+  return null;
+}
+
+type Scope = 'household' | 'setup';
+
+interface Entry {
+  at: number;
+  outcome: GeocodeOutcome;
+  /** The provider that gave the answer: an entry is not served while it is switched off. */
+  provider: ProviderId;
+}
+
+const outcome = (status: GeocodeStatus, kind: GeocodeKind | null, message = '', results: GeocodeResult[] = [], extra: Partial<GeocodeOutcome> = {}): GeocodeOutcome => ({ status, results, kind, message, ...extra });
+
+const MESSAGES = {
+  'no-match': 'No match. Check the spelling, or try a postcode.',
+  offline: 'Homewick could not reach the place search. Check this server’s internet connection and try again.',
+  timeout: 'The place search took too long to answer. Try again in a moment.',
+  throttled: 'The place search is busy. Wait a minute and try again.',
+  unavailable: 'The place search is not working just now. Try again later, or enter the position by hand.',
+} as const;
+
 export interface Geocoder {
   /** Place-name / postcode search. Resolves [] on failure, never rejects. */
   search(query: string): Promise<GeocodeResult[]>;
+  /** The same search, saying why when it found nothing. Never rejects, never caches a failure. */
+  lookup(query: string, opts?: { scope?: Scope }): Promise<GeocodeOutcome>;
   /** A still-fresh cached answer, if there is one. */
   cached(query: string): GeocodeResult[] | undefined;
+  /** A still-fresh cached outcome (an answer or "no match"), if there is one. */
+  cachedOutcome(query: string, scope?: Scope): GeocodeOutcome | undefined;
 }
 
 export function createGeocoder(app: FastifyInstance): Geocoder {
-  const cache = new Map<string, { at: number; results: GeocodeResult[] }>();
-  const inflight = new Map<string, Promise<GeocodeResult[]>>();
+  const cache = new Map<string, Entry>();
+  /** The first-run page's own small cache: nobody signed in can add to, or push anything out of, the household's. */
+  const setupCache = new Map<string, Entry>();
+  const inflight = new Map<string, Promise<GeocodeOutcome>>();
 
   const keyOf = (q: string) => normalise(q).toLowerCase();
 
-  function cached(query: string): GeocodeResult[] | undefined {
-    const key = keyOf(query);
-    const hit = cache.get(key);
+  function fresh(map: Map<string, Entry>, key: string): GeocodeOutcome | undefined {
+    const hit = map.get(key);
     if (!hit) return undefined;
-    if (Date.now() - hit.at > CACHE_TTL_MS) {
-      cache.delete(key);
+    const ttl = hit.outcome.status === 'ok' ? CACHE_TTL_MS : NO_MATCH_TTL_MS;
+    if (Date.now() - hit.at > ttl || !app.providers.permits(hit.provider)) {
+      map.delete(key);
       return undefined;
     }
-    return hit.results;
+    return hit.outcome;
+  }
+
+  function cachedOutcome(query: string, scope: Scope = 'household'): GeocodeOutcome | undefined {
+    const key = keyOf(query);
+    // The setup page may read what the household has already looked up, but only ever writes to its own.
+    return (scope === 'setup' ? fresh(setupCache, key) : undefined) ?? fresh(cache, key);
+  }
+
+  function remember(scope: Scope, key: string, entry: Entry): void {
+    const map = scope === 'setup' ? setupCache : cache;
+    const max = scope === 'setup' ? SETUP_CACHE_MAX : CACHE_MAX;
+    map.delete(key);
+    map.set(key, entry);
+    while (map.size > max) map.delete(map.keys().next().value as string);
   }
 
   /** Open-Meteo place search as this server may use it (core/providers), or null when it may not. */
@@ -149,61 +215,89 @@ export function createGeocoder(app: FastifyInstance): Geocoder {
     return app.providers.commercial ? { url: COMMERCIAL_PLACE_SEARCH_URL, apiKey: app.config.providers.openMeteoApiKey } : { url: PLACE_SEARCH_URL };
   }
 
-  /** Throws only when no provider could give an answer at all. */
-  async function lookup(q: string): Promise<GeocodeResult[]> {
+  const failed = (step: string, kind: GeocodeKind, err: unknown): GeocodeOutcome => {
+    warn(app, `geocode: ${step} failed`, err);
+    reportHealth(app, 'geocode', false, `Place search couldn't be reached: ${failureReason(err)}`);
+    const k = failureKind(err);
+    const status: GeocodeStatus = k === 'offline' || k === 'refused' ? 'offline' : k === 'timeout' ? 'timeout' : k === 'throttled' ? 'throttled' : 'unavailable';
+    return outcome(status, kind, MESSAGES[status], [], status === 'throttled' ? { retryAfterSeconds: 60 } : {});
+  };
+
+  /** One search, no cache. Resolves, never throws. `provider` says whose answer it is (null: nothing to remember it under). */
+  async function resolve(q: string): Promise<{ outcome: GeocodeOutcome; provider: ProviderId | null }> {
     const ua = app.providers.userAgent();
     const full = FULL_POSTCODE.exec(q);
-    const postcodeLike = Boolean(full) || OUTCODE.test(q);
-    if (postcodeLike && NORTHERN_IRELAND.test(q)) {
+    const outcodeLike = !full && OUTCODE.test(q);
+    const ni = NORTHERN_IRELAND.test(q);
+    if (full || outcodeLike) {
+      const kind: GeocodeKind = full ? 'postcode' : 'outcode';
       // Not sent anywhere unless the Northern Ireland licence is in place; never passed on to place search either.
-      if (!app.providers.permits('postcodes-io-ni')) return [];
-    } else if (postcodeLike && !app.providers.permits('postcodes-io')) {
-      return [];
-    }
-    if (postcodeLike) {
+      const provider: ProviderId = ni ? 'postcodes-io-ni' : 'postcodes-io';
+      if (!app.providers.permits(provider)) {
+        return { provider: null, outcome: outcome('disabled', kind, ni ? 'Postcodes beginning BT cannot be looked up on this server. Search for your town instead, or enter the position by hand.' : 'Postcode search is switched off on this server. Search for your town instead, or enter the position by hand.') };
+      }
       try {
         const found = full ? await lookupPostcode(full[1].toUpperCase(), full[2].toUpperCase(), ua) : await lookupOutcode(q.toUpperCase(), ua);
-        if (found.length) return found;
+        reportHealth(app, 'geocode', true, 'Place search answered');
+        // The provider answered. A postcode it does not know is "no match", and is not passed on to the place search.
+        return { provider, outcome: found.length ? outcome('ok', kind, '', found) : outcome('no-match', kind, MESSAGES['no-match']) };
       } catch (err) {
-        warn(app, 'geocode: postcode lookup failed, trying place search', err);
+        return { provider: null, outcome: failed('postcode lookup', kind, err) };
       }
-      if (NORTHERN_IRELAND.test(q)) return [];
     }
     const endpoint = placeSearchEndpoint();
-    if (!endpoint) return [];
-    return searchPlaces(q, app.settings.get().country ?? '', endpoint, ua);
+    if (!endpoint) {
+      return {
+        provider: null,
+        outcome: outcome('disabled', 'place', app.providers.deployment === 'cloud' ? 'Searching by town is not available here yet. Use your postcode, or enter the position by hand.' : 'Town search is switched off on this server. Use your postcode, or enter the position by hand.'),
+      };
+    }
+    try {
+      const found = await searchPlaces(q, app.settings.get().country ?? '', endpoint, ua);
+      reportHealth(app, 'geocode', true, 'Place search answered');
+      return { provider: 'open-meteo-geocoding', outcome: found.length ? outcome('ok', 'place', '', found) : outcome('no-match', 'place', MESSAGES['no-match']) };
+    } catch (err) {
+      return { provider: null, outcome: failed('town search', 'place', err) };
+    }
+  }
+
+  async function lookup(query: string, opts: { scope?: Scope } = {}): Promise<GeocodeOutcome> {
+    const scope = opts.scope ?? 'household';
+    const q = normalise(typeof query === 'string' ? query : '');
+    const bad = invalidQuery(q);
+    if (bad) return outcome('invalid', null, bad);
+    const hit = cachedOutcome(q, scope);
+    if (hit) return hit;
+
+    // Searches from the setup page and from signed-in people are kept apart, so one cannot hand the other its answer to write down.
+    const key = `${scope}|${keyOf(q)}`;
+    let pending = inflight.get(key);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const { outcome: result, provider } = await resolve(q);
+          // Only an answer is remembered (a match, or the provider saying there is none): never a failure or a "switched off".
+          if (provider && (result.status === 'ok' || result.status === 'no-match')) remember(scope, keyOf(q), { at: Date.now(), outcome: result, provider });
+          return result;
+        } catch (err) {
+          return failed('search', 'place', err);
+        } finally {
+          inflight.delete(key);
+        }
+      })();
+      inflight.set(key, pending);
+    }
+    return pending;
   }
 
   return {
-    cached,
+    lookup,
+    cachedOutcome,
+    cached(query) {
+      return cachedOutcome(query)?.results;
+    },
     async search(query) {
-      const q = normalise(typeof query === 'string' ? query : '');
-      if (q.length < MIN_QUERY || q.length > MAX_QUERY) return [];
-      const hit = cached(q);
-      if (hit) return hit;
-
-      const key = keyOf(q);
-      let pending = inflight.get(key);
-      if (!pending) {
-        pending = (async () => {
-          try {
-            const results = await lookup(q);
-            reportHealth(app, 'geocode', true, 'Place search answered');
-            cache.delete(key);
-            cache.set(key, { at: Date.now(), results });
-            while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
-            return results;
-          } catch (err) {
-            warn(app, 'geocode: search failed', err);
-            reportHealth(app, 'geocode', false, `Place search couldn't be reached: ${failureReason(err)}`);
-            return [];
-          } finally {
-            inflight.delete(key);
-          }
-        })();
-        inflight.set(key, pending);
-      }
-      return pending;
+      return (await lookup(query)).results;
     },
   };
 }
@@ -230,15 +324,34 @@ export function createRateLimiter(max: number, windowMs: number): (client: strin
 export function registerGeocode(app: FastifyInstance): Geocoder {
   const geocoder = createGeocoder(app);
   const allow = createRateLimiter(GEOCODE_RATE_LIMIT, RATE_WINDOW_MS);
+  const allowSetup = createRateLimiter(SETUP_GEOCODE_RATE_LIMIT, RATE_WINDOW_MS);
+
+  // Nobody signed in and no trusted device: only the first-run setup page, before there is a household.
+  const scopeOf = (req: FastifyRequest): Scope => (!req.auth && !req.homewickDevice ? 'setup' : 'household');
+  const permitted = (req: FastifyRequest, scope: Scope): boolean => allow(req.ip) && (scope !== 'setup' || allowSetup('all'));
 
   // Public: the first-run setup screen looks up the household's location before anyone can sign in.
+  // Always an array, for every existing caller; `/api/geocode/lookup` below says why when it is empty.
   app.get('/api/geocode', { config: { public: true } }, async (req): Promise<GeocodeResult[]> => {
     const q = normalise(queryString(req.query, 'q') ?? '');
-    if (q.length < MIN_QUERY || q.length > MAX_QUERY) return [];
-    const hit = geocoder.cached(q);
+    if (invalidQuery(q)) return [];
+    const scope = scopeOf(req);
+    const hit = geocoder.cachedOutcome(q, scope);
+    if (hit) return hit.results;
+    if (!permitted(req, scope)) throw httpError(429, 'rate_limited', 'Too many searches — please wait a minute and try again');
+    return (await geocoder.lookup(q, { scope })).results;
+  });
+
+  // The same search with a status, as a typed answer: nothing found, could not ask, not allowed to ask, and so on.
+  app.get('/api/geocode/lookup', { config: { public: true } }, async (req): Promise<GeocodeOutcome> => {
+    const q = normalise(queryString(req.query, 'q') ?? '');
+    const bad = invalidQuery(q);
+    if (bad) return { status: 'invalid', results: [], kind: null, message: bad };
+    const scope = scopeOf(req);
+    const hit = geocoder.cachedOutcome(q, scope);
     if (hit) return hit;
-    if (!allow(req.ip)) throw httpError(429, 'rate_limited', 'Too many searches — please wait a minute and try again');
-    return geocoder.search(q);
+    if (!permitted(req, scope)) return { status: 'throttled', results: [], kind: null, message: MESSAGES.throttled, retryAfterSeconds: 60 };
+    return geocoder.lookup(q, { scope });
   });
 
   app.services.geocode = { search: (query) => geocoder.search(query) };
