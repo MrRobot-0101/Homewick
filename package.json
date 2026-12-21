@@ -2,7 +2,7 @@
   "name": "homewick",
   "private": true,
   "license": "Elastic-2.0",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "description": "Hearth — a self-hosted family calendar, lists, chores, photos and wall display",
   "workspaces": [
     "packages/shared",
@@ -18,12 +18,16 @@
     "seed": "npm run seed -w server",
     "test": "npm run test:scripts && npm run test -w server",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts --trace off"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
-    "axe-core": "^4.14.1"
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "axe-core": "^4.14.1",
+    "fast-check": "5.0.1"
   }
 }
