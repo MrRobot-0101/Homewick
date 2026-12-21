@@ -39,6 +39,7 @@ import type {
   CouncilDisconnectResult,
   CouncilDrift,
   CouncilFailure,
+  CouncilIdentifyResult,
   CouncilListItem,
   CouncilStatusPlus,
   ID,
@@ -52,6 +53,7 @@ import type { BinsInternals } from '../bins.js';
 import { queryString, reportHealth, safeTimezone } from '../common.js';
 import { builtinCouncils } from './builtin/index.js';
 import { createHelper, type Helper } from './helper.js';
+import { identifyCouncil } from './identify.js';
 import { installedCouncils, snapshotCouncils, snapshotVersion, type CouncilEntry } from './list.js';
 import { lookFor, suggestBins, tidyName } from './match.js';
 import { builtinResolvers, resolverFor, usableResults, type AddressResolver, type ResolverContext } from './resolver.js';
@@ -258,6 +260,7 @@ const mappingSchema = z.discriminatedUnion('action', [
   z.object({ type: typeField, action: z.literal('ignore') }),
 ]);
 const connectionSchema = z.object({ ...lookupFields, mappings: z.array(mappingSchema).max(200).optional(), createMissing: z.boolean().optional() });
+const identifySchema = z.object({ postcode: z.string().max(20) });
 const addressSearchSchema = z.object({ councilId: z.string().min(1).max(100), postcode: z.string().max(20) });
 
 // eslint-disable-next-line no-control-regex
@@ -657,6 +660,15 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
         throw httpError(502, `council_${f.reason}`, f.message);
       }
     });
+  });
+
+  // Which council serves a postcode. The postcode travels in the body (never the address) and goes only to the postcode service.
+  app.post('/api/bins/council/identify', { config: { adult: true } }, async (req): Promise<CouncilIdentifyResult> => {
+    const input = parse(identifySchema, req.body);
+    const postcode = normalisePostcode(oneLine(input.postcode));
+    if (!postcode) throw badRequest("postcode: that doesn't look like a UK postcode");
+    const names = new Map([...(await councils()).values()].map((c) => [c.info.id, c.info.name]));
+    return identifyCouncil(postcode, { fetch: state.fetch, permits: (id) => app.providers.permits(id), userAgent: () => app.providers.userAgent(), names });
   });
 
   app.post('/api/bins/council/check', { config: { adult: true } }, async (req): Promise<CouncilCheckResult> => {

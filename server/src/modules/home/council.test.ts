@@ -1362,7 +1362,7 @@ describe('council bins: rules for the councils the helper reads in its own way',
     expect(list).toHaveLength(351);
     const reviewed = list.filter((c) => c.capability.review.level === 'reviewed').map((c) => c.id).sort();
     expect(reviewed).toEqual(['BlackpoolCouncil', 'CrawleyBoroughCouncil', 'FenlandDistrictCouncil', 'GloucesterCityCouncil', 'NewarkAndSherwoodDC', 'TamworthBoroughCouncil', 'WyreCouncil']);
-    expect(list.every((c) => c.addressSearch === false)).toBe(true); // no address button anywhere: no resolver is installed
+    expect(list.filter((c) => c.addressSearch).map((c) => c.id)).toEqual(['WyreCouncil']); // only Wyre's live-checked address list is on
     expect(list.filter((c) => c.capability.support === 'live_verified').map((c) => c.id)).toEqual(['WyreCouncil']);
     expect(list.find((c) => c.id === 'WyreCouncil')!.capability.review).toMatchObject({ reviewedOn: '2026-12-20', against: '0.173.9', liveVerifiedOn: '2026-12-20' });
     expect(list.find((c) => c.id === 'GloucesterCityCouncil')!.capability.browser).toBe('required');
@@ -1374,6 +1374,7 @@ describe('council bins: rules for the councils the helper reads in its own way',
 describe('council bins: finding the property is separate from fetching the dates', () => {
   const resolver = (over: Partial<AddressResolver> = {}): AddressResolver => ({
     id: 'fake',
+    liveCheckedOn: '2026-12-20',
     kind: 'licensed-property-search',
     supplies: 'uprn',
     permitted: () => true,
@@ -1391,6 +1392,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('offers no address search while no permitted resolver exists, and refuses the request', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     expect((await councilsNow()).some((c) => c.addressSearch)).toBe(false);
     const res = await search('WyreCouncil');
     expect(res.status).toBe(400);
@@ -1399,6 +1401,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('does not offer a resolver that is not permitted here, or one that supplies the wrong kind of ID', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     const state = councilState(t.app);
     state.resolvers.push(resolver({ permitted: () => false }));
     expect((await councilsNow()).some((c) => c.addressSearch)).toBe(false);
@@ -1419,6 +1422,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('lists only usable, de-duplicated IDs, and the helper fetches the dates for the one chosen, unchanged', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     councilState(t.app).resolvers.push(resolver());
     const found = await search('WyreCouncil');
     expect(found.status).toBe(200);
@@ -1436,6 +1440,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('a council’s own address list can supply that council’s own number (Newark), and a failing resolver says why without saving anything', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     const state = councilState(t.app);
     state.resolvers.push(resolver({ kind: 'council-address-list', supplies: 'pid', councils: ['NewarkAndSherwoodDC'], resolve: async () => [{ id: '100000000009', label: 'A property' }] }));
     const list = await councilsNow();
@@ -1606,6 +1611,7 @@ describe('council bins: what reaches a log', () => {
     const state = councilState(t.app);
     state.resolvers.push({
       id: 'x',
+      liveCheckedOn: '2026-12-20',
       kind: 'licensed-property-search',
       supplies: 'uprn',
       permitted: () => true,
