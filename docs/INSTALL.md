@@ -153,6 +153,8 @@ docker run -d --name homewick --init --restart unless-stopped \
   ghcr.io/mrrobot-0101/homewick-server:latest
 ```
 
+(`latest` is the newest stable release. Name a version such as `:0.9.8` to stay on one.)
+
 To build the image yourself from a copy of this repository instead:
 `docker build -t homewick .` (add `--build-arg COUNCIL_BINS=1` for the council
 helper).
@@ -567,6 +569,26 @@ To see that it worked: **Settings → About** shows the version, and **Settings 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
 `HOMEWICK_TAG=0.9.7`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
+
+**`latest` is always the newest stable release.** It only moves when a stable release is published, and never
+backwards: publishing a fix for an older version does not change what `latest` points to.
+
+**Pre-releases (testing versions).** Before a big release, test versions named like `1.0.0-beta.1` (alpha, beta or
+rc, then a number) may be published as their own images and as GitHub pre-releases. They are opt-in: `latest`,
+`latest-council`, and the update steps above never install one, and the app never offers one as an update. To try
+one, name it exactly in `.env` (add `HOMEWICK_VARIANT=-council` too if you use the council helper), make a backup first
+(**Settings → Backups → Back up now**), then pull:
+
+```sh
+echo "HOMEWICK_TAG=1.0.0-beta.1" >> .env
+docker compose pull && docker compose up -d
+```
+
+Homewick makes a verified backup before it updates the data. It then refuses to start an older version on that data,
+so **to go back to stable**, restore the backup made before the update, following
+[Going back to the previous version](#going-back-to-the-previous-version) below (pin the stable release you had,
+for example `HOMEWICK_TAG=0.9.8`), then remove the `HOMEWICK_TAG` line to follow `latest` again. Do not run a
+pre-release on data you cannot afford to lose.
 
 ### Going back to the previous version
 
