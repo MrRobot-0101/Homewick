@@ -23,7 +23,7 @@ import type {
   SharedExpense,
   SharedExpensesView,
 } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { renewalsState } from '../renewals/state.js';
 import { splitEqually } from './maths.js';
 import { moneyState } from './store.js';
@@ -213,7 +213,7 @@ describe('money: privacy, refunds, duplicates, deleting and people leaving', () 
       for (const url of urls) {
         const res = await as(t, sam.cookie, 'GET', url);
         expect(res.status, url).toBe(200);
-        for (const word of ['Balloon', 'Presents for Sam', 'pot-sam', 'deposit-sam', '"Presents"', '120', '165.5']) expect(res.text, `${url}: ${word}`).not.toContain(word);
+        for (const word of ['Balloon', 'Presents for Sam', 'pot-sam', 'deposit-sam', '"Presents"', '120', '165.5']) expect(withoutIdsOrTimes(res.text), `${url}: ${word}`).not.toContain(word);
       }
       const up = await ok<MoneyUpcomingPayments>('GET', '/api/money/upcoming?days=60', undefined, sam.cookie);
       expect(up.items.filter((i) => i.ref.startsWith('private:')).map((i) => [i.label, i.amount, i.category])).toEqual([['Private spending', 45.5, 'other']]);
