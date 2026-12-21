@@ -257,6 +257,10 @@ and Ember know when a long weekend is coming.
 - **Which list:** choose **England and Wales**, **Scotland** or **Northern
   Ireland** under **Settings → Household**.
 
+A bin day that falls on a bank holiday gets a short note beside it: councils often
+collect on a different day around bank holidays, so check the council's page.
+Homewick never moves a collection just because of a bank holiday.
+
 Bank holidays are only shown for UK households. School holidays and inset days
 are different everywhere, so you type those in yourself under
 **Settings → School holidays**.
@@ -438,6 +442,17 @@ Everything is set up in the app, by any adult: **Settings → Bin days → Get b
 days from your council → Set up**. Choose your council, give your address,
 look at what the council lists, and say which of your bins each one is (or let
 Homewick make new ones). Nothing is saved until the last step.
+
+### Festive and bank holiday changes
+
+The council's page for your address is what Homewick shows. For councils whose
+public festive notice has been checked by a person (Wyre today), Homewick also
+reads that notice once a day (one fixed public page, nothing about you is sent).
+When the notice clearly moves a collection, the new day is shown, with the date
+your council's page still gives and a plain explanation. When the notice and your
+council's page cannot be told apart, nothing moves: you are told, with a link to
+the council. If the notice can't be read, nothing changes. See
+[the investigation](reports/collection-changes.md).
 
 ### Is my council covered?
 
