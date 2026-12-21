@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityPage, CostItem, DeletedItem, IntegrationHealth, MealsToday, MealWeek, PlannedMeal, PlanningContext, Recipe, SearchResults, ShoppingPlan } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
 import { mealsState } from './state.js';
 
 const NOW = '2026-12-07T10:00:00.000Z';
@@ -202,7 +202,7 @@ describe('shopping and the food figure', () => {
       const res = await week(cookie);
       expect(res.body.cost.moneyWeekly ?? null).toBeNull();
       expect(res.body.cost.weeklyBudget).toBeNull();
-      expect(JSON.stringify(res.body)).not.toContain('137');
+      expect(withoutIdsOrTimes(JSON.stringify(res.body))).not.toContain('137');
     }
   });
 });

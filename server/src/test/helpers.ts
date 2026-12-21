@@ -38,6 +38,17 @@ export interface TestApp {
 }
 
 /** The PIN every grown-up made by these helpers has (the admin from setup included). Six digits, not easy to guess. */
+/**
+ * For "this figure must not appear" checks. Record ids, clock times and long timestamps are full of digits by chance, so
+ * a check for "455" would sometimes find it in an id or in the milliseconds of a time and fail for no reason. This
+ * returns the text without them. Dates, amounts and every other value stay exactly as they were.
+ */
+export const withoutIdsOrTimes = (text: string): string =>
+  text
+    .replace(/T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g, 'T<time>')
+    .replace(/(?<![\w-])(?!\d{4}-\d{2}-\d{2})(?=[\w-]*[A-Za-z])(?=[\w-]*\d)[\w-]{10,}(?![\w-])/g, '<id>')
+    .replace(/(?<![\w.])\d{12,}(?![\w.])/g, '<number>');
+
 export const TEST_PIN: string = '482613';
 
 /** Grown-ups must have a PIN; children may. */
