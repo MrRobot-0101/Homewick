@@ -1,0 +1,9 @@
+/* Notes under a collection day: a council notice, a warning, a bank holiday caution. Tokens only. */
+.coll-notes { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.coll-note { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); line-height: 1.4; color: var(--text-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.coll-note__icon { flex: none; margin-top: 2px; display: inline-flex; }
+.coll-note__body { min-width: 0; overflow-wrap: anywhere; }
+.coll-note--council_moved { background: var(--accent-soft); color: var(--text); }
+.coll-note--council_unclear { background: var(--warning-soft); color: var(--text); }
+.coll-note--council_unclear .coll-note__icon { color: var(--warning); }
+.coll-note__link { color: var(--accent-text, var(--accent)); font-weight: 600; text-decoration: underline; white-space: nowrap; }

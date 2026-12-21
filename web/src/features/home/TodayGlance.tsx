@@ -110,7 +110,7 @@ function useBinsRow(now: Date, on: boolean): Row | null {
   if (!next) return null;
   const days = differenceInCalendarDays(parseISO(next.date), now);
   const when = days <= 0 ? 'Today' : days === 1 ? (now.getHours() >= 16 ? 'Put out tonight' : 'Tomorrow') : days < 7 ? format(parseISO(next.date), 'EEEE') : format(parseISO(next.date), 'EEE d MMM');
-  return { id: 'bins', icon: <Trash2 size={18} />, label: 'Bins', value: next.bins.map((b) => b.name).join(', '), sub: when, urgent: days === 0 || (days === 1 && now.getHours() >= 16) };
+  return { id: 'bins', icon: <Trash2 size={18} />, label: 'Bins', value: next.bins.map((b) => b.name).join(', '), sub: next.notes?.some((n) => n.kind === 'council_moved') ? `${when} · changed day` : next.notes?.some((n) => n.kind === 'council_unclear') ? `${when} · check the council` : when, urgent: days === 0 || (days === 1 && now.getHours() >= 16) };
 }
 
 function useChoresRow(today: string, on: boolean): Row | null {

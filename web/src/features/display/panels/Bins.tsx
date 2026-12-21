@@ -4,6 +4,7 @@ import { CalendarClock, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { BinCollection, IsoDate } from '@homewick/shared';
 import { useHour } from '../time';
+import { CollectionNotes } from '../../home/CollectionNotes';
 
 /** Lorries have usually been by lunchtime; after that, look ahead to the next collection. */
 const COLLECTED_BY_HOUR = 12;
@@ -53,7 +54,7 @@ export function BinsPanel({ day, collections }: { day: IsoDate; collections: Bin
           {next.moved && <CalendarClock aria-hidden />}
           <span>
             {sub}
-            {next.moved ? ' · changed day' : ''}
+            {next.moved || next.notes?.some((n) => n.kind === 'council_moved') ? ' · changed day' : ''}
           </span>
         </p>
       </div>
@@ -72,6 +73,7 @@ export function BinsPanel({ day, collections }: { day: IsoDate; collections: Bin
           </p>
         )}
       </div>
+      <CollectionNotes notes={next.notes} links={false} className="wd-bins__notes" />
     </section>
   );
 }
