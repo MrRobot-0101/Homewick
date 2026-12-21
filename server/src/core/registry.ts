@@ -9,11 +9,12 @@
  * Providers are called lazily, on each read, and must be cheap and synchronous (a query or two).
  * A provider that throws is logged and skipped; it never breaks the others.
  */
-import type { FastifyInstance } from 'fastify';
-import type { AgendaItem, CostItem, ID, IsoDate, SessionRole } from '@homewick/shared';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { AgendaItem, CostItem, ID, IsoDate, NotificationActionId, SessionRole, Topic } from '@homewick/shared';
+import { handleSubject, type NotificationAbout } from './notification-subjects.js';
 import { displayMayUse } from './devices.js';
 import { isModuleKey } from './modules.js';
-import { addDays, badRequest, isIsoDate, localDate, localTime } from './util.js';
+import { addDays, badRequest, isIsoDate, localDate, localTime, notFound } from './util.js';
 
 export interface AgendaViewer {
   role: SessionRole;
@@ -29,9 +30,31 @@ export interface Registry {
   allCosts(): CostItem[];
   /** Every module's agenda items overlapping [from, to], soonest first; filtered for `viewer` when given. */
   allAgenda(from: IsoDate, to: IsoDate, viewer?: AgendaViewer): AgendaItem[];
+  /**
+   * What a button on this module's agenda reminders can do. The reminder itself goes away on its own once the module
+   * stops listing the item on that date; only the button needs this. `item` is always freshly read, never remembered.
+   */
+  agendaActions(module: string, actions: AgendaActions): void;
   /** Send any agenda reminders that are due today. Returns how many were sent. Idempotent per day. */
   sendDueReminders(now?: Date): Promise<number>;
 }
+
+export interface AgendaActions {
+  /** What this member may do about it with one tap, today. Empty for nothing. */
+  actions(item: AgendaItem, memberId: ID): NotificationActionId[];
+  /** Do it, through the module's own code and rules, as the person making `req`. Never read `req.body`. */
+  act(req: FastifyRequest, item: AgendaItem, action: NotificationActionId): unknown;
+}
+
+/** Everything an agenda item can come from says so on one of these when it changes. */
+const AGENDA_TOPICS: readonly Topic[] = ['agenda', 'lists', 'pets', 'medicines', 'trips', 'occasions', 'vehicles', 'house', 'money', 'renewals', 'meals'];
+
+/** How a reminder about this item is remembered. A merged item keeps one name whichever area's copy is kept. */
+const aboutItem = (item: AgendaItem): NotificationAbout => ({
+  type: 'agenda',
+  id: item.alsoIn?.length ? `subject:${item.subject}` : `${item.module}:${item.id}`,
+  date: item.date,
+});
 
 /** Local time of day from which the day's agenda reminders go out. */
 const REMIND_FROM = '08:30';
@@ -95,6 +118,83 @@ export function mergeSameThing(items: AgendaItem[]): AgendaItem[] {
 export function createRegistry(app: FastifyInstance): Registry {
   const costProviders = new Map<string, () => CostItem[]>();
   const agendaProviders = new Map<string, (from: IsoDate, to: IsoDate) => AgendaItem[]>();
+  const agendaActions = new Map<string, AgendaActions>();
+
+  /**
+   * Every item (`items`: a bill two areas both keep is one of them; `each`: as every area reported it), and the areas that
+   * could not be read, so nobody takes silence from them for "nothing there".
+   */
+  function collect(from: IsoDate, to: IsoDate): { items: AgendaItem[]; each: AgendaItem[]; failed: Set<string> } {
+    const out: AgendaItem[] = [];
+    const failed = new Set<string>();
+    for (const [module, list] of agendaProviders) {
+      if (!app.moduleEnabled(module)) continue;
+      try {
+        for (const item of list(from, to)) {
+          const end = item.endDate ?? item.date;
+          if (!isIsoDate(item.date) || end < from || item.date > to) continue;
+          const full: AgendaItem = { ...item, module };
+          // A link to a calendar event only counts while that event is still there.
+          const live = full.eventId ? (app.services.calendar?.eventExists(full.eventId) ?? false) : false;
+          full.eventId = live ? full.eventId : null;
+          full.onCalendar = live || full.onCalendar === true;
+          out.push(full);
+        }
+      } catch (err) {
+        failed.add(module);
+        app.log.error({ err, module }, 'registry: agenda provider failed');
+      }
+    }
+    return { items: mergeSameThing(out), each: out, failed };
+  }
+
+  /** Who a reminder about this goes to. */
+  function audience(item: AgendaItem): ID[] {
+    const members = app.listMembers();
+    const pool = (item.adultOnly ? members.filter((m) => m.role === 'admin' || m.role === 'adult') : members).map((m) => m.id);
+    const named = item.memberIds.filter((id) => pool.includes(id));
+    return (named.length ? named : pool).filter((id) => !item.hiddenFrom.includes(id));
+  }
+
+  /** The item a stored reminder was about, as things are now. */
+  function find(about: NotificationAbout, items: AgendaItem[]): AgendaItem | undefined {
+    if (about.id.startsWith('subject:')) return items.find((i) => i.date === about.date && i.subject === about.id.slice('subject:'.length));
+    return items.find((i) => i.date === about.date && `${i.module}:${i.id}` === about.id);
+  }
+  /** The area whose button applies. A bill two areas both keep has none: dealing with it in one may not settle the other. */
+  const actionsOf = (item: AgendaItem, all: AgendaItem[]) =>
+    item.subject && all.some((i) => i.subject === item.subject && i.date === item.date && i.module !== item.module) ? undefined : agendaActions.get(item.module);
+  const window = () => {
+    const today = localDate(app.settings.get().timezone);
+    return { today, ...collect(today, addDays(today, MAX_REMIND_DAYS)) };
+  };
+
+  handleSubject(app, 'agenda', {
+    topics: AGENDA_TOPICS,
+    state(about, memberId, cache) {
+      const key = 'agenda';
+      const now = (cache.get(key) as ReturnType<typeof window> | undefined) ?? window();
+      cache.set(key, now);
+      const item = find(about, now.each);
+      if (!item) {
+        // An area that could not be read, or two areas sharing a bill when either could not: no news is not good news.
+        const area = about.id.split(':', 1)[0]!;
+        if (area === 'subject' ? now.failed.size > 0 : now.failed.has(area)) return { open: true };
+        // The list only looks forward. A day that has gone by is out of date; one still to come has been dealt with.
+        if (!about.date || about.date < now.today) return { open: false, how: 'expired' };
+        return { open: false, how: 'gone' };
+      }
+      if (!audience(item).includes(memberId)) return { open: false, how: 'gone' };
+      return { open: true, actions: actionsOf(item, now.each)?.actions(item, memberId) ?? [] };
+    },
+    act(req, about, action) {
+      const { each } = window();
+      const item = find(about, each);
+      const handler = item && actionsOf(item, each);
+      if (!item || !handler) throw notFound('That is no longer waiting');
+      return handler.act(req, item, action);
+    },
+  });
 
   function visible(item: AgendaItem, viewer: AgendaViewer): boolean {
     if (viewer.memberId && item.hiddenFrom.includes(viewer.memberId)) return false;
@@ -130,27 +230,12 @@ export function createRegistry(app: FastifyInstance): Registry {
       for (const c of out) if (c.partOf && (!refs.has(c.partOf) || c.partOf === `${c.module}:${c.id}`)) c.partOf = null;
       return out;
     },
+    agendaActions(module, actions) {
+      agendaActions.set(module, actions);
+    },
     allAgenda(from, to, viewer) {
-      const out: AgendaItem[] = [];
-      for (const [module, list] of agendaProviders) {
-        if (!app.moduleEnabled(module)) continue;
-        try {
-          for (const item of list(from, to)) {
-            const end = item.endDate ?? item.date;
-            if (!isIsoDate(item.date) || end < from || item.date > to) continue;
-            const full: AgendaItem = { ...item, module };
-            // A link to a calendar event only counts while that event is still there.
-            const live = full.eventId ? (app.services.calendar?.eventExists(full.eventId) ?? false) : false;
-            full.eventId = live ? full.eventId : null;
-            full.onCalendar = live || full.onCalendar === true;
-            out.push(full);
-          }
-        } catch (err) {
-          app.log.error({ err, module }, 'registry: agenda provider failed');
-        }
-      }
-      return mergeSameThing(out)
-        .filter((item) => !viewer || visible(item, viewer))
+      return collect(from, to)
+        .items.filter((item) => !viewer || visible(item, viewer))
         .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title));
     },
     async sendDueReminders(now = new Date()) {
@@ -159,16 +244,11 @@ export function createRegistry(app: FastifyInstance): Registry {
       const tz = app.settings.get().timezone;
       if (localTime(tz, now) < REMIND_FROM) return 0;
       const today = localDate(tz, now);
-      const members = app.listMembers();
-      const everyone = members.map((m) => m.id);
-      const adults = members.filter((m) => m.role === 'admin' || m.role === 'adult').map((m) => m.id);
       let sent = 0;
       for (const item of registry.allAgenda(today, addDays(today, MAX_REMIND_DAYS))) {
         const days = dayDiff(today, item.date);
         if (days < 0 || !item.remindDaysBefore.includes(days)) continue;
-        const pool = item.adultOnly ? adults : everyone;
-        const named = item.memberIds.filter((id) => pool.includes(id));
-        const to = (named.length ? named : pool).filter((id) => !item.hiddenFrom.includes(id));
+        const to = audience(item);
         if (!to.length) continue;
         try {
           await notify.send({
@@ -179,6 +259,7 @@ export function createRegistry(app: FastifyInstance): Registry {
             memberIds: to,
             // A merged item keeps one key whichever area's copy is kept, so nobody is reminded twice.
             dedupeKey: item.alsoIn?.length ? `agenda:subject:${item.subject}:${item.date}:${days}` : `agenda:${item.module}:${item.id}:${item.date}:${days}`,
+            about: aboutItem(item),
           });
           sent++;
         } catch (err) {

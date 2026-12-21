@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import type { AppNotification, NotificationPrefs, PushTestResult, UpcomingReminder } from '@homewick/shared';
+import type { AppNotification, NotificationActResult, NotificationPrefs, NotificationsShowingResult, PushTestResult, UpcomingReminder } from '@homewick/shared';
+import { NOTIFICATION_ACTION_LABELS, type NotificationActionId } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
 import type { AuthContext } from '../../core/types.js';
-import { forbidden, nowIso, parse } from '../../core/util.js';
+import { forbidden, notFound, nowIso, parse } from '../../core/util.js';
 import { createRuntime } from './service.js';
 import { isPushEndpoint } from './endpoints.js';
 import { migrations, type SubscriptionRow } from './store.js';
@@ -36,6 +37,7 @@ const prefsSchema = z
     vehicleReminders: z.boolean(),
     mealReminders: z.boolean(),
     smartHomeAlerts: z.boolean(),
+    notificationActions: z.boolean(),
   })
   .partial();
 
@@ -58,6 +60,12 @@ const ownsSubscription = (sub: SubscriptionRow, auth: AuthContext): boolean => (
 const endpointSchema = z.object({ endpoint: z.string().min(1).max(2048) });
 const testSchema = z.object({ endpoint: z.string().min(1).max(2048).optional() });
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(64)).max(500).optional() });
+
+const actionId = z.enum(Object.keys(NOTIFICATION_ACTION_LABELS) as [NotificationActionId, ...NotificationActionId[]]);
+const actSchema = z
+  .object({ id: z.string().min(1).max(64).optional(), key: z.string().min(1).max(300).optional(), action: actionId })
+  .refine((b) => Boolean(b.id) !== Boolean(b.key), 'Say which notification: id or key');
+const showingSchema = z.object({ ids: z.array(z.string().min(1).max(64)).max(100).optional(), keys: z.array(z.string().min(1).max(300)).max(100).optional() });
 
 const clampInt = (raw: unknown, fallback: number, min: number, max: number): number => {
   const n = Number.parseInt(String(raw ?? ''), 10);
@@ -115,7 +123,56 @@ const mod: HomewickModule = {
     app.get<{ Querystring: { limit?: string } }>('/api/notifications', async (req): Promise<AppNotification[]> => {
       const memberId = req.auth!.memberId;
       if (!memberId) return [];
-      return store.list(memberId, clampInt(req.query.limit, 50, 1, 200));
+      const cache = new Map<string, unknown>();
+      return store.list(memberId, clampInt(req.query.limit, 50, 1, 200)).map((row) => rt.present(row, cache));
+    });
+
+    // One notification, for the bar shown when it is tapped on a phone that has no room for buttons.
+    app.get<{ Params: { id: string } }>('/api/notifications/item/:id', async (req): Promise<AppNotification> => {
+      const memberId = req.auth!.memberId;
+      const row = memberId ? store.own(memberId, { id: req.params.id }) : null;
+      if (!row) throw notFound('That notification is no longer there');
+      return rt.present(row);
+    });
+
+    // A button on a notification. It names the notification and one word; what that means is worked out here, as the
+    // person who is signed in, and only for a notification that was sent to them.
+    app.post('/api/notifications/act', async (req): Promise<NotificationActResult> => {
+      const { id, key, action } = parse(actSchema, req.body);
+      const memberId = req.auth!.memberId;
+      const row = memberId ? store.own(memberId, { id, key }) : null;
+      if (!row) throw notFound('That notification is no longer there');
+      return rt.act(req, row, action);
+    });
+
+    // A device says which notifications it still shows and is told which to take down. A wall display may ask too.
+    app.post('/api/notifications/showing', { config: { displayWritable: true } }, async (req): Promise<NotificationsShowingResult> => {
+      const { ids = [], keys = [] } = parse(showingSchema, req.body ?? {});
+      const { memberId, sessionId } = req.auth!;
+      const now = nowIso();
+      const over = (row: { ended_at: string | null; read_at: string | null; expires_at: string | null }) => Boolean(row.ended_at || row.read_at || (row.expires_at && row.expires_at <= now));
+      const close: string[] = [];
+      for (const id of new Set(ids)) {
+        const row = memberId ? store.own(memberId, { id }) : store.anyById(id);
+        // Not theirs: it was left behind by whoever used this browser before. A display's may have no record at all.
+        if (row ? over(row) : memberId) {
+          close.push(id);
+          store.closeForSession(id, sessionId, now);
+        }
+      }
+      for (const key of memberId ? new Set(keys) : []) {
+        const row = store.own(memberId!, { key });
+        if (row && over(row)) close.push(key);
+      }
+      return { close };
+    });
+
+    // Swept off the screen by hand. It stays unread, but there is no need to chase it on that device later.
+    app.post('/api/notifications/closed', { config: { displayWritable: true } }, async (req) => {
+      const { ids = [] } = parse(showingSchema, req.body ?? {});
+      const now = nowIso();
+      for (const id of new Set(ids)) store.closeForSession(id, req.auth!.sessionId, now);
+      return { ok: true };
     });
 
     app.get('/api/notifications/unread-count', async (req): Promise<{ count: number }> => {
@@ -127,6 +184,7 @@ const mod: HomewickModule = {
       const memberId = req.auth!.memberId;
       const { ids } = parse(readSchema, req.body ?? {});
       if (!memberId) return { ok: true };
+      for (const id of ids ?? []) store.closeForSession(id, req.auth!.sessionId, nowIso());
       const changed = ids ? store.markRead(memberId, ids, nowIso()) : store.markAllRead(memberId, nowIso());
       if (changed) app.bus.publish('notifications');
       return { ok: true };
@@ -155,9 +213,12 @@ const mod: HomewickModule = {
       if (!memberId) return [];
       const hours = clampInt(req.query.hours, 48, 1, 14 * 24);
       const now = new Date();
-      return dueReminders(app, now, new Date(now.getTime() + hours * HOUR), { memberId }).map(
-        ({ id, kind, title, body, url, fireAt }): UpcomingReminder => ({ id, kind, title, body, url, fireAt }),
-      );
+      const buttons = store.getPrefs(memberId).notificationActions;
+      const cache = new Map<string, unknown>();
+      return dueReminders(app, now, new Date(now.getTime() + hours * HOUR), { memberId }).map(({ id, kind, title, body, url, fireAt, about }): UpcomingReminder => {
+        const actions = buttons ? rt.actionsFor(about, memberId, cache) : [];
+        return { id, kind, title, body, url, fireAt, ...(actions.length ? { actions } : {}) };
+      });
     });
 
     // The page sends this device's address so it can be told what happened to its own push, and put it right.
@@ -186,6 +247,8 @@ const mod: HomewickModule = {
     /* ───────────── Jobs ───────────── */
 
     app.scheduler.every('notifications-reminders', 60_000, () => runReminderTick(app), { runAtStart: true });
+    // The areas say when something changes; this catches what only time changes (a day ending, an event starting).
+    app.scheduler.every('notifications-sweep', 5 * 60_000, () => rt.sweep(), { runAtStart: true });
     app.scheduler.every('notifications-prune', 6 * HOUR, () => pruneNotifications(app), { runAtStart: true });
   },
 };

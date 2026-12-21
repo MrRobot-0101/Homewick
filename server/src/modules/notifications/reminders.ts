@@ -12,6 +12,7 @@ import type {
 } from '@homewick/shared';
 import { addDays, isIsoDate, localDate, localParts, zonedToUtc } from '../../core/util.js';
 import { moduleForKind } from '../../core/modules.js';
+import type { NotificationAbout } from '../../core/notification-subjects.js';
 import { getRuntime } from './service.js';
 
 /** A reminder for one member. `id` doubles as the dedupe key (unique per recipient). */
@@ -21,6 +22,8 @@ export interface DueReminder extends UpcomingReminder {
   pref: keyof NotificationPrefs;
   /** After this the reminder is stale and is not worth delivering (also bounds how long a push service may hold it). */
   expiresAt?: string;
+  /** What it is about, so it can offer a button and go away once dealt with. */
+  about?: NotificationAbout;
 }
 
 /** The places reminders come from. A failure in one is remembered on its own so it can be retried. */
@@ -525,7 +528,7 @@ function deliver(app: FastifyInstance, rt: ReturnType<typeof getRuntime>, r: Due
     // Do not let a push service hold a reminder past the point it stops being useful.
     const ttlSeconds = r.expiresAt ? Math.floor((Date.parse(r.expiresAt) - now.getTime()) / 1000) : undefined;
     if (ttlSeconds !== undefined && ttlSeconds < 1) return 'skipped';
-    const { created } = rt.dispatch({ kind: r.kind, title: r.title, body: r.body, url: r.url, memberIds: [r.memberId], dedupeKey: r.id, pref: r.pref }, { ttlSeconds });
+    const { created } = rt.dispatch({ kind: r.kind, title: r.title, body: r.body, url: r.url, memberIds: [r.memberId], dedupeKey: r.id, pref: r.pref, about: r.about, expiresAt: r.expiresAt }, { ttlSeconds });
     return created.length ? 'sent' : 'skipped';
   } catch (err) {
     app.log.error({ err, kind: r.kind }, 'reminders: storing a reminder failed; it will be retried');

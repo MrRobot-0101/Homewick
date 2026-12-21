@@ -1,5 +1,6 @@
 import type { ProxyTrust } from './proxy.js';
 import type Database from 'better-sqlite3';
+import type { NotificationAbout } from './notification-subjects.js';
 import type { FastifyInstance } from 'fastify';
 import type {
   AppNotification,
@@ -193,6 +194,14 @@ export interface Services extends PlatformServices {
        * event→eventReminders, bin→binReminders, chore→choreReminders, list→listChanges, digest→dailyDigest, system→always.
        */
       pref?: keyof NotificationPrefs;
+      /**
+       * The thing this is about, so the notification can offer a button and can disappear once the thing is dealt with
+       * in any other way. The type must have a handler (core/notification-subjects.ts). A newer notification about
+       * the same thing replaces an older one still waiting.
+       */
+      about?: NotificationAbout;
+      /** After this it is out of date: devices take it down when they next can. ISO instant. */
+      expiresAt?: string;
     }): Promise<void>;
   };
 }
@@ -295,6 +304,8 @@ export interface Bus {
   publish(topic: Topic): void;
   /** Close the live streams of these sessions (they were signed out or their device was revoked). */
   drop?(sessionIds: string[]): void;
+  /** Hear every topic inside the server, straight after it is announced. Keep it quick. Returns a function that stops it. */
+  watch(fn: (topic: Topic) => void): () => void;
 }
 
 export interface Scheduler {

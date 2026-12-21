@@ -35,6 +35,7 @@ export function mayHear(who: Pick<Listener, 'role' | 'areas'>, topic: Topic): bo
 export function createBus(): Bus & { attach(app: FastifyInstance): void; close(): void } {
   // Each open stream and the session it belongs to, so a revoked device's streams can be closed at once.
   const clients = new Map<FastifyReply, Listener>();
+  const watchers = new Set<(topic: Topic) => void>();
   let heartbeat: NodeJS.Timeout | null = null;
   /** A stream whose reader has fallen this far behind (a tablet gone off the wifi) is closed; the app reconnects. */
   const MAX_BUFFERED = 64 * 1024;
@@ -64,6 +65,17 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
       const msg: StreamMessage = { topic };
       const frame = `data: ${JSON.stringify(msg)}\n\n`;
       for (const [c, who] of clients) if (mayHear(who, topic)) send(c, frame);
+      for (const watch of watchers) {
+        try {
+          watch(topic);
+        } catch {
+          /* a watcher's trouble must never stop the change that was being announced */
+        }
+      }
+    },
+    watch(fn) {
+      watchers.add(fn);
+      return () => void watchers.delete(fn);
     },
     attach(app) {
       app.get('/api/stream', (req, reply) => {

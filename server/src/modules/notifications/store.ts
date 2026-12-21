@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
-import type { AppNotification, ID, NotificationPrefs } from '@homewick/shared';
+import type { AppNotification, ID, NotificationOutcome, NotificationPrefs } from '@homewick/shared';
+import type { NotificationAbout } from '../../core/notification-subjects.js';
 import type { Migration } from '../../core/types.js';
 import { newId } from '../../core/util.js';
 
@@ -59,6 +60,32 @@ export const migrations: Migration[] = [
     id: 'notifications-002-unread-index',
     sql: `CREATE INDEX IF NOT EXISTS notifications_unread ON notifications (member_id) WHERE read_at IS NULL;`,
   },
+  {
+    // What each notification is about and how it ended (core/notification-subjects.ts), and which devices were sent it.
+    // Everything is optional, so an older version can still write its own rows.
+    id: 'notifications-003-about',
+    sql: `
+      ALTER TABLE notifications ADD COLUMN about_type TEXT;
+      ALTER TABLE notifications ADD COLUMN about_id TEXT;
+      ALTER TABLE notifications ADD COLUMN about_date TEXT;
+      ALTER TABLE notifications ADD COLUMN about_slot TEXT;
+      ALTER TABLE notifications ADD COLUMN expires_at TEXT;
+      ALTER TABLE notifications ADD COLUMN ended_at TEXT;
+      ALTER TABLE notifications ADD COLUMN outcome TEXT;
+      ALTER TABLE notifications ADD COLUMN done_by TEXT;
+      CREATE INDEX notifications_waiting ON notifications (about_type) WHERE ended_at IS NULL AND about_type IS NOT NULL;
+      CREATE INDEX notifications_expiring ON notifications (expires_at) WHERE ended_at IS NULL AND expires_at IS NOT NULL;
+
+      CREATE TABLE notification_deliveries (
+        notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+        subscription_id TEXT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+        sent_at TEXT NOT NULL,
+        closed_at TEXT,
+        PRIMARY KEY (notification_id, subscription_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX notification_deliveries_open ON notification_deliveries (subscription_id) WHERE closed_at IS NULL;
+    `,
+  },
 ];
 
 /* ───────────────────────────── Preferences ───────────────────────────── */
@@ -84,6 +111,7 @@ export const DEFAULT_PREFS: NotificationPrefs = {
   vehicleReminders: true,
   mealReminders: true,
   smartHomeAlerts: true,
+  notificationActions: true,
 };
 
 const BOOLEAN_PREFS = [
@@ -105,6 +133,7 @@ const BOOLEAN_PREFS = [
   'vehicleReminders',
   'mealReminders',
   'smartHomeAlerts',
+  'notificationActions',
 ] as const;
 const TIME_PREFS = ['binReminderTime', 'dailyDigestTime'] as const;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -129,6 +158,25 @@ export interface NotificationRow {
   dedupe_key: string | null;
   created_at: string;
   read_at: string | null;
+  about_type: string | null;
+  about_id: string | null;
+  about_date: string | null;
+  about_slot: string | null;
+  expires_at: string | null;
+  ended_at: string | null;
+  outcome: NotificationOutcome | null;
+  done_by: string | null;
+}
+
+/** What a stored notification is about, or null for one that is only news. */
+export function aboutOf(r: NotificationRow): NotificationAbout | null {
+  if (!r.about_type || !r.about_id) return null;
+  return { type: r.about_type, id: r.about_id, ...(r.about_date ? { date: r.about_date } : {}), ...(r.about_slot ? { slot: r.about_slot } : {}) };
+}
+
+/** A device that was sent a notification and, as far as is known, still shows it. */
+export interface OpenDelivery extends SubscriptionRow {
+  notification_id: string;
 }
 
 export const toNotification = (r: NotificationRow): AppNotification => ({
@@ -139,6 +187,8 @@ export const toNotification = (r: NotificationRow): AppNotification => ({
   url: r.url,
   createdAt: r.created_at,
   read: r.read_at !== null,
+  ...(r.outcome ? { outcome: r.outcome } : {}),
+  ...(r.outcome === 'done' ? { doneBy: r.done_by } : {}),
 });
 
 export interface SubscriptionRow {
@@ -166,8 +216,24 @@ export function createStore(db: Database.Database) {
     ),
 
     insert: db.prepare(
-      `INSERT OR IGNORE INTO notifications (id, member_id, kind, title, body, url, dedupe_key, created_at, read_at)
-       VALUES (@id, @member_id, @kind, @title, @body, @url, @dedupe_key, @created_at, NULL)`,
+      `INSERT OR IGNORE INTO notifications (id, member_id, kind, title, body, url, dedupe_key, created_at, read_at, about_type, about_id, about_date, about_slot, expires_at)
+       VALUES (@id, @member_id, @kind, @title, @body, @url, @dedupe_key, @created_at, NULL, @about_type, @about_id, @about_date, @about_slot, @expires_at)`,
+    ),
+    byId: db.prepare('SELECT * FROM notifications WHERE member_id = ? AND id = ?'),
+    byKey: db.prepare('SELECT * FROM notifications WHERE member_id = ? AND dedupe_key = ?'),
+    anyById: db.prepare('SELECT * FROM notifications WHERE id = ?'),
+    waiting: db.prepare('SELECT * FROM notifications WHERE about_type = ? AND ended_at IS NULL'),
+    waitingTypes: db.prepare('SELECT DISTINCT about_type AS type FROM notifications WHERE about_type IS NOT NULL AND ended_at IS NULL'),
+    expired: db.prepare('SELECT * FROM notifications WHERE expires_at <= ? AND ended_at IS NULL'),
+    older: db.prepare(
+      `SELECT * FROM notifications WHERE member_id = @member_id AND about_type = @about_type AND about_id = @about_id
+         AND about_date IS @about_date AND about_slot IS @about_slot AND ended_at IS NULL AND id <> @id`,
+    ),
+    // Whatever has been dealt with is no longer unread. One that only ran out of time still is: nobody saw to it.
+    end: db.prepare(
+      `UPDATE notifications SET ended_at = @now, outcome = @outcome, done_by = @done_by,
+         read_at = CASE WHEN @outcome = 'expired' THEN read_at ELSE COALESCE(read_at, @now) END
+       WHERE id = @id AND ended_at IS NULL`,
     ),
     list: db.prepare('SELECT * FROM notifications WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'),
     unread: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND read_at IS NULL'),
@@ -204,6 +270,30 @@ export function createStore(db: Database.Database) {
   const displaySubs = db.prepare(
     `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id FROM push_subscriptions s WHERE s.member_id IS NULL AND ${liveSession}`,
   );
+  const deliveries = {
+    // A wall display can be sent a notification with no stored row behind it: there is nothing to follow then.
+    add: db.prepare(
+      `INSERT INTO notification_deliveries (notification_id, subscription_id, sent_at)
+       SELECT @notification_id, @subscription_id, @now
+        WHERE EXISTS (SELECT 1 FROM notifications WHERE id = @notification_id) AND EXISTS (SELECT 1 FROM push_subscriptions WHERE id = @subscription_id)
+       ON CONFLICT (notification_id, subscription_id) DO UPDATE SET sent_at = excluded.sent_at, closed_at = NULL`,
+    ),
+    // Dealt with, but still on this device's screen as far as is known.
+    leftOn: db.prepare(
+      `SELECT d.notification_id AS id FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id
+        WHERE d.subscription_id = ? AND d.closed_at IS NULL AND n.ended_at IS NOT NULL AND d.sent_at > ? ORDER BY d.sent_at DESC LIMIT 50`,
+    ),
+    openFor: db.prepare(
+      `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id, d.notification_id
+         FROM notification_deliveries d JOIN push_subscriptions s ON s.id = d.subscription_id
+        WHERE d.notification_id = @notification_id AND d.closed_at IS NULL AND d.sent_at > @since AND ${liveSession}`,
+    ),
+    close: db.prepare('UPDATE notification_deliveries SET closed_at = ? WHERE notification_id = ? AND subscription_id = ? AND closed_at IS NULL'),
+    closeForSession: db.prepare(
+      `UPDATE notification_deliveries SET closed_at = ? WHERE notification_id = ? AND closed_at IS NULL
+         AND subscription_id IN (SELECT id FROM push_subscriptions WHERE session_id = ?)`,
+    ),
+  };
   const pruneOrphanSubs = db.prepare(
     `DELETE FROM push_subscriptions WHERE session_id IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM sessions x WHERE x.id = push_subscriptions.session_id AND x.expires_at > ?)`,
@@ -234,6 +324,8 @@ export function createStore(db: Database.Database) {
       url: string;
       dedupeKey: string | null;
       createdAt: string;
+      about?: NotificationAbout | null;
+      expiresAt?: string | null;
     }): string | null {
       const id = newId();
       const res = q.insert.run({
@@ -245,11 +337,61 @@ export function createStore(db: Database.Database) {
         url: input.url,
         dedupe_key: input.dedupeKey,
         created_at: input.createdAt,
+        about_type: input.about?.type ?? null,
+        about_id: input.about?.id ?? null,
+        about_date: input.about?.date ?? null,
+        about_slot: input.about?.slot ?? null,
+        expires_at: input.expiresAt ?? null,
       });
       return res.changes > 0 ? id : null;
     },
-    list(memberId: ID, limit: number): AppNotification[] {
-      return (q.list.all(memberId, limit) as NotificationRow[]).map(toNotification);
+    list(memberId: ID, limit: number): NotificationRow[] {
+      return q.list.all(memberId, limit) as NotificationRow[];
+    },
+    /** One of this member's own. Anyone else's reads as not there. */
+    own(memberId: ID, by: { id?: ID; key?: string }): NotificationRow | null {
+      const row = by.id ? q.byId.get(memberId, by.id) : by.key ? q.byKey.get(memberId, by.key) : undefined;
+      return (row as NotificationRow | undefined) ?? null;
+    },
+    anyById(id: ID): NotificationRow | null {
+      return (q.anyById.get(id) as NotificationRow | undefined) ?? null;
+    },
+
+    /* waiting and ended */
+    waiting(type: string): NotificationRow[] {
+      return q.waiting.all(type) as NotificationRow[];
+    },
+    waitingTypes(): string[] {
+      return (q.waitingTypes.all() as { type: string }[]).map((r) => r.type);
+    },
+    expired(now: string): NotificationRow[] {
+      return q.expired.all(now) as NotificationRow[];
+    },
+    /** Earlier notifications to the same person about the same thing, still waiting. */
+    olderAbout(memberId: ID, about: NotificationAbout, exceptId: ID): NotificationRow[] {
+      return q.older.all({ member_id: memberId, about_type: about.type, about_id: about.id, about_date: about.date ?? null, about_slot: about.slot ?? null, id: exceptId }) as NotificationRow[];
+    },
+    /** False when it had already ended. */
+    end(id: ID, outcome: NotificationOutcome, doneBy: ID | null, now: string): boolean {
+      return q.end.run({ id, outcome, done_by: doneBy, now }).changes > 0;
+    },
+
+    /* what each device shows */
+    recordDelivery(notificationId: ID, subscriptionId: string, now: string): void {
+      deliveries.add.run({ notification_id: notificationId, subscription_id: subscriptionId, now });
+    },
+    leftOn(subscriptionId: string, since: string): ID[] {
+      return (deliveries.leftOn.all(subscriptionId, since) as { id: ID }[]).map((r) => r.id);
+    },
+    openDeliveries(notificationId: ID, since: string, now: string): OpenDelivery[] {
+      return deliveries.openFor.all({ notification_id: notificationId, since, now }) as OpenDelivery[];
+    },
+    closeDelivery(notificationId: ID, subscriptionId: string, now: string): void {
+      deliveries.close.run(now, notificationId, subscriptionId);
+    },
+    /** This browser no longer shows it. */
+    closeForSession(notificationId: ID, sessionId: string, now: string): void {
+      deliveries.closeForSession.run(now, notificationId, sessionId);
     },
     unreadCount(memberId: ID): number {
       return (q.unread.get(memberId) as { n: number }).n;
