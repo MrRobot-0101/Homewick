@@ -448,7 +448,9 @@ describe('occasions and presents', () => {
     const alexSoon = await ok(alex, 'get_coming_up');
     expect(alexSoon.content).toMatch(/presents? still to buy for Bea/);
     const alexOccasions = await ok(alex, 'get_occasions');
-    expect(alexOccasions.data.occasions[0].presents.ideas).toBe(2); // the Lego, and the headphones Alex claimed from Bea's wishlist
+    // Found by name, never by position: a built-in occasion (Christmas, say) can fall before the party.
+    const partyRow = alexOccasions.data.occasions.find((o: { occasion: string }) => o.occasion === "Bea's party");
+    expect(partyRow.presents.ideas).toBe(2); // the Lego, and the headphones Alex claimed from Bea's wishlist
 
     // Bea, asking every way she can, gets nothing about it.
     const asBea = [
