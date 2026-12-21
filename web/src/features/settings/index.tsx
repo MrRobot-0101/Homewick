@@ -11,7 +11,9 @@ import { AssistantSettings } from '../assistant/AssistantSettings';
 import { BinsSection, CalendarsSection, DiscoverPrefsSection, SchoolHolidaysSection } from './home';
 import { SettingsPageTitleContext } from './SettingsSection';
 import { MembershipsSection } from '../discover/offers/MembershipsSection';
-import { canOpen, findSection, inChildMenu, SECTION_GROUPS, type SectionDef } from './sections';
+import { canOpen, findSection, inChildMenu, SECTION_GROUPS, sectionOn, type SectionDef } from './sections';
+import { useModuleEnabled } from '../../shell/areas';
+import { NotAvailable } from '../../shell/NotAvailable';
 import { AdminOnlyNotice, Notice, useMediaQuery } from './components';
 import { ProfileSection } from './ProfileSection';
 import { EmberKnowsSection } from './EmberKnowsSection';
@@ -19,6 +21,7 @@ import { AppearanceSection } from './AppearanceSection';
 import { FamilySection } from './FamilySection';
 import { HouseholdSection } from './HouseholdSection';
 import { CategoriesSection } from './CategoriesSection';
+import { GuestsSection } from '../guests/GuestsSection';
 import { DisplaySection } from './DisplaySection';
 import { DevicesSection } from './DevicesSection';
 import { TrustedDevicesSection } from './TrustedDevicesSection';
@@ -71,6 +74,7 @@ export default function SettingsFeature() {
             <Route path="family" element={<SectionPage slug="family"><FamilySection /></SectionPage>} />
             <Route path="household" element={<SectionPage slug="household"><HouseholdSection /></SectionPage>} />
             <Route path="categories" element={<SectionPage slug="categories"><CategoriesSection /></SectionPage>} />
+            <Route path="guests" element={<SectionPage slug="guests"><GuestsSection /></SectionPage>} />
             <Route path="calendars" element={<SectionPage slug="calendars"><CalendarsSection /></SectionPage>} />
             <Route path="bins" element={<SectionPage slug="bins"><BinsSection /></SectionPage>} />
             <Route path="school-holidays" element={<SectionPage slug="school-holidays"><SchoolHolidaysSection /></SectionPage>} />
@@ -115,7 +119,8 @@ function SettingsMenu({ atMenu }: { atMenu: boolean }) {
   const { isAdmin, isAdult, role, status } = useAuth();
   // Children never see entries they cannot open (decision 15), nor ones they could only look at; grown-ups still
   // see the admin-only ones, locked, so they know they exist and who to ask.
-  const groups = SECTION_GROUPS.map((g) => ({ ...g, sections: role === 'child' ? g.sections.filter((s) => inChildMenu(s, { isAdmin, isAdult })) : g.sections })).filter(
+  const enabled = useModuleEnabled();
+  const groups = SECTION_GROUPS.map((g) => ({ ...g, sections: (role === 'child' ? g.sections.filter((s) => inChildMenu(s, { isAdmin, isAdult })) : g.sections).filter((s) => sectionOn(s, enabled)) })).filter(
     (g) => g.sections.length > 0,
   );
   return (
@@ -169,6 +174,7 @@ function SectionPage({ slug, children, title, description, back = { to: '/settin
   const section = findSection(slug) as SectionDef;
   const { isAdmin, isAdult } = useAuth();
   const allowed = canOpen(section, { isAdmin, isAdult });
+  const on = sectionOn(section, useModuleEnabled());
   const heading = title ?? section.title;
   const subPage = back.to !== '/settings';
 
@@ -195,7 +201,7 @@ function SectionPage({ slug, children, title, description, back = { to: '/settin
         </div>
       </header>
       <SettingsPageTitleContext.Provider value={heading}>
-        <div className="set-page__body">{allowed ? children : <LockedSection section={section} />}</div>
+        <div className="set-page__body">{!on ? <NotAvailable reason="off" what={section.title} /> : allowed ? children : <LockedSection section={section} />}</div>
       </SettingsPageTitleContext.Provider>
     </article>
   );

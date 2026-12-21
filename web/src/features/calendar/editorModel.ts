@@ -1,6 +1,7 @@
 /** The event editor's form model: defaults, conversion to and from the API shapes, validation and reminders. */
 import { addDays, addMinutes, differenceInCalendarDays, differenceInMinutes, isValid } from 'date-fns';
-import type { EventInput, EventOccurrence, ID } from '@homewick/shared';
+import type { EventInput, EventOccurrence, EventPlace, GroupBookingInput, ID } from '@homewick/shared';
+import { checkCost, costDraftFrom, emptyCost, groupBookingInput, type CostDraft } from '../costs/costModel';
 import { atTime, dayKey, isDayString, isTimeString, parseDay, timeKey, type Scope, type TimeFormatter } from './dates';
 import type { QuickAddResult, QuickRepeat } from './quickAdd';
 import { buildRRule, noRepeat, parseRepeat, rruleWeekday, type RepeatState } from './recurrence';
@@ -16,6 +17,12 @@ export interface Draft {
   categoryId: ID | null;
   memberIds: ID[];
   location: string;
+  /** The exact place picked on the map, if any. */
+  place: EventPlace | null;
+  /** Saved guests coming who are not in the household. */
+  guestIds: ID[];
+  /** The group booking (who pays what). Off unless the event is one; only grown-ups ever turn it on. */
+  cost: CostDraft;
   reminders: number[];
   description: string;
 }
@@ -26,7 +33,7 @@ export interface NewEventInit {
   allDay?: boolean;
 }
 
-export type DraftErrors = Partial<Record<'title' | 'start' | 'end' | 'until' | 'count', string>>;
+export type DraftErrors = Partial<Record<'title' | 'start' | 'end' | 'until' | 'count' | 'cost', string>>;
 
 /* ───────── Reminders ─────────
  * Timed events: minutes before the start.
@@ -95,6 +102,9 @@ export function newDraft(init: NewEventInit, now: Date): Draft {
     categoryId: null,
     memberIds: [],
     location: '',
+    place: null,
+    guestIds: [],
+    cost: emptyCost(),
     reminders: allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS],
     description: '',
   };
@@ -136,6 +146,9 @@ export function draftFromOccurrence(occ: EventOccurrence, scope: Scope): Draft {
     categoryId: occ.categoryId,
     memberIds: [...occ.memberIds],
     location: occ.location,
+    place: occ.place ? { ...occ.place } : null,
+    guestIds: [...(occ.guestIds ?? [])],
+    cost: costDraftFrom(occ.booking ?? null),
     reminders: [...occ.reminders],
     description: occ.description,
   };
@@ -229,15 +242,25 @@ export function validateDraft(d: Draft): DraftErrors {
       else if (n > 730) errors.count = 'That is a lot — 730 at most';
     }
   }
+  if (d.cost.on) {
+    const problem = checkCost(d.cost, d.cost.total).problem;
+    if (problem) errors.cost = problem;
+  }
   return errors;
 }
 
+/** What the API gets for a new event: everything, with the group booking only when there is one. */
+export type EventPayload = Required<Omit<EventInput, 'albumId' | 'booking'>> & { booking?: GroupBookingInput };
+
 /** The full API payload for a (valid) draft. Timed values are UTC instants; all-day values are plain dates with an inclusive end. */
-export function draftToInput(d: Draft): Required<Omit<EventInput, 'albumId'>> {
+export function draftToInput(d: Draft): EventPayload {
   return {
     title: d.title.trim(),
     description: d.description.trim(),
     location: d.location.trim(),
+    place: d.place,
+    guestIds: d.guestIds,
+    ...(d.cost.on ? { booking: groupBookingInput(d.cost) } : {}),
     categoryId: d.categoryId,
     memberIds: d.memberIds,
     allDay: d.allDay,
@@ -264,6 +287,10 @@ export function editPayload(initial: Draft, edited: Draft, scope: Scope, recurri
   if (after.location !== before.location) out.location = after.location;
   if (after.categoryId !== before.categoryId) out.categoryId = after.categoryId;
   if (!same(after.memberIds, before.memberIds)) out.memberIds = after.memberIds;
+  if (!same(after.place, before.place)) out.place = after.place;
+  if (!same(after.guestIds, before.guestIds)) out.guestIds = after.guestIds;
+  // A group booking is switched off with null; a child's form never has one, so nothing is sent for them.
+  if (!same(after.booking ?? null, before.booking ?? null)) out.booking = after.booking ?? null;
   if (!same(after.reminders, before.reminders)) out.reminders = after.reminders;
   const singleOccurrence = recurring && scope === 'one';
   if (!singleOccurrence && after.rrule !== before.rrule) out.rrule = after.rrule;

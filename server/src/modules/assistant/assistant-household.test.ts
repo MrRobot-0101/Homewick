@@ -3,7 +3,7 @@
  * Homewick's own routes as the person asking, so these tests also prove that privacy and permissions
  * come from the same code that serves the app.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListWithItems, PlannedMeal, Recipe, Role, SmartHomeView } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
 import { agreeToDietary, createTestApp, type TestApp } from '../../test/helpers.js';
@@ -17,6 +17,10 @@ import { HOUSEHOLD_TOOLS } from './tools-household.js';
 import { runTool, toolsFor, type ToolContext } from './tools.js';
 
 const TZ = 'Europe/London';
+// The tests compare what the tools say about "today" with this file's own "today". Start the clock at midday (it
+// still runs), so a run that happens to cross midnight can't put the two on different days.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${localDate(TZ, new Date())}T12:00:00Z`), shouldAdvanceTime: true });
+afterAll(() => vi.useRealTimers());
 const today = localDate(TZ, new Date());
 const plus = (days: number) => addDays(today, days);
 
@@ -444,7 +448,9 @@ describe('occasions and presents', () => {
     const alexSoon = await ok(alex, 'get_coming_up');
     expect(alexSoon.content).toMatch(/presents? still to buy for Bea/);
     const alexOccasions = await ok(alex, 'get_occasions');
-    expect(alexOccasions.data.occasions[0].presents.ideas).toBe(2); // the Lego, and the headphones Alex claimed from Bea's wishlist
+    // Found by name, never by position: a built-in occasion (Christmas, say) can fall before the party.
+    const partyRow = alexOccasions.data.occasions.find((o: { occasion: string }) => o.occasion === "Bea's party");
+    expect(partyRow.presents.ideas).toBe(2); // the Lego, and the headphones Alex claimed from Bea's wishlist
 
     // Bea, asking every way she can, gets nothing about it.
     const asBea = [

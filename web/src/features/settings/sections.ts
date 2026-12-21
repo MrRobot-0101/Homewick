@@ -25,10 +25,12 @@ import {
   Tags,
   Trash2,
   Tv,
+  UserPlus,
   UserRound,
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import type { ModuleKey } from '@homewick/shared';
 
 export type SectionAccess = 'everyone' | 'adult' | 'admin';
 
@@ -43,6 +45,8 @@ export interface SectionDef {
   access: SectionAccess;
   /** Open to children but only to look at (they can change nothing there): left out of children's menu to keep it short. */
   childrenSkip?: boolean;
+  /** The area this section is about: the section is left out of the menu, and shows "not available", while the household has that area switched off. */
+  module?: ModuleKey;
 }
 
 export interface SectionGroup {
@@ -71,11 +75,12 @@ export const SECTION_GROUPS: SectionGroup[] = [
       { slug: 'areas', childrenSkip: true, title: 'Areas of Homewick', description: 'Switch on the parts your family uses', icon: LayoutGrid, access: 'everyone' },
       { slug: 'household', childrenSkip: true, title: 'Household', description: 'Name, home location, time and units', icon: House, access: 'everyone' },
       { slug: 'categories', title: 'Event categories', description: 'Colours and icons for the calendar', icon: Tags, access: 'adult' },
+      { slug: 'guests', title: 'Guests', description: 'People who come along but aren’t in the household', icon: UserPlus, access: 'adult' },
       { slug: 'calendars', title: 'Calendars', description: 'Google sync, import and shared calendars', icon: CalendarDays, access: 'everyone' },
       { slug: 'bins', childrenSkip: true, title: 'Bin days', description: 'Which bins go out, and when', icon: Trash2, access: 'everyone' },
       { slug: 'school-holidays', childrenSkip: true, title: 'School holidays', description: 'Term dates and inset days', icon: GraduationCap, access: 'everyone' },
-      { slug: 'discover', childrenSkip: true, title: 'Things to do', description: 'Interests and how far to look', icon: Compass, access: 'everyone' },
-      { slug: 'memberships', childrenSkip: true, title: 'Memberships', description: 'Cards and passes for member offers', icon: IdCard, access: 'everyone' },
+      { slug: 'discover', childrenSkip: true, module: 'discover', title: 'Things to do', description: 'Interests and how far to look', icon: Compass, access: 'everyone' },
+      { slug: 'memberships', childrenSkip: true, module: 'discover', title: 'Memberships', description: 'Cards and passes for member offers', icon: IdCard, access: 'everyone' },
     ],
   },
   {
@@ -119,4 +124,9 @@ export function canOpen(section: SectionDef, who: { isAdmin: boolean; isAdult: b
   if (section.access === 'admin') return who.isAdmin;
   if (section.access === 'adult') return who.isAdult;
   return true;
+}
+
+/** Is the section on offer, given which areas are switched on? */
+export function sectionOn(section: SectionDef, enabled: (module: ModuleKey) => boolean): boolean {
+  return !section.module || enabled(section.module);
 }

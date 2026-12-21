@@ -1,5 +1,47 @@
 # What's new in Homewick
 
+## 0.9.8
+
+**Calendar colours**
+
+- **More colours, and any colour you like.** Categories (and so their events), people, lists, trips and pets have 24
+  colours to choose from instead of 10: red, coral, amber, lime, mint, forest green, sky blue, navy, indigo,
+  lavender, magenta, rose, slate and sand join the originals. The rainbow **+** opens a colour wheel: drag round it
+  for the colour and out from the middle for its strength, set the brightness, or type a hex code. It warns when a
+  colour would be hard to see on a light or dark screen. A colour chosen on the wheel stays on offer when you edit
+  it later. Existing colours are unchanged.
+
+**Areas you switch off stay out of the way**
+
+- **Today's shortcuts follow the areas switch.** With Photos off there is no **Add photos**, and with Lists off no
+  **Add to list**. The shortcuts tidy into two or three tiles.
+- **Nothing else points into a switched-off area either.** That covers search results, Ember's suggested
+  questions and action buttons, Discover's settings pages, an event's photo album link, and Discover plan links to
+  Photos, Trips and Occasions.
+
+**Where, who and who pays**
+
+- **Exact places on events.** **Find on map** searches OpenStreetMap for a place or address ("Center Parcs
+  Longleat"), shows it on a map where you can drag the pin to the exact spot, and saves the address and
+  position. Events show the address, a small map and directions in Google Maps, Apple Maps or OpenStreetMap, and
+  the calendar link you share with other apps carries the position too. Searches run when you choose Search, never
+  as you type, at most one a second for the whole server, and are cached. Only the words searched for (or a
+  dropped pin's position) leave your Homewick.
+- **The map** is OpenStreetMap's, credited on the map, and comes through your own Homewick server, so OpenStreetMap
+  never sees your address or the person looking. Tiles are kept for at least a week and only what's on screen is
+  fetched. An admin can switch it off in Settings → Integrations, and operators can point it at their own tile service
+  with `HOMEWICK_MAP_TILE_URL`. Search and exact addresses work without a map.
+- **Guests.** Add people who aren't in the household (Nan, the Smiths, a child's friend) to an event. They're saved
+  for the household so you can pick them again, and are managed in **Settings → Guests**. Guests don't appear on
+  the wall display.
+- **Group bookings and split costs.** Tick **Group booking** on an event, or **Split the cost** on a trip booking,
+  to share a cost between household members and guests, equally (the pennies are shared fairly) or with custom
+  amounts, with a paid tick for each person, who booked it and a pay-by date. Costs are for grown-ups only:
+  children and wall displays never see them, and they are never sent to Ember. Removing a guest keeps their share
+  as history.
+- **Homewick Cloud** reaches place search and the map through a relay on the cloud server (`HOMEWICK_MAPS_PROXY`),
+  which keeps to OpenStreetMap's one-search-a-second limit for every household together.
+
 ## 0.9.7
 
 **Wall displays**

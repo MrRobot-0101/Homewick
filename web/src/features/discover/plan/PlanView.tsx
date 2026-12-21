@@ -5,6 +5,7 @@ import { CalendarCheck, CalendarPlus, CircleHelp, CloudRain, Dog, Eye, Footprint
 import type { Plan, PlanConfirmPreview, PlanEditInput, PlanFeedbackReason, PlanFeedbackVerdict, PlanOption, PlanRequestPatch } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useModuleEnabled } from '../../../shell/areas';
 import { useMembers } from '../../../lib/hooks';
 import { Button, Checkbox, confirmDialog, EmptyState, Field, LoadingBlock, MemberPicker, Modal, TextArea, toast, toastError } from '../../../ui';
 import { format } from 'date-fns';
@@ -196,6 +197,7 @@ export function PlanView() {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const { me, role } = useAuth();
+  const tripsOn = useModuleEnabled()('trips');
   const members = useMembers();
   const plan = usePlan(id);
   const edit = useEditPlan(id);
@@ -353,7 +355,7 @@ export function PlanView() {
             </p>
           )}
           <Timeline plan={p} option={option} editable={open} onLock={(s) => run({ kind: s.locked ? 'unlock' : 'lock', optionId: option.id, stopId: s.id })} onSwapTo={(s, placeId) => run({ kind: 'swap-stop', optionId: option.id, stopId: s.id, placeId })} />
-          {p.request.modes.includes('weekend-away') && (
+          {p.request.modes.includes('weekend-away') && tripsOn && (
             <p className="pln-note">
               Staying over? <Link to="/trips">Turn this into a trip</Link> to add bookings, packing and the second day. Nothing is created until you save it there.
             </p>

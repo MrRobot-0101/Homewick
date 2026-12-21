@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgendaItem, CostItem, HouseChecklistItem, HouseProject, HouseSummary, MoveFamilyView, MoveView, MovingState, SearchResults } from '@homewick/shared';
-import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { createTestApp, type TestApp, withoutIdsOrTimes } from '../../test/helpers.js';
 import { moneyState } from '../money/store.js';
 import { renewalsState } from '../renewals/state.js';
 import { houseCtx } from './common.js';
@@ -456,7 +456,7 @@ describe('the change-of-address list', () => {
     expect(octopus.sources.map((s) => s.area).sort()).toEqual(['house', 'renewals']);
     // No amounts, ever. (Links are left out of the check: they carry random record IDs, which can contain "32".)
     const shown = move.addresses.map((a) => ({ ...a, sources: a.sources.map((s) => ({ area: s.area, label: s.label })) }));
-    expect(JSON.stringify(shown)).not.toMatch(/£|32|amount/i);
+    expect(withoutIdsOrTimes(JSON.stringify(shown))).not.toMatch(/£|32|amount/i);
 
     move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}/addresses/${encodeURIComponent(octopus.key)}`, { done: true })).body;
     move = (await t.api<MoveView>('PATCH', `/api/house/moving/${move.id}/addresses/${encodeURIComponent('suggested:hmrc')}`, { skipped: true })).body;
@@ -506,7 +506,7 @@ describe('privacy', () => {
 
     const hits = (await t.api<SearchResults>('GET', '/api/search?q=larkmoor')).body.hits;
     expect(hits.find((h) => h.type === 'quote')).toMatchObject({ module: 'house', title: 'Larkmoor Removals', subtitle: 'Quote · Removals', url: `/house/projects/${removals.id}` });
-    expect(JSON.stringify(hits)).not.toContain('1450');
+    expect(withoutIdsOrTimes(JSON.stringify(hits))).not.toContain('1450');
     const steps = (await t.api<SearchResults>('GET', '/api/search?q=packing')).body.hits;
     expect(steps.find((h) => h.type === 'move-step')).toMatchObject({ title: 'Start packing, room by room', url: '/house/moving' });
     expect((await t.api<SearchResults>('GET', '/api/search?q=dvla')).body.hits.find((h) => h.type === 'move-address')).toBeDefined();

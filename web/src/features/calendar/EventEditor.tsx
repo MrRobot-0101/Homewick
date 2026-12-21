@@ -1,12 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { format } from 'date-fns';
-import { Repeat, Sparkles } from 'lucide-react';
-import type { ID } from '@homewick/shared';
+import { MapPin, Repeat, Sparkles } from 'lucide-react';
+import type { EventPlace, ID } from '@homewick/shared';
+import { useAuth } from '../../lib/auth';
 import { useCategories, useMembers } from '../../lib/hooks';
 import { Button, Field, MemberPicker, Modal, Select, Switch, TextArea, TextInput } from '../../ui';
 import type { Scope } from './data';
 import { atTime, isDayString, isTimeString, parseDay, type TimeFormatter, type WeekStart } from './dates';
+import { CostSplitEditor } from '../costs/CostSplitEditor';
+import { guestRef, memberRef, type CostDraft, type PersonRef } from '../costs/costModel';
+import { GuestPicker } from '../guests/GuestPicker';
+import { useGuestMap } from '../guests/data';
+import { locationFor } from '../places/links';
+import { PlaceCard } from '../places/PlaceCard';
+import { PlacePicker } from '../places/PlacePicker';
 import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, type Draft, type DraftErrors } from './editorModel';
 import { useModalFocus } from './hooks';
 import { parseQuickAdd, type QuickUnrecognised } from './quickAdd';
@@ -80,6 +88,9 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
   const formId = useId();
   const categories = useCategories();
   const members = useMembers();
+  const guestMap = useGuestMap();
+  const { isAdult } = useAuth();
+  const [findingPlace, setFindingPlace] = useState(false);
   const [draft, setDraft] = useState<Draft>(initial);
   const [quick, setQuick] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -93,6 +104,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
     setDraft(initial);
     setQuick('');
     setSubmitted(false);
+    setFindingPlace(false);
     // The Modal focuses itself when it opens; move on to the title once it has.
     const id = window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[data-field="title"]')?.focus(), 60);
     return () => window.clearTimeout(id);
@@ -157,6 +169,17 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
   };
   const toggleReminder = (value: number) => set({ reminders: draft.reminders.includes(value) ? draft.reminders.filter((r) => r !== value) : [...draft.reminders, value] });
   const toggleMembers = (ids: ID[]) => set({ memberIds: ids });
+  const setCost = (cost: CostDraft) => set({ cost });
+  const choosePlace = (place: EventPlace) => {
+    set({ place, location: locationFor(place) });
+    setFindingPlace(false);
+  };
+  // Everyone going gets a share by default: the people picked (or the whole family when none are) plus guests.
+  const going: PersonRef[] = useMemo(() => {
+    const people = draft.memberIds.length ? members.filter((m) => draft.memberIds.includes(m.id)) : members;
+    const guests = draft.guestIds.flatMap((id) => (guestMap.get(id) ? [guestRef(guestMap.get(id)!)] : []));
+    return [...people.map(memberRef), ...guests];
+  }, [draft.memberIds, draft.guestIds, members, guestMap]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -338,14 +361,26 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         )}
 
         {members.length > 0 && (
-          <Group label="Who" hint={draft.memberIds.length ? undefined : 'None picked = everyone.'}>
+          <Group label="Who’s going" hint={draft.memberIds.length ? undefined : 'None picked = everyone.'}>
             <MemberPicker multiple value={draft.memberIds} onChange={toggleMembers} />
           </Group>
         )}
 
-        <Field label="Where">
-          <TextInput value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add a place or address" maxLength={300} autoComplete="off" />
-        </Field>
+        <Group label="Guests" hint="People coming who aren’t in the household.">
+          <GuestPicker value={draft.guestIds} onChange={(guestIds) => set({ guestIds })} />
+        </Group>
+
+        <Group label="Where">
+          <div className="cal-where">
+            <TextInput aria-label="Where" value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add a place or address" maxLength={300} autoComplete="off" />
+            <Button icon={<MapPin size={18} />} onClick={() => setFindingPlace(true)}>
+              Find on map
+            </Button>
+          </div>
+          {draft.place && <PlaceCard place={draft.place} onChange={() => setFindingPlace(true)} onRemove={() => set({ place: null })} />}
+        </Group>
+
+        {isAdult && <CostSplitEditor kind="event" value={draft.cost} onChange={setCost} going={going} showErrors={submitted && Boolean(errors.cost)} />}
 
         <Group label="Remind us" hint={draft.reminders.length ? undefined : 'No reminder.'}>
           <div className="cal-chips">
@@ -365,6 +400,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
         </Field>
         <p className="cal-form__note">Visible to everyone at home and on the wall display.</p>
       </form>
+      {findingPlace && <PlacePicker initial={draft.place} onClose={() => setFindingPlace(false)} onPick={choosePlace} />}
     </Modal>
   );
 }

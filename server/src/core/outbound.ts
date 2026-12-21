@@ -20,6 +20,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import tls from 'node:tls';
 import { PassThrough, Readable, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 import { DemoNetworkBlockedError, networkGuardActive } from './demo.js';
@@ -184,6 +185,13 @@ export interface OutboundInit {
   allowPrivate?: boolean;
   /** Answers name lookups (tests). Defaults to the system resolver. */
   resolver?: Resolver;
+  /**
+   * Reach an https:// host through a CONNECT proxy (`http://host:port`) instead of directly, for a household with
+   * no direct internet (Homewick Cloud). The proxy resolves the name itself, so only the address as written can
+   * be checked here (literal private addresses and local names are refused) and the proxy must apply its own
+   * egress rules, as with `viaEnvProxy`. The proxy address comes from the operator, never from a visitor.
+   */
+  proxy?: string;
 }
 
 /** What actually sends one request to the checked addresses. Replaced in tests. */
@@ -224,7 +232,53 @@ function toWebResponse(res: http.IncomingMessage, controller: AbortController): 
   return response;
 }
 
+/** A local-looking name (no dot, "localhost", ".local", ".internal", ".lan"…): refused when a proxy would be the one to resolve it. */
+export const isLocalName = (host: string): boolean => !host.includes('.') || /(^|\.)(localhost|local|internal|lan|home|localdomain|home\.arpa)$/.test(host);
+
+/** An https request tunnelled through a CONNECT proxy. The TLS session is with the real host (certificate checked). */
+function viaConnectProxy(url: URL, init: OutboundInit): Promise<Response> {
+  const proxy = new URL(init.proxy as string);
+  const host = hostOf(url);
+  const port = Number(url.port || 443);
+  return new Promise<Response>((done, fail) => {
+    const controller = new AbortController();
+    const connect = http.request({ host: proxy.hostname, port: Number(proxy.port), method: 'CONNECT', path: `${host.includes(':') ? `[${host}]` : host}:${port}`, headers: { host: `${host}:${port}` } });
+    const abortAll = (err: Error) => {
+      connect.destroy();
+      fail(err);
+    };
+    if (init.signal) {
+      if (init.signal.aborted) return abortAll(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      init.signal.addEventListener('abort', () => abortAll(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    }
+    connect.once('error', fail);
+    connect.once('connect', (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        return fail(new Error(`The maps proxy refused the connection (HTTP ${res.statusCode ?? 0})`));
+      }
+      const secure = tls.connect({ socket, servername: net.isIP(host) ? undefined : host });
+      const req = https.request(
+        url,
+        {
+          method: init.method ?? 'GET',
+          // No `agent` here, on purpose: given one (even `false`, which makes a fresh agent), Node ignores
+          // `createConnection`, looks the host up itself and connects directly, bypassing the tunnel.
+          createConnection: () => secure,
+          headers: { 'accept-encoding': 'gzip, deflate, br', ...(init.headers ?? {}), ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
+        },
+        (r) => done(toWebResponse(r, controller)),
+      );
+      req.on('error', fail);
+      if (init.signal) init.signal.addEventListener('abort', () => req.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+      req.end(init.body);
+    });
+    connect.end();
+  });
+}
+
 const realTransport: Transport = async (url, init, pinned) => {
+  if (init.proxy) return viaConnectProxy(url, init);
   // No pinned addresses means a proxy is doing the resolving (see `outboundRequest`): fetch honours it.
   if (!pinned) {
     return fetch(url.toString(), { method: init.method ?? 'GET', headers: init.headers, body: init.body, redirect: 'manual', signal: init.signal });
@@ -275,6 +329,11 @@ export async function outboundRequest(url: URL, init: OutboundInit = {}): Promis
   if (networkGuardActive()) throw new DemoNetworkBlockedError(hostOf(url));
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new OutboundBlockedError('private', url.protocol);
   const host = hostOf(url);
+  if (init.proxy) {
+    // The proxy resolves the name, so refuse what can be refused from the text alone, and only ever tunnel https.
+    if (url.protocol !== 'https:' || (net.isIP(host) ? isPrivateAddress(host) : isLocalName(host))) throw new OutboundBlockedError('private', host);
+    return transport(url, init, null);
+  }
   let pinned: ResolvedAddress[] | null;
   try {
     pinned = await resolveChecked(host, { allowPrivate: init.allowPrivate, resolver: init.resolver });

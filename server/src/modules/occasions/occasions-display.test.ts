@@ -1,7 +1,7 @@
 /** What a wall display is told about dates of birth: the day and month, never the year or an age. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { OccasionView } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { occasionsState } from './state.js';
 
 let t: TestApp;
@@ -25,7 +25,7 @@ describe('dates of birth on a wall display', () => {
     const display = (await get(wall, '/api/occasions')).body as OccasionView[];
     const birthday = display.find((o) => o.id.includes(sam.body.id) && o.kind === 'birthday')!;
     expect(birthday).toMatchObject({ date: '2000-12-20', yearKnown: false, years: null, yearsLabel: null, nextDate: '2026-12-20' });
-    expect(JSON.stringify(display)).not.toContain('2018');
+    expect(withoutIdsOrTimes(JSON.stringify(display))).not.toContain('2018');
 
     // Grown-ups and the admin still get the full date and the age.
     for (const cookie of [jo.cookie, t.cookie]) {

@@ -188,7 +188,7 @@ const occurrence = (over: Partial<EventOccurrence> & { id: string; title: string
   rrule: null,
   exdates: [],
   reminders: [],
-  albumId: null,
+  albumId: null, place: null, guestIds: [], booking: null,
   source: 'local',
   feedId: null,
   createdBy: null,

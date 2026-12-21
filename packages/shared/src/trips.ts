@@ -60,7 +60,7 @@
  *
  * Files: booking confirmations are attachments with ownerType "trips.booking" and the booking id.
  */
-import type { ID, IsoDate, IsoDateTime } from './index.js';
+import type { CostSplit, CostSplitInput, ID, IsoDate, IsoDateTime } from './index.js';
 
 /* ─────────────────────────────────── Trips ─────────────────────────────────── */
 
@@ -229,6 +229,12 @@ export interface TripBooking {
   balance: number | null;
   /** When the balance has to be paid. Null for children and displays. */
   balanceDueDate: IsoDate | null;
+  /**
+   * The cost split between people (the trip's members and saved guests), each with their part and a paid tick.
+   * Null when it isn't split (the "Split the cost" tick is off), and always for children and displays. Needs `cost`:
+   * the shares add up to it.
+   */
+  costSplit: CostSplit | null;
   /** Last day to cancel without losing money. Null for children and displays. */
   cancelBy: IsoDate | null;
   /** Blank for wall displays. */
@@ -265,7 +271,10 @@ export type TripBookingInput = Partial<
     | 'notes'
   >
 > &
-  Pick<TripBooking, 'type'>;
+  Pick<TripBooking, 'type'> & {
+    /** Null stops splitting the cost. Needs a cost on the booking. */
+    costSplit?: CostSplitInput | null;
+  };
 
 /* ───────────────────────────────── Itinerary ───────────────────────────────── */
 

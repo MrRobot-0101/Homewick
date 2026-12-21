@@ -29,7 +29,9 @@
 /* ───────── Quick actions ───────── */
 
 .home-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
-.home-actions--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-actions--three, .home-actions--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-actions--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.home-actions--1 { grid-template-columns: minmax(0, 1fr); }
 .home-action { --action-color: var(--accent); --action-soft: var(--accent-soft); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: 84px; padding: var(--space-3) 2px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); text-align: center; transition: transform 0.12s var(--ease), box-shadow 0.15s, border-color 0.15s; }
 .home-action:hover { text-decoration: none; border-color: color-mix(in srgb, var(--action-color) 45%, var(--border)); box-shadow: var(--shadow-2); }
 .home-action:active { transform: scale(0.96); }

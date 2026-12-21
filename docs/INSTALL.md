@@ -74,6 +74,16 @@ These are worth knowing about:
   is tight.
 - **`HOMEWICK_SETUP_TOKEN`** lets you choose your own setup code (see
   [Open it](#3-open-it)).
+- **Maps for events.** Searching for a place and choosing it on a map uses
+  OpenStreetMap, credited on the map as "© OpenStreetMap contributors". Place search
+  and the map work as soon as Homewick can reach the internet; an admin can switch
+  either off in Settings, Integrations. To use a tile service of your own instead, set
+  **`HOMEWICK_MAP_TILE_URL`** to an `https://` address containing `{z}`, `{x}` and
+  `{y}`, **`HOMEWICK_MAP_TILE_ATTRIBUTION`** to the credit it needs (`text` or
+  `text|https://link`) and, if it stops short of zoom 19, **`HOMEWICK_MAP_MAX_ZOOM`**.
+  Following that service's terms is up to you. **`HOMEWICK_MAPS_PROXY=http://host:port`**
+  sends place search and map tiles through a CONNECT proxy, for a server with no direct
+  internet access (Homewick Cloud sets this). Only that exact form is used.
 
 `compose.yaml` also keeps Docker's own log of Homewick small, with up to three
 files of 10 MB each, so it cannot fill an SD card over the years.
@@ -552,7 +562,7 @@ To see that it worked: **Settings → About** shows the version, and **Settings 
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.9.4`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.7`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 ### Going back to the previous version
