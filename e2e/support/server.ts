@@ -1,0 +1,102 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(import.meta.dirname, '../..');
+
+export interface TestServer {
+  url: string;
+  host: string;
+  port: number;
+  dataDir: string;
+  setupCode: string;
+  /** Hosts the server tried to reach and was refused. */
+  blockedOutbound(): string[];
+  log(): string;
+  stop(): Promise<void>;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * A real Homewick server on a free port with its own empty, temporary data folder. It serves the built web app
+ * (web/dist). Nothing here ever uses an existing data folder: the folder is made fresh and removed on stop.
+ */
+export async function startServer(): Promise<TestServer> {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'homewick-e2e-'));
+  const port = await freePort();
+  const setupCode = 'e2e-setup-code-0000';
+  let output = '';
+  const child: ChildProcess = spawn(
+    process.execPath,
+    ['--import', 'tsx', '--import', path.join(import.meta.dirname, 'no-outbound.mjs'), 'src/index.ts'],
+    {
+      cwd: path.join(root, 'server'),
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        NODE_ENV: 'production',
+        DATA_DIR: dataDir,
+        PORT: String(port),
+        HOST: '127.0.0.1',
+        WEB_DIST: path.join(root, 'web/dist'),
+        HOMEWICK_SETUP_TOKEN: setupCode,
+        HOMEWICK_DISABLE_JOBS: '1',
+        TZ: 'Europe/London',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  child.stdout?.on('data', (d) => (output += d));
+  child.stderr?.on('data', (d) => (output += d));
+  let exited = false;
+  child.once('exit', () => (exited = true));
+
+  const url = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    if (exited) throw new Error(`The test server stopped while starting:\n${output}`);
+    try {
+      const res = await fetch(`${url}/api/health`);
+      if (res.ok) break;
+    } catch {
+      /* not listening yet */
+    }
+    if (Date.now() > deadline) {
+      child.kill('SIGKILL');
+      throw new Error(`The test server did not start in time:\n${output}`);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+
+  return {
+    url,
+    host: '127.0.0.1',
+    port,
+    dataDir,
+    setupCode,
+    blockedOutbound: () => [...output.matchAll(/E2E_BLOCKED_OUTBOUND (\S+)/g)].map((m) => m[1]!),
+    log: () => output,
+    async stop() {
+      if (!exited) {
+        child.kill('SIGTERM');
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(() => (child.kill('SIGKILL'), resolve()), 8_000);
+          child.once('exit', () => (clearTimeout(t), resolve()));
+        });
+      }
+      rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+}
