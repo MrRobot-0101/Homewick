@@ -483,6 +483,7 @@
     "POST /api/bins": "Free",
     "POST /api/bins/council/addresses": "Plus: bins.councilIntegration",
     "POST /api/bins/council/check": "Plus: bins.councilIntegration",
+    "POST /api/bins/council/identify": "Plus: bins.councilIntegration",
     "POST /api/bins/council/refresh": "Plus: bins.councilIntegration",
     "POST /api/bins/overrides": "Free",
     "POST /api/calendar/export/rotate": "Free",

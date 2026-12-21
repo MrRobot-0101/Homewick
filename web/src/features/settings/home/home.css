@@ -289,6 +289,7 @@ button.hs-tag--on:hover { background: var(--accent-soft); border-color: var(--ac
 /* Council set-up: what each council asks for, and the way out to doing it by hand */
 .hs-council__fieldwrap { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .hs-council__usesaved { align-self: flex-start; min-height: var(--tap); }
+.hs-council__postcodeline { margin: 0; display: flex; align-items: baseline; gap: var(--space-2, 8px); flex-wrap: wrap; }
 .hs-council__finder { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .hs-council__cautions { margin: 0; padding-left: var(--space-4); list-style: disc; font-size: var(--text-sm); line-height: 1.5; color: var(--text-2); }
 .hs-council__cautions li + li { margin-top: var(--space-1); }

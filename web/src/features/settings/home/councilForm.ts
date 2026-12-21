@@ -177,3 +177,34 @@ export async function runGated<T>(gate: RequestGate, run: () => Promise<T>): Pro
     return { stale: !gate.isCurrent(id), ok: false, error };
   }
 }
+
+/* ─────────────────────────────── The journey ─────────────────────────────── */
+
+/** Where the set-up screen is: the postcode first, then the council found, then the property, then the dates. */
+export type JourneyStep = 'postcode' | 'confirm' | 'council' | 'details' | 'bins';
+
+/** Does this council ask for nothing but the postcode and the house name or number? Then only the house is asked for. */
+export function asksPostcodeAndHouse(cap: CouncilCapability): boolean {
+  const { required, alternatives } = layoutFor(cap);
+  return alternatives.length === 0 && required.length === 2 && required.some((f) => f.slot === 'postcode') && required.some((f) => f.slot === 'houseNumber');
+}
+
+/**
+ * Plain words for a council that looks a property up by a reference number, or null when it does not. Nobody is expected
+ * to know what a UPRN is: the screen says it is a number for the property and points at the links that find it.
+ */
+export function referenceIntro(cap: CouncilCapability): string | null {
+  const ids = cap.fields.filter((f) => f.kind === 'uprn' || f.kind === 'usrn' || f.kind === 'local_reference' || f.kind === 'premise_id' || f.kind === 'pid');
+  if (ids.length === 0) return null;
+  return ids.length > 1
+    ? 'This council finds your property by reference numbers rather than by address. They are not part of your address: each box below says where to find its number.'
+    : 'This council finds your property by a reference number rather than by address. It is a number just for your property, not part of your address. The box below says where to find it.';
+}
+
+/** The postcode as the postcode step would send it, or null when it is not a usable postcode yet. */
+export const postcodeToIdentify = (typed: string): string | null => normalisePostcode(typed);
+
+/** A reply to "which council?" is only used when it is for the postcode now in the box. */
+export function identifyIsFor(result: { postcode: string } | null, typed: string): boolean {
+  return result !== null && result.postcode === normalisePostcode(typed);
+}

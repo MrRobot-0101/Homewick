@@ -25,7 +25,8 @@ import type {
 } from '@homewick/shared';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { providerConfig } from '../../core/config.js';
-import type { AddressResolver } from './council/resolver.js';
+import { builtinResolvers, type AddressResolver } from './council/resolver.js';
+import { gatedResolvers } from './council/resolvers/lists.js';
 import type { CouncilListItem, CouncilStatusPlus, HouseholdSettings, WeatherForecast } from '@homewick/shared';
 import { councilState } from './council/index.js';
 import { HELPER_MODULE, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';
@@ -1362,7 +1363,7 @@ describe('council bins: rules for the councils the helper reads in its own way',
     expect(list).toHaveLength(351);
     const reviewed = list.filter((c) => c.capability.review.level === 'reviewed').map((c) => c.id).sort();
     expect(reviewed).toEqual(['BlackpoolCouncil', 'CrawleyBoroughCouncil', 'FenlandDistrictCouncil', 'GloucesterCityCouncil', 'NewarkAndSherwoodDC', 'TamworthBoroughCouncil', 'WyreCouncil']);
-    expect(list.every((c) => c.addressSearch === false)).toBe(true); // no address button anywhere: no resolver is installed
+    expect(list.filter((c) => c.addressSearch).map((c) => c.id)).toEqual(['WyreCouncil']); // only Wyre's live-checked address list is on
     expect(list.filter((c) => c.capability.support === 'live_verified').map((c) => c.id)).toEqual(['WyreCouncil']);
     expect(list.find((c) => c.id === 'WyreCouncil')!.capability.review).toMatchObject({ reviewedOn: '2026-12-20', against: '0.173.9', liveVerifiedOn: '2026-12-20' });
     expect(list.find((c) => c.id === 'GloucesterCityCouncil')!.capability.browser).toBe('required');
@@ -1374,6 +1375,7 @@ describe('council bins: rules for the councils the helper reads in its own way',
 describe('council bins: finding the property is separate from fetching the dates', () => {
   const resolver = (over: Partial<AddressResolver> = {}): AddressResolver => ({
     id: 'fake',
+    liveCheckedOn: '2026-12-20',
     kind: 'licensed-property-search',
     supplies: 'uprn',
     permitted: () => true,
@@ -1391,6 +1393,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('offers no address search while no permitted resolver exists, and refuses the request', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     expect((await councilsNow()).some((c) => c.addressSearch)).toBe(false);
     const res = await search('WyreCouncil');
     expect(res.status).toBe(400);
@@ -1399,6 +1402,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('does not offer a resolver that is not permitted here, or one that supplies the wrong kind of ID', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     const state = councilState(t.app);
     state.resolvers.push(resolver({ permitted: () => false }));
     expect((await councilsNow()).some((c) => c.addressSearch)).toBe(false);
@@ -1419,6 +1423,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('lists only usable, de-duplicated IDs, and the helper fetches the dates for the one chosen, unchanged', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     councilState(t.app).resolvers.push(resolver());
     const found = await search('WyreCouncil');
     expect(found.status).toBe(200);
@@ -1436,6 +1441,7 @@ describe('council bins: finding the property is separate from fetching the dates
 
   it('a council’s own address list can supply that council’s own number (Newark), and a failing resolver says why without saving anything', async () => {
     await setUp();
+    councilState(t.app).resolvers.length = 0; // the shipped Wyre list is tested on its own below
     const state = councilState(t.app);
     state.resolvers.push(resolver({ kind: 'council-address-list', supplies: 'pid', councils: ['NewarkAndSherwoodDC'], resolve: async () => [{ id: '100000000009', label: 'A property' }] }));
     const list = await councilsNow();
@@ -1606,6 +1612,7 @@ describe('council bins: what reaches a log', () => {
     const state = councilState(t.app);
     state.resolvers.push({
       id: 'x',
+      liveCheckedOn: '2026-12-20',
       kind: 'licensed-property-search',
       supplies: 'uprn',
       permitted: () => true,
@@ -1801,5 +1808,304 @@ describe('council bins: weather, location and bins do not depend on each other',
     const bin = await t.api<Bin>('POST', '/api/bins', { name: 'Black bin', color: '#263238', icon: '🗑️', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH', startDate: '2026-12-10' });
     expect(bin.status).toBe(200);
     expect((await upcoming()).length).toBeGreaterThan(0);
+  });
+});
+
+/* ───────────────── Postcode first: the council, then the address list ───────────────── */
+
+describe('council bins: finding the council from a postcode', () => {
+  const identify = (postcode: string, body: Record<string, unknown> = {}) => t.api<any>('POST', '/api/bins/council/identify', { postcode, ...body });
+  /** postcodes.io's shape: the district code is what is used, never the county or the name. */
+  const answer = (code: string | null, name = 'Somewhere') =>
+    new Response(JSON.stringify({ status: 200, result: { postcode: 'AA1 1AA', admin_district: name, admin_county: 'A County', codes: code ? { admin_district: code, admin_county: 'E10000999' } : {} } }), { status: 200 });
+  const stub = (fn: (url: string) => Response | Promise<Response>) => {
+    const mock = vi.fn(async (input: unknown) => fn(String(input)));
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  };
+  const hosts = (mock: ReturnType<typeof stub>) => mock.mock.calls.map((c) => new URL(String(c[0])).hostname);
+
+  it('finds the one council that serves the postcode, and asks only the postcode service', async () => {
+    await setUp();
+    const mock = stub(() => answer('E07000128', 'Wyre'));
+    const res = await identify('aa11aa');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ outcome: 'found', postcode: 'AA1 1AA', areaName: 'Wyre', councils: [{ id: 'WyreCouncil', name: 'Wyre' }] });
+    expect(hosts(mock)).toEqual(['api.postcodes.io']);
+    expect(String(mock.mock.calls[0][0])).toBe('https://api.postcodes.io/postcodes/AA1%201AA');
+  });
+
+  it('says "several" when the list has two entries for one district, and never guesses a district from a county', async () => {
+    await setUp();
+    stub(() => answer('E09000009', 'Ealing'));
+    const several = await identify('AA1 1AA');
+    expect(several.body.outcome).toBe('several');
+    expect(several.body.councils.map((c: { id: string }) => c.id).sort()).toEqual(['EalingCouncil', 'LondonBoroughEaling']);
+    // A reply with only a county code, or no code, is not turned into a council.
+    stub(() => new Response(JSON.stringify({ result: { admin_county: 'A County', codes: { admin_county: 'E10000999' } } }), { status: 200 }));
+    expect((await identify('AA1 1AA')).body).toMatchObject({ outcome: 'not_found', councils: [] });
+  });
+
+  it('tells "not in the list", "not found", "unavailable" and a bad postcode apart', async () => {
+    await setUp();
+    stub(() => answer('E07000998', 'Elsewhere'));
+    expect((await identify('AA1 1AA')).body).toMatchObject({ outcome: 'not_in_list', areaName: 'Elsewhere', councils: [] });
+    stub(() => new Response('{}', { status: 404 }));
+    expect((await identify('AA1 1AA')).body.outcome).toBe('not_found');
+    stub(() => new Response('oops', { status: 503 }));
+    expect((await identify('AA1 1AA')).body.outcome).toBe('unavailable');
+    stub(() => {
+      throw new TypeError('fetch failed');
+    });
+    expect((await identify('AA1 1AA')).body.outcome).toBe('unavailable');
+    const mock = stub(() => answer('E07000128'));
+    expect((await identify('not a postcode')).status).toBe(400);
+    expect((await identify('')).status).toBe(400);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('says so when postcode search is switched off, and never sends a Northern Ireland postcode', async () => {
+    await setUp();
+    const mock = stub(() => answer('E07000128'));
+    expect((await identify('BT1 1AA')).body).toMatchObject({ outcome: 'northern_ireland', councils: [] });
+    expect(mock).not.toHaveBeenCalled();
+    expect((await t.api('PATCH', '/api/admin/providers/postcodes-io', { enabled: false })).status).toBe(200);
+    expect((await identify('AA1 1AA')).body.outcome).toBe('disabled');
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('is for adults on Plus only, and writes nothing about the household', async () => {
+    await setUp();
+    const mock = stub(() => answer('E07000128', 'Wyre'));
+    const child = await t.addMember({ name: 'Robin', role: 'child' });
+    expect((await as(child.cookie, 'POST', '/api/bins/council/identify', { postcode: 'AA1 1AA' })).status).toBe(403);
+    expect((await as(await displayCookie(), 'POST', '/api/bins/council/identify', { postcode: 'AA1 1AA' })).status).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: '/api/bins/council/identify', payload: { postcode: 'AA1 1AA' } })).statusCode).toBe(401);
+    expect(mock).not.toHaveBeenCalled();
+    const before = await t.api<HouseholdSettings>('GET', '/api/settings');
+    expect((await identify('AA1 1AA')).status).toBe(200);
+    expect((await t.api<HouseholdSettings>('GET', '/api/settings')).body).toEqual(before.body);
+  });
+
+  it('is Plus: on the Free edition it is refused before anything is sent', async () => {
+    await setUp({ edition: 'free', helper: null });
+    const mock = stub(() => answer('E07000128'));
+    const res = await identify('AA1 1AA');
+    expect([res.status, res.body.error]).toEqual([403, 'plus_required']);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('logs only the kind of error, never the postcode or the provider reply', async () => {
+    await setUp();
+    const seen: unknown[] = [];
+    vi.spyOn(t.app.log, 'warn').mockImplementation(((...a: unknown[]) => void seen.push(a)) as never);
+    vi.spyOn(t.app.log, 'info').mockImplementation(((...a: unknown[]) => void seen.push(a)) as never);
+    stub(() => {
+      throw new TypeError('Failed to parse https://api.postcodes.io/postcodes/AA9%209AA secret-reply');
+    });
+    expect((await identify('AA9 9AA')).body.outcome).toBe('unavailable');
+    expect(JSON.stringify(seen)).not.toMatch(/AA9|secret-reply/);
+  });
+});
+
+describe('council bins: Wyre’s own address list', () => {
+  const WYRE_REPLY = [
+    { uprn: '100000000001', label: '1 Acorn Road, Examplebury' },
+    { uprn: '100000000002', label: '2 Acorn Road, Examplebury' },
+  ];
+  const reply = (body: unknown, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  const stub = (fn: (url: string, init?: RequestInit) => Response | Promise<Response>) => {
+    const mock = vi.fn(async (input: unknown, init?: RequestInit) => fn(String(input), init));
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  };
+  const search = (postcode = 'fy6 0aa') => t.api<any>('POST', '/api/bins/council/addresses', { councilId: 'WyreCouncil', postcode });
+  const wyre = async () => (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body.find((c) => c.id === 'WyreCouncil')!;
+
+  it('is on, and lists the addresses exactly as the council gives them, asking only www.wyre.gov.uk', async () => {
+    await setUp();
+    expect((await wyre()).addressSearch).toBe(true);
+    const mock = stub(() => reply(WYRE_REPLY));
+    const res = await search();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      { id: '100000000001', label: '1 Acorn Road, Examplebury' },
+      { id: '100000000002', label: '2 Acorn Road, Examplebury' },
+    ]);
+    expect(mock).toHaveBeenCalledTimes(1);
+    const [url, init] = mock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://www.wyre.gov.uk/singlepoint_ajax/FY6%200AA');
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('x-requested-with')).toBe('XMLHttpRequest');
+    // Picking one goes through the same check as a typed number.
+    nextCheck();
+    expect((await check({ councilId: 'WyreCouncil', uprn: res.body[1].id, addressLabel: res.body[1].label })).body.ok).toBe(true);
+    expect(lastArgs()).toEqual(['--uprn=100000000002', '--skip_get_url']);
+  });
+
+  it('an empty list is an empty answer; anything unexpected is "changed", never a guess', async () => {
+    await setUp();
+    stub(() => reply([]));
+    expect((await search()).body).toEqual([]);
+    const bad: [string, unknown][] = [
+      ['an object', { uprn: '100000000001', label: 'x' }],
+      ['not json', 'oops <html>'],
+      ['an extra key', [{ uprn: '100000000001', label: 'x', other: 1 }]],
+      ['a missing label', [{ uprn: '100000000001' }]],
+      ['a letter in the id', [{ uprn: '10000000000a', label: 'x' }]],
+      ['an id too long', [{ uprn: '1000000000001', label: 'x' }]],
+      ['an empty id', [{ uprn: '', label: 'x' }]],
+      ['a label with a line break', [{ uprn: '100000000001', label: 'x\ny' }]],
+      ['a label too long', [{ uprn: '100000000001', label: 'x'.repeat(200) }]],
+      ['a label that is a number', [{ uprn: '100000000001', label: 5 }]],
+      ['too many addresses', Array.from({ length: 301 }, (_, i) => ({ uprn: String(100000000000 + i), label: `${i} Acorn Road` }))],
+    ];
+    for (const [what, body] of bad) {
+      nextCheck();
+      stub(() => reply(body));
+      const res = await search();
+      expect([what, res.status, res.body.error]).toEqual([what, 502, 'council_changed']);
+    }
+  });
+
+  it('says what went wrong for an HTTP error and a timeout, with no retry', async () => {
+    await setUp();
+    let mock = stub(() => reply('boom', 500));
+    expect((await search()).body.error).toBe('council_site');
+    expect(mock).toHaveBeenCalledTimes(1);
+    nextCheck();
+    mock = stub(() => reply('slow down', 429));
+    expect((await search()).body.error).toBe('council_rate_limit');
+    nextCheck();
+    mock = stub(() => {
+      throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    });
+    expect((await search()).body.error).toBe('council_timeout');
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs nothing private when it fails', async () => {
+    await setUp();
+    const seen: unknown[] = [];
+    vi.spyOn(t.app.log, 'warn').mockImplementation(((...a: unknown[]) => void seen.push(a)) as never);
+    stub(() => {
+      throw new TypeError('Failed to parse https://www.wyre.gov.uk/singlepoint_ajax/FY6%200AA 100000000001');
+    });
+    expect((await search()).status).toBe(502);
+    expect(JSON.stringify(seen)).not.toMatch(/FY6|100000000001|singlepoint/);
+  });
+
+  it('is adult-only and Plus-only, and leaves the location and the weather settings alone', async () => {
+    await setUp();
+    const mock = stub(() => reply(WYRE_REPLY));
+    const child = await t.addMember({ name: 'Robin', role: 'child' });
+    expect((await as(child.cookie, 'POST', '/api/bins/council/addresses', { councilId: 'WyreCouncil', postcode: 'FY6 0AA' })).status).toBe(403);
+    expect(mock).not.toHaveBeenCalled();
+    const before = (await t.api<HouseholdSettings>('GET', '/api/settings')).body;
+    expect((await search()).status).toBe(200);
+    expect((await t.api<HouseholdSettings>('GET', '/api/settings')).body).toEqual(before);
+  });
+
+  it('a resolver that has only been built from the helper’s source stays off, whatever else is true of it', async () => {
+    await setUp();
+    const state = councilState(t.app);
+    state.resolvers.length = 0;
+    state.resolvers.push({
+      id: 'gated',
+      kind: 'council-address-list',
+      supplies: 'uprn',
+      councils: ['WyreCouncil'],
+      liveCheckedOn: null,
+      permitted: () => true,
+      resolve: async () => [{ id: '100000000001', label: '1 Acorn Road' }],
+    });
+    expect((await wyre()).addressSearch).toBe(false);
+    const res = await search();
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('council bins: address lists built from the helper’s source stay off until live-checked', () => {
+  const ctxWith = (fn: (url: string, init?: RequestInit) => Response) => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    return {
+      calls,
+      ctx: {
+        cloud: false,
+        fetch: async (url: string, init?: RequestInit) => {
+          calls.push({ url, init });
+          return fn(url, init);
+        },
+      },
+    };
+  };
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+  const byId = (id: string) => gatedResolvers.find((r) => r.id === id)!;
+
+  it('ships six, each switched off, and none is offered or answers', async () => {
+    expect(gatedResolvers.map((r) => r.councils?.[0])).toEqual(['FenlandDistrictCouncil', 'NewarkAndSherwoodDC', 'MalvernHillsDC', 'StratfordUponAvonCouncil', 'HaringeyCouncil', 'DoverDistrictCouncil']);
+    expect(gatedResolvers.every((r) => r.liveCheckedOn === null && r.kind === 'council-address-list')).toBe(true);
+    expect(builtinResolvers.filter((r) => r.liveCheckedOn !== null).map((r) => r.id)).toEqual(['wyre-singlepoint']);
+    await setUp();
+    const list = (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body;
+    expect(list.filter((c) => c.addressSearch).map((c) => c.id)).toEqual(['WyreCouncil']);
+    for (const id of ['FenlandDistrictCouncil', 'NewarkAndSherwoodDC', 'MalvernHillsDC', 'StratfordUponAvonCouncil', 'HaringeyCouncil', 'DoverDistrictCouncil']) {
+      const res = await t.api<any>('POST', '/api/bins/council/addresses', { councilId: id, postcode: 'AA1 1AA' });
+      expect([id, res.status]).toEqual([id, 400]);
+    }
+  });
+
+  it('Fenland: the council’s own property number from its list', async () => {
+    const { ctx, calls } = ctxWith(() => json([{ PremiseID: 10001, Address1: '1 Acorn Road', Address2: 'Exampleton\u0000', Street: '' }, { PremiseID: '10002', Address1: '2 Acorn Road' }]));
+    expect(await byId('fenland-getaddress').resolve('AA1 1AA', ctx)).toEqual([
+      { id: '10001', label: '1 Acorn Road, Exampleton' },
+      { id: '10002', label: '2 Acorn Road' },
+    ]);
+    expect(calls.map((c) => c.url)).toEqual(['https://bins.azurewebsites.net/api/getaddress?postcode=AA1%201AA']);
+  });
+
+  it('Malvern Hills, Stratford, Haringey and Dover: UPRNs from the council’s list, asking only that council’s host', async () => {
+    const cases: [string, unknown, string, string][] = [
+      ['malvern-hills-postcode', { jArray: [{ UPRN: '100000000001', Address_Short: '1 Acorn Road' }] }, 'swict.malvernhills.gov.uk', '1 Acorn Road'],
+      ['stratford-postcode', { data: [{ uprn: 100000000001, fullAddress: '1 Acorn Road, Exampleton' }] }, 'api.stratford.gov.uk', '1 Acorn Road, Exampleton'],
+      ['haringey-property-search', { data: [{ uprn: '100000000001', name: '1 Acorn Road', id: 'p1' }] }, 'wastecollections.haringey.gov.uk', '1 Acorn Road'],
+      ['dover-property-search', { data: [{ uprn: '100000000001', name: '1 Acorn Road', id: 'p1' }] }, 'portal.waste.dover.gov.uk', '1 Acorn Road'],
+    ];
+    for (const [id, body, host, label] of cases) {
+      const { ctx, calls } = ctxWith(() => json(body));
+      expect(await byId(id).resolve('AA1 1AA', ctx)).toEqual([{ id: '100000000001', label }]);
+      expect(calls.map((c) => new URL(c.url).hostname)).toEqual([host]);
+    }
+    // The property-search councils are asked with a JSON body naming the postcode.
+    const { ctx, calls } = ctxWith(() => json({ data: [] }));
+    await byId('haringey-property-search').resolve('AA1 1AA', ctx);
+    expect(calls[0].init?.method).toBe('POST');
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ councilId: '45', searchQuery: 'AA1 1AA' });
+  });
+
+  it('Newark and Sherwood: reads the form tokens, then the property IDs from the links', async () => {
+    const page = '<form><input type="hidden" name="a" id="__VIEWSTATE" value="vs+/=" /><input id="__VIEWSTATEGENERATOR" value="gen"><input value="ev" id="__EVENTVALIDATION"></form>';
+    const answer = '<a href="collection.aspx?pid=100000009">1 Acorn Road, <b>Exampleton</b></a><a href="/other">Not an address</a><a href="collection.aspx?pid=100000010&amp;x=1">2 Acorn Road</a>';
+    const { ctx, calls } = ctxWith((_u, init) => new Response(init?.method === 'POST' ? answer : page, { status: 200 }));
+    expect(await byId('newark-sherwood-search').resolve('AA1 1AA', ctx)).toEqual([
+      { id: '100000009', label: '1 Acorn Road, Exampleton' },
+      { id: '100000010', label: '2 Acorn Road' },
+    ]);
+    expect(calls.map((c) => new URL(c.url).hostname)).toEqual(['app.newark-sherwooddc.gov.uk', 'app.newark-sherwooddc.gov.uk']);
+    const sent = new URLSearchParams(String(calls[1].init?.body));
+    expect(sent.get('__VIEWSTATE')).toBe('vs+/=');
+    expect(sent.get('ctl00$MainContent$TextBoxSearch')).toBe('AA1 1AA');
+    // A page without the tokens is "changed", not a guess.
+    const bad = ctxWith(() => new Response('<html></html>', { status: 200 }));
+    await expect(byId('newark-sherwood-search').resolve('AA1 1AA', bad.ctx)).rejects.toMatchObject({ reason: 'changed' });
+  });
+
+  it('each refuses a reply that is not in the documented shape', async () => {
+    for (const r of gatedResolvers.filter((x) => x.id !== 'newark-sherwood-search')) {
+      for (const body of [{ nope: 1 }, [{ uprn: 'x' }], 'text']) {
+        const { ctx } = ctxWith(() => json(body));
+        await expect(r.resolve('AA1 1AA', ctx)).rejects.toBeInstanceOf(LookupFailure);
+      }
+    }
   });
 });

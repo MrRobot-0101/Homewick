@@ -1,0 +1,1026 @@
+{
+ "source": "uk-bin-collection (MIT, © Robert Bradley) — uk_bin_collection/tests/input.json, field LAD24CD",
+ "version": "0.173.9",
+ "generatedBy": "server/scripts/build-council-lad.ts",
+ "councilCount": 351,
+ "withCode": 336,
+ "withoutCode": [
+  "BridgendCountyBoroughCouncil",
+  "CaerphillyCountyBoroughCouncil",
+  "ClackmannanshireCouncil",
+  "CneSiarCouncil",
+  "EnvironmentFirst",
+  "GooglePublicCalendarCouncil",
+  "InverclydeCouncil",
+  "IsleOfWightCouncil",
+  "MerthyrTydfilCountyBoroughCouncil",
+  "OrkneyIslandsCouncil",
+  "ScottishBordersCouncil",
+  "ShetlandIslandsCouncil",
+  "SouthendOnSeaCityCouncil",
+  "TamworthBoroughCouncil",
+  "WestminsterCityCouncil"
+ ],
+ "byCode": {
+  "E06000001": [
+   "HartlepoolBoroughCouncil"
+  ],
+  "E06000002": [
+   "MiddlesbroughCouncil"
+  ],
+  "E06000003": [
+   "RedcarandClevelandCouncil"
+  ],
+  "E06000004": [
+   "StocktonOnTeesCouncil"
+  ],
+  "E06000005": [
+   "DarlingtonBoroughCouncil"
+  ],
+  "E06000006": [
+   "HaltonBoroughCouncil"
+  ],
+  "E06000007": [
+   "WarringtonBoroughCouncil"
+  ],
+  "E06000008": [
+   "BlackburnCouncil"
+  ],
+  "E06000009": [
+   "BlackpoolCouncil"
+  ],
+  "E06000010": [
+   "HullCityCouncil"
+  ],
+  "E06000011": [
+   "EastRidingCouncil"
+  ],
+  "E06000012": [
+   "NorthEastLincs"
+  ],
+  "E06000013": [
+   "NorthLincolnshireCouncil"
+  ],
+  "E06000014": [
+   "YorkCouncil"
+  ],
+  "E06000015": [
+   "DerbyCityCouncil"
+  ],
+  "E06000016": [
+   "LeicesterCityCouncil"
+  ],
+  "E06000018": [
+   "NottinghamCityCouncil"
+  ],
+  "E06000019": [
+   "HerefordshireCouncil"
+  ],
+  "E06000020": [
+   "TelfordAndWrekinCouncil"
+  ],
+  "E06000021": [
+   "StokeOnTrentCityCouncil"
+  ],
+  "E06000022": [
+   "BathAndNorthEastSomersetCouncil"
+  ],
+  "E06000023": [
+   "BristolCityCouncil"
+  ],
+  "E06000024": [
+   "NorthSomersetCouncil"
+  ],
+  "E06000025": [
+   "SouthGloucestershireCouncil"
+  ],
+  "E06000026": [
+   "PlymouthCouncil"
+  ],
+  "E06000027": [
+   "TorbayCouncil"
+  ],
+  "E06000030": [
+   "SwindonBoroughCouncil"
+  ],
+  "E06000031": [
+   "PeterboroughCityCouncil"
+  ],
+  "E06000032": [
+   "LutonBoroughCouncil"
+  ],
+  "E06000034": [
+   "ThurrockCouncil"
+  ],
+  "E06000035": [
+   "MedwayCouncil"
+  ],
+  "E06000036": [
+   "BracknellForestCouncil"
+  ],
+  "E06000037": [
+   "WestBerkshireCouncil"
+  ],
+  "E06000038": [
+   "ReadingBoroughCouncil"
+  ],
+  "E06000039": [
+   "SloughBoroughCouncil"
+  ],
+  "E06000040": [
+   "WindsorAndMaidenheadCouncil"
+  ],
+  "E06000041": [
+   "WokinghamBoroughCouncil"
+  ],
+  "E06000042": [
+   "MiltonKeynesCityCouncil"
+  ],
+  "E06000043": [
+   "BrightonandHoveCityCouncil"
+  ],
+  "E06000044": [
+   "PortsmouthCityCouncil"
+  ],
+  "E06000045": [
+   "SouthamptonCityCouncil"
+  ],
+  "E06000047": [
+   "DurhamCouncil"
+  ],
+  "E06000049": [
+   "CheshireEastCouncil"
+  ],
+  "E06000050": [
+   "CheshireWestAndChesterCouncil"
+  ],
+  "E06000051": [
+   "ShropshireCouncil"
+  ],
+  "E06000052": [
+   "CornwallCouncil"
+  ],
+  "E06000054": [
+   "WiltshireCouncil"
+  ],
+  "E06000055": [
+   "BedfordBoroughCouncil"
+  ],
+  "E06000056": [
+   "BedfordshireCouncil"
+  ],
+  "E06000057": [
+   "NorthumberlandCouncil"
+  ],
+  "E06000058": [
+   "BCPCouncil"
+  ],
+  "E06000059": [
+   "DorsetCouncil"
+  ],
+  "E06000060": [
+   "BuckinghamshireCouncil"
+  ],
+  "E06000061": [
+   "NorthNorthamptonshireCouncil"
+  ],
+  "E06000062": [
+   "WestNorthamptonshireCouncil"
+  ],
+  "E06000063": [
+   "CumberlandCouncil"
+  ],
+  "E06000064": [
+   "EdenDistrictCouncil",
+   "WestMorlandAndFurness"
+  ],
+  "E06000065": [
+   "NorthYorkshire"
+  ],
+  "E06000066": [
+   "SomersetCouncil"
+  ],
+  "E07000008": [
+   "CambridgeCityCouncil"
+  ],
+  "E07000009": [
+   "EastCambridgeshireCouncil"
+  ],
+  "E07000010": [
+   "FenlandDistrictCouncil"
+  ],
+  "E07000011": [
+   "HuntingdonDistrictCouncil"
+  ],
+  "E07000012": [
+   "SouthCambridgeshireCouncil"
+  ],
+  "E07000032": [
+   "AmberValleyBoroughCouncil"
+  ],
+  "E07000033": [
+   "BolsoverCouncil"
+  ],
+  "E07000034": [
+   "ChesterfieldBoroughCouncil"
+  ],
+  "E07000035": [
+   "DerbyshireDalesDistrictCouncil"
+  ],
+  "E07000036": [
+   "ErewashBoroughCouncil"
+  ],
+  "E07000037": [
+   "HighPeakCouncil"
+  ],
+  "E07000038": [
+   "NorthEastDerbyshireDistrictCouncil"
+  ],
+  "E07000039": [
+   "SouthDerbyshireDistrictCouncil"
+  ],
+  "E07000040": [
+   "EastDevonDC"
+  ],
+  "E07000041": [
+   "ExeterCityCouncil"
+  ],
+  "E07000042": [
+   "MidDevonCouncil"
+  ],
+  "E07000043": [
+   "NorthDevonCountyCouncil"
+  ],
+  "E07000044": [
+   "SouthHamsDistrictCouncil"
+  ],
+  "E07000045": [
+   "TeignbridgeCouncil"
+  ],
+  "E07000046": [
+   "TorridgeDistrictCouncil"
+  ],
+  "E07000047": [
+   "WestDevonBoroughCouncil"
+  ],
+  "E07000061": [
+   "EastbourneBoroughCouncil"
+  ],
+  "E07000062": [
+   "HastingsBoroughCouncil"
+  ],
+  "E07000063": [
+   "LewesDistrictCouncil"
+  ],
+  "E07000064": [
+   "RotherDistrictCouncil"
+  ],
+  "E07000065": [
+   "WealdenDistrictCouncil"
+  ],
+  "E07000066": [
+   "BasildonCouncil"
+  ],
+  "E07000067": [
+   "BraintreeDistrictCouncil"
+  ],
+  "E07000069": [
+   "CastlepointDistrictCouncil"
+  ],
+  "E07000070": [
+   "ChelmsfordCityCouncil"
+  ],
+  "E07000071": [
+   "ColchesterCityCouncil"
+  ],
+  "E07000072": [
+   "EppingForestDistrictCouncil"
+  ],
+  "E07000073": [
+   "HarlowCouncil"
+  ],
+  "E07000074": [
+   "MaldonDistrictCouncil"
+  ],
+  "E07000075": [
+   "RochfordCouncil"
+  ],
+  "E07000076": [
+   "TendringDistrictCouncil"
+  ],
+  "E07000077": [
+   "UttlesfordDistrictCouncil"
+  ],
+  "E07000078": [
+   "CheltenhamBoroughCouncil"
+  ],
+  "E07000079": [
+   "CotswoldDistrictCouncil"
+  ],
+  "E07000080": [
+   "ForestOfDeanDistrictCouncil"
+  ],
+  "E07000081": [
+   "GloucesterCityCouncil"
+  ],
+  "E07000082": [
+   "GosportBoroughCouncil",
+   "StroudDistrictCouncil"
+  ],
+  "E07000083": [
+   "TewkesburyBoroughCouncil"
+  ],
+  "E07000084": [
+   "BasingstokeCouncil"
+  ],
+  "E07000085": [
+   "EastHampshireDC"
+  ],
+  "E07000086": [
+   "EastleighBoroughCouncil"
+  ],
+  "E07000087": [
+   "FarehamBoroughCouncil"
+  ],
+  "E07000089": [
+   "HartDistrictCouncil"
+  ],
+  "E07000091": [
+   "NewForestCouncil"
+  ],
+  "E07000092": [
+   "RushmoorCouncil"
+  ],
+  "E07000093": [
+   "TestValleyBoroughCouncil"
+  ],
+  "E07000094": [
+   "WinchesterCityCouncil"
+  ],
+  "E07000095": [
+   "BroxbourneCouncil"
+  ],
+  "E07000096": [
+   "DacorumBoroughCouncil"
+  ],
+  "E07000097": [
+   "EastHertsCouncil"
+  ],
+  "E07000098": [
+   "HertsmereBoroughCouncil"
+  ],
+  "E07000099": [
+   "NorthHertfordshireDistrictCouncil"
+  ],
+  "E07000102": [
+   "ThreeRiversDistrictCouncil"
+  ],
+  "E07000103": [
+   "WatfordBoroughCouncil"
+  ],
+  "E07000105": [
+   "AshfordBoroughCouncil"
+  ],
+  "E07000106": [
+   "CanterburyCityCouncil"
+  ],
+  "E07000107": [
+   "DartfordBoroughCouncil"
+  ],
+  "E07000108": [
+   "DoverDistrictCouncil"
+  ],
+  "E07000109": [
+   "GraveshamBoroughCouncil"
+  ],
+  "E07000110": [
+   "MaidstoneBoroughCouncil"
+  ],
+  "E07000111": [
+   "SevenoaksDistrictCouncil"
+  ],
+  "E07000112": [
+   "FolkestoneandHytheDistrictCouncil"
+  ],
+  "E07000113": [
+   "SwaleBoroughCouncil"
+  ],
+  "E07000114": [
+   "ThanetDistrictCouncil"
+  ],
+  "E07000115": [
+   "TonbridgeAndMallingBC"
+  ],
+  "E07000116": [
+   "TunbridgeWellsCouncil"
+  ],
+  "E07000117": [
+   "BurnleyBoroughCouncil"
+  ],
+  "E07000118": [
+   "ChorleyCouncil"
+  ],
+  "E07000120": [
+   "HyndburnBoroughCouncil"
+  ],
+  "E07000121": [
+   "LancasterCityCouncil"
+  ],
+  "E07000123": [
+   "PrestonCityCouncil"
+  ],
+  "E07000126": [
+   "SouthRibbleCouncil"
+  ],
+  "E07000127": [
+   "WestLancashireBoroughCouncil"
+  ],
+  "E07000128": [
+   "WyreCouncil"
+  ],
+  "E07000129": [
+   "BlabyDistrictCouncil"
+  ],
+  "E07000130": [
+   "CharnwoodBoroughCouncil"
+  ],
+  "E07000131": [
+   "HarboroughDistrictCouncil"
+  ],
+  "E07000132": [
+   "HinckleyandBosworthBoroughCouncil"
+  ],
+  "E07000133": [
+   "MeltonBoroughCouncil"
+  ],
+  "E07000134": [
+   "NorthWestLeicestershire"
+  ],
+  "E07000135": [
+   "OadbyAndWigstonBoroughCouncil"
+  ],
+  "E07000136": [
+   "BostonBoroughCouncil"
+  ],
+  "E07000137": [
+   "EastLindseyDistrictCouncil"
+  ],
+  "E07000138": [
+   "LincolnCouncil"
+  ],
+  "E07000139": [
+   "NorthKestevenDistrictCouncil"
+  ],
+  "E07000140": [
+   "SouthHollandDistrictCouncil"
+  ],
+  "E07000141": [
+   "SouthKestevenDistrictCouncil"
+  ],
+  "E07000142": [
+   "WestLindseyDistrictCouncil"
+  ],
+  "E07000143": [
+   "BrecklandCouncil"
+  ],
+  "E07000144": [
+   "BroadlandDistrictCouncil"
+  ],
+  "E07000145": [
+   "GreatYarmouthBoroughCouncil"
+  ],
+  "E07000146": [
+   "KingsLynnandWestNorfolkBC"
+  ],
+  "E07000147": [
+   "NorthNorfolkDistrictCouncil"
+  ],
+  "E07000148": [
+   "NorwichCityCouncil"
+  ],
+  "E07000149": [
+   "SouthNorfolkCouncil"
+  ],
+  "E07000165": [
+   "HarrogateBoroughCouncil"
+  ],
+  "E07000170": [
+   "AshfieldDistrictCouncil"
+  ],
+  "E07000171": [
+   "BassetlawDistrictCouncil"
+  ],
+  "E07000172": [
+   "BroxtoweBoroughCouncil"
+  ],
+  "E07000173": [
+   "GedlingBoroughCouncil"
+  ],
+  "E07000174": [
+   "MansfieldDistrictCouncil"
+  ],
+  "E07000175": [
+   "NewarkAndSherwoodDC"
+  ],
+  "E07000176": [
+   "RushcliffeBoroughCouncil"
+  ],
+  "E07000177": [
+   "CherwellDistrictCouncil"
+  ],
+  "E07000178": [
+   "OxfordCityCouncil"
+  ],
+  "E07000179": [
+   "SouthOxfordshireCouncil"
+  ],
+  "E07000180": [
+   "ValeofWhiteHorseCouncil"
+  ],
+  "E07000181": [
+   "WestOxfordshireDistrictCouncil"
+  ],
+  "E07000192": [
+   "CannockChaseDistrictCouncil"
+  ],
+  "E07000193": [
+   "EastStaffordshireBoroughCouncil"
+  ],
+  "E07000194": [
+   "LichfieldDistrictCouncil"
+  ],
+  "E07000195": [
+   "NewcastleUnderLymeCouncil"
+  ],
+  "E07000196": [
+   "SouthStaffordshireDistrictCouncil"
+  ],
+  "E07000197": [
+   "StaffordBoroughCouncil"
+  ],
+  "E07000198": [
+   "StaffordshireMoorlandsDistrictCouncil"
+  ],
+  "E07000200": [
+   "BaberghDistrictCouncil"
+  ],
+  "E07000202": [
+   "IpswichBoroughCouncil"
+  ],
+  "E07000203": [
+   "MidSuffolkDistrictCouncil"
+  ],
+  "E07000207": [
+   "ElmbridgeBoroughCouncil"
+  ],
+  "E07000208": [
+   "EpsomandEwellBoroughCouncil"
+  ],
+  "E07000209": [
+   "GuildfordCouncil"
+  ],
+  "E07000210": [
+   "MoleValleyDistrictCouncil"
+  ],
+  "E07000211": [
+   "ReigateAndBansteadBoroughCouncil"
+  ],
+  "E07000212": [
+   "RunnymedeBoroughCouncil"
+  ],
+  "E07000213": [
+   "SpelthorneBoroughCouncil"
+  ],
+  "E07000214": [
+   "SurreyHeathBoroughCouncil"
+  ],
+  "E07000215": [
+   "TandridgeDistrictCouncil"
+  ],
+  "E07000216": [
+   "WaverleyBoroughCouncil"
+  ],
+  "E07000217": [
+   "WokingBoroughCouncil"
+  ],
+  "E07000219": [
+   "NuneatonBedworthBoroughCouncil"
+  ],
+  "E07000220": [
+   "NorthWarwickshireBoroughCouncil",
+   "RugbyBoroughCouncil"
+  ],
+  "E07000221": [
+   "StratfordUponAvonCouncil"
+  ],
+  "E07000222": [
+   "WarwickDistrictCouncil"
+  ],
+  "E07000223": [
+   "AdurAndWorthingCouncils"
+  ],
+  "E07000224": [
+   "ArunCouncil"
+  ],
+  "E07000225": [
+   "ChichesterDistrictCouncil"
+  ],
+  "E07000226": [
+   "CrawleyBoroughCouncil"
+  ],
+  "E07000227": [
+   "HorshamDistrictCouncil"
+  ],
+  "E07000228": [
+   "MidSussexDistrictCouncil"
+  ],
+  "E07000234": [
+   "BromsgroveDistrictCouncil"
+  ],
+  "E07000235": [
+   "MalvernHillsDC"
+  ],
+  "E07000236": [
+   "RedditchBoroughCouncil"
+  ],
+  "E07000237": [
+   "WorcesterCityCouncil"
+  ],
+  "E07000238": [
+   "WychavonDistrictCouncil"
+  ],
+  "E07000239": [
+   "WyreForestDistrictCouncil"
+  ],
+  "E07000240": [
+   "StAlbansCityAndDistrictCouncil"
+  ],
+  "E07000241": [
+   "WelhatCouncil"
+  ],
+  "E07000243": [
+   "StevenageBoroughCouncil"
+  ],
+  "E07000244": [
+   "EastSuffolkCouncil"
+  ],
+  "E07000245": [
+   "WestSuffolkCouncil"
+  ],
+  "E08000001": [
+   "BoltonCouncil"
+  ],
+  "E08000002": [
+   "BuryCouncil"
+  ],
+  "E08000003": [
+   "ManchesterCityCouncil"
+  ],
+  "E08000004": [
+   "OldhamCouncil"
+  ],
+  "E08000005": [
+   "RochdaleCouncil"
+  ],
+  "E08000006": [
+   "SalfordCityCouncil"
+  ],
+  "E08000007": [
+   "StockportBoroughCouncil"
+  ],
+  "E08000008": [
+   "TamesideMBCouncil"
+  ],
+  "E08000010": [
+   "WiganBoroughCouncil"
+  ],
+  "E08000011": [
+   "KnowsleyMBCouncil"
+  ],
+  "E08000012": [
+   "LiverpoolCityCouncil"
+  ],
+  "E08000013": [
+   "StHelensBC"
+  ],
+  "E08000014": [
+   "SeftonCouncil"
+  ],
+  "E08000015": [
+   "WirralCouncil"
+  ],
+  "E08000016": [
+   "BarnsleyMBCouncil"
+  ],
+  "E08000017": [
+   "DoncasterCouncil"
+  ],
+  "E08000018": [
+   "RotherhamCouncil"
+  ],
+  "E08000019": [
+   "SheffieldCityCouncil"
+  ],
+  "E08000021": [
+   "NewcastleCityCouncil"
+  ],
+  "E08000022": [
+   "NorthTynesideCouncil"
+  ],
+  "E08000023": [
+   "SouthTynesideCouncil"
+  ],
+  "E08000024": [
+   "SunderlandCityCouncil"
+  ],
+  "E08000025": [
+   "BirminghamCityCouncil"
+  ],
+  "E08000026": [
+   "CoventryCityCouncil"
+  ],
+  "E08000027": [
+   "DudleyCouncil"
+  ],
+  "E08000028": [
+   "SandwellBoroughCouncil"
+  ],
+  "E08000029": [
+   "SolihullCouncil"
+  ],
+  "E08000030": [
+   "WalsallCouncil"
+  ],
+  "E08000031": [
+   "WolverhamptonCityCouncil"
+  ],
+  "E08000032": [
+   "BradfordMDC"
+  ],
+  "E08000033": [
+   "CalderdaleCouncil"
+  ],
+  "E08000034": [
+   "KirkleesCouncil"
+  ],
+  "E08000035": [
+   "LeedsCityCouncil"
+  ],
+  "E08000036": [
+   "WakefieldCityCouncil"
+  ],
+  "E08000037": [
+   "GatesheadCouncil"
+  ],
+  "E09000002": [
+   "BarkingDagenham"
+  ],
+  "E09000003": [
+   "BarnetCouncil"
+  ],
+  "E09000004": [
+   "BexleyCouncil"
+  ],
+  "E09000005": [
+   "BrentCouncil"
+  ],
+  "E09000006": [
+   "BromleyBoroughCouncil"
+  ],
+  "E09000007": [
+   "LondonBoroughCamdenCouncil"
+  ],
+  "E09000008": [
+   "CroydonCouncil"
+  ],
+  "E09000009": [
+   "EalingCouncil",
+   "LondonBoroughEaling"
+  ],
+  "E09000010": [
+   "EnfieldCouncil"
+  ],
+  "E09000011": [
+   "RoyalBoroughofGreenwich"
+  ],
+  "E09000012": [
+   "HackneyCouncil"
+  ],
+  "E09000013": [
+   "LondonBoroughHammersmithandFulham"
+  ],
+  "E09000014": [
+   "HaringeyCouncil"
+  ],
+  "E09000015": [
+   "LondonBoroughHarrow"
+  ],
+  "E09000016": [
+   "LondonBoroughHavering"
+  ],
+  "E09000017": [
+   "Hillingdon"
+  ],
+  "E09000018": [
+   "LondonBoroughHounslow"
+  ],
+  "E09000019": [
+   "IslingtonCouncil"
+  ],
+  "E09000021": [
+   "KingstonUponThamesCouncil"
+  ],
+  "E09000022": [
+   "LondonBoroughLambeth"
+  ],
+  "E09000023": [
+   "LondonBoroughLewisham"
+  ],
+  "E09000024": [
+   "MertonCouncil"
+  ],
+  "E09000025": [
+   "NewhamCouncil"
+  ],
+  "E09000026": [
+   "LondonBoroughRedbridge"
+  ],
+  "E09000027": [
+   "LondonBoroughOfRichmondUponThames"
+  ],
+  "E09000028": [
+   "SouthwarkCouncil"
+  ],
+  "E09000029": [
+   "LondonBoroughSutton"
+  ],
+  "E09000030": [
+   "TowerHamletsCouncil"
+  ],
+  "E09000031": [
+   "WalthamForest"
+  ],
+  "E09000032": [
+   "WandsworthCouncil"
+  ],
+  "N09000001": [
+   "AntrimAndNewtonabbeyCouncil"
+  ],
+  "N09000002": [
+   "ArmaghBanbridgeCraigavonCouncil"
+  ],
+  "N09000003": [
+   "BelfastCityCouncil"
+  ],
+  "N09000006": [
+   "FermanaghOmaghDistrictCouncil"
+  ],
+  "N09000007": [
+   "LisburnCastlereaghCityCouncil"
+  ],
+  "N09000008": [
+   "MidAndEastAntrimBoroughCouncil"
+  ],
+  "N09000009": [
+   "MidUlsterDistrictCouncil"
+  ],
+  "N09000011": [
+   "ArdsAndNorthDownCouncil"
+  ],
+  "S12000006": [
+   "DumfriesandGallowayCouncil"
+  ],
+  "S12000008": [
+   "EastAyrshireCouncil"
+  ],
+  "S12000010": [
+   "EastLothianCouncil"
+  ],
+  "S12000011": [
+   "EastRenfrewshireCouncil"
+  ],
+  "S12000014": [
+   "FalkirkCouncil"
+  ],
+  "S12000017": [
+   "HighlandCouncil"
+  ],
+  "S12000019": [
+   "MidlothianCouncil"
+  ],
+  "S12000020": [
+   "MorayCouncil"
+  ],
+  "S12000021": [
+   "NorthAyrshireCouncil"
+  ],
+  "S12000028": [
+   "SouthAyrshireCouncil"
+  ],
+  "S12000029": [
+   "SouthLanarkshireCouncil"
+  ],
+  "S12000030": [
+   "StirlingCouncil"
+  ],
+  "S12000033": [
+   "AberdeenCityCouncil"
+  ],
+  "S12000034": [
+   "AberdeenshireCouncil"
+  ],
+  "S12000035": [
+   "ArgyllandButeCouncil"
+  ],
+  "S12000036": [
+   "EdinburghCityCouncil"
+  ],
+  "S12000038": [
+   "RenfrewshireCouncil"
+  ],
+  "S12000039": [
+   "WestDunbartonshireCouncil"
+  ],
+  "S12000040": [
+   "WestLothianCouncil"
+  ],
+  "S12000041": [
+   "AngusCouncil"
+  ],
+  "S12000042": [
+   "DundeeCityCouncil"
+  ],
+  "S12000045": [
+   "EastDunbartonshireCouncil"
+  ],
+  "S12000047": [
+   "FifeCouncil"
+  ],
+  "S12000048": [
+   "PerthAndKinrossCouncil"
+  ],
+  "S12000049": [
+   "GlasgowCityCouncil"
+  ],
+  "S12000050": [
+   "NorthLanarkshireCouncil"
+  ],
+  "W06000001": [
+   "IsleOfAngleseyCouncil"
+  ],
+  "W06000002": [
+   "GwyneddCouncil"
+  ],
+  "W06000003": [
+   "ConwyCountyBorough"
+  ],
+  "W06000004": [
+   "DenbighshireCouncil"
+  ],
+  "W06000005": [
+   "FlintshireCountyCouncil"
+  ],
+  "W06000006": [
+   "WrexhamCountyBoroughCouncil"
+  ],
+  "W06000008": [
+   "CeredigionCountyCouncil"
+  ],
+  "W06000009": [
+   "PembrokeshireCountyCouncil"
+  ],
+  "W06000010": [
+   "CarmarthenshireCountyCouncil"
+  ],
+  "W06000011": [
+   "SwanseaCouncil"
+  ],
+  "W06000012": [
+   "NeathPortTalbotCouncil"
+  ],
+  "W06000014": [
+   "ValeofGlamorganCouncil"
+  ],
+  "W06000015": [
+   "CardiffCouncil"
+  ],
+  "W06000016": [
+   "RhonddaCynonTaffCouncil"
+  ],
+  "W06000019": [
+   "BlaenauGwentCountyBoroughCouncil"
+  ],
+  "W06000020": [
+   "TorfaenCouncil"
+  ],
+  "W06000021": [
+   "MonmouthshireCountyCouncil"
+  ],
+  "W06000022": [
+   "NewportCityCouncil"
+  ],
+  "W06000023": [
+   "PowysCouncil"
+  ]
+ }
+}
