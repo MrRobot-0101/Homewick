@@ -1,5 +1,18 @@
 # What's new in Homewick
 
+## Unreleased
+
+**For people who test early versions**
+
+- **Test versions are separate from normal releases.** Before a big release there may be pre-release versions
+  named like `1.0.0-beta.1`. They are published under their own exact image tag only: `latest` stays on the newest
+  stable release, `docker compose pull` never installs a test version, and the app never offers one as an update.
+  To try one you name it yourself, as described under "Updating" in [docs/INSTALL.md](docs/INSTALL.md).
+- **`latest` only ever moves forward.** Publishing a fix for an older version no longer changes what `latest`
+  points to.
+- **A test version is recognised as a version.** If you do run one, Homewick still makes its verified backup before
+  updating your data, and still refuses to start an older version on data a newer one has updated.
+
 ## 0.9.8
 
 **Joining on a new phone**

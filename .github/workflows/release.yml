@@ -1,7 +1,9 @@
 name: Release
 
-# Publishes a release when a version tag (v0.5, v0.6, …) is pushed. Tags are only pushed for approved
-# stable releases, so "latest" always means the newest approved release.
+# Publishes a release when a version tag (v0.9.9, v1.0.0-rc.1, …) is pushed. What each tag publishes is decided by
+# scripts/release-tags.mjs (and tested in scripts/release-tags.test.mjs): a stable tag on main publishes its version
+# and moves "latest" only if it is the newest stable release; a pre-release tag (-alpha.N, -beta.N, -rc.N) publishes
+# only its own exact version and is marked as a pre-release on GitHub. Nothing is published if any check fails.
 on:
   push:
     tags: ['v*']
@@ -16,22 +18,39 @@ concurrency:
 jobs:
   version:
     name: Which version
+    # Only the public Homewick repository publishes. A private copy or a fork must never publish under the production
+    # image name or move `latest`. Every other job needs this one, so they are skipped there too.
+    if: github.repository == 'MrRobot-0101/Homewick'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      latest: ${{ steps.v.outputs.latest }}
+      tags: ${{ steps.v.outputs.tags }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          fetch-depth: 0 # every tag and the default branch's history: "newest release" and "is on main" depend on them
       - id: v
-        name: Check the tag matches VERSION
+        name: Decide what this tag publishes
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          version="$(tr -d '[:space:]' < VERSION)"
-          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION (${version})"
-            exit 1
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+          git tag --list 'v*' > "${RUNNER_TEMP}/tags.txt"
+          # 0: the tagged commit is on the default branch, 1: it is not; anything else is an error.
+          rc=0
+          git merge-base --is-ancestor "${GITHUB_SHA}" "origin/${DEFAULT_BRANCH}" || rc=$?
+          case "${rc}" in
+            0) on_main=true ;;
+            1) on_main=false ;;
+            *) echo "::error::Could not tell whether the tag is on ${DEFAULT_BRANCH}"; exit 1 ;;
+          esac
+          decision="$(node scripts/release-tags.mjs --tag "${GITHUB_REF_NAME}" --version-file VERSION --tags-file "${RUNNER_TEMP}/tags.txt" --repository "${GITHUB_REPOSITORY}" --on-main "${on_main}")"
+          echo "${decision}"
+          echo "${decision}" >> "${GITHUB_OUTPUT}"
 
   verify:
     name: Typecheck, test and build
@@ -79,18 +98,29 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Image name
+      - name: Image tags
         id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homewick-server" >> "$GITHUB_OUTPUT"
+        env:
+          TAGS: ${{ needs.version.outputs.tags }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          [ -n "${TAGS}" ] || { echo "::error::No image tags were decided"; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homewick-server"
+          {
+            echo "image=${image}"
+            echo "list<<TAGS_END"
+            IFS=',' read -ra names <<< "${TAGS}"
+            for name in "${names[@]}"; do echo "${image}:${name}${VARIANT}"; done
+            echo "TAGS_END"
+          } >> "${GITHUB_OUTPUT}"
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: false
-          tags: |
-            ${{ steps.name.outputs.image }}:${{ needs.version.outputs.version }}${{ matrix.variant }}
-            ${{ steps.name.outputs.image }}:latest${{ matrix.variant }}
+          tags: ${{ steps.name.outputs.list }}
           build-args: |
             COUNCIL_BINS=${{ matrix.council_bins }}
             HOMEWICK_VERSION=${{ needs.version.outputs.version }}
@@ -115,12 +145,20 @@ jobs:
       - name: Release notes from CHANGELOG.md
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           # This version's section of CHANGELOG.md, with relative links made absolute (they would not resolve on the release page).
           awk -v h="## ${VERSION}" '$0 == h {on = 1; next} /^## / && on {exit} on' CHANGELOG.md \
             | sed -E "s#\]\((\.?/?)([^):#][^):]*)\)#](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/v${VERSION}/\2)#g" > notes.md
           if [ ! -s notes.md ]; then echo "::error::No '## ${VERSION}' section in CHANGELOG.md"; exit 1; fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/homewick-server"
+          if [ "${PRERELEASE}" = "true" ]; then
+            {
+              echo "> **Pre-release, for testing.** It is not the latest release and is never installed by an ordinary update: you have to name this exact version to use it."
+              echo
+              cat notes.md
+            } > notes.full.md && mv notes.full.md notes.md
+          fi
           {
             echo
             echo "**Docker image:** \`${image}:${VERSION}\` (amd64 and arm64), and \`${image}:${VERSION}-council\` with the council bin-days helper."
@@ -131,4 +169,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
-        run: gh release create "v${VERSION}" compose.yaml --repo "${GITHUB_REPOSITORY}" --title "Homewick ${VERSION}" --notes-file notes.md --verify-tag
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          LATEST: ${{ needs.version.outputs.latest }}
+        run: |
+          set -euo pipefail
+          # A pre-release is never the latest release; a stable release is only when it is the newest stable one.
+          if [ "${PRERELEASE}" = "true" ]; then flags=(--prerelease --latest=false)
+          elif [ "${LATEST}" = "true" ]; then flags=(--latest)
+          elif [ "${LATEST}" = "false" ]; then flags=(--latest=false)
+          else echo "::error::Unknown release kind"; exit 1; fi
+          gh release create "v${VERSION}" compose.yaml --repo "${GITHUB_REPOSITORY}" --title "Homewick ${VERSION}" --notes-file notes.md --verify-tag "${flags[@]}"

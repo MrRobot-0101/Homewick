@@ -60,13 +60,30 @@ export interface VersionRecord {
   seenBy: string[];
 }
 
-/** "0.5.0" → [0, 5, 0]; anything else → null. */
+/** A pre-release suffix, "-rc.2": alpha < beta < rc, then by number (the same order as scripts/release-tags.mjs). */
+const PRERELEASE_SUFFIX = /^(.*)-(alpha|beta|rc)\.([1-9]\d*)$/;
+const PRERELEASE_RANK: Record<string, number> = { alpha: 0, beta: 1, rc: 2 };
+
+/** "0.5.0" → [0, 5, 0]; a pre-release such as "1.0.0-rc.1" gives its numbers too ([1, 0, 0]); anything else → null. */
 export function parseVersion(v: string | null | undefined): number[] | null {
-  if (!v || !/^\d+(\.\d+)*$/.test(v.trim())) return null;
-  return v.trim().split('.').map(Number);
+  if (!v) return null;
+  const core = PRERELEASE_SUFFIX.exec(v.trim())?.[1] ?? v.trim();
+  if (!/^\d+(\.\d+)*$/.test(core)) return null;
+  return core.split('.').map(Number);
 }
 
-/** Negative, zero or positive as `a` is older than, the same as or newer than `b`; null when either is not a version. */
+/** [rank, number] for "1.0.0-rc.1"; null for a stable version. Only call it on something parseVersion accepts. */
+function prereleaseOf(v: string): [number, number] | null {
+  const m = PRERELEASE_SUFFIX.exec(v.trim());
+  return m ? [PRERELEASE_RANK[m[2]!]!, Number(m[3])] : null;
+}
+
+/**
+ * Negative, zero or positive as `a` is older than, the same as or newer than `b`; null when either is not a version.
+ * A pre-release is older than the release it leads up to (1.0.0-rc.1 < 1.0.0) and newer than every earlier release.
+ * So a household last run by 1.0.0-beta.1 is never silently opened by 0.9.8, and moving from a pre-release to the
+ * stable release counts as an update (with the backup before it).
+ */
 export function compareVersions(a: string | null | undefined, b: string | null | undefined): number | null {
   const x = parseVersion(a);
   const y = parseVersion(b);
@@ -75,7 +92,12 @@ export function compareVersions(a: string | null | undefined, b: string | null |
     const d = (x[i] ?? 0) - (y[i] ?? 0);
     if (d !== 0) return d;
   }
-  return 0;
+  const pa = prereleaseOf(a!);
+  const pb = prereleaseOf(b!);
+  if (!pa && !pb) return 0;
+  if (!pa) return 1;
+  if (!pb) return -1;
+  return pa[0] - pb[0] || pa[1] - pb[1];
 }
 
 /** As people say it: "0.5.0" → "0.5", "1.2.3" stays. */
