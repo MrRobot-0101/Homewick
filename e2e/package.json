@@ -1,0 +1,6 @@
+{
+  "name": "@homewick/e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests. Not an npm workspace: run with `npm run test:e2e` from the repository root."
+}
