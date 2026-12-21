@@ -37,3 +37,18 @@ the maps relay (engine 0.7.8) carries them.
 the whole application, an identifying User-Agent, no autocomplete, caching, no bulk use. Place search on Homewick Cloud shares that
 one-a-second limit across every household only if they share an outbound address, so the Cloud proxy (`HOMEWICK_MAPS_PROXY`) should
 be reviewed if Cloud grows; a paid or self-run Nominatim would then be needed.
+
+## Postcodes.io place names (town search)
+
+`postcodes-io-places` (api.postcodes.io/places, data from Ordnance Survey Open Names) is approved and on by default, on Homewick
+Cloud and self-hosted servers alike, so a town search works on Cloud without the Open-Meteo subscription. It uses the host the
+app already calls for postcodes, so it adds no new outside destination.
+
+- Verified on 2026-12-20: postcodes.io documents the endpoint and says results come from OS Open Names; OS says Open Names is
+  "free to use for everyone", covers Great Britain and is refreshed every three months.
+- Verified on 2026-12-21: Ordnance Survey's [copyright acknowledgements page](https://www.ordnancesurvey.co.uk/business-government/licensing-agreements/copyright-acknowledgements) says "We use the Open
+  Government Licence (OGL) for OS OpenData" and that the notice to show is "Contains OS data © Crown copyright [and database
+  right] [year]". The Open Government Licence allows commercial and non-commercial use. The credit shown is "Place names:
+  contains OS data © Crown copyright and database right 2026".
+- Great Britain only. A Northern Ireland town finds nothing; BT postcodes remain governed by `postcodes-io-ni`.
+- Only the typed words are sent, only when someone presses Search. Answers are kept for 24 hours; failures are never kept.
