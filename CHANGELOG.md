@@ -9,6 +9,7 @@
 **Joining on a new phone**
 
 - Opening an invite on a device that is already signed in now asks before signing the other person out.
+- A clearer message when several new devices ask for approval at once.
 
 **Documentation**
 

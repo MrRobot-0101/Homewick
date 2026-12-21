@@ -20,7 +20,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, StartPairing, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
 import type { Migration } from './types.js';
-import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
+import { HttpError, badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
 import { describeDevice } from './devices.js';
 import { verifyNothing, verifyPin } from './pins.js';
 
@@ -405,6 +405,17 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (asks.size > MAX_TRACKED * 1.5) trim(asks);
     return false;
   };
+  /**
+   * The answer when one network has asked for too many new devices to be approved in the hour. Same limit as before;
+   * only the answer is more specific: its own status, and how long until the oldest ask in the window ages out.
+   */
+  const networkLimit = (key: string, limit: number, windowMs: number) => {
+    const now = Date.now();
+    const list = (asks.get(key) ?? []).filter((t) => now - t < windowMs).sort((a, b) => a - b);
+    const first = list[Math.max(0, list.length - limit)];
+    const seconds = first === undefined ? 0 : Math.max(1, Math.min(Math.ceil(windowMs / 1000), Math.ceil((first + windowMs - now) / 1000)));
+    return new HttpError(429, 'too_many_devices', 'Too many new devices have asked for approval from this network in the last hour. Wait a little, then try again.', seconds > 0 ? { retryAfterSeconds: seconds } : undefined);
+  };
   /** Pending requests a household can hold at once (expired ones, and browsers from before trusted devices, do not count). */
   const MAX_PENDING = 30;
   // Pairing codes are not counted here: anyone can ask for one, nobody is told, and each lasts ten minutes. They
@@ -476,7 +487,9 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     const pending = pendingCount();
 
     if (body.via === 'code') {
-      if (tooMany(`code:${ip}`, 10, 3_600_000) || tooMany('code:all', 600, 3_600_000) || pendingCodes() >= MAX_PENDING_CODES) {
+      const networkFull = tooMany(`code:${ip}`, 10, 3_600_000);
+      if (networkFull) throw networkLimit(`code:${ip}`, 10, 3_600_000);
+      if (tooMany('code:all', 600, 3_600_000) || pendingCodes() >= MAX_PENDING_CODES) {
         throw httpError(429, 'too_many_requests', 'Too many requests from here. Try again later.');
       }
       const pairCode = newPairCode();
@@ -851,12 +864,16 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     },
     ensureCanRequest(req) {
       expireOld();
-      if (pendingCount() >= MAX_PENDING || atLimit(`req:${clientKey(String(req.ip ?? ''))}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+      if (pendingCount() >= MAX_PENDING) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+      const key = `req:${clientKey(String(req.ip ?? ''))}`;
+      if (atLimit(key, 10, 3_600_000)) throw networkLimit(key, 10, 3_600_000);
     },
     request(req, reply, opts) {
       expireOld();
       const pending = pendingCount();
-      if (pending >= MAX_PENDING || tooMany(`req:${clientKey(String(req.ip ?? ''))}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+      if (pending >= MAX_PENDING) throw httpError(429, 'too_many_requests', 'Too many requests are waiting. Try again later.');
+      const key = `req:${clientKey(String(req.ip ?? ''))}`;
+      if (tooMany(key, 10, 3_600_000)) throw networkLimit(key, 10, 3_600_000);
       const row = insertPending(req, reply, { ...opts, minutes: opts.minutes ?? REQUEST_MINUTES });
       deps.activity(req, {
         action: 'device-requested',

@@ -202,6 +202,23 @@ describe('asking to join from a new device', () => {
     expect(real.statusCode).toBe(200);
   });
 
+  it('answers a network that asks for too many new devices with its own status and a wait, and still allows ten an hour', async () => {
+    // Ten requests an hour from one network are allowed, as before; the eleventh is turned away.
+    for (let i = 0; i < 10; i++) expect((await ask({ via: 'code' }, '198.51.100.9')).statusCode, `ask ${i + 1}`).toBe(200);
+    const limited = await ask({ via: 'code' }, '198.51.100.9');
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error).toBe('too_many_devices');
+    expect(limited.json().message).toMatch(/Too many new devices have asked for approval from this network/);
+    // The only extra detail is the wait, in seconds, and it is also the Retry-After header.
+    expect(Object.keys(limited.json()).sort()).toEqual(['error', 'message', 'retryAfterSeconds']);
+    const wait = limited.json().retryAfterSeconds as number;
+    expect(wait).toBeGreaterThan(3500);
+    expect(wait).toBeLessThanOrEqual(3600);
+    expect(limited.headers['retry-after']).toBe(String(wait));
+    // Another network is not affected.
+    expect((await ask({ via: 'code' }, '203.0.113.9')).statusCode).toBe(200);
+  });
+
   it('wrong guesses from many addresses do not shut the name-and-PIN way in for the household', async () => {
     for (let i = 0; i < 40; i++) expect((await ask({ via: 'sign-in', name: 'Nobody', pin: '111111' }, `198.51.100.${i + 1}`)).statusCode).toBe(401);
     expect((await ask({ via: 'sign-in', name: t.admin.name, pin: TEST_PIN }, '203.0.113.50')).statusCode).toBe(200);

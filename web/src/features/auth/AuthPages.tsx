@@ -5,6 +5,7 @@ import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide
 import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
 import { api, ApiRequestError, qs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { deviceLimitMessage } from '../../lib/deviceLimit';
 import { forgetJoinCode, readJoinCode } from '../../lib/joinCode';
 import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { DemoBadge, SimulatedTag } from '../demo';
@@ -392,7 +393,9 @@ export function JoinPage() {
       await refresh();
       navigate('/', { replace: true });
     } catch (err) {
-      toastError(err);
+      const limit = deviceLimitMessage(err);
+      if (limit) toast(limit, 'error');
+      else toastError(err);
     } finally {
       setBusy(false);
     }
@@ -566,7 +569,9 @@ export function NewDevicePage() {
       setPin('');
       await refresh();
     } catch (err) {
-      toastError(err);
+      const limit = deviceLimitMessage(err);
+      if (limit) toast(limit, 'error');
+      else toastError(err);
       setPin('');
     } finally {
       setBusy(false);
