@@ -122,6 +122,29 @@ export function readDayText(text: string, today: IsoDate): DayText {
   return anyMatch ? { kind: 'outside' } : { kind: 'bad' };
 }
 
+/** A day and month in free text ("25th Dec"), in the year that puts it nearest today (within the window), with no weekday check: only to learn which period a doubtful notice talks about. */
+function looseDate(text: string, today: IsoDate): IsoDate | null {
+  const m = /(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.exec(text);
+  if (!m) return null;
+  const thisYear = Number(today.slice(0, 4));
+  let best: IsoDate | null = null;
+  for (const year of [thisYear - 1, thisYear, thisYear + 1]) {
+    const iso = `${year}-${pad(MONTHS.indexOf(m[2].toLowerCase()) + 1)}-${pad(Number(m[1]))}`;
+    if (isRealDate(iso) && Math.abs(daysBetween(iso, today)) <= WINDOW_DAYS && (best === null || Math.abs(daysBetween(iso, today)) < Math.abs(daysBetween(best, today)))) best = iso;
+  }
+  return best;
+}
+
+/** The first and last day any row of a table mentions: the period a doubtful notice is about. */
+function periodOf(table: string[][], today: IsoDate): { from: IsoDate | null; to: IsoDate | null } {
+  const days = table
+    .slice(1)
+    .flatMap((cells) => cells.slice(0, 2).map((c) => looseDate(c, today)))
+    .filter((d): d is IsoDate => d !== null)
+    .sort();
+  return { from: days[0] ?? null, to: days[days.length - 1] ?? null };
+}
+
 /* ─────────────────────────────── Reading HTML ──────────────────────────────── */
 
 const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", '#160': ' ', ndash: '-', mdash: '-' };
@@ -158,7 +181,10 @@ export function parseWyreNotice(html: string, today: IsoDate): ParsedNotice {
   if (candidates.length === 0) return { status: 'none' };
   const table = candidates[0];
   const header = table[0].map((c) => c.toLowerCase());
-  if (header.length !== 3 || header.some((c, i) => c !== WYRE_HEADER[i])) return { status: 'unclear', rows: [], unreadable: 0, periodFrom: null, periodTo: null };
+  if (header.length !== 3 || header.some((c, i) => c !== WYRE_HEADER[i])) {
+    const p = periodOf(table, today);
+    return { status: 'unclear', rows: [], unreadable: 0, periodFrom: p.from, periodTo: p.to };
+  }
 
   const rows: NoticeRow[] = [];
   let unreadable = 0;
@@ -187,11 +213,12 @@ export function parseWyreNotice(html: string, today: IsoDate): ParsedNotice {
       else rows.push({ normal: normal.date, scheduled: scheduled.date });
     }
   }
-  if (rows.length === 0 && unreadable === 0) return { status: 'none' }; // a table about another time of year
+  if (rows.length === 0 && (unreadable === 0 || outside > 0)) return { status: 'none' }; // a table about another time of year
   const dates = rows.flatMap((r) => [r.normal, r.scheduled]).sort();
   const total = rows.length + unreadable;
   if (rows.length === 0 || unreadable > total * MAX_UNREADABLE_SHARE) {
-    return { status: 'unclear', rows: [], unreadable, periodFrom: dates[0] ?? null, periodTo: dates[dates.length - 1] ?? null };
+    const p = periodOf(table, today);
+    return { status: 'unclear', rows: [], unreadable, periodFrom: p.from ?? dates[0] ?? null, periodTo: p.to ?? dates[dates.length - 1] ?? null };
   }
   return { status: 'ok', rows, unreadable, periodFrom: dates[0], periodTo: dates[dates.length - 1] };
 }
