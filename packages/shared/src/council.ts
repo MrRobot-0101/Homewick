@@ -196,6 +196,13 @@ export interface CouncilCapabilityInput {
 }
 
 /**
+ * Councils (not individually reviewed) whose own postcode-to-address list the pinned helper's source shows, and that
+ * consume a true UPRN. Whether a button appears also depends on a resolver for the council being live-checked
+ * (server/src/modules/home/council/resolvers); this only says what could fill the UPRN box.
+ */
+export const COUNCIL_LIST_COUNCILS: readonly string[] = ['DoverDistrictCouncil', 'HaringeyCouncil', 'MalvernHillsDC', 'StratfordUponAvonCouncil'];
+
+/**
  * What every council gets until it has been checked by hand: the boxes the list
  * says it has, with the old forgiving rules. Never `reviewed`, never better than 'unverified'.
  * `builtinSearch`: the council has a built-in address search, so the UPRN is picked from a list.
@@ -235,7 +242,7 @@ export function baselineCapability(entry: CouncilCapabilityInput, opts: { builti
     paths,
     chosenPathOnly: false,
     identifier: f.uprn ? 'uprn' : f.url ? 'url' : f.houseNumber ? 'house' : 'postcode',
-    search: opts.builtinSearch ? { needs: ['postcode'], target: 'uprn', possible: ['builtin'] } : null,
+    search: opts.builtinSearch ? { needs: ['postcode'], target: 'uprn', possible: ['builtin'] } : f.uprn && COUNCIL_LIST_COUNCILS.includes(entry.id) ? { needs: ['postcode'], target: 'uprn', possible: ['council-address-list'] } : null,
     help: [],
     browser: entry.needsBrowser ? 'required' : 'none',
     cautions: ["Homewick hasn't checked this council's details one by one yet. Compare the dates it finds with your council's own bin calendar before you save."],

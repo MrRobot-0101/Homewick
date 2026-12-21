@@ -25,7 +25,8 @@ import type {
 } from '@homewick/shared';
 import { cookieFrom, createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { providerConfig } from '../../core/config.js';
-import type { AddressResolver } from './council/resolver.js';
+import { builtinResolvers, type AddressResolver } from './council/resolver.js';
+import { gatedResolvers } from './council/resolvers/lists.js';
 import type { CouncilListItem, CouncilStatusPlus, HouseholdSettings, WeatherForecast } from '@homewick/shared';
 import { councilState } from './council/index.js';
 import { HELPER_MODULE, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';
@@ -2021,5 +2022,90 @@ describe('council bins: Wyre’s own address list', () => {
     expect((await wyre()).addressSearch).toBe(false);
     const res = await search();
     expect(res.status).toBe(400);
+  });
+});
+
+describe('council bins: address lists built from the helper’s source stay off until live-checked', () => {
+  const ctxWith = (fn: (url: string, init?: RequestInit) => Response) => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    return {
+      calls,
+      ctx: {
+        cloud: false,
+        fetch: async (url: string, init?: RequestInit) => {
+          calls.push({ url, init });
+          return fn(url, init);
+        },
+      },
+    };
+  };
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+  const byId = (id: string) => gatedResolvers.find((r) => r.id === id)!;
+
+  it('ships six, each switched off, and none is offered or answers', async () => {
+    expect(gatedResolvers.map((r) => r.councils?.[0])).toEqual(['FenlandDistrictCouncil', 'NewarkAndSherwoodDC', 'MalvernHillsDC', 'StratfordUponAvonCouncil', 'HaringeyCouncil', 'DoverDistrictCouncil']);
+    expect(gatedResolvers.every((r) => r.liveCheckedOn === null && r.kind === 'council-address-list')).toBe(true);
+    expect(builtinResolvers.filter((r) => r.liveCheckedOn !== null).map((r) => r.id)).toEqual(['wyre-singlepoint']);
+    await setUp();
+    const list = (await t.api<CouncilListItem[]>('GET', '/api/bins/council/councils')).body;
+    expect(list.filter((c) => c.addressSearch).map((c) => c.id)).toEqual(['WyreCouncil']);
+    for (const id of ['FenlandDistrictCouncil', 'NewarkAndSherwoodDC', 'MalvernHillsDC', 'StratfordUponAvonCouncil', 'HaringeyCouncil', 'DoverDistrictCouncil']) {
+      const res = await t.api<any>('POST', '/api/bins/council/addresses', { councilId: id, postcode: 'AA1 1AA' });
+      expect([id, res.status]).toEqual([id, 400]);
+    }
+  });
+
+  it('Fenland: the council’s own property number from its list', async () => {
+    const { ctx, calls } = ctxWith(() => json([{ PremiseID: 10001, Address1: '1 Acorn Road', Address2: 'Exampleton\u0000', Street: '' }, { PremiseID: '10002', Address1: '2 Acorn Road' }]));
+    expect(await byId('fenland-getaddress').resolve('AA1 1AA', ctx)).toEqual([
+      { id: '10001', label: '1 Acorn Road, Exampleton' },
+      { id: '10002', label: '2 Acorn Road' },
+    ]);
+    expect(calls.map((c) => c.url)).toEqual(['https://bins.azurewebsites.net/api/getaddress?postcode=AA1%201AA']);
+  });
+
+  it('Malvern Hills, Stratford, Haringey and Dover: UPRNs from the council’s list, asking only that council’s host', async () => {
+    const cases: [string, unknown, string, string][] = [
+      ['malvern-hills-postcode', { jArray: [{ UPRN: '100000000001', Address_Short: '1 Acorn Road' }] }, 'swict.malvernhills.gov.uk', '1 Acorn Road'],
+      ['stratford-postcode', { data: [{ uprn: 100000000001, fullAddress: '1 Acorn Road, Exampleton' }] }, 'api.stratford.gov.uk', '1 Acorn Road, Exampleton'],
+      ['haringey-property-search', { data: [{ uprn: '100000000001', name: '1 Acorn Road', id: 'p1' }] }, 'wastecollections.haringey.gov.uk', '1 Acorn Road'],
+      ['dover-property-search', { data: [{ uprn: '100000000001', name: '1 Acorn Road', id: 'p1' }] }, 'portal.waste.dover.gov.uk', '1 Acorn Road'],
+    ];
+    for (const [id, body, host, label] of cases) {
+      const { ctx, calls } = ctxWith(() => json(body));
+      expect(await byId(id).resolve('AA1 1AA', ctx)).toEqual([{ id: '100000000001', label }]);
+      expect(calls.map((c) => new URL(c.url).hostname)).toEqual([host]);
+    }
+    // The property-search councils are asked with a JSON body naming the postcode.
+    const { ctx, calls } = ctxWith(() => json({ data: [] }));
+    await byId('haringey-property-search').resolve('AA1 1AA', ctx);
+    expect(calls[0].init?.method).toBe('POST');
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ councilId: '45', searchQuery: 'AA1 1AA' });
+  });
+
+  it('Newark and Sherwood: reads the form tokens, then the property IDs from the links', async () => {
+    const page = '<form><input type="hidden" name="a" id="__VIEWSTATE" value="vs+/=" /><input id="__VIEWSTATEGENERATOR" value="gen"><input value="ev" id="__EVENTVALIDATION"></form>';
+    const answer = '<a href="collection.aspx?pid=100000009">1 Acorn Road, <b>Exampleton</b></a><a href="/other">Not an address</a><a href="collection.aspx?pid=100000010&amp;x=1">2 Acorn Road</a>';
+    const { ctx, calls } = ctxWith((_u, init) => new Response(init?.method === 'POST' ? answer : page, { status: 200 }));
+    expect(await byId('newark-sherwood-search').resolve('AA1 1AA', ctx)).toEqual([
+      { id: '100000009', label: '1 Acorn Road, Exampleton' },
+      { id: '100000010', label: '2 Acorn Road' },
+    ]);
+    expect(calls.map((c) => new URL(c.url).hostname)).toEqual(['app.newark-sherwooddc.gov.uk', 'app.newark-sherwooddc.gov.uk']);
+    const sent = new URLSearchParams(String(calls[1].init?.body));
+    expect(sent.get('__VIEWSTATE')).toBe('vs+/=');
+    expect(sent.get('ctl00$MainContent$TextBoxSearch')).toBe('AA1 1AA');
+    // A page without the tokens is "changed", not a guess.
+    const bad = ctxWith(() => new Response('<html></html>', { status: 200 }));
+    await expect(byId('newark-sherwood-search').resolve('AA1 1AA', bad.ctx)).rejects.toMatchObject({ reason: 'changed' });
+  });
+
+  it('each refuses a reply that is not in the documented shape', async () => {
+    for (const r of gatedResolvers.filter((x) => x.id !== 'newark-sherwood-search')) {
+      for (const body of [{ nope: 1 }, [{ uprn: 'x' }], 'text']) {
+        const { ctx } = ctxWith(() => json(body));
+        await expect(r.resolve('AA1 1AA', ctx)).rejects.toBeInstanceOf(LookupFailure);
+      }
+    }
   });
 });
