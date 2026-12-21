@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { AuthStatus, DeviceSession, DisplayInfo, DisplayLink, HouseholdSettings, Member, PinResetLink, StepUpGrant } from '@homewick/shared';
 import { buildApp } from '../app.js';
-import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp } from '../test/helpers.js';
+import { createTestApp, cookieFrom, deviceOnly, pairWithCode, TEST_PIN, type TestApp, withoutIdsOrTimes } from '../test/helpers.js';
 import { displayCookie } from '../test/scenario-kit.js';
 import { isWeakPin, Limiter, requireStepUp, storedCode } from './auth.js';
 import { plusLicence, TEST_KEYS } from '../test/licence-fixtures.js';
@@ -181,7 +181,7 @@ describe('PINs', () => {
     const lines = record.mock.calls.map((c) => c[0]);
     expect(lines.some((l) => l.action === 'pin-changed' && l.adminOnly)).toBe(true);
     // Never the PIN itself.
-    expect(JSON.stringify(lines)).not.toMatch(/739104|582913|2468|4826/);
+    expect(withoutIdsOrTimes(JSON.stringify(lines))).not.toMatch(/739104|582913|2468|4826/);
   });
 
   it('a child removing their own PIN must type it first (a sibling on the tablet cannot take it off)', async () => {
@@ -336,7 +336,7 @@ describe('wrong-PIN limits', () => {
     expect(failed).toHaveLength(5);
     expect(failed.every((l) => l.adminOnly === true && l.module === 'auth' && l.recordId === sam.member.id)).toBe(true);
     expect(lines.some((l) => l.action === 'locked' && l.adminOnly)).toBe(true);
-    expect(JSON.stringify(lines)).not.toContain('1357');
+    expect(withoutIdsOrTimes(JSON.stringify(lines))).not.toContain('1357');
   });
 
   it('pauses a device that tries many people, wherever it connects from', async () => {
