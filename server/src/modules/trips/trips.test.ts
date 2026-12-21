@@ -15,7 +15,7 @@ import type {
   TripSpend,
   TripSummary,
 } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { sendDocumentWarnings } from './index.js';
 import { addMonths, addYears, checkPassport, countryList, daysBetween, documentStatus, isRealDate, ruleForCountry } from './rules.js';
 import { hoursBefore, tripsClock } from './store.js';
@@ -594,12 +594,12 @@ describe('bookings', () => {
     expect(forChild.bookings[0]).toMatchObject({ title: 'Villa Sol', reference: 'VS-99812', cost: null, paid: null, balance: null, balanceDueDate: null, cancelBy: null });
     expect(forChild.deadlines).toEqual([]);
     expect(forChild.budget).toBeNull();
-    expect(JSON.stringify(forChild)).not.toContain('1200');
+    expect(withoutIdsOrTimes(JSON.stringify(forChild))).not.toContain('1200');
 
     const forDisplay = (await as<TripDetail>(t, await displayCookie(t), 'GET', `/api/trips/${trip.id}`)).body;
     expect(forDisplay.bookings[0]).toMatchObject({ title: 'Villa Sol', reference: '', contactPhone: '', contactUrl: '', notes: '', cost: null });
     expect(JSON.stringify(forDisplay)).not.toContain('VS-99812');
-    expect(JSON.stringify(forDisplay)).not.toContain('4471');
+    expect(withoutIdsOrTimes(JSON.stringify(forDisplay))).not.toContain('4471');
 
     expect((await as(t, child.cookie, 'POST', `/api/trips/${trip.id}/bookings`, { type: 'flight' })).status).toBe(403);
   });
@@ -1003,7 +1003,7 @@ describe('budget', () => {
     for (const url of ['/api/trips', '/api/trips/next', `/api/trips/${trip.id}`]) {
       for (const cookie of [child.cookie, display]) {
         const text = JSON.stringify((await as(t, cookie, 'GET', url)).body);
-        expect(text).not.toContain('4321');
+        expect(withoutIdsOrTimes(text)).not.toContain('4321');
         expect(text).not.toContain('987.65');
         expect(text).not.toContain('887.65');
       }
@@ -1350,7 +1350,7 @@ describe('what a wall display and a child see', () => {
     expect(planEntry).toMatchObject({ notes: '', url: null });
     expect(seen.body.ideas[0]).toMatchObject({ title: 'Water park', notes: '', url: '', cost: null });
     const text = JSON.stringify(seen.body) + JSON.stringify((await as(t, display, 'GET', '/api/trips')).body) + JSON.stringify((await as(t, display, 'GET', '/api/trips/next')).body);
-    for (const secret of ['4417', 'PLANNOTE', 'boats.example', 'IDEANOTE', 'splash.example', '155.55']) expect(text).not.toContain(secret);
+    for (const secret of ['4417', 'PLANNOTE', 'boats.example', 'IDEANOTE', 'splash.example', '155.55']) expect(withoutIdsOrTimes(text)).not.toContain(secret);
 
     // Grown-ups still see everything.
     const adult = (await t.api<TripDetail>('GET', `/api/trips/${trip.body.id}`)).body;

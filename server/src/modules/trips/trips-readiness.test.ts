@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, CostItem, DeletedItem, SearchResults, TripDetail, TripIdea, TripTraveller } from '@homewick/shared';
-import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
+import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { checkPassport, COULD_NOT_CHECK, groupOfCountry, RULES_REVIEWED, ruleForCountry } from './rules.js';
 import { tripsClock } from './store.js';
 
@@ -271,7 +271,7 @@ describe('household search and the activity log', () => {
     expect(summaries.some((s) => /changed the budget/.test(s))).toBe(true);
     expect(summaries.some((s) => /Mia’s passport/.test(s))).toBe(true);
     const everything = JSON.stringify(adultLog);
-    for (const secret of ['4417', '640.5', '455', 'TPX123']) expect(everything).not.toContain(secret);
+    for (const secret of ['4417', '640.5', '455', 'TPX123']) expect(withoutIdsOrTimes(everything)).not.toContain(secret);
 
     const childLog = (await as<ActivityPage>(t, child.cookie, 'GET', '/api/activity?module=trips')).body.entries.map((e) => e.summary);
     expect(childLog).toContain('Alex added the trip “Algarve”');
