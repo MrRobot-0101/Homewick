@@ -442,7 +442,7 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
           Cancel
         </Button>
         {showCheck && (
-          <Button variant="primary" type="submit" form={formId} loading={check.isPending} disabled={!hasInput(cap, form)}>
+          <Button variant="primary" type="submit" form={formId} loading={check.isPending} disabled={!hasInput(cap, carried ? { ...form, postcode: '' } : form)}>
             Check
           </Button>
         )}
@@ -673,7 +673,16 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
                 </ul>
               </div>
             )}
-            <Button variant="ghost" onClick={() => setTypeItMyself(true)} disabled={busy}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                // Nothing picked from the list carries over into the by-hand form.
+                dropPending();
+                setForm((f) => ({ ...f, ...(targetSlot ? { [targetSlot]: '' } : {}), addressLabel: '' }));
+                setTypeItMyself(true);
+              }}
+              disabled={busy}
+            >
               My address isn’t listed
             </Button>
           </>
@@ -706,7 +715,9 @@ export function CouncilSetup({ status, bins, mode, onClose, onManual }: { status
         {!blocker && (
           <div className="hs-council__notebox">
             <span className="hs-group__label">Good to know for {council.name}</span>
-            {reviewed ? (
+            {searching ? (
+              <p className="hs-council__note">Look at a date or two against {council.name}’s own bin calendar before you save.</p>
+            ) : reviewed ? (
               <ul className="hs-council__cautions">
                 {cap.cautions.map((c) => (
                   <li key={c}>{c}</li>
