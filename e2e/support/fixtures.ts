@@ -20,6 +20,14 @@ interface Fixtures {
   strayRequests: string[];
 }
 
+interface Options {
+  /**
+   * Other machines the server is expected to try to reach, and be refused, during the test. Empty for almost every
+   * test. A test of what people see when an outside service is down names that service here with `test.use`.
+   */
+  expectedRefusals: string[];
+}
+
 const local = (url: string, server: TestServer) => {
   if (url.startsWith('data:') || url.startsWith('blob:') || url === 'about:blank') return true;
   try {
@@ -29,13 +37,17 @@ const local = (url: string, server: TestServer) => {
   }
 };
 
-export const test = base.extend<Fixtures>({
-  server: async ({}, use) => {
+export const test = base.extend<Fixtures & Options>({
+  expectedRefusals: [[], { option: true }],
+
+  server: async ({ expectedRefusals }, use) => {
     const server = await startServer();
     try {
       await use(server);
-      // The server must not have tried to reach the internet either (support/no-outbound.mjs refuses it and logs it).
-      expect(server.blockedOutbound(), 'the server tried to connect to another machine').toEqual([]);
+      // The server must not have tried to reach the internet either (support/no-outbound.mjs refuses it and logs it),
+      // apart from the machines a test said it expects to be refused.
+      const refused = [...new Set(server.blockedOutbound())].sort();
+      expect(refused, 'the server tried to connect to another machine').toEqual([...expectedRefusals].sort());
     } finally {
       await server.stop();
     }
