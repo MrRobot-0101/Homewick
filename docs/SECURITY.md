@@ -173,6 +173,10 @@ credential. It shows the dashboard for the display settings it was paired to.
 Nobody can sign in on it; it cannot see the family list (it gets names and
 avatars for what it shows, never birthdays), approve anything,
 change settings, or reach grown-ups-only areas, private settings or API keys.
+It is not sent the notes the family writes on events, trips, pets, the bucket
+list, lists, bins, meals, food in the kitchen or photo albums. The emergency
+page is the exception: a display can read the note beside a number unless the
+number is marked for grown-ups only.
 People can still confirm a single action on it with their own PIN (step-up),
 which an admin can switch off per display. Removing it in Trusted devices, or
 removing its settings in **Settings → Wall display** (which needs the admin's
@@ -475,6 +479,11 @@ sample. A real household keeps its call links.
   Homewick checks this again when a plan's sharing or the household's members
   change. "12 dates this year" is for grown-ups only.
 - **Changing a PIN** signs that person out on every other device.
+- **Live updates** (how an open page hears that something has changed) are cut
+  off at once when someone signs out, is signed out, changes their PIN or is
+  removed. When someone's role or a wall display's areas change, the page
+  reconnects by itself with what it may see now. After a command run on the
+  server itself (`reset-devices`), it can take up to half a minute.
 - **Names are unique** in a household, so a request to trust a device says
   plainly who it is for.
 - **The household export** needs the admin's PIN, and leaves out what belongs

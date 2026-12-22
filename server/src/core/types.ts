@@ -293,7 +293,10 @@ export interface SettingsStore {
 export interface Bus {
   /** Tell every connected client that data under `topic` changed. */
   publish(topic: Topic): void;
-  /** Close the live streams of these sessions (they were signed out or their device was revoked). */
+  /**
+   * Close the live streams of these sessions: they were signed out, their device was revoked, or what they may see
+   * changed (a stream keeps the role and areas it started with; the page opens a new one with today's).
+   */
   drop?(sessionIds: string[]): void;
 }
 

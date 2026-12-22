@@ -545,6 +545,7 @@ export interface BucketListItem {
   title: string;
   category: BucketCategory;
   suggestedBy: ID | null;
+  /** Always '' for a wall display, like `doneNotes`. */
   notes: string;
   /** A day to aim for; shows in the agenda. */
   targetDate: IsoDate | null;

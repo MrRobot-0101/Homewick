@@ -36,6 +36,9 @@ export function useRealtime(enabled: boolean): void {
       };
       es.onerror = () => {
         streamOpen = false;
+        // CONNECTING means it is trying again by itself. CLOSED means the server refused it and it has given up:
+        // most likely this device has been signed out, so check, or the page would go on showing the family's data.
+        if (es?.readyState === EventSource.CLOSED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
       };
       es.onopen = () => {
         streamOpen = true;

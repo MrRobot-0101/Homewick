@@ -1,6 +1,6 @@
 /**
  * The family bucket list: things to do together, with hearts from whoever fancies them.
- * Everyone can add and vote, children included; wall displays can read it.
+ * Everyone can add and vote, children included; wall displays can read it, without its notes.
  * Adults can change, tick off or remove anything; a child only what they suggested themselves.
  * A date a child picks reminds the grown-ups only, until one of them agrees it.
  */
@@ -87,7 +87,8 @@ export function registerBucket(app: FastifyInstance): BucketStore {
       title: r.title,
       category: (BUCKET_CATEGORIES as readonly string[]).includes(r.category) ? (r.category as BucketCategory) : 'other',
       suggestedBy: r.suggested_by && known.has(r.suggested_by) ? r.suggested_by : null,
-      notes: r.notes,
+      // Visitors may be near a wall display: what the family wrote is never sent to one (as with trips and events).
+      notes: viewer.isDisplay ? '' : r.notes,
       targetDate: r.target_date,
       targetConfirmed: r.target_date === null || r.target_confirmed === 1,
       targetSeason: (SEASONS as readonly string[]).includes(r.target_season ?? '') ? (r.target_season as BucketSeason) : null,
@@ -95,7 +96,7 @@ export function registerBucket(app: FastifyInstance): BucketStore {
       votes,
       votedByMe: viewer.memberId !== null && votes.includes(viewer.memberId),
       doneOn: r.done_on,
-      doneNotes: r.done_notes,
+      doneNotes: viewer.isDisplay ? '' : r.done_notes,
       createdAt: r.created_at,
     };
   }

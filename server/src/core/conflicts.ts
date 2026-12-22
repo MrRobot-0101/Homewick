@@ -39,10 +39,18 @@ export function editConflict<T extends object>(opts: {
   base: Partial<T> | undefined;
   fields: readonly (keyof T & string)[];
   message: string;
+  /** Text fields the asker may not read: a clash on one is still refused, but the answer leaves out what it says. */
+  hidden?: readonly (keyof T & string)[];
 }): HttpError | null {
   if (!opts.base) return null;
   const fields = fieldConflicts(opts.current, opts.change, opts.base, opts.fields);
   if (!fields.length) return null;
-  const conflict: EditConflict = { recordType: opts.recordType, recordId: opts.recordId, fields, current: opts.current };
+  const hidden: readonly string[] = opts.hidden ?? [];
+  const conflict: EditConflict = {
+    recordType: opts.recordType,
+    recordId: opts.recordId,
+    fields: fields.map((f) => (hidden.includes(f.field) ? { ...f, theirs: null } : f)),
+    current: { ...opts.current, ...Object.fromEntries(hidden.map((f) => [f, ''])) },
+  };
   return new HttpError(409, 'edit_conflict', opts.message, { conflict });
 }

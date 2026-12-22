@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FastifyRequest } from 'fastify';
 import type { ID, List, ListItem, ListItemBase, ListType, ListWithItems } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
 import { editConflict } from '../../core/conflicts.js';
@@ -81,6 +82,10 @@ const toItem = (r: ItemRow): ListItem => ({
   createdBy: r.created_by,
   createdAt: r.created_at,
 });
+
+const onWall = (req: FastifyRequest): boolean => req.auth?.role === 'display';
+/** Visitors may be near a wall display, which never shows an item's notes: it is never sent them. */
+const forViewer = (req: FastifyRequest, item: ListItem): ListItem => (onWall(req) && item.notes ? { ...item, notes: '' } : item);
 
 /* ───────────────────────────── Defaults ───────────────────────────── */
 
@@ -387,7 +392,10 @@ const mod: HomewickModule = {
       return toList(listRow(id));
     });
 
-    app.get<{ Params: { id: string } }>('/api/lists/:id', async (req): Promise<ListWithItems> => withItems(listRow(req.params.id)));
+    app.get<{ Params: { id: string } }>('/api/lists/:id', async (req): Promise<ListWithItems> => {
+      const list = withItems(listRow(req.params.id));
+      return { ...list, items: list.items.map((i) => forViewer(req, i)) };
+    });
 
     app.patch<{ Params: { id: string } }>('/api/lists/:id', async (req): Promise<List> => {
       const row = listRow(req.params.id);
@@ -487,7 +495,7 @@ const mod: HomewickModule = {
       if (saved.created_at === now && !saved.done) platform.itemAdded(req, list, saved);
       if (saved.created_at === now && body.assigneeId) tellAssignee(memberId, list, saved);
       agendaTouched(saved);
-      return toItem(saved);
+      return forViewer(req, toItem(saved));
     });
 
     app.patch<{ Params: { id: string; itemId: string } }>(
@@ -505,6 +513,7 @@ const mod: HomewickModule = {
           base: body.base,
           fields: CONFLICT_FIELDS,
           message: `“${row.text}” was changed by someone else before your change arrived, so theirs was kept`,
+          hidden: onWall(req) ? ['notes'] : [],
         });
         if (clash) throw clash;
         if (body.assigneeId !== undefined) checkAssignee(body.assigneeId);
@@ -565,7 +574,7 @@ const mod: HomewickModule = {
         const after = itemRow(list.id, row.id);
         if (after.assignee_id && after.assignee_id !== row.assignee_id) tellAssignee(req.auth?.memberId ?? null, list, after);
         agendaTouched(row, after);
-        return toItem(after);
+        return forViewer(req, toItem(after));
       },
     );
 
