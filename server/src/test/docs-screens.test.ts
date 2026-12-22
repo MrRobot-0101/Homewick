@@ -91,7 +91,7 @@ describe('the names the guides use', () => {
     'docs/WALL-DISPLAY.md': [
       'This device needs approval', 'Set up as a wall display', 'Pair a wall display', 'Preview display', 'Layouts', 'Household default', 'New layout',
       'Times of day', 'Layout', 'Pinned lists', 'Look and timing', 'Light or dark', 'Night dimming', 'Slideshow speed', 'Who did it?', 'Anyone can tick things off',
-      'Children can mark meals as fed', 'Children can mark walks as done',
+      'Children can mark meals as fed', 'Children can mark walks as done', 'Pair new screen', 'Pair a replacement', 'Show only the clock at night', 'Gentle photo movement',
     ],
     'docs/HELP.md': ['Show a code for a family admin', 'Ask with my name and PIN', 'Change PIN'],
     'docs/INSTALL.md': ['Show a code for a family admin', 'Ask with my name and PIN', 'Send a PIN reset link'],

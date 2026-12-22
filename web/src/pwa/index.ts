@@ -33,6 +33,7 @@ let currentRegistration: ServiceWorkerRegistration | null = null;
 let reloadPending = false;
 let activating = false;
 let lastUpdateCheck = 0;
+const updateListeners = new Set<() => void>();
 
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60_000;
 const UPDATE_CHECK_ON_RETURN_MS = 15 * 60_000;
@@ -69,6 +70,22 @@ function markUpdateReady(): void {
   reloadPending = true;
   // Nobody is looking: update now. Otherwise wait for the next navigation or for the app to be put away.
   if (document.visibilityState === 'hidden' && !userIsBusy()) applyUpdate();
+  updateListeners.forEach((fn) => fn());
+}
+
+/** Hear when a new version is installed and waiting (at once if one already is). For the wall display, which is never hidden and never changes page. */
+export function onUpdateReady(fn: () => void): () => void {
+  updateListeners.add(fn);
+  if (reloadPending) fn();
+  return () => void updateListeners.delete(fn);
+}
+
+/** Let a waiting new version take over; false when none is waiting. The caller reloads the page once it has (`controllerchange`). */
+export function activateWaitingUpdate(): boolean {
+  const waiting = currentRegistration?.waiting;
+  if (!waiting) return false;
+  waiting.postMessage({ type: MSG_SKIP_WAITING });
+  return true;
 }
 
 /** Run `fn` after the app moves to a different page (in-app navigation or back/forward). */
@@ -121,7 +138,8 @@ function watchForUpdates(reg: ServiceWorkerRegistration): void {
   window.setInterval(checkForUpdate, UPDATE_CHECK_INTERVAL_MS);
 }
 
-function checkForUpdate(): void {
+/** Ask the server whether there is a new version. */
+export function checkForUpdate(): void {
   lastUpdateCheck = Date.now();
   if (navigator.onLine === false) return;
   currentRegistration?.update().catch(() => undefined);

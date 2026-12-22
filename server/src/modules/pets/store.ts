@@ -38,7 +38,7 @@ import type {
   PetsToday,
   SessionRole,
 } from '@homewick/shared';
-import { addDays, localDate, localTime, notFound, weekday } from '../../core/util.js';
+import { addDays, byOwner, localDate, localTime, notFound, weekday } from '../../core/util.js';
 import {
   SPECIES,
   ageText,
@@ -1105,8 +1105,9 @@ export function createPetStore(app: FastifyInstance) {
     }
 
     // Vaccinations and treatments coming due (only the newest record of each name counts).
+    const records = byOwner(q.records.all() as RecordRow[], (r) => r.pet_id);
     for (const p of petsById.values()) {
-      for (const r of recordsFor(p.id)) {
+      for (const r of toRecords(records(p.id), on, SYSTEM_VIEWER)) {
         if (r.superseded || !inRange(r.nextDue)) continue;
         out.push({
           ...base,

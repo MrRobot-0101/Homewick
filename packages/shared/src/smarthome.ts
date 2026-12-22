@@ -347,6 +347,8 @@ export interface SmartHomeSummary {
   /** "Heating is on in 2 rooms · Living room 19.5° → 20°"; null when there is no heating. */
   heating: string | null;
   solar: string | null;
+  /** Whether this viewer has any light or scene to press (a wall display asks for its buttons only then). Older servers leave it out. */
+  controls?: boolean;
 }
 
 /* ───────────────────────────── Control ───────────────────────────── */

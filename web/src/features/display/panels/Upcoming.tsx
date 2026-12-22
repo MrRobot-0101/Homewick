@@ -6,7 +6,7 @@ import type { AgendaItem, EventOccurrence, Holiday, IsoDate } from '@homewick/sh
 import { useCategories, useTimeFormatter } from '../../../lib/hooks';
 import { agendaExtras } from '../agenda';
 import { useFitSteps } from '../fit';
-import { addDaysIso, coversWholeDay, occStart, occursOn, parseHm, sortForDay } from '../time';
+import { addDaysIso, coversWholeDay, minutesAt, occStart, occursOn, parseHm, sortForDay, useZone } from '../time';
 import { Panel, Quiet } from './Panel';
 
 /** One line on a day: a calendar event, or something dated from another part of Homewick (a vet visit, a birthday). */
@@ -78,20 +78,23 @@ export function UpcomingPanel({
   holidays: Holiday[];
   wide: boolean;
 }) {
-  const fmt = useTimeFormatter();
+  const zone = useZone();
+  const fmt = useTimeFormatter(zone);
+  // An "HH:mm" is already household time: written as a time on this screen and read back the same way.
+  const fmtHm = useTimeFormatter();
   const categoryList = useCategories();
   const categories = useMemo(() => new Map(categoryList.map((c) => [c.id, c])), [categoryList]);
 
   const days = useMemo<DayRow[]>(() => {
     const named = new Set<string>();
-    const extras = agendaExtras(agenda, calendarLoaded ? events : undefined, holidays, day, addDaysIso(day, 7));
+    const extras = agendaExtras(agenda, calendarLoaded ? events : undefined, holidays, day, addDaysIso(day, 7), zone);
     // A household item with no time of day goes after the day's calendar events: when a busy day has to be cut short, it goes first.
     const minutes = (time: string | null) => (time ? (parseHm(time) ?? 0) : 24 * 60);
     const extraEntries = (date: IsoDate): (Entry & { at: number })[] =>
       (extras.get(date) ?? []).map((item) => ({
         key: `a:${item.module}:${item.id}`,
         title: item.title,
-        time: item.time && parseHm(item.time) !== null ? fmt(new Date(`${date}T${item.time.padStart(5, '0')}:00`)) : null,
+        time: item.time && parseHm(item.time) !== null ? fmtHm(new Date(`${date}T${item.time.padStart(5, '0')}:00`)) : null,
         icon: item.icon || '•',
         at: minutes(item.time),
       }));
@@ -115,17 +118,17 @@ export function UpcomingPanel({
       const dow = getDay(parseISO(date));
       // Calendar events in their usual order (whole-day first, then by time), household items slotted in by time.
       const fromCalendar = events
-        .filter((e) => occursOn(e, date))
-        .sort(sortForDay(date))
+        .filter((e) => occursOn(e, date, zone))
+        .sort(sortForDay(date, zone))
         .map((ev): Entry & { at: number } => {
-          const whole = coversWholeDay(ev, date);
+          const whole = coversWholeDay(ev, date, zone);
           const start = occStart(ev);
           return {
             key: ev.occurrenceId,
             title: ev.title,
             time: whole ? null : fmt(start),
             color: (ev.categoryId ? categories.get(ev.categoryId)?.color : undefined) ?? 'var(--text-3)',
-            at: whole ? -1 : start.getHours() * 60 + start.getMinutes(),
+            at: whole ? -1 : minutesAt(start.getTime(), zone),
           };
         });
       const merged = [...fromCalendar, ...extraEntries(date)].map((e, order) => ({ e, order })).sort((a, b) => a.e.at - b.e.at || a.order - b.order);
@@ -139,7 +142,7 @@ export function UpcomingPanel({
       });
     }
     return rows;
-  }, [day, events, calendarLoaded, agenda, holidays, categories, fmt]);
+  }, [day, events, calendarLoaded, agenda, holidays, categories, fmt, fmtHm, zone]);
 
   const busy = days.filter((d) => d.events.length > 0 || d.holidayNames.length > 0);
   const trimmable = busy.reduce((n, d) => n + Math.max(0, Math.min(d.events.length, MAX_PER_DAY) - 1), 0);

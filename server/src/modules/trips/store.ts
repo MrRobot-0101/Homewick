@@ -43,7 +43,7 @@ import type {
   TripTraveller,
 } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
-import { addDays, localDate, notFound } from '../../core/util.js';
+import { addDays, byOwner, localDate, notFound } from '../../core/util.js';
 import { loadShares, toPence, viewSplit } from '../guests/shares.js';
 import { addMonths, checkPassport, daysBetween, documentStatus, longDate, PASSPORT_NUDGE_MONTHS, ruleForCountry, RULES_REVIEWED, RULES_SOURCE } from './rules.js';
 
@@ -459,6 +459,11 @@ export function createTripsStore(app: FastifyInstance) {
     trip: db.prepare('SELECT * FROM trips WHERE id = ?'),
     bookings: db.prepare('SELECT * FROM trips_bookings WHERE trip_id = ? ORDER BY start_date IS NULL, start_date, start_time IS NULL, start_time, created_at, rowid'),
     allBookings: db.prepare('SELECT * FROM trips_bookings ORDER BY start_date IS NULL, start_date, created_at, rowid'),
+    // The same lists as for one trip, for several at once (their ids as a JSON list).
+    bookingsOf: db.prepare('SELECT * FROM trips_bookings WHERE trip_id IN (SELECT value FROM json_each(?)) ORDER BY start_date IS NULL, start_date, start_time IS NULL, start_time, created_at, rowid'),
+    packingOf: db.prepare('SELECT * FROM trips_packing WHERE trip_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at, rowid'),
+    spendsOf: db.prepare('SELECT * FROM trips_spends WHERE trip_id IN (SELECT value FROM json_each(?)) ORDER BY date DESC, created_at DESC, rowid DESC'),
+    budgetLinesOf: db.prepare('SELECT trip_id, category, amount FROM trips_budget_lines WHERE trip_id IN (SELECT value FROM json_each(?))'),
     booking: db.prepare('SELECT * FROM trips_bookings WHERE id = ? AND trip_id = ?'),
     plan: db.prepare('SELECT * FROM trips_plan_items WHERE trip_id = ? ORDER BY date, time IS NULL, time, created_at, rowid'),
     planItem: db.prepare('SELECT * FROM trips_plan_items WHERE id = ? AND trip_id = ?'),
@@ -814,9 +819,10 @@ export function createTripsStore(app: FastifyInstance) {
     return out.sort((a, b) => (a.date === null ? 1 : 0) - (b.date === null ? 1 : 0) || (a.date ?? '').localeCompare(b.date ?? '') || a.title.localeCompare(b.title));
   }
 
-  function budgetLines(row: TripRow, bookings: BookingRow[], spends: SpendRow[]): { lines: TripBudgetLine[]; totals: TripBudgetTotals } {
+  type PlannedRow = { category: string; amount: number };
+  function budgetLines(row: TripRow, bookings: BookingRow[], spends: SpendRow[], plan = q.budgetLines.all(row.id) as PlannedRow[]): { lines: TripBudgetLine[]; totals: TripBudgetTotals } {
     const planned = new Map<string, number>();
-    for (const l of q.budgetLines.all(row.id) as { category: string; amount: number }[]) planned.set(l.category, l.amount);
+    for (const l of plan) planned.set(l.category, l.amount);
     const lines = BUDGET_CATEGORIES.map((category): TripBudgetLine => {
       const committed = money(bookings.filter((b) => BOOKING_META[oneOf(BOOKING_TYPES, b.type, 'other')].budget === category).reduce((sum, b) => sum + (b.cost ?? 0), 0));
       const spent = money(spends.filter((s) => oneOf(BUDGET_CATEGORIES, s.category, 'other') === category).reduce((sum, s) => sum + s.amount, 0));
@@ -1079,7 +1085,11 @@ export function createTripsStore(app: FastifyInstance) {
     }
 
     const memberCtx = { members: [...members.values()], memberById: members };
-    for (const row of q.trips.all() as TripRow[]) {
+    const trips = q.trips.all() as TripRow[];
+    /** Close enough to say how the packing is going. */
+    const packingTime = (row: TripRow): boolean => row.start_date !== null && daysBetween(on, row.start_date) >= 0 && daysBetween(on, row.start_date) <= 10;
+    const packing = byOwner(q.packingOf.all(JSON.stringify(trips.filter(packingTime).map((r) => r.id))) as PackingRow[], (p) => p.trip_id);
+    for (const row of trips) {
       const going = travellers(row, memberCtx).map((m) => m.id);
       // Every named traveller has left the family: keep the trip on the agenda, but remind nobody.
       const nobody = row.everyone !== 1 && going.length === 0;
@@ -1092,7 +1102,7 @@ export function createTripsStore(app: FastifyInstance) {
           date: row.start_date,
           endDate: row.end_date,
           title: row.name,
-          detail: tripNudge(row, over ? null : daysUntil, daysUntil >= 0 && daysUntil <= 10 ? (q.packing.all(row.id) as PackingRow[]) : []) || null,
+          detail: tripNudge(row, over ? null : daysUntil, packing(row.id)) || null,
           icon: row.emoji || '🧳',
           url: `/trips/${row.id}`,
           memberIds: row.everyone === 1 ? [] : going,
@@ -1210,9 +1220,14 @@ export function createTripsStore(app: FastifyInstance) {
   function costs(): CostItem[] {
     const on = today();
     const out: CostItem[] = [];
-    for (const row of q.trips.all() as TripRow[]) {
-      if (row.status === 'done' || row.status === 'idea' || (row.end_date !== null && row.end_date < on)) continue;
-      for (const b of q.bookings.all(row.id) as BookingRow[]) {
+    const trips = (q.trips.all() as TripRow[]).filter((row) => row.status !== 'done' && row.status !== 'idea' && (row.end_date === null || row.end_date >= on));
+    const ids = JSON.stringify(trips.map((row) => row.id));
+    const bookingsOf = byOwner(q.bookingsOf.all(ids) as BookingRow[], (b) => b.trip_id);
+    const spendsOf = byOwner(q.spendsOf.all(ids) as SpendRow[], (s) => s.trip_id);
+    const plannedOf = byOwner(q.budgetLinesOf.all(ids) as (PlannedRow & { trip_id: ID })[], (l) => l.trip_id);
+    for (const row of trips) {
+      const bookings = bookingsOf(row.id);
+      for (const b of bookings) {
         const balance = balanceOf(b);
         if (balance <= 0) continue;
         const due = b.balance_due ? (b.balance_due < on ? on : b.balance_due) : (b.start_date ?? row.start_date);
@@ -1235,8 +1250,7 @@ export function createTripsStore(app: FastifyInstance) {
       // The rest of the budget — what is set aside beyond the bookings and what has already been spent —
       // is planned spending, due when the trip starts (or now, while it is on). Booking balances are
       // reported above, so they are not counted again here.
-      const bookings = q.bookings.all(row.id) as BookingRow[];
-      const { totals } = budgetLines(row, bookings, q.spends.all(row.id) as SpendRow[]);
+      const { totals } = budgetLines(row, bookings, spendsOf(row.id), plannedOf(row.id));
       const due = row.start_date ? (row.start_date < on ? on : row.start_date) : null;
       if (totals.remaining > 0 && due) {
         out.push({

@@ -427,6 +427,9 @@ long as it:
   (these are long-lived live streams);
 - allows large uploads — photos can be up to 40 MB each.
 
+Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies
+such as Caddy and nginx see that and pass them on as they are.
+
 ## Setting PUBLIC_URL
 
 `PUBLIC_URL` is the address the family uses to reach Homewick, with no slash on
@@ -550,7 +553,8 @@ migrations only add indexes, which Homewick builds itself when it starts. As the
 3. Only then does it update the database. If the backup cannot be made (for example, the backup disk is full),
    Homewick **does not start and does not touch the data**. `docker compose logs homewick` says why; Docker
    keeps trying again, so fixing the cause (freeing some space) is enough, or go back to the version you had
-   (below).
+   (below). If the log says the database copy failed its integrity check, freeing space does not help: see
+   [If the database fails its check](BACKUP.md#if-the-database-fails-its-check).
 4. Admins see a one-time **Updated to 0.5** card on Today, linking to what's new and saying when a backup was
    made first.
 
@@ -584,6 +588,34 @@ so **to go back to stable**, restore the backup made before the update, followin
 [Going back to the previous version](#going-back-to-the-previous-version) below (pin the stable release you had,
 for example `HOMEWICK_TAG=0.9.8`), then remove the `HOMEWICK_TAG` line to follow `latest` again. Do not run a
 pre-release on data you cannot afford to lose.
+
+### Removing old versions
+
+Docker keeps the version you had before each update. Nothing removes it for you, so on a small SD card the old
+versions add up: roughly 150 MB for each update, or 500 MB with the council helper. If the card fills up,
+Homewick can no longer make its nightly backup, and it does not start a new version without one.
+
+Every few updates, once you have seen that the new version works (**Settings → About**), run:
+
+```sh
+docker image prune --filter label=org.opencontainers.image.title=Homewick
+```
+
+Docker asks before it removes anything. This removes only versions of Homewick that an update has replaced and
+nothing uses any more. It does not touch the version you are running, your other containers, or your household's
+data and backups. If you go back later, Docker downloads the older version again.
+
+**If you name releases with `HOMEWICK_TAG`,** the command above leaves them alone. List them, then remove the
+ones you no longer want by name (Docker refuses to remove the one in use):
+
+```sh
+docker image ls ghcr.io/mrrobot-0101/homewick-server
+docker image rm ghcr.io/mrrobot-0101/homewick-server:0.9.7
+```
+
+**Do not use** `docker volume prune`, `docker system prune --volumes` or `docker compose down -v` to make room. Your
+household's data and backups are in Docker volumes, and those commands can delete them. To see what is using the
+space, run `docker system df`.
 
 ### Going back to the previous version
 
