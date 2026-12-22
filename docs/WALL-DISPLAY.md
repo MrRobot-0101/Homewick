@@ -370,6 +370,28 @@ size. **New layout** saves another, such as Morning or Guests.
 you choose. **One screen only:** tap the settings button next to a display and
 choose its **Layout**.
 
+**School days, weekends and holidays** (part of Homewick Plus) shows a saved
+layout in place of the household default on some kinds of day. Nothing changes
+until you choose one. The display changes over at midnight, in your household's
+time zone. If it has lost the server it still changes over, for up to two weeks,
+but panels that were not already showing may be missing until the server is back.
+
+| Kind of day | Which days |
+| --- | --- |
+| **School days** | Weekdays that are not a holiday |
+| **Weekends** | Every Saturday and Sunday, in the school holidays too |
+| **Holidays** | Weekdays that are a bank holiday, or in a holiday on your **Settings → School holidays** page. Inset days go on that page as well |
+
+- **When Homewick can't tell, it shows the household default.** A weekday only
+  counts as a school day while a school holiday on that date or later is on the
+  list. So keep the list going at least one holiday ahead. The same happens
+  while the bank holiday dates have not been fetched.
+- **Outside the UK** Homewick has no public holiday dates. Add them to the
+  school holidays page.
+- **Times of day come first.** During a time of day you set, its layout shows on
+  every kind of day.
+- A display with a layout or panels of its own does not change.
+
 The panels are:
 
 | Panel | Shows |
@@ -526,7 +548,8 @@ things done with a PIN. Events can still be opened.
   if the calendar could not be read for ten minutes, or for 40 minutes at night,
   when it is read less often. It goes, and the display catches up, by itself.
 - **If the network drops while Homewick is opening,** the display keeps trying by
-  itself until it has loaded. This can take up to five minutes after the network
+  itself until it has loaded, at first every few seconds and then less often. The
+  page may reload a few times. This can take up to five minutes after the network
   is back. You can press **Try again** if you do not want to wait. If the device has
   never opened Homewick before, or its browser data was cleared, it may not have
   received the part that keeps trying. If nothing happens, press **Try again** once.

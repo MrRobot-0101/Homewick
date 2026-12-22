@@ -16,7 +16,7 @@ import type { EmberPendingAction, EmberStatus } from './ember.js';
  */
 
 import type { AppearanceChoice, HouseholdAppearance, PaletteId } from './palettes.js';
-import type { DisplayLayoutPlan, DisplayPlace, DisplayScheduleEntry, PanelSizes, WidgetSize } from './widgets.js';
+import type { DayLayouts, DisplayLayoutPlan, DisplayPlace, DisplayScheduleEntry, PanelSizes, WidgetSize } from './widgets.js';
 
 export type ID = string;
 export type IsoDateTime = string;
@@ -424,6 +424,8 @@ export interface DisplaySettings {
   panelSizes?: PanelSizes;
   /** Switch the household default to a saved layout at certain times of day. Missing or empty: never. */
   schedule?: DisplayScheduleEntry[];
+  /** Show a saved layout instead of the household default on school days, weekends or holidays. Missing or empty: never. */
+  dayLayouts?: DayLayouts;
   /**
    * Read-only, filled in by the server: what this viewer's display shows over the day (for a wall display, its
    * own layout or the household's; for a member, the household default with its schedule). Ignored when sent.
@@ -1616,7 +1618,8 @@ export type AssistantStreamEvent =
   /** Ember wants to do something significant: it happens only if the person taps Confirm (POST /api/assistant/pending/:id/confirm). */
   | { type: 'confirm'; pending: EmberPendingAction }
   | { type: 'done'; message: ChatMessage }
-  | { type: 'error'; message: string };
+  /** `discard`: take what was shown of this reply off the screen (the person's role or access changed part-way). */
+  | { type: 'error'; message: string; discard?: boolean };
 
 export type BriefingKind = 'morning' | 'evening' | 'weekly';
 

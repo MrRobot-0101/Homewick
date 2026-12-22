@@ -237,6 +237,18 @@ export interface OnboardingStep {
   hasData: boolean;
 }
 
+/** The short checklist on Today after first-run setup, in the order it is shown. */
+export type SetupItemId = 'home' | 'bins' | 'family' | 'https' | 'install' | 'notifications' | 'display';
+
+export interface SetupItem {
+  id: SetupItemId;
+  /**
+   * `done` is read from what is really there (a skipped item that has since been done says done).
+   * `https` is never `done`: only the browser knows whether its own address is secure, so it leaves the item out there.
+   */
+  state: 'todo' | 'done' | 'skipped';
+}
+
 export interface OnboardingState {
   steps: OnboardingStep[];
   /** The step to pick up from: the first one still to do, or null when every step is done or skipped. */
@@ -244,6 +256,8 @@ export interface OnboardingState {
   /** The "Finish setting up" card was dismissed or every step is done. */
   finished: boolean;
   dismissed: boolean;
+  /** The checklist on Today. Null once it is finished or hidden, and for a household set up before it existed. */
+  checklist: SetupItem[] | null;
   updatedAt: IsoDateTime | null;
 }
 
@@ -251,4 +265,9 @@ export interface OnboardingUpdate {
   step?: OnboardingStepId;
   state?: 'todo' | 'done' | 'skipped';
   dismissed?: boolean;
+  /** The checklist: skip an item, or put it back. */
+  item?: SetupItemId;
+  itemState?: 'todo' | 'skipped';
+  /** The person asking has Homewick open as an installed app on their phone. */
+  installed?: true;
 }

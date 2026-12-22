@@ -56,6 +56,8 @@ export interface AssistantState {
   providers: ProviderService;
   budget: Budget;
   toolLimiter: ToolRateLimiter;
+  /** How often an open reply sends a sign of life and checks who it is for (chat.ts). */
+  chatPulseMs: number;
   /** Counts calendar changes since the server started, so the wall display's briefing is rewritten after one. */
   eventsVersion: number;
   /** `eventsVersion` when the household (wall display) briefing was last written. */
@@ -66,6 +68,9 @@ export interface AssistantState {
 export const CHAT_RATE = { max: 30, windowMs: 10 * 60_000 };
 /** On-demand briefings: 12 per member per 10 minutes. */
 export const GENERATE_RATE = { max: 12, windowMs: 10 * 60_000 };
+
+/** Shorter than any usual proxy's limit on a silent connection (30 to 100 seconds). */
+export const CHAT_PULSE_MS = 5_000;
 
 const states = new WeakMap<FastifyInstance, AssistantState>();
 
@@ -87,6 +92,7 @@ export function initState(app: FastifyInstance, store: AssistantStore): Assistan
     providers: null as unknown as ProviderService,
     budget: null as unknown as Budget,
     toolLimiter: new ToolRateLimiter(),
+    chatPulseMs: CHAT_PULSE_MS,
     eventsVersion: 0,
     householdBriefingVersion: 0,
   };

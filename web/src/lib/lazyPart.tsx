@@ -1,10 +1,10 @@
 import { Component, lazy, useEffect, useState, useTransition, type ComponentProps, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { CloudOff } from 'lucide-react';
 import { Button, EmptyState } from '../ui';
-import { displayServerHealthy, reloadToRecover } from '../features/display/recovery';
+import { displayServerHealthy } from '../features/display/recovery';
 import { moveToNewVersion, userIsBusy } from '../pwa';
 import { useAuth } from './auth';
-import { loadPart, PartNotLoaded, type ServerSays } from './loadPart';
+import { loadPart, nextReload, PartNotLoaded, type PartReloads, type ServerSays } from './loadPart';
 import { mendStyles } from './styles';
 
 /** The page's own script has a hash in its name and lists every part, so once the server has another version it is gone. */
@@ -15,6 +15,19 @@ async function askServer(): Promise<ServerSays> {
   // HEAD, because the service worker answers GET from its own copy.
   const res = await fetch(own.src, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
   return !res ? 'nothing' : res.status === 404 ? 'new version' : 'same version';
+}
+
+const RELOADS_KEY = 'homewick-part-reloads';
+
+/** Note down a reload of this page for a part that did not load. False if the last one was too recent, or there is no storage to count them in. */
+function mayReload(display: boolean): boolean {
+  try {
+    const next = nextReload(JSON.parse(sessionStorage.getItem(RELOADS_KEY) ?? 'null') as PartReloads | null, window.location.pathname, Date.now(), display);
+    if (next) sessionStorage.setItem(RELOADS_KEY, JSON.stringify(next));
+    return next !== null;
+  } catch {
+    return false;
+  }
 }
 
 export interface LazyPartOptions {
@@ -42,9 +55,9 @@ export function lazyPart<T extends ComponentType<any>>(load: () => Promise<{ def
           askServer,
           reload: async (server, person) => {
             if (inside || !here()) return false;
-            const go = server === 'new version' ? moveToNewVersion : () => window.location.reload();
-            if (!person) return reloadToRecover(() => here() && !userIsBusy(), go);
-            go();
+            if (!person && (userIsBusy() || !mayReload(display))) return false;
+            if (server === 'new version') moveToNewVersion();
+            else window.location.reload();
             return true;
           },
         }).catch((err: unknown) => {
@@ -113,8 +126,8 @@ function PartFailed({ server, inside, again, left }: Pick<BoundaryProps, 'inside
   const button = <Button loading={trying} onClick={() => startTrying(again)}>Try again</Button>;
   const updated = server === 'new version';
   if (inside) {
-    // Safari and older versions of Firefox may never ask for this file again until the page is reloaded.
-    const body = updated ? 'Homewick has been updated. Reload the page when you have finished here.' : server === 'same version' ? 'If trying again does not help, reload the page when you have finished here.' : undefined;
+    // Most browsers never ask for this file again until the page is loaded afresh (see ./loadPart).
+    const body = updated ? 'Homewick has been updated. Reload the page when you have finished here.' : server === 'same version' ? 'If trying again does not help, reload the page, or close Homewick and open it again, when you have finished here.' : undefined;
     return (
       <div role="alert" className={inside.className}>
         <EmptyState title={inside.title} body={body} action={button} />

@@ -6,8 +6,9 @@ import { toastError } from '../../ui';
 /** Under the `settings` topic, so a change on another device refreshes it. */
 export const ONBOARDING_KEY = ['settings', 'onboarding'] as const;
 
-export function useOnboarding(enabled = true) {
-  return useQuery({ queryKey: ONBOARDING_KEY, queryFn: () => api.get<OnboardingState>('/api/onboarding'), enabled, staleTime: 30_000 });
+/** `fresh`: ask again each time it comes on screen (the checklist, after going off to do something on it). */
+export function useOnboarding(enabled = true, fresh = false) {
+  return useQuery({ queryKey: ONBOARDING_KEY, queryFn: () => api.get<OnboardingState>('/api/onboarding'), enabled, staleTime: fresh ? 0 : 30_000 });
 }
 
 export function useUpdateOnboarding() {

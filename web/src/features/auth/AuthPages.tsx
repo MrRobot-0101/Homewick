@@ -685,7 +685,7 @@ export function NewDevicePage() {
       <AuthFrame title="Waiting for approval" subtitle={isCode ? 'Start again for a new code.' : 'A family admin has been asked to approve this device.'}>
         {!isCode && (
           <p className="muted auth__hint">
-            Every new phone, tablet or computer is approved once, whoever it belongs to. This request lasts {minutesLeft(device.expiresAt)}.
+            Keep this page open: Homewick opens by itself once this device is approved. Every new phone, tablet or computer is approved once, whoever it belongs to. This request lasts {minutesLeft(device.expiresAt)}.
           </p>
         )}
         <Button variant="ghost" onClick={() => void cancel()} loading={busy}>

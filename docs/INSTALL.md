@@ -455,7 +455,8 @@ long as it:
   needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
   common set-ups;
 - does not buffer responses from `/api/stream` and `/api/assistant/chat`
-  (these are long-lived live streams);
+  (these are long-lived live streams). If it does, Ember's replies still arrive, but all at once;
+- does not close a connection that has been quiet for less than 30 seconds;
 - allows large uploads — photos can be up to 40 MB each.
 
 Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies
