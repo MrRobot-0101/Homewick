@@ -96,8 +96,9 @@ see that area from then on. If you take it off, it no longer can, unless the
 place allows it.
 
 "Coming up" and Ember's briefing leave out dates from areas the screen can't
-see. To have trips there, choose **Private room**, or choose the areas
-yourself.
+see. On a screen that can't see everything, the briefing is always the plain
+version, never one written by AI. To have trips there, choose **Private room**,
+or choose the areas yourself.
 
 **Settings → Wall display** says in words what each display can see. To change
 it, tap the settings button next to the display. Displays paired before

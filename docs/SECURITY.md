@@ -182,8 +182,8 @@ only, until an admin changes that in **Settings → Wall display**, which says
 what each display can see.
 It is not sent the notes the family writes on events, trips, pets, the bucket
 list, lists, bins, meals, food in the kitchen or photo albums. The emergency
-page is the exception: a display that may see it can read the note beside a number unless the
-number is marked for grown-ups only.
+page is the exception: a display that may see it can read the note beside a
+number unless the number is marked for grown-ups only.
 People can still confirm a single action on it with their own PIN (step-up),
 which an admin can switch off per display. Removing it in Trusted devices, or
 removing its settings in **Settings → Wall display** (which needs the admin's
