@@ -31,21 +31,59 @@ describe('release version', () => {
     expect(image).toBe('${HOMEWICK_IMAGE:-ghcr.io/mrrobot-0101/homewick-server}:${HOMEWICK_TAG:-latest}${HOMEWICK_VARIANT:-}');
   });
 
-  it('the release workflow publishes only the tags scripts/release-tags.mjs decides, and only from the public repository', () => {
+  describe('the release workflow', () => {
     const workflow = read('.github/workflows/release.yml');
-    expect(workflow).toContain('node scripts/release-tags.mjs');
-    // The image tags come from the script's list, with the variant ("" and "-council") added to each.
-    expect(workflow).toContain('tags: ${{ steps.name.outputs.list }}');
-    expect(workflow).toContain('"${image}:${name}${VARIANT}"');
-    // "latest" is never written into the workflow itself: only the script can produce it.
-    expect(workflow).not.toMatch(/:latest/);
-    expect(workflow).toMatch(/variant: ''\s+council_bins: '0'/);
-    expect(workflow).toMatch(/variant: '-council'\s+council_bins: '1'/);
-    // A pre-release is marked as one and is never the latest GitHub release.
-    expect(workflow).toContain('--prerelease --latest=false');
-    // Every job hangs off "version", which only runs in the public repository.
-    expect(workflow).toMatch(/name: Which version\n(\s+#[^\n]*\n)+\s+if: github\.repository == 'MrRobot-0101\/Homewick'\n\s+runs-on/);
-    for (const job of ['verify', 'image', 'publish']) expect(workflow).toMatch(new RegExp(`\\n  ${job}:[\\s\\S]*?needs: [^\\n]*version`));
+    const job = (name: string) => workflow.match(new RegExp(`\\n  ${name}:\\n[\\s\\S]*?(?=\\n  [a-z-]+:\\n|$)`))?.[0] ?? '';
+
+    it('publishes only what scripts/release-tags.mjs decides, and only from the public repository', () => {
+      expect(job('version')).toContain('node scripts/release-tags.mjs');
+      // "latest" is never written into the workflow itself: only scripts/release-image.mjs moves it.
+      expect(workflow).not.toMatch(/:latest/);
+      expect(workflow).toMatch(/variant: ''\s+council_bins: '0'/);
+      expect(workflow).toMatch(/variant: '-council'\s+council_bins: '1'/);
+      // A pre-release is marked as one and is never the latest GitHub release.
+      expect(workflow).toContain('--prerelease --latest=false');
+      // Every job hangs off "version", which only runs in the public repository.
+      expect(workflow).toMatch(/name: Which version\n(\s+#[^\n]*\n)+\s+if: github\.repository == 'MrRobot-0101\/Homewick'\n\s+runs-on/);
+      for (const name of ['verify', 'image', 'try-image', 'publish']) expect(job(name), name).toMatch(/\n {4}needs: [^\n]*version/);
+    });
+
+    it('releases one version at a time', () => {
+      expect(workflow).toMatch(/\nconcurrency:\n {2}group: release\n {2}cancel-in-progress: false\n/);
+    });
+
+    it('starts the uploaded image on both kinds of machine before anything gets a name', () => {
+      // The build uploads by digest only: no tags.
+      expect(job('image')).toContain('push-by-digest=true');
+      expect(job('image')).not.toMatch(/\n\s+tags:/);
+      expect(job('image')).toContain('release-image.mjs plan');
+      const tryImage = job('try-image');
+      expect(tryImage).toMatch(/needs: \[version, image\]/);
+      expect(tryImage).toContain('platform: [linux/amd64, linux/arm64]');
+      expect(tryImage).toContain("variant: ['', '-council']");
+      expect(tryImage).toContain('node scripts/release-smoke.mjs --image "${IMAGE}@${DIGEST}"');
+      expect(job('publish')).toMatch(/needs: \[version, image, try-image\]/);
+      expect(job('publish')).toContain('release-image.mjs publish');
+    });
+
+    it('runs the web tests and the browser tests first', () => {
+      for (const step of ['node scripts/check-reserved-schema.mjs', 'npm test -w web', 'npm test', 'npm run test:e2e']) expect(job('verify')).toContain(`- run: ${step}\n`);
+      expect(job('image')).toMatch(/needs: \[version, verify\]/);
+    });
+
+    it('writes to the registry only from jobs in the protected "release" environment', () => {
+      const names = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/\n {2}([a-z-]+):\n/g)].map((m) => m[1]!);
+      expect(names).toEqual(['version', 'verify', 'image', 'try-image', 'publish']);
+      for (const name of names) expect(/packages: write/.test(job(name)), name).toBe(/\n {4}environment: release\n/.test(job(name)));
+      expect(job('image')).toContain('packages: write');
+      expect(job('publish')).toContain('packages: write');
+    });
+
+    it('signs a build record, and keeps it out of the image itself', () => {
+      expect(job('image')).toContain('actions/attest-build-provenance@');
+      expect(job('image')).toContain('provenance: false');
+      expect(job('image')).toContain('sbom: false');
+    });
   });
 
   it('the server reports the same version (what it records and compares before updating the database)', async () => {

@@ -24,6 +24,7 @@ npm run dev         # server on :4000, web app on Vite's dev server
 npm test            # server tests
 npm run typecheck   # TypeScript checks
 npm run build       # build the web app
+npm run test:e2e    # browser tests, after a build (see e2e/README.md)
 ```
 
 Use `npm run seed` with a scratch `DATA_DIR` for made-up demo data. See
@@ -34,10 +35,11 @@ Homewick is source-available under the [Elastic License 2.0](LICENSE), not open 
 ## Releases and image tags
 
 A release is a `v` tag that matches the `VERSION` file, pushed from `main`. [`scripts/release-tags.mjs`](scripts/release-tags.mjs)
-decides what the tag publishes, and `.github/workflows/release.yml` only does what it says:
+decides what the tag publishes, and `.github/workflows/release.yml` does the work:
 
 - **Stable** (`1.2` or `1.2.3`): publishes that version (and its `-council` variant). `latest` and `latest-council`
   move only if the version is not older than the newest stable tag, so releasing an old fix never moves them back.
+  This is checked again, with a fresh list of tags, just before they move.
   A stable tag that is not on `main` publishes nothing.
 - **Pre-release** (`1.2.3-alpha.1`, `-beta.1` or `-rc.1`, number from 1): publishes only that exact version, is marked
   as a pre-release on GitHub and is never the latest release. There is no floating `beta` tag on purpose.
@@ -45,6 +47,57 @@ decides what the tag publishes, and `.github/workflows/release.yml` only does wh
 
 Put `VERSION`, the package versions and a matching `## <version>` section in `CHANGELOG.md` in the same change
 (for example `## 1.0.0-beta.1`). `npm test` checks them, and the script's own tests run with it.
+
+### What happens when you push a tag
+
+Releases run one at a time. Another tag pushed meanwhile waits its turn.
+
+1. All the tests run, including the web tests and the browser tests.
+2. Each image is built for amd64 and arm64 and uploaded without a name, only a digest (`sha256:...`). GitHub signs a
+   record of the commit and the run that built it.
+3. [`scripts/release-smoke.mjs`](scripts/release-smoke.mjs) starts those very images on an amd64 and an arm64 machine.
+   It sets up a new household, then updates one made with the previous release, and checks the version each reports.
+4. [`scripts/release-image.mjs`](scripts/release-image.mjs) gives the images their version tag, then moves `latest`
+   and `latest-council` if they should move. The GitHub release is made last, with the digests in its notes.
+
+If anything fails, stop and look. Until step 4 nobody can download the new version by name, and `latest` has not moved.
+
+- **To try again**, use **Re-run all jobs** on the run. What it already published is used again, not rebuilt.
+- **A published version is never replaced.** If its tag already holds an image from another commit, the release stops.
+  Fix the problem and release a new version number.
+- **Do not publish from a one-off workflow or from your own computer.** It skips every check above.
+
+You can check an image yourself, before a release or after a change to the `Dockerfile`:
+
+```sh
+docker build -t homewick-check --build-arg HOMEWICK_VERSION=$(cat VERSION) .
+node scripts/release-smoke.mjs --image homewick-check --version $(cat VERSION)
+```
+
+To see which run and commit built a released image (releases after 0.9.9), with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify oci://ghcr.io/mrrobot-0101/homewick-server:<version> --repo MrRobot-0101/Homewick
+```
+
+### Repository settings the release relies on
+
+The workflow cannot set these itself. The repository owner does, in GitHub's settings:
+
+- **An environment named `release`**, with the owner as required reviewer and only `v*` tags allowed. The two steps
+  that write to the registry wait for it, so a release asks for approval twice: before the images are uploaded
+  (step 2), and before they get their names (step 4). Without the environment's rules, both go ahead unasked.
+- **Rules for `main`** (a pull request and a passing "Typecheck, test and build" check) **and for `v*` tags** (no
+  moving or deleting).
+- **Optional, and the strongest:** let this repository's workflows only read the package, so a workflow on some other
+  branch cannot publish an image at all. In this order:
+  1. Save a token that can write packages as the secret `RELEASE_PACKAGES_TOKEN` in the `release` environment.
+     Without it the workflow uses its own token, which can no longer publish after step 3.
+  2. In the package's settings, under "Manage access" or "Inherited access", untick **Inherit access from
+     repository**. A package linked to a repository normally takes its permissions from there, and while it does, this
+     repository's workflows can write to it whatever else is set.
+  3. Under "Manage Actions access", add this repository if it is not listed, and give it the **Read** role.
+  4. Check that the package is still public, and that the owner still has the Admin role.
 
 ### Reserved names
 
