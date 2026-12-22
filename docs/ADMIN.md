@@ -86,7 +86,8 @@ display's name). Each display can differ from the others:
     step-up, below.
   - **Every area.** Switch it off and choose under **Areas this screen may
     show**. Anything not chosen is hidden on that screen, and the screen
-    can't ask for it.
+    can't ask for it. Letting a screen show more areas than before needs your
+    PIN; showing fewer does not.
 
 The rest of the page is shared by every display that has no choice of its own:
 **Look and timing** (light or dark, colours, night dimming, the night clock,
@@ -238,7 +239,8 @@ once saved, other members see a blank and admins see a mask.
 - **Back up now** makes one straight away. Do this before updating.
 - Under **Nightly backups** you can switch **Back up every night** off and
   change **Start after**, **Nightly copies to keep** (7 to begin with) and
-  **Weekly copies to keep** (4).
+  **Weekly copies to keep** (4). Switching backups off needs your PIN, and the
+  other admins get a notification.
 - **Where they go** is set on the server (`BACKUP_DIR`), not in the app. The
   page warns you if the backups are on the same disk as Homewick. Moving them
   to another disk is in [INSTALL.md](INSTALL.md#backups).
@@ -295,7 +297,10 @@ keep deleted things** on the same page (1 week to 90 days).
 **Settings → Activity** (grown-ups) is a plain-words history: "Kate marked the
 boiler service done · 2 hours ago", with what changed. Filter by area or
 person. Each person only sees lines about things they're allowed to see.
-Sign-ins, failed PINs, device sign-outs and exports are for admins only.
+Sign-ins, failed PINs, device sign-outs and exports are for admins only. So
+are the lines for important admin changes: switching nightly backups off or on,
+changing which areas a wall display may show, disconnecting Home Assistant, and
+adding, changing or removing the AI service Ember uses.
 
 It never records PINs, keys, prices of surprise presents, medical or vet
 notes, or anyone's location.

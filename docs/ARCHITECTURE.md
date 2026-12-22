@@ -108,7 +108,8 @@ a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) �
 `{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
 `POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId? }`, `POST /api/security/devices/revoke-others`;
 admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
-`parentPin` is also required by `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
+`parentPin` is also required by `PUT /api/admin/backups/settings` when it turns `enabled` off, `PATCH /api/auth/display-links/:id`
+when it adds areas, `DELETE /api/smarthome/connection?forget=1`, `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
 `DELETE /api/auth/display-links/:id`, `DELETE /api/members/:id`, `POST /api/calendar/export/rotate`, `DELETE /api/calendar/export`,
 `POST /api/discover/feeds/household/rotate`, `DELETE /api/discover/feeds/household`, `POST`/`DELETE /api/discover/feeds/personal`, `DELETE /api/discover/feeds/personal/:memberId`, `PATCH /api/members/:id` when it changes a role or someone else's PIN, and
 `PATCH /api/settings` when it changes `security`. A session only works from the trusted device it started on
@@ -132,7 +133,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `GET /api/platform/retention` · `PUT` | adult · admin | `PlatformRetention { activityDays, trashDays }` (defaults 365 and 30; limits 30–3650 and 1–365). |
 | `GET /api/admin/integrations` | admin | → `IntegrationHealth[]`: everything that has reported, plus configured-but-silent integrations (`unknown`) and those not set up (`off`). `core/health.ts` |
 | `GET /api/admin/backups` | admin | → `BackupOverview`. `core/backup.ts` |
-| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview` |
+| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview`. Turning `enabled` off needs `parentPin` (`403 parent_pin_required` without it) and tells the other admins. |
 | `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
 | `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `homewick-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
@@ -140,7 +141,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
 | `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
 | `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
-| `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). |
+| `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig, parentPin? }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). `parentPin` is needed only to add areas. |
 | `GET /api/display/layouts` | members (not displays: 403) | → `DisplayLayout[]`, the saved wall layouts. `core/layouts.ts` |
 | `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day. |
 

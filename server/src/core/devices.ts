@@ -85,6 +85,12 @@ export function cleanDisplayConfig(value: unknown, base: DisplayDeviceConfig = D
   };
 }
 
+/** Would a display with `after` as its areas show anything it could not with `before`? (null = every area, new ones included.) */
+export function widensAreas(before: ModuleKey[] | null, after: ModuleKey[] | null): boolean {
+  if (before === null) return false;
+  return after === null || after.some((a) => !before.includes(a));
+}
+
 /** The display asking, with its configuration resolved against the household's. Set by core auth on every display request. */
 export interface DisplayAccess {
   id: ID;

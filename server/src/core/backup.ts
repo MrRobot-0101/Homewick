@@ -709,6 +709,8 @@ const settingsSchema = z
   })
   .partial()
   .strict();
+/** What the settings route takes: the settings, and the admin's PIN when backups are turned off. */
+const settingsInput = settingsSchema.extend({ parentPin: z.string().max(12).optional() });
 
 interface RunRow {
   id: string;
@@ -825,14 +827,14 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   });
   const toTest = (r: TestRow): RestoreTest => ({ id: r.id, backupName: r.backup_name, state: r.state, startedAt: r.started_at, finishedAt: r.finished_at, message: r.message });
 
-  function alertAdmins(title: string, body: string, key: string): void {
+  function alertAdmins(title: string, body: string, key: string, exceptMemberId: string | null = null): void {
     try {
       const admins = app
         .listMembers()
         .filter((m) => m.role === 'admin')
         .map((m) => m.id);
       if (!admins.length) return;
-      void Promise.resolve(app.services.notify?.send({ kind: 'system', title, body, url: '/settings/backups', memberIds: admins, dedupeKey: key })).catch(() => undefined);
+      void Promise.resolve(app.services.notify?.send({ kind: 'system', title, body, url: '/settings/backups', memberIds: admins, exceptMemberId, dedupeKey: key })).catch(() => undefined);
     } catch {
       /* never let a notification break a backup */
     }
@@ -1143,10 +1145,27 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
 
   app.put('/api/admin/backups/settings', { config: { admin: true } }, async (req): Promise<BackupOverview> => {
     if (cloud) throw httpError(409, 'managed_by_cloud', 'Homewick Cloud makes a backup every day and keeps each for 7 days. This can’t be changed here.');
-    const patch = parse(settingsSchema, req.body ?? {});
-    const next = { ...settings(), ...patch };
+    const { parentPin, ...patch } = parse(settingsInput, req.body ?? {});
+    const before = settings();
+    const next = { ...before, ...patch };
+    const turnedOff = before.enabled && !next.enabled;
+    // Turning backups off leaves the household unprotected, so it takes the admin's PIN. Nothing else here does.
+    const who = turnedOff ? app.homewickAuth.confirmParent(req, parentPin) : null;
     q.setSetting.run('settings', JSON.stringify(next));
     app.bus.publish('settings');
+    if (before.enabled !== next.enabled) {
+      app.services.activity?.record({
+        module: 'admin',
+        action: next.enabled ? 'backups-on' : 'backups-off',
+        recordType: 'household',
+        recordId: null,
+        summary: next.enabled ? 'Turned nightly backups on' : 'Turned nightly backups off',
+        url: '/settings/backups',
+        actor: req,
+        adminOnly: true,
+      });
+    }
+    if (who) alertAdmins('Nightly backups were turned off', `${who.name} turned them off. Homewick makes no new nightly backups until an admin turns them on again.`, `backups-off-${newId()}`, who.id);
     return overview();
   });
 

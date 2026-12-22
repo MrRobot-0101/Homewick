@@ -7,9 +7,11 @@ import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
+  ActivityEntry,
   AuthStatus,
   DeviceSession,
   DeviceTrust,
+  DisplayDeviceConfig,
   JoinResult,
   DisplayInfo,
   DisplayLink,
@@ -27,7 +29,7 @@ import type { AuthContext, Migration } from './types.js';
 import { badRequest, forbidden, httpError, isTimeZone, newId, notFound, nowIso, originOf, parse, secureCookie, TIME_ZONE_MESSAGE } from './util.js';
 import { moduleForPath } from './modules.js';
 import { demoGuide, demoPerson } from './demo-household.js';
-import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, scheduleIfEntitled, type DisplayAccess } from './devices.js';
+import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, scheduleIfEntitled, widensAreas, type DisplayAccess } from './devices.js';
 import { readLayouts } from './layouts.js';
 import { hashPin, pinMeetsRules, pinProblem, verifyPin } from './pins.js';
 import { deviceKey, hereKey, personKey, PIN_RULES_DEVICE, PIN_RULES_HERE, PIN_RULES_PERSON, PinLimits, pinLimitMigrations } from './pin-limits.js';
@@ -467,7 +469,7 @@ export function registerAuth(app: FastifyInstance): void {
 
   const activity = (
     req: FastifyRequest | null,
-    entry: { action: string; recordType: string; recordId: ID | null; summary: string; memberId?: ID | null },
+    entry: { action: string; recordType: string; recordId: ID | null; summary: string; memberId?: ID | null; changes?: ActivityEntry['changes'] },
   ): void => {
     try {
       app.services.activity?.record({
@@ -1395,13 +1397,27 @@ export function registerAuth(app: FastifyInstance): void {
     return { id: row.id, name: row.name, url: '', createdAt: row.created_at, config, lastSeenAt: null, sessions: 0 };
   });
 
+  const areaWords = (areas: DisplayDeviceConfig['areas']) => (areas === null ? 'every area' : areas.map((a) => (a === 'smarthome' ? 'smart home' : a)).join(', ') || 'no areas');
+
+  // Letting a screen show more areas takes the admin's PIN; its name, look and panels, or fewer areas, do not.
   app.patch<{ Params: { id: string } }>('/api/auth/display-links/:id', { config: { admin: true } }, async (req): Promise<DisplayLink> => {
-    const body = parse(z.object({ name: z.string().trim().min(1).max(40).optional(), config: configSchema.optional() }), req.body ?? {});
+    const body = parse(z.object({ name: z.string().trim().min(1).max(40).optional(), config: configSchema.optional(), parentPin: z.string().max(12).optional() }), req.body ?? {});
     const current = db.prepare('SELECT * FROM display_links WHERE id = ?').get(req.params.id) as { id: string; name: string; config: string } | undefined;
     if (!current) throw notFound('No such display');
     const before = parseConfig(current.config);
     const config = body.config ? cleanDisplayConfig(body.config, before) : before;
+    const wider = widensAreas(before.areas, config.areas);
+    if (wider) confirmParent(req, body.parentPin);
     db.prepare('UPDATE display_links SET name = ?, config = ? WHERE id = ?').run(body.name ?? current.name, JSON.stringify(config), current.id);
+    if (wider || widensAreas(config.areas, before.areas)) {
+      activity(req, {
+        action: 'display-areas-changed',
+        recordType: 'display',
+        recordId: current.id,
+        summary: wider ? `The wall display "${body.name ?? current.name}" was allowed to show more areas` : `The wall display "${body.name ?? current.name}" was set to show fewer areas`,
+        changes: [{ field: 'Areas', from: areaWords(before.areas), to: areaWords(config.areas) }],
+      });
+    }
     app.bus.publish('settings');
     // An open live connection keeps the areas it started with: close it, and the display opens one with the new areas.
     if (JSON.stringify(config.areas) !== JSON.stringify(before.areas)) app.bus.drop?.(sessionIds('display_link_id = ?', current.id));

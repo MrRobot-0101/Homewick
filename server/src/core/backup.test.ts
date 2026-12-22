@@ -302,7 +302,7 @@ describe('built-in backups', () => {
 
   it('switched off: no nightly backups, and the overview says other backups cannot be checked', async () => {
     const { app, api } = await household();
-    const res = await api<BackupOverview>('PUT', '/api/admin/backups/settings', { enabled: false });
+    const res = await api<BackupOverview>('PUT', '/api/admin/backups/settings', { enabled: false, parentPin: TEST_PIN });
     expect(res.status).toBe(200);
     expect(res.body.health).toBe('off');
     expect(res.body.healthMessage).toContain("can't check backups made another way");

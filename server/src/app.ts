@@ -292,7 +292,13 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     if (body.security !== undefined) app.homewickAuth.confirmParent(req, parentPin);
     const patch = withoutMaskedSecrets(body);
     if ('disabledModules' in patch) patch.disabledModules = cleanModuleKeys(patch.disabledModules);
+    const aiKeyBefore = app.settings.get().integrations.anthropicApiKey;
     const next = app.settings.patch(patch);
+    // Ember's Anthropic service uses this key unless it has its own: a new key is a change of service. Never the key itself.
+    if (next.integrations.anthropicApiKey !== aiKeyBefore) {
+      const summary = next.integrations.anthropicApiKey ? 'Changed the Anthropic key Ember can use' : 'Removed the Anthropic key Ember can use';
+      app.services.activity?.record({ module: 'admin', action: 'ai-service-key', recordType: 'ai-service', recordId: null, summary, url: '/settings/integrations', actor: req, adminOnly: true });
+    }
     for (const topic of ['settings', 'weather', 'holidays', 'discover', 'agenda'] as const) bus.publish(topic);
     return sanitiseSettings(next, true);
   });

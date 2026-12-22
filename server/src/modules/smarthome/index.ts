@@ -222,15 +222,30 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     return statusFor(req);
   });
 
-  /** Disconnect: forget the token and stop talking to Home Assistant. `?forget=1` also forgets the set-up. */
+  /** Disconnect: forget the token and stop talking to Home Assistant. `?forget=1` also forgets the set-up, which takes the admin's PIN. */
   app.delete('/api/smarthome/connection', { config: { admin: true } }, async (req) => {
     const forget = (req.query as { forget?: string }).forget === '1';
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
+    if (forget) app.homewickAuth.confirmParent(req, body.parentPin);
+    const wasConnected = store.token() !== '';
     rt.disconnect();
     store.setToken('');
     app.settings.patch({ integrations: { homeAssistantToken: '', homeAssistantUrl: '' } });
     if (forget) {
       store.setAddress('');
       store.wipeSetup();
+    }
+    // Under Settings, not Smart home: the line stays in the log when the Smart home area is switched off.
+    if (forget || wasConnected) {
+      app.services.activity?.record({
+        module: 'admin',
+        action: forget ? 'home-assistant-forgotten' : 'home-assistant-disconnected',
+        recordType: 'integration',
+        recordId: null,
+        summary: forget ? 'Disconnected Home Assistant and deleted its set-up' : 'Disconnected Home Assistant',
+        actor: req,
+        adminOnly: true,
+      });
     }
     rt.reportHealth(true);
     app.bus.publish('settings');

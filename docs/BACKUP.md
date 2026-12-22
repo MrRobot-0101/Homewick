@@ -89,7 +89,8 @@ going under **Settings → Backups** (admins only).
   the two newest backups made before an update. The newest good backup is never
   removed. Homewick only ever removes folders it
   made itself (`homewick-backup-…`, and `hearth-backup-…` from before 0.8.7); anything else in the folder is left alone.
-- **Switching it off:** Settings → Backups → *Back up every night*, or
+- **Switching it off:** Settings → Backups → *Back up every night* (it asks
+  for your PIN and tells the other admins), or
   `BACKUP_ENABLED=0` for a new install. If you back up another way (the
   methods below, or a NAS), Homewick can't see those copies; the Backups page
   shows them as "not visible to Homewick" rather than pretending they are fine.

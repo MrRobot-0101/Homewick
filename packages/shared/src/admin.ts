@@ -114,7 +114,8 @@ export interface BackupRestoreInput {
   parentPin: string;
 }
 
-export type BackupSettingsInput = Partial<BackupSettings>;
+/** `parentPin`: the admin's own PIN, needed when `enabled` turns nightly backups off. */
+export type BackupSettingsInput = Partial<BackupSettings> & { parentPin?: string };
 
 /* ───────────── Updates ───────────── */
 

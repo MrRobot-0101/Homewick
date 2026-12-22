@@ -764,7 +764,7 @@ describe('connecting', () => {
     await h.t.api('PUT', '/api/smarthome/connection', { url: h.ha.url, token: TOKEN });
     expect((await h.view(h.maya.cookie)).lights.length).toBeGreaterThan(5);
     // "Forget everything" wipes it.
-    await h.t.api('DELETE', '/api/smarthome/connection?forget=1');
+    await h.t.api('DELETE', '/api/smarthome/connection?forget=1', { parentPin: TEST_PIN });
     expect((await h.setup()).rooms).toEqual([]);
     expect(h.t.app.settings.get().integrations.homeAssistantUrl).toBe('');
   });

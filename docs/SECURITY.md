@@ -28,6 +28,9 @@ by the server on every request; the app only explains it.
 | Security settings (children's PINs required) | yes, with PIN | no | no | no |
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
 | Download the household export | yes, with PIN | no | no | no |
+| Switch nightly backups off, or let a wall display show more areas | yes, with PIN | no | no | no |
+| Disconnect Home Assistant | yes; with PIN if its set-up is deleted too | no | no | no |
+| Add, change or remove the AI service Ember uses | yes | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
 | See offers and deals | yes | yes | no | yes, never codes |
 | Turn on a child's location sharing, or learning about a child | yes | no | no (the child can turn either off) | no |
@@ -37,6 +40,12 @@ request (`parentPin`). Being signed in is not enough, so a phone left unlocked
 cannot be used to let a new device in or add a person. Approving a device never
 creates a person, and adding a person never approves a device: they are
 separate decisions.
+
+Changes to nightly backups being on or off, the areas a wall display may show,
+the Home Assistant connection being removed and the AI service are recorded in
+the activity log (admins only), with who made them. Keys and tokens are never
+recorded. When nightly backups are switched off, the other admins also get a
+notification.
 
 Only admins approve devices. A grown-up who is not an admin cannot, even with an
 admin's PIN; an admin can make them an admin (Settings → Family, with the

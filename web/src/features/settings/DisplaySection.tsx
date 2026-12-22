@@ -15,7 +15,7 @@ import { AutosaveStatus, ErrorNote, FormGroup, LinkHandover, Notice, Panel, Save
 import { useSettingsQuery } from './HouseholdSection';
 import { PalettePicker } from './PalettePicker';
 import { PairDialog } from './TrustedDevicesSection';
-import { withParentPin } from '../auth/ParentPin';
+import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
 import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDisplayLayouts } from './WallLayouts';
 
 /** Wall display: pairing screens, and what they show. */
@@ -305,12 +305,17 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   const onAreas = DISPLAY_AREAS.filter((a) => enabled(a.module));
 
   const save = useMutation({
+    // The server asks for the PIN only when the screen would show more areas than before.
     mutationFn: () =>
-      api.patch<DisplayLink>(`/api/auth/display-links/${link.id}`, {
-        name: name.trim(),
-        config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, allowTicks, allowStepUp, palette, theme },
-      }),
-    onSuccess: () => {
+      withParentPinIfAsked({ title: `Show more on ${name.trim()}?`, body: 'Anyone near this screen can see the areas you added.', confirmLabel: 'Save' }, (parentPin) =>
+        api.patch<DisplayLink>(`/api/auth/display-links/${link.id}`, {
+          name: name.trim(),
+          config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, allowTicks, allowStepUp, palette, theme },
+          ...(parentPin ? { parentPin } : {}),
+        }),
+      ),
+    onSuccess: (saved) => {
+      if (!saved) return;
       toast(`${name.trim()} saved`, 'success');
       qc.invalidateQueries({ queryKey: ['settings', 'display-links'] });
       onClose();

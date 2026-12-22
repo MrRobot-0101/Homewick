@@ -4,7 +4,7 @@ import { Archive, CircleAlert, CircleCheck, CircleMinus, FolderOpen, HardDrive, 
 import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { Button, Field, LoadingBlock, Select, Switch, TextInput, toast, toastError } from '../../ui';
-import { withParentPin } from '../auth/ParentPin';
+import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
 import { ago, bytes, whenText } from './format';
@@ -333,8 +333,13 @@ function ScheduleSettings({ o }: { o: BackupOverview }) {
   const [time, setTime] = useState(o.settings.time);
   useEffect(() => setTime(o.settings.time), [o.settings.time]);
   const save = useMutation({
-    mutationFn: (patch: BackupSettingsInput) => api.put<BackupOverview>('/api/admin/backups/settings', patch),
+    // The server asks for the PIN only when this turns backups off.
+    mutationFn: (patch: BackupSettingsInput) =>
+      withParentPinIfAsked({ title: 'Turn off nightly backups?', body: 'Homewick makes no new nightly backups until you turn them on again. Other admins are told.', confirmLabel: 'Turn off', danger: true }, (parentPin) =>
+        api.put<BackupOverview>('/api/admin/backups/settings', parentPin ? { ...patch, parentPin } : patch),
+      ),
     onSuccess: (data) => {
+      if (!data) return;
       qc.setQueryData(KEY, data);
       toast('Saved', 'success');
     },
