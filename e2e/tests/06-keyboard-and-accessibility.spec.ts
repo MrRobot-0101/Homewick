@@ -88,3 +88,30 @@ test('main pages have no accessibility violations a quick scan can find', async 
   // The scan found nothing when it was introduced, so any violation now fails the test.
   expect(found, 'accessibility violations').toEqual([]);
 });
+
+test('closing a dialog on a slow device never leaves the keyboard focused on nothing', async ({ server, newDevice }) => {
+  const { page } = await newDevice();
+  await setUpHousehold(page, server, madeUpPerson());
+  await page.goto('/calendar');
+  const add = page.getByRole('button', { name: 'Add an event' });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'New event' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Tab');
+  expect(await insideDialog(page)).toBe(true);
+
+  // Note what has focus at the moment the dialog leaves the page. A slow processor makes any gap long enough to see.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { focusAtClose: string[] }).focusAtClose = seen;
+    new MutationObserver(() => {
+      if (!seen.length && !document.querySelector('[role="dialog"]')) seen.push(document.activeElement?.getAttribute('aria-label') ?? 'nothing');
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const slow = await page.context().newCDPSession(page);
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as { focusAtClose: string[] }).focusAtClose)).toEqual(['Add an event']);
+});
