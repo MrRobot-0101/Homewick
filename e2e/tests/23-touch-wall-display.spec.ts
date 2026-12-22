@@ -24,6 +24,13 @@ async function post({ page }: Device, path: string, data: object) {
 
 const size = async (l: Locator) => (await l.boundingBox())!;
 
+/** The shorter side of what a finger has to hit: the row, or its whole list where the board is too full for tall rows. */
+const target = (l: Locator) =>
+  l.evaluate((el) => {
+    const { width, height } = (el.closest('.is-snug') ?? el).getBoundingClientRect();
+    return Math.min(width, height);
+  });
+
 /** Wholly on the screen, and not cut off by the panel it is in. */
 async function inFull(page: Page, l: Locator) {
   await expect(async () => {
@@ -65,10 +72,7 @@ test('tapping an event on the wall opens it in place, without its notes, and it 
   for (const [width, height] of SCREENS) {
     await page.setViewportSize({ width, height });
     await expect(dentist).toBeVisible();
-    for (const target of [dentist, day, trip]) {
-      const { width: w, height: h } = await size(target);
-      expect(Math.min(w, h), `target at ${width}x${height}`).toBeGreaterThanOrEqual(48);
-    }
+    for (const l of [dentist, day, trip]) expect(await target(l), `target at ${width}x${height}`).toBeGreaterThanOrEqual(48);
     await dentist.tap();
     await expect(dentist).toHaveAttribute('aria-expanded', 'true');
     await expect(about).toHaveText(/When: 14:00 – 15:30 · In (1 hr|5\d min).*Where: High Street Surgery.*Who: Morgan/);
@@ -142,6 +146,97 @@ test('tapping an event on the wall opens it in place, without its notes, and it 
   await admin.page.getByRole('button', { name: 'More about Dentist' }).click();
   await expect(admin.page.locator('.wd-about')).toContainText('High Street Surgery');
   await expect(admin.page.getByText(/brace/)).toHaveCount(0);
+});
+
+/** Every event line on the resting board, and what it says it left out. */
+const board = (page: Page) =>
+  page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.wd-chip__text, .wd-ev, .wd-up__label, .wd-up__ev, .wd-more')).filter((el) => el.closest('.wd-panel--today, .wd-panel--upcoming')).map((el) => el.innerText.replace(/\s+/g, ' ')));
+
+test('a full board shows the same events with touch as without, and a tapped one is never cut off', async ({ server, newDevice }) => {
+  test.setTimeout(240_000);
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await setUpHousehold(admin.page, server, person);
+  const [me] = await (await admin.page.request.get('/api/members')).json();
+  const add = (title: string, start: string, end: string, days = 0, more: object = {}) => post(admin, '/api/events', { title, start: londonAt(start, days), end: londonAt(end, days), ...more });
+  const allDay = (title: string, more: object = {}) => post(admin, '/api/events', { title, allDay: true, start: londonToday(), end: londonToday(), ...more });
+  const longTitle = 'Orthodontist appointment and a fitting for the new brace with Doctor Featherstonehaugh';
+  const longPlace = 'The Old Riverside Community Health Centre, Upper Floor, 1428 Great Western Road, Little Wittering by the Water';
+
+  // The same display in two browsers: only one has touch.
+  const plain = await newDevice({ portrait: true });
+  const touch = await newDevice({ portrait: true, touch: true });
+  for (const { page } of [plain, touch]) await page.clock.install({ time: new Date(londonAt('07:30')) });
+  await pairWallDisplay(admin.page, touch.page, person.pin);
+  await plain.context.addCookies(await touch.context.cookies());
+  await plain.page.goto('/display');
+
+  await add('School run', '08:15', '08:45');
+  await add('Standup', '09:30', '09:45');
+  await add('Lunch with Sam', '12:30', '13:15');
+  await add(longTitle, '14:30', '15:30', 0, { location: longPlace, memberIds: [me.id] });
+  await add('Piano', '17:30', '18:00');
+  await add('Parents evening', '19:00', '20:00');
+  await allDay('Bin day');
+  for (let days = 1; days <= 7; days++) {
+    await add(`Swimming ${days}`, '10:00', '11:00', days);
+    if (days % 2) await add(`Football ${days}`, '16:00', '17:00', days);
+  }
+
+  const sizes = [...SCREENS, [1366, 768], [1180, 820]] as const;
+  const same = async (when: string, expected: number) => {
+    for (const [width, height] of sizes) {
+      for (const { page } of [plain, touch]) {
+        await page.setViewportSize({ width, height });
+        await expect(page.locator('.wd-panel--today .wd-chip')).toHaveCount(expected);
+      }
+      // Both boards settle in their own time after a change of size.
+      await expect(async () => {
+        const without = await board(plain.page);
+        expect(without.length).toBeGreaterThan(6);
+        expect(await board(touch.page), `${when} at ${width}x${height}`).toEqual(without);
+      }).toPass({ timeout: 15_000 });
+    }
+  };
+  await same('early', 1);
+
+  // Four all-day things make two rows.
+  await allDay('Grandma and Grandad are staying');
+  await allDay('Wear something yellow for school');
+  await allDay('Recycling week and garden waste', { location: longPlace, memberIds: [me.id] });
+  for (const { page } of [plain, touch]) await page.clock.setSystemTime(new Date(londonAt('13:00')));
+  for (const { page } of [plain, touch]) await page.reload();
+  await same('at lunch', 4);
+
+  const { page } = touch;
+  const today = page.locator('.wd-panel--today');
+  const list = today.locator('.wd-today');
+  const about = page.locator('.wd-about');
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    for (const title of [longTitle, 'Recycling week and garden waste']) {
+      await today.getByRole('button', { name: `More about ${title}` }).tap();
+      await expect(about).toHaveText(/When: .*Where: The Old Riverside.*Who: Morgan/);
+      await inFull(page, about);
+      expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), `${title} at ${width}x${height}`).toBeLessThanOrEqual(1);
+      // Whatever can be tapped while something is open is large enough for a finger.
+      for (const target of await today.getByRole('button').all()) {
+        const { width: w, height: h } = await size(target);
+        expect(Math.min(w, h), `beside ${title} at ${width}x${height}`).toBeGreaterThanOrEqual(48);
+      }
+      await page.keyboard.press('Escape');
+      await expect(about).toHaveCount(0);
+    }
+  }
+
+  // Too full for finger-sized rows: the list is one large target, and a tap between two rows opens the nearest.
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(list).toHaveClass(/is-snug/);
+  const box = await size(list);
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48);
+  const row = await size(today.getByRole('button', { name: `More about ${longTitle}` }));
+  await page.touchscreen.tap(row.x + 40, row.y - 1);
+  await expect(about).toHaveCount(1);
 });
 
 test('a PIN can be typed on a large number pad at a touch wall display, or on a real keyboard', async ({ server, newDevice }) => {

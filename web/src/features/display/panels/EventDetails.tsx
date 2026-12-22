@@ -23,6 +23,21 @@ export function OpenButton({ about, open, controls, onToggle }: { about: string;
 }
 
 /**
+ * Where the board is too full for finger-sized rows, the whole list is one target: a tap beside a row opens the
+ * nearest one. (With finger-sized rows there may be empty space below them, and a tap there does nothing.)
+ */
+export function openNearest(e: MouseEvent<HTMLElement>): void {
+  const list = e.currentTarget;
+  if (!list.classList.contains('is-snug') || (e.target as Element).closest('.wd-open')) return;
+  const away = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return Math.hypot(Math.max(box.left - e.clientX, 0, e.clientX - box.right), Math.max(box.top - e.clientY, 0, e.clientY - box.bottom));
+  };
+  const nearest = Array.from(list.querySelectorAll('.wd-open')).sort((a, b) => away(a) - away(b))[0];
+  nearest?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX: e.clientX, clientY: e.clientY, detail: 1 }));
+}
+
+/**
  * The rest of an event, once it has been tapped. Only what a display may show: never the notes, the exact address,
  * the guests or the cost. A real display is not sent most of those; a grown-up's preview is, so they are left out here too.
  */

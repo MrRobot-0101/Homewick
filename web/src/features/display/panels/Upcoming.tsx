@@ -6,10 +6,11 @@ import type { AgendaItem, EventOccurrence, Holiday, IsoDate } from '@homewick/sh
 import { useCategories, useTimeFormatter } from '../../../lib/hooks';
 import { agendaExtras } from '../agenda';
 import { daysUntilText } from '../eventText';
+import { hasTouch } from '../../auth/PinPad';
 import { useFitSteps } from '../fit';
 import { useOpenEvent } from '../openEvent';
 import { addDaysIso, coversWholeDay, minutesAt, occStart, occursOn, parseHm, sortForDay, useZone } from '../time';
-import { EventDetails, OpenButton } from './EventDetails';
+import { EventDetails, OpenButton, openNearest } from './EventDetails';
 import { Panel, Quiet } from './Panel';
 
 /** One line on a day: a calendar event, or something dated from another part of Homewick (a vet visit, a birthday). */
@@ -225,7 +226,7 @@ export function UpcomingPanel({
   const openDay = open ? busy.find((d) => d.date === open.slice(0, 10) && d.events.some((e) => e.key === reading)) : undefined;
   const maxStep = openDay ? Math.min(40, busy.length + openDay.events.length) : Math.min(30, 1 + trimmable + Math.max(0, busy.length - 1));
   const signature = days.map((d) => `${d.events.length}.${d.holidayNames.length}`).join(',');
-  const { ref, step } = useFitSteps<HTMLDivElement>(maxStep, `${day}|${signature}|${wide ? 1 : 0}|${openDay ? open : ''}`);
+  const { ref, step } = useFitSteps<HTMLDivElement>(maxStep, `${day}|${signature}|${wide ? 1 : 0}|${openDay ? open : ''}`, !openDay && hasTouch());
   const { rows, caps, dropped } = openDay ? densityOpen(days, busy, openDay, step) : density(days, busy, step);
 
   return (
@@ -233,7 +234,7 @@ export function UpcomingPanel({
       {busy.length === 0 ? (
         <Quiet>A clear week ahead</Quiet>
       ) : (
-        <div ref={ref} className={clsx('wd-up', wide && 'wd-up--wide')}>
+        <div ref={ref} className={clsx('wd-up', wide && 'wd-up--wide')} onClick={openNearest}>
           {rows.map((d) => {
             const opened = d === openDay;
             const cap = caps.get(d.date) ?? MAX_PER_DAY;

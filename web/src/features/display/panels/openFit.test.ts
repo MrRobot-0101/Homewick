@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepOpen } from './Today';
+import { makeRoom } from './Today';
 import { densityOpen, keepRead } from './Upcoming';
 
 describe('making room in Today', () => {
@@ -10,7 +10,7 @@ describe('making room in Today', () => {
     { t: 'tomorrow', key: 'dentist' },
     { t: 'tomorrow', key: 'party' },
   ];
-  const keys = (shown: number[], open: string | null) => keepOpen(shown.map((i) => full[i]!), full, open).map((i) => i.key);
+  const keys = (shown: number[], open: string | null, trim = 0) => makeRoom(shown.map((i) => full[i]!), full, trim, open).map((i) => i.key);
 
   it('keeps the opened event, under its heading, in its own place', () => {
     expect(keys([0], 'party')).toEqual(['swim', 'fri', 'party']);
@@ -20,6 +20,16 @@ describe('making room in Today', () => {
     expect(keys([0, 1], 'lunch')).toEqual(['swim', 'lunch']);
     expect(keys([0], null)).toEqual(['swim']);
     expect(keys([0], 'gone')).toEqual(['swim']);
+  });
+  it('trims from the end, and never ends on a heading', () => {
+    expect(keys([0, 1, 2, 3, 4], null, 1)).toEqual(['swim', 'lunch', 'fri', 'dentist']);
+    expect(keys([0, 1, 2, 3, 4], null, 2)).toEqual(['swim', 'lunch']);
+    expect(keys([0, 1, 2, 3, 4], null, 9)).toEqual(['swim']);
+  });
+  it('trims from the far end while one is open, the all-day things last', () => {
+    const day = [{ t: 'chips', key: 'chips' }, ...['a', 'b', 'c', 'd', 'e'].map((key) => ({ t: 'event', key }))];
+    const left = (trim: number) => makeRoom(day, day, trim, 'd').map((i) => i.key).join(' ');
+    expect([0, 1, 2, 3, 4, 5, 9].map(left)).toEqual(['chips a b c d e', 'chips b c d e', 'chips c d e', 'chips c d', 'chips d', 'd', 'd']);
   });
 });
 

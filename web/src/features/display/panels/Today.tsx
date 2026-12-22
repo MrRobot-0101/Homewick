@@ -6,10 +6,11 @@ import type { Category, EventOccurrence, ID, IsoDate, ListWithItems, Member } fr
 import { useCategories, useMemberMap, useTimeFormatter } from '../../../lib/hooks';
 import { countDay, dueTomorrow, todayMeta, tomorrowOrder } from '../counts';
 import { untilText } from '../eventText';
+import { hasTouch } from '../../auth/PinPad';
 import { useFitSteps } from '../fit';
 import { useOpenEvent } from '../openEvent';
 import { addDaysIso, coversWholeDay, minutesAt, occDays, occEnd, occStart, occursOn, sortForDay, useMinute, useZone } from '../time';
-import { EventDetails, OpenButton } from './EventDetails';
+import { EventDetails, OpenButton, openNearest } from './EventDetails';
 import { Faces, Panel, Quiet } from './Panel';
 
 type Phase = 'done' | 'now' | 'next' | 'later';
@@ -24,13 +25,25 @@ type Item =
   | { t: 'heading'; key: string; text: string; sub: string }
   | { t: 'tomorrow'; key: string; ev: EventOccurrence; day: IsoDate };
 
-/** Making room never takes away the event somebody has just opened (nor the heading it is under). */
-export function keepOpen<T extends { t: string; key: string }>(items: T[], full: T[], open: string | null): T[] {
+/**
+ * Takes `trim` things off the board, from the end, never leaving a heading with nothing beneath it. With an event open
+ * that one stays, whatever else was folded away (and the heading it is under). The rest then goes from the far end
+ * inwards, so its neighbours are there to tap, and the all-day chips go last.
+ */
+export function makeRoom<T extends { t: string; key: string }>(items: T[], full: T[], trim: number, open: string | null): T[] {
   const at = full.findIndex((it) => it.key === open);
-  if (at < 0 || items.includes(full[at]!)) return items;
+  if (at < 0) {
+    let shown = Math.max(1, items.length - trim);
+    while (trim > 0 && shown > 1 && items[shown - 1]!.t === 'heading') shown -= 1;
+    return items.slice(0, shown);
+  }
   let heading = full[at]!.t === 'tomorrow' ? at : -1;
   while (heading >= 0 && full[heading]!.t !== 'heading') heading -= 1;
-  return full.filter((it, i) => i === at || i === heading || items.includes(it));
+  const order = (i: number) => (full[i]!.t === 'chips' ? 0 : Math.abs(i - at));
+  const others = full.map((_, i) => i).filter((i) => i !== at && i !== heading && items.includes(full[i]!));
+  const kept = new Set([at, heading, ...others.sort((a, b) => order(a) - order(b) || a - b).slice(0, Math.max(0, others.length - trim))]);
+  const left = full.filter((_, i) => kept.has(i));
+  return left.filter((it, i) => it.t !== 'heading' || (i + 1 < left.length && left[i + 1]!.t !== 'heading'));
 }
 
 function peopleOf(ev: EventOccurrence, members: Map<ID, Member>): Member[] {
@@ -50,6 +63,7 @@ function EventRow({
   fmt,
   zone,
   open,
+  short,
   onToggle,
 }: {
   ev: EventOccurrence;
@@ -68,6 +82,8 @@ function EventRow({
   zone: string | undefined;
   /** Tapped: shown in full, whatever the panel is squeezed to. */
   open: boolean;
+  /** Tapped, but there is no room even for this one alone: fewer lines for a long name or place. */
+  short?: boolean;
   /** Left out for an all-day chip's details: the chip itself is the button. */
   onToggle?: () => void;
 }) {
@@ -91,7 +107,7 @@ function EventRow({
 
   return (
     <div
-      className={clsx('wd-ev', `is-${phase}`, small && 'wd-ev--compact', !open && tight && 'wd-ev--tight', open && 'is-open')}
+      className={clsx('wd-ev', `is-${phase}`, small && 'wd-ev--compact', !open && tight && 'wd-ev--tight', open && 'is-open', open && short && 'is-short')}
       style={{ '--c': category?.color ?? 'var(--text-3)' } as CSSProperties}
     >
       {onToggle && <OpenButton about={ev.title} open={open} controls={aboutId} onToggle={onToggle} />}
@@ -221,29 +237,35 @@ export function TodayPanel({
    * finished events one at a time (earliest first) so what is still to come
    * keeps its room; then squeeze the later events down to one line each, then
    * the current and next ones too; and only then trim from the end with
-   * "+N more".
+   * "+N more". With an event open, everything else may go to make room for it.
    */
   const { chips, phased, doneCount, tail, spare, counts, empty } = base;
   const fullLength = (chips.length ? 1 : 0) + phased.length + tail.length;
   // The first steps drop the look-ahead days, furthest first; only then does today itself start to give way.
   const extra = spare.length;
-  const maxStep = extra + Math.min(30, doneCount + 2 + Math.max(0, fullLength - doneCount - 1));
-  const { ref, step: rawStep } = useFitSteps<HTMLDivElement>(maxStep, `${day}|${evening ? 1 : 0}|${chips.length}|${phased.length}|${doneCount}|${tail.length}|${spare.map((g) => g.length).join(',')}|${open ?? ''}`);
+  // The item that is open: an all-day event is one of the chips.
+  const openChip = chips.find((ev) => open === `chip-${ev.occurrenceId}`);
+  const openKey = openChip ? 'chips' : open;
+  const head: Item[] = chips.length ? [{ t: 'chips', key: 'chips', events: chips }] : [];
+  const timed = phased.map(({ ev, phase }): Item => ({ t: 'event', key: ev.occurrenceId, ev, phase, day }));
+  const full = [...head, ...timed, ...tail, ...spare.flat()];
+  const reading = full.some((it) => it.key === openKey);
+  const maxStep = extra + (reading ? Math.min(40, fullLength + 3) : Math.min(30, doneCount + 2 + Math.max(0, fullLength - doneCount - 1)));
+  const { ref, step: rawStep } = useFitSteps<HTMLDivElement>(maxStep, `${day}|${evening ? 1 : 0}|${chips.length}|${phased.length}|${doneCount}|${tail.length}|${spare.map((g) => g.length).join(',')}|${open ?? ''}`, !reading && hasTouch());
   const aheadDays = Math.max(0, extra - rawStep);
   const step = Math.max(0, rawStep - extra);
+  // The last step of all: only the opened event, with fewer lines for a long name or place.
+  const short = reading && rawStep === maxStep;
   const fold = Math.min(step, doneCount);
   const dense = step > doneCount;
   const tight = step > doneCount + 1;
-  const trim = Math.max(0, step - doneCount - 2);
+  const trim = short ? full.length : Math.max(0, step - doneCount - 2);
 
-  const head: Item[] = chips.length ? [{ t: 'chips', key: 'chips', events: chips }] : [];
-  const timed = phased.map(({ ev, phase }): Item => ({ t: 'event', key: ev.occurrenceId, ev, phase, day }));
   const all: Item[] = [...head, ...timed.slice(fold), ...tail, ...spare.slice(0, aheadDays).flat()];
-  let shown = Math.max(1, all.length - trim);
-  // Never end on a heading with nothing beneath it.
-  while (trim > 0 && shown > 1 && all[shown - 1]!.t === 'heading') shown -= 1;
-  const items = keepOpen(all.slice(0, shown), [...head, ...timed, ...tail, ...spare.flat()], open);
-  const hiddenCount = all.filter((it) => !items.includes(it)).length;
+  const items = makeRoom(all, full, trim, openKey);
+  const shownChips = short && openChip ? [openChip] : chips;
+  const hiddenChips = items.includes(head[0]!) ? chips.length - shownChips.length : chips.length;
+  const hiddenCount = all.filter((it) => it.t !== 'chips' && !items.includes(it)).length + hiddenChips;
 
   // One count for the heading, the same visible events the briefing counts: timed and all-day apart.
   const meta = todayMeta(counts, timed.slice(0, fold).filter((it) => !items.includes(it)).length);
@@ -251,15 +273,14 @@ export function TodayPanel({
   const renderItem = (it: Item) => {
     switch (it.t) {
       case 'chips': {
-        const opened = it.events.find((ev) => open === `chip-${ev.occurrenceId}`);
         return (
           <>
             <div className="wd-chips">
-              {it.events.map((ev) => {
+              {shownChips.map((ev) => {
                 const category = ev.categoryId ? categories.get(ev.categoryId) : undefined;
                 return (
-                  <span className={clsx('wd-chip', ev === opened && 'is-open')} key={ev.occurrenceId} style={{ '--c': category?.color ?? 'var(--accent-2)' } as CSSProperties}>
-                    <OpenButton about={ev.title} open={ev === opened} controls={`wd-today-${ev.occurrenceId}-${day}`} onToggle={() => toggle(`chip-${ev.occurrenceId}`)} />
+                  <span className={clsx('wd-chip', ev === openChip && 'is-open')} key={ev.occurrenceId} style={{ '--c': category?.color ?? 'var(--accent-2)' } as CSSProperties}>
+                    <OpenButton about={ev.title} open={ev === openChip} controls={`wd-today-${ev.occurrenceId}-${day}`} onToggle={() => toggle(`chip-${ev.occurrenceId}`)} />
                     <span className="wd-chip__dot" />
                     <span className="wd-chip__text">{ev.title}</span>
                     <Faces members={peopleOf(ev, members)} size={3} max={3} />
@@ -268,9 +289,9 @@ export function TodayPanel({
               })}
             </div>
             {/* A tap on the details closes them too; the keyboard and a screen reader use the chip. */}
-            {opened && (
-              <div onClick={() => toggle(`chip-${opened.occurrenceId}`)}>
-                <EventRow ev={opened} phase="later" day={day} now={now} categories={categories} members={members} fmt={fmt} zone={zone} open />
+            {openChip && (
+              <div onClick={() => toggle(`chip-${openChip.occurrenceId}`)}>
+                <EventRow ev={openChip} phase="later" day={day} now={now} categories={categories} members={members} fmt={fmt} zone={zone} open short={short} />
               </div>
             )}
           </>
@@ -290,6 +311,7 @@ export function TodayPanel({
             fmt={fmt}
             zone={zone}
             open={open === it.key}
+            short={short}
             onToggle={() => toggle(it.key)}
           />
         );
@@ -302,7 +324,7 @@ export function TodayPanel({
           </h3>
         );
       case 'tomorrow':
-        return <EventRow ev={it.ev} phase="later" day={it.day} now={now} compact dense={dense} categories={categories} members={members} fmt={fmt} zone={zone} open={open === it.key} onToggle={() => toggle(it.key)} />;
+        return <EventRow ev={it.ev} phase="later" day={it.day} now={now} compact dense={dense} categories={categories} members={members} fmt={fmt} zone={zone} open={open === it.key} short={short} onToggle={() => toggle(it.key)} />;
     }
   };
 
@@ -319,7 +341,7 @@ export function TodayPanel({
       {loading ? null : empty ? (
         <Quiet icon={<Sunrise aria-hidden />}>Nothing in the diary today</Quiet>
       ) : (
-        <div className="wd-fit wd-today" ref={ref}>
+        <div className="wd-fit wd-today" ref={ref} onClick={openNearest}>
           {items.map((it) => (
             <div className="wd-fit__item" key={it.key}>
               {renderItem(it)}
