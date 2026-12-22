@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { CostFrequency } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Field, Modal, SegmentedControl, TextInput, toast, toastError } from '../../ui';
 import { useAddPriceChange } from './api';
 import { gbp, isDate, parseAmount, todayIso } from './format';
@@ -71,9 +72,9 @@ export function PriceChangeSheet({ target, onClose }: { target: PriceChangeTarge
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-rise-form" loading={add.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-rise-form" loading={add.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

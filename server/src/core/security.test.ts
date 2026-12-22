@@ -994,8 +994,14 @@ describe('first parent, first device, and recovery', () => {
     const before = (await new Browser(app).status()).body;
     expect(before.setupCodeRequired).toBe(true);
     expect(JSON.stringify(before)).not.toContain('brass-otter-7');
-    expect((await new Browser(app).send('POST', '/api/auth/setup', body)).body.error).toBe('setup_token');
-    expect((await new Browser(app).send('POST', '/api/auth/setup', { ...body, setupToken: 'wrong' })).body.error).toBe('setup_token');
+    // A missing code and a wrong one are the same refusal, in words that say which it was.
+    const missing = await new Browser(app).send('POST', '/api/auth/setup', body);
+    const wrong = await new Browser(app).send('POST', '/api/auth/setup', { ...body, setupToken: 'wrong' });
+    expect([missing.status, missing.body.error]).toEqual([403, 'setup_token']);
+    expect([wrong.status, wrong.body.error]).toEqual([403, 'setup_token']);
+    expect(missing.body.message).toMatch(/^Enter the setup code/);
+    expect(wrong.body.message).toMatch(/^That setup code isn’t right/);
+    expect(wrong.body.message).not.toContain('brass-otter-7');
     expect((await new Browser(app).send('POST', '/api/auth/setup', { ...body, setupToken: 'brass-otter-7' })).status).toBe(200);
   });
 

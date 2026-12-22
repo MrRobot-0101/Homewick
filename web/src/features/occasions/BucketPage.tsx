@@ -5,7 +5,7 @@ import type { BucketCategory, BucketListInput, BucketListItem, BucketSeason, ID 
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, AvatarStack, Button, Card, EmptyState, Field, IconButton, LoadingBlock, MemberPicker, Modal, Page, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { Attachments } from '../attachments/Attachments';
 import { useBucket, useBucketDone, useDeleteBucket, useSaveBucket, useVoteBucket } from './api';
 import { BUCKET_CATEGORIES, SEASONS, bucketCategory, bucketTarget, fullDate, isDate, useToday } from './format';
@@ -80,9 +80,9 @@ function BucketEditor({ target, onClose }: { target: BucketTarget; onClose: () =
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-bucket-form" loading={save.isPending}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-bucket-form" loading={save.isPending}>
             {editing ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -173,9 +173,9 @@ function DoneSheet({ item, onClose, onDone }: { item: BucketListItem | null; onC
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-done-form" loading={done.isPending} disabled={!valid}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-done-form" loading={done.isPending} disabled={!valid}>
             Mark as done
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -250,9 +250,9 @@ function TodoCard({ item, onEdit, onDone }: { item: BucketListItem; onEdit: () =
           </Button>
         )}
         {canEdit && (
-          <Button size="sm" icon={<Check size={16} />} onClick={onDone} className="occ-bucket__done">
+          <PlusButton feature="occasions.manage" size="sm" icon={<Check size={16} />} onClick={onDone} className="occ-bucket__done">
             We did it
-          </Button>
+          </PlusButton>
         )}
       </div>
     </Card>

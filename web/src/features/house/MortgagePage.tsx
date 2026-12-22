@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useFeature } from '../../lib/licence';
+import { PlusButton, useFeature } from '../../lib/licence';
 import { Check, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react';
 import type { HouseMortgageInput, HouseMortgageOverview, HouseMortgageView, HouseProperty } from '@homewick/shared';
 import { Attachments } from '../attachments/Attachments';
@@ -570,9 +570,9 @@ function PartCard({ part, solo, onEdit, onBalance, onOverpay }: { part: HouseMor
       <section className="house-section" aria-label="Overpayments">
         <SectionTitle
           action={
-            <Button size="sm" icon={<Plus size={16} />} onClick={onOverpay}>
+            <PlusButton feature="house.property" size="sm" icon={<Plus size={16} />} onClick={onOverpay}>
               Record one
-            </Button>
+            </PlusButton>
           }
         >
           Overpayments this year
@@ -613,9 +613,9 @@ function PartCard({ part, solo, onEdit, onBalance, onOverpay }: { part: HouseMor
       <section className="house-section" aria-label="Balance log">
         <SectionTitle
           action={
-            <Button size="sm" icon={<Plus size={16} />} onClick={onBalance}>
+            <PlusButton feature="house.property" size="sm" icon={<Plus size={16} />} onClick={onBalance}>
               Update
-            </Button>
+            </PlusButton>
           }
         >
           Lender’s figures
@@ -705,9 +705,9 @@ export function MortgagePage() {
       title="Mortgage"
       actions={
         data && data.parts.length > 0 ? (
-          <Button icon={<Plus size={18} />} onClick={() => setSheet({})}>
+          <PlusButton feature="house.property" icon={<Plus size={18} />} onClick={() => setSheet({})}>
             Add a part
-          </Button>
+          </PlusButton>
         ) : undefined
       }
     >
@@ -720,9 +720,9 @@ export function MortgagePage() {
           icon="🏡"
           title="Add your mortgage"
           action={
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+            <PlusButton feature="house.property" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Add mortgage details
-            </Button>
+            </PlusButton>
           }
         />
       ) : (

@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import type { HouseholdSettings, IsoDate, NearbyEvent } from '@homewick/shared';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { FitList } from '../fit';
+import { useZone } from '../time';
 import { Panel } from './Panel';
 
 function priceText(ev: NearbyEvent): string {
@@ -25,7 +26,7 @@ function distanceText(km: number | null, units: HouseholdSettings['units']): str
 
 /** A few things on nearby in the next fortnight. */
 export function NearbyPanel({ day, events, units, wide }: { day: IsoDate; events: NearbyEvent[]; units: HouseholdSettings['units']; wide: boolean }) {
-  const fmt = useTimeFormatter();
+  const fmt = useTimeFormatter(useZone());
   const upcoming = events.filter((e) => e.date >= day).sort((a, b) => a.start.localeCompare(b.start));
   if (!upcoming.length) return null;
   return (

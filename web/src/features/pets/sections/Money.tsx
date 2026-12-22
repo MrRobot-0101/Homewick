@@ -3,7 +3,7 @@ import { Pencil, Phone, Plus } from 'lucide-react';
 import type { CostFrequency, ID, PetCost, PetCostInput, PetCostKind, PetInsurance, PetInsuranceInput, PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
-import { PlusBadge, PlusLock } from '../../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../../lib/licence';
 import { Attachments } from '../../attachments/Attachments';
 import { petsApi, usePetsAction } from '../api';
 import { COST_KINDS, FREQUENCIES, dayLabel, monthlyAmount, numberFrom, perLabel, pounds, relativeDays, todayIso } from '../format';
@@ -199,9 +199,9 @@ function InsuranceEditor({ petId, petName, policy: p, onClose }: { petId: ID; pe
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="pets-insurance-form" loading={act.isPending}>
+          <PlusButton feature="pets.advanced" variant="primary" type="submit" form="pets-insurance-form" loading={act.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -296,9 +296,9 @@ function CostEditor({ petId, petName, cost: c, onClose }: { petId: ID; petName: 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="pets-cost-form" loading={act.isPending}>
+          <PlusButton feature="pets.advanced" variant="primary" type="submit" form="pets-cost-form" loading={act.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

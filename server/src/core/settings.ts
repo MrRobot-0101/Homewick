@@ -70,6 +70,7 @@ export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> 
     searchRadiusKm: 40,
     interests: [],
     schoolHolidays: [],
+    hideOutsidePictures: false,
     appearance: { palette: DEFAULT_PALETTE, scheme: 'system' },
     display: {
       theme: 'auto',
@@ -77,6 +78,8 @@ export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> 
       nightStart: '21:30',
       nightEnd: '06:30',
       slideshowSeconds: 20,
+      photoMovement: false,
+      nightView: 'board',
       panels: [...DEFAULT_DISPLAY_PANELS],
       pinnedListIds: [],
       dinnerRollover: DEFAULT_DINNER_ROLLOVER,
@@ -158,12 +161,15 @@ const HOUSEHOLD_FIELDS = {
   interests: z.array(line(80)).max(60),
   // Dates are read leniently where holidays are worked out (an entry that is not a real range is skipped there).
   schoolHolidays: z.array(z.object({ name: line(100), start: line(20), end: line(20) })).max(80),
+  hideOutsidePictures: z.boolean(),
 };
 
 const DISPLAY_FIELDS = {
   nightStart: clock,
   nightEnd: clock,
   slideshowSeconds: z.number().int().min(3).max(3600),
+  photoMovement: z.boolean(),
+  nightView: z.enum(['board', 'clock']),
   pinnedListIds: z.array(line(40)).max(60),
 };
 

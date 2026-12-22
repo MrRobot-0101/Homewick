@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ChargingSetup, ChargingSetupInput, ChargingTariffMode, FuelPriceFigure, FuelPriceMode } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, LoadingBlock, Page, SegmentedControl, Select, Switch, TextArea, TextInput, toast, toastError } from '../../ui';
 import { calls, useAct, useChargingSetup, usePrices } from './api';
 import { ago, longDate, parseNum, rate, str } from './format';
@@ -317,9 +318,9 @@ function SetupForm({ setup }: { setup: ChargingSetup }) {
         </Card>
 
         <div className="veh-savebar">
-          <Button variant="primary" type="submit" loading={save.isPending} disabled={!dirty && setup.ready}>
+          <PlusButton feature="vehicles.evCharging" variant="primary" type="submit" loading={save.isPending} disabled={!dirty && setup.ready}>
             Save
-          </Button>
+          </PlusButton>
           {dirty && (
             <Button
               variant="ghost"
@@ -411,9 +412,9 @@ function FuelFeedCard({ setup }: { setup: ChargingSetup }) {
         </Field>
         <NumField label="“Near home” means within" value={radius} onChange={setRadius} after="miles" decimal={false} error={radiusBad ? '1 to 100' : null} />
         <div className="veh-savebar">
-          <Button size="sm" variant="primary" loading={save.isPending} disabled={radiusBad} onClick={() => store(feed.enabled)}>
+          <PlusButton feature="vehicles.evCharging" size="sm" variant="primary" loading={save.isPending} disabled={radiusBad} onClick={() => store(feed.enabled)}>
             Save feeds
-          </Button>
+          </PlusButton>
         </div>
       </MoreOptions>
       {feed.enabled && (

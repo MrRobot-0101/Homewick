@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useFeature } from '../../lib/licence';
+import { PlusButton, useFeature } from '../../lib/licence';
 import { ApiRequestError } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Plus, Zap } from 'lucide-react';
@@ -210,9 +210,9 @@ function ChargeEditor({ v, target, onClose }: { v: VehicleDetail; target: Charge
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-charge" loading={add.isPending || update.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-charge" loading={add.isPending || update.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -261,9 +261,9 @@ function ChargeLog({ v }: { v: VehicleDetail }) {
     <section className="veh-section" aria-label="Charging log">
       <SectionTitle
         action={
-          <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
+          <PlusButton feature="vehicles.manage" size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
             Log a charge
-          </Button>
+          </PlusButton>
         }
       >
         Charging log

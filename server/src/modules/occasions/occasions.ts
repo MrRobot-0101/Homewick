@@ -132,8 +132,8 @@ const occasionPatch = z.object({ ...occasionFields, hidden: z.boolean() }).parti
 
 export interface OccasionStore {
   today(): IsoDate;
-  /** Every occasion, next date soonest first; one-offs that have passed come last (newest first). */
-  all(opts?: { includeHidden?: boolean; includePast?: boolean }): OccasionCore[];
+  /** Every occasion, next date soonest first; one-offs that have passed come last (newest first). `people`: from `people()`, when already read. */
+  all(opts?: { includeHidden?: boolean; includePast?: boolean; people?: OccasionPerson[] }): OccasionCore[];
   get(id: ID): OccasionCore | undefined;
   /** Throws 404. */
   require(id: ID): OccasionCore;
@@ -256,9 +256,8 @@ export function createOccasionStore(app: FastifyInstance): OccasionStore {
     );
   }
 
-  function build(on: IsoDate): OccasionCore[] {
+  function build(on: IsoDate, persons: OccasionPerson[] = people()): OccasionCore[] {
     const members = app.listMembers();
-    const persons = people();
     const overrides = new Map((q.overrides.all() as OverrideRow[]).map((o) => [o.occasion_id, o]));
     const out: OccasionCore[] = [christmas(overrides.get(CHRISTMAS_ID), on)];
     for (const m of members) {
@@ -282,7 +281,7 @@ export function createOccasionStore(app: FastifyInstance): OccasionStore {
     });
 
   const all: OccasionStore['all'] = (opts = {}) =>
-    sortOccasions(build(today()).filter((o) => (opts.includeHidden || !o.hidden) && (opts.includePast || o.nextDate !== null)));
+    sortOccasions(build(today(), opts.people).filter((o) => (opts.includeHidden || !o.hidden) && (opts.includePast || o.nextDate !== null)));
 
   const get = (id: ID): OccasionCore | undefined => build(today()).find((o) => o.id === id);
   const require = (id: ID): OccasionCore => {
