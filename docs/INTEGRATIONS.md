@@ -715,7 +715,7 @@ All optional, in `.env`:
 | `COUNCIL_BINS_WEBDRIVER` | Address of a Selenium browser for the councils that need one, e.g. `http://selenium:4444`. |
 | `COUNCIL_BINS_PYTHON` | Without Docker: the Python that has the helper installed, if it is not at `/opt/council-bins/bin/python` or `python3`. |
 | `COUNCIL_BINS_TIMEOUT_MS` | How long one look-up through the helper may take, in milliseconds. Default `120000` (two minutes). |
-| `COUNCIL_BINS_REQUIRE_ISOLATION` | `1` stops Homewick using the helper on a system that cannot keep it away from your data. Unset (the default), the helper still runs there and the log carries a warning. See [The council helper](SECURITY.md#the-council-helper). |
+| `COUNCIL_BINS_REQUIRE_ISOLATION` | `1` stops Homewick using the helper on a system that cannot fully keep it away from your data (full protection needs Linux 6.2 or newer). Unset (the default), the helper still runs there and the log carries a warning. See [The council helper](SECURITY.md#the-council-helper). |
 
 ### Updating the helper's packages
 

@@ -66,7 +66,7 @@ export interface Config {
   councilBinsWebdriver: string;
   /** How long one lookup through the helper may take before it is stopped. */
   councilBinsTimeoutMs: number;
-  /** Do not run the helper at all on a system that cannot shut it away from the household's data. Off by default. */
+  /** Do not run the helper at all on a system that cannot fully shut it away from the household's data. Off by default. */
   councilBinsRequireIsolation: boolean;
   /**
    * Which licence signing keys this server asks to trust (core/licensing/keys.ts). HOMEWICK_LICENCE_TRUST=staging

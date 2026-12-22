@@ -8,21 +8,32 @@ anything it starts, can only:
 
   - read and run Python, the helper's own packages and the system's libraries;
   - read the few system settings needed to reach a website by name;
-  - read and write its own temporary folder (but not run programs from it).
+  - read and write its own temporary folder.
 
-Everything else is refused: the data and backup folders, Homewick's own folder,
-and /proc, where the server's settings and keys can otherwise be read. The
-network is left alone, because reaching council websites is the helper's job.
+It can open nothing else: not the data and backup folders, not Homewick's own
+folder, and not /proc, where the server's settings and keys can otherwise be
+read. The network is left alone, because reaching council websites is the
+helper's job.
+
+What this does not do:
+
+  - stop the helper running code it downloaded. Starting a program straight from
+    its folder is refused, but there are ways round that (Python itself is one).
+    Whatever it starts is held to the same limits;
+  - stop it changing the permissions of files Homewick owns. Landlock has no rule
+    for that. It still could not read or edit what is in them;
+  - on Landlock 1 and 2 (Linux 5.13 to 6.1), stop it emptying a file it cannot
+    open. That is why those versions are reported as "partly", not "isolated".
 
 Usage:
   python -I -S launch.py --work DIR [--hide PATH]... [--require] -- PROGRAM [ARG]...
 
   --work     the helper's temporary folder
   --hide     never allow this file or folder, even inside an allowed one
-  --require  do not start the program at all if it cannot be shut away
+  --require  do not start the program at all if it cannot be fully shut away
 
-One line about the outcome is written to file descriptor 3: "isolated ..." or
-"open ...". Where Landlock is missing (an old kernel, or a container that blocks
+One line about the outcome is written to file descriptor 3: "isolated ...",
+"partly ..." or "open ...". Where Landlock is missing (an old kernel, or a container that blocks
 it) the program still starts, so bin days keep working; Homewick logs it.
 
 -I and -S matter: they stop Python running code from the helper's packages
@@ -35,6 +46,9 @@ import sys
 
 STATUS_FD = 3
 EXIT_REFUSED = 77
+
+# The first Landlock version that can stop files being emptied (Linux 6.2).
+FULL_VERSION = 3
 
 # The same numbers on every processor type Homewick runs on.
 SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 444, 445, 446
@@ -212,11 +226,14 @@ def main(argv):
         sys.exit("launch.py: --work and a program are needed")
 
     try:
-        report("isolated (Landlock %d)" % isolate(work, hide, command[0]))
+        version = isolate(work, hide, command[0])
+        full = version >= FULL_VERSION
+        report(("isolated (Landlock %d)" if full else "partly (Landlock %d: files can still be emptied)") % version)
     except Unavailable as err:
+        full = False
         report("open (%s)" % err)
-        if require:
-            sys.exit(EXIT_REFUSED)
+    if require and not full:
+        sys.exit(EXIT_REFUSED)
     try:
         os.execvp(command[0], command)
     except OSError as err:

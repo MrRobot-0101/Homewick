@@ -36,8 +36,9 @@
  *    gives up access to everything but Python, the helper's packages and that
  *    temporary folder (Landlock). The helper runs as the same user as Homewick,
  *    so without this it could read the database, and Homewick's own environment
- *    through /proc. Where the kernel has no Landlock the helper still runs and
- *    the log says so, unless COUNCIL_BINS_REQUIRE_ISOLATION=1;
+ *    through /proc. Where the kernel has no Landlock, or one too old to stop
+ *    files being emptied (before Linux 6.2), the helper still runs and the log
+ *    says so, unless COUNCIL_BINS_REQUIRE_ISOLATION=1;
  *  - it is stopped after `COUNCIL_BINS_TIMEOUT_MS`, and if it prints more than
  *    a few megabytes.
  */
@@ -85,7 +86,7 @@ export interface HelperSettings {
   timeoutMs: number;
   /** Files and folders the helper must never reach, wherever its Python is installed (the data and backup folders). */
   hide?: string[];
-  /** COUNCIL_BINS_REQUIRE_ISOLATION: do not run the helper at all where it cannot be shut away. */
+  /** COUNCIL_BINS_REQUIRE_ISOLATION: do not run the helper at all where it cannot be fully shut away. */
   requireIsolation?: boolean;
 }
 
@@ -254,7 +255,7 @@ interface RunResult {
   spawnError: NodeJS.ErrnoException | null;
   timedOut: boolean;
   overflowed: boolean;
-  /** What the launcher said: "isolated (…)", "open (why)", or null when it said nothing or was not used. */
+  /** What the launcher said: "isolated (…)", "partly (…)", "open (why)", or null when it said nothing or was not used. */
   isolation: string | null;
 }
 
@@ -296,7 +297,7 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
     return ['-I', '-S', LAUNCHER, '--work', workDir, ...hide, ...(settings.requireIsolation ? ['--require'] : []), '--', python, ...args];
   }
 
-  /** False when the helper may not be used because it could not be shut away. Says so once, and again if it changes. */
+  /** False when the helper may not be used because it could not be fully shut away. Says so once, and again if it changes. */
   function acceptIsolation(isolation: string | null): boolean {
     const isolated = isolation?.startsWith('isolated') ?? false;
     const allowed = isolated || !settings.requireIsolation;
@@ -304,8 +305,9 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
     if (detail !== saidIsolation) {
       saidIsolation = detail;
       if (isolated) log("council helper is shut away from the household's data", detail, 'info');
+      else if (allowed && detail.startsWith('partly')) log("council helper runs, but this system can only partly shut it away from the household's data (see docs/SECURITY.md)", detail);
       else if (allowed) log("council helper runs, but this system cannot shut it away from the household's data (see docs/SECURITY.md)", detail);
-      else log('council helper not used: this system cannot shut it away and COUNCIL_BINS_REQUIRE_ISOLATION is on', detail);
+      else log('council helper not used: this system cannot fully shut it away and COUNCIL_BINS_REQUIRE_ISOLATION is on', detail);
     }
     return allowed;
   }
@@ -468,7 +470,7 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
     }
     if (!acceptIsolation(res.isolation)) {
       probed = null;
-      throw new LookupFailure('not_installed', 'could not be shut away from the household data');
+      throw new LookupFailure('not_installed', 'could not be fully shut away from the household data');
     }
     if (res.timedOut) throw new LookupFailure('timeout', `stopped after ${Math.round(settings.timeoutMs / 1000)}s`);
     if (res.overflowed) throw new LookupFailure('changed', 'printed far more than a list of collections');

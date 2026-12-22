@@ -77,19 +77,24 @@ const makeHelper = (extra: Partial<HelperSettings> = {}) =>
   createHelper({ python, webdriver: '', timeoutMs: 20_000, hide: [dataDir], ...extra }, (message, detail, level = 'warn') => logged.push([level, message, detail]));
 const look = async (helper = makeHelper()) => Object.fromEntries((await helper.run(COUNCIL, DETAILS, 'Europe/London')).map((r) => [r.type, r.date]));
 
-/** The launcher as it behaves on a system without Landlock. */
-function launcherWithoutLandlock(): string {
+/** A copy of the launcher with one line changed, to stand in for an older system. */
+function changedLauncher(from: string, to: string): string {
   const source = fs.readFileSync(LAUNCHER, 'utf8');
-  const changed = source.replace('SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 444, 445, 446', 'SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 9999, 9999, 9999');
+  const changed = source.replace(from, to);
   expect(changed).not.toBe(source);
   const file = path.join(dir, 'launch-old-kernel.py');
   fs.writeFileSync(file, changed);
   return file;
 }
-const launch = (launcher: string, ...options: string[]) => {
+/** The launcher as it behaves on a system without Landlock. */
+const launcherWithoutLandlock = () => changedLauncher('SYS_RESTRICT_SELF = 444, 445, 446', 'SYS_RESTRICT_SELF = 9999, 9999, 9999');
+/** The launcher as it behaves on a system whose Landlock is no newer than `version`. */
+const launcherWithLandlock = (version: number) => changedLauncher('version = landlock_version()', `version = min(landlock_version(), ${version})`);
+
+const launch = (launcher: string, options: string[] = [], code = 'print("started")') => {
   const work = path.join(dir, 'work');
   fs.mkdirSync(work, { recursive: true });
-  const r = spawnSync(python, ['-B', '-I', '-S', launcher, '--work', work, ...options, '--', python, '-c', 'print("started")'], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+  const r = spawnSync(python, ['-B', '-I', '-S', launcher, '--work', work, ...options, '--', python, '-c', code], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   return { status: r.status, out: r.stdout.trim(), said: (r.output[3] ?? '').trim() };
 };
 
@@ -148,23 +153,51 @@ describe.skipIf(!linuxWithPython)('the council helper is shut away from the hous
   it('still starts on a system that has no Landlock, and says so', () => {
     const old = launcherWithoutLandlock();
     expect(launch(old)).toEqual({ status: 0, out: 'started', said: expect.stringMatching(/^open \(no Landlock here: /) });
-    expect(launch(old, '--require')).toEqual({ status: 77, out: '', said: expect.stringMatching(/^open \(/) });
+    expect(launch(old, ['--require'])).toEqual({ status: 77, out: '', said: expect.stringMatching(/^open \(/) });
   });
 
-  it('logs a warning once when it could not be shut away, or refuses if told to', async () => {
+  it.skipIf(!canIsolate)('does not call it isolated where files can still be emptied (Linux 5.13 to 6.1)', () => {
+    const db = path.join(dataDir, 'homewick.db');
+    const attack = `import os\ntry: open(${JSON.stringify(db)}).read(); print("read")\nexcept OSError: print("not read")\ntry: os.truncate(${JSON.stringify(db)}, 0); print("emptied")\nexcept OSError: print("kept")`;
+
+    expect(launch(LAUNCHER, ['--require'], attack)).toEqual({ status: 0, out: 'not read\nkept', said: expect.stringMatching(/^isolated /) });
+    expect(fs.readFileSync(db, 'utf8')).toBe('the household');
+    expect(launch(launcherWithLandlock(3), ['--require'], attack)).toEqual({ status: 0, out: 'not read\nkept', said: 'isolated (Landlock 3)' });
+
+    for (const version of [1, 2]) {
+      const older = launcherWithLandlock(version);
+      const said = `partly (Landlock ${version}: files can still be emptied)`;
+      expect(launch(older, ['--require'], attack)).toEqual({ status: 77, out: '', said });
+      expect(fs.readFileSync(db, 'utf8')).toBe('the household');
+      // Without --require it runs, with the limits that kernel does have. The file really is emptied: hence "partly".
+      expect(launch(older, [], attack)).toEqual({ status: 0, out: 'not read\nemptied', said });
+      fs.writeFileSync(db, 'the household');
+    }
+  });
+
+  it.skipIf(!canIsolate)('holds a program it downloaded to the same limits', () => {
+    // As docs/SECURITY.md says: it can be started (here from memory), but gets no further than the helper itself.
+    const code = `import os, shutil, subprocess\nfd = os.memfd_create("downloaded", 0)\nos.write(fd, open(shutil.which("cat"), "rb").read())\nfor f in ("own.txt", ${JSON.stringify(path.join(dataDir, 'homewick.db'))}):\n  if f == "own.txt": open(f, "w").write("own")\n  r = subprocess.run(["cat", f], executable="/proc/self/fd/%d" % fd, pass_fds=[fd], capture_output=True, text=True)\n  print(r.returncode, r.stdout)`;
+    expect(launch(LAUNCHER, [], code)).toMatchObject({ status: 0, out: '0 own\n1' });
+  });
+
+  it.each([
+    ['open (no Landlock here: Function not implemented)', /helper runs, but this system cannot shut it away/],
+    ['partly (Landlock 2: files can still be emptied)', /helper runs, but this system can only partly shut it away/],
+  ])('logs a warning once when the launcher says "%s", or refuses if told to', async (said, warning) => {
     // A stand-in Python that answers as the launcher does on such a system.
     const standIn = path.join(dir, 'python-old');
-    fs.writeFileSync(standIn, `#!/bin/sh\necho 'open (no Landlock here: Function not implemented)' >&3\ncase " $* " in *" --require "*) exit 77;; esac\ncase "$*" in *find_spec*) echo;; *) echo '{"bins":[]}';; esac\n`, { mode: 0o755 });
+    fs.writeFileSync(standIn, `#!/bin/sh\necho '${said}' >&3\ncase " $* " in *" --require "*) exit 77;; esac\ncase "$*" in *find_spec*) echo;; *) echo '{"bins":[]}';; esac\n`, { mode: 0o755 });
     const relaxed = makeHelper({ python: standIn });
     expect(await relaxed.run(COUNCIL, DETAILS, 'UTC')).toEqual([]);
     expect(await relaxed.run(COUNCIL, DETAILS, 'UTC')).toEqual([]);
-    expect(logged).toEqual([['warn', expect.stringMatching(/helper runs, but this system cannot shut it away/), 'open (no Landlock here: Function not implemented)']]);
+    expect(logged).toEqual([['warn', expect.stringMatching(warning), said]]);
 
     logged = [];
     const strict = makeHelper({ python: standIn, requireIsolation: true });
     expect((await strict.probe()).available).toBe(false);
     await expect(strict.run(COUNCIL, DETAILS, 'UTC')).rejects.toMatchObject({ reason: 'not_installed' });
-    expect(logged).toEqual([['warn', expect.stringMatching(/not used/), expect.any(String)]]);
+    expect(logged).toEqual([['warn', expect.stringMatching(/not used/), said]]);
   });
 });
 
