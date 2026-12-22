@@ -243,6 +243,37 @@ async function readCapped(res: Response, max: number): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/**
+ * Is this answer one piece of JSON, or a stream? Told from how the body starts, because some servers and proxies label
+ * a stream as JSON, or the other way round. The response returned still has its whole body to read.
+ */
+export async function isWholeJson(res: Response): Promise<{ whole: boolean; res: Response }> {
+  if (!res.body) return { whole: false, res };
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const seen: Uint8Array[] = [];
+  let start = '';
+  let size = 0;
+  while (!start && size < 64 * 1024) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    seen.push(value);
+    size += value.byteLength;
+    start = decoder.decode(value, { stream: true }).trimStart();
+  }
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      const next = seen.shift();
+      if (next) return c.enqueue(next);
+      const { done, value } = await reader.read();
+      if (done) c.close();
+      else c.enqueue(value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return { whole: start.startsWith('{'), res: new Response(body, { status: res.status, headers: res.headers }) };
+}
+
 /** Server-sent events from a streamed response: yields each `data:` payload. Capped in total size. */
 export async function* sseEvents(res: Response, maxBytes = 8 * 1024 * 1024): AsyncGenerator<string> {
   if (!res.body) return;

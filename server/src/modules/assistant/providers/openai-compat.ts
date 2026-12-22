@@ -5,7 +5,7 @@
  */
 import type { EmberProviderKind, EmberProviderLocation } from '@homewick/shared';
 import { PROVIDER_CATALOG } from './catalog.js';
-import { providerFetch, readJson, sseEvents, type EndpointCheck } from './endpoint.js';
+import { isWholeJson, providerFetch, readJson, sseEvents, type EndpointCheck } from './endpoint.js';
 import {
   ProviderError,
   type ChatRequest,
@@ -115,7 +115,8 @@ export class OpenAiCompatAdapter implements ProviderAdapter {
       return this.readWhole(await this.send(request, caps, false));
     }
     // Others take the request and answer in one piece anyway.
-    return (res.headers.get('content-type') ?? '').includes('application/json') ? this.readWhole(res) : this.readStream(res, onText);
+    const answer = await isWholeJson(res);
+    return answer.whole ? this.readWhole(answer.res) : this.readStream(answer.res, onText);
   }
 
   private send(request: ChatRequest, caps: ProviderCapabilities, stream: boolean): Promise<Response> {
