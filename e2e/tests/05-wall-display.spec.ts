@@ -114,6 +114,8 @@ test('a wall display that loses the server says so within about a minute, with t
   await page.reload();
   await expect(page.getByText(/Nothing (planned|in the diary)/).first()).toBeVisible();
   await expect(dot).toBeVisible({ timeout: 30_000 });
+  // The saved copies arrive one by one, and until the last of them is there it says the calendar is unavailable.
+  await expect(corner).toHaveAccessibleName(/^Calendar delayed/, { timeout: 30_000 });
   expect(truth).toContain(await saidWhen());
 
   // And it recovers by itself.
