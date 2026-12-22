@@ -211,9 +211,15 @@ async function runTurn(input: TurnInput): Promise<void> {
 
     messages.push({ role: 'assistant', text: result.text, toolCalls: result.toolCalls, raw: result.raw });
     const results: ToolResult[] = [];
-    for (const use of result.toolCalls) {
+    for (const [i, use] of result.toolCalls.entries()) {
       if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
-      results.push(await useTool(input, use.id, use.name, use.input));
+      // Homewick Cloud: a result longer than what is left of the request is cut short, so the paid-for answer still comes.
+      const maxChars = await state.cloud?.resultRoom(
+        { system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages: [...messages, { role: 'tool', results }], tools },
+        config.limits.maxInputTokens,
+        result.toolCalls.length - i,
+      );
+      results.push(await useTool(input, use.id, use.name, use.input, maxChars));
     }
     const note = round === maxRounds - 1 ? WRAP_UP_NOTE : result.toolCalls.some((c) => ANSWERING_TOOLS.has(c.name)) && results.some((r) => !r.isError) ? ANSWER_NOW_NOTE : null;
     messages.push({ role: 'tool', results, ...(note ? { note } : {}) });
@@ -221,7 +227,7 @@ async function runTurn(input: TurnInput): Promise<void> {
 }
 
 /** One tool call from the model: checked against the policy, proposed for confirmation, or run as the person. */
-async function useTool(input: TurnInput, id: string, name: string, args: unknown): Promise<ToolResult> {
+async function useTool(input: TurnInput, id: string, name: string, args: unknown, maxChars?: number): Promise<ToolResult> {
   const { state, toolContext, emit, progress } = input;
   const policy = toolContext.policy!;
   const refusal = policyRefusal(name, policy);
@@ -245,7 +251,7 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
     };
   }
   emit({ type: 'tool', label: toolLabel(name) });
-  const outcome = await runTool(name, args, toolContext);
+  const outcome = await runTool(name, args, toolContext, maxChars);
   for (const action of outcome.actions) {
     // A pick card's "why" is the model's own words, shown outside the reply: the same output check applies.
     if (action.pick?.why && !input.output.allows(action.pick.why)) action.pick.why = null;

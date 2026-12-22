@@ -113,6 +113,24 @@ async function longChat(turns: number): Promise<string> {
   gw.sent = [];
   return id;
 }
+/** Lets a question hold more than the household's default, so that only the gateway's sizes count. */
+function roomyHousehold(): void {
+  const { ember } = assistantState(t.app);
+  const config = ember.config();
+  ember.saveConfig({ ...config, limits: { ...config.limits, maxInputTokens: 200_000 } });
+}
+
+/** This many events in the week from 22 December, each with this much written about it. */
+async function busyWeek(events: number, notes = ''): Promise<void> {
+  for (let i = 0; i < events; i++) {
+    const day = `2026-12-${22 + (i % 7)}`;
+    const made = await t.api('POST', '/api/events', { title: `Swimming ${i}`, start: `${day}T10:00:00.000Z`, end: `${day}T10:30:00.000Z`, allDay: false, description: notes });
+    expect(made.status).toBeLessThan(300);
+  }
+}
+const lookUpWeek = (...ids: string[]) => ids.map((id) => ({ type: 'tool_use', id, name: 'get_events', input: { from: '2026-12-22', to: '2026-12-28' } }));
+const results = (s: Sent) => (s.messages.at(-1)?.content as { type: string; content: string }[]).filter((c) => c.type === 'tool_result').map((c) => c.content);
+
 const memberStatus = async () => (await t.api<AssistantStatus>('GET', '/api/assistant/status')).body.cloud;
 const words = (s: Sent) => s.messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).slice(0, 11));
 
@@ -184,11 +202,12 @@ describe('Homewick Cloud: how much is sent', () => {
   }
 
   it('leaves out the oldest messages of a long chat when the gateway reports its size limit', async () => {
-    const maxInput = (await fixedSize()) + 4_000;
+    const maxInput = (await fixedSize()) + 8_000;
     await household((g) => {
       g.maxInput = maxInput;
       g.allowance.request = { max_input_tokens: maxInput, max_output_tokens: 16_000, max_bytes: 262_144, max_messages: 100 };
     });
+    roomyHousehold();
     const id = await longChat(12);
     const { text, error } = await ask('Write one more poem', id);
     expect(error).toBeNull();
@@ -235,11 +254,66 @@ describe('Homewick Cloud: how much is sent', () => {
 
   it('counts bytes too', async () => {
     const fixed = (await fixedSize()) * 4;
-    await household((g) => (g.allowance.request = { max_bytes: Math.ceil((fixed + 9_000) / 0.9) }));
+    await household((g) => (g.allowance.request = { max_bytes: Math.ceil((fixed + 40_000) / 0.9) }));
+    roomyHousehold();
     const id = await longChat(12);
     await ask('Write one more poem', id);
     expect(gw.sent[0].messages.length).toBeLessThan(12);
     expect(gw.sent[0].messages.length).toBeGreaterThan(3);
+  });
+
+  it('leaves room for what Ember looks up when the gateway takes little more than the question', async () => {
+    const maxInput = (await fixedSize()) + 1_900;
+    await household((g) => {
+      g.maxInput = maxInput;
+      g.allowance.request = { max_input_tokens: maxInput };
+    });
+    await busyWeek(8);
+    const id = await longChat(12);
+    // A new chat is answered, so a long one must be too. Only the last question and its answer go with it.
+    for (const chat of [undefined, id]) {
+      gw.sent = [];
+      gw.answers = [lookUpWeek('toolu_1')];
+      expect(await ask('Write me a summary of our week please', chat)).toMatchObject({ text: 'Hello', error: null });
+      expect(gw.sent).toHaveLength(2);
+      expect(results(gw.sent[1])[0]).toContain('"count":8');
+      expect(results(gw.sent[1])[0]).not.toContain('cut short');
+    }
+    expect(words(gw.sent[0])).toEqual(['Question 12', 'Answer 12. ', 'Write me a ']);
+  });
+
+  it.each([1, 2])('answers in a long chat after %i look-up(s) of the greatest length, with the default limits', async (lookUps) => {
+    await household((g) => {
+      g.maxInput = 32_000;
+      g.allowance.request = { max_input_tokens: 32_000, max_output_tokens: 16_000, max_bytes: 262_144 };
+    });
+    await busyWeek(60, 'Bring a towel, goggles and a pound for the locker. The bus goes from the end of the road at quarter past nine.');
+    const id = await longChat(12);
+    const calls = lookUpWeek('toolu_1', 'toolu_2').slice(0, lookUps);
+    for (const chat of [undefined, id]) {
+      gw.sent = [];
+      gw.answers = [calls];
+      expect(await ask('Write me a summary of our week please', chat)).toMatchObject({ text: 'Hello', error: null });
+      expect(gw.sent).toHaveLength(2);
+    }
+    // What was left is used, and Ember is told when a result was cut short. The data markers stay whole.
+    const sent = results(gw.sent[1]);
+    expect(sent.join('').length).toBeGreaterThan(9_000);
+    for (const text of sent) {
+      expect(text.startsWith('<<<HOMEWICK_DATA\n{"from"')).toBe(true);
+      expect(text.endsWith('… [result cut short — ask for a narrower range]\nHOMEWICK_DATA>>>')).toBe(true);
+    }
+  });
+
+  it('cuts nothing short that fits', async () => {
+    await household((g) => (g.allowance.request = { max_input_tokens: 100_000, max_bytes: 1_000_000 }));
+    roomyHousehold();
+    await busyWeek(60);
+    const id = await longChat(12);
+    gw.answers = [lookUpWeek('toolu_1')];
+    await ask('Write me a summary of our week please', id);
+    expect(gw.sent[0].messages).toHaveLength(19);
+    expect(results(gw.sent[1])[0]).not.toContain('cut short');
   });
 
   it('asks for no longer an answer than the gateway gives', async () => {

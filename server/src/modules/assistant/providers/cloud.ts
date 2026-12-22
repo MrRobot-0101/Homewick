@@ -17,7 +17,7 @@
  * - Every 429 means an allowance is used up; it becomes a plain sentence for the person chatting.
  * - A failed chat request may have been charged, so it is asked again only when it never reached the gateway.
  * - The allowance (GET /v1/allowance) is optional: a gateway without it is fine. When it also reports how
- *   much one request may hold, long chats are shortened to fit.
+ *   much one request may hold, long chats (and look-ups, when little room is left) are shortened to fit.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import type { FastifyInstance } from 'fastify';
@@ -29,6 +29,7 @@ import { estimateRequestTokens } from '../budget.js';
 import type { EmberStore, ProviderRow } from '../ember-store.js';
 import { fmtTime } from '../format.js';
 import { BRIEFING_EFFORT, type LlmClientFactory, type LlmEndpoint } from '../model.js';
+import { MAX_RESULT_CHARS } from '../tools.js';
 import { AnthropicAdapter, toAnthropicMessages } from './anthropic.js';
 import { ProviderError, type ChatRequest, type ProviderAdapter, type UsageLimit } from './types.js';
 
@@ -50,8 +51,18 @@ const MAX_LOOKUP_CHARS = 256 * 1024;
 const LIMIT_REMEMBERED_MS = 60 * 60_000;
 /** An allowance period this short is the daily one. */
 const DAY_PERIOD_MS = 36 * 60 * 60_000;
-/** Tokens kept free in a long chat, where possible, for what Ember looks up while answering. */
-const ROOM_FOR_LOOKUPS = 2_000;
+/** Characters in one token as Homewick estimates them (budget.ts). */
+const CHARS_PER_ESTIMATE = 3.5;
+/** Kept free in a long chat, in estimated tokens: one look-up of the greatest length, and what the answer step adds to it. */
+const ROOM_FOR_LOOKUPS = Math.ceil(MAX_RESULT_CHARS / CHARS_PER_ESTIMATE) + 500;
+/** What goes with the results of one step besides the results: the data markers and Homewick's notes to the model. */
+const ROOM_AROUND_RESULTS = 150;
+/** However little is left, a result is not cut shorter than this. */
+const MIN_RESULT_CHARS = 500;
+/** Household data (ids, dates) takes more real tokens for each estimated one than the rest of a request. */
+const DATA_DENSITY = 1.2;
+/** Bytes allowed for each estimated token of data: characters that need escaping or more than one byte. */
+const BYTES_PER_ESTIMATE = 2 * CHARS_PER_ESTIMATE;
 /**
  * Real tokens for each one Homewick estimates (budget.ts), until an answer has shown the real figure; and the
  * range a real figure is believed in.
@@ -74,6 +85,8 @@ export const LONG_REQUEST_MESSAGE =
 export const CLOUD_BUSY_MESSAGE = 'Ember is busy across Homewick Cloud right now. Try again later.';
 export const CLOUD_REFUSED_MESSAGE = "Ember can't use Homewick Cloud's AI for this household right now. An admin can check the household's Homewick Cloud account.";
 const NO_MODEL_MESSAGE = "Homewick Cloud didn't say which AI model Ember may use.";
+
+type Sized = Pick<ChatRequest, 'system' | 'messages' | 'tools'>;
 
 /** What an admin route answers when asked to change something Homewick Cloud sets. */
 export const managedByCloud = () => httpError(409, 'managed_by_cloud', MANAGED_MESSAGE);
@@ -385,27 +398,48 @@ export class CloudAi {
   }
 
   /**
-   * How many of the oldest messages to leave out so that a long chat fits in one request, going by the sizes the
-   * gateway reports and the household's own limit (`maxEstimate`, as budget.ts counts). 0 when the gateway reports
-   * none. The question being asked, and everything after it, always stays.
+   * What is left of one request, in Homewick's estimated tokens (budget.ts), going by the sizes the gateway reports
+   * and the household's own limit (`maxEstimate`). Null when the gateway reports no sizes. Below 0: already too long.
    */
-  async surplus(request: Pick<ChatRequest, 'system' | 'messages' | 'tools'>, maxEstimate: number): Promise<number> {
+  private left(request: Sized, maxEstimate: number): number | null {
+    const { max_input_tokens: maxTokens, max_bytes: maxBytes } = this.sizes ?? {};
+    if (!maxTokens && !maxBytes) return null;
+    const used = estimateRequestTokens(request);
+    const tokens = maxTokens ? (maxTokens / this.tokensPerEstimate - used) / DATA_DENSITY : Infinity;
+    const bytes = maxBytes ? (maxBytes * 0.9 - Buffer.byteLength(JSON.stringify([request.system, request.tools, toAnthropicMessages(request.messages)]))) / BYTES_PER_ESTIMATE : Infinity;
+    return Math.min(maxEstimate - used, tokens, bytes);
+  }
+
+  /**
+   * How many of the oldest messages to leave out so that a long chat fits in one request, with room for what Ember
+   * looks up. 0 when the gateway reports no sizes. The question being asked, and everything after it, always stays.
+   */
+  async surplus(request: Sized, maxEstimate: number): Promise<number> {
     const { messages } = request;
     const question = messages.findLastIndex((m) => m.role === 'user');
     if (question < 1) return 0;
     await this.allowanceOnly();
-    if (!this.sizes) return 0;
-    const maxTokens = this.sizes.max_input_tokens ? Math.min(this.sizes.max_input_tokens, maxEstimate * this.tokensPerEstimate) : Infinity;
-    const maxBytes = (this.sizes.max_bytes ?? Infinity) * 0.9;
-    const tokensFrom = (from: number) => estimateRequestTokens({ ...request, messages: messages.slice(from) }) * this.tokensPerEstimate;
-    const bytesFrom = (from: number) => Buffer.byteLength(JSON.stringify([request.system, request.tools, toAnthropicMessages(messages.slice(from))]));
-    // Keep room for look-ups, unless the question alone already needs that room.
-    const target = tokensFrom(question) <= maxTokens - ROOM_FOR_LOOKUPS ? maxTokens - ROOM_FOR_LOOKUPS : maxTokens;
+    const leftFrom = (from: number) => this.left({ ...request, messages: messages.slice(from) }, maxEstimate);
+    const free = leftFrom(question);
+    if (free === null) return 0;
+    const previous = messages.slice(0, question).findLastIndex((m) => m.role === 'user');
     for (let from = 0; from < question; from++) {
       // A conversation starts with something the person said.
-      if (messages[from].role === 'user' && tokensFrom(from) <= target && bytesFrom(from) <= maxBytes) return from;
+      if (messages[from].role !== 'user') continue;
+      // Earlier messages never use the room for a look-up. Where even a new chat has less than that room, they get a
+      // quarter of it, or half for the last question and its answer, so that "and on Tuesday?" still makes sense.
+      const share = Math.max(free - ROOM_FOR_LOOKUPS, free / (from === previous ? 2 : 4));
+      if (free - (leftFrom(from) ?? 0) <= share) return from;
     }
     return question;
+  }
+
+  /** The longest result, in characters, the next of `calls` look-ups may give and still leave the request small enough to send. */
+  async resultRoom(request: Sized, maxEstimate: number, calls: number): Promise<number> {
+    await this.allowanceOnly();
+    const left = this.left(request, maxEstimate);
+    if (left === null) return MAX_RESULT_CHARS;
+    return Math.max(MIN_RESULT_CHARS, Math.min(MAX_RESULT_CHARS, Math.floor(((left - ROOM_AROUND_RESULTS) / calls) * CHARS_PER_ESTIMATE)));
   }
 
   private currentLimit(): (UsageLimit & { at: number; text: string }) | null {
