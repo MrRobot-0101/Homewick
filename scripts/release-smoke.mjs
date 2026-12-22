@@ -106,6 +106,14 @@ class Household {
     if (health.ok !== true) throw new Error(`${image} is running but /api/health did not say ok`);
   }
 
+  /**
+   * The labels of the image that is running. Read from the container, not with "docker image inspect --platform":
+   * Docker before 28.1, which GitHub's machines may have, does not know that option.
+   */
+  labels() {
+    return JSON.parse(docker(['inspect', '--format', '{{json .Config.Labels}}', this.id]));
+  }
+
   async request(method, path, body) {
     const headers = { cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ') };
     const form = body instanceof FormData;
@@ -221,12 +229,11 @@ async function main(argv) {
   // An image from a registry is fetched for the platform asked for; one built on this machine is used as it is.
   const fetchImage = (image) => image.includes('/') && docker(['pull', '--quiet', ...platform, image]);
   fetchImage(o.image);
-  const labels = JSON.parse(docker(['image', 'inspect', ...platform, '--format', '{{json .Config.Labels}}', o.image]));
-  const problem = labelProblem(labels, o);
-  if (problem) throw new Error(problem);
 
   await withHousehold(platform, async (home) => {
     await home.start(o.image);
+    const problem = labelProblem(home.labels(), o);
+    if (problem) throw new Error(problem);
     await home.setUp();
     await home.checkVersion(o.version);
     if (o.council) docker(['exec', home.id, '/opt/council-bins/bin/python', '-c', 'import uk_bin_collection']);

@@ -89,9 +89,15 @@ The workflow cannot set these itself. The repository owner does, in GitHub's set
   (step 2), and before they get their names (step 4). Without the environment's rules, both go ahead unasked.
 - **Rules for `main`** (a pull request and a passing "Typecheck, test and build" check) **and for `v*` tags** (no
   moving or deleting).
-- **Optional, and the strongest:** in the package's settings give this repository's workflows the **Read** role only,
-  and save a token that can write packages as the secret `RELEASE_PACKAGES_TOKEN` in the `release` environment. Then
-  a workflow on some other branch cannot publish an image at all. Without the secret the workflow uses its own token.
+- **Optional, and the strongest:** let this repository's workflows only read the package, so a workflow on some other
+  branch cannot publish an image at all. In this order:
+  1. Save a token that can write packages as the secret `RELEASE_PACKAGES_TOKEN` in the `release` environment.
+     Without it the workflow uses its own token, which can no longer publish after step 3.
+  2. In the package's settings, under "Manage access" or "Inherited access", untick **Inherit access from
+     repository**. A package linked to a repository normally takes its permissions from there, and while it does, this
+     repository's workflows can write to it whatever else is set.
+  3. Under "Manage Actions access", add this repository if it is not listed, and give it the **Read** role.
+  4. Check that the package is still public, and that the owner still has the Admin role.
 
 ### Reserved names
 
