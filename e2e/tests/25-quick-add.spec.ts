@@ -68,3 +68,31 @@ test('on a phone set to another time zone, a time typed into Quick Add is the ti
   await dialog.getByRole('button', { name: 'Add event' }).click();
   expect((await (await saved).json()).start).toBe('2030-01-14T09:30:00.000Z');
 });
+
+test('a line typed before the time at home is known is moved to it, and other changes are kept', async ({ server, newDevice }) => {
+  const { page } = await newDevice({ timezoneId: 'Asia/Tokyo' });
+  await setUpHousehold(page, server, madeUpPerson());
+  expect((await page.request.patch('/api/settings', { data: { timezone: 'Europe/London' } })).ok()).toBe(true);
+
+  let sendSettings = () => {};
+  const held = new Promise<void>((resolve) => (sendSettings = resolve));
+  await page.route('**/api/settings', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/calendar?new=1');
+  const dialog = page.getByRole('dialog', { name: 'New event' });
+  await dialog.getByLabel('Quick add: type the event in one line').fill('Dentist 14 January 2030 at 9:30am');
+  await expect(dialog.getByLabel('Start time')).toHaveValue('09:30');
+  await dialog.getByLabel('Title', { exact: true }).fill('Dentist, bring forms');
+  sendSettings();
+
+  const reading = dialog.getByRole('group', { name: 'What was understood' });
+  await expect(dialog.getByLabel('Start time')).toHaveValue('18:30');
+  await expect(reading.getByText('Mon 14 Jan 2030, 09:30')).toBeVisible();
+  await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Dentist, bring forms');
+
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/events'));
+  await dialog.getByRole('button', { name: 'Add event' }).click();
+  expect((await (await saved).json()).start).toBe('2030-01-14T09:30:00.000Z');
+});

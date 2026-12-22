@@ -227,6 +227,16 @@ export function withQuickAdd(d: Draft, parsed: QuickAddResult, fallback: Draft, 
   return next;
 }
 
+/**
+ * The time zone at home became known after a line was put into the form: move the times that came from the line.
+ * Times changed by hand since then are left alone, and so is everything else in the form.
+ */
+export function withZoneChange(d: Draft, parsed: QuickAddResult, fallback: Draft, before: QuickAddOptions['toDevice'], after: QuickAddOptions['toDevice']): Draft {
+  const when = ({ allDay, startDate, startTime, endDate, endTime }: Draft) => ({ allDay, startDate, startTime, endDate, endTime });
+  const filled = (toDevice: QuickAddOptions['toDevice']) => when(withQuickAdd(d, parsed, fallback, { previous: parsed, toDevice }));
+  return parsed.time && same(when(d), filled(before)) ? { ...d, ...filled(after) } : d;
+}
+
 /** The editor's repeat for what quick add understood ("every Monday" → weekly on Monday). `date` is the first day, at home. */
 function quickRepeat(r: QuickRepeat, date: string, base: RepeatState, until: string | null, count: number | null): RepeatState {
   const day = r.weekday ?? (isDayString(date) ? rruleWeekday(parseDay(date)) : 0);

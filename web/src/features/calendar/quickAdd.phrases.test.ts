@@ -229,6 +229,116 @@ describe('not understood: reported, never dropped', () => {
   });
 });
 
+/* A Monday, when the nearest Tuesday is still this week's. */
+const MONDAY = new Date(2026, 11, 14, 9, 0);
+const SATURDAY = new Date(2026, 11, 19, 10, 0);
+const tableAt = (name: string, now: Date, rows: Row[]) => describe(name, () => it.each(rows)('%s', (text, expected) => expect(parse(text, now)).toMatchObject(expected)));
+
+const halfDay = (text: string, time: string) => ({ unrecognised: [], notes: [{ kind: 'half-day' as const, text, time }] });
+table('a time and then a place', [
+  ['Dentist tomorrow at 3 at Mill Lane', { title: 'Dentist', date: '2026-12-19', time: '15:00', allDay: false, location: 'Mill Lane', ...halfDay('3', '15:00') }],
+  ['Football tomorrow at 3 at the park', { title: 'Football', time: '15:00', location: 'the park', ...halfDay('3', '15:00') }],
+  ['Football every Tuesday at 6 at the park', { title: 'Football', time: '18:00', repeat: { freq: 'weekly', weekday: 1 }, location: 'the park', ...halfDay('6', '18:00') }],
+  ['Football tomorrow at 10 in the park', { title: 'Football in the park', time: '10:00', ...halfDay('10', '10:00') }],
+  ['Car service tomorrow at 9 at Mill Road', { title: 'Car service', time: '09:00', location: 'Mill Road', ...halfDay('9', '09:00') }],
+  ['Car service every Tuesday at 9 at Mill Road', { time: '09:00', location: 'Mill Road', repeat: { freq: 'weekly', weekday: 1 } }],
+  ['Picnic tomorrow at 1530 at Victoria Park', { title: 'Picnic', time: '15:30', location: 'Victoria Park', ...clear }],
+  ['Picnic every Saturday at 1530 at Victoria Park', { time: '15:30', location: 'Victoria Park', repeat: { freq: 'weekly', weekday: 5 }, ...clear }],
+  ['Football at 3 tomorrow Victoria Park', { title: 'Football Victoria Park', time: '15:00' }],
+  ['Dinner at seven tomorrow at Mill Lane', { title: 'Dinner', time: '19:00', location: 'Mill Lane', ...halfDay('seven', '19:00') }],
+  ['Dinner at Seven Oaks tomorrow', { title: 'Dinner', time: null, location: 'Seven Oaks' }],
+  ['Meeting tomorrow at 10 Downing Street', { title: 'Meeting', time: null, location: '10 Downing Street', ...clear }],
+  ['Dentist tomorrow at 25:00 at Mill Road', { time: null, location: 'Mill Road', unrecognised: [{ text: '25:00', reason: 'time', field: 'time' }] }],
+]);
+
+tableAt('next week and later, typed on a Monday', MONDAY, [
+  ['Dentist Tuesday next week 3pm', { title: 'Dentist', date: '2026-12-22', time: '15:00', ...clear }],
+  ['Dentist next week Tuesday 3pm', { title: 'Dentist', date: '2026-12-22', ...clear }],
+  ['Dentist next week on Tuesday 3pm', { title: 'Dentist', date: '2026-12-22', ...clear }],
+  ['Dentist Tuesday 3pm next week', { title: 'Dentist', date: '2026-12-22', time: '15:00', ...clear }],
+  ['Dentist next Tuesday next week', { title: 'Dentist', date: '2026-12-22', ...clear }],
+  ['Dentist Friday next week', { title: 'Dentist', date: '2026-12-25', ...clear }],
+  ['Dentist Tuesday this week', { title: 'Dentist', date: '2026-12-15', ...clear }],
+  ['Camp Monday to Friday next week', { title: 'Camp', date: '2026-12-21', endDate: '2026-12-25', ...clear }],
+  ['Dentist two weeks on Tuesday', { title: 'Dentist', date: '2026-12-29', ...clear }],
+  ['Dentist a fortnight on Tuesday', { title: 'Dentist', date: '2026-12-29', ...clear }],
+  ['Dentist a week from Tuesday', { title: 'Dentist', date: '2026-12-22', unrecognised: [], notes: [{ kind: 'weeks-from', text: 'a week from Tuesday', date: '2026-12-22' }] }],
+  ['Away for a week from Tuesday', { title: 'Away', date: '2026-12-15', endDate: '2026-12-21', ...clear }],
+  ['Dentist 2 weeks today', { title: 'Dentist', date: '2026-12-28', ...clear }],
+  ['Dentist two weeks tomorrow', { title: 'Dentist', date: '2026-12-29', ...clear }],
+  ['Football every Saturday starting next week 9am', { title: 'Football', date: '2026-12-26', repeat: { freq: 'weekly', weekday: 5 }, ...clear }],
+  ["Plan next week's menu Tuesday", { title: "Plan next week's menu", date: '2026-12-15', ...clear }],
+]);
+
+describe('a day that was found, with words about another one left over', () => {
+  it.each<[string, string, string | null, Date?]>([
+    ['Dentist Tuesday after next', 'date: after next', '2026-12-15', MONDAY],
+    ['Football every Saturday from January 9am', 'date: from January', '2026-12-19', MONDAY],
+    ['Gym every Tuesday next week', 'date: next week', '2026-12-15', MONDAY],
+    ['Holiday 2 weeks Saturday', 'date: 2 weeks', '2026-12-19', MONDAY],
+    ['Party Saturday in January', 'date: in January', '2026-12-19', MONDAY],
+    ['Dentist 3 June next year', 'date: next year', '2027-06-03', MONDAY],
+    ['Dentist Tuesday this week', 'date: this week', '2026-12-22'], // typed on a Friday
+    ['Dentist last Tuesday 3pm', 'date: last Tuesday', null],
+  ])('%s', (text, reason, date, now = NOW) => {
+    const r = parse(text, now);
+    expect(said(r)).toEqual([reason]);
+    expect(r.date).toBe(date);
+  });
+});
+
+table("til, 'til and dots in a.m. and p.m.", [
+  ['Swimming Saturdays 9am til 5 March', { title: 'Swimming', date: '2026-12-19', time: '09:00', until: '2027-03-05', ...clear }],
+  ["Swimming Saturdays 9am 'til 5 March", { title: 'Swimming', date: '2026-12-19', until: '2027-03-05', ...clear }],
+  ['Football Saturday 10am til 12', { title: 'Football', time: '10:00', endTime: '12:00', ...clear }],
+  ['Party Saturday 9pm ’til midnight', { title: 'Party', time: '21:00', endTime: '00:00', ...clear }],
+  ['Party tomorrow from 4 til 6', { title: 'Party', time: '16:00', endTime: '18:00', ...halfDay('4 til 6', '16:00') }],
+  ['Nan staying tomorrow til Tuesday', { title: 'Nan staying', date: '2026-12-19', endDate: '2026-12-22' }],
+  ['Choir every Thursday til the end of term', { title: 'Choir', unrecognised: [{ text: 'til the end of term', reason: 'end', field: 'end' }] }],
+  ['Taxi 3p.m. tomorrow', { title: 'Taxi', time: '15:00', ...clear }],
+  ['Taxi 3 p.m. tomorrow', { title: 'Taxi', time: '15:00', ...clear }],
+  ['Taxi three p.m. tomorrow', { title: 'Taxi', time: '15:00', ...clear }],
+  ['Taxi half past 3 p. m. tomorrow', { title: 'Taxi', time: '15:30', ...clear }],
+  ['Party tomorrow 3p.m. to 5p.m.', { title: 'Party', time: '15:00', endTime: '17:00', ...clear }],
+  ['Party every Saturday from 3 p.m.', { title: 'Party', time: '15:00', repeat: { freq: 'weekly', weekday: 5 }, ...clear }],
+  // Reported as typed, so it can be found in the line.
+  ['Taxi 13 p.m. tomorrow', { time: null, unrecognised: [{ text: '13 p.m.', reason: 'time', field: 'time' }] }],
+]);
+
+table('two numbers that are, or may be, times', [
+  ['Swimming Saturday 0900-1000', { title: 'Swimming', time: '09:00', endTime: '10:00', ...clear }],
+  ['Class Saturday from 1530 to 1630', { title: 'Class', time: '15:30', endTime: '16:30', ...clear }],
+  ['Class Saturday 1530hrs to 1630hrs', { title: 'Class', time: '15:30', endTime: '16:30', ...clear }],
+  ['Reunion Saturday 2010-2015', { title: 'Reunion 2010-2015', time: null, unrecognised: [{ text: '2010-2015', reason: 'maybe-time', field: 'time' }] }],
+  ['Party for toddlers 3 to 5 Saturday', { time: null, unrecognised: [{ text: '3 to 5', reason: 'maybe-time', field: 'time' }] }],
+  ['Party Saturday from 3', { time: null, unrecognised: [{ text: 'from 3', reason: 'maybe-time', field: 'time' }] }],
+  ['Party tonight 10 to 2', { time: '19:00', unrecognised: [{ text: '10 to 2', reason: 'maybe-time', field: 'time' }] }],
+  ['Disco for ages 5-7 Saturday', { title: 'Disco for ages 5-7', time: null, ...clear }],
+]);
+
+tableAt('"for 6 weeks" is counted from the first event', SATURDAY, [
+  // 9 o'clock has gone, so it starts a week later and still happens six times: 26 Dec to 30 Jan.
+  ['Football every Saturday 9am for 6 weeks', { date: '2026-12-26', until: '2027-02-05', ...clear }],
+  ['Football every Saturday 11am for 6 weeks', { date: '2026-12-19', until: '2027-01-29', ...clear }],
+  ['Club every Monday from 5 January for 6 weeks', { date: '2027-01-11', until: '2027-02-21' }],
+  ['Vitamins every day 9am for 2 weeks', { date: '2026-12-20', until: '2027-01-02', count: null, ...clear }],
+  ['Vitamins every day 11am for 2 weeks', { date: null, until: null, count: 14, ...clear }],
+  ['Gym every week for 6 weeks', { date: null, unrecognised: [{ text: 'for 6 weeks', reason: 'duration', field: 'end' }] }],
+]);
+
+const early = (text: string, date: string, time: string) => ({ unrecognised: [], notes: [{ kind: 'early' as const, text, date, time }] });
+table('small hours at night', [
+  ['Night feed tomorrow night at 2', { title: 'Night feed', date: '2026-12-20', time: '02:00', ...early('2', '2026-12-20', '02:00') }],
+  ['Night out tomorrow night at 12', { title: 'Night out', date: '2026-12-20', time: '00:00', unrecognised: [], notes: [{ kind: 'midnight', text: '12', date: '2026-12-20' }] }],
+  ['Feed tonight at 2am', { date: '2026-12-19', time: '02:00', ...early('2am', '2026-12-19', '02:00') }],
+  ['Taxi tonight quarter to 12', { date: '2026-12-18', time: '23:45', ...clear }],
+  ['Feed every Friday night at 2 until 5 March', { date: '2026-12-19', time: '02:00', repeat: { freq: 'weekly', weekday: 5 }, until: '2027-03-06' }],
+  ['Feed every night at 2', { date: '2026-12-19', time: '02:00', repeat: { freq: 'daily' }, ...clear }],
+  // The time does not suit the part of the day, so it is pointed out.
+  ['Taxi tomorrow night at 5', { time: '17:00', ...halfDay('5', '17:00') }],
+  ['Lunch tomorrow evening at 12', { time: '12:00', ...halfDay('12', '12:00') }],
+]);
+
 it('leaves ordinary titles alone', () => {
   for (const title of ['Walk through the woods', 'Year 6 trip', 'Fly to Rome', 'Look at new kitchens', '5-a-side', 'Under 8s 3-2 cup', 'Watch 24 hours in A&E', 'Buy 2 pizzas']) {
     expect(parse(title)).toEqual({ title, date: null, endDate: null, time: null, endTime: null, allDay: false, repeat: null, until: null, count: null, memberIds: [], everyone: false, location: '', unrecognised: [], notes: [] });
@@ -237,7 +347,7 @@ it('leaves ordinary titles alone', () => {
 
 it('copes with anything typed: real dates and times only, and never an error', () => {
   const word = fc.constantFrom(
-    'every', 'other', 'Monday', 'Tue', 'to', '-', 'until', 'from', '3', '31', '15th', 'Feb', '3/4', '29 Feb', '4pm', '3:30', 'half', 'past', 'two', 'noon', 'midnight', 'tonight', 'next',
+    'every', 'other', 'Monday', 'til', 'p.m.', '0900-1000', 'night', 'last', 'fortnight', 'today', 'Tue', 'to', '-', 'until', 'from', '3', '31', '15th', 'Feb', '3/4', '29 Feb', '4pm', '3:30', 'half', 'past', 'two', 'noon', 'midnight', 'tonight', 'next',
     'week', 'for', 'with', 'Sam', 'and', 'at', '@', 'Hall', 'weeks', 'times', 'except', 'the', 'first', 'of', 'month', 'morning', 'all day', 'between', 'in', ',', '.', '’s', '2027',
   );
   fc.assert(

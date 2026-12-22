@@ -1,6 +1,6 @@
 /** Quick add on the household's clock: another time zone on the device, and the nights the clocks change. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { draftToInput, newDraft, withQuickAdd, type Draft } from './editorModel';
+import { draftToInput, newDraft, withQuickAdd, withZoneChange, type Draft } from './editorModel';
 import { homeInstant, homeNow, homeToDevice, homeWall } from './homeTime';
 import { parseQuickAdd, type QuickPerson } from './quickAdd';
 import { readQuickAdd } from './quickAddSummary';
@@ -68,6 +68,18 @@ describe.each([LONDON, 'UTC', 'America/New_York', 'Pacific/Auckland'])('on a dev
       const { reading } = type('Dentist Tuesday 3:30pm', '2026-07-10T09:00:00Z', 'Asia/Tokyo');
       expect(reading.rows).toEqual([{ label: 'When', value: 'Tue 14 Jul 2026, 15:30' }]);
       expect(reading.notes.join(' ')).toContain('not on your home’s time (Asia/Tokyo)');
+    });
+    it('is moved when the zone at home is only known after it was typed, unless the time was changed by hand', () => {
+      const blank = newDraft({}, new Date('2026-07-10T09:00:00Z'));
+      const parsed = parseQuickAdd('Dentist for Sam 14 July 3:30pm to 4pm', new Date(2026, 6, 10, 9, 0), 1, { people: PEOPLE });
+      const early = (w: { day: string; time: string }) => homeToDevice(w);
+      const known = (w: { day: string; time: string }) => homeToDevice(w, 'Asia/Tokyo');
+      const typed = { ...withQuickAdd(blank, parsed, blank, { toDevice: early }), title: 'Dentist, by hand', memberIds: ['mia'], location: 'Home' };
+      const moved = withZoneChange(typed, parsed, blank, early, known);
+      expect(draftToInput(moved)).toMatchObject({ title: 'Dentist, by hand', memberIds: ['mia'], location: 'Home', start: '2026-07-14T06:30:00.000Z', end: '2026-07-14T07:00:00.000Z' });
+      const byHand = { ...typed, startTime: '14:00' };
+      expect(withZoneChange(byHand, parsed, blank, early, known)).toBe(byHand);
+      expect(readQuickAdd(parsed, byHand, fmt, { zone: 'Asia/Tokyo' }).notes.join(' ')).not.toContain('The time typed was read');
     });
     it('says when the clocks change under a time', () => {
       const spring = type('Flight 28 March 1:30am', '2027-03-01T09:00:00Z');

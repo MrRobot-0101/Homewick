@@ -59,8 +59,10 @@ export interface QuickNote {
     | 'evening' // "tonight" with no time
     | 'no-time' // "Tuesday morning" with no time
     | 'midnight'
+    | 'early' // "tomorrow night at 2"
     | 'overnight' // the end is on the next day
     | 'next' // "next Friday" when there is a nearer Friday
+    | 'weeks-from' // "2 weeks from Saturday"
     | 'today' // "Tuesday", typed on a Tuesday
     | 'other-day' // "Monday club Tuesday"
     | 'day-first' // 3/4
@@ -142,11 +144,20 @@ const clock = (total: number) => `${pad(Math.floor((((total % 1440) + 1440) % 14
 
 /* ───────── Times ───────── */
 
-type PartOfDay = 'morning' | 'afternoon' | 'evening';
+type PartOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
+/** Up to this time, "at night" is after midnight. */
+const NIGHT_ENDS = 5 * 60;
+/** Whether a time is one people would call by that part of the day. */
+const FITS: Record<PartOfDay, (m: number) => boolean> = {
+  morning: (m) => m < 720,
+  afternoon: (m) => m >= 720 && m < 1080,
+  evening: (m) => m >= 1020,
+  night: (m) => m >= 1080 || m < NIGHT_ENDS,
+};
 
 /**
  * Resolve an hour with an optional am/pm. Bare hours lean towards the daytime: "at 3" is 15:00, "at 9" is 09:00.
- * "in the morning" or "tonight" settles it.
+ * "in the morning" or "tonight" settles it. At night, 12 is midnight and 1 to 4 are the early hours.
  */
 function toTime(hourText: string, minuteText: string | undefined, meridiem: string | undefined, bare = false, part: PartOfDay | null = null): string | null {
   let h = numberOf(hourText);
@@ -160,7 +171,8 @@ function toTime(hourText: string, minuteText: string | undefined, meridiem: stri
   } else {
     if (h > 23) return null;
     // "at 3" or "3:30" with no am/pm almost always means the afternoon; a leading zero ("03:30") is taken literally.
-    if (bare && h >= 1 && h <= 11 && !hourText.startsWith('0') && (part ? part !== 'morning' : h <= 7)) h += 12;
+    if (bare && part === 'night' && (h === 12 || (h >= 1 && h * 60 < NIGHT_ENDS))) h %= 12;
+    else if (bare && h >= 1 && h <= 11 && !hourText.startsWith('0') && (part ? part !== 'morning' : h <= 7)) h += 12;
   }
   return `${pad(h)}:${pad(m)}`;
 }
@@ -244,7 +256,7 @@ const AT = {
   firstOfTwo: new RegExp(`(\\d{1,2})${ORD}?(?=\\s*[-–—]\\s*\\d|\\s+(?:to|and|through|thru)\\s+)`, 'iy'),
   bareDay: new RegExp(`(\\d{1,2})${ORD}?\\b(?!\\s*[:.\\/]\\d|\\s*[ap]m)`, 'iy'),
   time: /,?\s*(?:(?:at|from|by)\s+|@\s*)?(?:(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)|(\d{1,2}):(\d{2})|(?:12\s+)?(noon|midday|midnight))\b/iy,
-  join: /\s*[-–—]\s*|\s+(to|and|through|thru|until|till)\s+(?:the\s+)?/iy,
+  join: /\s*[-–—]\s*|\s+(to|and|through|thru|until|till|til)\s+(?:the\s+)?/iy,
 };
 function matchAt(re: RegExp, text: string, at: number): RegExpExecArray | null {
   re.lastIndex = at;
@@ -332,7 +344,9 @@ const JUST_GONE = 60;
 
 export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsOn: WeekStart = 1, context: QuickContext = {}): QuickAddResult {
   const today = startOfDay(now);
-  let rest = ` ${input.normalize('NFC').slice(0, QUICK_ADD_MAX).replace(/\s+/g, ' ')} `;
+  const typed = ` ${input.normalize('NFC').slice(0, QUICK_ADD_MAX).replace(/\s+/g, ' ')} `;
+  // "3 p.m." is 3pm, and "'til" is til.
+  let rest = typed.replace(new RegExp(`(\\d|\\b(?:${NUMBER_RE}|clock)) ?([ap])(?:\\. ?| )m\\b\\.?`, 'gi'), '$1 $2m').replace(/ ['’]til\b/gi, ' til');
   const unrecognised: QuickUnrecognised[] = [];
   const notes: QuickNote[] = [];
   const found = {
@@ -355,10 +369,21 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     return true;
   };
   const report = (text: string, reason: QuickUnrecognised['reason'], field: QuickUnrecognised['field']) => {
-    const clean = tidy(text);
+    // As typed, so it can be found in the line: "3 p.m." again, not "3 pm".
+    const plain = tidy(text);
+    const dotted = typed.includes(plain) ? null : new RegExp(plain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ ?([ap])m\b/gi, ' ?$1[. ]*m\\.?'), 'i').exec(typed);
+    const clean = dotted ? tidy(dotted[0]) : plain;
     if (clean && !unrecognised.some((u) => u.text === clean)) unrecognised.push({ text: clean, reason, field });
     return true;
   };
+
+  /** "Tuesday next week": that day in the week after this one. */
+  const inNextWeek = (target: number) => {
+    const start = addDays(startOfWeek(today, { weekStartsOn }), 7);
+    return addDays(start, (target - start.getDay() + 7) % 7);
+  };
+  const NEXT_WEEK = "next\\s+week\\b(?!['’])";
+  const takeNextWeek = () => take(new RegExp(`\\b(?:in\\s+)?${NEXT_WEEK}`, 'i'), () => true, DATE_GAP);
 
   /* Who. Read first, so "for May" is a person before May is a month. */
   const who = findPeople(rest, context.people ?? [], context.me);
@@ -372,7 +397,7 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   // The end of a series: "until 12 February", "till 3/2", "ending 12th Feb 2027". It is read before the first date so it cannot become one.
   let untilText = '';
   let untilRef: DateRef | null = null;
-  take(new RegExp(`\\b(?:until|till|through|ending(?:\\s+on)?|finishing(?:\\s+on)?|up\\s+to|last\\s+one\\s+(?:on|is))\\s+(?:on\\s+)?(?:the\\s+)?${DATE_TEXT}`, 'i'), (m) => {
+  take(new RegExp(`\\b(?:until|till|til|through|ending(?:\\s+on)?|finishing(?:\\s+on)?|up\\s+to|last\\s+one\\s+(?:on|is))\\s+(?:on\\s+)?(?:the\\s+)?${DATE_TEXT}`, 'i'), (m) => {
     untilText = tidy(m[0]);
     untilRef = readDate(m);
     return true;
@@ -403,6 +428,12 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
       const ends = resolveSpan(span.first, span.last);
       if (ends) {
         cut();
+        // "Monday to Friday next week"
+        if (span.first.kind === 'weekday' && !span.first.which && takeNextWeek()) {
+          const shift = differenceInCalendarDays(inNextWeek(span.first.weekday), ends[0]);
+          ends[0] = addDays(ends[0], shift);
+          ends[1] = addDays(ends[1], shift);
+        }
         [found.date, found.endDate] = ends;
         if (span.times) [found.time, found.endTime] = span.times;
         for (const [ref, date] of [[span.first, ends[0]], [span.last, ends[1]]] as const) checkDay(ref, date, spanText);
@@ -413,7 +444,7 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   // "until the end of term", "until Easter": an end was asked for but is not one we can read. A time ("until 4pm", "until noon") is left for the time rules.
   if (!untilRef) {
     take(
-      new RegExp(`\\b(?:until|till|ending(?:\\s+on)?|finishing(?:\\s+on)?|up\\s+to|last\\s+one\\s+(?:on|is))\\s+(?!\\d|noon\\b|midday\\b|midnight\\b|@|${SPOKEN}|(?:${HOUR_RE})\\s+o['’]?clock)(?:(?!\\s+(?:(?:at|@)\\s*\\d|\\d{1,2}(?::\\d{2}|\\s*[ap]m)|every\\b|each\\b|(?:on\\s+)?(?:${DAY_RE})\\b))[^,;.${GAPS}])+`, 'i'),
+      new RegExp(`\\b(?:until|till|til|ending(?:\\s+on)?|finishing(?:\\s+on)?|up\\s+to|last\\s+one\\s+(?:on|is))\\s+(?!\\d|noon\\b|midday\\b|midnight\\b|@|${SPOKEN}|(?:${HOUR_RE})\\s+o['’]?clock)(?:(?!\\s+(?:(?:at|@)\\s*\\d|\\d{1,2}(?::\\d{2}|\\s*[ap]m)|every\\b|each\\b|(?:on\\s+)?(?:${DAY_RE})\\b))[^,;.${GAPS}])+`, 'i'),
       (m) => report(m[0], 'end', 'end'),
     );
   }
@@ -445,7 +476,7 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   };
   const andDays = (day: string) => `(?:${day})\\b\\.?(?:(?:\\s*,\\s*(?:and\\s+)?|\\s*[&/+]\\s*|\\s+and\\s+)(?:every\\s+|on\\s+)?(?:${day})\\b\\.?)*`;
   const every = (what: string) => new RegExp(`\\b(?:on\\s+)?(?:every|each)\\s+${what}\\b`, 'i');
-  const PART_WORD: Record<string, PartOfDay> = { morning: 'morning', afternoon: 'afternoon', evening: 'evening', night: 'evening', tonight: 'evening', nightly: 'evening' };
+  const PART_WORD: Record<string, PartOfDay> = { morning: 'morning', afternoon: 'afternoon', evening: 'evening', night: 'night', tonight: 'night', nightly: 'night' };
   const setPart = (word: string) => {
     found.part = PART_WORD[word.toLowerCase()];
     found.partText = word;
@@ -543,10 +574,21 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   // Relative days.
   if (!found.date) {
     const offset = (days: number) => Boolean((found.date = addDays(today, days)));
-    take(/\b(?:on\s+)?(?:the\s+)?day\s+after\s+tomorrow\b/i, () => offset(2), DATE_GAP) ||
-      take(new RegExp(`\\b(?:a\\s+week\\s+(?:on\\s+)?(today|tomorrow|${DAY_RE})|(?:on\\s+)?(today|tomorrow|${DAY_RE})\\s+week)\\b(?!\\s*(?:end|day))`, 'i'), (m) => {
-        const word = (m[1] ?? m[2]).toLowerCase();
-        return offset(7 + (word === 'today' ? 0 : word === 'tomorrow' ? 1 : (dayOf(word) - today.getDay() + 7) % 7 || 7));
+    const inWeeks = (weeks: number, day: string) => {
+      const word = day.toLowerCase();
+      return offset(7 * weeks + (word === 'today' ? 0 : word === 'tomorrow' ? 1 : (dayOf(word) - today.getDay() + 7) % 7 || 7));
+    };
+    // "Tuesday next week", "next week on Tuesday"
+    take(new RegExp(`\\b(?:(?:on\\s+)?(?:next\\s+)?(${DAY_RE})\\b\\.?,?\\s+${NEXT_WEEK}|(?:in\\s+)?${NEXT_WEEK},?\\s+(?:on\\s+)?(${DAY_RE})\\b\\.?)`, 'i'), (m) => Boolean((found.date = inNextWeek(dayOf(m[1] ?? m[2])))), DATE_GAP) ||
+      take(/\b(?:on\s+)?(?:the\s+)?day\s+after\s+tomorrow\b/i, () => offset(2), DATE_GAP) ||
+      take(new RegExp(`\\b(?:on\\s+)?(today|tomorrow|${DAY_RE})\\s+week\\b(?!\\s*(?:end|day))`, 'i'), (m) => inWeeks(1, m[1]), DATE_GAP) ||
+      // "a week on Tuesday", "2 weeks today", "a fortnight from Friday". "For 2 weeks from Friday" is how long instead.
+      take(new RegExp(`\\b(for\\s+(?:about\\s+)?)?(?:(a|${NUMBER_RE})\\s+weeks?|(?:a\\s+)?(fortnight))\\s+(?:(on\\s+|from\\s+)?(today|tomorrow|${DAY_RE}))\\b(?!\\s*(?:end|day))`, 'i'), (m) => {
+        const weeks = m[3] ? 2 : m[2].toLowerCase() === 'a' ? 1 : numberOf(m[2]);
+        // "2 weeks Saturday" could be how long.
+        if (m[1] || weeks < 1 || (weeks > 1 && !m[4] && !/^to/i.test(m[5])) || !inWeeks(weeks, m[5])) return false;
+        if (/^from/i.test(m[4] ?? '')) notes.push({ kind: 'weeks-from', text: tidy(m[0]), date: dayKey(found.date!) });
+        return true;
       }, DATE_GAP) ||
       take(new RegExp(`\\bin\\s+(a|${NUMBER_RE})\\s+(days?|weeks?|fortnight)(?:['’]?\\s+time)?\\b`, 'i'), (m) => {
         const n = m[1].toLowerCase() === 'a' ? 1 : numberOf(m[1]);
@@ -561,10 +603,16 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   // "every Monday" with no other date starts on the next Monday (today if it is Monday).
   const startsOnRepeatDay = !found.date && repeatDays.length > 0;
   const nextOf = (from: Date) => addDays(from, Math.min(...repeatDays.map((d) => (d - from.getDay() + 7) % 7)));
-  if (startsOnRepeatDay) found.date = nextOf(today);
+  if (startsOnRepeatDay) {
+    // "every Saturday starting next week"
+    const later = take(new RegExp(`\\b(?:starting|beginning|from)\\s+(?:from\\s+)?${NEXT_WEEK}`, 'i'), () => true, DATE_GAP);
+    found.date = nextOf(later ? inNextWeek(weekStartsOn) : today);
+  }
 
   let bareWeekday: string | null = null;
   if (!found.date) {
+    // "last Tuesday" has gone, so it is not the Tuesday to come.
+    take(new RegExp(`\\b(?:on\\s+)?last\\s+(?:${DAY_RE})\\b\\.?`, 'i'), (m) => report(m[0], 'date', 'start'));
     const onDay = (m: RegExpExecArray) => {
       found.date = weekdayDate(dayOf(m[2]), m[1]?.toLowerCase(), m[0]);
       if (!m[1]) bareWeekday = tidy(m[0]).replace(/^on\s+/i, '');
@@ -574,11 +622,17 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     take(new RegExp(`\\b(?:on\\s+)?(next|this)\\s+(${DAY_RE})\\b\\.?`, 'i'), onDay, DATE_GAP) ||
       take(new RegExp(`\\bon\\s+()(${DAY_RE})\\b\\.?`, 'i'), onDay, DATE_GAP) ||
       take(new RegExp(`\\b()(${DAY_RE})\\b\\.?`, 'i'), onDay, DATE_GAP);
+    const day = found.date as Date | null;
+    // "Tuesday 3pm next week", with something in between.
+    if (bareWeekday && day && takeNextWeek()) {
+      found.date = inNextWeek(day.getDay());
+      bareWeekday = null;
+    } else if (day && day < inNextWeek(weekStartsOn)) take(/\bthis\s+week(?:end)?\b(?!['’])/i, () => true, DATE_GAP);
   }
   if (!found.date) {
-    take(/\bnext\s+week\b/i, (m) => {
+    take(/\b(?:(?:starting|beginning|from|in)\s+)?next\s+week\b/i, (m) => {
       found.date = addDays(today, 7);
-      notes.push({ kind: 'next', text: tidy(m[0]), date: dayKey(found.date) });
+      notes.push({ kind: 'next', text: 'next week', date: dayKey(found.date) });
       return true;
     }, DATE_GAP);
   }
@@ -599,13 +653,16 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     if (!time) return false;
     found.time = time;
     found.timeText = tidy(text);
-    if (either && !part) notes.push({ kind: 'half-day', text: found.timeText.replace(/^(?:at|from|between)\s+|^@\s*/i, ''), time });
+    if (either && !(part && FITS[part](minutes(time)))) notes.push({ kind: 'half-day', text: found.timeText.replace(/^(?:at|from|between)\s+|^@\s*/i, ''), time });
     if (time === '00:00' && !/^(?:at\s+|@\s*)?0/.test(found.timeText)) midnight = found.timeText.replace(/^at\s+|^@\s*/i, '');
     return true;
   };
   const NOT_TIME = `(?!\\s*(?:[-–]?\\s*(?:years?|yrs?|month)\\b|people|kids|children|guests|players|km\\b|miles?\\b|kg\\b|%))`;
   // "at 10 Downing Street" is an address, and "5-a-side" a game.
-  const NOT_ADDRESS = "(?!-[a-z])(?!\\s+(?:[\\p{L}'’]+\\s+){1,3}(?:street|st|road|rd|avenue|ave|lane|ln|close|drive|way|court|gardens|place|crescent|terrace|square|hill|park|row|grove)\\b)";
+  // A small word cannot be part of the name: "at 3 at Mill Lane" and "at 10 in the park" are a time and then a place.
+  const SMALL = 'at|in|on|by|near|the|up|to|for|with|from|and|then|over|down|until|till|til|before|after|opposite|behind|outside|inside|via|past|next';
+  const NOT_ADDRESS = `(?!-[a-z])(?! +(?:(?!(?:${SMALL})\\b)[\\p{L}'’]+ +){1,3}(?:street|st|road|rd|avenue|ave|lane|ln|close|drive|way|court|gardens|place|crescent|terrace|square|hill|park|row|grove)\\b)`;
+  const CLOCK4 = '([01]\\d|2[0-3])([0-5]\\d)';
   const SPOKEN_START = new RegExp(`\\b(?:(?:at|from)\\s+)?${SPOKEN}`, 'i');
 
   if (!found.time) {
@@ -613,7 +670,7 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     take(SPOKEN_START, (m) => setTime(spokenTime(m.slice(1), lean), m[0], !m[4]), TIME_GAP) ||
       take(new RegExp(`\\b(?:(?:at|from)\\s+)?(${HOUR_RE})\\s+o['’]?clock(?:\\s*(am|pm))?\\b`, 'i'), (m) => numberOf(m[1]) >= 1 && numberOf(m[1]) <= 12 && setTime(toTime(m[1], undefined, m[2], true, lean), m[0], !m[2]), TIME_GAP) ||
       // Numeric times. Ranges first: "3-4pm", "3pm to 4:30pm", "15:00-16:15", "from 9 to 11am", "between 2 and 4".
-      take(new RegExp(`\\b(?:(from|between|at)\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\s*(-|–|—|to|until|till|and)\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\b${NOT_TIME}`, 'i'), (m) => {
+      take(new RegExp(`\\b(?:(from|between|at)\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\s*(-|–|—|to|until|till|til|and)\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\b${NOT_TIME}`, 'i'), (m) => {
         const [text, lead, h1, m1, mer1, join, h2, m2, mer2] = m;
         if ((join.toLowerCase() === 'and') !== (lead?.toLowerCase() === 'between')) return false;
         if (!mer1 && !mer2 && !lead && !m1 && !m2) return false; // "12-14" is more likely ages or a score
@@ -636,16 +693,26 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
         found.endTime = end;
         return true;
       }, TIME_GAP) ||
-      take(/\b(?:(?:at|from)\s+|@\s*)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i, (m) => setTime(toTime(m[1], m[2], m[3]), m[0], false), TIME_GAP) ||
+      // "0900-1000", "from 1530 to 1630". "2010-2015" is more likely two years, so it needs a word before it or "hrs" after it.
+      take(new RegExp(`\\b(?:(from|between|at)\\s+)?${CLOCK4}\\s*(?:h(?:ou)?rs?)?\\s*(-|–|—|to|until|till|til|and)\\s*${CLOCK4}(?![\\d-])(\\s*h(?:ou)?rs?\\b)?`, 'i'), (m) => {
+        const [text, lead, h1, m1, join, h2, m2, hrs] = m;
+        if ((join.toLowerCase() === 'and') !== (lead?.toLowerCase() === 'between')) return false;
+        if (!lead && !hrs && (!(found.date || freq()) || (/^(?:19|20)/.test(h1) && /^(?:19|20)/.test(h2)))) return false;
+        found.endTime = `${h2}:${m2}`;
+        return setTime(`${h1}:${m1}`, text, false);
+      }, TIME_GAP) ||
+      take(new RegExp(`\\b(?:(?:at|from)\\s+|@\\s*)?(${HOUR_RE})(?:[:.](\\d{2}))?\\s*(am|pm)\\b`, 'i'), (m) => setTime(toTime(m[1], m[2], m[3]), m[0], false), TIME_GAP) ||
       take(/(?:\b(?:at|from)\s+|@\s*|\b)(\d{1,2}):(\d{2})\b/i, (m) => setTime(toTime(m[1], m[2], undefined, true, lean), m[0], eitherHalf(m[1])), TIME_GAP) ||
       take(new RegExp(`(?:\\b(?:at|from)\\s+|@\\s*)([01]\\d|2[0-3])([0-5]\\d)\\b${NOT_ADDRESS}|\\b([01]\\d|2[0-3])([0-5]\\d)\\s*h(?:ou)?rs?\\b`, 'iu'), (m) => setTime(toTime(m[1] ?? m[3], m[2] ?? m[4], undefined), m[0], false), TIME_GAP) ||
       take(new RegExp(`(?:\\bat\\s+|@\\s*)(\\d{1,2})(?:\\.(\\d{2}))?\\b(?!\\s*${ORD}\\b)${NOT_ADDRESS}${NOT_TIME}`, 'iu'), (m) => setTime(toTime(m[1], m[2], undefined, true, lean), m[0], eitherHalf(m[1])), TIME_GAP) ||
+      // "Dinner at seven tomorrow"
+      take(new RegExp(`\\bat\\s+(${Object.keys(NUMBERS).join('|')})(?=\\s*(?:$|[,;${GAPS}])| (?:${SMALL})\\b)`, 'i'), (m) => setTime(toTime(m[1], undefined, undefined, true, lean), m[0], true), TIME_GAP) ||
       take(new RegExp(`(?:^|\\s)(\\d{1,2})\\.([0-5]\\d)(?![\\d.])(?!\\s*(?:g|m|cm|litres?)\\b)${NOT_TIME}`, 'i'), (m) => setTime(toTime(m[1], m[2], undefined, true, lean), m[0], eitherHalf(m[1])), TIME_GAP) ||
       take(/\b(?:(?:at|from)\s+)?(?:12\s+)?(noon|midday|midnight)\b/i, (m) => setTime(m[1].toLowerCase() === 'midnight' ? '00:00' : '12:00', m[0], false), TIME_GAP);
   }
   // The end after a start already read: "8pm to midnight", "noon to 3", "half past two to quarter to four".
   if (found.time && !found.endTime) {
-    take(new RegExp(`${TIME_GAP}\\s*(?:-|–|—|to|until|till)\\s*(?:${SPOKEN}|(?:12\\s+)?(noon|midday|midnight)\\b|(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*(am|pm))?\\b${NOT_TIME})`, 'i'), (m) => {
+    take(new RegExp(`${TIME_GAP}\\s*(?:-|–|—|to|until|till|til)\\s*(?:${SPOKEN}|(?:12\\s+)?(noon|midday|midnight)\\b|(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*(am|pm))?\\b${NOT_TIME})`, 'i'), (m) => {
       const start = found.time!;
       if (m[5]) found.endTime = m[5].toLowerCase() === 'midnight' ? '00:00' : '12:00';
       else if (m[6]) found.endTime = m[8] ? toTime(m[6], m[7], m[8]) : endAfter(start, m[6], m[7]);
@@ -659,33 +726,37 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
 
   /* How long: "for 45 minutes", "for 3 days", "for 6 weeks" of a repeat, "10 times". */
   let count: number | null = null;
-  let lastDay: Date | null = null;
+  /** "for 6 weeks", in days. The last day follows once the first one is settled. */
+  let length: { days: number; text: string } | null = null;
   take(new RegExp(`\\bfor\\s+(?:about\\s+)?(?:(half\\s+an)|(an?)|(${NUMBER_RE})(?:\\.(\\d))?)\\s+(minutes?|mins?|hours?|hrs?|days?|nights?|weeks?)\\b(\\s+and\\s+a\\s+half\\b)?`, 'i'), (m) => {
     const n = (m[1] ? 0.5 : m[2] ? 1 : numberOf(m[3]) + (m[4] ? Number(m[4]) / 10 : 0)) + (m[6] ? 0.5 : 0);
     const unit = m[5].toLowerCase();
     if (/^[mh]/.test(unit)) {
-      const length = Math.round(n * (unit.startsWith('m') ? 1 : 60));
-      if (!found.time || found.endTime || found.endDate || length < 1 || length >= 1440) return report(m[0], 'duration', 'time');
-      found.endTime = clock(minutes(found.time) + length);
+      const long = Math.round(n * (unit.startsWith('m') ? 1 : 60));
+      if (!found.time || found.endTime || found.endDate || long < 1 || long >= 1440) return report(m[0], 'duration', 'time');
+      found.endTime = clock(minutes(found.time) + long);
       return true;
     }
     const days = Math.round(n * (unit.startsWith('week') ? 7 : 1)) + (unit.startsWith('night') ? 1 : 0);
-    if (!found.date || found.endDate || days < 1 || days > LONGEST_SPAN) return report(m[0], 'duration', freq() ? 'end' : 'last-day');
-    lastDay = addDays(found.date, days - 1);
+    if ((!found.date && !freq()) || found.endDate || days < 1 || days > LONGEST_SPAN) return report(m[0], 'duration', freq() ? 'end' : 'last-day');
+    length = { days, text: m[0] };
     return true;
   });
   if (freq()) take(new RegExp(`\\b(?:for\\s+)?(${NUMBER_RE})\\s+(?:times|sessions|lessons|classes)\\b`, 'i'), (m) => Boolean((count = numberOf(m[1]) || null)));
 
   /* Settle the day. */
   const reads = repeat as QuickRepeat | null;
+  const timeGiven = found.time !== null;
   if (!found.time && !found.allDay && found.part && !found.endDate) {
-    if (found.part === 'evening') {
+    if (found.part === 'evening' || found.part === 'night') {
       found.time = '19:00';
       notes.push({ kind: 'evening', text: found.partText, time: '19:00' });
     } else notes.push({ kind: 'no-time', text: found.partText });
   }
   // "Football at 10 on Saturday" typed on Saturday afternoon means next Saturday, not this morning.
-  const gone = (d: Date) => d.getTime() === today.getTime() && found.time !== null && minutes(found.time) <= now.getHours() * 60 + now.getMinutes();
+  // The early hours of "Friday night" are on Saturday. (A repeat with no day named, "every night at 2", needs no moving.)
+  const nextMorning = (found.part === 'night' ? found.time !== null && minutes(found.time) < NIGHT_ENDS : found.part === 'evening' && midnight !== '') && !found.endDate && !(length && !reads) && (repeatDays.length > 0 || (!reads && found.date !== null));
+  const gone = (d: Date) => !nextMorning && d.getTime() === today.getTime() && found.time !== null && minutes(found.time) <= now.getHours() * 60 + now.getMinutes();
   if (bareWeekday && found.date && gone(found.date)) found.date = addDays(found.date, 7);
   else if (bareWeekday && found.date?.getTime() === today.getTime()) notes.push({ kind: 'today', text: bareWeekday, date: dayKey(today) });
   if (startsOnRepeatDay && gone(found.date!)) found.date = nextOf(addDays(today, 1));
@@ -706,9 +777,14 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     else while (found.date.getDay() === 0 || found.date.getDay() === 6) found.date = addDays(found.date, 1);
     if (found.date > typed) notes.push({ kind: 'moved', text: dayKey(typed), date: dayKey(found.date) });
   }
+  if (nextMorning) {
+    found.date = addDays(found.date!, 1);
+    repeatDays = repeatDays.map((d) => (d + 1) % 7);
+    if (!midnight) notes.push({ kind: 'early', text: found.timeText.replace(/^at\s+|^@\s*/i, ''), date: dayKey(found.date), time: found.time! });
+  }
   // Midnight tonight is the start of tomorrow.
   if (midnight) {
-    if (!reads && !found.endDate && (!found.date || found.date.getTime() === today.getTime())) found.date = addDays(today, 1);
+    if (!nextMorning && !reads && !found.endDate && (!found.date || found.date.getTime() === today.getTime())) found.date = addDays(today, 1);
     if (found.date) notes.push({ kind: 'midnight', text: midnight, date: dayKey(found.date) });
   }
   // A day with no time is an all-day event, as the form shows.
@@ -734,11 +810,18 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
     else if (!finalRepeat) report(untilText, 'end-without-repeat', 'end');
     else if (end < from) report(untilText, 'end-before-start', 'end');
     else {
-      until = dayKey(end);
+      until = dayKey(nextMorning ? addDays(end, 1) : end);
       checkDay({ ...ref, slash: false, year: String(end.getFullYear()) }, end, untilText);
     }
   }
-  const second = found.endDate ?? (lastDay as Date | null);
+  const long = length as { days: number; text: string } | null;
+  if (long && !found.date) {
+    // "every day for 2 weeks" starts on the day the form has, so it is counted instead: 14 times.
+    const times = reads?.freq === 'daily' ? long.days : reads?.freq === 'weekdays' && long.days % 7 === 0 ? (long.days / 7) * 5 : 0;
+    if (times) count ??= times;
+    else report(long.text, 'duration', 'end');
+  }
+  const second = found.endDate ?? (long && found.date ? addDays(found.date, long.days - 1) : null);
   if (oftenRepeats && second) {
     found.endDate = null;
     if (!until && second >= from) until = dayKey(second);
@@ -757,9 +840,12 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
 
   /* Where, then anything left that looks like a day, a time or a repeat. */
   // "Party Saturday 3 to 5": probably a time, but it could be ages. It stays in the title.
-  if (!found.time) {
+  if (!timeGiven) {
     const maybe = new RegExp(`${DATE_GAP}\\s*((?:[01]\\d|2[0-3])[0-5]\\d|\\d{1,2}(?:\\s*(?:-|–|—|to)\\s*\\d{1,2})?)(?=\\s*(?:$|[,;${GAPS}]|(?:at|with|for)\\s))`, 'i').exec(rest);
+    // "ages 5-7" and "Year 3-4" are not times.
+    const range = new RegExp(`(\\b(?:ages?|aged|years?|class|classes|pages?|chapters?|under|over|score|weeks?|rooms?)\\s+)?\\b(?:(?:from|between|at)\\s+(?:1?\\d|2[0-4])(?:\\s*(?:-|–|—|to|until|till|til|and)\\s*\\d{1,4}(?:[:.]\\d{2})?)?|(?:\\d{1,2}(?:[:.]\\d{2})?\\s*(?:-|–|—|to|until|till|til)\\s*\\d{1,2}(?:[:.]\\d{2})?|${CLOCK4}\\s*(?:-|–|—|to|until|till|til)\\s*${CLOCK4}))\\b(?![-:.]?\\d)${NOT_ADDRESS}${NOT_TIME}(?!${ORD})`, 'iu').exec(rest);
     if (maybe) report(maybe[1], 'maybe-time', 'time');
+    else if (range && !range[1] && (found.date || freq())) report(range[0], 'maybe-time', 'time');
   }
   const { location, rest: afterPlace, when } = takePlace(rest, GAPS);
   if (when) report(when, 'time', 'time');
@@ -772,7 +858,11 @@ export function parseQuickAdd(input: string, now: Date = new Date(), weekStartsO
   left(/\b\d{1,2}(?::\d{2}(?:\s*[ap]m)?|(?:\.\d{2})?\s*(?:[ap]m|-?ish))\b/i, 'time', 'time');
   if (!found.date) {
     left(/\b(?:(?:this|next)\s+(?:weekend|month|year|term|summer|spring|autumn|winter)|(?:at\s+)?the\s+weekend|christmas\s+(?:eve|day)|boxing\s+day|new\s+year['’]?s?\s+(?:eve|day)|(?:good\s+friday|easter\s+(?:sunday|monday))|(?:in|over|at)\s+half[- ]term|some\s*time|soon)\b/i, 'date', 'start');
-  } else left(new RegExp(`\\b(?:or|and|to|until|till)\\s+(?:on\\s+)?(?:${DAY_RE}|tomorrow)\\b`, 'i'), 'date', 'start');
+  } else {
+    const start = `(?:${MONTH_RE})\\b(?!\\.?\\s+\\d)|(?:next|this)\\s+(?:week|month|year|term)`;
+    left(new RegExp(`\\b(?:(?:starting|beginning|from|in)\\s+(?:in\\s+)?(?:${start})|(?:the\\s+)?(?:week\\s+)?after\\s+next|next\\s+(?:week|weekend|month|year)|this\\s+(?:week|weekend|month)|(?:(?:a|${NUMBER_RE})\\s+weeks?|(?:a\\s+)?fortnight)(?=\\s*(?:$|[,;${GAPS}]|(?:on|from|after|before)\\s)))(?!['’])`, 'i'), 'date', 'start');
+    left(new RegExp(`\\b(?:or|and|to|until|till|til)\\s+(?:on\\s+)?(?:${DAY_RE}|tomorrow)\\b`, 'i'), 'date', 'start');
+  }
 
   // "Monday club Tuesday": say which of the two was not used as the day.
   const spare = found.date && !unrecognised.length ? new RegExp(`\\b(?:${FULL_DAYS})\\b`, 'i').exec(afterPlace) : null;

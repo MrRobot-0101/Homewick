@@ -171,6 +171,12 @@ export function takePlace(line: string, breaks: string): QuickPlace {
   for (let m = re.exec(line); m; m = re.exec(line)) {
     const location = m[1].trim().replace(/[\s,.–—-]+$/, '');
     if (!/[\p{L}\p{N}]/u.test(location) || /^\d{1,2}(?:[:.]\d{2})?$/.test(location)) continue;
+    // "at 25:00 at Mill Road": what follows "at" is a time that could not be read, and the place comes after it.
+    const clock = /^\d{1,4}(?:[:.]\d{2})?\s*(?:[ap]m)?\s+(?=(?:at|in|on|by|near)\s)/i.exec(m[1]);
+    if (clock) {
+      re.lastIndex = m.index + m[0].length - m[1].length + clock[0].length - 1;
+      continue;
+    }
     // "Look at new kitchens" is not a place.
     if (/\b(?:look|looking|good|laugh|guess|chance|go|attempt)\s+$/i.test(line.slice(0, m.index))) continue;
     if (WHEN_NOT_WHERE.test(location)) return { location: '', rest: line, when: m[0].trim() };

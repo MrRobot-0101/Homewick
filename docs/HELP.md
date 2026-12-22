@@ -178,8 +178,8 @@ Admins choose what the wall display shows in Settings → **Wall display**.
     "every 3 weeks"), Homewick highlights it and offers a button to the right
     field.
 - **What Quick Add knows:**
-  - **Days:** dates, weekdays, "tomorrow", "in 2 weeks", "Tuesday week", and
-    first and last days such as "Friday to Sunday".
+  - **Days:** dates, weekdays, "tomorrow", "in 2 weeks", "Tuesday week",
+    "Tuesday next week", and first and last days such as "Friday to Sunday".
   - **Times:** "3pm", "15:30", "quarter to 8am", "noon", "7pm to 9", "for 45
     minutes". A day with no time is an all-day event.
   - **Repeats:** every day, weekday, week, two weeks, month or year, on one or

@@ -15,7 +15,7 @@ import { useGuestMap } from '../guests/data';
 import { locationFor } from '../places/links';
 import { PlaceCard } from '../places/PlaceCard';
 import { PlacePicker } from '../places/PlacePicker';
-import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, type Draft, type DraftErrors } from './editorModel';
+import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, withZoneChange, type Draft, type DraftErrors } from './editorModel';
 import { homeNow, homeToDevice } from './homeTime';
 import { useModalFocus } from './hooks';
 import { parseQuickAdd, QUICK_ADD_MAX, type QuickAddResult, type QuickUnrecognised } from './quickAdd';
@@ -97,6 +97,8 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
   const [quick, setQuick] = useState('');
   /** What the quick add line was understood as when it was last put into the form. */
   const [quickParsed, setQuickParsed] = useState<QuickAddResult | null>(null);
+  /** The time zone at home when the line was last put into the form. */
+  const quickZone = useRef(zone);
   const [submitted, setSubmitted] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const readingRef = useRef<HTMLDivElement>(null);
@@ -132,9 +134,16 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
   const parseLine = (text: string) => (text.trim() ? parseQuickAdd(text, homeNow(Date.now(), zone), weekStartsOn, { people: quickPeople, me: me?.id }) : null);
   const applyLine = (text: string) => {
     const next = parseLine(text);
+    const before = quickZone.current;
+    quickZone.current = zone;
+    const inZone = (z: string | undefined) => (wall: Parameters<typeof homeToDevice>[0]) => homeToDevice(wall, z);
     // A change that means nothing new leaves the form, and anything corrected in it by hand, alone.
-    if (JSON.stringify(next) === JSON.stringify(quickParsed)) return;
-    update((d) => withQuickAdd(d, next ?? parseQuickAdd(''), initial, { previous: quickParsed, toDevice: (wall) => homeToDevice(wall, zone) }));
+    if (JSON.stringify(next) === JSON.stringify(quickParsed)) {
+      // The same words are another time on this device when the zone at home is another one.
+      if (next && before !== zone) update((d) => withZoneChange(d, next, initial, inZone(before), inZone(zone)));
+      return;
+    }
+    update((d) => withQuickAdd(d, next ?? parseQuickAdd(''), initial, { previous: quickParsed, toDevice: inZone(zone) }));
     setQuickParsed(next);
   };
   const onQuick = (text: string) => {

@@ -73,10 +73,14 @@ function noteText(n: QuickNote, fmt: TimeFormatter): string {
       return `“${n.text}” is not an exact time, so this is an all-day event.`;
     case 'midnight':
       return `Midnight was read as the very start of ${day}.`;
+    case 'early':
+      return `“${n.text}” at night is after midnight, so it was read as ${time} on ${day}.`;
     case 'overnight':
       return `This ends at ${time} on the next day.`;
     case 'next':
       return `“${n.text}” was read as ${day}. A week earlier would be ${format(addDays(parseDay(n.date!), -7), 'EEE d MMM')}.`;
+    case 'weeks-from':
+      return `“${n.text}” was read as ${day}, not as how long it lasts.`;
     case 'today':
       return `“${n.text}” was read as today. For next week, write “next ${n.text}”.`;
     case 'other-day':
@@ -124,7 +128,9 @@ export function readQuickAdd(parsed: QuickAddResult, draft: Draft, fmt: TimeForm
     if (parsed.time && timed) {
       if (!parsed.endTime) notes.push('No end was given, so it was set to an hour after the start.');
       if (start.day !== draft.startDate || start.time !== draft.startTime) {
-        notes.push(`This device is not on your home’s time (${zone}). The time typed was read as the time at home, and the form below shows it in this device’s time: ${timeText(draft.startTime, fmt)} on ${dayText(draft.startDate)}.`);
+        // After a change by hand, the time in the form is no longer the one typed here.
+        const how = start.time === parsed.time ? 'The time typed was read as the time at home, and the form below shows it in this device’s time' : 'The form below shows this device’s time';
+        notes.push(`This device is not on your home’s time (${zone}). ${how}: ${timeText(draft.startTime, fmt)} on ${dayText(draft.startDate)}.`);
       }
       const typed = [
         [parsed.date ?? start.day, parsed.time],
