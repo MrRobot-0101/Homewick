@@ -683,7 +683,7 @@ All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md]
   - one neutral request and reply shape;
   - adapters for OpenAI-compatible APIs (OpenAI, DeepSeek, Groq, OpenRouter, Ollama, LM Studio, custom), Anthropic and Gemini;
   - `ProviderService` handles per-provider rate limits, timeouts, retries (0–2, never after text has streamed), health, and the fallback chain (a local primary never falls back to cloud);
-  - `endpoint.ts` checks every address, so local providers stay on the household's network and cloud providers stay off it (SSRF).
+  - `endpoint.ts` checks every address, so local providers stay on the household's network and cloud providers stay off it (SSRF). For local and custom providers the name is looked up once per request and the connection goes to the addresses that were checked (`core/outbound.ts`), so a changing DNS answer cannot move it.
 - **Cost** (`budget.ts`, `routing.ts`, `builtin.ts`):
   - built-in answers first;
   - then the everyday or advanced model;

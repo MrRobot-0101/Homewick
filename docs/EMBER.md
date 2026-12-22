@@ -84,7 +84,8 @@ evening briefings work too.
 - **Local models:** use the computer's address on your home network, such as
   `http://192.168.1.20:11434/v1`. Inside Docker, `localhost` means the Homewick container itself, not
   the computer running Ollama. Addresses outside your network are refused for local providers, and
-  cloud providers can't point at your network (this protects against SSRF).
+  cloud providers can't point at your network (this protects against SSRF). Homewick connects only to
+  the address it checked, and does not follow redirects.
 - **Model names** are never built in. Type them as the provider writes them, or use *List the
   provider's models* once the provider is saved.
 - **Advanced settings** per provider: timeout, requests a minute, and retries (0–2, only for "busy"
