@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, BellRing, Check, House, LockOpen, Minus, Smartphone, Sparkles, Trash2, Tv, Users, X, type LucideIcon } from 'lucide-react';
@@ -12,13 +12,13 @@ import { ONBOARDING_KEY, useUpdateOnboarding } from './api';
 import './onboarding.css';
 
 const ITEMS: Record<SetupItemId, { title: string; hint: string; to: string; icon: LucideIcon }> = {
-  home: { title: 'Home and weather', hint: 'Where home is, for the weather and things nearby', to: '/settings/household', icon: House },
+  home: { title: 'Home and weather', hint: 'Set where home is', to: '/settings/household', icon: House },
   bins: { title: 'Bin days', hint: 'Which bins go out, and when', to: '/settings/bins', icon: Trash2 },
-  family: { title: 'Invite your family', hint: 'Send each person a link or a QR code', to: '/settings/family', icon: Users },
-  https: { title: 'Set up an https address', hint: 'Phones need one to install Homewick and get notifications', to: '/settings/about/install', icon: LockOpen },
-  install: { title: 'Homewick on your phone', hint: 'Add it to your home screen, then open it from there', to: '/settings/about/install', icon: Smartphone },
-  notifications: { title: 'Notifications', hint: 'Reminders on your phone or computer', to: '/settings/notifications', icon: BellRing },
-  display: { title: 'Wall display', hint: 'Pair a screen for everyone to see', to: '/settings/display', icon: Tv },
+  family: { title: 'Invite your family', hint: 'Send a link or a QR code', to: '/settings/family', icon: Users },
+  https: { title: 'Set up an https address', hint: 'Phones need it for the app and notifications', to: '/settings/about/install', icon: LockOpen },
+  install: { title: 'Homewick on your phone', hint: 'Add it, then open it from its icon', to: '/settings/about/install', icon: Smartphone },
+  notifications: { title: 'Notifications', hint: 'Reminders on your devices', to: '/settings/notifications', icon: BellRing },
+  display: { title: 'Wall display', hint: 'Pair a screen for everyone', to: '/settings/display', icon: Tv },
 };
 
 /**
@@ -36,6 +36,7 @@ export function SetupChecklist({ list }: { list: SetupItem[] }) {
   const update = useUpdateOnboarding();
   const { canInstall, promptInstall } = useInstallPrompt();
   const install = useMutation({ mutationFn: promptInstall });
+  const heading = useRef<HTMLHeadingElement>(null);
 
   // Only the browser can tell that it is running as an installed app, so it says so, once. Quietly: nobody asked for it.
   const qc = useQueryClient();
@@ -54,7 +55,8 @@ export function SetupChecklist({ list }: { list: SetupItem[] }) {
   };
   const skip = (id: SetupItemId) => {
     if (id === 'https' || id === 'install' || id === 'notifications') snoozeNudges([id]);
-    update.mutate({ item: id, itemState: 'skipped' });
+    // The button pressed goes with its line, so the keyboard carries on from the top of the list.
+    update.mutate({ item: id, itemState: 'skipped' }, { onSuccess: () => heading.current?.focus({ preventScroll: true }) });
   };
 
   const items = itemsHere(list, window.isSecureContext);
@@ -69,7 +71,9 @@ export function SetupChecklist({ list }: { list: SetupItem[] }) {
           <Sparkles size={20} />
         </span>
         <div className="onb-list__title">
-          <h2>Finish setting up</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            Finish setting up
+          </h2>
           <span className="muted">
             {items.filter((x) => x.state === 'done').length} of {items.length} done
           </span>
@@ -111,7 +115,7 @@ export function SetupChecklist({ list }: { list: SetupItem[] }) {
               <Link to={ITEMS[id].to} className={state === 'done' ? 'is-done' : undefined}>
                 {state === 'done' ? <Check size={14} aria-hidden /> : <Minus size={14} aria-hidden />}
                 {ITEMS[id].title}
-                <span className="sr-only">, {state}</span>
+                {state === 'done' ? <span className="sr-only">, done</span> : ', skipped'}
               </Link>
             </li>
           ))}

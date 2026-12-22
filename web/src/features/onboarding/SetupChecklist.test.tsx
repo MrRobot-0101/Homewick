@@ -9,6 +9,7 @@ import type { OnboardingState, SetupItem } from '@homewick/shared';
 const auth = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock('../../lib/auth', () => ({ useAuth: () => auth }));
 
+import { AvailableUpdateCard } from '../admin/AvailableUpdateCard';
 import { FinishSettingUpCard } from './FinishSettingUpCard';
 import { ONBOARDING_KEY } from './api';
 
@@ -52,7 +53,7 @@ describe('the checklist on Today', () => {
     expect(out).toContain('aria-label="Skip Wall display"');
     expect(out).not.toContain('aria-label="Skip Home and weather"');
     expect(out).not.toContain('aria-label="Skip Bin days"');
-    expect(out).toContain('Bin days<span class="sr-only">, skipped</span>');
+    expect(out).toContain('Bin days, skipped');
     expect(out).not.toContain('the install card');
   });
 
@@ -83,5 +84,23 @@ describe('the checklist on Today', () => {
 
   it('shows nothing until it is known whether there is one', () => {
     expect(html()).toBe('');
+  });
+});
+
+describe('the question about new versions', () => {
+  const asks = (data: OnboardingState) => {
+    const qc = new QueryClient();
+    qc.setQueryData(['settings', 'update-check'], { available: true, enabled: false, offer: true, running: '0.9.12', checkedAt: null, failed: false, update: null, closed: false });
+    qc.setQueryData(ONBOARDING_KEY, data);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <AvailableUpdateCard />
+      </QueryClientProvider>,
+    );
+  };
+  it('waits until the checklist has gone, even when every step of the guide is done', () => {
+    const guideDone = { current: null, finished: true };
+    expect(asks(state(list(), guideDone))).toBe('');
+    expect(asks(state(null, guideDone))).toContain('Yes, tell me');
   });
 });

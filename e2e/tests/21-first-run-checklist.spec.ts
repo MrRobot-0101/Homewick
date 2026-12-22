@@ -34,6 +34,7 @@ test('a new household works through the checklist, leaves it and comes back, and
   // Skipping is remembered.
   await list.getByRole('button', { name: 'Skip Bin days' }).click();
   await expect(settled(page)).toContainText('Bin days, skipped');
+  await expect(list.getByRole('heading', { name: 'Finish setting up' })).toBeFocused();
   await openToday(page);
   await expect(settled(page)).toContainText('Bin days, skipped');
   await expect(list.getByRole('button', { name: 'Skip Bin days' })).toHaveCount(0);
