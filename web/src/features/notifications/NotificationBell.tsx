@@ -103,7 +103,7 @@ export function NotificationBell() {
 
   // A button on a waiting notification: the same thing the button on the lock screen does. Errors say what the server said.
   const members = useMemberMap();
-  const nameOf = (memberId: ID) => members.get(memberId)?.name;
+  const nameOf = (memberId: ID) => (memberId === me?.id ? 'you' : members.get(memberId)?.name);
   const byId = new Map(items.map((n) => [n.id, n] as const));
   const press = useMutation({
     mutationFn: (v: { id: ID; action: NotificationActInput['action'] }) => api.post<NotificationActResult>(ACT_PATH, v satisfies NotificationActInput),

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, X } from 'lucide-react';
 import type { AppNotification, NotificationActInput, NotificationActResult } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { ACT_PATH, barView, followTrail, itemPath, pressText, startTrail, topicsAfterPress } from '../../pwa/notices';
 import { clearOpenedNotification, useOpenedNotification } from '../../pwa/opened';
@@ -31,6 +32,7 @@ function finish(): void {
 function Bar({ id }: { id: string }) {
   const qc = useQueryClient();
   const members = useMemberMap();
+  const { me } = useAuth();
   const { pathname } = useLocation();
   const trail = useRef(startTrail(pathname, window.location.pathname));
   const path = itemPath(id);
@@ -50,7 +52,7 @@ function Bar({ id }: { id: string }) {
     if (trail.current.left) clearOpenedNotification();
   }, [pathname]);
 
-  const nameOf = (memberId: string) => members.get(memberId)?.name;
+  const nameOf = (memberId: string) => (memberId === me?.id ? 'you' : members.get(memberId)?.name);
   const item = query.data;
 
   const press = useMutation({

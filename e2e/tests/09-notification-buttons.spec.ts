@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../support/fixtures.ts';
 import { approveWaitingDevice, londonToday, madeUpPerson, setUpHousehold, todayGreeting, type Person } from '../support/steps.ts';
 import { clearingPayload, payloadFor, pushDevice, storedNotifications, type PushDevice, type Stored } from '../support/push.ts';
@@ -196,4 +197,29 @@ test('opening from a tap while the app is on another page still shows the bar wi
   const bar = admin.page.getByRole('region', { name: 'Notification' });
   await expect(bar.getByText(reminder.title)).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Done' })).toBeVisible();
+});
+
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+test('the bell keeps your place after Done, and a settled notification is still easy to read', async ({ server, newDevice }) => {
+  const { admin, reminder } = await scene(server, newDevice);
+  const { page } = admin;
+  await page.goto('/chores');
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = page.getByRole('dialog');
+  await bell.getByRole('button', { name: `Done: ${reminder.title}` }).click();
+  await expect(bell.getByText('Done by you')).toBeVisible();
+  // The button that was pressed has gone; the keyboard is still on that notification, not back at the top of the page.
+  await expect(bell.getByRole('button', { name: new RegExp(reminder.title) })).toBeFocused();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    // Colours fade from one theme to the other, so ask again until they have settled.
+    await expect
+      .poll(async () => {
+        const scan = await new AxeBuilder({ page: page as unknown as AxePage }).include('[role="dialog"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+        expect(scan.passes.length).toBeGreaterThan(5);
+        return scan.violations.map((v) => `${v.id} on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+      }, { message: `accessibility violations in the bell (${colorScheme})` })
+      .toEqual([]);
+  }
 });

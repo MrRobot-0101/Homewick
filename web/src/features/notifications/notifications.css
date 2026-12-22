@@ -30,8 +30,8 @@
 .notif-item.is-unread .notif-item__time { color: var(--text-2); }
 .notif-item__dot { flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
 
-/* A row with buttons under it. Settled ones are quiet. */
-.notif-row.is-settled .notif-item { opacity: 0.75; }
+/* A row with buttons under it. A settled one is quieter, but its words stay as easy to read as any other. */
+.notif-row.is-settled .notif-item__icon { opacity: 0.6; }
 .notif-item__outcome { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
 .notif-item__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 var(--space-2) var(--space-3) calc(var(--space-2) + 40px + var(--space-3)); }
 

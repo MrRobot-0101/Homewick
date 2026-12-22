@@ -57,7 +57,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
-| `09-notification-buttons` | Real push messages to the real service worker: a chore reminder arrives with a Done button and pressing it ticks the chore; a chore ticked in the app, or on another device, takes its notification down by itself; a clearing push with the app closed (it just goes, or as the only notification it becomes one quiet note that goes when the app is opened); a tap on a notification opens the app with the bar and its Done button |
+| `09-notification-buttons` | Real push messages to the real service worker: a chore reminder arrives with a Done button and pressing it ticks the chore; a chore ticked in the app, or on another device, takes its notification down by itself; a clearing push with the app closed (it just goes, or as the only notification it becomes one quiet note that goes when the app is opened); a tap on a notification opens the app with the bar and its Done button. The bell keeps the keyboard's place after Done, and settled notifications pass the accessibility scan in both themes. |
 
 ## What is not covered
 
