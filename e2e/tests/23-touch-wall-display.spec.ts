@@ -212,7 +212,7 @@ test('a PIN can be typed on a large number pad at a touch wall display, or on a 
   // A real keyboard types into the box, also after the pad was used, after a wrong PIN, and from a key of the pad.
   await tap('4829');
   await page.keyboard.type('15');
-  await page.keyboard.press('Enter');
+  await confirm.tap();
   await expect(dialog.getByText('That PIN is not right')).toBeVisible();
   await page.keyboard.type('482');
   await key('5').focus();
@@ -232,7 +232,7 @@ test('a PIN can be typed on a large number pad at a touch wall display, or on a 
   }
   await expect(dialog.getByText(/^Too many wrong PINs/)).toBeVisible();
   await tap(person.pin);
-  await confirm.tap();
+  await page.keyboard.press('Enter');
   await expect(box).toHaveValue('');
   await expect(dialog.getByText(/^Too many wrong PINs/)).toBeVisible();
   expect(await given()).toBe(1);
