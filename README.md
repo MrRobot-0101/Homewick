@@ -160,7 +160,8 @@ docker compose pull && docker compose up -d
 ```
 
 `latest` always points at the newest stable release; test versions (pre-releases such as `1.0.0-beta.1`) are
-never installed unless you name them. To stay on one release, put `HOMEWICK_TAG=0.9.7` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
+never installed unless you name them. Docker keeps the old versions; to free the space, see
+[Removing old versions](docs/INSTALL.md#removing-old-versions). To stay on one release, put `HOMEWICK_TAG=0.9.7` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
 start. Going back to a previous version is described in [docs/INSTALL.md](docs/INSTALL.md#updating). What
 changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 

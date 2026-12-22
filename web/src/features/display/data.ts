@@ -24,6 +24,7 @@ import type {
   PetWalkDue,
   Photo,
   SmartHomeSummary,
+  SmartHomeView,
   Suggestion,
   WeatherForecast,
 } from '@homewick/shared';
@@ -157,6 +158,15 @@ export function useDisplaySmartHome(enabled: boolean) {
       return data && typeof data === 'object' ? data : null;
     },
     enabled,
+    ...poll(MIN),
+  });
+}
+
+/** The lights and scenes this display may use, for the buttons on the smart home strip. */
+export function useDisplaySmartControls() {
+  return useQuery({
+    queryKey: ['smarthome', 'display', 'controls'],
+    queryFn: () => api.get<SmartHomeView>('/api/smarthome'),
     ...poll(MIN),
   });
 }

@@ -30,8 +30,14 @@ export async function startGateway(server: TestServer): Promise<Gateway> {
     if (state === '502') return void res.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad gateway</h1>');
     if (state === 'silent') return;
     if (state === 'cut') return void req.socket.destroy();
-    const upstream = request({ host: server.host, port: server.port, method: req.method, path: req.url, headers: req.headers }, (answer) => {
-      if (req.url === '/sw.js' && workerNote && answer.statusCode === 200) {
+    const newer = req.url === '/sw.js' && workerNote !== '';
+    const sent = { ...req.headers };
+    if (newer) {
+      // The note goes on the end of the plain file: not of a compressed copy, nor of "not changed".
+      for (const name of ['accept-encoding', 'if-none-match', 'if-modified-since']) delete sent[name];
+    }
+    const upstream = request({ host: server.host, port: server.port, method: req.method, path: req.url, headers: sent }, (answer) => {
+      if (newer && answer.statusCode === 200) {
         const { 'content-length': _length, etag: _etag, 'last-modified': _modified, ...headers } = answer.headers;
         res.writeHead(200, headers);
         answer.on('data', (d) => res.write(d));

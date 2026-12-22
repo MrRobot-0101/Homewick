@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -158,7 +159,9 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
   // function, and re-focusing the dialog on every render would steal focus from inputs.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  useEffect(() => {
+  // A layout effect, so focus is handed back in the same step that removes the dialog. After a paint is too late:
+  // on a slow device the keyboard was left on nothing for up to a third of a second.
+  useLayoutEffect(() => {
     if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {

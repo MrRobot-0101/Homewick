@@ -1419,6 +1419,7 @@ describe('the dashboard', () => {
 
   it('tells browsers about changes at most once per throttle window, and only for things that matter', async () => {
     const h = track(await house());
+    h.rt.seams.readingMs = 150;
     await new Promise((r) => setTimeout(r, 200));
     const before = h.rt.published;
     const started = Date.now();
