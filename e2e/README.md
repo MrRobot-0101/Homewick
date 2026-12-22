@@ -1,7 +1,8 @@
 # Browser tests
 
 End-to-end tests that drive the built web app in a real browser against a real Homewick server. They are separate
-from `npm test`. CI runs them on every push and pull request, and a release runs them before it builds anything.
+from `npm test`. CI runs them on every pull request and on `main`, split over two machines, and a release runs them
+before it builds anything.
 
 ## Running them
 
