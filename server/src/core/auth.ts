@@ -1047,7 +1047,9 @@ export function registerAuth(app: FastifyInstance): void {
         for (const key of [from, 'all']) setupMisses.set(key, [...recent(key), Date.now()]);
         if (setupMisses.size > 20_000) for (const [k, v] of setupMisses) if (k !== 'all' && !v.some((t) => t > hour)) setupMisses.delete(k);
         if (setupMisses.size > 20_000) setupMisses.clear();
-        throw httpError(403, 'setup_token', app.config.cloud ? 'Enter the setup code from your welcome email.' : 'Enter the setup code. It is in the server’s log, or ask whoever installed Homewick.');
+        const left = !body.setupToken?.trim();
+        if (app.config.cloud) throw httpError(403, 'setup_token', left ? 'Enter the setup code from your welcome email.' : 'That setup code isn’t right. Check your welcome email.');
+        throw httpError(403, 'setup_token', left ? 'Enter the setup code. It is in the server’s log, or ask whoever installed Homewick.' : 'That setup code isn’t right. Check the server’s log, or ask whoever installed Homewick.');
       }
     }
     const member = createMember({ ...body.member, role: 'admin' }, 'admin');

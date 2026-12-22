@@ -102,7 +102,8 @@ image is about 300 MB bigger. See
 On any device on the same network, open `http://<name-or-address>:4000` — for
 a Raspberry Pi with the default name that is `http://raspberrypi.local:4000`.
 You should see "Welcome to Homewick". Fill it in, choosing a PIN, and you are the
-family admin. Every grown-up has a PIN; children's are optional.
+family admin. Every grown-up has a PIN of at least 6 digits; children's are optional. If something is missing or
+wrong, the page says so under that box.
 
 The page asks for a **setup code**, so that nobody else who can reach the address
 sets the household up before you do. Homewick prints the code in its log each time
