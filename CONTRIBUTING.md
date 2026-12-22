@@ -32,6 +32,20 @@ Use `npm run seed` with a scratch `DATA_DIR` for made-up demo data. See
 
 Homewick is source-available under the [Elastic License 2.0](LICENSE), not open source.
 
+### Build and test tools
+
+- `overrides` in `package.json` gives `workbox-build` (it lists the files kept for offline use) a newer `glob` than it
+  asks for, because the one it asks for has known vulnerabilities. Remove it once `workbox-build` asks for `glob` 14
+  or newer.
+- The oldest supported browsers are set in `web/vite.config.ts`. After changing Vite or esbuild, check the built app
+  in one of them. A wall tablet may never get a browser update.
+- After changing packages, run `npm audit` and `npm test`. npm can write a `package-lock.json` with a needed package
+  left out, and `npm audit` does not notice; `scripts/lock-file.test.mjs` does.
+- npm 10 may stop with `Cannot read properties of null (reading 'edgesOut')` when a tool moves up a major version. Put
+  the old `package-lock.json` back, take the entries of the tools you are moving out of it by hand, and run
+  `npx npm@11 install --package-lock-only`. Left in, the old entries stay in use. Check the result as above.
+- Update the versions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Releases and image tags
 
 A release is a `v` tag that matches the `VERSION` file, pushed from `main`. [`scripts/release-tags.mjs`](scripts/release-tags.mjs)
