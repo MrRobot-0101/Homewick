@@ -233,7 +233,9 @@ export const prefsQueryKey = (memberId: string | null) => ['settings', 'prefs', 
 /** Feeds the household's and the signed-in member's choices into the resolver. Mount once, inside the auth provider. */
 export function useAppearanceSync(): void {
   const { status, me, isDisplay } = useAuth();
-  const settings = useSettings();
+  // Only once signed in. Before that the server refuses, and an answer that says so also clears whatever else is being
+  // loaded (lib/auth): an invite link whose details came a moment later stayed on "Loading…" for good.
+  const settings = useSettings({ enabled: Boolean(status.session) });
   const prefs = useQuery({
     queryKey: prefsQueryKey(me?.id ?? null),
     queryFn: () => api.get<MemberPrefs>('/api/me/prefs'),
