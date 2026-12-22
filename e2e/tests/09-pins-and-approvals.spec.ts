@@ -1,8 +1,25 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures.ts';
-import { confirmWithPin, madeUpPerson, setUpHousehold, todayGreeting } from '../support/steps.ts';
+import { confirmWithPin, madeUpPerson, setUpHousehold, todayGreeting, type Person } from '../support/steps.ts';
 
 const PHONE = { width: 390, height: 844 };
+/** Settings shows its menu beside the page from about 900 px, so the page itself is narrow again at these widths. */
+const MENU_BESIDE = [900, 1024];
+
+const box = async (l: Locator) => (await l.boundingBox())!;
+const fitsAcross = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+/** With the menu beside the page, a row's words keep a readable width and its buttons stay inside it. */
+async function rowFitsBesideMenu(page: Page, row: Locator) {
+  for (const width of MENU_BESIDE) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(row).toBeVisible();
+    expect((await box(row.locator('.set-row__main'))).width, `width of the words at ${width} px`).toBeGreaterThan(200);
+    expect((await box(row)).height, `height of the row at ${width} px`).toBeLessThan(400);
+    await fitsAcross(page);
+  }
+}
 
 /** The screen asks to be a wall display; returns the code it shows. */
 async function showDisplayCode(screen: Page): Promise<string> {
@@ -11,10 +28,11 @@ async function showDisplayCode(screen: Page): Promise<string> {
   return (await screen.locator('.auth__code').innerText()).trim();
 }
 
-const wallHeading = (screen: Page) => screen.getByRole('heading', { name: /wall display/ });
+/** Only a working display is headed like this. The screens before pairing also say "wall display", but not the household. */
+const wallHeading = (screen: Page, person: Person) => screen.getByRole('heading', { name: `${person.household}: wall display`, exact: true });
 
 /** Pair a screen as a new display, from Settings → Trusted devices. Leaves the admin on that page. */
-async function pairNewDisplay(admin: Page, screen: Page, name: string, pin: string) {
+async function pairNewDisplay(admin: Page, screen: Page, name: string, person: Person) {
   const code = await showDisplayCode(screen);
   await admin.goto('/settings/devices');
   await admin.getByRole('button', { name: 'Pair a wall display' }).click();
@@ -22,8 +40,8 @@ async function pairNewDisplay(admin: Page, screen: Page, name: string, pin: stri
   await dialog.getByLabel('Code').fill(code);
   await dialog.getByPlaceholder('Kitchen display').fill(name);
   await dialog.getByRole('button', { name: 'Continue' }).click();
-  await confirmWithPin(admin, /^Pair this wall display/, pin, 'Pair');
-  await expect(wallHeading(screen)).toBeVisible({ timeout: 30_000 });
+  await confirmWithPin(admin, /^Pair this wall display/, person.pin, 'Pair');
+  await expect(wallHeading(screen, person)).toBeVisible({ timeout: 30_000 });
 }
 
 test('someone with a 12-digit PIN can give a pet its medicine at the wall display', async ({ server, newDevice }) => {
@@ -38,7 +56,7 @@ test('someone with a 12-digit PIN can give a pet its medicine at the wall displa
   expect(on.ok()).toBe(true);
 
   const screen = await newDevice({ portrait: true });
-  await pairNewDisplay(admin.page, screen.page, 'Hall display', person.pin);
+  await pairNewDisplay(admin.page, screen.page, 'Hall display', person);
 
   await screen.page.getByRole('button', { name: /Metacam.*asks for a PIN/ }).click();
   const dialog = screen.page.getByRole('dialog', { name: /Metacam/ });
@@ -81,7 +99,6 @@ test('the request to join is easy to read and answer on a phone', async ({ serve
   await expect(card).toContainText(`New device for ${person.name}`);
   await expect(card.getByText(view.requests[0].device, { exact: true })).toBeVisible();
 
-  const box = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())!;
   const text = await box(card.locator('.set-row__main'));
   const no = await box(card.getByRole('button', { name: 'Turn down', exact: true }));
   const yes = await box(card.getByRole('button', { name: 'Approve', exact: true }));
@@ -92,7 +109,8 @@ test('the request to join is easy to read and answer on a phone', async ({ serve
   expect(yes.x).toBeGreaterThan(no.x + no.width);
   expect(yes.height).toBeGreaterThanOrEqual(44);
   expect((await box(card)).height).toBeLessThan(300);
-  expect(await admin.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+  await fitsAcross(admin.page);
+  await rowFitsBesideMenu(admin.page, card);
 
   await admin.page.getByRole('button', { name: 'Approve', exact: true }).click();
   await confirmWithPin(admin.page, /^Approve /, person.pin, 'Approve');
@@ -101,16 +119,19 @@ test('the request to join is easy to read and answer on a phone', async ({ serve
 
 test('on Free, a new screen can take the place of one that was removed', async ({ server, newDevice }) => {
   const person = madeUpPerson();
+  // As long as a display's name can be, so nothing on the way may depend on a short one.
+  const name = 'Kitchen tablet by the back garden door 2';
+  expect(name).toHaveLength(40);
   const admin = await newDevice();
   await setUpHousehold(admin.page, server, person);
   const old = await newDevice({ portrait: true });
-  await pairNewDisplay(admin.page, old.page, 'Kitchen', person.pin);
+  await pairNewDisplay(admin.page, old.page, name, person);
   const [before] = await (await admin.page.request.get('/api/auth/display-links')).json();
 
   // The old tablet broke: remove it in Trusted devices.
   await admin.page.goto('/settings/devices');
-  await admin.page.getByRole('button', { name: 'Remove Kitchen' }).click();
-  await confirmWithPin(admin.page, 'Remove Kitchen?', person.pin, 'Remove');
+  await admin.page.getByRole('button', { name: `Remove ${name}` }).click();
+  await confirmWithPin(admin.page, `Remove ${name}?`, person.pin, 'Remove');
 
   // Pairing its replacement offers the place it left, not only Plus. This is done on a phone.
   await admin.page.setViewportSize(PHONE);
@@ -118,12 +139,18 @@ test('on Free, a new screen can take the place of one that was removed', async (
   const code = await showDisplayCode(fresh.page);
   await admin.page.getByRole('button', { name: 'Pair a wall display' }).click();
   await expect(admin.page.getByText('Replacing a screen is free')).toBeVisible();
-  await admin.page.getByRole('button', { name: 'Use the new screen as “Kitchen”' }).click();
-  const dialog = admin.page.getByRole('dialog', { name: 'Pair a screen as “Kitchen”' });
+  await expect(admin.page.getByText(`the name and set-up of “${name}”`)).toBeVisible();
+  const replace = admin.page.getByRole('button', { name: 'Pair a replacement' });
+  for (const width of [320, PHONE.width]) {
+    await admin.page.setViewportSize({ width, height: PHONE.height });
+    expect(await replace.evaluate((b) => b.scrollWidth - b.clientWidth), `the button's words are cut off at ${width} px`).toBeLessThanOrEqual(0);
+  }
+  await replace.click();
+  const dialog = admin.page.getByRole('dialog', { name: `Pair a screen as “${name}”` });
   await dialog.getByLabel('Code').fill(code);
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await confirmWithPin(admin.page, /^Pair this wall display/, person.pin, 'Pair');
-  await expect(wallHeading(fresh.page)).toBeVisible({ timeout: 30_000 });
+  await expect(wallHeading(fresh.page, person)).toBeVisible({ timeout: 30_000 });
 
   // It took over the same display, so the household still has one and nothing is paused.
   const after = await (await admin.page.request.get('/api/auth/display-links')).json();
@@ -136,10 +163,12 @@ test('on Free, a new screen can take the place of one that was removed', async (
   });
   expect([refused.status(), (await refused.json()).error]).toEqual([403, 'plus_required']);
 
-  // The same thing is a labelled button beside the display, and the row still fits a phone.
+  // The same thing is a labelled button beside the display, and the row still fits a phone and a small laptop.
   await admin.page.goto('/settings/display');
-  await expect(admin.page.getByRole('button', { name: 'Pair new screen as Kitchen' })).toHaveText('Pair new screen');
-  expect(await admin.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+  const pairNew = admin.page.getByRole('button', { name: `Pair new screen as ${name}` });
+  await expect(pairNew).toHaveText('Pair new screen');
+  await fitsAcross(admin.page);
+  await rowFitsBesideMenu(admin.page, admin.page.getByRole('listitem').filter({ has: pairNew }));
 });
 
 test('pairing and set-up say what a wall display can really do', async ({ server, newDevice }) => {

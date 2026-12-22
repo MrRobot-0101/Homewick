@@ -442,7 +442,7 @@ export function PairDialog({ kind, displayLink: given, onClose }: { kind: 'membe
                   setReplacing(kept);
                 }}
               >
-                Use the new screen as “{kept.name}”
+                Pair a replacement
               </Button>
             </>
           )}

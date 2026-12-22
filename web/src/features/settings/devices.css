@@ -5,9 +5,13 @@
 .set-display-config { display: flex; flex-direction: column; gap: var(--space-4); }
 .set-display-config__areas { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-/* A row with labelled buttons: on a phone they go on a line of their own, so the words keep the width. */
+/* A row with labelled buttons: where the row is narrow (a phone, or a small laptop with the settings menu beside it)
+   they go on a line of their own, so the words keep the width. */
+.set-row--stack { flex-wrap: wrap; }
+.set-row--stack .set-row__main { flex-basis: 200px; }
+.set-row--stack .set-row__actions { margin-left: auto; }
 @media (max-width: 599.98px) {
-  .set-row--stack { flex-wrap: wrap; }
+  .set-row--stack .set-row__main { flex-basis: 0; }
   .set-row--stack .set-row__actions { flex: 1 1 100%; gap: var(--space-2); margin-right: 0; }
   .set-row--stack .set-row__actions .h-btn { flex: 1 1 0; min-height: var(--tap); }
 }

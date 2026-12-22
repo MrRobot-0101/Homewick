@@ -89,8 +89,8 @@ devices**.
 
 Free includes one wall display, and a display keeps its place after its
 screen is removed in Trusted devices. So if you choose **Pair a wall
-display**, Homewick offers **Use the new screen as "Kitchen"** (or whatever
-yours is called). To start afresh instead, remove the display in **Settings →
+display**, Homewick names the display you already have and offers **Pair a
+replacement**. To start afresh instead, remove the display in **Settings →
 Wall display** first.
 
 ### Removing a screen
