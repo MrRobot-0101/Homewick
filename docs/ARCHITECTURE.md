@@ -375,10 +375,14 @@ A change of network or a restart of Homewick can lose a download. The page must 
 
 - **The app's own script** (`web/src/boot/`): a small separate script, first in the page, notices the failure
   and reloads. It is a file with a hash in its name, never written into the page, so the security policy stays
-  as it is and a browser that has been here before already has it. It waits until `/api/health` answers, and
-  the pause grows with each reload (2, 5, 15 and 60 seconds, then 5 minutes). It does nothing once the app
-  has started. After 8 seconds `index.html` itself shows a short message and a **Try again** link; that needs
-  no script.
+  as it is and a browser that has been here before already has it. The page names it twice, first and last
+  (`web/scripts/boot-script.ts`): a change of network can lose every download at once, and the second tag
+  makes the browser ask for it again. The second copy does nothing if the first one ran; if it is the only
+  one, it also looks after the page's `load` event, as it may have missed the failure. It waits until
+  `/api/health` answers, and the pause grows with each reload (2, 5, 15 and 60 seconds, then 5 minutes). It
+  does nothing once the app has started. After 8 seconds `index.html` itself shows a short message and a **Try
+  again** link; that needs no script. That link is all there is when both downloads of the small script are
+  lost, which can only happen in a browser that does not have the file yet.
 - **Parts loaded when needed** (`lib/lazyPart.tsx`, rules in `lib/loadPart.ts`): use `lazyPart()` instead of
   `React.lazy`. It tries four times over about seven seconds, then shows a message with **Try again**. A
   wall display never gives up and never shows the message.

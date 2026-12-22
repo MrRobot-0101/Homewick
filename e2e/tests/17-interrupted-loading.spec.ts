@@ -37,6 +37,31 @@ test('the app opens by itself after its script failed to download once', async (
   expect(await page.evaluate(() => sessionStorage.getItem('homewick-start-tries'))).toBeNull();
 });
 
+/** The small script that starts the app again, named first and last in the page. */
+const boot = part('boot');
+
+test('the app opens by itself after a change of network lost everything it was fetching', async ({ server, newDevice }) => {
+  const { page } = await newDevice();
+  const files = [await drop(page, boot, 1), await drop(page, await ownFile(server.url, 'js'), 1), await drop(page, await ownFile(server.url, 'css'), 1)];
+  await page.goto('/');
+  await expect(setupForm(page)).toBeVisible({ timeout: 20_000 });
+  expect(files.map((f) => f.left < 0)).toEqual([true, true, true]);
+  // One reload, not one for each copy of the small script.
+  expect(files[1]!.tries).toBe(2);
+  expect(await page.evaluate(() => sessionStorage.getItem('homewick-start-tries'))).toBeNull();
+});
+
+test('an app that did start is never reloaded, whichever copy of the small script arrived', async ({ newDevice }) => {
+  const { page } = await newDevice();
+  await drop(page, boot, 1);
+  await page.goto('/');
+  await setupForm(page).fill('The Testers');
+  const loaded = await loads(page);
+  await page.waitForTimeout(5_000);
+  expect(await loads(page)).toBe(loaded);
+  await expect(setupForm(page)).toHaveValue('The Testers');
+});
+
 test('while its script keeps failing the page says so, and reloads less and less often', async ({ server, newDevice }) => {
   const { page } = await newDevice();
   const script = await drop(page, await ownFile(server.url, 'js'), 1000);

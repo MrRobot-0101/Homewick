@@ -4,7 +4,8 @@
  *
  * It cannot be part of that script, so it is a small file of its own (web/scripts/boot-script.ts): not written into
  * the page, to keep the content security policy as strict as it is, and with a hash in its name, so a browser that
- * has opened Homewick before already has it when the network fails.
+ * has opened Homewick before already has it when the network fails. The page names it twice, in case its first
+ * download is lost along with the others; the second copy does nothing if the first one ran.
  *
  * Only a reload will do: a page does not ask again for a script it names, and Safari and older versions of Firefox
  * remember that a module failed.
@@ -40,26 +41,37 @@ async function newVersion(): Promise<void> {
   reg.waiting?.postMessage({ type: MSG_SKIP_WAITING });
 }
 
-window.addEventListener(
-  'error',
-  (event) => {
-    const script = event.target;
-    if (planned || !(script instanceof HTMLScriptElement) || script.type !== 'module') return;
-    planned = true;
-    let tries = 0;
-    try {
-      tries = Number(sessionStorage.getItem(START_TRIES_KEY)) || 0;
-    } catch {
-      return; // no storage: the link in the message is there
-    }
-    after(PAUSES_S[Math.min(tries, PAUSES_S.length - 1)]!, () => startAgain(tries));
-  },
-  true, // failed downloads do not bubble
-);
+function plan(): void {
+  if (planned) return;
+  planned = true;
+  let tries = 0;
+  try {
+    tries = Number(sessionStorage.getItem(START_TRIES_KEY)) || 0;
+  } catch {
+    return; // no storage: the link in the message is there
+  }
+  after(PAUSES_S[Math.min(tries, PAUSES_S.length - 1)]!, () => startAgain(tries));
+}
 
-// The link works without this, but would drop a "#…" at the end of the address.
-document.addEventListener('click', (event) => {
-  if (!(event.target instanceof Element) || !event.target.closest('#starting a')) return;
-  event.preventDefault();
-  window.location.reload();
-});
+const page = document.documentElement;
+if (!page.hasAttribute('data-boot')) {
+  page.setAttribute('data-boot', '');
+
+  window.addEventListener(
+    'error',
+    (event) => {
+      if (event.target instanceof HTMLScriptElement && event.target.type === 'module') plan();
+    },
+    true, // failed downloads do not bubble
+  );
+  // The copy at the end of the page may have missed that. By 'load' the app's script has run or failed, so if the
+  // message is still there after the pause, it failed.
+  if (document.body) window.addEventListener('load', plan);
+
+  // The link works without this, but would drop a "#…" at the end of the address.
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('#starting a')) return;
+    event.preventDefault();
+    window.location.reload();
+  });
+}

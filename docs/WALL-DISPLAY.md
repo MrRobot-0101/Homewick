@@ -478,7 +478,9 @@ things done with a PIN.
   when it is read less often. It goes, and the display catches up, by itself.
 - **If the network drops while Homewick is opening,** the display keeps trying by
   itself until it has loaded. This can take up to five minutes after the network
-  is back. You can press **Try again** if you do not want to wait.
+  is back. You can press **Try again** if you do not want to wait. If the device has
+  never opened Homewick before, or its browser data was cleared, it may not have
+  received the part that keeps trying. If nothing happens, press **Try again** once.
 - **Wrong time on the clock?** The display shows your household's time zone,
   whatever zone the device is set to. Check it under **Settings → Household**.
   If the time is wrong by some minutes, it is the device's own clock that is
