@@ -51,7 +51,7 @@ describe('the data relay setting (HOMEWICK_DATA_PROXY)', () => {
 
 describe('the council helper environment', () => {
   it('has no proxy variables without a relay', () => {
-    expect(helperEnv('/tmp/x', 'Europe/London', 'http://selenium:4444')).toEqual({ PATH: expect.any(String), HOME: '/tmp/x', LANG: 'C.UTF-8', TZ: 'Europe/London' });
+    expect(helperEnv('/tmp/x', 'Europe/London', 'http://selenium:4444')).toEqual({ PATH: expect.any(String), HOME: '/tmp/x', TMPDIR: '/tmp/x', LANG: 'C.UTF-8', TZ: 'Europe/London' });
     expect(dataProxyEnv()).toEqual({});
   });
 

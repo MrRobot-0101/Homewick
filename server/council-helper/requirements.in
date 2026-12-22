@@ -1,0 +1,13 @@
+# The optional council helper (bin days). This file says what Homewick asks for; requirements.txt next to it is
+# the exact list that gets installed: every package, its version and the checksum of every file allowed for it.
+# An install stops if anything differs, so nothing new reaches a household until the list is changed on purpose.
+#
+# To move to newer versions:
+#   1. Change the version below.
+#   2. In this folder, with uv 0.11 or newer (https://docs.astral.sh/uv/), run the command below. Set the date to
+#      about a week ago: a bad release is usually noticed and withdrawn within days.
+#        uv pip compile --universal --python-version 3.12 --generate-hashes --only-binary :all: \
+#          --exclude-newer 2026-12-15T00:00:00Z --override overrides.txt requirements.in -o requirements.txt
+#      Add --upgrade to move the packages the helper depends on as well.
+#   3. Read the difference. Then follow "Updating the helper's packages" in docs/INTEGRATIONS.md.
+uk-bin-collection==0.173.9

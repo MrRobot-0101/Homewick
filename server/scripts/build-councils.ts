@@ -10,7 +10,8 @@
  * Run it again whenever you want the snapshot to match a newer release:
  *
  *   # 1. get the package somewhere (any machine with Python; nothing is run)
- *   python3 -m venv /tmp/ukbcd && /tmp/ukbcd/bin/pip install --upgrade uk-bin-collection
+ *   python3 -m venv /tmp/ukbcd
+ *   /tmp/ukbcd/bin/pip install --require-hashes --no-deps --only-binary :all: -r server/council-helper/requirements.txt
  *   # 2. from the repository root
  *   npx tsx server/scripts/build-councils.ts /tmp/ukbcd/lib/python3.13/site-packages/uk_bin_collection/tests/input.json
  *   #    (python3.13 = whichever Python version made the venv)

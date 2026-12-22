@@ -29,7 +29,7 @@ import { builtinResolvers, type AddressResolver } from './council/resolver.js';
 import { gatedResolvers } from './council/resolvers/lists.js';
 import type { CouncilListItem, CouncilStatusPlus, HouseholdSettings, WeatherForecast } from '@homewick/shared';
 import { councilState } from './council/index.js';
-import { HELPER_MODULE, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';
+import { HELPER_MODULE, LAUNCHER, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';
 import { councilsFromInputJson, snapshotCouncils, tidyNote } from './council/list.js';
 import { binKind, lookFor, suggestBins } from './council/match.js';
 import { LookupFailure, normaliseCollections, normaliseDate, normalisePostcode, safeErrorSummary } from './council/types.js';
@@ -58,6 +58,8 @@ interface Behaviour {
 }
 interface Call {
   args: string[];
+  /** What Python was given before the program itself: the launcher and its options (Linux). */
+  launch: string[] | null;
   env: Record<string, string>;
   cwd: string;
 }
@@ -67,9 +69,16 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const dir = __dirname;
-const args = process.argv.slice(2);
+// On Linux the real Python is first given Homewick's launcher, which then starts the program after "--". This
+// stand-in plays both parts: it answers as the launcher would (council-isolation.test.ts runs the real one).
+let args = process.argv.slice(2);
+const launch = args[0] === '-I' ? args.slice(0, args.indexOf('--')) : null;
+if (launch) {
+  args = args.slice(launch.length + 2);
+  try { fs.writeSync(3, 'isolated (stand-in)\\n'); } catch {}
+}
 const scenario = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
-fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ args, env: process.env, cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ args, launch, env: process.env, cwd: process.cwd() }) + '\\n');
 if (args[0] === '-c') {
   if (scenario.installed === false) process.exit(1);
   process.stdout.write((scenario.packageDir || '') + '\\n');
@@ -365,9 +374,15 @@ describe('council bins: running the helper', () => {
     const all = calls();
     expect(all.length).toBeGreaterThanOrEqual(2); // the probe and the lookup
     for (const call of all) {
-      expect(Object.keys(call.env).sort()).toEqual(['HOME', 'LANG', 'PATH', 'TZ']);
+      expect(Object.keys(call.env).sort()).toEqual(['HOME', 'LANG', 'PATH', 'TMPDIR', 'TZ']);
       expect(JSON.stringify(call.env)).not.toMatch(/secret-for-the-test|ANTHROPIC|TICKETMASTER/);
       expect(call.env.HOME).toBe(call.cwd);
+      expect(call.env.TMPDIR).toBe(call.cwd);
+      if (process.platform === 'linux') {
+        // Never started bare: always through the launcher, which is told where the household's data is.
+        expect(call.launch?.slice(0, 5)).toEqual(['-I', '-S', LAUNCHER, '--work', call.cwd]);
+        expect(call.launch).toEqual(expect.arrayContaining(['--hide', t.app.config.dataDir]));
+      }
       expect(path.basename(call.cwd)).toMatch(/^homewick-council-/);
       expect(fs.existsSync(call.cwd)).toBe(false); // removed afterwards
       expect(call.env.LANG).toBe('C.UTF-8');

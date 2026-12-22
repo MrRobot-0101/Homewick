@@ -373,6 +373,36 @@ time, and never written to the server's log (the address is logged as
   behind a subscription. Making a new Discover link where none is live is part
   of Discover's listings (Plus); the family calendar feed is Free.
 
+## The council helper
+
+The optional helper for council bin days is a large outside program that visits council
+websites. Homewick treats it as something that could go wrong one day:
+
+- **Only reviewed parts are installed.** Every package it uses is listed with its exact
+  version and checksum. An install stops if a download does not match.
+- **It gets no keys.** It starts with none of Homewick's settings, and only the address
+  details that your council needs.
+- **It cannot reach your data.** On Linux, Homewick uses a feature called Landlock before
+  the helper starts. The helper, and anything it starts, can then read only Python, its own
+  packages and a few system files, and can write only to its own temporary folder, which is
+  deleted afterwards. It cannot open the database, photos, attachments or backups, or read
+  the server's own settings and keys. It also cannot run a program it has downloaded.
+
+It can still use the network, because visiting council websites is its job. That includes
+other devices on your home network.
+
+There is nothing to switch on, and `compose.yaml` does not need to change. It needs Linux
+5.13 or newer with Landlock turned on, and a Docker that allows it. To check, open
+**Settings → Bin days** once and look at the log (`docker compose logs homewick`):
+
+- `council helper is shut away from the household's data`: it is working.
+- `council helper runs, but this system cannot shut it away from the household's data`: the
+  system has no Landlock, or Docker blocks it. Bin days keep working, but only the first two
+  protections above apply. Updating the system or Docker may help.
+
+To not run the helper at all on such a system, set `COUNCIL_BINS_REQUIRE_ISOLATION=1` in `.env`.
+Bin days then behave as if the helper were not installed.
+
 ## The demo household
 
 With `HOMEWICK_DEMO=1` the server runs the fictional demo household and trusts

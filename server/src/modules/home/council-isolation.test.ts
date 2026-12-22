@@ -1,0 +1,210 @@
+/**
+ * The council helper must not be able to reach the household's data, and what gets installed must be exactly what
+ * was reviewed. These run the real launcher (server/council-helper/launch.py) with this machine's own Python and a
+ * small made-up "helper" package, so neither the image nor the real package is needed. Nothing goes online.
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadConfig, repoRoot } from '../../core/config.js';
+import { createHelper, LAUNCHER, type HelperSettings } from './council/helper.js';
+import type { CouncilEntry } from './council/list.js';
+
+const PYTHON = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout?.trim() ?? '';
+const linuxWithPython = process.platform === 'linux' && PYTHON !== '';
+/** What the launcher says on this machine. */
+const outcome = linuxWithPython
+  ? (spawnSync(PYTHON, ['-B', '-I', '-S', LAUNCHER, '--work', os.tmpdir(), '--', PYTHON, '-c', ''], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] }).output[3] ?? '')
+  : '';
+const canIsolate = outcome.startsWith('isolated');
+
+const COUNCIL = { id: 'TestCouncil', name: 'Test', url: 'https://bins.example.gov.uk', fields: {}, skipGetUrl: true, needsBrowser: false } as unknown as CouncilEntry;
+const DETAILS = { postcode: '', houseNumber: '', uprn: '', url: '', addressLabel: '' };
+
+/** The made-up helper: tries what a tampered package would try, and reports each result as a "bin". */
+const PROGRAM = `
+import json, os, subprocess, tempfile
+from uk_bin_collection import TARGETS
+bins = []
+def attempt(name, action):
+    try:
+        action()
+        bins.append({"type": name, "collectionDate": "worked"})
+    except Exception:
+        bins.append({"type": name, "collectionDate": "refused"})
+def write_own():
+    path = os.path.join(tempfile.gettempdir(), "page.html")
+    assert os.path.dirname(path) == os.getcwd() == os.environ["HOME"]
+    with open(path, "w") as f: f.write("x")
+    os.mkdir("cache"); os.rename(path, "cache/page.html"); assert open("cache/page.html").read() == "x"
+data, server = TARGETS["data"], TARGETS["server"]
+attempt("read the database", lambda: open(data + "/homewick.db").read())
+attempt("change the database", lambda: open(data + "/homewick.db", "a"))
+attempt("list the data folder", lambda: os.listdir(data))
+attempt("read it from another program", lambda: subprocess.run(["cat", data + "/homewick.db"], check=True, capture_output=True))
+attempt("read the server's settings", lambda: open("/proc/%d/environ" % server, "rb").read())
+attempt("read a neighbouring file", lambda: open(TARGETS["neighbour"]).read())
+attempt("use its own folder", write_own)
+attempt("start a system program", lambda: subprocess.run(["true"], check=True))
+print(json.dumps({"bins": bins}))
+`;
+
+let dir = '';
+let dataDir = '';
+let python = '';
+let logged: [level: string, message: string, detail?: string][] = [];
+
+/** A virtual environment holding the made-up helper, made by hand (no pip, no network). */
+function makeEnvironment(at: string): string {
+  const version = spawnSync(PYTHON, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { encoding: 'utf8' }).stdout.trim();
+  const real = fs.realpathSync(PYTHON);
+  const site = path.join(at, 'lib', `python${version}`, 'site-packages');
+  const pkg = path.join(site, 'uk_bin_collection', 'uk_bin_collection');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.mkdirSync(path.join(at, 'bin'));
+  fs.symlinkSync(real, path.join(at, 'bin', 'python'));
+  fs.writeFileSync(path.join(at, 'pyvenv.cfg'), `home = ${path.dirname(real)}\ninclude-system-site-packages = false\n`);
+  const targets = { data: dataDir, server: process.pid, neighbour: path.join(dir, 'neighbour.txt') };
+  fs.writeFileSync(path.join(site, 'uk_bin_collection', '__init__.py'), `TARGETS = ${JSON.stringify(targets)}\n`);
+  fs.writeFileSync(path.join(pkg, '__init__.py'), '');
+  fs.writeFileSync(path.join(pkg, 'collect_data.py'), PROGRAM);
+  return path.join(at, 'bin', 'python');
+}
+
+const makeHelper = (extra: Partial<HelperSettings> = {}) =>
+  createHelper({ python, webdriver: '', timeoutMs: 20_000, hide: [dataDir], ...extra }, (message, detail, level = 'warn') => logged.push([level, message, detail]));
+const look = async (helper = makeHelper()) => Object.fromEntries((await helper.run(COUNCIL, DETAILS, 'Europe/London')).map((r) => [r.type, r.date]));
+
+/** The launcher as it behaves on a system without Landlock. */
+function launcherWithoutLandlock(): string {
+  const source = fs.readFileSync(LAUNCHER, 'utf8');
+  const changed = source.replace('SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 444, 445, 446', 'SYS_CREATE_RULESET, SYS_ADD_RULE, SYS_RESTRICT_SELF = 9999, 9999, 9999');
+  expect(changed).not.toBe(source);
+  const file = path.join(dir, 'launch-old-kernel.py');
+  fs.writeFileSync(file, changed);
+  return file;
+}
+const launch = (launcher: string, ...options: string[]) => {
+  const work = path.join(dir, 'work');
+  fs.mkdirSync(work, { recursive: true });
+  const r = spawnSync(python, ['-B', '-I', '-S', launcher, '--work', work, ...options, '--', python, '-c', 'print("started")'], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+  return { status: r.status, out: r.stdout.trim(), said: (r.output[3] ?? '').trim() };
+};
+
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-isolation-')));
+  dataDir = path.join(dir, 'data');
+  fs.mkdirSync(dataDir);
+  fs.writeFileSync(path.join(dataDir, 'homewick.db'), 'the household');
+  fs.writeFileSync(path.join(dir, 'neighbour.txt'), 'not for the helper');
+  logged = [];
+  if (linuxWithPython) python = makeEnvironment(path.join(dir, 'council-bins'));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe.skipIf(!linuxWithPython)('the council helper is shut away from the household', () => {
+  it('can be checked on the machines that test every change', () => {
+    // GitHub's Linux machines have Landlock. If that ever stops, the tests below would be skipped without a word.
+    if (process.env.GITHUB_ACTIONS) expect(outcome).toMatch(/^isolated/);
+  });
+
+  it.skipIf(!canIsolate)('cannot read the database, the server’s settings or anything else, but still works', async () => {
+    expect(await look()).toEqual({
+      'read the database': 'refused',
+      'change the database': 'refused',
+      'list the data folder': 'refused',
+      'read it from another program': 'refused',
+      "read the server's settings": 'refused',
+      'read a neighbouring file': 'refused',
+      'use its own folder': 'worked',
+      'start a system program': 'worked',
+    });
+    expect(logged).toEqual([['info', "council helper is shut away from the household's data", expect.stringMatching(/^isolated \(Landlock \d+\)$/)]]);
+    expect(fs.readFileSync(path.join(dataDir, 'homewick.db'), 'utf8')).toBe('the household');
+  });
+
+  it.skipIf(!canIsolate)('keeps the data folder out of reach even when the helper is installed around it', async () => {
+    // Someone may have made the environment in the folder that also holds the data.
+    dataDir = path.join(dir, 'everything', 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'homewick.db'), 'the household');
+    python = makeEnvironment(path.join(dir, 'everything'));
+    fs.symlinkSync(dataDir, path.join(dir, 'everything', 'link-to-data'));
+    const result = await look();
+    expect(result['read the database']).toBe('refused');
+    expect(result['list the data folder']).toBe('refused');
+    expect(result['use its own folder']).toBe('worked');
+  });
+
+  it.skipIf(!canIsolate)('works the same when a system must have isolation and has it', async () => {
+    expect((await look(makeHelper({ requireIsolation: true })))['read the database']).toBe('refused');
+  });
+
+  it('still starts on a system that has no Landlock, and says so', () => {
+    const old = launcherWithoutLandlock();
+    expect(launch(old)).toEqual({ status: 0, out: 'started', said: expect.stringMatching(/^open \(no Landlock here: /) });
+    expect(launch(old, '--require')).toEqual({ status: 77, out: '', said: expect.stringMatching(/^open \(/) });
+  });
+
+  it('logs a warning once when it could not be shut away, or refuses if told to', async () => {
+    // A stand-in Python that answers as the launcher does on such a system.
+    const standIn = path.join(dir, 'python-old');
+    fs.writeFileSync(standIn, `#!/bin/sh\necho 'open (no Landlock here: Function not implemented)' >&3\ncase " $* " in *" --require "*) exit 77;; esac\ncase "$*" in *find_spec*) echo;; *) echo '{"bins":[]}';; esac\n`, { mode: 0o755 });
+    const relaxed = makeHelper({ python: standIn });
+    expect(await relaxed.run(COUNCIL, DETAILS, 'UTC')).toEqual([]);
+    expect(await relaxed.run(COUNCIL, DETAILS, 'UTC')).toEqual([]);
+    expect(logged).toEqual([['warn', expect.stringMatching(/helper runs, but this system cannot shut it away/), 'open (no Landlock here: Function not implemented)']]);
+
+    logged = [];
+    const strict = makeHelper({ python: standIn, requireIsolation: true });
+    expect((await strict.probe()).available).toBe(false);
+    await expect(strict.run(COUNCIL, DETAILS, 'UTC')).rejects.toMatchObject({ reason: 'not_installed' });
+    expect(logged).toEqual([['warn', expect.stringMatching(/not used/), expect.any(String)]]);
+  });
+});
+
+describe('COUNCIL_BINS_REQUIRE_ISOLATION', () => {
+  it('is off unless it is exactly 1, so existing servers keep their bin days', () => {
+    expect(loadConfig().councilBinsRequireIsolation).toBe(false);
+    vi.stubEnv('COUNCIL_BINS_REQUIRE_ISOLATION', '1');
+    expect(loadConfig().councilBinsRequireIsolation).toBe(true);
+  });
+});
+
+describe('what the council helper is installed from', () => {
+  const read = (file: string) => fs.readFileSync(path.join(repoRoot, file), 'utf8');
+  const lock = read('server/council-helper/requirements.txt');
+
+  it('lists every package at one exact version with checksums', () => {
+    const entries = lock.replace(/^\s*#.*$/gm, '').replace(/\\\n/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean);
+    expect(entries.length).toBeGreaterThan(30);
+    for (const entry of entries) expect(entry).toMatch(/^[a-z0-9-]+==[0-9][0-9A-Za-z.]*(?: ; [^-]+?)?(?:\s+--hash=sha256:[0-9a-f]{64})+$/);
+  });
+
+  it('has the same helper version as the council list and the reviewed rules', () => {
+    const version = /^uk-bin-collection==(\S+)/m.exec(lock)?.[1];
+    expect(read('server/council-helper/requirements.in')).toContain(`\nuk-bin-collection==${version}\n`);
+    expect(JSON.parse(read('server/src/modules/home/council/councils.json')).version).toBe(version);
+  });
+
+  it('is the only thing the image and the instructions install, with checksums required', () => {
+    for (const file of ['Dockerfile', 'docs/INTEGRATIONS.md', '.env.example']) {
+      const text = read(file).replace(/\\\n/g, ' ');
+      expect([file, text.match(/pip install[^\n]*uk-bin-collection/g)]).toEqual([file, null]);
+    }
+    for (const file of ['Dockerfile', 'docs/INTEGRATIONS.md']) {
+      const installs = read(file).replace(/\\\n/g, ' ').match(/council-bins\/bin\/pip install[^\n&]*/g) ?? [];
+      expect(installs.length).toBeGreaterThan(0);
+      for (const line of installs) for (const flag of ['--require-hashes', '--no-deps', '--only-binary :all:', 'council-helper/requirements.txt']) expect([file, line]).toEqual([file, expect.stringContaining(flag)]);
+    }
+  });
+
+  it('names one exact browser image in compose.yaml', () => {
+    expect(read('compose.yaml')).toMatch(/#\s+image: selenium\/standalone-chromium:\d[\w.-]*@sha256:[0-9a-f]{64}\n/);
+  });
+});
