@@ -446,8 +446,11 @@ screen:
 - **Events** — tap an event in **Today's plans** to open it where it is: when it
   is, where, who it is for and how long until it starts. In **Coming up**, this
   also lists everything else on that day, to tap in turn. Tap the event again to
-  close it, or leave it: it closes by itself a minute after the last touch. The
-  board never shows an event's notes, guests or costs.
+  close it, or leave it: it closes by itself a minute after the last touch. On a
+  small screen the events around it may make room until it closes. The board
+  never shows an event's notes, guests or costs. On a full board the rows stay
+  as small as without touch, so that nothing is left out. If you open the one
+  next to it by mistake, close it and tap again.
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
   display asks **Who did it?** with everyone's face to choose from. Tap a
   ticked chore again to undo it.

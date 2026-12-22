@@ -26,10 +26,10 @@ describe('making room in Today', () => {
     expect(keys([0, 1, 2, 3, 4], null, 2)).toEqual(['swim', 'lunch']);
     expect(keys([0, 1, 2, 3, 4], null, 9)).toEqual(['swim']);
   });
-  it('trims from the far end while one is open, the all-day things last', () => {
+  it('lets the all-day things go first while one is open, then trims from the far end', () => {
     const day = [{ t: 'chips', key: 'chips' }, ...['a', 'b', 'c', 'd', 'e'].map((key) => ({ t: 'event', key }))];
     const left = (trim: number) => makeRoom(day, day, trim, 'd').map((i) => i.key).join(' ');
-    expect([0, 1, 2, 3, 4, 5, 9].map(left)).toEqual(['chips a b c d e', 'chips b c d e', 'chips c d e', 'chips c d', 'chips d', 'd', 'd']);
+    expect([0, 1, 2, 3, 4, 5, 9].map(left)).toEqual(['chips a b c d e', 'a b c d e', 'b c d e', 'c d e', 'c d', 'd', 'd']);
   });
 });
 

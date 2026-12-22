@@ -27,8 +27,8 @@ type Item =
 
 /**
  * Takes `trim` things off the board, from the end, never leaving a heading with nothing beneath it. With an event open
- * that one stays, whatever else was folded away (and the heading it is under). The rest then goes from the far end
- * inwards, so its neighbours are there to tap, and the all-day chips go last.
+ * that one stays, whatever else was folded away (and the heading it is under). The all-day chips then go first, being
+ * the tallest, and the rest from the far end inwards, so its neighbours are there to tap.
  */
 export function makeRoom<T extends { t: string; key: string }>(items: T[], full: T[], trim: number, open: string | null): T[] {
   const at = full.findIndex((it) => it.key === open);
@@ -39,7 +39,7 @@ export function makeRoom<T extends { t: string; key: string }>(items: T[], full:
   }
   let heading = full[at]!.t === 'tomorrow' ? at : -1;
   while (heading >= 0 && full[heading]!.t !== 'heading') heading -= 1;
-  const order = (i: number) => (full[i]!.t === 'chips' ? 0 : Math.abs(i - at));
+  const order = (i: number) => (full[i]!.t === 'chips' ? full.length : Math.abs(i - at));
   const others = full.map((_, i) => i).filter((i) => i !== at && i !== heading && items.includes(full[i]!));
   const kept = new Set([at, heading, ...others.sort((a, b) => order(a) - order(b) || a - b).slice(0, Math.max(0, others.length - trim))]);
   const left = full.filter((_, i) => kept.has(i));
