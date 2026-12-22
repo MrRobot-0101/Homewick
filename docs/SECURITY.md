@@ -430,7 +430,7 @@ With Docker, Homewick runs as an ordinary user inside its container, not as root
 | Line | What it does |
 | --- | --- |
 | `cap_drop: [ALL]` | Takes away the administrator powers that Docker normally leaves a container. Homewick uses none of them. |
-| `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]` | Gives back four of them, only for commands you run as root. The backup and restore commands need them to read, replace and hand over Homewick's files. Homewick itself still has none. |
+| `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]` | Gives back four of them, only for commands you run as root. The backup and restore commands need them to read, replace and hand over Homewick's files. Homewick itself still has none, unless you made it run as root with a `user:` line. |
 
 To switch them off, put a `#` in front of `cap_drop` and run `docker compose up -d`. Do not switch
 off `cap_add` alone, or you will not be able to restore a backup.
@@ -453,7 +453,8 @@ photos. You can set your own with `mem_limit`, unless you already have one under
 `deploy: resources: limits:`.
 
 A `compose.yaml` from before these limits keeps working, and updating never needs a new one. To
-have them, copy the `cap_drop` and `cap_add` lines into the `homewick` service in your own file.
+have them, copy the `cap_drop` and `cap_add` lines into the `homewick` service in your own file
+(the service is called `hearth` in a file from before 0.8.7).
 
 ## The council helper
 
