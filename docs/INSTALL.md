@@ -793,9 +793,9 @@ this release has a database component ready for Node.js 24:
 grep '"version"' /opt/homewick/node_modules/better-sqlite3/package.json
 ```
 
-The number must start with 12 or higher. **If it starts with 11, stop here and stay on Node.js 22,** even if you
-have the newest release. Homewick 0.9.9 and older are not ready for Node.js 24, and Homewick might not start
-again. Try again after the next release.
+The number must start with 12 or higher, which Homewick 0.9.12 and newer have. **If it starts with 11, stop here and
+stay on Node.js 22,** even if you have the newest release. Homewick 0.9.11 and older are not ready for Node.js 24, and
+Homewick might not start again. Try again after the next release.
 
 If it is 12 or higher, make a backup (**Settings → Backups → Back up now**) and run:
 
