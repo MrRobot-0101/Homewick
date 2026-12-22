@@ -121,8 +121,17 @@ async function cancelIds(ids: number[]): Promise<void> {
   await plugins().LocalNotifications?.cancel({ notifications: ids.map((id) => ({ id })) });
 }
 
-/** Forget every reminder we scheduled (signed out, or switching to another Homewick). */
+/**
+ * Forget every reminder we scheduled (signed out, or switching to another Homewick), the ones already on screen and any
+ * button press still waiting to be sent: the next person to sign in here must not act on them.
+ */
 export async function cancelAllReminders(): Promise<void> {
+  try {
+    await prefRemove(PREF.pendingActions);
+    await removeDelivered([...(await deliveredByUs()).values()]);
+  } catch (err) {
+    warn('could not clear old reminders', err);
+  }
   try {
     const mine = await scheduledByUs();
     await cancelIds([...mine.keys()]);
@@ -244,7 +253,13 @@ async function clearResolved(): Promise<void> {
   const res = await quietApi<NotificationsShowingResult>('POST', '/api/notifications/showing', { keys: [...showing.keys()].slice(0, 100) });
   if (!res.ok || !Array.isArray(res.data?.close)) return;
   const ids = res.data.close.map((key) => showing.get(key)).filter((id): id is number => typeof id === 'number');
-  if (!ids.length) return;
+  await removeDelivered(ids);
+}
+
+/** Take these off the screen, where the plugin can. */
+async function removeDelivered(ids: number[]): Promise<void> {
+  const ln = plugins().LocalNotifications;
+  if (!ln || !ids.length) return;
   if (typeof ln.removeDeliveredNotificationsById === 'function') await ln.removeDeliveredNotificationsById({ ids });
   else await ln.removeDeliveredNotifications?.({ notifications: ids.map((id) => ({ id })) });
 }
@@ -385,7 +400,8 @@ async function sendPendingActions(): Promise<void> {
 /** What a button press did: `sent` (server did it or had it already), `kept` (to try later), `refused` (open the page). */
 export async function performAction(rid: string, action: NotificationActionId, now: Date = new Date()): Promise<'sent' | 'kept' | 'refused'> {
   const res = await quietApi<NotificationActResult>('POST', '/api/notifications/act', { key: rid, action });
-  if (res.ok) return 'sent';
+  // Deleted or moved rather than done: open the page, so it does not look like it worked.
+  if (res.ok) return res.data?.notification?.outcome === 'gone' ? 'refused' : 'sent';
   if (!unreachable(res.status)) return 'refused';
   await writePending([...(await readPending()), { rid, action, day: localDay(now) }]);
   return 'kept';

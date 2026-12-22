@@ -221,6 +221,18 @@ describe('a thing dealt with some other way', () => {
     expect(pushes().at(-1)!.payload).toMatchObject({ title: 'Job a is late', clear: [first!.id] });
   });
 
+  it('the button on one that was replaced still does the thing, rather than only looking as if it did', async () => {
+    jobs.set('a', { open: true });
+    await sendJob('a');
+    const [first] = await feed(sam.cookie);
+    await sendJob('a', { dedupeKey: 'job:a:late', title: 'Job a is late' });
+    expect((await act(sam.cookie, first!.id)).body.result).toBe('done');
+    expect(acted).toEqual([{ id: 'a', by: sam.member.id }]);
+    expect((await feed(sam.cookie))[0]).toMatchObject({ title: 'Job a is late', outcome: 'done', doneBy: sam.member.id });
+    expect((await act(sam.cookie, first!.id)).body.result).toBe('already');
+    expect(acted).toHaveLength(1);
+  });
+
   it('one that only ran out of time stays unread and is not worth a push', async () => {
     jobs.set('a', { open: true });
     await subscribe(sam.cookie, 'sam');
@@ -311,6 +323,22 @@ describe('taking it down on other devices', () => {
     expect(push.sendNotification).not.toHaveBeenCalled();
   });
 
+  it('still clears what was settled just before a restart', async () => {
+    await subscribe(sam.cookie, 'sam');
+    await sendJob('a');
+    const [mine] = await feed(sam.cookie);
+    // As the last run left it: settled, and the push that would have said so never went.
+    t.app.db.prepare("UPDATE notifications SET ended_at = ?, outcome = 'done' WHERE id = ?").run(new Date().toISOString(), mine!.id);
+    push.sendNotification.mockClear();
+    rt().clearLeftovers();
+    await flush();
+    expect(pushes().map((p) => p.payload.clear)).toEqual([[mine!.id]]);
+    push.sendNotification.mockClear();
+    rt().clearLeftovers();
+    await flush();
+    expect(push.sendNotification).not.toHaveBeenCalled();
+  });
+
   it('knows which push services may be asked', () => {
     expect(mayClearRemotely(`${HOSTS.chrome}/x`)).toBe(true);
     expect(mayClearRemotely(`${HOSTS.firefox}/x`)).toBe(true);
@@ -336,6 +364,18 @@ describe('what a device still shows', () => {
     t.app.db.prepare('UPDATE notifications SET expires_at = ? WHERE id = ?').run(new Date(Date.now() - 1).toISOString(), mine.late);
     const { close } = (await as(sam.cookie, 'POST', '/api/notifications/showing', { ids: [mine.done, mine.read, mine.late, mine.keep, theirs, 'gone-altogether'] })).body;
     expect(close.sort()).toEqual([mine.done, mine.read, mine.late, theirs, 'gone-altogether'].sort());
+  });
+
+  it('a wall display follows the thing, not whether one person has read theirs', async () => {
+    const display = await t.pairDisplay('Kitchen');
+    jobs.set('a', { open: true });
+    await sendJob('a');
+    const [mine] = await feed(sam.cookie);
+    await as(sam.cookie, 'POST', '/api/notifications/read', { ids: [mine!.id] });
+    expect((await as(display.cookie, 'POST', '/api/notifications/showing', { ids: [mine!.id] })).body.close).toEqual([]);
+    finish('a');
+    await flush();
+    expect((await as(display.cookie, 'POST', '/api/notifications/showing', { ids: [mine!.id] })).body.close).toEqual([mine!.id]);
   });
 
   it('answers by reminder key too, and keeps one it has never heard of', async () => {
@@ -396,6 +436,17 @@ describe('agenda reminders', () => {
     expect(mine!.actions).toEqual(['done']);
     expect((await act(sam.cookie, mine!.id)).body).toMatchObject({ result: 'done', notification: { outcome: 'done', doneBy: sam.member.id } });
     expect(did).toHaveBeenCalledWith('boiler', 'done');
+  });
+
+  it('a bill two areas both keep stays with the people it was sent to, whichever area names them', async () => {
+    t.app.registry.agenda('renewals', () => [item({ id: 'r1', subject: 'boiler-service', memberIds: [kit.member.id], adultOnly: false })]);
+    t.app.registry.agenda('house', () => [item({ subject: 'boiler-service', memberIds: [sam.member.id], adultOnly: false })]);
+    await t.app.registry.sendDueReminders(at());
+    t.app.bus.publish('agenda');
+    await flush();
+    const both = [...(await feed(sam.cookie)), ...(await feed(kit.cookie))];
+    expect(both.length).toBeGreaterThan(0);
+    expect(both.every((n) => n.outcome === undefined)).toBe(true);
   });
 
   it('offer no button for a bill two areas both keep, which goes only when neither lists it', async () => {

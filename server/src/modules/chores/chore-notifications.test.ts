@@ -51,6 +51,15 @@ afterEach(async () => {
 });
 
 describe('the four o’clock reminder for one chore', () => {
+  it('has its button days ahead, for phones that plan their reminders, but cannot be pressed early', async () => {
+    const hoover = await make('Hoover');
+    const ahead = (await as<{ id: string; actions?: string[] }[]>(kit.cookie, 'GET', '/api/notifications/upcoming?hours=72')).body.filter((r) => r.id.startsWith('chore:'));
+    expect(ahead.map((r) => [r.id, r.actions])).toEqual(['2026-12-21', '2026-12-22', '2026-12-23'].map((d) => [`chore:${d}`, ['done']]));
+    await t.app.services.notify!.send({ kind: 'chore', title: 'Early', body: '', url: '/chores', memberIds: [kit.member.id], dedupeKey: 'chore:2026-12-22', about: { type: 'chore', id: hoover.id, date: '2026-12-22', slot: kit.member.id } });
+    expect((await as(kit.cookie, 'POST', '/api/notifications/act', { key: 'chore:2026-12-22', action: 'done' })).status).toBe(409);
+    expect((await schedule('2026-12-22')).some((o) => o.done)).toBe(false);
+  });
+
   it('has a Done button that ticks that turn as the person who pressed it', async () => {
     const hoover = await make('Hoover');
     await remind();

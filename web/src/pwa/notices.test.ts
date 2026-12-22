@@ -533,3 +533,21 @@ describe('where the app has been since the tap', () => {
     expect(followTrail(startTrail('/chores', '/chores'), '/chores').left).toBe(false);
   });
 });
+
+describe('answers that are not quite a success', () => {
+  it('deleted or moved opens the app, which says so; done by someone else just goes', () => {
+    expect(classifyActReply(200, null, 'gone')).toBe('open');
+    expect(classifyActReply(200, null, 'done')).toBe('done');
+    expect(classifyActReply(200)).toBe('done');
+  });
+});
+
+describe('a clearing push for something no longer on screen', () => {
+  const run = async (visible: boolean) => {
+    const show = vi.fn(async () => undefined);
+    const outcome = await handlePush({ title: 'Done by Kit', body: 'Bins', id: 'a', clear: ['a'], clearOnly: true }, { maxActions: 2, show, list: async () => [], windowVisible: async () => visible, setBadge: async () => undefined });
+    return { outcome, shown: show.mock.calls.length };
+  };
+  it('leaves a quiet note, because the browser expects something', async () => expect(await run(false)).toEqual({ outcome: 'quiet', shown: 1 }));
+  it('leaves nothing when Homewick is in view', async () => expect(await run(true)).toEqual({ outcome: 'cleared', shown: 0 }));
+});

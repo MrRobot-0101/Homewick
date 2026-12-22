@@ -117,6 +117,12 @@ export function NotificationBell() {
     },
   });
 
+  /** The button goes once it has worked. Keyboard and screen-reader users stay on the same notification rather than back at the top. */
+  const pressFrom = (button: HTMLElement, v: { id: ID; action: NotificationActInput['action'] }) => {
+    const row = button.closest('li')?.querySelector<HTMLElement>('button');
+    press.mutate(v, { onSuccess: () => row?.focus({ preventScroll: true }) });
+  };
+
   const go = (url: string) => {
     setOpen(false);
     if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener');
@@ -204,7 +210,7 @@ export function NotificationBell() {
                   {view.id && view.buttons.length > 0 && (
                     <div className="notif-item__actions">
                       {view.buttons.map((b) => (
-                        <Button key={b.action} size="sm" variant="secondary" loading={pressing && press.variables?.action === b.action} disabled={pressing} onClick={() => press.mutate({ id: view.id!, action: b.action })} aria-label={`${b.label}: ${n.title}`}>
+                        <Button key={b.action} size="sm" variant="secondary" loading={pressing && press.variables?.action === b.action} disabled={pressing} onClick={(e) => pressFrom(e.currentTarget, { id: view.id!, action: b.action })} aria-label={`${b.label}: ${n.title}`}>
                           {b.label}
                         </Button>
                       ))}

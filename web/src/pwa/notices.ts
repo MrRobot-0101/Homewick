@@ -290,9 +290,9 @@ async function handleClearOnly(push: ParsedPush, ports: PushPorts): Promise<Push
     return id !== null && push.clear.includes(id);
   });
   if (push.unread !== null) await attempt(() => ports.setBadge(push.unread!));
-  if (!named.length) return 'cleared';
   // The last one stays until we know whether it is to be swapped for a note (a new notification with the same tag replaces it).
-  const last = named[named.length - 1]!;
+  // There may be none left (swept away by hand while offline, say); the browser still expects this push to leave something to see.
+  const last = named.at(-1);
   await closeAll(named.slice(0, -1));
   const others = listed.filter((n) => !named.includes(n));
   // If we cannot tell whether a window is in view, assume not: a quiet note costs little, a missing one can cost the subscription.
@@ -303,11 +303,11 @@ async function handleClearOnly(push: ParsedPush, ports: PushPorts): Promise<Push
     /* assume not */
   }
   if (visible || others.length > 0) {
-    await closeAll([last]);
+    if (last) await closeAll([last]);
     return 'cleared';
   }
-  const ok = await attempt(() => ports.show(push.title, buildSettledOptions(push, last.tag || tagFor(push.id))));
-  if (!ok) await closeAll([last]);
+  const ok = await attempt(() => ports.show(push.title, buildSettledOptions(push, last?.tag || tagFor(push.id))));
+  if (!ok && last) await closeAll([last]);
   return ok ? 'quiet' : 'failed';
 }
 
@@ -359,8 +359,9 @@ export const itemPath = (id: unknown): string | null => (isNoticeId(id) ? `${ITE
 
 /** What came back from the server for a button: done; the notification is gone or out of date; or anything else. */
 export type ActReply = 'done' | 'gone' | 'open';
-export function classifyActReply(status: number, code?: string | null): ActReply {
-  if (status >= 200 && status < 300) return 'done';
+export function classifyActReply(status: number, code?: string | null, outcome?: string | null): ActReply {
+  // "Already" can mean it was deleted or moved rather than done. Then the app opens and says so, instead of looking like a success.
+  if (status >= 200 && status < 300) return outcome === 'gone' ? 'open' : 'done';
   if (status === 404 || code === 'out_of_date') return 'gone';
   return 'open';
 }
@@ -380,7 +381,7 @@ export interface ClickInput {
 export interface ClickPorts {
   maxActions: number;
   /** Sends one JSON POST. Rejects when there is no connection; otherwise says how it went. */
-  post(path: string, body: unknown): Promise<{ status: number; code?: string | null }>;
+  post(path: string, body: unknown): Promise<{ status: number; code?: string | null; outcome?: string | null }>;
   /** Takes this notification down (marking it as ours). */
   close(): void;
   /** Shows a notification again, with the same tag. */
@@ -412,7 +413,7 @@ export async function handleClick(input: ClickInput, ports: ClickPorts, guard: A
     let reply: ActReply;
     try {
       const res = await ports.post(ACT_PATH, { id, action });
-      reply = classifyActReply(res.status, res.code);
+      reply = classifyActReply(res.status, res.code, res.outcome);
     } catch {
       // No connection: it was not saved, so it stays where it is, with its buttons, and says so.
       const options = buildOptions({ body: NOT_SAVED_BODY, url: data.url, id, kind: data.kind, actions: data.actions }, ports.maxActions);

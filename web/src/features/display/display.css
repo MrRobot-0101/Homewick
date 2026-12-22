@@ -1274,5 +1274,5 @@
 .wd-bins__out { display: flex; align-items: center; justify-content: flex-end; gap: calc(var(--u) * 0.8); font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .wd-bins__out svg { flex: none; width: 1.1em; height: 1.1em; color: var(--success); }
 .wd-bins__out-btn { min-height: calc(var(--u) * 4.4); padding: 0 calc(var(--u) * 2); border: none; border-radius: var(--radius-full); background: var(--accent); color: var(--text-on-accent); font: inherit; font-weight: 650; }
-.wd-bins__out-btn:disabled { opacity: 0.7; }
+.wd-bins__out-btn[aria-disabled='true'] { opacity: 0.7; }
 .wd-bins__out-undo { min-height: calc(var(--u) * 4.4); padding: 0 calc(var(--u) * 1.2); border: none; background: none; color: var(--accent); font: inherit; font-weight: 650; text-decoration: underline; }

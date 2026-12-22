@@ -97,6 +97,8 @@ export interface NotificationsRuntime {
   act(req: FastifyRequest, row: NotificationRow, action: NotificationActionId): Promise<NotificationActResult>;
   /** End every waiting notification whose thing has been dealt with. All types, or just these. Returns how many ended. */
   sweep(types?: Iterable<string>, justDone?: { row: NotificationRow; by: ID }): number;
+  /** Once, at start-up: take down what was settled just before the last shutdown. */
+  clearLeftovers(): void;
   /** Run any sweep and any clearing pushes that are waiting for their moment (tests, shutdown). */
   flush(): void;
 }
@@ -420,6 +422,10 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     toClear.add(id);
     if (!clearTimer) (clearTimer = setTimeout(runClear, CLEAR_DELAY_MS)).unref();
   }
+  /** Settled just before Homewick was restarted: the devices still showing those have not been told yet. */
+  function clearLeftovers(): void {
+    for (const id of store.unclearedSince(new Date(Date.now() - CLEAR_WITHIN_MS).toISOString())) clearSoon(id);
+  }
   /** One push per device for everything settled in the last few seconds, and only to devices still showing some of it. */
   function runClear(): void {
     if (clearTimer) clearTimeout(clearTimer);
@@ -493,11 +499,12 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       return { ok: true, result, notification: present(row) };
     };
     const row = read();
-    if (row.ended_at && row.outcome !== 'expired') return settled('already');
+    // One that a newer notification took over from is still about something that needs doing, so its button still works.
+    if (row.ended_at && row.outcome !== 'expired' && row.outcome !== 'replaced') return settled('already');
     const about = aboutOf(row);
     const handler = about ? subjectHandler(app, about.type) : undefined;
     if (!about || !handler?.act) throw httpError(409, 'no_action', 'Open Homewick to deal with this one');
-    if (row.ended_at || passed(row, nowIso())) throw httpError(409, 'out_of_date', 'That notification is out of date. Open Homewick to see where things are');
+    if (row.outcome === 'expired' || passed(row, nowIso())) throw httpError(409, 'out_of_date', 'That notification is out of date. Open Homewick to see where things are');
     const state = stateOf(row, new Map());
     if (!state.open) {
       sweep([about.type]);
@@ -509,7 +516,8 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       await handler.act(req, about, action);
     } catch (err) {
       // Somebody else got there between the question and the doing: that is a success, not an error.
-      if (err instanceof HttpError && !stateOf(row, new Map()).open) {
+      const after = err instanceof HttpError ? stateOf(row, new Map()) : null;
+      if (after && !after.open && after.how !== 'expired') {
         sweep([about.type]);
         return settled('already');
       }
@@ -525,6 +533,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
     actionsFor,
     act,
     sweep,
+    clearLeftovers,
     flush() {
       runSweep();
       runClear();

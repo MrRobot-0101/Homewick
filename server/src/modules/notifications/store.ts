@@ -283,6 +283,10 @@ export function createStore(db: Database.Database) {
       `SELECT d.notification_id AS id FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id
         WHERE d.subscription_id = ? AND d.closed_at IS NULL AND n.ended_at IS NOT NULL AND d.sent_at > ? ORDER BY d.sent_at DESC LIMIT 50`,
     ),
+    uncleared: db.prepare(
+      `SELECT DISTINCT d.notification_id AS id FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id
+        WHERE d.closed_at IS NULL AND d.sent_at > ? AND n.ended_at IS NOT NULL AND n.outcome <> 'expired'`,
+    ),
     openFor: db.prepare(
       `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id, d.notification_id
          FROM notification_deliveries d JOIN push_subscriptions s ON s.id = d.subscription_id
@@ -382,6 +386,10 @@ export function createStore(db: Database.Database) {
     },
     leftOn(subscriptionId: string, since: string): ID[] {
       return (deliveries.leftOn.all(subscriptionId, since) as { id: ID }[]).map((r) => r.id);
+    },
+    /** Settled, but some device may still show it. */
+    unclearedSince(since: string): ID[] {
+      return (deliveries.uncleared.all(since) as { id: ID }[]).map((r) => r.id);
     },
     openDeliveries(notificationId: ID, since: string, now: string): OpenDelivery[] {
       return deliveries.openFor.all({ notification_id: notificationId, since, now }) as OpenDelivery[];

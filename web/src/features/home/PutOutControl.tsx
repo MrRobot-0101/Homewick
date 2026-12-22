@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { Check } from 'lucide-react';
 import type { ID } from '@homewick/shared';
 import { useMemberMap } from '../../lib/hooks';
@@ -17,21 +18,25 @@ export function PutOutControl({ collection, now, by, variant, onError }: { colle
   const cls = variant === 'home' ? 'home-bins__out' : 'wd-bins__out';
   const putOut = collection.putOut;
 
-  if (putOut) {
-    return (
-      <p className={`${cls} is-done`} role="status">
-        <Check aria-hidden strokeWidth={3} />
-        <span>{putOutText(putOut, (id) => members.get(id)?.name)}</span>
-        <button type="button" className={`${cls}-undo`} aria-label="Undo: bins put out" disabled={mutation.isPending} onClick={() => send(false)}>
-          Undo
-        </button>
-      </p>
-    );
-  }
+  // One button that changes what it does, so keyboard and screen-reader users keep their place when it is pressed.
+  const waiting = mutation.isPending;
   return (
-    <p className={cls}>
-      <button type="button" className={`${cls}-btn`} aria-label="Mark the bins as put out" disabled={mutation.isPending} onClick={() => send(true)}>
-        Put out
+    <p className={clsx(cls, putOut && 'is-done')}>
+      {putOut && <Check key="tick" aria-hidden strokeWidth={3} />}
+      <span key="who" role="status">
+        {putOut ? putOutText(putOut, (id) => members.get(id)?.name) : ''}
+      </span>
+      <button
+        key="press"
+        type="button"
+        className={putOut ? `${cls}-undo` : `${cls}-btn`}
+        aria-label={putOut ? 'Undo: bins put out' : 'Mark the bins as put out'}
+        aria-disabled={waiting}
+        onClick={() => {
+          if (!waiting) send(!putOut);
+        }}
+      >
+        {putOut ? 'Undo' : 'Put out'}
       </button>
     </p>
   );

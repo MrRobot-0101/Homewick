@@ -365,15 +365,15 @@ const mod: HomewickModule = {
     });
 
     /* "Kate gave you a job" and the day's reminder for it: a button, and gone once the job is done or handed on. */
-    const jobOf = db.prepare('SELECT list_id, done, done_by, assignee_id FROM list_items WHERE id = ?');
+    const jobOf = db.prepare('SELECT i.list_id, i.done, i.done_by, i.assignee_id, l.archived FROM list_items i JOIN lists l ON l.id = i.list_id WHERE i.id = ?');
     handleSubject(app, 'list-item', {
       topics: ['lists'],
       state(about, memberId) {
-        const job = jobOf.get(about.id) as { list_id: string; done: number; done_by: string | null; assignee_id: string | null } | undefined;
+        const job = jobOf.get(about.id) as { list_id: string; done: number; done_by: string | null; assignee_id: string | null; archived: number } | undefined;
         if (!job) return { open: false, how: 'gone' };
         if (job.done) return { open: false, how: 'done', by: job.done_by };
         // Given to someone else (or to nobody) since: it is no longer this person's job.
-        if (job.assignee_id !== memberId) return { open: false, how: 'gone' };
+        if (job.assignee_id !== memberId || job.archived) return { open: false, how: 'gone' };
         return { open: true, actions: ['done'] };
       },
       act(req, about) {

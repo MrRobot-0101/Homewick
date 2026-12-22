@@ -156,10 +156,13 @@ export function createRegistry(app: FastifyInstance): Registry {
     return (named.length ? named : pool).filter((id) => !item.hiddenFrom.includes(id));
   }
 
-  /** The item a stored reminder was about, as things are now. */
-  function find(about: NotificationAbout, items: AgendaItem[]): AgendaItem | undefined {
-    if (about.id.startsWith('subject:')) return items.find((i) => i.date === about.date && i.subject === about.id.slice('subject:'.length));
-    return items.find((i) => i.date === about.date && `${i.module}:${i.id}` === about.id);
+  /**
+   * What a stored reminder was about, as things are now. A bill two areas both keep is looked up merged, as it was sent, so
+   * that who it is for comes out the same; anything else as its own area lists it.
+   */
+  function find(about: NotificationAbout, now: { items: AgendaItem[]; each: AgendaItem[] }): AgendaItem[] {
+    if (about.id.startsWith('subject:')) return now.items.filter((i) => i.date === about.date && i.subject === about.id.slice('subject:'.length));
+    return now.each.filter((i) => i.date === about.date && `${i.module}:${i.id}` === about.id);
   }
   /** The area whose button applies. A bill two areas both keep has none: dealing with it in one may not settle the other. */
   const actionsOf = (item: AgendaItem, all: AgendaItem[]) =>
@@ -175,8 +178,8 @@ export function createRegistry(app: FastifyInstance): Registry {
       const key = 'agenda';
       const now = (cache.get(key) as ReturnType<typeof window> | undefined) ?? window();
       cache.set(key, now);
-      const item = find(about, now.each);
-      if (!item) {
+      const found = find(about, now);
+      if (!found.length) {
         // An area that could not be read, or two areas sharing a bill when either could not: no news is not good news.
         const area = about.id.split(':', 1)[0]!;
         if (area === 'subject' ? now.failed.size > 0 : now.failed.has(area)) return { open: true };
@@ -184,13 +187,14 @@ export function createRegistry(app: FastifyInstance): Registry {
         if (!about.date || about.date < now.today) return { open: false, how: 'expired' };
         return { open: false, how: 'gone' };
       }
-      if (!audience(item).includes(memberId)) return { open: false, how: 'gone' };
+      const item = found.find((i) => audience(i).includes(memberId));
+      if (!item) return { open: false, how: 'gone' };
       return { open: true, actions: actionsOf(item, now.each)?.actions(item, memberId) ?? [] };
     },
     act(req, about, action) {
-      const { each } = window();
-      const item = find(about, each);
-      const handler = item && actionsOf(item, each);
+      const now = window();
+      const [item] = find(about, now);
+      const handler = item && actionsOf(item, now.each);
       if (!item || !handler) throw notFound('That is no longer waiting');
       return handler.act(req, item, action);
     },

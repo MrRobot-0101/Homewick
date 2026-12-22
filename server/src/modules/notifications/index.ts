@@ -155,7 +155,8 @@ const mod: HomewickModule = {
       for (const id of new Set(ids)) {
         const row = memberId ? store.own(memberId, { id }) : store.anyById(id);
         // Not theirs: it was left behind by whoever used this browser before. A display's may have no record at all.
-        if (row ? over(row) : memberId) {
+        // A display follows the thing, not one person: whether they have read theirs is their own business.
+        if (row ? over(memberId ? row : { ...row, read_at: null }) : memberId) {
           close.push(id);
           store.closeForSession(id, sessionId, now);
         }
@@ -248,7 +249,17 @@ const mod: HomewickModule = {
 
     app.scheduler.every('notifications-reminders', 60_000, () => runReminderTick(app), { runAtStart: true });
     // The areas say when something changes; this catches what only time changes (a day ending, an event starting).
-    app.scheduler.every('notifications-sweep', 5 * 60_000, () => rt.sweep(), { runAtStart: true });
+    let started = false;
+    app.scheduler.every(
+      'notifications-sweep',
+      5 * 60_000,
+      () => {
+        if (!started) rt.clearLeftovers();
+        started = true;
+        rt.sweep();
+      },
+      { runAtStart: true },
+    );
     app.scheduler.every('notifications-prune', 6 * HOUR, () => pruneNotifications(app), { runAtStart: true });
   },
 };

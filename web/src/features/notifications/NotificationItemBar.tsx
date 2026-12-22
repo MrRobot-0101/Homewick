@@ -22,6 +22,12 @@ export function NotificationItemBar() {
   return <Bar key={opened.nonce} id={opened.id} />;
 }
 
+/** The bar goes with whatever was pressed in it, so hand the keyboard on to the page it sat in. */
+function finish(): void {
+  document.getElementById('main')?.focus({ preventScroll: true });
+  clearOpenedNotification();
+}
+
 function Bar({ id }: { id: string }) {
   const qc = useQueryClient();
   const members = useMemberMap();
@@ -52,13 +58,13 @@ function Bar({ id }: { id: string }) {
     onSuccess: (res) => {
       toast(pressText(res.result, res.notification, nameOf), 'success');
       for (const topic of topicsAfterPress(res.notification.kind)) void qc.invalidateQueries({ queryKey: [topic] });
-      clearOpenedNotification();
+      finish();
     },
     onError: (err) => {
       // It has gone, or is out of date: nothing to press any more.
       if (err instanceof ApiRequestError && (err.status === 404 || err.code === 'out_of_date')) {
         toastError(err);
-        clearOpenedNotification();
+        finish();
         return;
       }
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -69,7 +75,7 @@ function Bar({ id }: { id: string }) {
   if (!view) return null;
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') clearOpenedNotification();
+    if (e.key === 'Escape') finish();
   };
 
   return (
@@ -89,7 +95,7 @@ function Bar({ id }: { id: string }) {
           ))}
         </div>
       )}
-      <IconButton label="Dismiss" onClick={clearOpenedNotification}>
+      <IconButton label="Dismiss" onClick={finish}>
         <X size={18} />
       </IconButton>
     </section>

@@ -183,9 +183,9 @@ self.addEventListener('notificationclick', (event) => {
     maxActions: maxActions(),
     post: async (path, body) => {
       const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ACT_TIMEOUT_MS) });
-      let code: string | null = null;
-      if (!res.ok) code = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error as string | null ?? null;
-      return { status: res.status, code: typeof code === 'string' ? code : null };
+      const answer = (await res.json().catch(() => null)) as { error?: unknown; notification?: { outcome?: unknown } } | null;
+      const word = (v: unknown) => (typeof v === 'string' ? v : null);
+      return { status: res.status, code: word(answer?.error), outcome: word(answer?.notification?.outcome) };
     },
     close: () => {
       ownClosures.mark(noticeIdOf(note));

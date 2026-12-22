@@ -68,6 +68,13 @@ describe('"Kate gave you a job"', () => {
     expect((await feed(sam.cookie))[0]).toMatchObject({ outcome: 'done', doneBy: kate.member.id });
   });
 
+  it('goes when its list is put away', async () => {
+    await give({});
+    await as(kate.cookie, 'PATCH', `/api/lists/${todo.id}`, { archived: true });
+    await flush();
+    expect((await feed(sam.cookie))[0]).toMatchObject({ outcome: 'gone' });
+  });
+
   it('goes when the item is deleted or handed to someone else', async () => {
     const one = await give({ text: 'One' });
     const two = await give({ text: 'Two' });

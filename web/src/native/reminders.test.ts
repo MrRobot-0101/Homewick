@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpcomingReminder } from '@homewick/shared';
 import type { LocalNotificationInput, StoredLocalNotification } from './capacitor';
-import { actionTypeIdFor, actionsOf, handleReminderAction, listenForReminderTaps, localDay, numericId, syncReminders } from './reminders';
+import { actionTypeIdFor, actionsOf, cancelAllReminders, handleReminderAction, listenForReminderTaps, localDay, numericId, syncReminders } from './reminders';
 
 /** A stand-in for the Capacitor plugins, keeping the same lists the real plugin keeps. */
 function makePlugins(opts: { withActions?: boolean; withRemoveById?: boolean } = {}) {
@@ -203,5 +203,33 @@ describe('buttons', () => {
     fake.fire(tapped('done'));
     await new Promise((r) => setTimeout(r, 0));
     expect(open).toHaveBeenCalledWith('/chores');
+  });
+});
+
+describe('someone else signs in on this phone', () => {
+  it('nothing is left of the last person: not on screen, not waiting to fire, and no unsent press', async () => {
+    const p = makePlugins();
+    const mine = { id: 7, title: 'Hoover', body: '', extra: { homewick: true, rid: 'chore:2030-01-01', url: '/chores' } } as LocalNotificationInput;
+    p.triggered.set(7, mine);
+    p.triggered.set(8, { id: 8, title: 'Another app', body: '' } as LocalNotificationInput);
+    p.scheduled.set(9, { ...mine, id: 9 });
+    let online = false;
+    const calls = stubServer((_m, path) => (path.includes('/act') && !online ? { status: 503 } : { status: 200, json: [] }));
+    await handleReminderAction({ actionId: 'done', notification: mine as StoredLocalNotification }, () => undefined);
+    await cancelAllReminders();
+    expect([...p.triggered.keys()]).toEqual([8]);
+    expect(p.scheduled.size).toBe(0);
+    online = true;
+    calls.length = 0;
+    await syncReminders();
+    expect(calls.filter((c) => c.path.includes('/act'))).toEqual([]);
+  });
+
+  it('a press on something that was deleted opens its page instead of looking as if it worked', async () => {
+    makePlugins();
+    stubServer(() => ({ status: 200, json: { ok: true, result: 'already', notification: { outcome: 'gone' } } }));
+    const opened: string[] = [];
+    await handleReminderAction({ actionId: 'done', notification: { id: 1, extra: { homewick: true, rid: 'chore:2030-01-01', url: '/chores' } } as unknown as StoredLocalNotification }, (u) => opened.push(u));
+    expect(opened).toEqual(['/chores']);
   });
 });
