@@ -26,7 +26,9 @@ test('the main navigation and a dialog work with the keyboard alone', async ({ s
   await setUpHousehold(page, server, madeUpPerson());
 
   // Tab reaches the main navigation, and Enter follows a link.
+  // (Wait for it to be drawn first: on a busy machine every Tab press could be over before the page was.)
   await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Calendar', exact: true }).first()).toBeVisible();
   await tabTo(page, (el) => el.tag === 'a' && el.name === 'Calendar');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/calendar$/);
@@ -38,6 +40,7 @@ test('the main navigation and a dialog work with the keyboard alone', async ({ s
 
   // Back on the calendar, reach "Add event" and open the dialog with Enter.
   await page.goto('/calendar');
+  await expect(page.getByRole('button', { name: 'Add an event', exact: true }).first()).toBeVisible();
   await tabTo(page, (el) => el.name === 'Add an event');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'New event' });
