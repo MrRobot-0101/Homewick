@@ -27,8 +27,11 @@ export const HOUSEHOLD_OFF = 'Ember is switched off in this household.';
 export const CHILD_OFF = 'Ember needs a grown-up to switch it on for you first.';
 export const MEMBER_OFF = 'Ember is switched off for you. An admin can change that in Settings → Ember.';
 
+/** Only these roles get a grown-up's Ember. Anything else, a role this version does not know included, is treated as a child. */
+export const isGrownUp = (role: unknown): boolean => role === 'admin' || role === 'adult';
+
 export function accessFor(ember: EmberStore, config: EmberConfig, memberId: ID, role: Role): EmberAccess {
-  const child = role === 'child';
+  const child = !isGrownUp(role);
   const row = ember.access(memberId);
   const base = { child, localOnly: row?.localOnly ?? false, dailyMessages: row?.dailyMessages ?? null, groups: row?.groups ?? null };
   if (!config.enabled) return { ...base, allowed: false, reason: HOUSEHOLD_OFF };
@@ -49,6 +52,21 @@ export function requireEmber(app: FastifyInstance, ember: EmberStore, req: Fasti
   const access = accessFor(ember, config, auth.memberId, role);
   if (!access.allowed) throw forbidden(access.reason ?? MEMBER_OFF);
   return { memberId: auth.memberId, role, access, config };
+}
+
+/**
+ * For a reply already on its way: is the person it is for still signed in, in the same role and allowed to use Ember?
+ * False when any of that has changed or cannot be read, so the reply stops rather than reach someone else.
+ */
+export function sameAudience(app: FastifyInstance, ember: EmberStore, sessionId: ID, who: { memberId: ID; role: Role }): boolean {
+  try {
+    const session = app.db.prepare('SELECT role, member_id FROM sessions WHERE id = ?').get(sessionId) as { role: string; member_id: string | null } | undefined;
+    if (!session || session.role === 'display' || session.member_id !== who.memberId) return false;
+    const role = app.getMember(who.memberId)?.role;
+    return role === who.role && accessFor(ember, ember.config(), who.memberId, role).allowed;
+  } catch {
+    return false;
+  }
 }
 
 /** For background work (briefings, nudges): may Ember act for this member right now? */

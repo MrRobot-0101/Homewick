@@ -272,6 +272,8 @@ export async function* sseEvents(res: Response, maxBytes = 8 * 1024 * 1024): Asy
     const tail = buffer.trim();
     if (tail.startsWith('data:')) yield tail.slice(5).trim();
   } finally {
+    // Left early (an error part-way, or the last event seen): the provider need not go on.
+    void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

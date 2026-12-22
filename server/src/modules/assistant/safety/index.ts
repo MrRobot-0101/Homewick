@@ -185,7 +185,8 @@ export function careNote(child: boolean): string {
 /**
  * Releases the model's words to the screen only after they pass the output check. Text is held back
  * until a sentence ends, and the whole reply so far is re-checked each time, so a word split across
- * chunks is still caught. Without streaming, nothing is shown until the end.
+ * chunks is still caught. Without streaming, nothing is shown until `flush`, once the whole reply is
+ * written: not even what Ember said before looking something up.
  */
 export class SafeOutput {
   private released = '';
@@ -202,13 +203,20 @@ export class SafeOutput {
     return this.released;
   }
 
+  /** Everything written so far that passed or awaits the check, shown or not. */
+  get written(): string {
+    return this.released + this.pending;
+  }
+
   push(delta: string): void {
     if (this.tripped) return;
     this.pending += delta;
     if (!this.stream) return;
     const boundary = Math.max(this.pending.lastIndexOf('. '), this.pending.lastIndexOf('! '), this.pending.lastIndexOf('? '), this.pending.lastIndexOf('\n'));
     if (boundary < 0 && this.pending.length < 400) return;
-    const cut = boundary < 0 ? this.pending.length : boundary + 1;
+    // A long passage without a sentence end is cut between words, never inside one: half a key would pass the check.
+    const cut = 1 + (boundary < 0 ? this.pending.search(/[\s。！？、，][^\s。！？、，]*$/) : boundary);
+    if (!cut) return;
     this.release(this.pending.slice(0, cut));
     this.pending = this.pending.slice(cut);
   }
@@ -218,7 +226,17 @@ export class SafeOutput {
     return this.check(text).outcome !== 'block';
   }
 
-  /** At the end of a model call. Returns false if the reply was stopped. */
+  /** At the end of one model call, when more may follow. Returns false if the reply was stopped. */
+  endCall(): boolean {
+    if (this.stream) return this.flush();
+    if (!this.tripped && this.pending && !this.allows(this.written)) {
+      this.tripped = true;
+      this.pending = '';
+    }
+    return !this.tripped;
+  }
+
+  /** At the end of the reply. Returns false if the reply was stopped. */
   flush(): boolean {
     if (!this.tripped && this.pending) this.release(this.pending);
     this.pending = '';

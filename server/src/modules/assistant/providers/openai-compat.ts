@@ -105,7 +105,20 @@ export class OpenAiCompatAdapter implements ProviderAdapter {
 
   async chat(request: ChatRequest, onText?: (delta: string) => void): Promise<ChatResult> {
     const caps = this.capabilities(request.model);
-    const stream = caps.streaming && Boolean(onText);
+    if (!caps.streaming || !onText) return this.readWhole(await this.send(request, caps, false));
+    let res: Response;
+    try {
+      res = await this.send(request, caps, true);
+    } catch (err) {
+      // Some models and servers refuse to stream, and say so. The answer then comes in one piece.
+      if (!(err instanceof ProviderError) || err.code !== 'bad_request' || !/stream/i.test(err.message)) throw err;
+      return this.readWhole(await this.send(request, caps, false));
+    }
+    // Others take the request and answer in one piece anyway.
+    return (res.headers.get('content-type') ?? '').includes('application/json') ? this.readWhole(res) : this.readStream(res, onText);
+  }
+
+  private send(request: ChatRequest, caps: ProviderCapabilities, stream: boolean): Promise<Response> {
     const body: Record<string, unknown> = {
       model: request.model,
       messages: toOpenAiMessages(request.system, request.messages),
@@ -118,7 +131,7 @@ export class OpenAiCompatAdapter implements ProviderAdapter {
     if (stream) body.stream_options = { include_usage: true };
     if (this.opts.kind === 'openrouter') body.usage = { include: true };
 
-    const res = await providerFetch({
+    return providerFetch({
       check: this.check(),
       path: '/chat/completions',
       method: 'POST',
@@ -128,7 +141,6 @@ export class OpenAiCompatAdapter implements ProviderAdapter {
       signal: request.signal,
       secrets: [this.opts.apiKey],
     });
-    return stream ? this.readStream(res, onText!) : this.readWhole(res);
   }
 
   private async readWhole(res: Response): Promise<ChatResult> {

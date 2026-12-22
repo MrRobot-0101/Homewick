@@ -1616,7 +1616,8 @@ export type AssistantStreamEvent =
   /** Ember wants to do something significant: it happens only if the person taps Confirm (POST /api/assistant/pending/:id/confirm). */
   | { type: 'confirm'; pending: EmberPendingAction }
   | { type: 'done'; message: ChatMessage }
-  | { type: 'error'; message: string };
+  /** `discard`: take what was shown of this reply off the screen (the person's role or access changed part-way). */
+  | { type: 'error'; message: string; discard?: boolean };
 
 export type BriefingKind = 'morning' | 'evening' | 'weekly';
 

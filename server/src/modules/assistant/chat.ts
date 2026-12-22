@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AssistantAction, AssistantStreamEvent, ChatMessage, EmberConfig, EmberMessageFlag, ID } from '@homewick/shared';
 import { httpError, notFound, parse } from '../../core/util.js';
-import { requireEmber } from './access.js';
+import { isGrownUp, requireEmber, sameAudience } from './access.js';
 import { proposeAction, toolContextFor } from './confirm.js';
 import { BLOCKED_OUTPUT, careNote, checkInput, checkOutput, replyFor, SafeOutput, sanitiseData, wrapData, type SafetyAudience } from './safety/index.js';
 import { needsConfirmation, policyRefusal } from './tool-policy.js';
@@ -47,7 +47,11 @@ export const DISABLED_MESSAGE =
 export const NO_MODEL_MESSAGE =
   "There's no AI model Ember is allowed to use for this right now. An admin can check the providers and models in Settings → Ember.";
 
+/** The person changed role, was signed out or lost Ember while a reply was being written. */
+export const AUDIENCE_CHANGED = 'I stopped there, because who is signed in here, or what they can use, has changed.';
+
 const REFUSAL_TEXT = "Sorry — that's not something I can help with.";
+const ACTIONS_THEN_PROBLEM = 'I made those changes, but hit a problem before I could finish my reply.';
 const TANGLED_TEXT = "Sorry — I got in a tangle and couldn't finish that. Could you ask me again?";
 /** After a things-to-do or planning result: answer from it (and show the picks in the same message) rather than look again. */
 const ANSWER_NOW_NOTE =
@@ -102,6 +106,8 @@ interface TurnInput {
   conversationId: ID;
   signal: AbortSignal;
   emit(event: AssistantStreamEvent): void;
+  /** Throws once the reply has been stopped, or the person it is for has changed. Asked before every model call and tool. */
+  ensureLive(): void;
   /** Every word the model writes passes through here: shown only once checked. */
   output: SafeOutput;
   /** Filled in as the turn progresses, so a failure part-way still knows what was said and done. */
@@ -152,7 +158,7 @@ async function callModel(input: TurnInput, request: Omit<ChatRequest, 'model'>, 
 
 /** The agentic loop: call the model, run the tools it asks for, feed results back, repeat until it answers. */
 async function runTurn(input: TurnInput): Promise<void> {
-  const { state, toolContext, signal, emit, progress, messages, config, output } = input;
+  const { state, toolContext, signal, messages, config, output } = input;
   const maxRounds = Math.min(MAX_TOOL_ROUNDS, Math.max(1, config.limits.maxToolRounds));
   // Worked out once per turn, for this person: switched-off areas and tool groups, money and smart home
   // unless an admin allowed them, and children's limits. Fixed for the whole loop so a cached prompt prefix never shifts.
@@ -162,6 +168,7 @@ async function runTurn(input: TurnInput): Promise<void> {
   if (state.cloud) messages.splice(0, await state.cloud.surplus({ system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages, tools }, config.limits.maxInputTokens));
 
   for (let round = 0; round <= maxRounds; round++) {
+    input.ensureLive();
     let streamedThisRound = false;
     const result = await callModel(
       input,
@@ -175,20 +182,20 @@ async function runTurn(input: TurnInput): Promise<void> {
       round,
       (delta) => {
         if (!delta) return;
-        if (!streamedThisRound && (output.shown || progress.text)) output.push('\n\n');
+        if (!streamedThisRound && output.written) output.push('\n\n');
         streamedThisRound = true;
         output.push(delta);
       },
     );
     // Adapters that cannot stream hand the whole answer back at once.
     if (!streamedThisRound && result.text) {
-      if (output.shown) output.push('\n\n');
+      if (output.written) output.push('\n\n');
       output.push(result.text);
     }
-    if (!output.flush()) return; // stopped by the output check
+    if (!output.endCall()) return; // stopped by the output check
 
     if (result.stop === 'refusal') {
-      if (!output.shown.trim()) output.push(REFUSAL_TEXT), output.flush();
+      if (!output.written.trim()) output.push(REFUSAL_TEXT);
       return;
     }
     if (result.stop === 'pause') {
@@ -202,7 +209,7 @@ async function runTurn(input: TurnInput): Promise<void> {
     // further model call (0.9.4: one AI request fewer for every "things to do" question).
     if (result.text.trim() && allTerminal(result.toolCalls.map((c) => c.name))) {
       for (const use of result.toolCalls) {
-        if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
+        input.ensureLive();
         await useTool(input, use.id, use.name, use.input);
       }
       return;
@@ -212,7 +219,7 @@ async function runTurn(input: TurnInput): Promise<void> {
     messages.push({ role: 'assistant', text: result.text, toolCalls: result.toolCalls, raw: result.raw });
     const results: ToolResult[] = [];
     for (const [i, use] of result.toolCalls.entries()) {
-      if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
+      input.ensureLive();
       // Homewick Cloud: a result longer than what is left of the request is cut short, so the paid-for answer still comes.
       const maxChars = await state.cloud?.resultRoom(
         { system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages: [...messages, { role: 'tool', results }], tools },
@@ -336,11 +343,37 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
   raw.on('close', () => {
     if (!finished) abort.abort();
   });
-  const emit = (event: AssistantStreamEvent) => {
+  const write = (frame: string) => {
     if (finished || raw.writableEnded || raw.destroyed) return;
-    raw.write(`data: ${JSON.stringify(event)}\n\n`);
+    raw.write(frame);
+  };
+  let audienceChanged = false;
+  /** The one gate every event passes: once the person has changed role, been signed out or lost Ember, nothing more goes out. */
+  const audienceHolds = (): boolean => {
+    if (finished || audienceChanged) return false;
+    if (sameAudience(app, ember, req.auth!.sessionId, who)) return true;
+    audienceChanged = true;
+    write(`data: ${JSON.stringify({ type: 'error', message: AUDIENCE_CHANGED, discard: true } satisfies AssistantStreamEvent)}\n\n`);
+    abort.abort();
+    finish();
+    return false;
+  };
+  const ensureAudience = () => {
+    if (!audienceHolds()) throw new DOMException('Reply stopped', 'AbortError');
+  };
+  const emit = (event: AssistantStreamEvent) => {
+    if (audienceHolds()) write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+  // While the model thinks or a child's reply is being checked nothing is sent, and a proxy may close a silent
+  // connection. A comment, which the app ignores, keeps it open and shows up a phone that has gone.
+  let pulse: NodeJS.Timeout | undefined;
+  const startPulse = () => {
+    pulse = setInterval(() => audienceHolds() && write(': ping\n\n'), state.chatPulseMs);
+    pulse.unref();
+    req.raw.socket?.setKeepAlive?.(true, 30_000);
   };
   const finish = () => {
+    clearInterval(pulse);
     if (finished) return;
     finished = true;
     if (!raw.writableEnded && !raw.destroyed) raw.end();
@@ -360,16 +393,20 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     emit({ type: 'delta', text: delta });
   };
   // Children's replies are checked whole before any of it is shown; grown-ups' stream in checked sentences.
+  // Only someone known to be a grown-up is streamed to: a member with a grown-up's role now, and a child's rules otherwise.
+  const stream = !access.child && isGrownUp(me?.role);
   const providerKeys = [...state.ember.providers().map((p) => p.apiKey), ...(state.cloud?.secrets() ?? [])].filter(Boolean);
-  const output = new SafeOutput((text) => checkOutput(text, safetyFor, providerKeys), say, !access.child);
+  const output = new SafeOutput((text) => checkOutput(text, safetyFor, providerKeys), say, stream);
   /** A reply Ember gives in its own words (built-in answers, limits): kept in the conversation like any other. */
   const replyWith = (text: string) => {
+    ensureAudience();
     progress.text = text;
     emit({ type: 'delta', text });
     emit({ type: 'done', message: storeReply(text) });
   };
 
   try {
+    startPulse();
     const conversation = existing ?? store.createConversation(memberId, titleFrom(body.message), previewFrom(body.message));
     conversationId = conversation.id;
     const userMessage = store.addMessage(conversation.id, 'user', body.message);
@@ -457,9 +494,15 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       toolContext,
       signal: abort.signal,
       emit,
+      ensureLive: () => {
+        if (abort.signal.aborted) throw new DOMException('Client went away', 'AbortError');
+        ensureAudience();
+      },
       progress,
     });
 
+    output.flush(); // a child's reply: whole, and checked
+    ensureAudience(); // before any of it is kept
     // "Ember picks, app shows": a restricted listing named in the reply without its card gets the card.
     for (const action of autoPicks(progress.text, toolContext)) {
       progress.actions.push(action);
@@ -477,7 +520,11 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     if (output.tripped) flag(replyMessage.id, 'output');
     emit({ type: 'done', message: replyMessage });
   } catch (err) {
-    if (isAborted(err, abort.signal)) {
+    if (audienceChanged) {
+      // What was shown is not kept: it was written for the person's old role. Anything already done is still owned up to.
+      progress.text = '';
+      if (conversationId && progress.actions.length && store.getConversation(conversationId, memberId)) storeReply(ACTIONS_THEN_PROBLEM);
+    } else if (isAborted(err, abort.signal)) {
       // The person closed the chat mid-reply. Keep a record of anything Ember had already done or said.
       if (conversationId && (progress.actions.length || progress.text.trim())) storeReply('Done.');
     } else {
@@ -485,7 +532,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       if (conversationId && (progress.actions.length || err instanceof TurnStopped)) {
         // Changes were made before the failure (or a limit stopped the turn): the reply must not vanish.
         if (!progress.text.trim()) {
-          progress.text = progress.actions.length ? 'I made those changes, but hit a problem before I could finish my reply.' : friendlyError(err);
+          progress.text = progress.actions.length ? ACTIONS_THEN_PROBLEM : friendlyError(err);
           emit({ type: 'delta', text: progress.text });
         }
         emit({ type: 'done', message: storeReply('Done.') });
