@@ -229,7 +229,6 @@ export function createStore(db: Database.Database) {
          AND about_date IS @about_date AND about_slot IS @about_slot AND ended_at IS NULL AND id <> @id`,
     ),
     // Whatever has been dealt with is no longer unread. One that only ran out of time still is: nobody saw to it.
-    redone: db.prepare("UPDATE notifications SET outcome = 'done', done_by = ? WHERE id = ? AND ended_at IS NOT NULL"),
     end: db.prepare(
       `UPDATE notifications SET ended_at = @now, outcome = @outcome, done_by = @done_by,
          read_at = CASE WHEN @outcome = 'expired' THEN read_at ELSE COALESCE(read_at, @now) END
@@ -377,11 +376,6 @@ export function createStore(db: Database.Database) {
     /** False when it had already ended. */
     end(id: ID, outcome: NotificationOutcome, doneBy: ID | null, now: string): boolean {
       return q.end.run({ id, outcome, done_by: doneBy, now }).changes > 0;
-    },
-
-    /** Dealt with, undone, and now dealt with again from the same notification. */
-    redone(id: ID, doneBy: ID): void {
-      q.redone.run(doneBy, id);
     },
 
     /* what each device shows */

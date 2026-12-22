@@ -502,10 +502,12 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       return { ok: true, result, notification: present(row) };
     };
     const row = read();
-    // One that a newer notification took over from is still about something that needs doing, so its button still works. So does
-    // one that was dealt with and then undone, on a phone still showing it: "already" would be untrue.
-    const wasSettled = Boolean(row.ended_at) && row.outcome !== 'expired' && row.outcome !== 'replaced';
-    if (wasSettled && !stateOf(row, new Map()).open) return settled('already');
+    // One that a newer notification took over from is still about something that needs doing, so its button still works.
+    if (row.ended_at && row.outcome !== 'expired' && row.outcome !== 'replaced') {
+      // Dealt with and then undone on purpose: an old notification does not do it again, but "already" would be untrue.
+      if (stateOf(row, new Map()).open) throw httpError(409, 'out_of_date', 'That was undone. Open Homewick to see where things are');
+      return settled('already');
+    }
     const about = aboutOf(row);
     const handler = about ? subjectHandler(app, about.type) : undefined;
     if (!about || !handler?.act) throw httpError(409, 'no_action', 'Open Homewick to deal with this one');
@@ -529,10 +531,6 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       throw err;
     }
     sweep([about.type], { row, by: memberId });
-    if (wasSettled) {
-      store.redone(row.id, memberId);
-      app.bus.publish('notifications');
-    }
     return settled('done');
   }
 

@@ -136,8 +136,8 @@ describe('a meal that has not been marked as fed', () => {
     await as(pat.cookie, 'DELETE', `/api/pets/meals/${m.id}/fed?date=${DAY}`);
     await flush();
     expect(feedRows(m.id)).toEqual([]);
-    // The old notification is not a way to tick it again.
-    expect((await press(jamie, a!.id, 'fed')).body.result).toBe('already');
+    // The old notification is not a way to tick it again: it opens the app.
+    expect((await press(jamie, a!.id, 'fed')).status).toBe(409);
     expect(feedRows(m.id)).toEqual([]);
 
     await as(t.cookie, 'PATCH', `/api/pets/meals/${m2.id}`, { active: false });
@@ -282,7 +282,7 @@ describe('a timed dose', () => {
     expect(given.status).toBe(200);
     expect((await as(pat.cookie, 'DELETE', `/api/pets/doses/${dose.id}`)).status).toBe(200);
     await flush();
-    expect((await press(jamie, n!.id, 'given')).body.result).toBe('already');
+    expect((await press(jamie, n!.id, 'given')).status).toBe(409);
     expect(doseRows(med.id)).toEqual([]);
   });
 

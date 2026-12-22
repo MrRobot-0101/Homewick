@@ -197,8 +197,8 @@ describe('a reminder for one medicine', () => {
     expect((await as(jamie.cookie, 'POST', `/api/medicines/logs/${logged.body.recentLogs[0]!.id}/undo`)).status).toBe(200);
     await flush();
     expect(doses(med.id)).toEqual([]);
-    // The notification that ended is not a way to log the dose again, and nothing is recorded by pressing it.
-    expect((await press(jamie, mine!.id)).body.result).toBe('already');
+    // The notification that ended is not a way to log the dose again, and nothing is recorded by pressing it: it opens the app.
+    expect((await press(jamie, mine!.id)).status).toBe(409);
     expect(doses(med.id)).toEqual([]);
     expect(stockOf(med.id)).toBe(10);
   });

@@ -90,8 +90,8 @@ describe('"Take the beef mince out of the freezer"', () => {
     const [note] = await feed(mum.cookie);
     expect(note!.title).toBe('Take the beef mince out of the freezer');
     expect(note!.actions).toBeUndefined();
-    const stored = getRuntime(t.app).store as unknown as { own(m: string, q: { id: string }): { about_type?: string; about_id?: string; expires_at?: string } | undefined };
-    const row = stored.own(mum.member.id, { id: note!.id })!;
+    const stored = getRuntime(t.app).store as unknown as { own(m: string, id: string): { about_type?: string; about_id?: string; expires_at?: string } | undefined };
+    const row = stored.own(mum.member.id, note!.id)!;
     expect(row).toMatchObject({ about_type: 'defrost', about_id: MON, expires_at: `${NEXT}T00:00:00.000Z` });
   });
 

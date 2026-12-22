@@ -103,24 +103,20 @@ describe('a button on a notification', () => {
     expect(acted).toHaveLength(1);
   });
 
-  it('does it again if it was undone, on a phone still showing the old notification, instead of saying "already"', async () => {
+  it('does nothing after an undo, and says so instead of "already"', async () => {
     await sendJob('a');
     const [mine] = await feed(sam.cookie);
     const [theirs] = await feed(kit.cookie);
     await act(kit.cookie, theirs!.id);
-    expect((await feed(sam.cookie))[0]).toMatchObject({ outcome: 'done', doneBy: kit.member.id });
     expect((await act(sam.cookie, mine!.id)).body.result).toBe('already');
     // Kit takes it back in the app.
     jobs.set('a', { open: true });
     t.app.bus.publish('lists');
     await flush();
-    const again = await Promise.all([act(sam.cookie, mine!.id), act(sam.cookie, mine!.id)]);
-    expect(again.map((r) => r.body.result).sort()).toEqual(['already', 'done']);
-    expect(acted.map((a) => a.by)).toEqual([kit.member.id, sam.member.id]);
-    expect((await feed(sam.cookie))[0]).toMatchObject({ outcome: 'done', doneBy: sam.member.id });
-    // Undone, and not theirs to do: it says so rather than claiming success.
-    jobs.set('a', { open: true, onlyFor: [sam.member.id] });
-    expect((await act(kit.cookie, theirs!.id)).status).toBe(409);
+    const res = await act(sam.cookie, mine!.id);
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(res.body)).toContain('out_of_date');
+    expect(acted.map((a) => a.by)).toEqual([kit.member.id]);
   });
 
   it('works only on your own notification, and does not say whether someone else’s exists', async () => {
