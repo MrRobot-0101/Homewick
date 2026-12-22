@@ -20,8 +20,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '../../lib/queryClient';
 import { useRealtime } from '../../lib/realtime';
-import { useDisplayBins, useDisplayPhotos, useDisplaySettings } from './data';
-import { DisplayCtx } from './kiosk';
+import { noteAnswer } from '../../lib/freshness';
+import { useDisplayBins, useDisplayEvents, useDisplayPhotos, useDisplaySettings } from './data';
+import { calendarDelay, DisplayCtx } from './kiosk';
+import { calendarOverdue } from './night';
 
 const MIN = 60_000;
 
@@ -44,6 +46,7 @@ function Board() {
   useDisplaySettings(true);
   useDisplayBins(true);
   useDisplayPhotos(true);
+  useDisplayEvents('2026-06-15', true);
   return null;
 }
 
@@ -115,4 +118,35 @@ it('goes back to checking the photo list every 5 minutes when the live connectio
   asked();
   await pass(20 * MIN);
   expect(asked().photos).toBe(0);
+});
+
+it('asks for the calendar again soon after a saved copy at night, so one slow answer does not mark the board until the next check', async () => {
+  const start = new Date(2026, 5, 15, 23, 0).getTime();
+  vi.setSystemTime(start);
+  let slow = false;
+  const answered: number[] = [];
+  get.mockImplementation(async (url: string) => {
+    if (url.startsWith('/api/events')) {
+      answered.push(Date.now());
+      noteAnswer(url, slow ? start : null); // the service worker's copy, saved when the board loaded
+      slow = false;
+    }
+    return url === '/api/settings' ? { display: { nightStart: '21:30', nightEnd: '06:30' } } : [];
+  });
+  const marked = () => {
+    const delayed = calendarDelay(queryClient.getQueryCache().getAll(), false);
+    return delayed !== null && calendarOverdue(Date.now() - delayed, true);
+  };
+  await show(true);
+  expect(answered).toHaveLength(1);
+  slow = true;
+  await pass(30 * MIN);
+  expect(answered).toHaveLength(2);
+  expect(calendarDelay(queryClient.getQueryCache().getAll(), false)).toBe(start);
+  expect(marked()).toBe(false);
+  await pass(2 * MIN);
+  expect(answered).toHaveLength(3);
+  expect(calendarDelay(queryClient.getQueryCache().getAll(), false)).toBeNull();
+  await pass(25 * MIN);
+  expect(answered).toHaveLength(3); // and back to the slow checks
 });

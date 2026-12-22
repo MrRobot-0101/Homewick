@@ -146,3 +146,48 @@ test('a night photo change finishes its fade before the old photo goes', async (
   );
   expect(opacity).toBe(1);
 });
+
+test('a display resting at night still says it has lost the server, finds it again, and has the morning right', async ({ server, gateway, newDevice }) => {
+  test.setTimeout(150_000);
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await setUpHousehold(admin.page, server, person);
+  await setDisplay(admin, { nightView: 'clock', nightStart: '21:00', nightEnd: '22:30' });
+
+  const screen = await newDevice({ portrait: true, through: gateway });
+  await screen.page.clock.install({ time: londonAt('21:05') });
+  await pair(admin.page, screen.page, person);
+  const dot = screen.page.locator('.wd-offline');
+  const today = screen.page.getByText(/Nothing (planned|in the diary)/).first();
+  await expect(screen.page.locator('.wd--resting')).toBeVisible();
+  await expect(dot).toHaveCount(0);
+
+  // An hour of slow checks is not a lost connection.
+  await screen.page.clock.fastForward('29:00');
+  await screen.page.clock.fastForward('29:00');
+  await expect(screen.page.locator('.wd-clock__time')).toHaveText('22:03');
+  await expect(dot).toHaveCount(0);
+
+  gateway.become('502');
+  await expect(async () => {
+    await screen.page.clock.fastForward(15_000);
+    await expect(dot).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(screen.page.locator('.wd--resting')).toBeVisible();
+
+  const before = gateway.streams();
+  gateway.become('open');
+  const res = await admin.page.request.post('/api/events', { data: { title: 'Swimming gala', start: londonToday(), end: londonToday(), allDay: true } });
+  expect(res.ok(), await res.text()).toBe(true);
+  await expect(async () => {
+    await screen.page.clock.fastForward(15_000);
+    await expect(dot).toHaveCount(0, { timeout: 1_000 });
+    expect(gateway.streams()).toBeGreaterThan(before);
+  }).toPass({ timeout: 40_000 });
+
+  // The night ends with the change made in the meantime on the board.
+  await expect(today).toBeHidden();
+  await screen.page.clock.fastForward('30:00');
+  await expect(screen.page.locator('.wd--resting')).toHaveCount(0);
+  await expect(screen.page.getByText('Swimming gala').first()).toBeVisible();
+});

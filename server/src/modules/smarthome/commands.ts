@@ -227,7 +227,8 @@ export function createTracker(deps: TrackerDeps) {
     status(id: ID, sessionId: string): SmartCommandStatus | null {
       const t = all.get(id);
       if (!t || !t.sessions.has(sessionId)) return null;
-      evaluate(t, deps.now());
+      // Whoever asks may be the first to notice it settled: other screens still say "pending".
+      if (evaluate(t, deps.now())) deps.changed();
       return { id: t.id, outcome: t.outcome, message: t.message, settledAt: t.settledAt === null ? null : new Date(t.settledAt).toISOString() };
     },
 

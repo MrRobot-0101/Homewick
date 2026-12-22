@@ -24,6 +24,7 @@ import type {
   PetWalkDue,
   Photo,
   SmartHomeSummary,
+  SmartHomeView,
   Suggestion,
   WeatherForecast,
 } from '@homewick/shared';
@@ -33,7 +34,7 @@ import { outbox } from '../../lib/outbox';
 import { choreTickChange } from '../chores/api';
 import { useListItemToggle as useListItemToggleIn } from '../lists/data';
 import { fedChange, petsApi } from '../pets/api';
-import { useDisplay } from './kiosk';
+import { readFailed, useDisplay, type CalendarRead } from './kiosk';
 import { checkEvery, NIGHT_CHECK_MS } from './night';
 import { addDaysIso, isNightAt } from './time';
 
@@ -43,13 +44,13 @@ const MIN = 60_000;
  * Poll every `ms`, even when the kiosk browser thinks the tab is in the background. While the live stream is
  * connected every change arrives through it, so the poll is only a safety net: every 5 minutes at most, and every
  * 30 minutes on a paired display at night. The connection is read as state, so losing it shortens the wait at once
- * instead of after the long wait already running.
+ * instead of after the long wait already running. A calendar read that went wrong is not left for that long either.
  */
 export function usePoll() {
   const { quiet } = useDisplay();
   const live = useLiveStreamOpen();
   return (ms: number, unseen = false) => ({
-    refetchInterval: checkEvery(ms, { live, night: quiet, unseen }),
+    refetchInterval: (query?: CalendarRead) => checkEvery(ms, { live, night: quiet, unseen, retry: query?.meta?.path !== undefined && readFailed(query) }),
     refetchIntervalInBackground: true,
     staleTime: Math.min(ms / 2, 30_000),
   });
@@ -85,9 +86,11 @@ export function useDisplayEvents(today: IsoDate, enabled: boolean) {
   const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 8);
+  const path = `/api/events${qs({ from, to })}`;
   return useQuery({
     queryKey: ['events', 'display', from, to],
-    queryFn: async () => asList<EventOccurrence>(await api.get(`/api/events${qs({ from, to })}`)),
+    queryFn: async () => asList<EventOccurrence>(await api.get(path)),
+    meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(2 * MIN),
@@ -116,9 +119,11 @@ export function useDisplayAgenda(today: IsoDate, enabled: boolean) {
   const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 7);
+  const path = `/api/agenda${qs({ from, to })}`;
   return useQuery({
     queryKey: ['agenda', 'display', from, to],
-    queryFn: async () => asList<AgendaItem>(await api.get(`/api/agenda${qs({ from, to })}`)),
+    queryFn: async () => asList<AgendaItem>(await api.get(path)),
+    meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(5 * MIN),
@@ -171,6 +176,16 @@ export function useDisplaySmartHome(enabled: boolean) {
       return data && typeof data === 'object' ? data : null;
     },
     enabled,
+    ...poll(MIN),
+  });
+}
+
+/** The lights and scenes this display may use, for the buttons on the smart home strip. */
+export function useDisplaySmartControls() {
+  const poll = usePoll();
+  return useQuery({
+    queryKey: ['smarthome', 'display', 'controls'],
+    queryFn: () => api.get<SmartHomeView>('/api/smarthome'),
     ...poll(MIN),
   });
 }

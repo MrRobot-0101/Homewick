@@ -12,13 +12,16 @@ export const NIGHT_CHECK_MS = 30 * MIN;
 
 /**
  * How long to wait before asking again for something that should be at most `ms` old. `live`: the live connection is
- * up. `unseen`: nothing on screen uses it at the moment.
+ * up. `unseen`: nothing on screen uses it at the moment. `retry`: the last answer was missing or an old copy.
  */
-export function checkEvery(ms: number, now: { live: boolean; night: boolean; unseen?: boolean }): number {
+export function checkEvery(ms: number, now: { live: boolean; night: boolean; unseen?: boolean; retry?: boolean }): number {
   if (now.unseen) return Math.max(ms, NIGHT_CHECK_MS);
-  if (!now.live) return ms;
+  if (!now.live || now.retry) return ms;
   return Math.max(ms, now.night ? NIGHT_CHECK_MS : LIVE_CHECK_MS);
 }
+
+/** How long the calendar may go unread before the board marks it: longer at night, when it is read less often. */
+export const calendarOverdue = (unreadMs: number, night: boolean): boolean => unreadMs >= 10 * MIN + (night ? NIGHT_CHECK_MS : 0);
 
 /** Panels that are taken down at night: they only move and load pictures. */
 const DAYTIME_ONLY = new Set<DisplayPanel>(['photos', 'suggestions']);

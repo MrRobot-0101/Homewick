@@ -354,6 +354,13 @@ win over the environment.
   `features/notifications/NotificationBell.tsx`, `features/location/LocationSettings.tsx`,
   `features/location/FamilyLocations.tsx` → `<FamilyLocations variant="card|display" />`,
   `pwa/index.ts` → `registerServiceWorker()`, `takeSharedFiles()`.
+- Serving the build (`server/src/core/web-files.ts`): `npm run build` ends by writing a `.br` and a `.gz` copy
+  of each script, style sheet and other text file (`web/scripts/precompress.mjs`), and the server sends the one
+  the browser accepts. Nothing is compressed at request time. `index.html` has no copies: it is small, and the
+  page's security policy is worked out from it. Files in `assets/` with a hash in their name may be kept by a
+  browser for a year; everything else is sent with `no-cache`, so it is checked each time. Do not put a file that
+  changes under a fixed name into `assets/`. API answers, live streams and household files are never compressed
+  by Homewick.
 - Check your work: `cd web && npx tsc -p tsconfig.json` must be clean. To look
   at it for real, run a backend and Vite side by side
   (`DATA_DIR=… PORT=… npx tsx server/src/index.ts`, then
@@ -554,10 +561,10 @@ as long as their display link. `GET /api/auth/devices` lists sessions (admins:
 everyone's; others: their own) and `DELETE /api/auth/devices/:id` signs one out.
 
 **Step-up: identified actions on the wall display.** A wall display may tick
-off ordinary chores and list items anonymously. Anything sensitive (giving a
-medicine, anything with money, a restricted smart-home control) needs to know
-*who* is doing it. The person picks themselves on the display and types their
-PIN for that one action:
+off ordinary chores and list items anonymously. Anything sensitive needs to know
+*who* is doing it: today, giving a pet a medicine and running a light scene.
+(Money and people's medicines are refused to a display, PIN or not.) The person
+picks themselves on the display and types their PIN for that one action:
 
 1. The web app calls `POST /api/auth/step-up { memberId, pin }` → `StepUpGrant`
    `{ token, expiresAt, member }`. It works from any signed-in session (it is

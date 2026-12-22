@@ -46,7 +46,7 @@ sign in on it, and it cannot change settings or approve anything.
    `DDSZ-HXQN`. It works once, for ten minutes.
 3. On your own phone or computer, go to **Settings → Trusted devices** and
    choose **Pair a wall display** (or **Settings → Wall display → Pair a
-   display**). Type the code, give the display a name ("Kitchen tablet") and
+   wall display**). Type the code, give the display a name ("Kitchen tablet") and
    confirm with your PIN.
 4. The screen moves on by itself and shows the display. Its everyday address is
    your Homewick address followed by `/display`.
@@ -75,11 +75,29 @@ start.homewick.app keeps nothing about your household. Only someone with
 your PIN can pair a screen, and a paired screen only shows the family
 dashboard. Self-hosted Homewick pairs with its own code, as above.
 
-To give a second screen the same set-up, use the link icon next to that
-display in **Settings → Wall display** and pair the new screen to it.
+To give a second screen the same set-up, choose **Pair new screen** next to
+that display in **Settings → Wall display** and type the code the new screen
+shows.
+
+### Replacing a screen
+
+A broken or old tablet can be replaced on Free: you don't need Plus. In
+**Settings → Wall display**, choose **Pair new screen** next to the display
+and type the code the new screen shows. It takes on the same name and set-up.
+If you still have the old screen, remove it in **Settings → Trusted
+devices**.
+
+Free includes one wall display, and a display keeps its place after its
+screen is removed in Trusted devices. So if you choose **Pair a wall
+display**, Homewick names the display you already have and offers **Pair a
+replacement**. To start afresh instead, remove the display in **Settings →
+Wall display** first.
+
+### Removing a screen
 
 To stop a screen showing Homewick, remove it in **Settings → Trusted
-devices** (or remove its settings in **Settings → Wall display**). It goes
+devices** (this keeps its name and set-up, ready for a new screen), or remove
+the display in **Settings → Wall display** (this removes them too). It goes
 blank straight away and has to be paired again. A paired screen stays paired as
 long as it is used at least once every 400 days.
 
@@ -229,8 +247,8 @@ does. To get out of kiosk mode, plug in a keyboard and press **Alt+F4**.
 
 ### 5. Restart it every night (optional but sensible)
 
-Homewick's display already refreshes itself in the small hours and whenever a
-new version arrives, but a computer that is never switched off benefits from
+Homewick's display already refreshes itself in the small hours and picks up new
+versions by itself, but a computer that is never switched off benefits from
 a regular restart:
 
 ```sh
@@ -385,7 +403,7 @@ screen:
   undo, then slips away.
 
 Touching the screen also brings up a small **full screen** button in the
-corner, which is useful on a tablet's ordinary browser.
+top-right corner, which is useful on a tablet's ordinary browser.
 
 Nothing else can be changed from the wall: a paired display cannot add or
 edit events, open albums or reach Settings, so it is safe to leave where
@@ -399,27 +417,42 @@ visitors can touch it.
 - **In the evening** the panel leads with tomorrow's first appointment. A "Get
   ready" line lists anything on your lists that is due tomorrow. Long shopping
   names wrap instead of being cut off.
-- **When did it last update?** Tap the top corner of the screen, or press **i** on
-  a keyboard, to see "Last updated 14:32". If Homewick cannot read the calendar it
-  says so ("Calendar delayed" or "Calendar unavailable") and the display keeps
-  showing what it last knew.
+- **When did it last update?** Tap the **top-left** corner of the screen, or press
+  **i** on a keyboard, to see "Last updated 14:32" (with the day, if it was not
+  today). If Homewick cannot read the calendar it says so there ("Calendar
+  delayed" or "Calendar unavailable", with the time) and the display keeps showing
+  what it last knew. The time is when Homewick itself last answered, even if the display is
+  showing a saved copy. Screen readers can read it from the same corner.
 - **Ember is still on the display.** Its briefing sits just under the clock.
   Ember's flame stays still there, because its animation kept the screen
   redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net, or every 30
   minutes at night. As soon as the live connection drops, it goes back to checking
-  what is on screen as often as each panel needs (as often as every minute).
+  what is on screen as often as each panel needs (as often as every minute). If
+  the live connection is refused, for example because a proxy or tunnel answers
+  while Homewick restarts, the display asks for it again by itself. Day and night,
+  it also makes a very small check every 30 seconds that Homewick still answers.
+  On the **At home** panel, lights, doors, windows and appliances change at
+  once. Readings such as watts and temperatures refresh at most once a minute
+  while nothing else is changing, so a busy electricity meter does not keep the
+  display working all day.
 - **Photo sizes.** The display loads a smaller copy of each photo when that is
   sharp enough for the panel, and the full-screen copy when it is not.
 
 - **It looks after itself.** The display keeps itself up to date as things
-  change, reloads itself quietly in the small hours and when a new version of
-  Homewick arrives, and hides the mouse pointer when nobody is using it.
+  change, reloads itself quietly in the small hours, and hides the mouse pointer
+  when nobody is using it. Over `https://` (or `localhost`) it also switches to a
+  new version of Homewick soon after it arrives, but waits while someone is
+  touching the screen. Over a plain `http://` address it takes the new version at
+  its next refresh, which is at most about six hours away.
 - **Burn-in protection.** The whole picture shifts by a few pixels every few
   minutes, so nothing sits on exactly the same pixels all day.
-- **If the network drops,** a small "offline" marker appears and the display
-  carries on showing what it last knew. It reconnects by itself.
+- **If the network drops,** or Homewick stops answering, a small red dot appears
+  in the top-left corner within about a minute and the display carries on showing
+  what it last knew. Tap the dot to see when it last updated. The dot also appears
+  if the calendar could not be read for ten minutes, or for 40 minutes at night,
+  when it is read less often. It goes, and the display catches up, by itself.
 - **Wrong time on the clock?** The display uses the clock and time zone of the
   device it is running on. Set the device's time zone to match your
   household's.

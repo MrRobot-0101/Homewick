@@ -61,7 +61,7 @@ import {
   useAutoReload,
   useDisplayTheme,
   useFullscreen,
-  lastUpdateText,
+  updateSummary,
   showNotice,
   useIdle,
   useCalendarDelay,
@@ -77,7 +77,7 @@ import {
 } from './kiosk';
 import { buildPlan, panelToDrop, sanitizePanels, type Cell, type Row } from './layout';
 import { nextBins } from './bins';
-import { panelsForNow } from './night';
+import { calendarOverdue, panelsForNow } from './night';
 import { useTimeFormatter } from '../../lib/hooks';
 import { isNightAt, occursOn, useClock, useHour, useToday } from './time';
 import { AuxSlot } from './panels/AuxSlot';
@@ -458,11 +458,11 @@ function DisplayShell() {
   useAutoReload(isDisplay, rootRef);
   const offline = useOffline();
   const lastUpdate = useLastUpdate();
-  const delayed = useCalendarDelay();
+  const delayed = useCalendarDelay(offline);
   const fmtTime = useTimeFormatter();
+  useToday(); // an update from before midnight needs its day
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
-  const updateText = delayed === null ? lastUpdateText(lastUpdate, fmtTime)
-    : delayed ? `Calendar delayed · ${lastUpdateText(delayed, fmtTime)}` : 'Calendar unavailable · Waiting for the first update';
+  const updateText = updateSummary(delayed, lastUpdate, offline, fmtTime);
   const showUpdate = useCallback(() => showNotice(updateText, 6000), [updateText]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -471,6 +471,9 @@ function DisplayShell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [showUpdate]);
+  // The red dot also covers a calendar that has not been read for a while although the server answers.
+  const calendarOld = useClock((m) => delayed !== null && calendarOverdue(m - delayed, quiet));
+  const warning = offline ? `Offline, showing the last update. ${updateText}` : calendarOld ? updateText : '';
   const notice = useNotice();
   const fullscreen = useFullscreen();
 
@@ -506,12 +509,12 @@ function DisplayShell() {
           <Board settings={settings} settled={settled && (layout !== null || !display?.layout)} mode={mode} layout={layout} />
         </main>
         <div className="wd-dim" aria-hidden />
-        {offline && (
-          <div className="wd-offline" role="status" title="Offline — showing the last update">
-            <span className="sr-only">Offline — showing the last update</span>
-          </div>
-        )}
-        <button type="button" className="wd-update" onClick={showUpdate} aria-label="When did this last update?" title={updateText} />
+        <div className="sr-only" role="status">
+          {warning}
+        </div>
+        <button type="button" className="wd-update" onClick={showUpdate} aria-label={updateText} title={updateText}>
+          {warning && <span className="wd-offline" />}
+        </button>
         <OutboxStatus variant="display" />
         {notice && (
           <div className="wd-pill wd-notice" role="status">

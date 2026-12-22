@@ -1134,34 +1134,33 @@
   animation: wd-fade 0.6s ease both;
 }
 .wd-pill svg { width: 1.1em; height: 1.1em; }
-.wd-offline {
-  position: absolute;
-  top: calc(var(--chrome) + var(--safe-top) + 4px);
-  right: calc(var(--safe-right) + 4px);
-  z-index: 86;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ef4444;
-  box-shadow: 0 0 0 1px var(--surface);
-  pointer-events: none;
-}
-/* A quiet tap target in the top corner (also reachable with Tab): shows when the board last updated. Invisible, so the clock stays clean. */
+/*
+ * The top-left corner: a tap target (also reachable with Tab) that shows when the board last updated. Nothing is drawn
+ * there, so the clock stays clean, except a small red dot while the board is offline. The full-screen button has the
+ * other corner: keep the two apart, or a tap for one lands on the other.
+ */
 .wd-update {
   position: absolute;
   top: calc(var(--chrome) + var(--safe-top));
-  right: calc(var(--safe-right));
+  left: var(--safe-left);
   z-index: 85;
-  width: calc(var(--u) * 6);
-  height: calc(var(--u) * 6);
+  width: max(44px, calc(var(--u) * 6));
+  height: max(44px, calc(var(--u) * 6));
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: transparent;
-  opacity: 0;
 }
-.wd-update:focus-visible { opacity: 1; outline: 2px solid var(--accent, currentColor); }
-.wd[data-idle='1'] .wd-update { pointer-events: none; }
+.wd-update:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.wd-offline {
+  position: absolute;
+  top: calc(var(--u) * 0.6);
+  left: calc(var(--u) * 0.6);
+  width: clamp(8px, calc(var(--u) * 1.2), 28px);
+  height: clamp(8px, calc(var(--u) * 1.2), 28px);
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 1px var(--surface);
+}
 /* Ticks made while the connection was down, waiting to send (shell/OutboxStatus.tsx). */
 .wd .outbox--display {
   position: absolute;

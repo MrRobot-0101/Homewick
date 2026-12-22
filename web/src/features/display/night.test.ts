@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BinCollection, DisplayPanel } from '@homewick/shared';
 import { nextBins } from './bins';
-import { checkEvery, panelsForNow } from './night';
+import { calendarOverdue, checkEvery, NIGHT_CHECK_MS, panelsForNow } from './night';
 
 const MIN = 60_000;
 
@@ -15,6 +15,15 @@ describe('how often the wall display checks the server', () => {
   it('keeps checking as often as each panel needs, day and night, without the live connection', () => {
     expect(checkEvery(MIN, { live: false, night: false })).toBe(MIN);
     expect(checkEvery(MIN, { live: false, night: true })).toBe(MIN);
+  });
+
+  it('does not leave a read that went wrong until the next night check', () => {
+    expect(checkEvery(2 * MIN, { live: true, night: true, retry: true })).toBe(2 * MIN);
+  });
+
+  it('marks an unread calendar after 10 minutes by day, and not for the length of a night check alone', () => {
+    expect([calendarOverdue(9 * MIN, false), calendarOverdue(10 * MIN, false)]).toEqual([false, true]);
+    expect([calendarOverdue(NIGHT_CHECK_MS + 9 * MIN, true), calendarOverdue(NIGHT_CHECK_MS + 10 * MIN, true)]).toEqual([false, true]);
   });
 
   it('rarely checks what is not on screen', () => {
