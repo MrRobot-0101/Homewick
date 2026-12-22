@@ -41,9 +41,16 @@ Homewick is source-available under the [Elastic License 2.0](LICENSE), not open 
   in one of them. A wall tablet may never get a browser update.
 - After changing packages, run `npm audit` and `npm test`. npm can write a `package-lock.json` with a needed package
   left out, and `npm audit` does not notice; `scripts/lock-file.test.mjs` does.
-- npm 10 may stop with `Cannot read properties of null (reading 'edgesOut')` when a tool moves up a major version. Put
-  the old `package-lock.json` back, take the entries of the tools you are moving out of it by hand, and run
-  `npx npm@11 install --package-lock-only`. Left in, the old entries stay in use. Check the result as above.
+- npm 10 may stop with `Cannot read properties of null (reading 'edgesOut')` when a tool moves up a major version. To
+  get past it:
+  1. Put the old `package-lock.json` back.
+  2. Take out by hand the entries of the tools you are moving and of the packages that need them, with everything
+     nested under them. Left in, the old entries stay in use. For Vite, Vitest and `glob` these are `vite`, `vitest`,
+     `vite-node`, `@vitest/*`, `glob`, `minimatch`, `workbox-build` and `vite-plugin-pwa`.
+  3. Run `npx npm@11 install --package-lock-only`, then `npm run test:scripts`.
+  4. If the lock file test says `X needs Y`, start again from step 1 and take out the entry of X as well. Running npm
+     again on the same file does not repair it.
+  5. Look through the changes to `package-lock.json`. The server uses `glob` too, so it may move to a newer version.
 - Update the versions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Releases and image tags
