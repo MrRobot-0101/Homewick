@@ -60,7 +60,8 @@ Docker installed in the last couple of years has it).
 
 Optional settings go in a file called `.env` next to `compose.yaml`; the
 defaults are fine to start with. [`.env.example`](../.env.example) lists them
-all.
+all. If you keep passwords or keys in it, stop other accounts on the machine
+reading it: `chmod 600 .env`.
 
 These are worth knowing about:
 
@@ -91,6 +92,10 @@ These are worth knowing about:
 `compose.yaml` also keeps Docker's own log of Homewick small, with up to three
 files of 10 MB each, so it cannot fill an SD card over the years.
 
+It also limits what the container may do, in case something in it ever goes wrong
+(see [Limits on the container](SECURITY.md#limits-on-the-container)). To switch that
+off, put a `#` in front of the `cap_drop` line in `compose.yaml`.
+
 One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
 `HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
@@ -98,6 +103,12 @@ image is about 300 MB bigger. See
 [Bin days from your council](INTEGRATIONS.md#bin-days-from-your-council).
 
 ### 3. Open it
+
+**We recommend setting up `https://` first.** Follow
+[HTTPS](#https-needed-for-phones) below, then open Homewick at the `https://`
+address and carry on here. PINs and sign-ins are then private from the start,
+and phones do not have to sign in again at a new address later. You can also
+start on the plain address and add `https://` afterwards.
 
 On any device on the same network, open `http://<name-or-address>:4000` — for
 a Raspberry Pi with the default name that is `http://raspberrypi.local:4000`.
@@ -165,13 +176,16 @@ helper).
 Use this if you would rather not run Docker. The steps are for Raspberry Pi
 OS, Debian or Ubuntu.
 
-### 1. Install Node.js 22
+### 1. Install Node.js 24
 
 ```sh
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt-get install -y nodejs git
-node --version    # should print v22 or newer
+node --version    # should print v24
 ```
+
+Already on Node.js 22? Homewick still runs on it. See
+[Moving from Node.js 22 to 24](#moving-from-nodejs-22-to-24) for when and how to move.
 
 ### 2. Create a user and fetch the code
 
@@ -189,7 +203,11 @@ cd /opt/homewick
 sudo -u homewick -H npm ci
 sudo -u homewick -H npm run build
 sudo -u homewick -H cp .env.example .env
+sudo -u homewick -H chmod 600 .env
 ```
+
+The last line stops other accounts on the machine reading your settings, which can
+include passwords and keys.
 
 `npm ci` downloads ready-made builds of the two native components Homewick
 uses (the database and the image resizer). If it stops with a compiler error
@@ -198,6 +216,9 @@ instead, install the build tools and run it again:
 ```sh
 sudo apt-get install -y build-essential python3
 ```
+
+With Node.js 24, `npm ci` may also say that some packages have install scripts "not yet covered". That is only a
+notice: nothing needs doing.
 
 Edit `/opt/homewick/.env` if you want to change anything (`sudoedit
 /opt/homewick/.env`). With this route the data lives in `/var/lib/homewick/data`
@@ -218,8 +239,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now homewick
 ```
 
-Homewick now starts on boot and restarts if it ever stops. Open
-`http://<name-or-address>:4000`.
+Homewick now starts on boot and restarts if it ever stops. Set up
+[HTTPS](#https-needed-for-phones) first if you can, then open Homewick at that
+address. The plain address, `http://<name-or-address>:4000`, works too.
 
 ```sh
 systemctl status homewick     # is it running?
@@ -251,15 +273,22 @@ set -a; . ./.env; set +a; npm start
 
 ## HTTPS: needed for phones
 
-Up to here Homewick is on a plain `http://` address. That is fine on a laptop,
-but phones insist on a secure `https://` address before they will:
+Up to here Homewick is on a plain `http://` address. It works, but nothing sent
+to it is encrypted: someone else on your network with the right tools could
+read PINs as they are typed, and copy a sign-in and use it as their own. That
+is true on a laptop and a wall display as well as a phone. See
+[SECURITY.md](SECURITY.md#plain-http-addresses).
+
+Phones also insist on a secure `https://` address before they will:
 
 - **install Homewick as an app** (rather than a mere bookmark),
 - **show notifications**,
 - **share location**, for "time to leave" and place reminders,
 - **receive photos from the share sheet**.
 
-So HTTPS is not an optional extra — plan to do one of the following.
+So do one of the following first, before you choose PINs and add phones. If you
+are already using the plain address, it keeps working, and you can move at any
+time.
 
 ### Option 1: Tailscale (easiest, and private)
 
@@ -312,9 +341,10 @@ Two things to know:
   subscribe to Homewick's calendar feed through a Tailscale-only address. See
   [PHONES.md](PHONES.md#seeing-homewick-events-in-google-calendar) for ways
   round it.
-- A wall display on the home network does not need Tailscale; it can keep
-  using the plain `http://…:4000` address. See
-  [WALL-DISPLAY.md](WALL-DISPLAY.md).
+- A wall display is safest on the `https://` address too, with Tailscale
+  installed on it. If it cannot run Tailscale, it can keep using the plain
+  `http://…:4000` address, but others on your network could then read what it
+  shows and any PIN typed on it. See [WALL-DISPLAY.md](WALL-DISPLAY.md).
 
 ### Option 2: Caddy with your own domain
 
@@ -450,7 +480,9 @@ sudo systemctl restart homewick   # Node.js route
 Open Homewick through that address from then on. A phone signed in at the old
 `http://…:4000` address will need signing in again at the new one, because
 browsers treat them as different sites — an invite from **Settings → Family**
-is the quickest way.
+is the quickest way. Once everyone has moved, remove the old entries in
+**Settings → Trusted devices** and choose new PINs
+([why](SECURITY.md#plain-http-addresses)).
 
 ## Ports
 
@@ -741,6 +773,54 @@ copy of it.
 Homewick upgrades its own database when it starts; there is nothing to run by hand. Phones and wall displays
 pick up the new version of the app by themselves, usually within the hour or the next time they are opened.
 
+### Moving from Node.js 22 to 24
+
+**With Docker there is nothing to do.** Node.js is inside the image, and the image moves to Node.js 24 with an
+ordinary update. Your data stays as it is.
+
+**Without Docker you update Node.js yourself.** Homewick works on both versions, so choose a quiet moment. The
+dates are when the Node.js project stops fixing security problems:
+
+| Node.js | Security fixes until |
+| --- | --- |
+| 22 | 30 April 2027 |
+| 24 | 30 April 2028 |
+
+Please move before 30 April 2027. First [update Homewick](#nodejs-route) and check that it starts. Then check that
+this release has a database component ready for Node.js 24:
+
+```sh
+grep '"version"' /opt/homewick/node_modules/better-sqlite3/package.json
+```
+
+The number must start with 12 or higher. **If it starts with 11, stop here and stay on Node.js 22,** even if you
+have the newest release. Homewick 0.9.9 and older are not ready for Node.js 24, and Homewick might not start
+again. Try again after the next release.
+
+If it is 12 or higher, make a backup (**Settings → Backups → Back up now**) and run:
+
+```sh
+sudo systemctl stop homewick
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node --version    # should print v24
+cd /opt/homewick
+sudo -u homewick -H npm ci
+sudo systemctl start homewick
+```
+
+Do not skip `npm ci`. It fetches the database component made for the new Node.js. Without it Homewick does not
+start, and `journalctl -u homewick` mentions `NODE_MODULE_VERSION`. Running `npm ci` and starting Homewick again
+puts that right. Your data is not touched.
+
+To go back to Node.js 22, follow the same steps with `setup_22.x`, and run `sudo apt-get remove -y nodejs` just
+before the `apt-get install` line. If you later go back to an older Homewick release, go back to Node.js 22 first.
+
+**One thing that is stricter in Node.js 24,** with or without Docker: it refuses an `https://` address whose
+certificate uses an old, short key (RSA below 2048 bits). A certificate from Tailscale, Caddy or Let's Encrypt is
+fine. If Home Assistant, a home device or a calendar with its own old certificate stops connecting, give it a new
+certificate with a 2048-bit key. Adding the old one with `NODE_EXTRA_CA_CERTS` does not help.
+
 ## Checking it is healthy
 
 ```sh
@@ -764,6 +844,26 @@ than `https://` on port 4000, and that the device is on the same network.
 **Docker: the container keeps restarting with a permissions error.** The data
 folder is not writable by Homewick, which runs as user 1000 inside the
 container. Run `sudo chown -R 1000:1000 data` on the folder you mapped.
+
+**Docker: "Operation not permitted" or "Permission denied" from a command run with
+`--user root`.** Look for `cap_drop: [ALL]` in your `compose.yaml`. The backup and restore
+commands also need this line under it (the newest `compose.yaml` has it):
+
+```yaml
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+```
+
+Or put a `#` in front of `cap_drop`. Then run the command again.
+
+**Docker: "exec …: operation not permitted" and Homewick never starts.** Your
+`compose.yaml` has `no-new-privileges` switched on, and your Docker is Ubuntu's "snap"
+version, which cannot start Homewick that way. Put a `#` in front of the
+`security_opt` line, then run `docker compose up -d`.
+
+**Docker: "can't set distinct values on 'pids_limit' and 'deploy.resources.limits.pids'".**
+You switched on `pids_limit` in `compose.yaml`, and you also have limits under `deploy`, there or
+in `compose.override.yaml`. Put a `#` in front of `pids_limit`, and add `pids: 512` beside your
+other limits if you want one.
 
 **Docker: "env file .env not found".** Run `cp .env.example .env`.
 

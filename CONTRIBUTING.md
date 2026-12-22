@@ -19,7 +19,7 @@ fine.
 ## Working on your own copy
 
 ```sh
-npm ci              # install (Node.js 22 or newer)
+npm ci              # install (Node.js 24, or 22)
 npm run dev         # server on :4000, web app on Vite's dev server
 npm test            # server tests
 npm run typecheck   # TypeScript checks
@@ -31,6 +31,27 @@ Use `npm run seed` with a scratch `DATA_DIR` for made-up demo data. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code is organised.
 
 Homewick is source-available under the [Elastic License 2.0](LICENSE), not open source.
+
+### Build and test tools
+
+- `overrides` in `package.json` gives `workbox-build` (it lists the files kept for offline use) a newer `glob` than it
+  asks for, because the one it asks for has known vulnerabilities. Remove it once `workbox-build` asks for `glob` 14
+  or newer.
+- The oldest supported browsers are set in `web/vite.config.ts`. After changing Vite or esbuild, check the built app
+  in one of them. A wall tablet may never get a browser update.
+- After changing packages, run `npm audit` and `npm test`. npm can write a `package-lock.json` with a needed package
+  left out, and `npm audit` does not notice; `scripts/lock-file.test.mjs` does.
+- npm 10 may stop with `Cannot read properties of null (reading 'edgesOut')` when a tool moves up a major version. To
+  get past it:
+  1. Put the old `package-lock.json` back.
+  2. Take out by hand the entries of the tools you are moving and of the packages that need them, with everything
+     nested under them. Left in, the old entries stay in use. For Vite, Vitest and `glob` these are `vite`, `vitest`,
+     `vite-node`, `@vitest/*`, `glob`, `minimatch`, `workbox-build` and `vite-plugin-pwa`.
+  3. Run `npx npm@11 install --package-lock-only`, then `npm run test:scripts`.
+  4. If the lock file test says `X needs Y`, start again from step 1 and take out the entry of X as well. Running npm
+     again on the same file does not repair it.
+  5. Look through the changes to `package-lock.json`. The server uses `glob` too, so it may move to a newer version.
+- Update the versions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Releases and image tags
 
@@ -74,6 +95,14 @@ docker build -t homewick-check --build-arg HOMEWICK_VERSION=$(cat VERSION) .
 node scripts/release-smoke.mjs --image homewick-check --version $(cat VERSION)
 ```
 
+That also starts the image with the limits `compose.yaml` puts on the container, and restores a backup under them. If you
+change those limits, change `LIMITS` in the script too (`npm test` checks that they match).
+
+**Base images are named by tag, not by digest.** Every release build takes the newest image behind the tag, with its
+latest security fixes. A digest would stay the same until somebody changed it, and nothing here does that yet, so
+releases would slowly fall behind. What people run is fixed all the same: a published version is never replaced, and its
+digest is in the release notes. Pin them once something opens a pull request for each new base image.
+
 To see which run and commit built a released image (releases after 0.9.9), with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
@@ -87,8 +116,8 @@ The workflow cannot set these itself. The repository owner does, in GitHub's set
 - **An environment named `release`**, with the owner as required reviewer and only `v*` tags allowed. The two steps
   that write to the registry wait for it, so a release asks for approval twice: before the images are uploaded
   (step 2), and before they get their names (step 4). Without the environment's rules, both go ahead unasked.
-- **Rules for `main`** (a pull request and a passing "Typecheck, test and build" check) **and for `v*` tags** (no
-  moving or deleting).
+- **Rules for `main`** (a pull request, and passing "Typecheck, test and build" and "Server tests on Node.js 22"
+  checks) **and for `v*` tags** (no moving or deleting).
 - **Optional, and the strongest:** let this repository's workflows only read the package, so a workflow on some other
   branch cannot publish an image at all. In this order:
   1. Save a token that can write packages as the secret `RELEASE_PACKAGES_TOKEN` in the `release` environment.
