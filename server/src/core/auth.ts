@@ -413,6 +413,20 @@ export function registerAuth(app: FastifyInstance): void {
     displayLink: db.prepare('SELECT id, name, config FROM display_links WHERE id = ?'),
   };
 
+  const sessionIds = (where: string, ...params: string[]): string[] => (db.prepare(`SELECT id FROM sessions WHERE ${where}`).all(...params) as { id: string }[]).map((r) => r.id);
+  /** Sign one session out: it stops working, and its open live updates are closed, at once. */
+  const endSession = (id: string): void => {
+    q.deleteSession.run(id);
+    app.bus.drop?.([id]);
+  };
+  /** The same for every session matching `where`. Returns how many there were. */
+  const endSessions = (where: string, ...params: string[]): number => {
+    const ids = sessionIds(where, ...params);
+    db.prepare(`DELETE FROM sessions WHERE ${where}`).run(...params);
+    app.bus.drop?.(ids);
+    return ids.length;
+  };
+
   const internals: AuthInternals = {
     stepUps: new Map(),
     confirmParent: (req, pin) => confirmParent(req, pin),
@@ -509,7 +523,7 @@ export function registerAuth(app: FastifyInstance): void {
   /** Sign someone (or a wall display) in on this device. Every session belongs to a trusted device. */
   function startSession(req: FastifyRequest, reply: FastifyReply, role: SessionRole, memberId: string | null, displayLinkId: string | null, deviceId: string): void {
     // Changing who is signed in on this browser ends the session it had.
-    if (req.auth) q.deleteSession.run(req.auth.sessionId);
+    if (req.auth) endSession(req.auth.sessionId);
     const token = randomToken();
     const now = new Date();
     const createdAt = now.toISOString();
@@ -554,7 +568,7 @@ export function registerAuth(app: FastifyInstance): void {
       const row = q.session.get(sha256(token)) as SessionRow | undefined;
       if (!row) return null;
       if (!sessionLive(row)) {
-        q.deleteSession.run(row.id);
+        endSession(row.id);
         return null;
       }
       return row;
@@ -588,13 +602,13 @@ export function registerAuth(app: FastifyInstance): void {
       // Signed in before trusted devices, and not an admin's own: signed out here, this browser now waits for
       // an admin's approval (it is told so, and collects its credential once approved).
       trust.adoptMigrated(req, reply, device);
-      q.deleteSession.run(s.id);
+      endSession(s.id);
       reply.clearCookie(COOKIE, { path: '/' });
       reply.clearCookie(LEGACY_COOKIE, { path: '/' });
       return null;
     }
     if (!device || device.status !== 'approved') {
-      q.deleteSession.run(s.id);
+      endSession(s.id);
       return null;
     }
     if (!device.token_hash && device.requested_via === 'migrated' && !req.homewickDevice) {
@@ -612,7 +626,7 @@ export function registerAuth(app: FastifyInstance): void {
       // it could set a PIN for itself and then confirm the device with it.
       const who = s.member_id ? memberRow(s.member_id) : undefined;
       if (!who || who.role !== 'admin' || !who.pin_hash) {
-        q.deleteSession.run(s.id);
+        endSession(s.id);
         return null;
       }
     }
@@ -633,13 +647,13 @@ export function registerAuth(app: FastifyInstance): void {
     if (s.role === 'display') {
       const link = s.display_link_id ? (q.displayLink.get(s.display_link_id) as { id: string; name: string; config: string } | undefined) : undefined;
       if (!link || device.kind !== 'display') {
-        q.deleteSession.run(s.id);
+        endSession(s.id);
         return null;
       }
       req.homewickDisplay = { id: link.id, name: link.name, config: parseConfig(link.config) };
     } else if (device.kind === 'display') {
       // A member session never lives on a wall display.
-      q.deleteSession.run(s.id);
+      endSession(s.id);
       return null;
     }
     return { sessionId: s.id, role: s.role, memberId: s.member_id };
@@ -1086,7 +1100,7 @@ export function registerAuth(app: FastifyInstance): void {
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
-    if (req.auth) q.deleteSession.run(req.auth.sessionId);
+    if (req.auth) endSession(req.auth.sessionId);
     reply.clearCookie(COOKIE, { path: '/' });
     reply.clearCookie(LEGACY_COOKIE, { path: '/' });
     return { ok: true };
@@ -1204,6 +1218,7 @@ export function registerAuth(app: FastifyInstance): void {
     // made right now (too many are waiting), say so before anything changes: the link stays good for another try.
     if (!req.homewickDevice && inv.kind !== 'recovery') trust.ensureCanRequest(req);
     let joinedNew = false;
+    let signedOut: string[] = [];
     const member = db.transaction((): Member => {
       let member: Member;
       if (inv.member_id) {
@@ -1219,6 +1234,7 @@ export function registerAuth(app: FastifyInstance): void {
         }
         if (inv.kind === 'reset' || inv.kind === 'recovery') {
           // A reset is for a forgotten or exposed PIN: every other device signed in as them is signed out.
+          signedOut = sessionIds('member_id = ?', row.id);
           db.prepare('DELETE FROM sessions WHERE member_id = ?').run(row.id);
           // A new PIN chosen with a link from an admin (or the server) starts with a clean slate.
           pinLimits.clearPerson(row.id);
@@ -1243,6 +1259,7 @@ export function registerAuth(app: FastifyInstance): void {
       if (spent.changes !== 1) throw httpError(410, 'invite_expired', 'This link has expired or was already used. Ask a family admin for a new one.');
       return member;
     })();
+    app.bus.drop?.(signedOut);
     app.bus.publish('members');
 
     let here = req.homewickDevice;
@@ -1307,8 +1324,7 @@ export function registerAuth(app: FastifyInstance): void {
     if (auth.role === 'display') throw forbidden('A wall display cannot sign devices out');
     const s = q.sessionById.get(req.params.id) as SessionRow | undefined;
     if (!s || (auth.role !== 'admin' && s.member_id !== auth.memberId)) throw notFound('No such device');
-    q.deleteSession.run(s.id);
-    app.bus.drop?.([s.id]);
+    endSession(s.id);
     if (s.id === auth.sessionId) {
       reply.clearCookie(COOKIE, { path: '/' });
       reply.clearCookie(LEGACY_COOKIE, { path: '/' });
@@ -1323,9 +1339,7 @@ export function registerAuth(app: FastifyInstance): void {
   app.post('/api/auth/devices/sign-out-others', async (req) => {
     const auth = req.auth!;
     if (!auth.memberId) throw forbidden('A wall display cannot sign devices out');
-    const ids = (db.prepare('SELECT id FROM sessions WHERE member_id = ? AND id != ?').all(auth.memberId, auth.sessionId) as { id: string }[]).map((r) => r.id);
-    const n = db.prepare('DELETE FROM sessions WHERE member_id = ? AND id != ?').run(auth.memberId, auth.sessionId).changes;
-    app.bus.drop?.(ids);
+    const n = endSessions('member_id = ? AND id != ?', auth.memberId, auth.sessionId);
     if (n) activity(req, { action: 'signed-out-others', recordType: 'member', recordId: auth.memberId, summary: `${memberRow(auth.memberId)?.name ?? 'Someone'} signed out ${n} other device${n === 1 ? '' : 's'}` });
     app.bus.publish('members');
     return { ok: true, signedOut: n };
@@ -1381,9 +1395,12 @@ export function registerAuth(app: FastifyInstance): void {
     const body = parse(z.object({ name: z.string().trim().min(1).max(40).optional(), config: configSchema.optional() }), req.body ?? {});
     const current = db.prepare('SELECT * FROM display_links WHERE id = ?').get(req.params.id) as { id: string; name: string; config: string } | undefined;
     if (!current) throw notFound('No such display');
-    const config = body.config ? cleanDisplayConfig(body.config, parseConfig(current.config)) : parseConfig(current.config);
+    const before = parseConfig(current.config);
+    const config = body.config ? cleanDisplayConfig(body.config, before) : before;
     db.prepare('UPDATE display_links SET name = ?, config = ? WHERE id = ?').run(body.name ?? current.name, JSON.stringify(config), current.id);
     app.bus.publish('settings');
+    // An open live connection keeps the areas it started with: close it, and the display opens one with the new areas.
+    if (JSON.stringify(config.areas) !== JSON.stringify(before.areas)) app.bus.drop?.(sessionIds('display_link_id = ?', current.id));
     return toLink(listLinks().find((r) => r.id === current.id)!);
   });
 
@@ -1394,11 +1411,11 @@ export function registerAuth(app: FastifyInstance): void {
     const link = db.prepare('SELECT name FROM display_links WHERE id = ?').get(req.params.id) as { name: string } | undefined;
     // The screens using these settings stop being trusted too.
     for (const d of db.prepare(`SELECT id FROM devices WHERE display_link_id = ? AND status IN ('approved', 'pending')`).all(req.params.id) as { id: string }[]) {
-      const ids = (db.prepare('SELECT id FROM sessions WHERE device_id = ?').all(d.id) as { id: string }[]).map((r) => r.id);
+      const ids = sessionIds('device_id = ?', d.id);
       devices.revoke(d.id, req.auth?.memberId ?? null);
       app.bus.drop?.(ids);
     }
-    db.prepare('DELETE FROM sessions WHERE display_link_id = ?').run(req.params.id);
+    endSessions('display_link_id = ?', req.params.id);
     db.prepare('DELETE FROM display_links WHERE id = ?').run(req.params.id);
     if (link) activity(req, { action: 'display-link-removed', recordType: 'display', recordId: req.params.id, summary: `The wall display "${link.name}" was signed out and its settings removed` });
     app.bus.publish('members');
@@ -1516,12 +1533,14 @@ export function registerAuth(app: FastifyInstance): void {
     }
     if (pinChange) {
       // A changed PIN ends that person's sessions everywhere else: whoever knew the old one is signed out.
-      db.prepare('DELETE FROM sessions WHERE member_id = ? AND id != ?').run(row.id, self ? (req.auth?.sessionId ?? '') : '');
+      endSessions('member_id = ? AND id != ?', row.id, self ? (req.auth?.sessionId ?? '') : '');
       if (!self) pinLimits.clearPerson(row.id);
       const who = self ? `${row.name} ${pinChange === 'removed' ? 'removed their PIN' : pinChange === 'set' ? 'set their PIN' : 'changed their PIN'}` : `${row.name}'s PIN was ${pinChange === 'removed' ? 'removed' : 'set'} by an admin`;
       activity(req, { action: `pin-${pinChange}`, recordType: 'member', recordId: row.id, summary: who });
     }
     app.bus.publish('members');
+    // An open live connection keeps the role it started with: close it, and the page opens one with the new role.
+    if (roleChange) app.bus.drop?.(sessionIds('member_id = ?', row.id));
     return app.getMember(row.id);
   });
 
@@ -1560,7 +1579,7 @@ export function registerAuth(app: FastifyInstance): void {
         tidyFailed(err);
       }
     }
-    const ids = (db.prepare('SELECT id FROM sessions WHERE member_id = ?').all(row.id) as { id: string }[]).map((r) => r.id);
+    const ids = sessionIds('member_id = ?', row.id);
     db.prepare('DELETE FROM members WHERE id = ?').run(row.id);
     forgetMembers();
     app.bus.drop?.(ids);
@@ -1578,9 +1597,9 @@ export function registerAuth(app: FastifyInstance): void {
   app.scheduler.every('auth-tidy', 6 * 3_600_000, () => {
     const now = Date.now();
     for (const s of db.prepare('SELECT * FROM sessions WHERE display_link_id IS NULL').all() as SessionRow[]) {
-      if (!sessionLive(s, now)) q.deleteSession.run(s.id);
+      if (!sessionLive(s, now)) endSession(s.id);
     }
-    db.prepare(`DELETE FROM sessions WHERE device_id IS NULL OR device_id NOT IN (SELECT id FROM devices WHERE status = 'approved')`).run();
+    endSessions(`device_id IS NULL OR device_id NOT IN (SELECT id FROM devices WHERE status = 'approved')`);
     db.prepare(`UPDATE devices SET status = 'expired', pair_code_hash = NULL WHERE status = 'pending' AND expires_at < ?`).run(new Date(now).toISOString());
     // Request tokens nobody came back for (the browser's cookie lasts two days).
     db.prepare(`UPDATE devices SET request_hash = NULL WHERE status IN ('rejected', 'expired', 'revoked') AND COALESCE(decided_at, expires_at) < ?`).run(new Date(now - 3 * DAY).toISOString());

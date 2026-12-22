@@ -435,6 +435,11 @@ sample. A real household keeps its call links.
   Homewick checks this again when a plan's sharing or the household's members
   change. "12 dates this year" is for grown-ups only.
 - **Changing a PIN** signs that person out on every other device.
+- **Live updates** (how an open page hears that something has changed) are cut
+  off at once when someone signs out, is signed out, changes their PIN or is
+  removed. When someone's role or a wall display's areas change, the page
+  reconnects by itself with what it may see now. After a command run on the
+  server itself (`reset-devices`), it can take up to half a minute.
 - **Names are unique** in a household, so a request to trust a device says
   plainly who it is for.
 - **The household export** needs the admin's PIN, and leaves out what belongs

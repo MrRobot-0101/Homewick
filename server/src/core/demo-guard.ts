@@ -103,12 +103,15 @@ export function sweepDemoDevices(app: FastifyInstance, now = Date.now(), limit =
     .all(limit) as { id: string }[];
   const ids = [...new Set([...stale, ...over].map((r) => r.id))];
   if (!ids.length) return 0;
+  const sessions: string[] = [];
   const drop = db.transaction((list: string[]) => {
     for (const id of list) {
+      for (const s of db.prepare('SELECT id FROM sessions WHERE device_id = ?').all(id) as { id: string }[]) sessions.push(s.id);
       db.prepare('DELETE FROM sessions WHERE device_id = ?').run(id);
       db.prepare('DELETE FROM devices WHERE id = ?').run(id);
     }
   });
   drop(ids);
+  app.bus.drop?.(sessions);
   return ids.length;
 }

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { cookieFrom, TEST_PIN } from '../test/helpers.js';
@@ -160,7 +160,11 @@ describe('the demo household stays usable for the next visitor', () => {
     for (let i = 0; i < 12; i++) add.run(`fresh-${i}`, `h-fresh-${i}`, at(1), at(1), at(i / 100));
     for (let i = 0; i < 5; i++) add.run(`old-${i}`, `h-old-${i}`, at(60), at(60), at(30));
     const count = () => (app.db.prepare("SELECT COUNT(*) AS n FROM devices WHERE requested_via = 'demo'").get() as { n: number }).n;
+    app.db.prepare("INSERT INTO sessions (id, token_hash, role, device_id, created_at, last_seen_at, expires_at) VALUES ('old-visit', 'h-old-visit', 'child', 'old-0', ?, ?, ?)").run(at(60), at(30), at(-60));
+    const drop = vi.spyOn(app.bus as { drop: (ids: string[]) => void }, 'drop');
     expect(sweepDemoDevices(app, now, 500)).toBe(5);
+    expect(drop).toHaveBeenCalledWith(['old-visit']); // their live updates close with them
+    drop.mockRestore();
     expect(app.db.prepare("SELECT COUNT(*) AS n FROM devices WHERE id LIKE 'old-%'").get()).toEqual({ n: 0 });
     const before = count();
     sweepDemoDevices(app, now, 10);
