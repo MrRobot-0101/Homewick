@@ -135,7 +135,9 @@ function watchForUpdates(reg: ServiceWorkerRegistration): void {
       return;
     }
     reloadPending = true;
-    if (activating || (document.visibilityState === 'hidden' && !userIsBusy())) window.location.reload();
+    // `activating` lasts ten seconds. A slow device can need longer, and a page that cannot go on without the new version
+    // still has to move to it then.
+    if (activating || ((updateNeeded || document.visibilityState === 'hidden') && !userIsBusy())) window.location.reload();
   });
 
   onRouteChange(() => {
