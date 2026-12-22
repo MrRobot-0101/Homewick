@@ -109,6 +109,75 @@ describe('important admin changes', () => {
       expect((await patch({ config: { areas: ['chores'] } })).status).toBe(200);
       expect((await patch({ config: { areas: null } })).status).toBe(403);
     });
+
+    describe('that follow from where it is', () => {
+      const HALL = ['clock', 'today', 'lists'];
+      const shared = (panels: string[]) => t.api('PATCH', '/api/settings', { display: { panels } });
+      const refused = async (config: unknown) => {
+        const res = await patch({ config });
+        expect([res.status, res.body.error], JSON.stringify(config)).toEqual([403, 'parent_pin_required']);
+      };
+      beforeEach(async () => {
+        await shared(HALL);
+        await patch({ config: { place: 'hallway' }, parentPin: TEST_PIN });
+        t.app.db.prepare('DELETE FROM platform_activity').run();
+      });
+
+      it('grow with a more open place, or with its own panels, only with the PIN', async () => {
+        for (const config of [{ place: 'kitchen' }, { place: 'private' }, { place: null }, { areas: ['lists', 'trips'] }, { panels: ['clock', 'photos'] }]) await refused(config);
+        // A saved layout with more on it is no way round.
+        const { body: layout } = await t.api<{ id: string }>('POST', '/api/display/layouts', { name: 'Everything', panels: ['photos', 'pets'] });
+        await refused({ layoutId: layout.id });
+        expect(await log('display-areas-changed')).toEqual([]);
+
+        expect((await patch({ config: { place: 'kitchen' }, parentPin: TEST_PIN })).body.config).toMatchObject({ place: 'kitchen', areas: null });
+        expect(await log('display-areas-changed')).toMatchObject([
+          {
+            summary: 'The wall display "Kitchen" was allowed to show more areas',
+            changes: [
+              { field: 'Where it is', from: 'hallway', to: 'kitchen or living room' },
+              { field: 'Areas', from: 'lists', to: 'lists, chores, meals, occasions, pets, photos' },
+            ],
+          },
+        ]);
+      });
+
+      it('shrink, or stay the same, without one', async () => {
+        await patch({ config: { place: 'private' }, parentPin: TEST_PIN });
+        for (const config of [{ place: null }, { place: 'kitchen' }, { place: 'hallway' }, { place: 'hallway', panels: ['clock', 'lists'], theme: 'dark' }]) expect((await patch({ config })).status, JSON.stringify(config)).toBe(200);
+        expect((await log('display-areas-changed')).map((e) => e.summary.replace(/.*" was /, ''))).toEqual([
+          'set to show fewer areas',
+          'set to show fewer areas',
+          'allowed to show more areas',
+        ]);
+      });
+
+      it('need the PIN to replace areas chosen by hand, as they then follow the shared layouts', async () => {
+        expect((await patch({ config: { areas: ['lists'] } })).status).toBe(200);
+        await refused({ place: 'hallway' });
+        // The shared layouts never add to areas chosen by hand.
+        await shared([...HALL, 'photos']);
+        const link = (await t.api<DisplayLink[]>('GET', '/api/auth/display-links')).body.find((l) => l.id === id)!;
+        expect(link.areas).toEqual(['lists']);
+        expect(await log('display-areas-changed')).toEqual([]);
+      });
+
+      it('are recorded when a change to the shared layouts changes them', async () => {
+        await shared([...HALL, 'photos']);
+        const { body: layout } = await t.api<{ id: string }>('POST', '/api/display/layouts', { name: 'Morning', panels: ['pets'] });
+        await t.api('PATCH', '/api/settings', { display: { schedule: [{ from: '06:00', to: '09:00', layoutId: layout.id }] } });
+        await t.api('PATCH', `/api/display/layouts/${layout.id}`, { panels: ['pets', 'chores'] });
+        await t.api('PATCH', `/api/display/layouts/${layout.id}`, { name: 'Early' });
+        await t.api('DELETE', `/api/display/layouts/${layout.id}`);
+        const more = 'The wall display "Kitchen" was allowed to show more areas by a change to the shared layouts';
+        expect((await log('display-areas-changed')).map((e) => [e.summary, e.changes?.[0]?.to])).toEqual([
+          ['The wall display "Kitchen" was set to show fewer areas by a change to the shared layouts', 'lists, photos'],
+          [more, 'lists, photos, pets, chores'],
+          [more, 'lists, photos, pets'],
+          [more, 'lists, photos'],
+        ]);
+      });
+    });
   });
 
   describe('Home Assistant', () => {

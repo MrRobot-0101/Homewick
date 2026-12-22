@@ -36,7 +36,7 @@ const FAILURE_WORDS: Record<HaFailure, string> = {
   not_home_assistant: 'Something answered at that address, but it does not look like Home Assistant. Check the address and the port (usually 8123).',
   refused: 'Home Assistant answered with an error. Try again in a moment.',
   untrusted_certificate:
-    'Home Assistant’s certificate is not one this computer trusts — use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS.',
+    'Home Assistant’s certificate is not one this computer trusts — use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS. An old certificate with a short key (RSA below 2048 bits) has to be replaced instead.',
 };
 
 const connectionInput = z.object({ url: z.string().trim().min(1).max(300), token: z.string().trim().min(1).max(4000).optional() }).strict();

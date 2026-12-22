@@ -227,6 +227,16 @@ describe('a live stream when someone is signed out, or may see less', () => {
     expect(await (await open(wall.cookie)).after()).toEqual({ closed: false, heard: ['chores', 'events'] });
   });
 
+  it('starts to tell a display about an area once the household puts its panel on the wall', async () => {
+    const wall = await t.pairDisplay('Hall', { place: 'hallway' });
+    await send(t.cookie, 'PATCH', '/api/settings', { display: { panels: ['clock'] } });
+    const before = await open(wall.cookie);
+    expect((await before.after()).heard).toEqual(['lists', 'events']);
+    const stream = await open(wall.cookie);
+    await send(t.cookie, 'PATCH', '/api/settings', { display: { panels: ['clock', 'chores'] } });
+    expect(await stream.after()).toEqual({ closed: false, heard: ['lists', 'chores', 'events'] });
+  });
+
   it('closes when a display’s settings are removed', async () => {
     const wall = await t.pairDisplay('Hall');
     const stream = await open(wall.cookie);

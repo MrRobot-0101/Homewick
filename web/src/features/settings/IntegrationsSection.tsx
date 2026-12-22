@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CircleCheck, ExternalLink, Plus, Rss, Trash2 } from 'lucide-react';
 import type { HouseholdSettings, IntegrationSettings } from '@homewick/shared';
 import { useUpdateSettings } from '../../lib/hooks';
-import { Button, EmptyState, Field, IconButton, LoadingBlock, TextInput, confirmDialog, toast, toastError } from '../../ui';
+import { Button, EmptyState, Field, IconButton, LoadingBlock, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, SecretInput } from './components';
 import { useSettingsQuery } from './HouseholdSection';
@@ -40,6 +40,7 @@ export function IntegrationsSection() {
               </a>
             }
             placeholder="Consumer key"
+            note="Event pictures load straight from Ticketmaster’s picture servers, which can see your home’s internet address. You can hide them under Event and deal pictures."
           />
           <KeyPanel
             title="Anthropic"
@@ -58,6 +59,7 @@ export function IntegrationsSection() {
       )}
       <GoogleCalendarSetup clientId={s.integrations.googleClientId} clientSecret={s.integrations.googleClientSecret} />
       <DealFeedsPanel settings={s} />
+      <OutsidePicturesPanel settings={s} />
     </>
   );
 }
@@ -73,8 +75,11 @@ function KeyPanel({
   how,
   placeholder,
   notice,
+  note,
 }: {
   notice?: string | null;
+  /** A short privacy note, under the key box. */
+  note?: string;
   title: string;
   field: keyof Pick<IntegrationSettings, 'ticketmasterApiKey' | 'anthropicApiKey'>;
   configured: boolean;
@@ -146,6 +151,7 @@ function KeyPanel({
           <Field label="API key" hint={how} error={error}>
             <SecretInput value={value} onChange={setValue} placeholder={placeholder} />
           </Field>
+          {note && <Notice>{note}</Notice>}
           <div className="set-buttons set-buttons--end">
             {current && (
               <Button variant="ghost" onClick={remove} disabled={update.isPending}>
@@ -267,7 +273,32 @@ function DealFeedsPanel({ settings }: { settings: HouseholdSettings }) {
               </Button>
             </span>
           </Field>
+          <Notice>Deal pictures load straight from the website that hosts them, which can see your home’s internet address. You can hide them under Event and deal pictures.</Notice>
         </form>
+      </Panel>
+    </SettingsSection>
+  );
+}
+
+/* ───────── Pictures from outside websites ───────── */
+
+export function OutsidePicturesPanel({ settings }: { settings: HouseholdSettings }) {
+  const update = useUpdateSettings();
+  return (
+    <SettingsSection title="Event and deal pictures">
+      <Panel>
+        <Switch
+          checked={!settings.hideOutsidePictures}
+          disabled={update.isPending}
+          onChange={(show) =>
+            update.mutate(
+              { hideOutsidePictures: !show },
+              { onSuccess: () => toast(show ? 'Pictures are shown' : 'Pictures are hidden', 'success'), onError: toastError },
+            )
+          }
+          label="Show pictures from outside websites"
+          description="Off: cards in Discover show an icon instead, on everyone’s phone. Wall displays never show these pictures."
+        />
       </Panel>
     </SettingsSection>
   );

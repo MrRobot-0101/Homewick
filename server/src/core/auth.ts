@@ -7,7 +7,6 @@ import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type {
-  ActivityEntry,
   AuthStatus,
   DeviceSession,
   DeviceTrust,
@@ -27,9 +26,9 @@ import type {
 } from '@homewick/shared';
 import type { AuthContext, Migration } from './types.js';
 import { badRequest, forbidden, httpError, isTimeZone, newId, notFound, nowIso, originOf, parse, secureCookie, TIME_ZONE_MESSAGE } from './util.js';
-import { moduleForPath } from './modules.js';
+import { MODULE_KEYS, moduleForPath } from './modules.js';
 import { demoGuide, demoPerson } from './demo-household.js';
-import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, scheduleIfEntitled, widensAreas, type DisplayAccess } from './devices.js';
+import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, recordDisplayAreas, scheduleIfEntitled, widensAreas, withAreas, type DisplayAccess } from './devices.js';
 import { readLayouts } from './layouts.js';
 import { hashPin, pinMeetsRules, pinProblem, verifyPin } from './pins.js';
 import { deviceKey, hereKey, personKey, PIN_RULES_DEVICE, PIN_RULES_HERE, PIN_RULES_PERSON, PinLimits, pinLimitMigrations } from './pin-limits.js';
@@ -469,7 +468,7 @@ export function registerAuth(app: FastifyInstance): void {
 
   const activity = (
     req: FastifyRequest | null,
-    entry: { action: string; recordType: string; recordId: ID | null; summary: string; memberId?: ID | null; changes?: ActivityEntry['changes'] },
+    entry: { action: string; recordType: string; recordId: ID | null; summary: string; memberId?: ID | null },
   ): void => {
     try {
       app.services.activity?.record({
@@ -548,7 +547,7 @@ export function registerAuth(app: FastifyInstance): void {
     req.auth = { sessionId: id, role, memberId };
     if (displayLinkId) {
       const link = q.displayLink.get(displayLinkId) as { id: string; name: string; config: string } | undefined;
-      req.homewickDisplay = link ? { id: link.id, name: link.name, config: parseConfig(link.config) } : null;
+      req.homewickDisplay = link ? { id: link.id, name: link.name, config: withAreas(app, parseConfig(link.config)) } : null;
     }
   }
 
@@ -652,7 +651,7 @@ export function registerAuth(app: FastifyInstance): void {
         endSession(s.id);
         return null;
       }
-      req.homewickDisplay = { id: link.id, name: link.name, config: parseConfig(link.config) };
+      req.homewickDisplay = { id: link.id, name: link.name, config: withAreas(app, parseConfig(link.config)) };
     } else if (device.kind === 'display') {
       // A member session never lives on a wall display.
       endSession(s.id);
@@ -1359,6 +1358,7 @@ export function registerAuth(app: FastifyInstance): void {
       layoutId: z.string().max(40).nullable(),
       pinnedListIds: z.array(z.string().max(40)).max(20).nullable(),
       areas: z.array(z.string()).max(30).nullable(),
+      place: z.enum(['hallway', 'kitchen', 'private']).nullable(),
       allowTicks: z.boolean(),
       allowStepUp: z.boolean(),
       // Unknown values are cleaned to null ("follow the household") by cleanDisplayConfig.
@@ -1375,6 +1375,12 @@ export function registerAuth(app: FastifyInstance): void {
          FROM display_links d LEFT JOIN sessions s ON s.display_link_id = d.id GROUP BY d.id ORDER BY d.created_at`,
       )
       .all() as LinkRow[];
+  /** The areas a display's routes answer at the moment, for telling an admin what it can see. */
+  const areasNow = (config: DisplayDeviceConfig): ModuleKey[] => {
+    const { areas } = withAreas(app, config);
+    // Medicines never reach a display, whatever it is set up to show (modules/medicines).
+    return MODULE_KEYS.filter((k) => !ADULT_AREAS.has(k) && k !== 'medicines' && app.moduleEnabled(k) && (areas === null || areas.includes(k)));
+  };
   const toLink = (r: LinkRow): DisplayLink => ({
     id: r.id,
     name: r.name,
@@ -1383,6 +1389,7 @@ export function registerAuth(app: FastifyInstance): void {
     config: parseConfig(r.config),
     lastSeenAt: r.last_seen,
     sessions: r.n,
+    areas: areasNow(parseConfig(r.config)),
   });
 
   app.get('/api/auth/display-links', { config: { admin: true } }, async () => listLinks().map((r) => toLink(r)));
@@ -1394,33 +1401,28 @@ export function registerAuth(app: FastifyInstance): void {
     const row = { id: newId(), name: body.name, created_at: nowIso() };
     db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(row.id, row.name, sha256(randomToken(24)), row.created_at, JSON.stringify(config));
     activity(req, { action: 'display-link-created', recordType: 'display', recordId: row.id, summary: `Wall display settings "${row.name}" were made` });
-    return { id: row.id, name: row.name, url: '', createdAt: row.created_at, config, lastSeenAt: null, sessions: 0 };
+    return { id: row.id, name: row.name, url: '', createdAt: row.created_at, config, lastSeenAt: null, sessions: 0, areas: areasNow(config) };
   });
 
-  const areaWords = (areas: DisplayDeviceConfig['areas']) => (areas === null ? 'every area' : areas.map((a) => (a === 'smarthome' ? 'smart home' : a)).join(', ') || 'no areas');
-
-  // Letting a screen show more areas takes the admin's PIN; its name, look and panels, or fewer areas, do not.
+  // Letting a screen show more areas takes the admin's PIN, whether by its areas, its place or its own panels. Its name and
+  // look, or fewer areas, do not. So does going from areas chosen by hand to a place: from then on the areas follow the
+  // panels, and the layouts that displays share can be changed without a PIN.
   app.patch<{ Params: { id: string } }>('/api/auth/display-links/:id', { config: { admin: true } }, async (req): Promise<DisplayLink> => {
     const body = parse(z.object({ name: z.string().trim().min(1).max(40).optional(), config: configSchema.optional(), parentPin: z.string().max(12).optional() }), req.body ?? {});
     const current = db.prepare('SELECT * FROM display_links WHERE id = ?').get(req.params.id) as { id: string; name: string; config: string } | undefined;
     if (!current) throw notFound('No such display');
     const before = parseConfig(current.config);
     const config = body.config ? cleanDisplayConfig(body.config, before) : before;
-    const wider = widensAreas(before.areas, config.areas);
-    if (wider) confirmParent(req, body.parentPin);
+    const could = withAreas(app, before);
+    const can = withAreas(app, config);
+    if (widensAreas(could.areas, can.areas) || (before.areas && config.place)) confirmParent(req, body.parentPin);
     db.prepare('UPDATE display_links SET name = ?, config = ? WHERE id = ?').run(body.name ?? current.name, JSON.stringify(config), current.id);
-    if (wider || widensAreas(config.areas, before.areas)) {
-      activity(req, {
-        action: 'display-areas-changed',
-        recordType: 'display',
-        recordId: current.id,
-        summary: wider ? `The wall display "${body.name ?? current.name}" was allowed to show more areas` : `The wall display "${body.name ?? current.name}" was set to show fewer areas`,
-        changes: [{ field: 'Areas', from: areaWords(before.areas), to: areaWords(config.areas) }],
-      });
-    }
+    recordDisplayAreas(app, req, { id: current.id, name: body.name ?? current.name }, could, can);
     app.bus.publish('settings');
-    // An open live connection keeps the areas it started with: close it, and the display opens one with the new areas.
-    if (JSON.stringify(config.areas) !== JSON.stringify(before.areas)) app.bus.drop?.(sessionIds('display_link_id = ?', current.id));
+    // An open live connection keeps the areas it started with (or the panels they come from): close it, and the
+    // display opens one with the new areas.
+    const reach = (c: DisplayDeviceConfig) => JSON.stringify([c.areas, c.place, c.place && [c.layoutId, c.panels]]);
+    if (reach(config) !== reach(before)) app.bus.drop?.(sessionIds('display_link_id = ?', current.id));
     return toLink(listLinks().find((r) => r.id === current.id)!);
   });
 

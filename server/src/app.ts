@@ -4,6 +4,7 @@ import { createRegistry, registerRegistry } from './core/registry.js';
 import { healthMigrations, registerHealth } from './core/health.js';
 import { appVersion, backupDirFor, backupMigrations, registerBackup } from './core/backup.js';
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
+import { registerUpdateCheck } from './core/update-check.js';
 import { applyPendingRestore, finishRestore, revertRestore } from './core/restore.js';
 import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
@@ -30,7 +31,7 @@ import { legacyEnvUse } from './core/env.js';
 import { createBus } from './core/bus.js';
 import { createSettingsStore, sanitiseSettings, settingsMigrations, appearanceMigrations, withoutMaskedSecrets } from './core/settings.js';
 import { authMigrations, registerAuth } from './core/auth.js';
-import { settingsForViewer } from './core/devices.js';
+import { settingsForViewer, watchDisplayAreas } from './core/devices.js';
 import { HttpError, httpError } from './core/util.js';
 import { webFileCacheControl, webFileOptions } from './core/web-files.js';
 import type { Scheduler } from './core/types.js';
@@ -293,7 +294,9 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     const patch = withoutMaskedSecrets(body);
     if ('disabledModules' in patch) patch.disabledModules = cleanModuleKeys(patch.disabledModules);
     const aiKeyBefore = app.settings.get().integrations.anthropicApiKey;
+    const recordAreas = patch.display ? watchDisplayAreas(app, req) : null;
     const next = app.settings.patch(patch);
+    recordAreas?.();
     // Ember's Anthropic service uses this key unless it has its own: a new key is a change of service. Never the key itself.
     if (next.integrations.anthropicApiKey !== aiKeyBefore) {
       const summary = next.integrations.anthropicApiKey ? 'Changed the Anthropic key Ember can use' : 'Removed the Anthropic key Ember can use';
@@ -309,6 +312,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   registerHealth(app);
   registerBackup(app);
   registerUpdateNotice(app);
+  registerUpdateCheck(app);
   registerExport(app);
   registerOnboarding(app);
   // Activity log, recently deleted and search exist before any module registers.

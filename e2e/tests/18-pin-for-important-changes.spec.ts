@@ -42,17 +42,15 @@ test('letting a wall display show more areas asks for the PIN; showing fewer doe
   const open = () => page.getByRole('button', { name: 'Set up Hall display' }).click();
 
   await open();
-  await setUp.getByRole('button', { name: 'More options' }).click();
-  await setUp.getByRole('switch', { name: 'Every area' }).click();
+  await setUp.getByRole('radio', { name: 'Choose the areas myself' }).click();
   // Leave one area out, so the screen shows fewer.
   await setUp.getByRole('button', { name: 'Lists', exact: true }).click();
   await setUp.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(setUp).toBeHidden();
   expect(await areas()).not.toBeNull();
 
-  // The options are already open for a screen with areas of its own.
   await open();
-  await setUp.getByRole('switch', { name: 'Every area' }).click();
+  await setUp.getByRole('radio', { name: /^Private room/ }).click();
   await setUp.getByRole('button', { name: 'Save', exact: true }).click();
   // Cancelling keeps the choices on the page and changes nothing.
   await pinPrompt(page, 'Show more on Hall display?').getByRole('button', { name: 'Cancel' }).click();
