@@ -97,8 +97,14 @@ coming up from the other areas.
 - **Chores:** unfinished chores come first. When you tick one, it stays for a
   few seconds with an **Undo** button, then moves into a small **Done** group
   below.
-- **Admins** may see a **Finish setting up** card. It goes once every step is
-  done or skipped, or you can hide it; the guide stays in Settings.
+- **Admins** of a new household see a **Finish setting up** checklist: home and
+  weather, bin days, inviting the family, Homewick on your phone, notifications
+  and a wall display. Homewick ticks each one off when it sees it is done. Skip
+  what you don't want, or hide the list. It goes for good once everything is
+  done or skipped. On an `http://` address it asks for an `https://` one
+  instead of the phone and notifications, because they need it. The longer
+  guide stays in **Settings → Finish setting up**. A household set up before
+  this checklist existed doesn't get it.
 - **Admins** of a self-hosted Homewick are asked once whether they want to know
   about new versions. If one says yes, admins see a card here when a new version
   or a security fix is out. Closing the card hides it for you until the next one.
@@ -142,6 +148,10 @@ Your phone lost its connection while it was fetching that page, and trying a few
 times did not help. Check that you are online, then press **Try again**. If it
 says **Homewick has been updated**, **Try again** opens the new version.
 
+If it says **The map did not load**, the rest of the page still works. Finish
+what you are doing first. If **Try again** does not bring the map back, reload the
+page, or close Homewick and open it again.
+
 ## Wall display layouts
 
 Admins choose what the wall display shows in Settings → **Wall display**.
@@ -151,6 +161,10 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   its own order and size. The preview button shows one as it will look.
 - **Times of day:** displays that follow the household default can switch to
   a saved layout at certain times, for example Morning from 06:30 to 09:00.
+- **School days, weekends and holidays:** they can also show a different saved
+  layout on each of these. Put your school holidays and inset days in
+  Settings → **School holidays**, so Homewick knows which weekdays are school
+  days. When it can't tell, the display shows the household default.
 - **One screen, its own layout:** in a display's set-up, choose **Layout**.
 - A display never shows anything grown-ups-only, and nothing from an area
   your household has switched off.

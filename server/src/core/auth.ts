@@ -29,7 +29,7 @@ import { badRequest, forbidden, httpError, isTimeZone, newId, notFound, nowIso, 
 import { MODULE_KEYS, moduleForPath } from './modules.js';
 import { demoGuide, demoPerson } from './demo-household.js';
 import { cleanDisplayConfig, DEFAULT_DISPLAY_CONFIG, describeDevice, effectiveDisplay, recordDisplayAreas, scheduleIfEntitled, widensAreas, withAreas, type DisplayAccess } from './devices.js';
-import { readLayouts } from './layouts.js';
+import { dayDates, readLayouts } from './layouts.js';
 import { hashPin, pinMeetsRules, pinProblem, verifyPin } from './pins.js';
 import { deviceKey, hereKey, personKey, PIN_RULES_DEVICE, PIN_RULES_HERE, PIN_RULES_PERSON, PinLimits, pinLimitMigrations } from './pin-limits.js';
 import { createDeviceStore, registerTrust, trustMigrations, unverifiedMigrated, type DeviceRow, type Trust, clientKey } from './trust.js';
@@ -1447,7 +1447,9 @@ export function registerAuth(app: FastifyInstance): void {
   app.get('/api/auth/display', async (req): Promise<DisplayInfo> => {
     const d: DisplayAccess | null = req.auth?.role === 'display' ? req.homewickDisplay : null;
     if (!d) throw forbidden('Only a wall display can ask this');
-    return effectiveDisplay(d, scheduleIfEntitled(app, app.settings.get()), readLayouts(db));
+    const s = scheduleIfEntitled(app, app.settings.get());
+    const at = new Date();
+    return effectiveDisplay(d, s, readLayouts(db), at, dayDates(app, s, at));
   });
 
   /**

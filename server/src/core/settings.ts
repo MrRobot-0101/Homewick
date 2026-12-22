@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { cleanPanelSizes, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, isHHmm, isPaletteId, isSchemeChoice, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
+import { cleanPanelSizes, DAY_KINDS, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, HOUSEHOLD_LAYOUT_ID, isHHmm, isPaletteId, isSchemeChoice, type DayLayouts, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration, SettingsStore } from './types.js';
 import { badRequest, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
@@ -122,6 +122,17 @@ export function cleanSchedule(value: unknown): DisplayScheduleEntry[] {
   return out;
 }
 
+/** The kinds of day that have a saved layout, nothing else; unknown layout ids are dropped later, when a plan is worked out. */
+export function cleanDayLayouts(value: unknown): DayLayouts {
+  const v = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const out: DayLayouts = {};
+  for (const kind of DAY_KINDS) {
+    const id = v[kind];
+    if (typeof id === 'string' && id && id.length <= 40 && id !== HOUSEHOLD_LAYOUT_ID) out[kind] = id;
+  }
+  return out;
+}
+
 /** From this time ("HH:mm", household time) the wall display's dinner panel looks ahead to tomorrow. */
 export const DEFAULT_DINNER_ROLLOVER = '20:00';
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -180,7 +191,7 @@ const settingsPatchSchema = z
     disabledModules: z.array(line(40)).max(60),
     appearance: z.unknown(),
     security: z.unknown(),
-    display: z.object({ ...DISPLAY_FIELDS, theme: z.unknown(), palette: z.unknown(), panels: z.unknown(), panelSizes: z.unknown(), schedule: z.unknown(), dinnerRollover: z.unknown(), layout: z.unknown() }).partial(),
+    display: z.object({ ...DISPLAY_FIELDS, theme: z.unknown(), palette: z.unknown(), panels: z.unknown(), panelSizes: z.unknown(), schedule: z.unknown(), dayLayouts: z.unknown(), dinnerRollover: z.unknown(), layout: z.unknown() }).partial(),
     integrations: z.object(INTEGRATION_FIELDS).partial(),
   })
   .partial();
@@ -226,6 +237,10 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     // Sizes and the time-of-day schedule came with layouts: settings saved before then have neither (all medium, no schedule).
     merged.display.panelSizes = cleanPanelSizes(merged.display.panelSizes);
     merged.display.schedule = cleanSchedule(merged.display.schedule);
+    // Layouts for kinds of day came later still, and are left out until a household has some.
+    const dayLayouts = cleanDayLayouts(merged.display.dayLayouts);
+    if (Object.keys(dayLayouts).length) merged.display.dayLayouts = dayLayouts;
+    else delete merged.display.dayLayouts;
     delete merged.display.layout;
     if (typeof merged.display.dinnerRollover !== 'string' || !HHMM.test(merged.display.dinnerRollover)) merged.display.dinnerRollover = DEFAULT_DINNER_ROLLOVER;
     merged.security = { childPinsRequired: merged.security.childPinsRequired === true };
@@ -299,6 +314,15 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
             if (typeof e.layoutId !== 'string' || !e.layoutId || e.layoutId.length > 40) throw badRequest('display.schedule: each change needs a layout');
           }
           (next.display as { schedule: unknown }).schedule = cleanSchedule(display.schedule);
+        }
+        if ('dayLayouts' in display) {
+          const given: unknown = display.dayLayouts;
+          if (!given || typeof given !== 'object' || Array.isArray(given)) throw badRequest('display.dayLayouts: expected kinds of day and layouts');
+          for (const [kind, id] of Object.entries(given)) {
+            if (!(DAY_KINDS as readonly string[]).includes(kind)) throw badRequest('display.dayLayouts: expected school, weekend or holiday');
+            if (id !== null && (typeof id !== 'string' || !id || id.length > 40)) throw badRequest('display.dayLayouts: each kind of day needs a layout');
+          }
+          (next.display as { dayLayouts: unknown }).dayLayouts = cleanDayLayouts(given);
         }
         // Filled in for each viewer when settings are read; never stored.
         delete (next.display as { layout?: unknown }).layout;
