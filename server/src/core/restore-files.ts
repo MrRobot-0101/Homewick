@@ -152,7 +152,7 @@ async function decryptAll(staging: string, key: BackupKey, ignoreDamaged: boolea
     const rel = f.rel.slice(0, -ENC.length);
     const to = f.abs.slice(0, -ENC.length);
     try {
-      await decryptTo(key, f.abs, to, rel);
+      await decryptTo(key, f.abs, to, rel, true);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new RestoreRefused(NO_ROOM);
       if (!(err instanceof DamagedFile)) throw err;

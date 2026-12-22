@@ -313,9 +313,13 @@ export async function* decryptFile(k: BackupKey, from: string, rel: string): Asy
   }
 }
 
-/** Decrypt a whole file to `to` (which must not exist), and give its size and SHA-256. */
-export async function decryptTo(k: BackupKey, from: string, to: string, rel: string): Promise<{ bytes: number; sha256: string }> {
+/**
+ * Decrypt a whole file to `to` (which must not exist), and give its size and SHA-256. For its owner only, or, when it is
+ * to be `kept`, for whoever may read the encrypted file (HOMEWICK_UMASK), as a copy of an ordinary backup is.
+ */
+export async function decryptTo(k: BackupKey, from: string, to: string, rel: string, kept = false): Promise<{ bytes: number; sha256: string }> {
   const out = await fsp.open(to, 'wx', 0o600);
+  if (kept) await out.chmod((await fsp.stat(from)).mode & 0o666);
   try {
     return await digest(decryptFile(k, from, rel), (chunk) => out.writeFile(chunk));
   } finally {
