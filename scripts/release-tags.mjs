@@ -11,7 +11,7 @@
  *   version=0.9.9
  *   prerelease=false
  *   latest=true            whether the "latest" image tags (and the GitHub "latest release" mark) move
- *   tags=0.9.9,latest      the image tags to publish; the workflow adds the "-council" variant of each
+ *   tags=0.9.9,latest      the image tags this means, each with a "-council" variant (shown in the run's log)
  * On any problem it prints one "::error::" line to stderr, prints nothing to stdout and exits 1, so the
  * workflow publishes nothing (it fails closed).
  *
@@ -26,7 +26,8 @@
  *               pre-releases automatically, so people name the exact version they want.
  *   Stable      The commit must be on the default branch (otherwise nothing is published). It always publishes
  *               its own version tag. "latest" moves only when the version is >= the highest stable version
- *               already tagged, so releasing an older patch never moves "latest" backwards.
+ *               already tagged, so releasing an older patch never moves "latest" backwards. This is only the first
+ *               look: scripts/release-image.mjs asks again, with a fresh list of tags, just before it moves "latest".
  */
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -74,6 +75,27 @@ export function highestStable(existingTags) {
 }
 
 /**
+ * Whether a stable version may hold "latest": no higher stable version is tagged. Asked when the release starts, and
+ * again with a fresh list just before "latest" moves (scripts/release-image.mjs).
+ */
+export function isNewestStable(version, existingTags) {
+  // The list always holds the tag being released. If it does not, the tags were not fetched properly and
+  // "highest released" cannot be trusted, so do not guess.
+  if (!existingTags.includes(`v${version}`)) throw new Error(`The list of existing tags does not include v${version}; fetch the full tag list`);
+  const highest = highestStable(existingTags);
+  return highest === null || compareVersions(version, highest) >= 0;
+}
+
+/** The stable versions tagged below this one, newest first: what people may be updating from. */
+export function olderStables(version, existingTags) {
+  return existingTags
+    .filter((t) => t.startsWith('v'))
+    .map((t) => t.slice(1))
+    .filter((v) => parseVersion(v) && !parseVersion(v).pre && compareVersions(v, version) < 0)
+    .sort((a, b) => compareVersions(b, a));
+}
+
+/**
  * @param {{ tag: string, versionFile: string, repository: string, existingTags: string[], onMain: boolean }} input
  * @returns {{ version: string, prerelease: boolean, latest: boolean, tags: string[] }}
  * @throws {Error} with a plain message when nothing may be published
@@ -95,11 +117,7 @@ export function decide({ tag, versionFile, repository, existingTags, onMain }) {
   if (parsed.pre) return { version, prerelease: true, latest: false, tags: [version] };
 
   if (!onMain) throw new Error(`Tag ${tag} is not on the default branch, so nothing is published`);
-  // The list always holds the tag being released. If it does not, the tags were not fetched properly and
-  // "highest released" cannot be trusted, so do not guess.
-  if (!existingTags.includes(tag)) throw new Error(`The list of existing tags does not include ${tag}; fetch the full tag list`);
-  const highest = highestStable(existingTags);
-  const latest = highest === null || compareVersions(version, highest) >= 0;
+  const latest = isNewestStable(version, existingTags);
   return { version, prerelease: false, latest, tags: latest ? [version, 'latest'] : [version] };
 }
 

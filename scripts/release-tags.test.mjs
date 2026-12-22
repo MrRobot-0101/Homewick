@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CANONICAL_REPOSITORY, compareVersions, decide, highestStable, parseVersion } from './release-tags.mjs';
+import { CANONICAL_REPOSITORY, compareVersions, decide, highestStable, isNewestStable, olderStables, parseVersion } from './release-tags.mjs';
 
 const TAGS = ['v0.9.6', 'v0.9.7', 'v0.9.8', 'demo-0.8.6-a2f8c72', 'v1.0.0-beta.1'];
 const base = { versionFile: '0.9.9\n', repository: CANONICAL_REPOSITORY, existingTags: [...TAGS, 'v0.9.9'], onMain: true };
@@ -111,6 +111,17 @@ describe('version ordering', () => {
     assert.equal(highestStable(['v0.9.8', 'v0.9.10', 'v1.0.0-rc.1', 'demo-0.8.6', 'v1', 'v2.0.0.1', 'latest', 'V3.0.0']), '0.9.10');
     assert.equal(highestStable([]), null);
     assert.equal(highestStable(['v1.0.0-beta.1']), null);
+  });
+  it('isNewestStable goes by the list it is given, which must hold the version', () => {
+    assert.equal(isNewestStable('0.9.8', ['v0.9.8']), true);
+    assert.equal(isNewestStable('0.9.8', ['v0.9.8', 'v0.9.9']), false);
+    assert.throws(() => isNewestStable('0.9.8', ['v0.9.9']), /does not include v0\.9\.8/);
+  });
+  it('olderStables lists what came before, newest first', () => {
+    const tags = ['v0.9.8', 'v0.9.10', 'v0.9.9', 'v1.0.0-rc.1', 'v1.0.0', 'demo-0.8.6'];
+    assert.deepEqual(olderStables('1.0.0', tags), ['0.9.10', '0.9.9', '0.9.8']);
+    assert.deepEqual(olderStables('1.0.0-rc.2', tags), ['0.9.10', '0.9.9', '0.9.8']);
+    assert.deepEqual(olderStables('0.9.8', tags), []);
   });
   it('parseVersion rejects non-strings', () => {
     assert.equal(parseVersion(undefined), null);

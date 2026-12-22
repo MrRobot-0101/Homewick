@@ -1,7 +1,7 @@
 # Browser tests
 
 End-to-end tests that drive the built web app in a real browser against a real Homewick server. They are separate
-from `npm test` and from the checks CI runs, so they never slow those down.
+from `npm test`. CI runs them on every push and pull request, and a release runs them before it builds anything.
 
 ## Running them
 
@@ -49,4 +49,4 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
   and restores, and upgrading from an older version.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.
 - Colours, layout and screenshots. The accessibility scan is automated and finds only part of what a person would.
-- These tests have not been run on GitHub: there is no CI job for them yet. Run them by hand before a release.
+- The Docker image: these tests run the server from the source code. `scripts/release-smoke.mjs` checks the image.
