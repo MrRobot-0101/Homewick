@@ -7,7 +7,8 @@ const page = vi.hoisted(() => {
   const g = globalThis as unknown as Record<string, unknown>;
   const listeners = { addEventListener: () => undefined, removeEventListener: () => undefined };
   const document = { ...listeners, nodeType: 9, visibilityState: 'visible', activeElement: null, documentElement: { style: {} } };
-  g.window = Object.assign(g.window ?? {}, { ...listeners, document, matchMedia: () => ({ ...listeners, matches: false }), HTMLIFrameElement: class {} });
+  g.window = Object.assign(g.window ?? {}, { ...listeners, document, matchMedia: () => ({ ...listeners, matches: false }), HTMLIFrameElement: class {},
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), clearTimeout: (id: number) => clearTimeout(id) });
   g.document = document;
   g.IS_REACT_ACT_ENVIRONMENT = true;
   return { container: { ...listeners, nodeType: 1, tagName: 'DIV', ownerDocument: document, textContent: '' } as unknown as Element };
@@ -15,7 +16,7 @@ const page = vi.hoisted(() => {
 const get = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api', async (original) => ({ ...(await original<object>()), api: { get } }));
 
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '../../lib/queryClient';
@@ -24,6 +25,7 @@ import { noteAnswer } from '../../lib/freshness';
 import { useDisplayBins, useDisplayEvents, useDisplayPhotos, useDisplaySettings } from './data';
 import { calendarDelay, DisplayCtx } from './kiosk';
 import { calendarOverdue } from './night';
+import { useMinute } from './time';
 
 const MIN = 60_000;
 
@@ -149,4 +151,25 @@ it('asks for the calendar again soon after a saved copy at night, so one slow an
   expect(calendarDelay(queryClient.getQueryCache().getAll(), false)).toBeNull();
   await pass(25 * MIN);
   expect(answered).toHaveLength(3); // and back to the slow checks
+});
+
+it('tells every part of the board about a new minute, though one of them drew it first', async () => {
+  const start = new Date(2026, 5, 15, 22, 29, 50).getTime();
+  vi.setSystemTime(start);
+  const seen: Record<string, number> = {};
+  let redraw = () => undefined as void;
+  const Part = ({ name }: { name: string }) => {
+    seen[name] = useMinute();
+    const [, set] = useState(0);
+    if (name === 'busy') redraw = () => set((n) => n + 1);
+    return null;
+  };
+  root = createRoot(page.container);
+  await act(async () => root.render([<Part key="a" name="busy" />, <Part key="b" name="still" />]));
+  // Just past the minute, before the display's own timer: an answer arrives and one part draws again.
+  vi.setSystemTime(start + 10_010);
+  await act(async () => redraw());
+  await pass(11_000);
+  const now = start + 10_000;
+  expect(seen).toEqual({ busy: now, still: now });
 });
