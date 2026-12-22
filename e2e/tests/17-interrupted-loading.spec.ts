@@ -223,7 +223,7 @@ test('a page that went with the old version opens in the new one', async ({ serv
   expect(Date.now() - at).toBeLessThan(8_000);
 });
 
-test('an installed app whose copy of a page was lost moves to the new version', async ({ server, gateway, newDevice }) => {
+for (const [how, takesOverAfterMs] of [['', 0], [', also when that takes a slow device 12 seconds', 12_000]] as const) test(`an installed app whose copy of a page was lost moves to the new version${how}`, async ({ server, gateway, newDevice }) => {
   test.setTimeout(150_000);
   const { page } = await newDevice({ through: gateway, serviceWorker: true });
   await setUpHousehold(page, { ...server, url: gateway.url }, madeUpPerson());
@@ -242,7 +242,7 @@ test('an installed app whose copy of a page was lost moves to the new version', 
   expect(lost).toBe(1);
   // The browser keeps a copy of its own as well.
   await (await page.context().newCDPSession(page)).send('Network.clearBrowserCache');
-  gateway.newVersion(new RegExp(`${own.source}|${part('lists').source}`));
+  gateway.newVersion(new RegExp(`${own.source}|${part('lists').source}`), takesOverAfterMs);
   const loaded = await loads(page);
   await openLists(page);
   await expect(lists(page)).toBeVisible({ timeout: 40_000 });
