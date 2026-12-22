@@ -33,3 +33,13 @@
 /* Homewick Cloud: the restore confirmation's explanation, one paragraph under another. */
 .adm-restore-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .adm-restore-body p { margin: 0; }
+
+/* The recovery key for protected backups (BackupProtection.tsx), on screen and as the one thing on a printed page. */
+.adm-recovery { margin: 0; padding: var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--text-lg); line-height: 1.6; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.adm-print { display: none; }
+@media print {
+  body:has(> .adm-print) > :not(.adm-print) { display: none !important; }
+  .adm-print { display: block; padding: 2cm; background: #fff; color: #000; font-size: 12pt; }
+  .adm-print > * { margin: 0 0 0.6cm; }
+  .adm-print__key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16pt; font-weight: 600; }
+}

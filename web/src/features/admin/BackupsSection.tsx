@@ -7,6 +7,7 @@ import { Button, Field, LoadingBlock, Select, Switch, TextInput, toast, toastErr
 import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
+import { BackupProtection } from './BackupProtection';
 import { ago, bytes, whenText } from './format';
 import './admin.css';
 
@@ -170,6 +171,7 @@ export function BackupsSection() {
 
       <KeptList o={o} />
       {m ? <ManagedSchedule keepDays={m.keepDays} time={o.settings.time} /> : <ScheduleSettings o={o} />}
+      <BackupProtection o={o} queryKey={KEY} />
     </>
   );
 }
@@ -201,6 +203,8 @@ function KeptList({ o }: { o: BackupOverview }) {
                   {b.weekly && <Pill tone="info">Weekly</Pill>}
                   {b.kind === 'manual' && <Pill>Made by hand</Pill>}
                   {b.kind === 'pre-upgrade' && <Pill tone="accent">{b.label ?? 'Before an update'}</Pill>}
+                  {b.protection === 'yes' && <Pill tone="success">Protected</Pill>}
+                  {b.protection === 'earlier' && <Pill tone="warning">Earlier passphrase</Pill>}
                   {b.state !== 'verified' && <Pill tone="danger">Not verified</Pill>}
                 </div>
                 <div className="set-row__meta">

@@ -50,13 +50,14 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; at phone widths a greyed out button leaves the saved record beside it as much room as with Plus; the server still refuses by itself; with Plus nothing is greyed out |
 | `15-wall-display-night` | At night a paired display takes its photos down and asks for no more, and brings them back when the night ends; photos keep still unless movement is switched on; the night clock keeps urgent bins up and a touch shows the board; a photo change finishes its fade; a display resting at night still shows when it has lost the server, and finds it again |
 | `16-wall-display-time-and-layout` | A wall display on a device set to another time zone shows the household's time, date, event times and night hours, and rests and wakes by them; dates in "Coming up" keep clear of the coloured dots; list rows on a small touch screen are big enough for a finger; Ember's briefing on the wall follows a calendar change at once |
+| `19-backup-passphrase` | An admin protects backups with a passphrase and must say they have kept the recovery key, which is the only thing on the printed page; the next backup is encrypted; changing the passphrase marks older backups; switching it off makes readable backups again; the page fits a phone |
 
 ## What is not covered
 
 - Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the pages in `11-pins-and-approvals`, the meal plan, first-run setup and the records with a button beside them on the Plus pages.
 - The installed web app, push notifications, and offline use, other than what the wall display does with its service worker.
-- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device, backups
-  and restores, and upgrading from an older version.
+- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device,
+  restoring a backup, and upgrading from an older version.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.
 - Colours, layout and screenshots. The accessibility scan is automated and finds only part of what a person would.
 - The Docker image: these tests run the server from the source code. `scripts/release-smoke.mjs` checks the image.
