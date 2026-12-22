@@ -372,6 +372,8 @@ Cloud ignores it.
   `features/notifications/NotificationBell.tsx`, `features/location/LocationSettings.tsx`,
   `features/location/FamilyLocations.tsx` → `<FamilyLocations variant="card|display" />`,
   `pwa/index.ts` → `registerServiceWorker()`, `takeSharedFiles()`.
+- A new section or setting in Settings also goes in `features/settings/searchIndex.ts`, with the everyday words
+  people would look for it by, so that **Find a setting** finds it. A test fails for a section that is missing.
 - Serving the build (`server/src/core/web-files.ts`): `npm run build` ends by writing a `.br` and a `.gz` copy
   of each script, style sheet and other text file (`web/scripts/precompress.mjs`), and the server sends the one
   the browser accepts. Nothing is compressed at request time. `index.html` has no copies: it is small, and the

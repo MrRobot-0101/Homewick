@@ -74,6 +74,12 @@ a keyboard) and type. Results are grouped by area: tap one to open it. You
 only ever find things you're allowed to see, so a present someone is keeping
 secret from you won't turn up. There's no search on the wall display.
 
+**Looking for a setting?** Settings has its own box, **Find a setting**, above
+the menu. Type its name or an everyday word, such as "dark", "bins", "screen"
+or "PIN", and choose a result: it opens the right page at that setting and
+marks it for a moment. It lists only settings you can use, and works without a
+connection.
+
 ## Today
 
 Today is your day at a glance: what's on, dinner, chores, bins and anything

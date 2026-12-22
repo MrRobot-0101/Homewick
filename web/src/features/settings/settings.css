@@ -52,6 +52,22 @@
   .set-menu__item.is-locked .set-menu__chev { display: block; }
 }
 
+/* ───────── Finding a setting ───────── */
+.set-finder { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.set-finder__box { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-1) 0 var(--space-3); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
+.set-finder__box:focus-within { border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 2px; }
+.set-finder__icon { flex: none; color: var(--text-3); }
+.set-finder__box .h-input { flex: 1; min-width: 0; padding-left: 0; border: 0; background: transparent; box-shadow: none; }
+.set-finder__box .h-input:focus { outline: none; box-shadow: none; }
+.set-finder__box .h-input::-webkit-search-cancel-button { display: none; }
+.set-found__title { overflow-wrap: anywhere; }
+.set-found__none { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-1); }
+.set-found__none p { overflow-wrap: anywhere; }
+/* The setting a search result led to, marked for a moment (jumpToSetting.ts). */
+.set-pane [data-found] { outline: 3px solid var(--accent); outline-offset: 6px; border-radius: var(--radius-sm); scroll-margin: calc(72px + var(--safe-top)) 0 var(--space-6); }
+/* A row that fills its card: the card would cut off a ring outside it. */
+.set-pane .set-linkrow[data-found], .set-pane .set-card--flush [data-found] { outline-offset: -4px; }
+
 /* ───────── Section page ───────── */
 .set-page { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .set-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2)); padding: 0 var(--space-3) 0 var(--space-1); border-radius: var(--radius-full); font-weight: 600; color: var(--text-2); }

@@ -26,8 +26,8 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
   fails the test if one is attempted) and answers the bank holiday list with an empty one. A test of what people
   see when an outside service is down names that service with `expectedRefusals`; the attempt is still refused. Weather and place search
   are not used because the tests skip the weather location in setup.
-- Service workers are blocked so every request passes the guard. Two wall display tests and one of an interrupted download allow the app's
-  own, because they are about it; there the page's requests are still checked, but not the worker's.
+- Service workers are blocked so every request passes the guard. Two wall display tests, one of an interrupted download and one of the search
+  in Settings allow the app's own, because they are about it; there the page's requests are still checked, but not the worker's.
 - `support/gateway.ts` is a small reverse proxy some tests put in front of the server, to answer 502, go silent, cut
   connections or offer a newer version of the app.
 
@@ -53,6 +53,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; a map leaves the form around it alone; a wall display keeps trying and shows no error |
 | `18-pin-for-important-changes` | Turning nightly backups off, and letting a wall display show more areas, ask for the admin's PIN; Cancel changes nothing; turning backups on and showing fewer areas ask for nothing |
 | `19-backup-passphrase` | An admin protects backups with a passphrase and must say they have kept the recovery key, which is the only thing on the printed page and stays up while the server can't be reached; the next backup is encrypted; changing the passphrase marks older backups; switching it off makes readable backups again; the page fits a phone. Restoring a protected backup from Settings asks for its passphrase or recovery key, a wrong one changes nothing, and Homewick comes back by itself with the restored data and the same passphrase setting |
+| `20-settings-search` | The search box in Settings: with the keyboard alone and on a phone, an everyday word finds a setting, opens its page there, moves focus to it and marks it; an accessibility scan of the results finds nothing; a grown-up is not offered admin settings; it works with the server out of reach; every setting in the list is on the page it names |
 
 ## What is not covered
 
