@@ -170,7 +170,7 @@ export async function prepareDatabaseFile(dataDir: string, opts: { log: Log; app
     const integrity = source.pragma('integrity_check', { simple: true });
     if (integrity !== 'ok') {
       throw new DatabaseFileError(
-        `${LEGACY_DB_FILE_NAME} in ${dataDir} failed SQLite's integrity check (${String(integrity).slice(0, 120)}), so it was not copied and nothing was changed. Restore a backup (docs/BACKUP.md).`,
+        `${LEGACY_DB_FILE_NAME} in ${dataDir} failed SQLite's integrity check (${String(integrity).slice(0, 120)}), so it was not copied and nothing was changed. See "If the database fails its check" in docs/BACKUP.md.`,
       );
     }
     tables = tableCounts(source);

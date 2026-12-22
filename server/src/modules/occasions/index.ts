@@ -34,7 +34,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 function agenda(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore, bucket: BucketStore, from: IsoDate, to: IsoDate): AgendaItem[] {
   const today = todayFor(app);
   const out: AgendaItem[] = [];
-  const all = occasions.all();
+  const people = occasions.people();
+  const all = occasions.all({ people });
 
   for (const o of all) {
     const days: IsoDate[] = [];
@@ -70,7 +71,7 @@ function agenda(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore
 
   // Presents still to buy. Built from every present on purpose: the item carries its own `hiddenFrom`,
   // and core never shows it to those members or to a wall display.
-  const rows = gifts.everything();
+  const { rows, members, persons } = gifts.read(people);
   const children = gifts.childIds();
   const adults = new Set(
     app
@@ -91,7 +92,7 @@ function agenda(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore
     }
     for (const [key, list] of byRecipient) {
       const first = list[0];
-      const name = gifts.recipientName({ type: first.recipient_type === 'person' ? 'person' : 'member', id: first.recipient_id });
+      const name = (first.recipient_type === 'person' ? persons : members).get(first.recipient_id)?.name;
       if (!name) continue;
       const hidden = new Set<ID>();
       if (first.recipient_type === 'member') hidden.add(first.recipient_id);
@@ -163,7 +164,9 @@ export const REPORT_PRIVATE_BUDGETS = true;
 
 function costs(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore, opts: { privateLines: boolean } = { privateLines: REPORT_PRIVATE_BUDGETS }): CostItem[] {
   const out: CostItem[] = [];
-  for (const o of occasions.all()) {
+  const people = occasions.people();
+  const reading = gifts.read(people);
+  for (const o of occasions.all({ people })) {
     if (o.nextDate === null || o.daysUntil === null || o.daysUntil > COST_HORIZON_DAYS) continue;
     const line = (id: string, amount: number): CostItem => ({
       id,
@@ -178,14 +181,14 @@ function costs(app: FastifyInstance, occasions: OccasionStore, gifts: GiftStore,
       estimated: false,
       kind: 'allowance',
     });
-    const amount = gifts.allowanceLeft(o);
+    const amount = gifts.allowanceLeft(o, reading);
     if (amount !== null && amount > 0) out.push(line(`budget:${o.id}:${yearOf(o.nextDate!)}`, amount));
     // The rest: budgets not every grown-up may know about (an adult's own presents, an anniversary's pot). Each is
     // its own line carrying `privateTo`, so Money can count it for the grown-ups allowed to know and show it to
     // nobody else on its own line; the people it buys presents for are in `hiddenFrom` and must never have it
     // counted at all, not even inside a total.
     if (!opts.privateLines) continue;
-    for (const p of gifts.privateAllowances(o)) {
+    for (const p of gifts.privateAllowances(o, reading)) {
       out.push({ ...line(`budget:${o.id}:${yearOf(o.nextDate!)}:${p.key}`, p.amount), privateTo: { memberIds: p.memberIds, hiddenFrom: p.hiddenFrom } });
     }
   }

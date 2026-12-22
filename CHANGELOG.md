@@ -1,5 +1,46 @@
 # What's new in Homewick
 
+## 0.9.10
+
+**Backups and restoring**
+
+- **Restoring a backup by hand is safer.** There is now one command, `restore`, for Docker and for Node.js. It checks the
+  whole backup first and changes nothing if the backup is missing, damaged, incomplete or from a newer Homewick. The data it
+  replaces is kept in a dated `before-restore` folder until you delete it. The old steps emptied the data folder before
+  opening the backup, so a mistyped file name could leave you with nothing. See [docs/BACKUP.md](docs/BACKUP.md).
+
+**Signing out and privacy**
+
+- **Signing out takes effect everywhere straight away.** Signing out, changing a PIN, using a PIN reset link or changing
+  someone's role now cuts off live updates on pages that were already open. A page signed out from another device goes to the
+  sign-in screen within seconds. A grown-up who replaces a weak PIN when asked is signed out on their other devices.
+- **Wall displays are sent fewer notes.** Notes on the bucket list, shopping and to-do lists, bins, meals, the kitchen and
+  photo albums are no longer sent to a paired display. They are still in the app for the people who can see them there.
+- **Your own AI server is contacted only at the address Homewick has checked**, so a changed address cannot send a question
+  somewhere else.
+
+**Council bin days**
+
+- **The optional council helper is shut away from your household's data** on Linux systems that support it (Linux 6.2 or newer
+  for full protection). The log says how well your system protects it. The helper is now installed only from a fixed, checked
+  list of packages. There is nothing you need to change. See [docs/SECURITY.md](docs/SECURITY.md).
+
+**Using the keyboard**
+
+- **Closing a pop-up puts the keyboard back where it was straight away.** On a slow device there was a short moment when a key
+  press was lost.
+
+**The Android app**
+
+- **The Android app has been retired.** It was a beta that was never published. Install Homewick from Chrome instead, as
+  described in [docs/PHONES.md](docs/PHONES.md). A copy you built yourself carries on for now, but is no longer tested.
+
+**Releases**
+
+- **Every release is started and tested before you are offered it**, on both PC and Raspberry Pi type machines, including an
+  update from the version before. A published version is never replaced, and the release notes list a fingerprint for each image
+  so you can check where it was built.
+
 ## 0.9.9
 
 **Maps**
