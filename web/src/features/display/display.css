@@ -538,7 +538,9 @@
 .wd-up__day {
   flex: none;
   display: grid;
-  grid-template-columns: calc(var(--u) * 7.6) minmax(0, 1fr);
+  /* In the label's own type size, so the widest one ("Wed 28") always keeps clear of the coloured dot. */
+  font-size: var(--fs-sm);
+  grid-template-columns: 4em minmax(0, 1fr);
   column-gap: calc(var(--u) * 1.2);
   padding: calc(var(--u) * 0.6) 0;
   border-top: 1px solid var(--border);
@@ -887,6 +889,10 @@
   font-size: var(--fs-sm);
   font-weight: 550;
   text-align: left;
+}
+/* A finger needs 44px, which 4.4 units are not on a small tablet. Fewer rows then fit; "+N more" says so. */
+@media (any-pointer: coarse) {
+  .wd-item { min-height: max(44px, calc(var(--u) * 4.4)); }
 }
 .wd-item__tick {
   flex: none;
