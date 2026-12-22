@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { Cake, ChevronRight, KeyRound, Pencil, QrCode as QrIcon, KeySquare, Smartphone, Trash2, UserPlus } from 'lucide-react';
@@ -26,6 +26,7 @@ import { AVATAR_OPTIONS } from '../auth/AuthPages';
 import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, LinkHandover, Notice, Panel, Pill, PinField, formatList, pinProblem } from './components';
+import { AddGrownUpDialog, PhoneLinkDialog, unusedLook } from './JoinDialogs';
 import { ROLE_LABEL, withCurrent } from './ProfileSection';
 
 const ROLE_HELP: Record<Role, string> = {
@@ -43,7 +44,7 @@ function birthdayLabel(birthday: string | null): string | null {
   }
 }
 
-type Dialog = { kind: 'add' } | { kind: 'edit'; member: Member } | { kind: 'invite'; memberId: ID | null; parentPin?: string } | { kind: 'reset'; member: Member } | null;
+type Dialog = { kind: 'add' } | { kind: 'edit'; member: Member } | { kind: 'invite' } | { kind: 'add-grown-up' } | { kind: 'link'; member: Member; parentPin?: string } | { kind: 'reset'; member: Member } | null;
 
 /** Grown-ups always need a PIN; children when the household says so. */
 const needsPin = (role: Role, childPinsRequired: boolean) => role !== 'child' || childPinsRequired;
@@ -64,9 +65,12 @@ export function FamilySection() {
         title="People"
         actions={
           isAdmin && (
-            <Button variant="primary" icon={<UserPlus size={18} />} onClick={() => setDialog({ kind: 'add' })}>
-              Add person
-            </Button>
+            <>
+              <Button variant="primary" icon={<UserPlus size={18} />} onClick={() => setDialog({ kind: 'add-grown-up' })}>
+                Add a grown-up
+              </Button>
+              <Button onClick={() => setDialog({ kind: 'add' })}>Add person</Button>
+            </>
           )
         }
       >
@@ -105,7 +109,7 @@ export function FamilySection() {
                     </div>
                     {isAdmin && (
                       <div className="set-row__actions">
-                        <IconButton label={`Sign ${m.name} in on a phone`} onClick={() => setDialog({ kind: 'invite', memberId: m.id })}>
+                        <IconButton label={`Sign ${m.name} in on a phone`} onClick={() => setDialog({ kind: 'link', member: m })}>
                           <Smartphone size={20} />
                         </IconButton>
                         <IconButton label={`Edit ${m.name}`} onClick={() => setDialog({ kind: 'edit', member: m })}>
@@ -131,7 +135,7 @@ export function FamilySection() {
       {isAdmin && (
         <SettingsSection title="Invite a phone">
           <Panel flush>
-            <button type="button" className="set-linkrow" onClick={() => setDialog({ kind: 'invite', memberId: null })}>
+            <button type="button" className="set-linkrow" onClick={() => setDialog({ kind: 'invite' })}>
               <span className="set-linkrow__icon">
                 <QrIcon size={20} />
               </span>
@@ -150,12 +154,14 @@ export function FamilySection() {
           members={list}
           onClose={close}
           // A new grown-up chooses their own PIN: hand over their sign-in link straight away, with the PIN just typed.
-          onAdded={(m, parentPin) => setDialog(m.role !== 'child' && !m.hasPin ? { kind: 'invite', memberId: m.id, parentPin } : null)}
+          onAdded={(m, parentPin) => setDialog(m.role !== 'child' && !m.hasPin ? { kind: 'link', member: m, parentPin } : null)}
         />
       )}
-      {dialog?.kind === 'edit' && <MemberDialog member={dialog.member} members={list} onClose={close} onReset={(m) => setDialog({ kind: 'reset', member: m })} onInvite={(m) => setDialog({ kind: 'invite', memberId: m.id })} />}
+      {dialog?.kind === 'edit' && <MemberDialog member={dialog.member} members={list} onClose={close} onReset={(m) => setDialog({ kind: 'reset', member: m })} onInvite={(m) => setDialog({ kind: 'link', member: m })} />}
       {dialog?.kind === 'reset' && <ResetPinDialog member={dialog.member} onClose={close} />}
-      {dialog?.kind === 'invite' && <InviteDialog members={list} initialMemberId={dialog.memberId} parentPin={dialog.parentPin} onClose={close} />}
+      {dialog?.kind === 'invite' && <InviteDialog members={list} onMember={(m) => setDialog({ kind: 'link', member: m })} onClose={close} />}
+      {dialog?.kind === 'add-grown-up' && <AddGrownUpDialog members={list} onClose={close} onLink={(m, parentPin) => setDialog({ kind: 'link', member: m, parentPin })} />}
+      {dialog?.kind === 'link' && <PhoneLinkDialog member={list.find((m) => m.id === dialog.member.id) ?? dialog.member} parentPin={dialog.parentPin} onClose={close} />}
     </>
   );
 }
@@ -183,14 +189,13 @@ function MemberDialog({
   const qc = useQueryClient();
   const formId = useId();
   const editing = Boolean(member);
-  const usedColors = new Set(members.map((m) => m.color.toLowerCase()));
-  const usedAvatars = new Set(members.map((m) => m.avatar));
+  // New people start with an avatar and colour nobody else is using.
+  const [look] = useState(() => unusedLook(members));
 
   const [name, setName] = useState(member?.name ?? '');
   const [role, setRole] = useState<Role>(member?.role ?? 'adult');
-  // New people start with an avatar and colour nobody else is using.
-  const [avatar, setAvatar] = useState(member?.avatar ?? AVATAR_OPTIONS.find((a) => !usedAvatars.has(a)) ?? AVATAR_OPTIONS[0]);
-  const [color, setColor] = useState(member?.color ?? SWATCHES.find((c) => !usedColors.has(c.toLowerCase())) ?? SWATCHES[0]);
+  const [avatar, setAvatar] = useState(member?.avatar ?? look.avatar);
+  const [color, setColor] = useState(member?.color ?? look.color);
   const [birthday, setBirthday] = useState(member?.birthday ?? '');
   const [pinAction, setPinAction] = useState<PinAction>(editing ? 'keep' : 'set');
   const [pin, setPin] = useState('');
@@ -415,35 +420,27 @@ function MemberDialog({
 
 /* ───────── Invite a phone ───────── */
 
-function InviteDialog({ members, initialMemberId, parentPin, onClose }: { members: Member[]; initialMemberId: ID | null; parentPin?: string; onClose: () => void }) {
+/** Someone new, who types their own name, or someone in the list (`onMember`: their own link, see JoinDialogs). */
+function InviteDialog({ members, onMember, onClose }: { members: Member[]; onMember: (m: Member) => void; onClose: () => void }) {
   const { status } = useAuth();
   const fmtTime = useTimeFormatter();
-  const [memberId, setMemberId] = useState<ID | null>(initialMemberId);
+  const [memberId, setMemberId] = useState<ID | null>(null);
   // "Someone new": the admin decides whether they join as a grown-up or a child. The person joining can't change it.
   const [newRole, setNewRole] = useState<'adult' | 'child' | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
-  const target = members.find((m) => m.id === (invite ? invite.memberId : memberId)) ?? null;
 
   const create = useMutation({
-    mutationFn: (forMember: ID | null) => {
-      const send = (pin: string) => api.post<Invite>('/api/auth/invites', { ...(forMember ? { memberId: forMember } : { role: newRole ?? 'child' }), parentPin: pin });
-      const ask = () =>
-        withParentPin({ title: 'Make an invite link?', confirmLabel: 'Make the link' }, send);
-      // Straight after adding someone: the PIN just typed is used again (the server checks it again).
-      return parentPin ? send(parentPin).catch(ask) : ask();
-    },
+    mutationFn: () =>
+      withParentPin({ title: 'Make an invite link?', confirmLabel: 'Make the link' }, (pin) => api.post<Invite>('/api/auth/invites', { role: newRole ?? 'child', parentPin: pin })),
     onSuccess: (r) => r && setInvite(r),
     onError: toastError,
   });
 
-  // Opened from someone's row: there is nothing to choose, so make their link straight away.
-  const { mutate } = create;
-  const started = useRef(false);
-  useEffect(() => {
-    if (!initialMemberId || started.current) return;
-    started.current = true;
-    mutate(initialMemberId);
-  }, [initialMemberId, mutate]);
+  function next() {
+    const member = members.find((m) => m.id === memberId);
+    if (member) onMember(member);
+    else create.mutate();
+  }
 
   const expires = invite ? new Date(invite.expiresAt) : null;
   const joinsAs = invite?.role === 'adult' ? 'a grown-up' : 'a child';
@@ -452,21 +449,19 @@ function InviteDialog({ members, initialMemberId, parentPin, onClose }: { member
     <Modal
       open
       onClose={onClose}
-      title={invite ? (target ? `Sign ${target.name} in` : 'Invite someone new') : 'Invite a phone'}
+      title={invite ? 'Invite someone new' : 'Invite a phone'}
       footer={
         invite ? (
           <>
-            {!initialMemberId && (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setInvite(null);
-                  setNewRole(null);
-                }}
-              >
-                Make another
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setInvite(null);
+                setNewRole(null);
+              }}
+            >
+              Make another
+            </Button>
             <Button variant="primary" onClick={onClose}>
               Done
             </Button>
@@ -476,7 +471,7 @@ function InviteDialog({ members, initialMemberId, parentPin, onClose }: { member
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" loading={create.isPending} disabled={memberId === null && newRole === null} onClick={() => create.mutate(memberId)}>
+            <Button variant="primary" loading={create.isPending} disabled={memberId === null && newRole === null} onClick={next}>
               Create invite
             </Button>
           </>
@@ -485,16 +480,12 @@ function InviteDialog({ members, initialMemberId, parentPin, onClose }: { member
     >
       {invite ? (
         <>
-          <p>
-            {target
-              ? `Open this on ${target.name}'s phone or tablet, then approve the phone.`
-              : `Open this on their phone or tablet, then approve the phone. They join as ${joinsAs}.`}
-          </p>
+          <p>Open this on their phone or tablet, then approve the phone. They join as {joinsAs}.</p>
           <LinkHandover
             url={invite.url}
             qrLabel="QR code for the invite link"
             shareTitle={`Join ${status.householdName} on Homewick`}
-            shareText={target ? `${target.name}, open this to sign in to our family hub.` : 'Open this to join our family hub.'}
+            shareText="Open this to join our family hub."
           />
           {expires && (
             <Notice tone="info" title="Works once">
@@ -502,10 +493,6 @@ function InviteDialog({ members, initialMemberId, parentPin, onClose }: { member
             </Notice>
           )}
         </>
-      ) : create.isPending && initialMemberId ? (
-        <LoadingBlock label="Making the link…" />
-      ) : create.isError && initialMemberId ? (
-        <ErrorNote message={create.error instanceof Error ? create.error.message : undefined} onRetry={() => create.mutate(initialMemberId)} />
       ) : (
         <>
           <p className="muted">Who is the phone for?</p>

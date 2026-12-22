@@ -43,7 +43,7 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
   const port = await freePort();
   const setupCode = 'e2e-setup-code-0000';
   let output = '';
-  let child: ChildProcess;
+  let child!: ChildProcess;
   let exited = false;
   const run = () => {
     child = spawn(process.execPath, ['--import', 'tsx', '--import', path.join(import.meta.dirname, 'no-outbound.mjs'), 'src/index.ts'], {

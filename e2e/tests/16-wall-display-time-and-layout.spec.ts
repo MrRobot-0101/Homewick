@@ -92,7 +92,10 @@ test('a screen left on another time zone rests and wakes by the household’s ni
   const summer = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hourCycle: 'h23' }).format(morning) === '07';
   const { page } = await newDevice({ portrait: true, timezoneId: 'Asia/Singapore', through: gateway });
   await page.clock.install({ time: summer ? morning.getTime() - 3_600_000 : morning });
+  // The board is there before its calendar is, which on a slow machine can be a while. Without one it could not say how old it is.
+  const calendar = Promise.all([/\/api\/events\?/, /\/api\/agenda\?/].map(async (read) => (await page.waitForResponse((r) => read.test(r.url()) && r.ok(), { timeout: 60_000 })).finished()));
   await pairDisplay(page, admin.page, person);
+  await calendar;
   const clock = page.locator('.wd-clock__time');
   await expect(page.locator('.wd--resting')).toBeVisible();
   await expect(clock).toHaveText(/^06:0\d$/);

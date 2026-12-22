@@ -304,6 +304,9 @@
 .cal-quick__read dl > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--space-2); }
 .cal-quick__read dt { color: var(--text-2); }
 .cal-quick__read dd { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+/* Focused by Enter in the quick add box. */
+.cal-quick__read:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cal-quick__notes { display: grid; gap: 2px; margin: 0; padding-left: 1.1em; list-style: disc; }
 .cal-quick__problems { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-md); border: 1px solid var(--danger); background: var(--surface); color: var(--text); }
 .cal-quick__echo { margin: 0; }
 .cal-quick__echo mark, .cal-quick__problems mark { padding: 0 2px; border-radius: 3px; background: var(--danger-soft, #f6d9d3); color: var(--danger); font-weight: 600; }

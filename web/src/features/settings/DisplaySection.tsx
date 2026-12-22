@@ -17,11 +17,13 @@ import { PalettePicker } from './PalettePicker';
 import { PLACE_NAMES, PlaceChoice, seenOnDisplay } from './DisplayPlace';
 import { PairDialog } from './TrustedDevicesSection';
 import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
+import { DayLayoutsPanel } from './DayLayouts';
 import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDisplayLayouts } from './WallLayouts';
 
 /** Wall display: pairing screens, and what they show. */
 export function DisplaySection() {
   const settings = useSettingsQuery();
+  const dayLayouts = useDisplayAutosave();
   return (
     <>
       <div className="set-preview">
@@ -46,6 +48,7 @@ export function DisplaySection() {
           <LookForm display={settings.data.display} householdPalette={settings.data.appearance?.palette ?? 'woodland'} />
           <LayoutsPanel display={settings.data.display} />
           <SchedulePanel display={settings.data.display} />
+          <DayLayoutsPanel settings={settings.data} {...dayLayouts} />
           <PinnedListsPanel display={settings.data.display} />
         </>
       )}

@@ -132,7 +132,14 @@ data, and every other route answers `401`.
    the admin chose when making it (grown-up or child); the person joining
    cannot change it, and an older invite without one makes a child. The
    request shows that role, and turning it down also removes the person the
-   join made (signing them out anywhere they signed in meanwhile).
+   join made (signing them out anywhere they signed in meanwhile). The screen
+   that shows one person's link (**Settings → Family**) also lists that person's
+   requests, and answers them in the same way: the admin's PIN is asked for
+   again. If the link gave them their first PIN and the request was turned down
+   or ran out, **Make a new link** there makes a PIN reset link, so a PIN chosen
+   by whoever opened the first one stops working once the new one is chosen. Once
+   that screen is closed, **Send a PIN reset link** (the pencil) does the same
+   for a grown-up.
 
 Once a request made with a name and PIN, or with an invite link, is approved,
 the person who asked is signed in on that device when it collects its
@@ -143,6 +150,22 @@ credential: they proved who they are when asking.
 Only two things trust a device without an admin on another device: the
 first-run setup (the household's first device) and a
 [recovery link](#recovery) printed by the server's command line.
+
+### While it waits
+
+A waiting device holds one live connection open (`/api/stream/device`) and is
+told the moment its request is approved, turned down, cancelled or runs out. It
+is told only that: no name, no household details and no credential. The connection
+only opens for a browser that has made a request, and only for its own request. A
+browser can hold three, and a household's server 300 in all.
+
+If the connection cannot be made, the device asks for its status instead: about
+every 4 seconds for the first minute, every 10 seconds up to ten minutes, every
+30 seconds up to an hour, then once a minute. A page nobody is looking at stops
+asking, closes its connection and checks once when it is opened again. (A wall
+display goes on waiting, because some kiosk browsers always say the page is
+hidden.) How many devices may ask, and how long a code or request lasts, are the
+same either way.
 
 ### What the device holds
 
