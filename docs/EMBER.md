@@ -556,7 +556,8 @@ What people see when a limit is reached:
 - **A limit is reached, but Homewick Cloud doesn't say which:** "Ember's allowance has been used for now."
 - **A chat is too long:** "This chat has got too long for Ember to read in one go. Start a new chat and ask
   again there." When Homewick Cloud reports how much a request may hold, Ember leaves out the oldest messages
-  of a long chat first, so this should be rare. The saved chat is not changed.
+  of a long chat first, to fit that and the household's own token limit, so this should be rare. The saved chat
+  is not changed.
 - **A single question needs too much reading:** "That needs more reading than Ember can do in one go. Try
   asking for something smaller. If it keeps happening, an admin can switch off tools you don't use in
   Settings → Ember AI."

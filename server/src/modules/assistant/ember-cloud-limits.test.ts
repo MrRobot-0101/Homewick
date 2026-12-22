@@ -223,6 +223,16 @@ describe('Homewick Cloud: how much is sent', () => {
     expect(second.messages[first.messages.length].content).toMatchObject([{ type: 'thinking', signature: 'abc' }, { type: 'tool_use' }]);
   });
 
+  it('fits a long chat to the household’s own limit when that is the tighter one', async () => {
+    await household((g) => (g.allowance.request = { max_input_tokens: 100_000 }));
+    const { limits } = assistantState(t.app).ember.config();
+    const id = await longChat(12);
+    expect((await ask('Write one more poem', id)).text).toBe('Hello');
+    expect(limits.maxInputTokens).toBe(24_000);
+    expect(gw.sent[0].messages.length).toBeLessThan(20);
+    expect(words(gw.sent[0]).at(-1)).toBe('Write one m');
+  });
+
   it('counts bytes too', async () => {
     const fixed = (await fixedSize()) * 4;
     await household((g) => (g.allowance.request = { max_bytes: Math.ceil((fixed + 9_000) / 0.9) }));

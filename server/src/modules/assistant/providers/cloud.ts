@@ -386,15 +386,16 @@ export class CloudAi {
 
   /**
    * How many of the oldest messages to leave out so that a long chat fits in one request, going by the sizes the
-   * gateway reports. 0 when it reports none. The question being asked, and everything after it, always stays.
+   * gateway reports and the household's own limit (`maxEstimate`, as budget.ts counts). 0 when the gateway reports
+   * none. The question being asked, and everything after it, always stays.
    */
-  async surplus(request: Pick<ChatRequest, 'system' | 'messages' | 'tools'>): Promise<number> {
+  async surplus(request: Pick<ChatRequest, 'system' | 'messages' | 'tools'>, maxEstimate: number): Promise<number> {
     const { messages } = request;
     const question = messages.findLastIndex((m) => m.role === 'user');
     if (question < 1) return 0;
     await this.allowanceOnly();
     if (!this.sizes) return 0;
-    const maxTokens = this.sizes.max_input_tokens ?? Infinity;
+    const maxTokens = this.sizes.max_input_tokens ? Math.min(this.sizes.max_input_tokens, maxEstimate * this.tokensPerEstimate) : Infinity;
     const maxBytes = (this.sizes.max_bytes ?? Infinity) * 0.9;
     const tokensFrom = (from: number) => estimateRequestTokens({ ...request, messages: messages.slice(from) }) * this.tokensPerEstimate;
     const bytesFrom = (from: number) => Buffer.byteLength(JSON.stringify([request.system, request.tools, toAnthropicMessages(messages.slice(from))]));

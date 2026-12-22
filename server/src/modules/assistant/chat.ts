@@ -159,7 +159,7 @@ async function runTurn(input: TurnInput): Promise<void> {
   const tools: NeutralTool[] = toolsFor(toolContext).map((t) => ({ name: t.name, description: t.description ?? '', schema: t.input_schema as Record<string, unknown> }));
   // Homewick Cloud: leave out the oldest messages of a chat too long for the gateway. Only here, before the first
   // call: the model's thinking is tied to the conversation it was given, so the start must not change during a turn.
-  if (state.cloud) messages.splice(0, await state.cloud.surplus({ system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages, tools }));
+  if (state.cloud) messages.splice(0, await state.cloud.surplus({ system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages, tools }, config.limits.maxInputTokens));
 
   for (let round = 0; round <= maxRounds; round++) {
     let streamedThisRound = false;
