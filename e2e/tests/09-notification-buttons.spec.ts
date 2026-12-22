@@ -184,13 +184,8 @@ test('opening from a tap on the notification shows the bar with Done, and Done i
   await expect.poll(() => choreIsDone(admin.page)).toBe(true);
 });
 
-// KNOWN BUG, found by this test: when the app is open on another page, the bar appears and goes again at once. The page's
-// message handler (web/src/pwa/index.ts) moves the router and then sets the opened notification; the bar
-// (web/src/features/notifications/NotificationItemBar.tsx) takes the router's path at the moment it appears as the page it
-// belongs to, but the router has not caught up yet (it commits the change as a transition, after the next page's code
-// has loaded), so the change that follows reads as "moved elsewhere" and ends the bar. Starting from
-// window.location.pathname in the bar would fix it. Remove `fixme` when it is fixed.
-test.fixme('opening from a tap while the app is on another page still shows the bar with Done', async ({ server, newDevice }) => {
+// The address changes at once but the page follows only when it has loaded; the bar must survive that move.
+test('opening from a tap while the app is on another page still shows the bar with Done', async ({ server, newDevice }) => {
   const { admin, push, reminder } = await scene(server, newDevice);
   await admin.page.goto('/calendar');
   await push.deliver(payloadFor(reminder));

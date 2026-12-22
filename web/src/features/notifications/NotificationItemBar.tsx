@@ -5,7 +5,7 @@ import { BellRing, X } from 'lucide-react';
 import type { AppNotification, NotificationActInput, NotificationActResult } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { useMemberMap } from '../../lib/hooks';
-import { ACT_PATH, barView, itemPath, pressText, topicsAfterPress } from '../../pwa/notices';
+import { ACT_PATH, barView, followTrail, itemPath, pressText, startTrail, topicsAfterPress } from '../../pwa/notices';
 import { clearOpenedNotification, useOpenedNotification } from '../../pwa/opened';
 import { Button, IconButton, toast, toastError } from '../../ui';
 import './notifications.css';
@@ -26,7 +26,7 @@ function Bar({ id }: { id: string }) {
   const qc = useQueryClient();
   const members = useMemberMap();
   const { pathname } = useLocation();
-  const startedAt = useRef(pathname);
+  const trail = useRef(startTrail(pathname, window.location.pathname));
   const path = itemPath(id);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,9 +38,10 @@ function Bar({ id }: { id: string }) {
     staleTime: 0,
   });
 
-  // Moving elsewhere ends it.
+  // Moving elsewhere ends it. Arriving at the notification's own page, which can take a moment to load, does not.
   useEffect(() => {
-    if (pathname !== startedAt.current) clearOpenedNotification();
+    trail.current = followTrail(trail.current, pathname);
+    if (trail.current.left) clearOpenedNotification();
   }, [pathname]);
 
   const nameOf = (memberId: string) => members.get(memberId)?.name;

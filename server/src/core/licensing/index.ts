@@ -65,6 +65,7 @@ export const FREE_JOBS: Readonly<Record<string, string>> = {
   'licence-tick': 'licence and trial state',
   'auth-tidy': 'housekeeping',
   'notifications-prune': 'housekeeping',
+  'notifications-sweep': 'takes down reminders that no longer matter (essential)',
   'attachments-orphans': 'housekeeping',
   'photos-orphans': 'housekeeping',
   'platform-tidy': 'housekeeping',

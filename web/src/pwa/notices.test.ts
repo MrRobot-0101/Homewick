@@ -10,6 +10,7 @@ import {
   classifyActReply,
   closeEverything,
   closedByHand,
+  followTrail,
   handleClick,
   handlePush,
   itemPath,
@@ -21,6 +22,7 @@ import {
   readNoticeData,
   resolveTarget,
   rowView,
+  startTrail,
   takeNotificationParam,
   topicsAfterPress,
   withNotificationParam,
@@ -314,7 +316,7 @@ describe('a button pressed', () => {
     expect(calls.closed).toBe(1);
     expect(calls.opened).toEqual([]);
   });
-  it('keeps it, with the same tag, buttons and data and a body saying it was not saved, when there is no connection', async () => {
+  it('keeps it, with the same tag, buttons and data and a body asking for another press, when there is no answer', async () => {
     const { ports, calls } = clickPorts({ post: async () => { throw new TypeError('Failed to fetch'); } });
     expect(await handleClick({ action: 'done', title: 'Bins', data }, ports, new ActionGuard())).toBe('kept');
     expect(calls.closed).toBe(0);
@@ -324,7 +326,7 @@ describe('a button pressed', () => {
     expect(title).toBe('Bins');
     expect(options.tag).toBe('homewick-n1');
     expect(options.body).toBe(NOT_SAVED_BODY);
-    expect(options.body).toMatch(/not saved/i);
+    expect(options.body).toMatch(/press again/i);
     expect(options.body).toMatch(/try again/i);
     expect(options.actions?.map((a) => a.action)).toEqual(['done', 'fed']);
     expect(options.data).toEqual(data);
@@ -515,5 +517,20 @@ describe('what the app says', () => {
     expect(topicsAfterPress('pet')).toEqual(['notifications', 'pets']);
     expect(topicsAfterPress('digest')).toEqual(['notifications']);
     expect(topicsAfterPress('mystery')).toEqual(['notifications']);
+  });
+});
+
+describe('where the app has been since the tap', () => {
+  it('arriving at the notification’s page is not leaving it', () => {
+    let trail = startTrail('/calendar', '/chores');
+    trail = followTrail(trail, '/calendar');
+    expect(trail.left).toBe(false);
+    trail = followTrail(trail, '/chores');
+    expect(trail).toMatchObject({ at: '/chores', left: false });
+    expect(followTrail(trail, '/lists').left).toBe(true);
+  });
+  it('already there: the first move is leaving', () => {
+    expect(followTrail(startTrail('/chores', '/chores'), '/lists').left).toBe(true);
+    expect(followTrail(startTrail('/chores', '/chores'), '/chores').left).toBe(false);
   });
 });

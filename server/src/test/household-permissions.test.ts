@@ -4,7 +4,7 @@
  *
  *  7. The wall display reads every GET route: it never gets money, the house's mortgage, bills, contacts or
  *     inventory, vehicles, renewals, gifts, prices, or notes the areas keep from displays. Every write it
- *     tries is refused except the ones marked `displayWritable` (pet feed / walk ticks, chores, list items).
+ *     tries is refused except the ones marked `displayWritable` (pet feed / walk ticks, chores, list items, bins).
  *  8. Finn: every write route of the grown-ups' areas (Our home, Money, Vehicles, Renewals) is refused, and
  *     so is every read — except the emergency page, which he gets without the grown-ups-only numbers.
  */
@@ -171,7 +171,7 @@ describe('scenario 7: the wall display', () => {
     }
   });
 
-  it('every write is refused except pet feed/walk ticks, chores and list items', async () => {
+  it('every write is refused except pet feed/walk ticks, chores, list items and bins', async () => {
     // What the routes declare displayWritable, and what the wall display is for.
     const allowed = [
       'POST /api/pets/meals/:mealId/fed',
@@ -183,6 +183,11 @@ describe('scenario 7: the wall display', () => {
       'POST /api/lists/:id/items',
       'PATCH /api/lists/:id/items/:itemId',
       'DELETE /api/lists/:id/items/:itemId',
+      // Saying the bins are out, and keeping the wall's own notifications in step.
+      'POST /api/bins/out',
+      'DELETE /api/bins/out',
+      'POST /api/notifications/showing',
+      'POST /api/notifications/closed',
       // Also declared displayWritable on purpose: the wall's smart-home controls and its own push subscription.
       'POST /api/smarthome/lights/all-off',
       'POST /api/smarthome/lights/:id',

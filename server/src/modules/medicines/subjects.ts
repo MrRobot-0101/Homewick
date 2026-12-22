@@ -38,8 +38,8 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
   const at = (memberId: ID, slot: string, cache?: Map<string, unknown>) => dueToday(cache).filter((d) => d.member.id === memberId && d.time === slot);
 
   /** Who logged the dose (or doses) at this time, as far as is known. */
-  function loggedBy(memberId: ID, slot: string): ID | null {
-    const logs = (store.q.dayLogs.all(store.today()) as DoseRow[]).filter((d) => d.member_id === memberId && d.slot === slot);
+  function loggedBy(memberId: ID, slot: string, medicineId?: ID): ID | null {
+    const logs = (store.q.dayLogs.all(store.today()) as DoseRow[]).filter((d) => d.member_id === memberId && d.slot === slot && (!medicineId || d.medicine_id === medicineId));
     const by = logs.at(-1)?.logged_by ?? null;
     return by && store.memberById(by) ? by : null;
   }
@@ -80,7 +80,7 @@ export function registerSubjects(app: FastifyInstance, store: MedicineStore, log
       const rows = at(owner.id, about.slot!, cache);
       const mine = rows.find((d) => d.row.id === row.id);
       if (!mine) return { open: false, how: 'gone' };
-      if (mine.logged) return { open: false, how: 'done', by: loggedBy(owner.id, about.slot!) };
+      if (mine.logged) return { open: false, how: 'done', by: loggedBy(owner.id, about.slot!, row.id) };
       // One tap is one dose only while it is the only one waiting at that time, and only for someone who may log it.
       const alone = rows.filter((d) => !d.logged).length === 1;
       return { open: true, actions: alone && store.canLog(who.viewer, owner) ? ['taken'] : [] };

@@ -365,7 +365,10 @@ export function classifyActReply(status: number, code?: string | null): ActReply
   return 'open';
 }
 
-export const NOT_SAVED_BODY = 'Not saved. Check your connection and try again.';
+/** No answer is not the same as "it did not happen", so it does not claim that. Pressing again is safe: the server does a thing once. */
+export const NOT_SAVED_BODY = 'No answer from Homewick. Check your connection and press again.';
+/** How long a press waits for an answer. A phone may stop the worker soon after, and the press would vanish without a word. */
+export const ACT_TIMEOUT_MS = 15_000;
 
 export interface ClickInput {
   /** `event.action`: empty for a tap on the notification itself. */
@@ -504,6 +507,23 @@ export function barView(item: (ItemFacts & { title: string }) | null | undefined
   if (item.outcome) return { kind: 'note', id: item.id, title: item.title, text: alreadyText(item.outcome, item.doneBy ? nameOf(item.doneBy) : null) };
   const list = buttons(item.actions);
   return list.length ? { kind: 'buttons', id: item.id, title: item.title, buttons: list } : null;
+}
+
+/**
+ * Where the app has been since a notification was tapped. The address changes at once, but the page on screen follows only
+ * when it has loaded, so the first move can be the app still on its way to the notification's page.
+ */
+export interface Trail {
+  /** The page the bar belongs to. */
+  at: string;
+  /** Still on the way there. */
+  arriving: boolean;
+  left: boolean;
+}
+export const startTrail = (onScreen: string, address: string): Trail => ({ at: onScreen, arriving: onScreen !== address, left: false });
+export function followTrail(trail: Trail, onScreen: string): Trail {
+  if (onScreen === trail.at) return trail;
+  return trail.arriving ? { at: onScreen, arriving: false, left: false } : { ...trail, left: true };
 }
 
 /** The result of a press, in a line for a toast. */

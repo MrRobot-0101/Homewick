@@ -207,8 +207,8 @@ job. The full list and the rules are in [HELP.md](HELP.md#notifications-buttons-
 
 - **Chrome on Android and computers** show the button under the notification.
   Some phones show only two. Pressing it does it without opening Homewick. If the
-  phone has no connection the notification comes back saying "Not saved. Check your
-  connection and try again."
+  phone gets no answer the notification comes back and asks you to press again,
+  which is safe: Homewick only does a thing once.
 - **A notification goes away by itself** when the thing is done any other way:
   ticked in the app, by someone else, or on the wall display.
 - **Buttons can be switched off** under **Settings → Notifications → Buttons

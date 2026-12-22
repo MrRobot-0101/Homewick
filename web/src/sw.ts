@@ -32,6 +32,7 @@ import {
 } from './pwa/shared';
 import { apiRequestIsCacheable, responseIsCacheable } from './pwa/cachePolicy';
 import {
+  ACT_TIMEOUT_MS,
   ActionGuard,
   CLOSED_PATH,
   OwnClosures,
@@ -181,7 +182,7 @@ self.addEventListener('notificationclick', (event) => {
   const ports: ClickPorts = {
     maxActions: maxActions(),
     post: async (path, body) => {
-      const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ACT_TIMEOUT_MS) });
       let code: string | null = null;
       if (!res.ok) code = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error as string | null ?? null;
       return { status: res.status, code: typeof code === 'string' ? code : null };
