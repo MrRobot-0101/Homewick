@@ -370,6 +370,27 @@ size. **New layout** saves another, such as Morning or Guests.
 you choose. **One screen only:** tap the settings button next to a display and
 choose its **Layout**.
 
+**School days, weekends and holidays** (part of Homewick Plus) shows a saved
+layout in place of the household default on some kinds of day. Nothing changes
+until you choose one. The display changes over at midnight, in your household's
+time zone, and does so even if it has lost the server for up to two weeks.
+
+| Kind of day | Which days |
+| --- | --- |
+| **School days** | Weekdays that are not a holiday |
+| **Weekends** | Every Saturday and Sunday, in the school holidays too |
+| **Holidays** | Weekdays that are a bank holiday, or in a holiday on your **Settings → School holidays** page. Inset days go on that page as well |
+
+- **When Homewick can't tell, it shows the household default.** A weekday only
+  counts as a school day while a school holiday on that date or later is on the
+  list. So keep the list going at least one holiday ahead. The same happens
+  while the bank holiday dates have not been fetched.
+- **Outside the UK** Homewick has no public holiday dates. Add them to the
+  school holidays page.
+- **Times of day come first.** During a time of day you set, its layout shows on
+  every kind of day.
+- A display with a layout or panels of its own does not change.
+
 The panels are:
 
 | Panel | Shows |

@@ -96,6 +96,8 @@ export interface Services extends PlatformServices {
     between(from: IsoDate, to: IsoDate): Promise<Holiday[]>;
     /** Bank holidays (this household's region) from the saved copy only, no fetching: [] when there is no data or the household is not in the UK. */
     bankHolidaysSaved?(from: IsoDate, to: IsoDate): { date: IsoDate; name: string }[];
+    /** The last day the saved copy can speak for; null when there is none. Outside the UK there are none to wait for: always. */
+    bankHolidaysKnownTo?(): IsoDate | null;
   };
   weather?: {
     forecast(): Promise<WeatherForecast>;

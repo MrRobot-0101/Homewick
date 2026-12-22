@@ -150,7 +150,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
 | `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig, parentPin? }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). `parentPin` is needed only when the display could then read more areas (by `areas`, `place` or its panels), or when `place` replaces areas chosen by hand. |
 | `GET /api/display/layouts` | members (not displays: 403) | → `DisplayLayout[]`, the saved wall layouts. `core/layouts.ts` |
-| `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day. |
+| `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day and kinds of day. |
 
 Realtime topics: activity publishes `activity`, Recently deleted `trash`;
 backups, onboarding and retention publish `settings`.
@@ -715,14 +715,25 @@ looks as before. Resetting sends the four fields empty.
 `schedule` (`{ from, to, layoutId }[]`, household time, may cross midnight;
 missing = none). Saved layouts are rows in `display_layouts`. `layoutPlan()`
 works out what a viewer shows over the day: a display's pinned layout, else its
-own legacy `panels`, else the household default plus the schedule; panels of
-areas the viewer may not use are dropped. `GET /api/settings` carries it as
+own legacy `panels`, else the household default plus the schedule and the layouts
+for kinds of day; panels of areas the viewer may not use are dropped. `GET /api/settings` carries it as
 `display.layout` (`DisplayLayoutPlan`, read-only) and, for a display,
 `display.panels`/`panelSizes` as they are right now, so older screens keep
 working; the display switches layouts by its own clock. `/display?layout=<id>`
 previews one layout for members. The layout engine (`features/display/layout.ts`)
 gives a large panel a row of its own in portrait and more height; a small one
 less height and width; medium is exactly the old layout.
+
+**Kinds of day**: `settings.display.dayLayouts` (`{ school?, weekend?, holiday? }`
+→ a saved layout's id; missing = none, and sending `{}` clears it) replaces the
+household default on those days. `dayKind()` in `packages/shared/src/widgets.ts`
+is the one place that decides what a date is, from the weekday, the saved bank
+holidays and `settings.schoolHolidays`; it answers null when it cannot know, and
+the household default shows. The plan carries the dates (`days[].dates`,
+yesterday to two weeks ahead), so a display changes at the household's midnight
+by itself; a screen from before this ignores them. Every chosen layout is in the
+plan whatever the date, so the areas that follow from a display's place do not
+come and go. An entry of the schedule wins over the kind of day.
 
 ## Ember
 

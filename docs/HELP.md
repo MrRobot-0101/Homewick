@@ -151,6 +151,10 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   its own order and size. The preview button shows one as it will look.
 - **Times of day:** displays that follow the household default can switch to
   a saved layout at certain times, for example Morning from 06:30 to 09:00.
+- **School days, weekends and holidays:** they can also show a different saved
+  layout on each of these. Put your school holidays and inset days in
+  Settings → **School holidays**, so Homewick knows which weekdays are school
+  days. When it can't tell, the display shows the household default.
 - **One screen, its own layout:** in a display's set-up, choose **Layout**.
 - A display never shows anything grown-ups-only, and nothing from an area
   your household has switched off.
