@@ -97,8 +97,14 @@ coming up from the other areas.
 - **Chores:** unfinished chores come first. When you tick one, it stays for a
   few seconds with an **Undo** button, then moves into a small **Done** group
   below.
-- **Admins** may see a **Finish setting up** card. It goes once every step is
-  done or skipped, or you can hide it; the guide stays in Settings.
+- **Admins** of a new household see a **Finish setting up** checklist: home and
+  weather, bin days, inviting the family, Homewick on your phone, notifications
+  and a wall display. Homewick ticks each one off when it sees it is done. Skip
+  what you don't want, or hide the list. It goes for good once everything is
+  done or skipped. On an `http://` address it asks for an `https://` one
+  instead of the phone and notifications, because they need it. The longer
+  guide stays in **Settings → Finish setting up**. A household set up before
+  this checklist existed doesn't get it.
 - **Admins** of a self-hosted Homewick are asked once whether they want to know
   about new versions. If one says yes, admins see a card here when a new version
   or a security fix is out. Closing the card hides it for you until the next one.

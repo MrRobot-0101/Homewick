@@ -94,6 +94,6 @@ export function AvailableUpdateCard() {
   if (!isAdmin || !s?.available) return null;
   const update = s.update;
   if (update && !s.closed) return <UpdateView update={update} running={s.running} busy={close.isPending} onClose={() => close.mutate(update.version)} />;
-  if (!s.offer || !setup?.finished) return null;
+  if (!s.offer || !setup?.finished || setup.checklist) return null;
   return <OfferView busy={set.isPending} onAnswer={(enabled) => set.mutate(enabled, { onSuccess: () => toast(`${enabled ? 'Switched on' : 'Left off'}. Change it any time in Settings, under About Homewick.`) })} />;
 }
