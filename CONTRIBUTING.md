@@ -108,6 +108,12 @@ node scripts/release-smoke.mjs --image homewick-check --version $(cat VERSION)
 That also starts the image with the limits `compose.yaml` puts on the container, and restores a backup under them. If you
 change those limits, change `LIMITS` in the script too (`npm test` checks that they match).
 
+**Keep updates small.** An ordinary release should change only the last layers of the image, the ones with Homewick's
+own files: about 6 MB to download. Docker downloads a layer again when its files, or their dates, differ in any way, so
+everything below those layers must come out the same each time it is built: no version number, no date of the day, no
+logs. The start of the `Dockerfile` explains how, and `scripts/image-layers.test.mjs` checks it. A new Node.js image, or
+a change to the server's packages or the council helper's, does change the lower layers, and that update is bigger.
+
 **Base images are named by tag, not by digest.** Every release build takes the newest image behind the tag, with its
 latest security fixes. A digest would stay the same until somebody changed it, and nothing here does that yet, so
 releases would slowly fall behind. What people run is fixed all the same: a published version is never replaced, and its

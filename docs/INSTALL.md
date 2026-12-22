@@ -639,8 +639,10 @@ pre-release on data you cannot afford to lose.
 ### Removing old versions
 
 Docker keeps the version you had before each update. Nothing removes it for you, so on a small SD card the old
-versions add up: roughly 150 MB for each update, or 500 MB with the council helper. If the card fills up,
-Homewick can no longer make its nightly backup, and it does not start a new version without one.
+versions add up. An ordinary update adds roughly 20 MB. One that also brings a newer Node.js or newer building
+blocks adds more: up to about 460 MB, or 910 MB with the council helper. Versions up to 0.9.12 added at least 150 MB
+each, or 500 MB with the council helper. If the card fills up, Homewick can no longer make its nightly backup, and it
+does not start a new version without one.
 
 Every few updates, once you have seen that the new version works (**Settings → About Homewick**), run:
 
