@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { keepOpen } from './Today';
-import { densityOpen } from './Upcoming';
+import { densityOpen, keepRead } from './Upcoming';
 
 describe('making room in Today', () => {
   const full = [
@@ -38,6 +38,11 @@ describe('making room in Coming up', () => {
     expect(at('19', 2).rows).toBe('17:1 19:5 20:1 21:1');
     expect(at('19', 3)).toEqual({ rows: '17:1 19:5 20:1', dropped: 1 });
     expect(at('21', 4)).toEqual({ rows: '17:1 21:4', dropped: 2 });
+  });
+  it('never cuts the event being read', () => {
+    const events = ['a', 'b', 'c', 'd'].map((key) => ({ key }));
+    const left = (cap: number) => keepRead(events, cap, 'c').map((e) => e.key).join('');
+    expect([4, 3, 2, 1].map(left)).toEqual(['abcd', 'abc', 'ac', 'c']);
   });
   it('cuts the opened day itself only once it is alone, and never to nothing', () => {
     expect(at('19', 5)).toEqual({ rows: '19:5', dropped: 3 });

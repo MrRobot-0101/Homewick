@@ -657,7 +657,9 @@ return <>{…}{stepUp.dialog}</>;                   // render the dialog somewhe
    On a phone `run` calls straight through with the ordinary `api`. On a wall
    display it opens `StepUpDialog` (pick a person, enter PIN; `adultsOnly` and
    `memberIds` narrow who is offered), then calls with the header, and if the
-   server still answers `step_up_required` asks once more.
+   server still answers `step_up_required` asks once more. On a touch screen the
+   dialog has its own number pad (`features/auth/PinPad.tsx`), which fills the same
+   PIN box as a real keyboard. The request and the rate limits are the same.
 
 **Per-display configuration.** Every display link (`DisplayLink.config`,
 `DisplayDeviceConfig`) can override the household defaults:

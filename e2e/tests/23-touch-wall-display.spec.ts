@@ -55,14 +55,17 @@ test('tapping an event on the wall opens it in place, without its notes, and it 
   await post(admin, '/api/events', { title: 'School trip', location: 'City museum', allDay: true, start: londonToday(), end: londonToday() });
 
   const dentist = page.getByRole('button', { name: 'More about Dentist' });
-  const gala = page.locator('.wd-panel--upcoming').getByRole('button', { name: /^More about / });
+  const comingUp = page.locator('.wd-panel--upcoming');
+  const day = comingUp.getByRole('button', { name: /^More about \w+day \d+ \w+$/ });
+  const gala = comingUp.getByRole('button', { name: 'More about Swimming gala' });
+  const piano = comingUp.getByRole('button', { name: 'More about Piano' });
   const trip = page.getByRole('button', { name: 'More about School trip' });
   const about = page.locator('.wd-about');
 
   for (const [width, height] of SCREENS) {
     await page.setViewportSize({ width, height });
     await expect(dentist).toBeVisible();
-    for (const target of [dentist, gala.first(), trip]) {
+    for (const target of [dentist, day, trip]) {
       const { width: w, height: h } = await size(target);
       expect(Math.min(w, h), `target at ${width}x${height}`).toBeGreaterThanOrEqual(48);
     }
@@ -70,19 +73,30 @@ test('tapping an event on the wall opens it in place, without its notes, and it 
     await expect(dentist).toHaveAttribute('aria-expanded', 'true');
     await expect(about).toHaveText(/When: 14:00 – 15:30 · In (1 hr|5\d min).*Where: High Street Surgery.*Who: Morgan/);
     await inFull(page, about);
-    // Only one is open at a time; a day opens with everything on it.
-    await gala.first().tap();
+    // Only one is open at a time. In Coming up the event under the finger opens, with the rest of its day to choose from.
+    await comingUp.getByText('Bake sale').tap({ force: true });
     await expect(dentist).toHaveAttribute('aria-expanded', 'false');
-    const first = about.filter({ hasText: 'Riverside pool' });
-    await expect(first).toHaveText(/When: 10:00 – 12:00 · In 3 days.*Who: Whole family/);
-    await inFull(page, first);
-    await gala.first().tap();
+    await expect(day).toHaveAttribute('aria-expanded', 'true');
+    await expect(about).toHaveText(/When: 16:00 – 17:00 · In 3 days.*Who: Whole family/);
+    await inFull(page, about);
+    await gala.tap();
+    await expect(about).toHaveText(/When: 10:00 – 12:00 · In 3 days.*Where: Riverside pool.*Who: Whole family/);
+    await inFull(page, about);
+    for (const target of [day, gala, comingUp.getByRole('button', { name: 'More about Bake sale' })]) {
+      const { width: w, height: h } = await size(target);
+      expect(Math.min(w, h), `opened day at ${width}x${height}`).toBeGreaterThanOrEqual(48);
+    }
+    await gala.tap();
     await expect(about).toHaveCount(0);
+    await expect(day).toHaveAttribute('aria-expanded', 'false');
   }
 
+  // Closed, the day had no room for this one.
   await page.setViewportSize({ width: 1080, height: 1920 });
-  await gala.first().tap();
-  await expect(about.filter({ hasText: '16:00 – 17:00' })).not.toHaveCount(0);
+  await expect(comingUp.getByText('Piano')).toHaveCount(0);
+  await day.tap();
+  await piano.tap();
+  await expect(piano).toHaveAttribute('aria-expanded', 'true');
   await trip.tap();
   await expect(about).toHaveCount(1);
   await expect(about).toHaveText(/When: All day · Today.*City museum/);
@@ -99,6 +113,17 @@ test('tapping an event on the wall opens it in place, without its notes, and it 
   await expect(dentist).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(about).toHaveCount(0);
+  await day.focus();
+  await page.keyboard.press('Enter');
+  await expect(about).toBeVisible();
+  await expect(day).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(about).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(about).toHaveCount(0);
+  await expect(day).toBeFocused();
   await trip.focus();
   await page.keyboard.press('Space');
   await expect(about).toBeVisible();

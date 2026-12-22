@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { format, getDay, parseISO } from 'date-fns';
 import { Star } from 'lucide-react';
 import clsx from 'clsx';
@@ -63,7 +63,7 @@ function density(days: DayRow[], busy: DayRow[], step: number): { rows: DayRow[]
 }
 
 /**
- * The same with one day opened: all its events are shown in full, and the other days make room for them.
+ * The same with one day opened: all its events are listed, and the other days make room for them.
  *   step 0   every day; step 1 only the days with something on; step 2 one line for each other day;
  *   then     drop the other days from the far end, and last of all cut the opened day's own events.
  */
@@ -75,6 +75,58 @@ export function densityOpen<D extends { date: IsoDate; events: readonly unknown[
   const caps = new Map<IsoDate, number>(days.map((d) => [d.date, Math.min(d.events.length, step < 2 ? MAX_PER_DAY : 1)]));
   caps.set(open.date, Math.max(1, open.events.length - (left - dropped)));
   return { rows: step === 0 ? days : busy.filter((d) => d === open || kept.includes(d)), caps, dropped };
+}
+
+/** The first `cap` of an opened day's events, with the one being read always among them. */
+export function keepRead<E extends { key: string }>(events: E[], cap: number, reading: string): E[] {
+  const first = events.slice(0, cap);
+  const read = events.find((e) => e.key === reading);
+  return !read || first.includes(read) ? first : [...first.slice(0, cap - 1), read];
+}
+
+/** The event nearest to the finger. The keyboard has no place on the row: it starts with the first. */
+function tapped(e: MouseEvent<HTMLButtonElement>, events: Entry[]): string {
+  const away = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return Math.abs(e.clientY - (box.top + box.bottom) / 2);
+  };
+  const lines = e.detail === 0 ? [] : Array.from(e.currentTarget.parentElement?.querySelectorAll('.wd-up__ev') ?? []);
+  const nearest = lines.reduce((best, el, i) => (away(el) < away(lines[best]!) ? i : best), 0);
+  return events[nearest]!.key;
+}
+
+/** One line for an event: its colour or emoji, its time and its name. */
+function EntryLine({ entry, time, extra = 0 }: { entry: Entry; time: boolean; extra?: number }) {
+  return (
+    <p className="wd-up__ev" style={entry.color ? ({ '--c': entry.color } as CSSProperties) : undefined}>
+      {entry.icon ? (
+        <span className="wd-up__icon" aria-hidden>
+          {entry.icon}
+        </span>
+      ) : (
+        <span className="wd-up__dot" />
+      )}
+      {time && entry.time && <time>{entry.time}</time>}
+      <span className="wd-up__title">{entry.title}</span>
+      {extra > 0 && <span className="wd-up__extra">+{extra}</span>}
+    </p>
+  );
+}
+
+/** One event of an opened day. When the day closes while the keyboard is on it, the keyboard goes back to the day. */
+function DayEvent({ open, children }: { open: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      if (el?.contains(document.activeElement)) el.closest('.wd-up__day')?.querySelector<HTMLElement>('.wd-open')?.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <div className={clsx('wd-up__one', open && 'is-open')} ref={ref}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -168,10 +220,12 @@ export function UpcomingPanel({
   const busy = days.filter((d) => d.events.length > 0 || d.holidayNames.length > 0);
   const trimmable = busy.reduce((n, d) => n + Math.max(0, Math.min(d.events.length, MAX_PER_DAY) - 1), 0);
   const { open, toggle } = useOpenEvent('upcoming');
-  const openDay = busy.find((d) => d.date === open && d.events.length > 0);
+  // "<day>|<event>": the day is opened, and that event is the one shown in full.
+  const reading = open?.slice(11) ?? '';
+  const openDay = open ? busy.find((d) => d.date === open.slice(0, 10) && d.events.some((e) => e.key === reading)) : undefined;
   const maxStep = openDay ? Math.min(40, busy.length + openDay.events.length) : Math.min(30, 1 + trimmable + Math.max(0, busy.length - 1));
   const signature = days.map((d) => `${d.events.length}.${d.holidayNames.length}`).join(',');
-  const { ref, step } = useFitSteps<HTMLDivElement>(maxStep, `${day}|${signature}|${wide ? 1 : 0}|${openDay?.date ?? ''}`);
+  const { ref, step } = useFitSteps<HTMLDivElement>(maxStep, `${day}|${signature}|${wide ? 1 : 0}|${openDay ? open : ''}`);
   const { rows, caps, dropped } = openDay ? densityOpen(days, busy, openDay, step) : density(days, busy, step);
 
   return (
@@ -181,14 +235,15 @@ export function UpcomingPanel({
       ) : (
         <div ref={ref} className={clsx('wd-up', wide && 'wd-up--wide')}>
           {rows.map((d) => {
-            const shown = d.events.slice(0, caps.get(d.date) ?? MAX_PER_DAY);
+            const opened = d === openDay;
+            const cap = caps.get(d.date) ?? MAX_PER_DAY;
+            const shown = opened ? keepRead(d.events, cap, reading) : d.events.slice(0, cap);
             const extra = d.events.length - shown.length;
             const date = parseISO(d.date);
-            const opened = d === openDay;
             const aboutId = `wd-up-${d.date}`;
             return (
               <div className={clsx('wd-up__day', d.weekend && 'is-weekend', d.holiday && 'is-holiday', d.events.length > 0 && 'can-open', opened && 'is-open')} key={d.date}>
-                {d.events.length > 0 && <OpenButton about={d.today ? 'today' : format(date, 'EEEE d MMMM')} open={opened} controls={aboutId} onToggle={() => toggle(d.date)} />}
+                {d.events.length > 0 && <OpenButton about={d.today ? 'today' : format(date, 'EEEE d MMMM')} open={opened} controls={aboutId} onToggle={(e) => toggle(opened ? open! : `${d.date}|${tapped(e, shown)}`)} />}
                 <div className="wd-up__label">
                   {d.today ? (
                     <b>Today</b>
@@ -206,48 +261,30 @@ export function UpcomingPanel({
                       <span>{h.name}</span>
                     </p>
                   ))}
+                  {!opened && shown.map((entry, i) => <EntryLine key={entry.key} entry={entry} time extra={i === shown.length - 1 ? extra : 0} />)}
                   {opened &&
-                    shown.map((entry) => (
-                      <div className="wd-up__full" key={entry.key} style={entry.color ? ({ '--c': entry.color } as CSSProperties) : undefined}>
-                        <p className="wd-up__ev">
-                          {entry.icon ? (
-                            <span className="wd-up__icon" aria-hidden>
-                              {entry.icon}
-                            </span>
-                          ) : (
-                            <span className="wd-up__dot" />
+                    shown.map((entry) => {
+                      const read = entry.key === reading;
+                      const entryId = `${aboutId}-${entry.key}`;
+                      return (
+                        <DayEvent open={read} key={entry.key}>
+                          <OpenButton about={entry.title} open={read} controls={entryId} onToggle={() => toggle(`${d.date}|${entry.key}`)} />
+                          <EntryLine entry={entry} time={!read} />
+                          {read && entry.ev && <EventDetails id={entryId} ev={entry.ev} />}
+                          {read && !entry.ev && (
+                            <div className="wd-about" id={entryId}>
+                              <p>
+                                <span className="wd-about__when">
+                                  {entry.time && `${entry.time} · `}
+                                  <b>{daysUntilText(d.date, day)}</b>
+                                </span>
+                              </p>
+                            </div>
                           )}
-                          <span className="wd-up__title">{entry.title}</span>
-                        </p>
-                        {entry.ev ? (
-                          <EventDetails id={`${aboutId}-${entry.key}`} ev={entry.ev} />
-                        ) : (
-                          <div className="wd-about">
-                            <p>
-                              <span className="wd-about__when">
-                                {entry.time && `${entry.time} · `}
-                                <b>{daysUntilText(d.date, day)}</b>
-                              </span>
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                        </DayEvent>
+                      );
+                    })}
                   {opened && extra > 0 && <p className="wd-more">+{extra} more</p>}
-                  {!opened && shown.map((ev, i) => (
-                    <p className="wd-up__ev" key={ev.key} style={ev.color ? ({ '--c': ev.color } as CSSProperties) : undefined}>
-                      {ev.icon ? (
-                        <span className="wd-up__icon" aria-hidden>
-                          {ev.icon}
-                        </span>
-                      ) : (
-                        <span className="wd-up__dot" />
-                      )}
-                      {ev.time && <time>{ev.time}</time>}
-                      <span className="wd-up__title">{ev.title}</span>
-                      {extra > 0 && i === shown.length - 1 && <span className="wd-up__extra">+{extra}</span>}
-                    </p>
-                  ))}
                   {d.events.length === 0 && d.holidayNames.length === 0 && <p className="wd-up__none">Nothing planned</p>}
                 </div>
               </div>

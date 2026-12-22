@@ -444,10 +444,10 @@ The display is mostly for looking at. These things can be done on a touch
 screen:
 
 - **Events** — tap an event in **Today's plans** to open it where it is: when it
-  is, where, who it is for and how long until it starts. In **Coming up**, tap a
-  day to open everything on it. Tap again to close it, or leave it: it closes by
-  itself a minute after the last touch. The board never shows an event's notes,
-  guests or costs.
+  is, where, who it is for and how long until it starts. In **Coming up**, this
+  also lists everything else on that day, to tap in turn. Tap the event again to
+  close it, or leave it: it closes by itself a minute after the last touch. The
+  board never shows an event's notes, guests or costs.
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
   display asks **Who did it?** with everyone's face to choose from. Tap a
   ticked chore again to undo it.

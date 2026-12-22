@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { Clock, MapPin, Users } from 'lucide-react';
 import type { EventOccurrence, Member } from '@homewick/shared';
 import { useMemberMap, useTimeFormatter } from '../../../lib/hooks';
@@ -6,7 +7,7 @@ import { useMinute, useZone } from '../time';
 import { Faces } from './Panel';
 
 /** Covers the row it is in, so the whole row is the target while its words stay ordinary text for a screen reader. */
-export function OpenButton({ about, open, controls, onToggle }: { about: string; open: boolean; controls: string; onToggle: () => void }) {
+export function OpenButton({ about, open, controls, onToggle }: { about: string; open: boolean; controls: string; onToggle: (e: MouseEvent<HTMLButtonElement>) => void }) {
   return <button type="button" className="wd-open" aria-label={`More about ${about}`} aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle} />;
 }
 
