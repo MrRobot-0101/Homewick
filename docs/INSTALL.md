@@ -508,10 +508,10 @@ Backups**, their choices win):
 | `BACKUP_KEEP_WEEKLY` | `4` | Weekly backups to keep as well (up to 52). |
 
 **Restoring.** A backup folder has the same layout as the data folder, so
-restoring is: stop Homewick, empty the data folder, copy `homewick.db`, `photos/`
-and `attachments/` from a backup that has a `verified.json` into it, give the
-files to the user Homewick runs as, and start Homewick. It applies any newer
-database updates as it starts. The exact commands for Docker and for the
+restoring is: stop Homewick, run its restore command on the backup, give the
+files to the user Homewick runs as, and start Homewick. The command checks the
+backup before it changes anything and keeps the data it replaces. Homewick
+applies any newer database updates as it starts. The exact commands for Docker and for the
 Node.js route are in
 [Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
 
@@ -598,42 +598,36 @@ start, list the backups made before an update from the server:
 docker compose run --rm --no-deps homewick sh -c 'grep -l "\"kind\": \"pre-upgrade\"" /backups/*-backup-*/manifest.json'
 ```
 
-**2. Pin the previous release** by adding a line to `.env` (keep `HOMEWICK_VARIANT=-council` if you have it):
-
-```sh
-echo "HOMEWICK_TAG=0.4" >> .env
-```
-
-**3. Restore the backup with the previous release's image**, as in
-[Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup), with the folder name from step 1:
+**2. Restore the backup**, as in
+[Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup), with the folder name from step 1. Do this
+before you change the release, so the newer version's restore command does the work:
 
 ```sh
 docker compose stop homewick
+docker compose run --rm --no-deps --user root homewick \
+  sh -c 'node --import tsx src/cli.ts restore /backups/homewick-backup-2026-12-08-101500 && chown -R node:node /data'
+```
+
+This works even when the newer version will not start: the command does not start Homewick. It checks the backup
+first. If it says nothing was restored, stop here: your data has not changed. (On 0.9.9 or
+earlier there is no such command: see [What the restore command does](BACKUP.md#what-the-restore-command-does).)
+
+**3. Pin the previous release** by adding a line to `.env` (keep `HOMEWICK_VARIANT=-council` if you have it), and
+start it on the restored data:
+
+```sh
+echo "HOMEWICK_TAG=0.4" >> .env
 docker compose pull homewick      # downloads the 0.4 image again if this machine no longer has it
-docker compose run --rm --no-deps --user root homewick sh -c '
-  set -e
-  B=/backups/homewick-backup-2026-12-08-101500
-  test -f "$B/verified.json"
-  find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
-  # The backup holds homewick.db (hearth.db if it was made before 0.8.7).
-  # Releases from 0.8.7 on read homewick.db; earlier ones read hearth.db.
-  DB=$(ls "$B"/homewick.db "$B"/hearth.db 2>/dev/null | head -n 1)
-  cp "$DB" /data/homewick.db        # going back to 0.8.6 or earlier: /data/hearth.db instead
-  [ -d "$B/photos" ] && cp -a "$B/photos" /data/
-  [ -d "$B/attachments" ] && cp -a "$B/attachments" /data/
-  chown -R node:node /data'
 docker compose up -d
 ```
 
-This works even when the newer version will not start: the restore runs a shell in the image, not Homewick.
-`docker compose up -d` then starts the pinned release on the restored data.
-
-**If the update stopped because the backup could not be made,** the data was never changed: step 2 and
-`docker compose up -d` are enough.
+**If the update stopped because the backup could not be made,** the data was never changed: step 3 is
+enough.
 
 **Going back from 0.8.7 or later to 0.8.6 or earlier.** Those releases read `hearth.db` and only the `HEARTH_`
-names of settings. Restore the **Before updating to 0.8.7** backup as above, copying its database to
-`/data/hearth.db`. Emptying the data folder also removes `homewick.db` and `database-migration.json`, so when
+names of settings. Restore the **Before updating to 0.8.7** backup as above, then give its database the older name
+before step 3: `docker compose run --rm --no-deps --user root homewick mv /data/homewick.db /data/hearth.db`. The
+restore has also moved the old `hearth.db` and `database-migration.json` aside, so when
 you update again the restored `hearth.db` is copied afresh. If your `.env` uses the newer names
 (`HOMEWICK_TRUST_PROXY`, `HOMEWICK_SETUP_TOKEN`, …), add the `HEARTH_` line for each with the same value
 before starting the older release: both names may be set as long as they agree. Phones and displays signed in
@@ -703,9 +697,9 @@ sudo systemctl restart homewick
 ```
 
 As with Docker, Homewick makes and verifies a backup (in `BACKUP_DIR`) before it updates its database, and
-does not start if it cannot; `journalctl -u homewick` says why. To go back, check out the previous release,
-`npm ci && npm run build`, and restore that backup as in
-[Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
+does not start if it cannot; `journalctl -u homewick` says why. To go back, stop Homewick and restore that backup
+as in [Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup) but do not start it yet, then check out
+the previous release, `npm ci && npm run build`, and start it.
 
 If you use the optional council helper for bin days, see
 [When a council changes its website](INTEGRATIONS.md#when-a-council-changes-its-website) to fetch the newest

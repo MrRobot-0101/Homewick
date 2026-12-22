@@ -227,9 +227,9 @@ This folder is a complete, verified copy of a Homewick household, made by Homewi
   manifest.json   the Homewick version, the database migrations, and a checksum of every file
   verified.json   when Homewick checked this copy against the manifest
 
-To restore: stop Homewick, empty its data folder, copy homewick.db, photos/ and attachments/ from here into
-it, make sure the files belong to the user Homewick runs as, and start Homewick again. manifest.json,
-verified.json and this file do not need copying. Full steps: docs/BACKUP.md, "Restoring".
+To restore: stop Homewick, give this folder to its restore command, and start Homewick again. The command
+checks this copy before it changes anything and keeps the data it replaces. The exact commands are in
+docs/BACKUP.md, "Restoring a built-in backup".
 
 It holds your family's information and the keys entered in Settings. Keep it as safe as Homewick itself.
 `;
