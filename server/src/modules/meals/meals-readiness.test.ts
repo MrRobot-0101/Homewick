@@ -135,7 +135,8 @@ describe('the wall display', () => {
     const week = (await as<MealWeek>(t, display, 'GET', `/api/meals/week?weekStart=${MON}`)).body;
     const text = JSON.stringify(today) + JSON.stringify(week);
     // (What a dish contains is about the food; who is allergic is about the person, and stays off the screen.)
-    for (const secret of ['allergic', sam.member.id, 'kiwi', '7.77', '9.99']) expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
+    for (const secret of ['allergic', sam.member.id, 'kiwi']) expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
+    for (const price of ['7.77', '9.99']) expect(withoutIdsOrTimes(text)).not.toContain(price);
     expect(week.cost).toMatchObject({ estimated: 0, moneyWeekly: null });
   });
 
