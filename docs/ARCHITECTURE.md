@@ -238,8 +238,8 @@ win over the environment.
 - `GET /api/albums` → `Album[]` (newest date first) · `POST` (`AlbumInput`) · `GET /api/albums/:id` → `AlbumWithPhotos` · `PATCH /api/albums/:id` · `DELETE /api/albums/:id`
 - `POST /api/albums/:id/photos` (multipart, one or more files in field `photos`) → `Photo[]`. Uses sharp to auto-rotate and write thumb (~400px) + display (~1920px) JPEG/WebP renditions under `config.dataDir/photos`; reads EXIF date with exifr.
 - `PATCH /api/photos/:id` `{ caption?, favorite?, albumId? }` → `Photo` · `DELETE /api/photos/:id`
-- `GET /api/photos/slideshow?limit=` → `Photo[]` (favourites first, then a shuffled recent mix) · `GET /api/photos/memories` → `Photo[]` (taken on this day/week in earlier years)
-- `GET /media/photos/:id/:variant` (`thumb|display|original`, cookie-authenticated, long cache headers)
+- `GET /api/photos/slideshow?limit=` → `Photo[]` (favourites first, then a mix leaning towards recent ones; the same choice and order for six hours, each display its own) · `GET /api/photos/memories` → `Photo[]` (taken on this day/week in earlier years)
+- `GET /media/photos/:id/:variant` (`thumb|medium|display|original`, cookie-authenticated, long cache headers; `medium` is made from `display` when asked for and never stored)
 
 **home** (`modules/home`, topics `weather`, `bins`, `holidays`)
 - `GET /api/weather` → `WeatherForecast` (MET Norway Locationforecast `api.met.no/weatherapi/locationforecast/2.0/complete` by default, or Open-Meteo's commercial API `customer-api.open-meteo.com` when licensed; cached ~30 min and never refetched before the provider's `Expires`, `If-Modified-Since` on repeats, stale cache served on failure, `available:false` when no location or no licensed provider; `attribution` names the provider)
