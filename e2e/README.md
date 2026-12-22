@@ -1,7 +1,8 @@
 # Browser tests
 
 End-to-end tests that drive the built web app in a real browser against a real Homewick server. They are separate
-from `npm test`. CI runs them on every push and pull request, and a release runs them before it builds anything.
+from `npm test`. CI runs them on every pull request and on `main`, split over two machines, and a release runs them
+before it builds anything.
 
 ## Running them
 
@@ -37,7 +38,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | --- | --- |
 | `01-first-run-setup` | First-run setup of a household, ending on a working Today page; a wrong setup code creates nothing |
 | `02-new-device-approval` | A second browser asks to be let in with a name and PIN; an admin approves it (or turns it down) |
-| `03-invitations` | An admin invites a grown-up and a child; each joins, is approved, and has the role chosen for them; a link works once |
+| `03-invitations` | An admin invites a grown-up and a child; each joins, is approved, and has the role chosen for them; a link works once, and opens however slowly its details arrive |
 | `04-event-with-typed-place` | An event with a place typed as text, seen on the calendar and on the event page |
 | `05-wall-display` | A wall display is paired with a code, loads, and stays up across a reload; a tap in the corner shows when it last updated; it gets its live link back after a gateway error, says when it is offline with the true time of its last update, and takes a new version by itself |
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
@@ -50,7 +51,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; at phone widths a greyed out button leaves the saved record beside it as much room as with Plus; the server still refuses by itself; with Plus nothing is greyed out |
 | `15-wall-display-night` | At night a paired display takes its photos down and asks for no more, and brings them back when the night ends; photos keep still unless movement is switched on; the night clock keeps urgent bins up and a touch shows the board; a photo change finishes its fade; a display resting at night still shows when it has lost the server, and finds it again |
 | `16-wall-display-time-and-layout` | A wall display on a device set to another time zone shows the household's time, date, event times and night hours, and rests and wakes by them; dates in "Coming up" keep clear of the coloured dots; list rows on a small touch screen are big enough for a finger; Ember's briefing on the wall follows a calendar change at once |
-| `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; a map leaves the form around it alone; a wall display keeps trying and shows no error |
+| `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; nothing reloads while somebody is typing, and a map leaves the form around it alone; a wall display keeps trying, less and less often, and shows no error |
 | `18-pin-for-important-changes` | Turning nightly backups off, and letting a wall display show more areas, ask for the admin's PIN; Cancel changes nothing; turning backups on and showing fewer areas ask for nothing |
 | `19-backup-passphrase` | An admin protects backups with a passphrase and must say they have kept the recovery key, which is the only thing on the printed page and stays up while the server can't be reached; the next backup is encrypted; changing the passphrase marks older backups; switching it off makes readable backups again; the page fits a phone. Restoring a protected backup from Settings asks for its passphrase or recovery key, a wrong one changes nothing, and Homewick comes back by itself with the restored data and the same passphrase setting |
 | `21-first-run-checklist` | A new household's checklist on Today: skipping is remembered, an invitation and a paired display tick themselves off, it goes when nothing is left, hiding it is for good but leaves the warning about a plain http address, and the installed app on a phone ticks its own line |
