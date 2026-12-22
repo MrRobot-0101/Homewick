@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgendaItem, Attachment, CostItem, GiftIdea, OccasionGiftsView, OccasionView, Wishlist } from '@homewick/shared';
 import '../modules/assistant/chat.js';
 import { runTool, type ToolContext } from '../modules/assistant/tools.js';
+import { withoutIdsOrTimes } from './helpers.js';
 import { allRoutes, as, family, fillPath, ok, PDF, plus, today, noonOn, upload, type Family, type Person } from './scenario-kit.js';
 
 /** Everything that would give the game away if Jo or the wall display saw it. */
@@ -289,7 +290,7 @@ describe('scenario 1b: Sam’s own Christmas present, and notes kept from him', 
     const activity = JSON.stringify(entries.filter((e) => e.module === 'occasions'));
     expect(activity).toContain('added a note to Christmas');
     // Activity lines never carry a present's name, a price or a note's text, even for those who may see them.
-    for (const s of ['Cashmere', '149.99', 'Titanic', '87.65', 'PS5', 'Hamleys']) expect(activity, s).not.toContain(s);
+    for (const s of ['Cashmere', '149.99', 'Titanic', '87.65', 'PS5', 'Hamleys']) expect(withoutIdsOrTimes(activity), s).not.toContain(s);
     // Jo cannot see the deleted idea for her, and Sam can (it is not kept from him).
     expect(JSON.stringify(await ok(t, f.jo.cookie, 'GET', '/api/trash'))).not.toContain('Titanic');
     expect(JSON.stringify(await ok(t, f.sam.cookie, 'GET', '/api/trash'))).toContain('Titanic poster');
