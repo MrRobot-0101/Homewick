@@ -585,6 +585,34 @@ so **to go back to stable**, restore the backup made before the update, followin
 for example `HOMEWICK_TAG=0.9.8`), then remove the `HOMEWICK_TAG` line to follow `latest` again. Do not run a
 pre-release on data you cannot afford to lose.
 
+### Removing old versions
+
+Docker keeps the version you had before each update. Nothing removes it for you, so on a small SD card the old
+versions add up: roughly 150 MB for each update, or 500 MB with the council helper. If the card fills up,
+Homewick can no longer make its nightly backup, and it does not start a new version without one.
+
+Every few updates, once you have seen that the new version works (**Settings → About**), run:
+
+```sh
+docker image prune --filter label=org.opencontainers.image.title=Homewick
+```
+
+Docker asks before it removes anything. This removes only versions of Homewick that an update has replaced and
+nothing uses any more. It does not touch the version you are running, your other containers, or your household's
+data and backups. If you go back later, Docker downloads the older version again.
+
+**If you name releases with `HOMEWICK_TAG`,** the command above leaves them alone. List them, then remove the
+ones you no longer want by name (Docker refuses to remove the one in use):
+
+```sh
+docker image ls ghcr.io/mrrobot-0101/homewick-server
+docker image rm ghcr.io/mrrobot-0101/homewick-server:0.9.7
+```
+
+**Do not use** `docker volume prune`, `docker system prune --volumes` or `docker compose down -v` to make room. Your
+household's data and backups are in Docker volumes, and those commands can delete them. To see what is using the
+space, run `docker system df`.
+
 ### Going back to the previous version
 
 If something is wrong after an update, go back to the release you had (if you have a local copy or it is still available) and restore the backup Homewick made
