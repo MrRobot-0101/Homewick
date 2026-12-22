@@ -57,6 +57,15 @@ const TANGLED_TEXT = "Sorry — I got in a tangle and couldn't finish that. Coul
 const ANSWER_NOW_NOTE =
   'These results already include the weather, the family calendar and who is going. Answer now from them, unless the person asked for something they do not cover; when you suggest results from find_things_to_do, call show_picks in the same message as your reply.';
 const ANSWERING_TOOLS = new Set(['find_things_to_do', 'plan_my_day']);
+/** What was done, without the words the model chose: for a label that may not be shown, or was written for someone else. */
+const PLAIN_LABELS: Record<AssistantAction['kind'], string> = {
+  event: 'Changed the calendar',
+  list: 'Updated a list',
+  chore: 'Ticked something off',
+  reminder: 'Set a reminder',
+  link: 'Open in Homewick',
+  pick: 'A suggestion',
+};
 const WRAP_UP_NOTE =
   'That was the last tool call available for this reply. Answer the person now with what you have, and say plainly if anything is unfinished.';
 
@@ -105,6 +114,7 @@ interface TurnInput {
   toolContext: ToolContext;
   conversationId: ID;
   signal: AbortSignal;
+  /** Tool labels go out at once; what a tool did or proposes waits for the whole reply unless the person is streamed to. */
   emit(event: AssistantStreamEvent): void;
   /** Throws once the reply has been stopped, or the person it is for has changed. Asked before every model call and tool. */
   ensureLive(): void;
@@ -235,7 +245,7 @@ async function runTurn(input: TurnInput): Promise<void> {
 
 /** One tool call from the model: checked against the policy, proposed for confirmation, or run as the person. */
 async function useTool(input: TurnInput, id: string, name: string, args: unknown, maxChars?: number): Promise<ToolResult> {
-  const { state, toolContext, emit, progress } = input;
+  const { state, toolContext, emit, progress, output } = input;
   const policy = toolContext.policy!;
   const refusal = policyRefusal(name, policy);
   const error = (message: string): ToolResult => ({ id, name, content: JSON.stringify({ error: message }), isError: true });
@@ -245,7 +255,10 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
     // Only a well-formed proposal is put to the person.
     const problem = checkToolInput(name, args) ?? precheckTool(name, args, toolContext);
     if (problem) return error(problem);
-    const pending = await proposeAction(state, toolContext, input.conversationId, name, args);
+    // For a child the card's words, which are partly the model's, pass the output check too. One that fails is never
+    // put to them: a card that cannot say what it does should not be confirmed.
+    const pending = await proposeAction(state, toolContext, input.conversationId, name, args, (summary) => output.stream || output.allows(summary));
+    if (!pending) return error('That cannot be shown to this person.');
     emit({ type: 'confirm', pending });
     return {
       id,
@@ -261,7 +274,9 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
   const outcome = await runTool(name, args, toolContext, maxChars);
   for (const action of outcome.actions) {
     // A pick card's "why" is the model's own words, shown outside the reply: the same output check applies.
-    if (action.pick?.why && !input.output.allows(action.pick.why)) action.pick.why = null;
+    if (action.pick?.why && !output.allows(action.pick.why)) action.pick.why = null;
+    // A label can repeat the model's words too ("Added … to Shopping"): a child's is checked as well.
+    if (!output.stream && !output.allows(action.label)) action.label = PLAIN_LABELS[action.kind];
     progress.actions.push(action);
     emit({ type: 'action', action });
   }
@@ -397,6 +412,13 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
   const stream = !access.child && isGrownUp(me?.role);
   const providerKeys = [...state.ember.providers().map((p) => p.apiKey), ...(state.cloud?.secrets() ?? [])].filter(Boolean);
   const output = new SafeOutput((text) => checkOutput(text, safetyFor, providerKeys), say, stream);
+  // Someone who is not streamed to gets no part of the reply early, so what a tool did or proposes waits for it as well.
+  const held: AssistantStreamEvent[] = [];
+  const emitFromTool = (event: AssistantStreamEvent) => {
+    if (stream || event.type === 'tool') emit(event);
+    else held.push(event);
+  };
+  const releaseHeld = () => held.splice(0).forEach(emit);
   /** A reply Ember gives in its own words (built-in answers, limits): kept in the conversation like any other. */
   const replyWith = (text: string) => {
     ensureAudience();
@@ -493,7 +515,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
       messages: toNeutral(store.recentMessages(conversation.id, historyLimit)),
       toolContext,
       signal: abort.signal,
-      emit,
+      emit: emitFromTool,
       ensureLive: () => {
         if (abort.signal.aborted) throw new DOMException('Client went away', 'AbortError');
         ensureAudience();
@@ -503,6 +525,7 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
 
     output.flush(); // a child's reply: whole, and checked
     ensureAudience(); // before any of it is kept
+    releaseHeld();
     // "Ember picks, app shows": a restricted listing named in the reply without its card gets the card.
     for (const action of autoPicks(progress.text, toolContext)) {
       progress.actions.push(action);
@@ -520,15 +543,20 @@ export async function handleChat(app: FastifyInstance, state: AssistantState, re
     if (output.tripped) flag(replyMessage.id, 'output');
     emit({ type: 'done', message: replyMessage });
   } catch (err) {
+    // The person may have changed since the last event, whatever ended the reply, and even if they have left.
+    audienceHolds();
     if (audienceChanged) {
-      // What was shown is not kept: it was written for the person's old role. Anything already done is still owned up to.
+      // What was shown is not kept: it was written for the person's old role. Anything already done is still owned up to,
+      // but not in the model's words.
       progress.text = '';
+      progress.actions = progress.actions.filter((a) => a.kind !== 'pick').map((a) => ({ ...a, label: PLAIN_LABELS[a.kind] }));
       if (conversationId && progress.actions.length && store.getConversation(conversationId, memberId)) storeReply(ACTIONS_THEN_PROBLEM);
     } else if (isAborted(err, abort.signal)) {
       // The person closed the chat mid-reply. Keep a record of anything Ember had already done or said.
       if (conversationId && (progress.actions.length || progress.text.trim())) storeReply('Done.');
     } else {
       if (!(err instanceof TurnStopped)) app.log.error({ err: err instanceof ProviderError ? err.message : err }, 'assistant chat failed');
+      releaseHeld();
       if (conversationId && (progress.actions.length || err instanceof TurnStopped)) {
         // Changes were made before the failure (or a limit stopped the turn): the reply must not vanish.
         if (!progress.text.trim()) {

@@ -40,7 +40,15 @@ export function toolContextFor(app: FastifyInstance, state: AssistantState, req:
   };
 }
 
-export async function proposeAction(state: AssistantState, ctx: ToolContext, conversationId: ID | null, tool: string, input: unknown): Promise<EmberPendingAction> {
+/** Save an action for the person to confirm. Null, and nothing saved, when `allows` turns down the words on its card. */
+export async function proposeAction(
+  state: AssistantState,
+  ctx: ToolContext,
+  conversationId: ID | null,
+  tool: string,
+  input: unknown,
+  allows: (summary: string) => boolean,
+): Promise<EmberPendingAction | null> {
   const expiresAt = new Date(state.now().getTime() + PENDING_MINUTES * 60_000).toISOString();
   let eventTitle: string | undefined;
   let recurring = false;
@@ -53,6 +61,7 @@ export async function proposeAction(state: AssistantState, ctx: ToolContext, con
     }
   }
   const summary = describeAction(tool, input, { tz: ctx.tz, timeFormat: ctx.timeFormat, today: ctx.today, eventTitle, recurring });
+  if (!allows(summary)) return null;
   const row = state.ember.addPending({ memberId: ctx.memberId, conversationId, tool, input, summary, expiresAt });
   return { id: row.id, summary: row.summary, tool: row.tool, expiresAt: row.expiresAt };
 }

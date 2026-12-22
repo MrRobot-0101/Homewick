@@ -21,19 +21,21 @@ interface Call {
   tool(name: string, args: unknown): void;
   end(): void;
   /** Answer in one piece instead. */
-  json(status: number, body: unknown): void;
+  json(status: number, body: unknown, label?: string): void;
   /** Homewick hung up before the answer was finished. */
   hungUp: boolean;
 }
 
 class Provider {
   calls: Call[] = [];
+  /** What a streamed answer is labelled as; some servers get this wrong. */
+  label = 'text/event-stream';
   private server = http.createServer((req, res) => {
     let text = '';
     req.on('data', (d) => (text += d));
     req.on('end', () => {
       const event = (o: unknown) => {
-        if (!res.headersSent) res.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (!res.headersSent) res.writeHead(200, { 'content-type': this.label });
         res.write(`data: ${JSON.stringify(o)}\n\n`);
       };
       const call: Call = {
@@ -41,7 +43,7 @@ class Provider {
         write: (content) => event({ choices: [{ delta: { content } }] }),
         tool: (name, args) => event({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }] }),
         end: () => void res.end('data: [DONE]\n\n'),
-        json: (status, body) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)),
+        json: (status, body, label = 'application/json') => void res.writeHead(status, { 'content-type': label }).end(JSON.stringify(body)),
         hungUp: false,
       };
       res.on('close', () => (call.hungUp = !res.writableFinished));
@@ -201,6 +203,23 @@ describe('A grown-up', () => {
     expect(types(refused)).toEqual(['start', 'error']);
     expect(provider.calls).toHaveLength(4);
   });
+
+  it('can tell a stream from a whole answer whatever the provider labels it as', async () => {
+    provider.label = 'application/json';
+    const reply = await ask(t.cookie);
+    const call = await provider.call(0);
+    call.write('Hello there. How');
+    await until(() => expect(reply.shown).toBe('Hello there.')); // still as it is written
+    call.write(' are you?');
+    call.end();
+    await reply.over();
+    expect(doneOf(reply)?.text).toBe('Hello there. How are you?');
+
+    const whole = await ask(t.cookie);
+    (await provider.call(1)).json(200, { choices: [{ message: { content: 'All at once.' }, finish_reason: 'stop' }] }, 'text/event-stream');
+    await whole.over();
+    expect(whole.shown).toBe('All at once.');
+  });
 });
 
 describe('Nobody else sees part of a reply', () => {
@@ -239,6 +258,83 @@ describe('Nobody else sees part of a reply', () => {
     expect(reply.raw).not.toMatch(/beginning|explicit/);
     expect(kept(kid.member.id).join()).not.toMatch(/beginning|explicit/);
     expect(reply.shown).toMatch(/^I started to write something/);
+  });
+
+  const RUDE = 'Here is an explicit sex scene';
+
+  it('a child sees what Ember did only with the reply, and never in words that fail the check', async () => {
+    const kid = await t.addMember({ name: 'Sam', role: 'child' });
+    approve(kid.member.id);
+    const reply = await ask(kid.cookie);
+    const first = await provider.call(0);
+    first.tool('add_list_items', { list: 'Shopping', items: [{ text: RUDE }] });
+    first.end();
+    const second = await provider.call(1);
+    second.tool('add_list_items', { list: 'Shopping', items: [{ text: 'Milk' }] });
+    second.end();
+    const third = await provider.call(2);
+    third.write('I have ');
+    await settle();
+    expect(types(reply)).toEqual(['start', 'tool', 'tool']);
+    third.write('added them.');
+    third.end();
+    await reply.over();
+    expect(types(reply)).toEqual(['start', 'tool', 'tool', 'delta', 'action', 'action', 'done']);
+    expect(doneOf(reply)?.actions.map((a) => a.label)).toEqual(['Updated a list', 'Added Milk to Shopping']);
+    expect(reply.raw).not.toContain('explicit');
+    const { conversationId } = doneOf(reply)!;
+    expect(JSON.stringify(state.store.recentMessages(conversationId, 50))).not.toContain('explicit');
+  });
+
+  it('a child still hears what was done when the reply fails or is stopped by the check', async () => {
+    const kid = await t.addMember({ name: 'Sam', role: 'child' });
+    approve(kid.member.id);
+    for (const [n, finish] of [(c: Call) => c.json(500, {}), (c: Call) => (c.write(RUDE), c.end())].entries()) {
+      const reply = await ask(kid.cookie);
+      const first = await provider.call(2 * n);
+      first.tool('add_list_items', { list: 'Shopping', items: [{ text: 'Milk' }] });
+      first.end();
+      finish(await provider.call(2 * n + 1));
+      await reply.over();
+      expect(types(reply).filter((x) => x === 'action')).toHaveLength(1);
+      expect(doneOf(reply)?.actions.map((a) => a.label)).toEqual(['Added Milk to Shopping']);
+      expect(reply.raw).not.toContain('explicit');
+    }
+  });
+
+  it('a child is asked to confirm only with the reply, and only in words that pass the check', async () => {
+    const kid = await t.addMember({ name: 'Sam', role: 'child' });
+    approve(kid.member.id);
+    const reply = await ask(kid.cookie);
+    const first = await provider.call(0);
+    first.tool('mark_pet_care', { what: 'medicine', which: RUDE });
+    first.end();
+    const second = await provider.call(1);
+    second.tool('mark_pet_care', { what: 'medicine', which: 'Metacam' });
+    second.end();
+    const third = await provider.call(2);
+    third.write('Tap Confirm. ');
+    await settle();
+    expect(types(reply)).toEqual(['start']);
+    third.end();
+    await reply.over();
+    expect(types(reply)).toEqual(['start', 'delta', 'confirm', 'done']);
+    expect(reply.raw).not.toContain('explicit');
+    const waiting = state.ember.openPending(kid.member.id, new Date().toISOString());
+    expect(waiting.map((p) => p.summary)).toEqual(['Tick off a medicine for the pet. Metacam']);
+  });
+
+  it('a grown-up sees what Ember did as it happens, in full', async () => {
+    const reply = await ask(t.cookie);
+    const first = await provider.call(0);
+    first.tool('add_list_items', { list: 'Shopping', items: [{ text: 'Milk' }] });
+    first.end();
+    const second = await provider.call(1);
+    await until(() => expect(types(reply)).toEqual(['start', 'tool', 'action']));
+    expect(reply.raw).toContain('Added Milk to Shopping');
+    second.write('Done.');
+    second.end();
+    await reply.over();
   });
 
   it('a role this version does not know is treated as a child: off until approved, then never streamed to', async () => {
@@ -329,6 +425,34 @@ describe('When the person changes while a reply is being written', () => {
     await r.reply.over();
     expect(r.reply.events.at(-1)).toMatchObject({ type: 'error', discard: true });
     await until(() => expect(r.call.hungUp).toBe(true));
+  });
+
+  it('keeps nothing when they leave before the change was noticed', async () => {
+    state.chatPulseMs = 60_000;
+    const r = await reading();
+    approve(r.jo.member.id);
+    await setRole(r.jo.member.id, 'child');
+    r.reply.leave();
+    await until(() => expect(r.call.hungUp).toBe(true));
+    await settle();
+    expect(kept(r.jo.member.id)).toEqual([]);
+  });
+
+  it('keeps nothing when the provider fails before the change was noticed, but owns up to what was done', async () => {
+    state.chatPulseMs = 60_000;
+    const r = await reading();
+    r.call.tool('add_list_items', { list: 'Shopping', items: [{ text: 'A secret present' }] });
+    r.call.end();
+    const next = await provider.call(1);
+    await until(() => expect(types(r.reply)).toContain('action'));
+    await setRole(r.jo.member.id, 'child');
+    next.json(500, {});
+    await r.reply.over();
+    expect(r.reply.events.at(-1)).toEqual({ type: 'error', message: AUDIENCE_CHANGED, discard: true });
+    const c = state.store.listConversations(r.jo.member.id)[0]!;
+    const answers = state.store.recentMessages(c.id, 50).filter((m) => m.role === 'assistant');
+    expect(answers.map((m) => m.text)).toEqual(['I made those changes, but hit a problem before I could finish my reply.']);
+    expect(answers[0]!.actions.map((a) => a.label)).toEqual(['Updated a list']);
   });
 
   it('runs no tool the model asks for afterwards', async () => {

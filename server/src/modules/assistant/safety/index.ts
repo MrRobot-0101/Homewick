@@ -196,7 +196,7 @@ export class SafeOutput {
   constructor(
     private readonly check: (text: string) => Verdict,
     private readonly emit: (delta: string) => void,
-    private readonly stream: boolean,
+    readonly stream: boolean,
   ) {}
 
   get shown(): string {
@@ -221,7 +221,7 @@ export class SafeOutput {
     this.pending = this.pending.slice(cut);
   }
 
-  /** A short piece of model text shown outside the reply (a pick card's "why"): passes the same output check. */
+  /** A short piece of model text shown outside the reply (a pick card's "why", a child's action label): passes the same output check. */
   allows(text: string): boolean {
     return this.check(text).outcome !== 'block';
   }

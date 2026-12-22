@@ -751,11 +751,13 @@ All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md]
   - confirmed actions run only from `POST /api/assistant/pending/:id/confirm`, claimed atomically.
 - **Safeguarding** (`safety/`): normalisation (confusables, leetspeak, spacing), core rules, admin rules, and checks on input, tool data and output.
   - Child replies are released only after the whole reply passes, every model call of the turn included (`SafeOutput`).
+  - A child's action chips and confirmation cards wait for the reply too, because their words are partly the model's. Each is
+    checked: a label that fails becomes a plain one, and a card that fails is not saved or shown.
 - **Streaming** (`chat.ts`):
   - only a member whose role is `admin` or `adult` is streamed to; any other role gets a child's rules (`isGrownUp`);
-  - every event passes one gate that looks up the session, role and Ember access again (`sameAudience`). When they have changed, the reply ends with an `error` event marked `discard`, the model call is stopped and the text is not stored;
+  - every event passes one gate that looks up the session, role and Ember access again (`sameAudience`). When they have changed, the reply ends with an `error` event marked `discard`, the model call is stopped and the text is not stored. The same check runs when a reply ends early, even if the person has left;
   - a comment line goes out every 5 seconds, so a proxy does not close a quiet connection, and the same check runs then;
-  - a provider that refuses to stream is asked again without it; one that answers a streamed request in one piece is read as one piece.
+  - a provider that refuses to stream is asked again without it; one that answers a streamed request in one piece is read as one piece. Which it is comes from how the body starts, not its label.
 - **Memory and personal settings** (`memory.ts`, `tools-memory.ts`, `ember-member.ts`); retention in `jobs.ts` (`pruneEmber`).
 - **Admin API** (`ember-admin.ts`, `usage.ts`) and the web pages in `web/src/features/ember-admin/`.
 - **Upgrade** (`upgrade.ts`): an existing 0.5 Anthropic key becomes a provider without being copied, and children start off.
