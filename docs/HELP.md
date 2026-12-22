@@ -133,6 +133,12 @@ simply ticked.
 **Signing out** with changes still waiting tells you first: they belong to
 you, so they go if you sign out.
 
+## "This page did not load"
+
+Your phone lost its connection while it was fetching that page, and trying a few
+times did not help. Check that you are online, then press **Try again**. If it
+says **Homewick has been updated**, **Try again** opens the new version.
+
 ## Wall display layouts
 
 Admins choose what the wall display shows in Settings → **Wall display**.

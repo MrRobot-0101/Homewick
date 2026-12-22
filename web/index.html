@@ -45,9 +45,22 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
     <title>Homewick</title>
+    <style>
+      /* Shown only if the app has not started after a while. Written here because its own styles may be missing too. */
+      #starting { visibility: hidden; animation: starting 0s 8s forwards; position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; padding: 1.5rem; text-align: center; font: 1.125rem/1.5 system-ui, sans-serif; color: #1d2a24; background: #f5f1e8; }
+      #starting p { max-width: 26rem; margin: 0; }
+      #starting a { padding: 0.75rem 1.5rem; color: inherit; font-weight: 600; }
+      :root[data-theme='dark'] #starting { color: #f5f1e8; background: #0e1813; }
+      @keyframes starting { to { visibility: visible; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="starting">
+        <p>Homewick has not opened yet. Check this device is online, and that the Homewick server is running.</p>
+        <a href="">Try again</a>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

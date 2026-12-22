@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
@@ -6,6 +6,7 @@ import { BadgePercent, CalendarDays, Heart, Lightbulb, RefreshCw, Settings2, Spa
 import type { IsoDate } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { lazyPart } from '../../lib/lazyPart';
 import { IconButton, LoadingBlock, Page, SegmentedControl, toast, toastError } from '../../ui';
 import { ActionToastHost } from './actionToast';
 import { AddToCalendarSheet } from './AddToCalendarSheet';
@@ -26,8 +27,8 @@ import './local/local.css';
  * Mount points for the offers sections (owned by the offers work): one route and one default-exported
  * component each. Add a section by adding a line to SECTIONS and a <Route> below.
  */
-const ExclusiveOffers = lazy(() => import('./offers/ExclusiveOffers'));
-const FreeTickets = lazy(() => import('./offers/FreeTickets'));
+const ExclusiveOffers = lazyPart(() => import('./offers/ExclusiveOffers'));
+const FreeTickets = lazyPart(() => import('./offers/FreeTickets'));
 
 /** Discover's sections, in the family's order. `path` is relative to /discover. */
 const SECTIONS: { path: string; label: string; icon: ReactNode }[] = [

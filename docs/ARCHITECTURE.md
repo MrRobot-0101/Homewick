@@ -369,6 +369,29 @@ win over the environment.
   create a household with `POST /api/auth/setup`, and check it at phone
   (390×844) and desktop (1280×800) sizes.
 
+## When a file of the app fails to download
+
+A change of network or a restart of Homewick can lose a download. The page must not stay empty because of it.
+
+- **The app's own script** (`web/src/boot/`): a small separate script, first in the page, notices the failure
+  and reloads. It is a file with a hash in its name, never written into the page, so the security policy stays
+  as it is and a browser that has been here before already has it. It waits until `/api/health` answers, and
+  the pause grows with each reload (2, 5, 15 and 60 seconds, then 5 minutes). It does nothing once the app
+  has started. After 8 seconds `index.html` itself shows a short message and a **Try again** link; that needs
+  no script.
+- **Parts loaded when needed** (`lib/lazyPart.tsx`, rules in `lib/loadPart.ts`): use `lazyPart()` instead of
+  `React.lazy`. It tries four times over about seven seconds, then shows a message with **Try again**. A
+  wall display never gives up and never shows the message.
+- **Browsers that remember a failure.** Safari and older versions of Firefox can fail the same import again
+  without asking the server. If the server answers and the part still will not load, the page is reloaded once
+  (at most once in five minutes, with the wall display's own limit in `features/display/recovery.ts`), unless
+  a dialog is open, somebody is typing or they have moved to another page.
+- **A part that went with an old version.** If the page's own script is gone from the server too, there is a
+  new version, and `moveToNewVersion()` in `pwa/index.ts` goes to it through the usual update.
+- **A part inside a page** (`inside`, for the map): never reloads, because there may be a half-filled form
+  around it.
+- **Stylesheets** (`lib/styles.ts`): asked for again without a reload.
+
 ## Offline saving (the outbox)
 
 The installed app opens offline with the last answers the service worker kept. Everyday changes made

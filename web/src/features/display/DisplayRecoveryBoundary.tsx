@@ -1,10 +1,8 @@
 import { Component, useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { displayServerHealthy, recoveryAllowed } from './recovery';
+import { reloadToRecover } from './recovery';
 
-const RECOVERY_KEY = 'homewick:display-recovery';
-
-/** A failed lazy import or panel render must not unmount the whole application. */
+/** A failed panel render must not unmount the whole application. */
 export class DisplayRecoveryBoundary extends Component<{ children: ReactNode; kiosk: boolean }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -21,17 +19,7 @@ function RecoveryScreen({ kiosk }: { kiosk: boolean }) {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = async () => {
-      try {
-        const last = Number(sessionStorage.getItem(RECOVERY_KEY) || 0);
-        if (recoveryAllowed(last, Date.now()) && await displayServerHealthy() && !disposed) {
-          // Persist before reloading so a persistent rendering failure cannot spin.
-          sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
-          window.location.reload();
-          return;
-        }
-      } catch {
-        // Storage blocked: keep the manual recovery button available rather than loop.
-      }
+      if (await reloadToRecover(() => !disposed)) return;
       if (!disposed) timer = setTimeout(() => void attempt(), 60_000);
     };
     timer = setTimeout(() => void attempt(), 30_000);
