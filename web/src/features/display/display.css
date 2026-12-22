@@ -634,7 +634,8 @@
 .wd--compact .wd-bins__notes { grid-column: 1 / -1; }
 .wd-bins__after { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wd-bins.is-urgent { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.wd-bins.is-urgent .wd-bins__icon { background: var(--accent); color: var(--text-on-accent); animation: wd-breathe 5s ease-in-out infinite; }
+/* Three pulses when the bins become urgent, then still: a loop would keep the screen redrawing for most of a day. */
+.wd-bins.is-urgent .wd-bins__icon { background: var(--accent); color: var(--text-on-accent); animation: wd-breathe 5s ease-in-out 3; }
 .wd-bins.is-urgent .wd-bins__sub,
 .wd-bins.is-urgent .wd-bins__after { color: var(--text-2); }
 
@@ -1078,10 +1079,12 @@
 }
 .wd--night .wd-dim { opacity: 0.42; }
 .wd--night[data-idle='0'] .wd-dim { opacity: 0.12; transition-duration: 0.5s; }
-/* Night: slower, quieter motion. */
-.wd--night .wd-bins.is-urgent .wd-bins__icon { animation-duration: 10s; }
+/* Night: slower, quieter motion. (The photos' slower fade is set in Photos.tsx, which also times when the old photo goes.) */
+.wd--night .wd-bins.is-urgent .wd-bins__icon { animation: none; }
 .wd--night .wd-idea { animation-duration: 3s; }
-.wd--night .wd-photos { --fade: 3600ms !important; }
+/* The night clock: nothing but the time on black, under the dimming layer above. */
+.wd--resting { background: rgb(var(--scrim)); }
+.wd--resting::before { display: none; }
 
 .wd-preview {
   position: relative;

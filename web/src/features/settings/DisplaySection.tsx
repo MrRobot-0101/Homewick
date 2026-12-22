@@ -185,9 +185,11 @@ interface LookDraft {
   nightStart: string;
   nightEnd: string;
   slideshowSeconds: string;
+  photoMovement: boolean;
+  nightView: 'board' | 'clock';
   dinnerRollover: string;
 }
-const toLook = (d: DisplaySettings): LookDraft => ({ theme: d.theme, palette: d.palette ?? null, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: String(d.slideshowSeconds), dinnerRollover: d.dinnerRollover ?? '20:00' });
+const toLook = (d: DisplaySettings): LookDraft => ({ theme: d.theme, palette: d.palette ?? null, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: String(d.slideshowSeconds), photoMovement: d.photoMovement === true, nightView: d.nightView ?? 'board', dinnerRollover: d.dinnerRollover ?? '20:00' });
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Light, dark, or dark during the night hours: a display's own scheme choices. */
@@ -213,7 +215,7 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
     e.preventDefault();
     if (invalid) return;
     update.mutate(
-      { display: { theme: d.theme, palette: d.palette, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: seconds, dinnerRollover: d.dinnerRollover } },
+      { display: { theme: d.theme, palette: d.palette, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: seconds, photoMovement: d.photoMovement, nightView: d.nightView, dinnerRollover: d.dinnerRollover } },
       {
         onSuccess: (saved) => {
           draft.replace(toLook(saved.display));
@@ -254,12 +256,24 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
               </label>
             </div>
           </FormGroup>
+          <Switch
+            checked={d.nightView === 'clock'}
+            onChange={(v) => draft.set({ nightView: v ? 'clock' : 'board' })}
+            label="Show only the clock at night"
+            description="A dim clock on a black screen, and the bins when they need putting out. Touch the screen to see the board for a minute."
+          />
           <Field label="Slideshow speed" error={secondsError}>
             <span className="set-inline">
               <TextInput className="set-short" type="number" inputMode="numeric" min={5} max={600} step={1} value={d.slideshowSeconds} onChange={(e) => draft.set({ slideshowSeconds: e.target.value })} />
               <span className="muted">seconds per photo</span>
             </span>
           </Field>
+          <Switch
+            checked={d.photoMovement}
+            onChange={(photoMovement) => draft.set({ photoMovement })}
+            label="Gentle photo movement"
+            description="Photos slowly drift and zoom. This keeps the screen working all day, so leave it off for a Raspberry Pi or a tablet."
+          />
           <Field label="Dinner panel shows tomorrow from" error={dinnerError}>
             <TextInput className="set-short" type="time" value={d.dinnerRollover} onChange={(e) => draft.set({ dinnerRollover: e.target.value })} />
           </Field>

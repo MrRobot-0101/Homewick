@@ -155,7 +155,7 @@ done
 
 exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
   --disable-session-crashed-bubble --disable-features=Translate \
-  --check-for-update-interval=31536000 \
+  --check-for-update-interval=31536000 --force-prefers-reduced-motion \
   "$URL/display"
 ```
 
@@ -173,13 +173,20 @@ done
 
 exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
   --disable-session-crashed-bubble --disable-features=Translate \
-  --check-for-update-interval=31536000 \
+  --check-for-update-interval=31536000 --force-prefers-reduced-motion \
   "$URL"
 ```
 
 ```sh
 chmod +x /home/pi/homewick-kiosk.sh
 ```
+
+`--force-prefers-reduced-motion` tells Homewick to keep photos and icons still,
+which leaves the Pi idle most of the time. Photos still fade from one to the
+next. If your display already runs with an older copy of this script, add it to
+the line that starts Chromium. Leave it out if you want **Gentle photo movement**
+(see [Choosing what it shows](#choosing-what-it-shows)): with it, that setting
+does nothing.
 
 On older Raspberry Pi OS releases the browser's command is `chromium-browser`
 rather than `chromium`.
@@ -243,7 +250,7 @@ service sees to that), and the kiosk script waits for it.
 ### 6. Switch the screen off overnight (optional)
 
 Homewick dims the picture at night (see below) but does not turn the monitor's
-backlight off. If you would like it completely dark, add these to your own
+backlight off, even with a black screen. If you would like it completely dark, add these to your own
 crontab (`crontab -e`, without `sudo`) — the screen's name is whatever
 `wlr-randr` lists:
 
@@ -322,6 +329,11 @@ The slideshow shows your favourites first and, if there is room, mixes in
 other photos, leaning towards recent ones. To make a photo a favourite, open
 it in its album and tap the heart, **Show on the wall display**.
 
+Each display gets up to 200 photos at a time and shows them all before any
+comes round again. It gets a new choice about every six hours. With 200
+favourites or more, only favourites are shown. A photo you add, delete or make
+private is taken into account straight away.
+
 **Pinned lists.** Choose which lists stay up on the display. The shopping
 list is the usual one.
 
@@ -330,18 +342,33 @@ list is the usual one.
 - **Theme** — Light, Dark, or Auto (light in the daytime, dark during the
   night hours below).
 - **Night dimming** — the two times between which the display dims.
-- **Photo slideshow** — how long each photo stays up, from 5 seconds to 10
+- **Show only the clock at night** — a dim clock on black during those hours,
+  instead of the dimmed board. Off unless you switch it on.
+- **Slideshow speed** — how long each photo stays up, from 5 seconds to 10
   minutes.
+- **Gentle photo movement** — photos slowly drift and zoom while they are up.
+  Off unless you switch it on, because it keeps the screen working all day. A
+  device set to reduce motion keeps its photos still whatever you choose here.
 
 ## Night dimming
 
 Between the **From** and **Until** times (21:30 and 06:30 unless you change
-them) the display dims right down so it is not glaring in a dark house, and
-the slideshow and animations slow to a gentle pace. Touch the screen and it
-brightens for a few seconds so you can read it, then settles again.
+them) the display dims right down so it is not glaring in a dark house. The
+photo slideshow and the ideas come down until morning, nothing moves, and the
+rest of the board has the room. Touch the screen and it brightens for a few
+seconds so you can read it, then settles again.
+
+For a darker screen, switch on **Show only the clock at night** in **Settings →
+Wall display**. The display then shows a dim clock on black. The bins appear
+under it while they need putting out. Touch the screen, or press a key, to see
+the whole board for a minute.
+
+When the night hours end, the display gets everything afresh and the photos
+come back. **Preview display** always shows the whole board, photos included.
 
 The dimming is done by Homewick darkening the picture; it cannot change the
-screen's own backlight. For a completely dark screen overnight use the
+screen's own backlight. On most screens a black picture saves work for the
+device but little electricity. For a completely dark screen overnight use the
 device's own schedule — see step 6 of the Raspberry Pi section, or a
 tablet's bedtime / Do Not Disturb settings.
 
@@ -380,8 +407,11 @@ visitors can touch it.
   Ember's flame stays still there, because its animation kept the screen
   redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
-  once and only checks for them every 5 minutes as a safety net. Without the live
-  connection it checks as often as each panel needs (as often as every minute).
+  once and only checks for them every 5 minutes as a safety net, or every 30
+  minutes at night. Without the live connection it checks as often as each panel
+  needs (as often as every minute).
+- **Photo sizes.** The display loads a smaller copy of each photo when that is
+  sharp enough for the panel, and the full-screen copy when it is not.
 
 - **It looks after itself.** The display keeps itself up to date as things
   change, reloads itself quietly in the small hours and when a new version of

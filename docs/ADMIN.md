@@ -68,8 +68,9 @@ display's name). Each display can differ from the others:
     can't ask for it.
 
 The rest of the page applies to every display: **Look and timing** (theme,
-night dimming, slideshow speed, and **Dinner panel looks ahead from**, which
-is 20:00 to begin with), **Panels** and **Pinned lists**.
+night dimming, the night clock, slideshow speed, photo movement, and **Dinner
+panel shows tomorrow from**, which is 20:00 to begin with), **Panels** and
+**Pinned lists**.
 
 A wall display never gets anything private: no money, no surprise presents,
 no adults-only areas, no vet notes, no exact locations. The home address is

@@ -2,7 +2,7 @@
  * Kiosk behaviour for an always-on wall panel: theme, wake lock, idle cursor,
  * burn-in protection, self-reload, offline detection, fullscreen.
  */
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiRequestError } from '../../lib/api';
 import type { PaletteId } from '@homewick/shared';
@@ -19,11 +19,15 @@ export interface DisplayContext {
   u: number;
   mode: DisplayMode;
   night: boolean;
+  /** A paired display in its night hours: no slideshow or ideas, and fewer checks. A preview shows the whole board at any hour. */
+  quiet: boolean;
+  /** The night clock is up: only a dim clock on black (and the bins, while they need putting out). */
+  resting: boolean;
   /** Element overlays (the "who did it?" chooser) are portalled into, so they inherit the display's type scale. */
   host: HTMLElement | null;
 }
 
-export const DisplayCtx = createContext<DisplayContext>({ u: 10, mode: 'portrait', night: false, host: null });
+export const DisplayCtx = createContext<DisplayContext>({ u: 10, mode: 'portrait', night: false, quiet: false, resting: false, host: null });
 export const useDisplay = (): DisplayContext => useContext(DisplayCtx);
 
 /* ───────── Viewport → mode + unit ───────── */
@@ -167,6 +171,34 @@ export function useIdle(ref: RefObject<HTMLElement>, ms = 5000): void {
       delete el.dataset.idle;
     };
   }, [ref, ms]);
+}
+
+/* ───────── Waking the night clock ───────── */
+
+/**
+ * `woken` is true for `ms` after a touch or a key press while `active` (the night clock is up). `wake` belongs on the
+ * root element's onClick: it answers the finished tap, not its start, so the board only comes up under the finger once
+ * there is nothing left of the tap to land on it.
+ */
+export function useWoken(active: boolean, ms = 60_000): { woken: boolean; wake: () => void } {
+  const [woken, setWoken] = useState(false);
+  const timer = useRef<number>();
+  const wake = useCallback(() => {
+    if (!active) return;
+    setWoken(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setWoken(false), ms);
+  }, [active, ms]);
+  useEffect(() => {
+    if (!active) return;
+    window.addEventListener('keydown', wake);
+    return () => {
+      window.removeEventListener('keydown', wake);
+      window.clearTimeout(timer.current);
+      setWoken(false);
+    };
+  }, [active, wake]);
+  return { woken: active && woken, wake };
 }
 
 /* ───────── Burn-in protection ───────── */
