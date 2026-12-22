@@ -24,7 +24,8 @@ sheet. If you are still on `http://…:4000`, do the
 [HTTPS section of INSTALL.md](INSTALL.md#https-needed-for-phones) first, and
 set `PUBLIC_URL` so that the links and QR codes Homewick makes use the secure
 address. Without `https://` you can still use Homewick in the phone's browser on
-your home network, but not those features.
+your home network, but not those features, and others on the network could read
+your PIN and sign-in.
 
 If you use Tailscale for HTTPS, install the Tailscale app on each phone and
 sign it in before going any further.

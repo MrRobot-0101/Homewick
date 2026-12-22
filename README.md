@@ -143,7 +143,8 @@ first person becomes the admin. The page asks for a setup code, which Homewick p
 Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
 file next to `compose.yaml`; [.env.example](.env.example) lists them.
 
-Phones need an `https://` address to install the app and receive notifications. Tailscale, Caddy and other
+**Set up an `https://` address first if you can.** Over plain `http://`, others on your network could read PINs
+and sign-ins, and phones cannot install the app or receive notifications. Tailscale, Caddy and other
 ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
 boxes, running without Docker, and running from source with Node.js 22.
 

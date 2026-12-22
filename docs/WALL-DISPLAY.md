@@ -99,6 +99,10 @@ display at home can use Homewick's local address instead
 (`http://raspberrypi.local:4000`). If the display runs on the very computer
 that runs Homewick, use `http://localhost:4000`.
 
+Use the `https://` address if the display can reach it. Over plain `http://`
+between two devices, others on your network could read what the display shows
+and any PIN typed on it.
+
 One difference: over `https://` (or `localhost`) Homewick can ask the device to
 keep its screen awake. Over a plain `http://` address it cannot, so make sure
 the device's own settings stop the screen sleeping — the instructions below

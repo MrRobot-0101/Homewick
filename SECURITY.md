@@ -17,7 +17,8 @@ Only the latest release gets security fixes. Update with
 
 ## Keeping an installation safe
 
-- Use an `https://` address and give every adult a PIN.
+- Use an `https://` address and give every adult a PIN. On a plain `http://` address, others on your network
+  could read PINs and sign-ins (see [docs/SECURITY.md](docs/SECURITY.md#plain-http-addresses)).
 - Keep invite and wall-display links to yourselves.
 - Prefer a private network such as Tailscale to opening Homewick to the whole internet.
 - Keep backups somewhere other than the server (see [docs/BACKUP.md](docs/BACKUP.md)).

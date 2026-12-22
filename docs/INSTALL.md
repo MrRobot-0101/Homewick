@@ -99,6 +99,12 @@ image is about 300 MB bigger. See
 
 ### 3. Open it
 
+**We recommend setting up `https://` first.** Follow
+[HTTPS](#https-needed-for-phones) below, then open Homewick at the `https://`
+address and carry on here. PINs and sign-ins are then private from the start,
+and phones do not have to sign in again at a new address later. You can also
+start on the plain address and add `https://` afterwards.
+
 On any device on the same network, open `http://<name-or-address>:4000` — for
 a Raspberry Pi with the default name that is `http://raspberrypi.local:4000`.
 You should see "Welcome to Homewick". Fill it in, choosing a PIN, and you are the
@@ -217,8 +223,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now homewick
 ```
 
-Homewick now starts on boot and restarts if it ever stops. Open
-`http://<name-or-address>:4000`.
+Homewick now starts on boot and restarts if it ever stops. Set up
+[HTTPS](#https-needed-for-phones) first if you can, then open Homewick at that
+address. The plain address, `http://<name-or-address>:4000`, works too.
 
 ```sh
 systemctl status homewick     # is it running?
@@ -250,15 +257,22 @@ set -a; . ./.env; set +a; npm start
 
 ## HTTPS: needed for phones
 
-Up to here Homewick is on a plain `http://` address. That is fine on a laptop,
-but phones insist on a secure `https://` address before they will:
+Up to here Homewick is on a plain `http://` address. It works, but nothing sent
+to it is encrypted: someone else on your network with the right tools could
+read PINs as they are typed, and copy a sign-in and use it as their own. That
+is true on a laptop and a wall display as well as a phone. See
+[SECURITY.md](SECURITY.md#plain-http-addresses).
+
+Phones also insist on a secure `https://` address before they will:
 
 - **install Homewick as an app** (rather than a mere bookmark),
 - **show notifications**,
 - **share location**, for "time to leave" and place reminders,
 - **receive photos from the share sheet**.
 
-So HTTPS is not an optional extra — plan to do one of the following.
+So do one of the following first, before you choose PINs and add phones. If you
+are already using the plain address, it keeps working, and you can move at any
+time.
 
 ### Option 1: Tailscale (easiest, and private)
 
@@ -311,9 +325,10 @@ Two things to know:
   subscribe to Homewick's calendar feed through a Tailscale-only address. See
   [PHONES.md](PHONES.md#seeing-homewick-events-in-google-calendar) for ways
   round it.
-- A wall display on the home network does not need Tailscale; it can keep
-  using the plain `http://…:4000` address. See
-  [WALL-DISPLAY.md](WALL-DISPLAY.md).
+- A wall display is safest on the `https://` address too, with Tailscale
+  installed on it. If it cannot run Tailscale, it can keep using the plain
+  `http://…:4000` address, but others on your network could then read what it
+  shows and any PIN typed on it. See [WALL-DISPLAY.md](WALL-DISPLAY.md).
 
 ### Option 2: Caddy with your own domain
 
@@ -446,7 +461,9 @@ sudo systemctl restart homewick   # Node.js route
 Open Homewick through that address from then on. A phone signed in at the old
 `http://…:4000` address will need signing in again at the new one, because
 browsers treat them as different sites — an invite from **Settings → Family**
-is the quickest way.
+is the quickest way. Once everyone has moved, remove the old entries in
+**Settings → Trusted devices** and choose new PINs
+([why](SECURITY.md#plain-http-addresses)).
 
 ## Ports
 

@@ -12,8 +12,9 @@
 # called "hearth")? Keep using that file: updating never needs a new one. To
 # switch to this one, first follow "Switching to the 0.8.7 compose.yaml" in
 # docs/INSTALL.md, so your existing volumes are used, not new empty ones.
-# Phones need HTTPS to install the app, get notifications and share location:
-# see docs/INSTALL.md (Tailscale is the easiest private option).
+# Set up HTTPS first if you can: over plain http, others on your network could
+# read PINs and sign-ins, and phones can't install the app, get notifications or
+# share location. See docs/INSTALL.md (Tailscale is the easiest private option).
 
 services:
   homewick:
