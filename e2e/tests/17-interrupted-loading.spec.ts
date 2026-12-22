@@ -79,7 +79,15 @@ test('a page waits for the server to come back before it reloads', async ({ gate
   const { page } = await newDevice({ through: gateway });
   const own = await ownFile(gateway.url, 'js');
   const script = await drop(page, own, 1);
-  page.once('requestfailed', () => gateway.become('502'));
+  // The server goes away once the small script is there: without that, only the "Try again" link is left.
+  const helper = page.waitForEvent('requestfinished', (request) => boot.test(request.url()));
+  await page.route(own, async (route) => {
+    if (script.tries === 0) {
+      await helper;
+      gateway.become('502');
+    }
+    await route.fallback();
+  });
   await page.goto('/');
   await page.waitForTimeout(6_000);
   expect(script.tries).toBe(1);
