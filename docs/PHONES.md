@@ -36,8 +36,28 @@ Everything here is under **Settings → Family**, and needs a family admin.
 
 ### Someone who will use their own phone
 
-The quickest way is an invite, which adds the person and sets up their phone in
-one go:
+For a grown-up, one screen does it all:
+
+1. Under **People**, choose **Add a grown-up**, type their name and confirm with
+   your PIN. Homewick shows a QR code and a link for them.
+2. Point their phone's camera at the code, or send them the link. On an
+   `https://` address there is also a **Share link…** button on most phones.
+3. On their phone they choose a PIN (6 to 12 digits) and tap **Join the family**.
+   It then says **Waiting for approval**.
+4. Your screen shows that their phone is asking. Check it is theirs, choose
+   **Approve** and confirm with your PIN. Their phone opens Homewick, signed in
+   as them, and your screen says they are in.
+
+You can close your screen before they are done. Approve their phone later in
+**Settings → Trusted devices**, under **Waiting for you**. If you turn a phone
+down because you don't know it, choose **Make a new link**: they choose a new PIN
+with it.
+
+The phone icon next to anyone in the list opens the same screen, for a new phone
+or a child's first one.
+
+To let someone type their own name, or to invite a child who has a phone, make
+an invite instead:
 
 1. Under **Invite a phone**, choose **Create an invite**.
 2. Choose who it is for:
@@ -47,8 +67,7 @@ one go:
      a PIN on their own phone. Grown-ups must have a PIN; a child's is optional
      unless your household asks for one.
    - A person already in the list — to sign in someone you have already added,
-     or to set up a new phone for them. Tapping the phone icon next to their
-     name makes the same invite.
+     or to set up a new phone for them. This is the same as the phone icon.
 3. Press **Create invite** and confirm with your PIN. Homewick shows a QR code
    and a link. Point the phone's camera at the code, or send the link by
    message.

@@ -53,6 +53,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; a map leaves the form around it alone; a wall display keeps trying and shows no error |
 | `18-pin-for-important-changes` | Turning nightly backups off, and letting a wall display show more areas, ask for the admin's PIN; Cancel changes nothing; turning backups on and showing fewer areas ask for nothing |
 | `19-backup-passphrase` | An admin protects backups with a passphrase and must say they have kept the recovery key, which is the only thing on the printed page and stays up while the server can't be reached; the next backup is encrypted; changing the passphrase marks older backups; switching it off makes readable backups again; the page fits a phone. Restoring a protected backup from Settings asks for its passphrase or recovery key, a wrong one changes nothing, and Homewick comes back by itself with the restored data and the same passphrase setting |
+| `24-add-a-grown-up` | From one screen an admin adds a grown-up, sees their phone ask, approves it with the PIN and sees them signed in; a wrong PIN lets nothing in; typing the same name again offers their link; after a phone is turned down, the new link has the person choose a new PIN |
 
 ## What is not covered
 

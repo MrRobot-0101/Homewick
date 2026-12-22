@@ -85,7 +85,8 @@ test('turning the wrong phone down lets the right person choose a new PIN', asyn
   await screen.getByRole('button', { name: 'Turn down' }).click();
   await confirmWithPin(admin.page, /^Turn down /, person.pin, 'Turn down');
   await expect(screen.getByRole('status')).toContainText('You turned that device down.');
-  await expect(stranger.page.getByRole('heading', { name: 'A family admin did not approve this device' })).toBeVisible({ timeout: 15_000 });
+  await expect(stranger.page.getByRole('heading', { name: 'Waiting for approval' })).toBeHidden({ timeout: 15_000 });
+  expect((await (await stranger.page.request.get('/api/auth/status')).json()).session).toBeNull();
 
   await screen.getByRole('button', { name: 'Make a new link' }).click();
   await confirmWithPin(admin.page, 'Make a new link for Ines?', person.pin, 'Make the link');

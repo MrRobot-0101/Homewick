@@ -197,7 +197,7 @@ function JoinProgress({ member, choosesPin, link, onJoined, onNewLink, making }:
       withParentPin(
         {
           title: approve ? `Approve ${d.device}?` : `Turn down ${d.device}?`,
-          body: approve ? `Approve only if ${member.name} is holding it.` : 'It won’t be able to sign in.',
+          body: approve ? `Approve only if this is ${member.name}’s own phone, tablet or computer.` : 'It won’t be able to sign in.',
           confirmLabel: approve ? 'Approve' : 'Turn down',
           danger: !approve,
         },
@@ -234,7 +234,7 @@ function JoinProgress({ member, choosesPin, link, onJoined, onNewLink, making }:
         </>
       )}
       <p className="set-join__status" role="status" tabIndex={-1} ref={line}>
-        {step.is === 'waiting' || step.is === 'opening' ? <Spinner size={18} /> : joined ? <Check size={20} aria-hidden /> : <Smartphone size={20} aria-hidden />}
+        <span aria-hidden>{step.is === 'waiting' || step.is === 'opening' ? <Spinner size={18} /> : joined ? <Check size={20} /> : <Smartphone size={20} />}</span>
         <span>{STATUS_LINE[step.is](member.name)}</span>
       </p>
       {waiting.length > 0 && (
