@@ -25,6 +25,7 @@ const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..
 const PASSPHRASE = 'copper kettle windy harbour';
 const PHOTO = path.join('photos', 'album1', 'p1.original.jpg');
 const SECRET_LIST = 'Surprise party for Granny';
+const EARLIER_PASSPHRASE = expect.stringMatching(/^New backups will use the passphrase and recovery key that were in use when this backup was made\./);
 
 const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
@@ -397,9 +398,10 @@ describe('restoring a protected backup', () => {
     const { source, recoveryKey, dataDir } = await made();
     const tar = path.join(tmp(), 'copy.tar.gz');
     expect(spawnSync('tar', ['czf', tar, '-C', source, '.']).status).toBe(0);
-    for (const [from, typed] of [[source, PASSPHRASE], [tar, recoveryKey]] as const) {
+    // The first replaces data that can't be read, so nobody can tell which passphrase was in use; the second, the first.
+    for (const [from, typed, warnings] of [[source, PASSPHRASE, [EARLIER_PASSPHRASE]], [tar, recoveryKey, []]] as const) {
       const done = await restoreFiles({ source: from, dataDir, askPassphrase: answer('not it at all', typed) });
-      expect(done).toMatchObject({ members: 1, warnings: [] });
+      expect(done).toMatchObject({ members: 1, warnings });
       expect(listsIn(dataDir)).toContain(SECRET_LIST);
       expect(fs.readFileSync(path.join(dataDir, PHOTO), 'utf8')).toBe('the photo itself '.repeat(20_000));
       expect(fs.readFileSync(path.join(dataDir, 'attachments', 'empty.file'))).toHaveLength(0);
@@ -460,6 +462,38 @@ describe('restoring a protected backup', () => {
     const done = await restoreFiles({ source: path.join(h.backupDir, plain), dataDir: h.dataDir, askPassphrase: asked });
     expect(asked).not.toHaveBeenCalled();
     expect(done.warnings.join()).toMatch(/new ones will not be/);
+  });
+
+  it('says so when new backups will go back to a passphrase that has since been changed or switched off', async () => {
+    const h = await household();
+    await h.ctl.protect(PASSPHRASE);
+    const name = (await h.ctl.run('manual')).name!;
+    await stop(h.app);
+    const byHand = path.join(tmp(), 'copy');
+    fs.cpSync(h.dataDir, byHand, { recursive: true });
+    const restore = (source: string) => restoreFiles({ source, dataDir: h.dataDir, askPassphrase: answer(PASSPHRASE) });
+    const change = async (how: (ctl: typeof h.ctl) => unknown) => {
+      const app = await start(h.dataDir);
+      await how(backupControl(app));
+      await stop(app);
+    };
+    // Nothing has changed, so there is nothing to say.
+    expect((await restore(byHand)).warnings).toEqual([]);
+
+    await change((ctl) => ctl.protect('another passphrase entirely'));
+    const changed = await restore(byHand);
+    expect(changed.warnings).toEqual([EARLIER_PASSPHRASE]);
+    // What it says is so: the next backup opens with the first passphrase, and not with the one set since.
+    await change(async (ctl) => {
+      const header = (await readProtectedHeader(path.join(h.backupDir, (await ctl.run('manual')).name!)))!;
+      expect(await unlock(header, PASSPHRASE)).not.toBeNull();
+      expect(await unlock(header, 'another passphrase entirely')).toBeNull();
+    });
+    // Going back to the data that was replaced brings the later passphrase back, and says that too.
+    expect((await restore(changed.kept!)).warnings).toEqual([EARLIER_PASSPHRASE]);
+
+    await change((ctl) => ctl.unprotect());
+    expect((await restore(path.join(h.backupDir, name))).warnings).toEqual([EARLIER_PASSPHRASE]);
   });
 
   it('from the command line, reads the passphrase from what is piped in and never repeats it', async () => {

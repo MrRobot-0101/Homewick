@@ -155,21 +155,29 @@ async function decryptAll(staging: string, key: BackupKey, ignoreDamaged: boolea
   return warnings;
 }
 
-/** Was the data that has just been replaced set to protect its backups, when the restored data is not? */
-function stoppedProtecting(kept: string | null, dataDir: string): boolean {
-  const isProtected = (dir: string): boolean => {
+/** Which key the data in `dir` protects its backups with; null for none, undefined when that can't be told. */
+function protectionIn(dir: string): string | null | undefined {
+  const name = [DB_FILE_NAME, LEGACY_DB_FILE_NAME].find((n) => fs.existsSync(path.join(dir, n)));
+  if (!name) return null;
+  try {
+    const db = new Database(path.join(dir, name), { readonly: true, fileMustExist: true });
     try {
-      const db = new Database(path.join(dir, DB_FILE_NAME), { readonly: true, fileMustExist: true });
-      try {
-        return readProtection(db) !== null;
-      } finally {
-        db.close();
-      }
-    } catch {
-      return false; // no database there, or one that can't be opened: perhaps why there is a restore
+      return readProtection(db)?.id ?? null;
+    } finally {
+      db.close();
     }
-  };
-  return kept !== null && isProtected(kept) && !isProtected(dataDir);
+  } catch {
+    return undefined; // a damaged database, perhaps why there is a restore; or a setting that can't be read, which backups report
+  }
+}
+
+/** The key to new backups comes with the restored data. Say so unless it is the one that was in use until now. */
+function protectionWarning(kept: string | null, dataDir: string): string | null {
+  const before = kept === null ? null : protectionIn(kept);
+  const now = protectionIn(dataDir);
+  if (now && now !== before) return 'New backups will use the passphrase and recovery key that were in use when this backup was made. To use another, change it in Settings → Backups.';
+  if (now === null && before) return 'This backup is from before backups were protected with a passphrase, so new ones will not be. Set it again in Settings → Backups.';
+  return null;
 }
 
 async function check(staging: string, opts: RestoreFilesOptions): Promise<Pick<FilesRestored, 'members' | 'photos' | 'warnings'>> {
@@ -286,7 +294,8 @@ export async function restoreFiles(opts: RestoreFilesOptions): Promise<FilesRest
     const found = await check(staging, opts);
     const kept = swap(dataDir, staging);
     const warnings = [...damaged, ...found.warnings];
-    if (stoppedProtecting(kept, dataDir)) warnings.push('This backup is from before backups were protected with a passphrase, so new ones will not be. Set it again in Settings → Backups.');
+    const changed = protectionWarning(kept, dataDir);
+    if (changed) warnings.push(changed);
     return { ...found, kept, warnings };
   } finally {
     await fsp.rm(staging, { recursive: true, force: true });

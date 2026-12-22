@@ -201,6 +201,13 @@ Homewick can no longer test them.
 **Switching it off** makes new backups readable again. The protected ones still
 need their passphrase or recovery key.
 
+**Restoring a backup brings back the setting it was made with.** New backups then
+use the passphrase and recovery key from that time, even if you have changed them
+or switched protection off since. Or they are not protected, if they were not
+then. The restore command says when this has changed. Put it right in **Settings →
+Backups** straight away, above all if the old passphrase was lost or someone else
+knows it.
+
 If you go back to an older Homewick that doesn't have this setting, its new
 backups are not protected, and it doesn't list the protected ones. Restore a
 protected backup before you change to the older version.
@@ -276,8 +283,10 @@ something. If it is there, it must be in every backup: the database remembers
 that a receipt exists, but the receipt itself is in that folder.
 
 The database also holds things that should stay private: any Ticketmaster,
-Anthropic or DVLA keys entered in Settings, the token Homewick uses to talk to
-Home Assistant, the secret part of your calendar link,
+Anthropic or DVLA keys entered in Settings, your Google client secret and the
+access to each connected Google account, the token Homewick uses to talk to
+Home Assistant, the secret part of your calendar link, the addresses of calendars
+you subscribe to,
 everyone's sign-ins, and the keys Homewick uses to send notifications to your
 phones. **Treat a backup as carefully as you treat Homewick itself.**
 
@@ -494,25 +503,37 @@ For the Node.js route the script is the commands from
 
 ## If a backup is lost or stolen
 
-**If it was protected with a passphrase** and neither the passphrase nor the
-recovery key was with it, nobody can read it. Make a new copy on another disk,
-and you are done.
+**If every backup on the disk was protected with a passphrase**, and neither the
+passphrase nor the recovery key was with it, nobody can read them. Make a new
+copy on another disk, and you are done.
 
-**If it was not protected**, or the passphrase or recovery key was lost with it,
-act as if someone has read everything in it. They can't sign in to your Homewick
+**A disk you used before you set the passphrase probably also holds older,
+readable backups.** The weekly ones stay for about four weeks, and the ones made
+before an update can stay for months. Copies you made yourself are readable too.
+If you are not sure, work through the list.
+
+**If any of them was not protected**, or the passphrase or recovery key was lost
+with the disk, act as if someone has read everything in it. They can't sign in to your Homewick
 with it: a new phone or computer still has to be approved by an admin, and the
 backup holds nothing that passes for one of your devices. The rest of it needs
 some work, soonest first:
 
-- [ ] **Google.** Settings → Calendars → **Disconnect**, then connect again. If
-      Homewick isn't running, remove its access at
-      [myaccount.google.com/connections](https://myaccount.google.com/connections).
+- [ ] **Google.** Everyone who connected their own Google account does this:
+      Settings → Calendars → **Disconnect**. Then look at
+      [myaccount.google.com/connections](https://myaccount.google.com/connections)
+      and check that Homewick has gone. If it is still there, remove it: when
+      Homewick can't reach Google, or isn't running, the old access still works.
+      Then connect again.
 - [ ] **Home Assistant.** In your Home Assistant profile, under **Security →
       Long-lived access tokens**, delete the one Homewick uses. Create another
       and put it in Homewick.
 - [ ] **Keys you entered in Settings**, if you use any: your AI provider
       (Settings → Ember AI or Integrations), Ticketmaster (Integrations) and the
       DVLA (Vehicles). Cancel the old key on the provider's website, then enter a new one.
+- [ ] **The Google client secret**, if you set up Google Calendar with your own.
+      In Google Cloud, under **Clients**, make a new secret. Enter it under
+      Settings → Integrations → **Google Calendar**, then delete the old one in
+      Google Cloud.
 - [ ] **PINs.** Settings → Family: open each person and choose **Send a PIN reset
       link**, or set a child's PIN there. Change your own under Settings → Me. A
       PIN can be worked out from a backup, so if anyone uses the same number for
@@ -520,6 +541,10 @@ some work, soonest first:
 - [ ] **Private calendar links.** Settings → Private calendar links: make a new
       link for each one, and put it into the calendar apps that use it. The old
       links stop working at once.
+- [ ] **Calendars you subscribe to by a private address**, such as a Google
+      calendar's secret address or one from a school or club. Anyone who has the
+      address can read that calendar. Reset it where it came from, then put the
+      new address in Homewick under Settings → Calendars.
 - [ ] **Notifications.** On each phone, switch them off and on again under
       Settings → Notifications, so the details in the backup are no use.
 - [ ] **What was in the documents and photos.** Policy numbers, booking
@@ -612,6 +637,9 @@ sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /v
 - Open Homewick and check the calendar and a photo album look right.
 - Everything is as it was when the backup was taken. Anything added since then
   is gone.
+- If you [protect backups with a passphrase](#protecting-backups-with-a-passphrase),
+  new ones use the passphrase that was in use when this backup was made, not one
+  you set later. Change it in **Settings → Backups** if you need to.
 - Phones and wall displays that were signed in when the backup was taken are
   still signed in. Anyone added or invited after the backup needs inviting
   again.
