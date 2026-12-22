@@ -37,7 +37,10 @@ describe('the smart home buttons on a wall display', () => {
   it('are checked every 5 minutes while the live connection is up, and every minute without it', () => {
     renderToStaticMarkup(<HomePanel summary={{ ...summary, controls: true }} />);
     expect(every()).toBe(60_000);
+    // The panel draws again when the connection comes back.
     seen.live = true;
+    seen.asked = [];
+    renderToStaticMarkup(<HomePanel summary={{ ...summary, controls: true }} />);
     expect(every()).toBe(5 * 60_000);
     expect(controls()?.refetchIntervalInBackground).toBe(true);
   });
