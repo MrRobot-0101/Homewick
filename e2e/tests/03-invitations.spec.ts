@@ -73,3 +73,22 @@ test('an invite link works once', async ({ server, newDevice }) => {
   await second.page.goto(link);
   await expect(second.page.getByLabel('Your name')).toBeHidden();
 });
+
+test('an invite link opens however slowly its details arrive', async ({ server, newDevice }) => {
+  const admin = await newDevice();
+  const person = madeUpPerson();
+  await setUpHousehold(admin.page, server, person);
+  const link = await makeInviteLink(admin.page, person.pin, 'Child');
+  const { page } = await newDevice();
+  const refused: string[] = [];
+  page.on('response', (r) => void (r.status() === 401 && refused.push(new URL(r.url()).pathname)));
+  // Everything else the page asks for is answered first.
+  await page.route(/\/api\/auth\/invites\//, async (route) => {
+    await page.waitForTimeout(2_000);
+    await route.fallback();
+  });
+  await page.goto(link);
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  // Nor does it ask for anything that only somebody signed in may see.
+  expect(refused).toEqual([]);
+});
