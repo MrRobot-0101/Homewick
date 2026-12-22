@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, ExternalLink, Link2, ListChecks, Monitor, Moon, Plu
 import { PALETTES, type DisplayDeviceConfig, type DisplayLink, type DisplayPanel, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
-import { SWITCHABLE_AREAS, useModuleEnabled } from '../../shell/areas';
+import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
 import { Button, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SegmentedControl, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { formatDistanceToNowStrict } from 'date-fns';
 import './devices.css';
@@ -104,7 +104,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
         ) : (
           <ul className="set-rows">
             {links.data.map((link) => (
-              <li key={link.id} className="set-row">
+              <li key={link.id} className="set-row set-row--stack">
                 <span className="set-row__icon">
                   <Tv size={20} />
                 </span>
@@ -114,7 +114,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                   </div>
                   <div className="set-row__meta">
                     <span className="set-meta">
-                      {link.lastSeenAt ? `Last seen ${formatDistanceToNowStrict(new Date(link.lastSeenAt))} ago` : link.sessions ? 'Paired' : 'Not opened on a screen yet'}
+                      {link.lastSeenAt ? `Last seen ${formatDistanceToNowStrict(new Date(link.lastSeenAt))} ago` : link.sessions ? 'Paired' : 'No screen is using this'}
                     </span>
                     <span className="set-meta">Added {format(new Date(link.createdAt), 'd MMMM yyyy')}</span>
                     {layoutName(link.config?.layoutId) ? (
@@ -126,9 +126,9 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                   </div>
                 </div>
                 <div className="set-row__actions">
-                  <IconButton label={`Pair a screen as ${link.name}`} onClick={() => setPairingTo(link)}>
-                    <Link2 size={18} />
-                  </IconButton>
+                  <Button size="sm" icon={<Link2 size={16} />} aria-label={`Pair new screen as ${link.name}`} onClick={() => setPairingTo(link)}>
+                    Pair new screen
+                  </Button>
                   <IconButton label={`Set up ${link.name}`} onClick={() => setConfiguring(link)}>
                     <Settings2 size={18} />
                   </IconButton>
@@ -288,7 +288,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   const [allowTicks, setAllowTicks] = useState(start.allowTicks);
   const [allowStepUp, setAllowStepUp] = useState(start.allowStepUp);
   const [more, setMore] = useState(Boolean(start.areas) || !start.allowStepUp);
-  const onAreas = SWITCHABLE_AREAS.filter((a) => enabled(a.module) && !a.neverOnDisplay);
+  const onAreas = DISPLAY_AREAS.filter((a) => enabled(a.module));
 
   const save = useMutation({
     mutationFn: () =>
@@ -372,7 +372,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
               checked={allowStepUp}
               onChange={setAllowStepUp}
               label="Allow things that need a PIN"
-              description="Medicines, money and restricted controls, with a PIN."
+              description="A pet’s medicine and light scenes. Never money or people’s medicines."
             />
             <Switch
               checked={areas === null}

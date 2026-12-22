@@ -46,7 +46,7 @@ sign in on it, and it cannot change settings or approve anything.
    `DDSZ-HXQN`. It works once, for ten minutes.
 3. On your own phone or computer, go to **Settings → Trusted devices** and
    choose **Pair a wall display** (or **Settings → Wall display → Pair a
-   display**). Type the code, give the display a name ("Kitchen tablet") and
+   wall display**). Type the code, give the display a name ("Kitchen tablet") and
    confirm with your PIN.
 4. The screen moves on by itself and shows the display. Its everyday address is
    your Homewick address followed by `/display`.
@@ -75,11 +75,29 @@ start.homewick.app keeps nothing about your household. Only someone with
 your PIN can pair a screen, and a paired screen only shows the family
 dashboard. Self-hosted Homewick pairs with its own code, as above.
 
-To give a second screen the same set-up, use the link icon next to that
-display in **Settings → Wall display** and pair the new screen to it.
+To give a second screen the same set-up, choose **Pair new screen** next to
+that display in **Settings → Wall display** and type the code the new screen
+shows.
+
+### Replacing a screen
+
+A broken or old tablet can be replaced on Free: you don't need Plus. In
+**Settings → Wall display**, choose **Pair new screen** next to the display
+and type the code the new screen shows. It takes on the same name and set-up.
+If you still have the old screen, remove it in **Settings → Trusted
+devices**.
+
+Free includes one wall display, and a display keeps its place after its
+screen is removed in Trusted devices. So if you choose **Pair a wall
+display**, Homewick offers **Use the new screen as "Kitchen"** (or whatever
+yours is called). To start afresh instead, remove the display in **Settings →
+Wall display** first.
+
+### Removing a screen
 
 To stop a screen showing Homewick, remove it in **Settings → Trusted
-devices** (or remove its settings in **Settings → Wall display**). It goes
+devices** (this keeps its name and set-up, ready for a new screen), or remove
+the display in **Settings → Wall display** (this removes them too). It goes
 blank straight away and has to be paired again. A paired screen stays paired as
 long as it is used at least once every 400 days.
 

@@ -40,10 +40,11 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
+| `09-pins-and-approvals` | A 12-digit PIN works at the wall display; a join request is readable and answerable on a phone; on Free a new screen takes over a removed one's place; pairing and set-up say what a display can do |
 
 ## What is not covered
 
-- Other browsers (Firefox, Safari) and phone-sized screens, other than the portrait wall display.
+- Other browsers (Firefox, Safari) and phone-sized screens, other than the portrait wall display and the pages in `09-pins-and-approvals`.
 - The installed web app and its service worker, push notifications, and offline use.
 - Photos, lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device, backups
   and restores, and upgrading from an older version.

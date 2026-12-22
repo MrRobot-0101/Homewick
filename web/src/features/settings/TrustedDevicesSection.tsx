@@ -13,6 +13,7 @@ import { claimStartCode } from '../../lib/startSite';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { PlusNotice, useLicence } from '../../lib/licence';
+import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
 import { SectionSubhead, SettingsSection } from './SettingsSection';
 import { ErrorNote, Notice, Panel, Pill, type Tone } from './components';
 import './devices.css';
@@ -209,20 +210,19 @@ function DeviceIcon({ d }: { d: TrustedDevice }) {
 }
 
 function RequestRow({ d, busy, onApprove, onReject }: { d: TrustedDevice; busy: boolean; onApprove: () => void; onReject: () => void }) {
+  const device = d.kind === 'display' ? 'A wall display' : d.device;
+  // The person first, where there is one; the device always shows too, as a name alone does not say what is asking.
+  const person = d.requestedBy && (d.joining ? `${d.requestedBy.name} wants to join as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'}` : `New device for ${d.requestedBy.name}`);
   return (
-    <li className="set-row">
+    <li className="set-row set-row--stack">
       <DeviceIcon d={d} />
       <div className="set-row__main">
         <div className="set-row__title">
-          <span>{d.kind === 'display' ? 'A wall display' : d.device}</span>
+          <span>{person ?? device}</span>
           <Pill tone="warning">Waiting</Pill>
         </div>
         <div className="set-row__meta">
-          {d.requestedBy && (
-            <span className="set-meta">
-              {d.joining ? `New: ${d.requestedBy.name}, joining as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'}` : `For ${d.requestedBy.name}`}
-            </span>
-          )}
+          {person && <span className="set-meta">{device}</span>}
           <span className="set-meta">Asked {format(new Date(d.requestedAt), "d MMM 'at' HH:mm")}</span>
           {where(d.network) && (
             <span className="set-meta" title={WHERE_NOTE}>
@@ -345,13 +345,17 @@ function RenameDialog({ d, onClose }: { d: TrustedDevice; onClose: () => void })
 
 /**
  * A parent types in the code a new device is showing. For a wall display it also gets display settings:
- * new ones called `name`, or an existing display's (`displayLink`).
+ * new ones called `name`, or an existing display's (`displayLink`, or the one chosen here when a new one
+ * would be over the edition's limit).
  */
-export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'display'; displayLink?: DisplayLink; onClose: () => void }) {
+export function PairDialog({ kind, displayLink: given, onClose }: { kind: 'member' | 'display'; displayLink?: DisplayLink; onClose: () => void }) {
   const formId = useId();
   const invalidate = useInvalidate();
   const [code, setCode] = useState('');
-  const [name, setName] = useState(displayLink?.name ?? '');
+  const [name, setName] = useState(given?.name ?? '');
+  const [replacing, setReplacing] = useState<DisplayLink | null>(null);
+  const displayLink = given ?? replacing;
+  const enabled = useModuleEnabled();
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const display = kind === 'display';
   // A new wall display (not a screen for existing display settings) counts towards the edition's limit.
@@ -359,13 +363,19 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
   const limit = display && !displayLink ? (licence.data?.limits.wallDisplays ?? null) : null;
   const links = useQuery({ queryKey: ['settings', 'display-links'], queryFn: () => api.get<DisplayLink[]>('/api/auth/display-links'), enabled: limit !== null });
   const atLimit = limit !== null && (links.data?.length ?? 0) >= limit;
+  // Offer only the display that stays on with this edition: a screen paired to any other would be paused.
+  const primaryId = licence.data?.admin?.primaryDisplayId;
+  const kept = links.data?.find((l) => l.id === primaryId) ?? links.data?.[0];
+
+  const shown = displayLink?.config?.areas ?? null;
+  const readable = ['Calendar', ...DISPLAY_AREAS.filter((a) => enabled(a.module) && (!shown || shown.includes(a.module))).map((a) => a.label)];
 
   const pair = useMutation({
     mutationFn: () =>
       withParentPin(
         {
           title: display ? 'Pair this wall display?' : 'Approve this device?',
-          body: display ? 'It shows the family dashboard only.' : 'It gets no admin permissions.',
+          body: display ? `Anyone near it can see: ${readable.join(', ')}. It never shows money or people’s medicines.` : 'It gets no admin permissions.',
           confirmLabel: display ? 'Pair' : 'Approve',
         },
         async (parentPin) => {
@@ -409,14 +419,35 @@ export function PairDialog({ kind, displayLink, onClose }: { kind: 'member' | 'd
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} variant="primary" loading={pair.isPending} disabled={atLimit || clean.length !== 8 || (display && !displayLink && !name.trim())}>
-            Continue
-          </Button>
+          {!atLimit && (
+            <Button type="submit" form={formId} variant="primary" loading={pair.isPending} disabled={clean.length !== 8 || (display && !displayLink && !name.trim())}>
+              Continue
+            </Button>
+          )}
         </>
       }
     >
       {atLimit ? (
-        <PlusNotice feature="displays.multiple">Free includes one wall display. Plus allows more.</PlusNotice>
+        <div className="set-form">
+          {kept && (
+            <>
+              <Notice tone="info" title="Replacing a screen is free">
+                The new screen takes on the name and set-up of “{kept.name}”. You don’t need Plus.
+              </Notice>
+              <Button
+                variant="primary"
+                block
+                onClick={() => {
+                  setName(kept.name);
+                  setReplacing(kept);
+                }}
+              >
+                Use the new screen as “{kept.name}”
+              </Button>
+            </>
+          )}
+          <PlusNotice feature="displays.multiple">Free includes one wall display. Plus allows more.</PlusNotice>
+        </div>
       ) : (
       <form id={formId} className="set-form" onSubmit={submit} noValidate>
         <p className="muted">

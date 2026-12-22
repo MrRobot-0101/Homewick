@@ -554,10 +554,10 @@ as long as their display link. `GET /api/auth/devices` lists sessions (admins:
 everyone's; others: their own) and `DELETE /api/auth/devices/:id` signs one out.
 
 **Step-up: identified actions on the wall display.** A wall display may tick
-off ordinary chores and list items anonymously. Anything sensitive (giving a
-medicine, anything with money, a restricted smart-home control) needs to know
-*who* is doing it. The person picks themselves on the display and types their
-PIN for that one action:
+off ordinary chores and list items anonymously. Anything sensitive needs to know
+*who* is doing it: today, giving a pet a medicine and running a light scene.
+(Money and people's medicines are refused to a display, PIN or not.) The person
+picks themselves on the display and types their PIN for that one action:
 
 1. The web app calls `POST /api/auth/step-up { memberId, pin }` → `StepUpGrant`
    `{ token, expiresAt, member }`. It works from any signed-in session (it is
