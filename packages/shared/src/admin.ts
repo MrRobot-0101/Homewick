@@ -155,6 +155,8 @@ export interface HomeRestore extends Pick<ManagedBackups, 'restoreAvailable' | '
 export interface BackupRestoreInput {
   name: string;
   parentPin: string;
+  /** Needed for a protected backup: its passphrase or its recovery key. `400 passphrase_required` without one, `403 wrong_passphrase` with another. */
+  passphrase?: string;
 }
 
 /** `parentPin`: the admin's own PIN, needed when `enabled` turns nightly backups off. */

@@ -57,13 +57,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import Database from 'better-sqlite3';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { backupPassphraseProblem, type BackupKind, type BackupOverview, type BackupProtectionSet, type BackupRestore, type BackupRun, type BackupSettings, type HomeRestore, type ManagedBackups, type RestoreTest } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration } from './types.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
-import { BACKUP_NAME, checkRestorable, clearOldRollbacks, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
+import { BACKUP_NAME, checkRestorable, clearOldRollbacks, openProtected, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import {
   DamagedFile,
@@ -1430,6 +1430,10 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
 
   app.get('/api/admin/backups', { config: { admin: true } }, async (): Promise<BackupOverview> => overview());
 
+  /** A line in the activity log, for admins. Never a passphrase, recovery key or PIN. */
+  const recordChange = (req: FastifyRequest, action: string, summary: string) =>
+    app.services.activity?.record({ module: 'admin', action, recordType: 'household', recordId: null, summary, url: '/settings/backups', actor: req, adminOnly: true });
+
   app.put('/api/admin/backups/settings', { config: { admin: true } }, async (req): Promise<BackupOverview> => {
     if (cloud) throw httpError(409, 'managed_by_cloud', 'Homewick Cloud makes a backup every day and keeps each for 7 days. This can’t be changed here.');
     const { parentPin, ...patch } = parse(settingsInput, req.body ?? {});
@@ -1440,18 +1444,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     const who = turnedOff ? app.homewickAuth.confirmParent(req, parentPin) : null;
     q.setSetting.run('settings', JSON.stringify(next));
     app.bus.publish('settings');
-    if (before.enabled !== next.enabled) {
-      app.services.activity?.record({
-        module: 'admin',
-        action: next.enabled ? 'backups-on' : 'backups-off',
-        recordType: 'household',
-        recordId: null,
-        summary: next.enabled ? 'Turned nightly backups on' : 'Turned nightly backups off',
-        url: '/settings/backups',
-        actor: req,
-        adminOnly: true,
-      });
-    }
+    if (before.enabled !== next.enabled) recordChange(req, next.enabled ? 'backups-on' : 'backups-off', next.enabled ? 'Turned nightly backups on' : 'Turned nightly backups off');
     if (who) alertAdmins('Nightly backups were turned off', `${who.name} turned them off. Homewick makes no new nightly backups until an admin turns them on again.`, `backups-off-${newId()}`, who.id);
     return overview();
   });
@@ -1466,7 +1459,9 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     const problem = backupPassphraseProblem(input.passphrase);
     if (problem) throw badRequest(problem);
     const who = app.homewickAuth.confirmParent(req, input.parentPin);
+    const changing = protectionNow().on;
     const recoveryKey = await protect(input.passphrase);
+    recordChange(req, changing ? 'backup-passphrase-changed' : 'backup-passphrase-on', changing ? 'Changed the passphrase that protects backups' : 'Started protecting backups with a passphrase');
     app.log.info(`${who.name} set the passphrase that protects backups`);
     app.bus.publish('settings');
     return { recoveryKey, overview: await overview() };
@@ -1475,7 +1470,9 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   app.post('/api/admin/backups/protection/off', { config: { admin: true } }, async (req): Promise<BackupOverview> => {
     if (cloud) throw protectedByCloud();
     const who = app.homewickAuth.confirmParent(req, parse(z.object({ parentPin: z.unknown().optional() }).strict(), req.body ?? {}).parentPin);
+    const was = protectionNow().on;
     control.unprotect();
+    if (was) recordChange(req, 'backup-passphrase-off', 'Stopped protecting backups with a passphrase');
     app.log.info(`${who.name} stopped protecting backups with a passphrase`);
     app.bus.publish('settings');
     return overview();
@@ -1519,7 +1516,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
    * folder, nothing else: no path, no upload, nothing off-site. Answers, then restarts to carry it out.
    */
   function registerRestore(): void {
-    const body = z.object({ name: z.string().max(80), parentPin: z.unknown().optional() }).strict();
+    const body = z.object({ name: z.string().max(80), parentPin: z.unknown().optional(), passphrase: z.string().max(1000).optional() }).strict();
     app.post('/api/admin/backups/restore', { config: { admin: true } }, async (req): Promise<{ restore: BackupRestore }> => {
       const input = parse(body, req.body ?? {});
       if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? 'A restore is already under way' : busyMessage('try again when it finishes'));
@@ -1530,18 +1527,29 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       if (!BACKUP_NAME.test(input.name)) throw badRequest('Choose one of the backups listed in Settings → Backups.');
       const found = (await scanBackups(dir)).find((b) => b.name === input.name);
       if (!found?.verifiedAt) throw httpError(404, 'not_found', 'That backup isn’t in Settings → Backups any more. Choose another.');
+      if (found.keyId && !input.passphrase?.trim()) throw httpError(400, 'passphrase_required', 'This backup is protected. Type its passphrase or its recovery key.');
       running = 'restore';
+      let folder: string | null = null;
       try {
         const known = (q.applied.all() as { id: string }[]).map((r) => r.id);
-        const check = await checkRestorable(path.join(dir, input.name), known, app.config.dataDir, who.id);
+        const backup = path.join(dir, input.name);
+        // A protected backup is decrypted now, beside the household's data, while there is somebody to type the passphrase.
+        const opened = await openProtected(backup, app.config.dataDir, input.passphrase);
+        if (opened && !opened.ok) throw opened.wrong ? httpError(403, 'wrong_passphrase', opened.message) : httpError(409, 'not_restorable', opened.message);
+        folder = opened?.folder ?? null;
+        const check = await checkRestorable(folder ?? backup, known, app.config.dataDir, who.id, folder !== null);
         if (!check.ok) throw httpError(409, 'not_restorable', check.message);
         if (restorePending()) throw httpError(409, 'busy', 'A restore is already under way');
-        const restore = stageRestore(app.config.dataDir, input.name, who);
+        const restore = stageRestore(app.config.dataDir, input.name, who, folder);
+        folder = null; // the next start's now
+        // Stays in the data as it is now, which a restore that fails puts back. One that works is recorded in the restored data (app.ts).
+        recordChange(req, 'restore-asked', `Asked to restore the backup ${input.name}`);
         app.log.warn(`${who.name} asked to restore ${input.name}; restarting to carry it out`);
         setTimeout(() => control.restart(), 500);
         return { restore };
       } finally {
         running = null;
+        if (folder) await fsp.rm(folder, { recursive: true, force: true }).catch((err) => app.log.warn({ err }, "The decrypted copy of a backup couldn't be deleted"));
       }
     });
   }

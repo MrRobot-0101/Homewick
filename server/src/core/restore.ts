@@ -12,6 +12,10 @@
  *      backup folder and confirms with their PIN. The backup is verified, checked to be from this version
  *      of Homewick or an older one, and to contain the admin. A `pending.json` marker is written into
  *      `<DATA_DIR>/restore/` and the server exits (code 75), so the host restarts it.
+ *      A backup protected with a passphrase needs that, or its recovery key, now: nobody is there at the next start.
+ *      It is decrypted into `<DATA_DIR>/restore/opened-<id>/`, beside the household's own data and never on the
+ *      backup disk, and from there on is an ordinary backup. The marker names that folder. Neither what was typed nor
+ *      the key is ever written down. The folder goes once the restore has worked or failed, at the next start.
  *   2. Apply (`applyPendingRestore`, at the very start of the next start, before the database opens): the
  *      backup is verified again; the current database and files are MOVED into
  *      `<DATA_DIR>/restore/rollback-<id>/` (kept for 7 days; on Homewick Cloud only until the next restore); the
@@ -20,7 +24,7 @@
  *        - the Cloud licence and installation identity (licence_state, licence_tokens),
  *        - security configuration: trusted devices, wall displays, open invites and PIN reset links,
  *          everyone's PIN and role (for people in both), the child-PIN rule and feed links,
- *        - the backup log itself,
+ *        - the backup log itself, and whether and with which passphrase new backups are protected,
  *      and signs everyone out. Anything that fails part-way puts the previous data back (now, or at the
  *      next start if the server stopped part-way: `applying.json` marks that, and lists what was there before
  *      the first move, so the household's own files are never taken for the backup's: core/restore-undo.ts).
@@ -38,6 +42,7 @@ import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
 import type { BackupRestore } from '@homewick/shared';
 import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, listFiles, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
+import { DamagedFile, decryptTo, ENC, readProtectedHeader, readProtection, unlock, type Protection } from './backup-protection.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote, type Moved } from './restore-undo.js';
 import { compareVersions } from './upgrade.js';
@@ -77,6 +82,8 @@ interface Pending {
   backupName: string;
   requestedAt: string;
   requestedBy: { id: string; name: string };
+  /** A protected backup: the folder in `restore/` that holds it decrypted. */
+  opened?: string;
 }
 interface Applying extends Pending {
   rollback: string;
@@ -117,10 +124,10 @@ export function restoresInLastDay(dataDir: string, now: Date = new Date()): numb
   return readHistory(dataDir).filter((e) => Date.parse(e.requestedAt) > since).length;
 }
 
-/** Record a restore request and leave the marker the next start acts on. */
-export function stageRestore(dataDir: string, backupName: string, by: { id: string; name: string }): BackupRestore {
+/** Record a restore request and leave the marker the next start acts on. `opened`: from openProtected. */
+export function stageRestore(dataDir: string, backupName: string, by: { id: string; name: string }, opened: string | null = null): BackupRestore {
   if (!BACKUP_NAME.test(backupName)) throw new Error('not a backup name');
-  const pending: Pending = { id: newId(), backupName, requestedAt: nowIso(), requestedBy: by };
+  const pending: Pending = { id: newId(), backupName, requestedAt: nowIso(), requestedBy: { id: by.id, name: by.name }, ...(opened && { opened: path.basename(opened) }) };
   const entry: BackupRestore = { id: pending.id, backupName, state: 'pending', requestedAt: pending.requestedAt, requestedBy: by.name, finishedAt: null, message: 'Homewick is restarting to restore this backup.' };
   saveHistory(dataDir, entry);
   writeNote(path.join(restoreRoot(dataDir), 'pending.json'), pending);
@@ -136,13 +143,69 @@ export interface RestoreCheck {
   manifest?: Manifest;
 }
 
+const OPENED = 'opened-';
+
+export type Opened = { ok: true; folder: string } | { ok: false; wrong?: boolean; message: string };
+
+/**
+ * Decrypt a protected backup into a folder of its own in `<DATA_DIR>/restore/`, with its passphrase or recovery key.
+ * Null for an ordinary backup. When it can't be done nothing is left behind.
+ */
+export async function openProtected(backupPath: string, dataDir: string, typed: string | undefined): Promise<Opened | null> {
+  let folder: string | null = null;
+  try {
+    const header = await readProtectedHeader(backupPath);
+    if (!header) return null;
+    const link = await findLink(backupPath);
+    if (link) return { ok: false, message: `That backup has a link or a special file in it, so it isn't safe to restore: ${link}` };
+    const key = typed?.trim() ? await unlock(header, typed) : null;
+    if (!key) return { ok: false, wrong: true, message: "That isn't this backup's passphrase or recovery key. Nothing has been changed." };
+    const files = (await listFiles(backupPath)).filter((f) => f.rel.endsWith(ENC));
+    const room = await noRoom(dataDir, files.reduce((n, f) => n + f.bytes, 0));
+    if (room) return { ok: false, message: room };
+
+    folder = path.join(restoreRoot(dataDir), `${OPENED}${newId()}`);
+    await fsp.mkdir(folder, { recursive: true, mode: 0o700 });
+    for (const f of files) {
+      const rel = f.rel.slice(0, -ENC.length);
+      if (rel !== DB_FILE_NAME && rel !== 'manifest.json' && !isDataFile(rel)) continue; // not one of Homewick's
+      const to = path.join(folder, ...rel.split('/'));
+      await fsp.mkdir(path.dirname(to), { recursive: true });
+      await decryptTo(key, f.abs, to, rel);
+    }
+    return { ok: true, folder };
+  } catch (err) {
+    if (folder) await fsp.rm(folder, { recursive: true, force: true });
+    if (err instanceof DamagedFile) return { ok: false, message: `That backup is damaged, so it can't be restored: ${err.message}. Choose another backup.` };
+    return { ok: false, message: `That backup can't be restored: ${why(err)}` };
+  }
+}
+
+/** Decrypted copies of backups that no restore is waiting for. */
+function clearOpened(dataDir: string): void {
+  const root = restoreRoot(dataDir);
+  if (!present(root)) return;
+  for (const name of fs.readdirSync(root)) if (name.startsWith(OPENED)) fs.rmSync(path.join(root, name), { recursive: true, force: true });
+}
+
+/** What to say when `need` bytes do not fit beside the data there is now; null when they do. */
+async function noRoom(dataDir: string, need: number): Promise<string | null> {
+  const free = freeBytes(dataDir);
+  if (free === null || need + SPACE_MARGIN <= free) return null;
+  const kept = (await Promise.all((await rollbacks(dataDir)).map((r) => listFiles(r.full)))).flat().reduce((n, f) => n + f.bytes, 0);
+  return (
+    `There isn't room to restore that backup beside the data that is there now: it needs about ${formatBytes(need)} and only ${formatBytes(Math.max(0, free - SPACE_MARGIN))} can be used.` +
+    (kept ? ` Data replaced by earlier restores takes up ${formatBytes(kept)}. It is in the restore folder inside the data folder, and is deleted after ${ROLLBACK_KEEP_DAYS} days.` : '')
+  );
+}
+
 /**
  * Can this backup be restored by this server? It must verify, hold nothing but plain files where Homewick keeps
  * them, come from this version of Homewick or an older one (no migration this server does not know), fit on the disk
  * beside the data there is now (`dataDir`), which must be all on one disk, and, when `memberId` is given, contain that person, so whoever restores
- * can still sign in afterwards with the PIN they have now.
+ * can still sign in afterwards with the PIN they have now. `opened`: it is a decrypted copy, which has its room already.
  */
-export async function checkRestorable(backupPath: string, knownMigrations: Iterable<string>, dataDir: string, memberId?: string): Promise<RestoreCheck> {
+export async function checkRestorable(backupPath: string, knownMigrations: Iterable<string>, dataDir: string, memberId?: string, opened = false): Promise<RestoreCheck> {
   const apart = FILE_DIRS.find((d) => onOwnDisk(dataDir, d));
   if (apart) return { ok: false, message: `The ${apart} folder is on a disk of its own, so a backup can't be restored from here. ${OWN_DISK_STEPS}` };
   const verified = await verifyBackup(backupPath);
@@ -170,17 +233,8 @@ export async function checkRestorable(backupPath: string, knownMigrations: Itera
       copy.close();
     }
 
-    const need = manifest.database.bytes + manifest.files.reduce((n, f) => n + f.bytes, 0);
-    const free = freeBytes(dataDir);
-    if (free !== null && need + SPACE_MARGIN > free) {
-      const kept = (await Promise.all((await rollbacks(dataDir)).map((r) => listFiles(r.full)))).flat().reduce((n, f) => n + f.bytes, 0);
-      return {
-        ok: false,
-        message:
-          `There isn't room to restore that backup beside the data that is there now: it needs about ${formatBytes(need)} and only ${formatBytes(Math.max(0, free - SPACE_MARGIN))} can be used.` +
-          (kept ? ` Data replaced by earlier restores takes up ${formatBytes(kept)}. It is in the restore folder inside the data folder, and is deleted after ${ROLLBACK_KEEP_DAYS} days.` : ''),
-      };
-    }
+    const room = opened ? null : await noRoom(dataDir, manifest.database.bytes + manifest.files.reduce((n, f) => n + f.bytes, 0));
+    if (room) return { ok: false, message: room };
     return { ok: true, message: 'Ready to restore', manifest };
   } catch (err) {
     return { ok: false, message: `That backup can't be read (${(err as Error).message.slice(0, 120)}).` };
@@ -339,9 +393,21 @@ function closeRestore(dataDir: string, rollback: string): void {
  * it had; it only throws when that data could not be put back, and then the next start tries again.
  */
 export async function applyPendingRestore(opts: ApplyOptions): Promise<AppliedRestore | null> {
+  if (opts.dbFile === ':memory:') return null;
+  try {
+    return await applyRestore(opts);
+  } finally {
+    try {
+      clearOpened(opts.dataDir);
+    } catch (err) {
+      opts.log.warn({ err }, "The decrypted copy of a backup couldn't be deleted; Homewick tries again when it next starts");
+    }
+  }
+}
+
+async function applyRestore(opts: ApplyOptions): Promise<AppliedRestore | null> {
   const { dataDir, dbFile, log } = opts;
   const root = restoreRoot(dataDir);
-  if (dbFile === ':memory:') return null;
 
   await clearOldRollbacks(dataDir, opts.cloud).catch(() => undefined);
 
@@ -368,15 +434,22 @@ export async function applyPendingRestore(opts: ApplyOptions): Promise<AppliedRe
     finish(dataDir, pending, 'failed', 'That is not a backup Homewick made.', log);
     return null;
   }
-  const source = path.join(opts.backupDir, pending.backupName);
-  const check = await checkRestorable(source, opts.knownMigrations, dataDir);
+  const opened = pending.opened !== undefined;
+  if (opened && !/^opened-[\w-]+$/.test(String(pending.opened))) {
+    finish(dataDir, pending, 'failed', "The request to restore can't be read, so nothing was changed. You can try again.", log);
+    return null;
+  }
+  const source = opened ? path.join(root, pending.opened!) : path.join(opts.backupDir, pending.backupName);
+  const check = await checkRestorable(source, opts.knownMigrations, dataDir, undefined, opened);
   if (!check.ok || !check.manifest) {
     log.warn(`Restore of ${pending.backupName} refused: ${check.message}`);
     finish(dataDir, pending, 'failed', check.message, log);
     return null;
   }
 
-  // Move the current data aside (kept as the rollback), then copy the backup in.
+  // Move the current data aside (kept as the rollback), then copy the backup in. A decrypted copy is only wanted once, and
+  // is on this disk already, so it is moved in.
+  const bring = opened ? fsp.rename : fsp.copyFile;
   const rollback = path.join(root, `rollback-${pending.id}`);
   const paths = dataPaths(dataDir, dbFile).filter((p) => present(p.live));
   const had = paths.map((p) => p.name);
@@ -386,11 +459,11 @@ export async function applyPendingRestore(opts: ApplyOptions): Promise<AppliedRe
     // Renames only: each item is always whole, in one place or the other.
     fs.mkdirSync(rollback, { recursive: true, mode: 0o700 });
     for (const p of paths) fs.renameSync(p.live, path.join(rollback, p.name));
-    await fsp.copyFile(path.join(source, backupDbFile(check.manifest)), dbFile);
+    await bring(path.join(source, backupDbFile(check.manifest)), dbFile);
     for (const f of check.manifest.files) {
       const dest = path.join(dataDir, ...f.path.split('/'));
       await fsp.mkdir(path.dirname(dest), { recursive: true });
-      await fsp.copyFile(path.join(source, ...f.path.split('/')), dest);
+      await bring(path.join(source, ...f.path.split('/')), dest);
     }
     for (const d of FILE_DIRS) await fsp.mkdir(path.join(dataDir, d), { recursive: true });
     const copy = new Database(dbFile, { fileMustExist: true });
@@ -419,6 +492,28 @@ export function revertRestore(applied: AppliedRestore, reason: string, log: Log)
   finish(applied.dataDir, applied, 'failed', `The restore couldn't be completed, so the household was put back as it was: ${reason.slice(0, 200)}`, log);
 }
 
+/**
+ * How the household's backups were protected until this restore, which is how they go on being protected. For the backup
+ * that is made before an older restored database is updated: that database still has the setting from when it was backed up.
+ */
+export function protectionBefore(applied: AppliedRestore): Protection | null {
+  const db = new Database(path.join(applied.rollback, rollbackDb(applied.rollback)), { fileMustExist: true });
+  try {
+    return readProtection(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** The id of the key this database protects backups with. A setting that can't be read is as good as none here. */
+function keyIdIn(db: Database.Database): string | null {
+  try {
+    return readProtection(db)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const columns = (db: Database.Database, schema: 'main' | 'prev', table: string): string[] =>
   (db.prepare(`SELECT name FROM pragma_table_info(?, ?)`).all(table, schema) as { name: string }[]).map((c) => c.name);
 
@@ -436,6 +531,10 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
   db.pragma('foreign_keys = OFF');
   /** People who are in the backup but had since been removed. */
   const returned: string[] = [];
+  const keyThen = keyIdIn(db);
+  // The key to backups that came with the restored copy is overwritten, not only unlinked (as in saveProtection).
+  const secureDelete = db.pragma('secure_delete', { simple: true });
+  db.pragma('secure_delete = ON');
   try {
     db.transaction(() => {
       for (const table of PRESERVED_TABLES) {
@@ -488,12 +587,14 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
     const broken = ['invites', 'devices', 'display_links', 'sessions'].flatMap((t) => db.prepare("SELECT * FROM pragma_foreign_key_check(?, 'main')").all(t));
     if (broken.length) throw new Error(`${broken.length} broken references after the restore`);
   } finally {
+    db.pragma(`secure_delete = ${Number(secureDelete)}`);
     db.pragma('foreign_keys = ON');
     db.prepare('DETACH DATABASE prev').run();
   }
   // On the disk before the note goes: after a power cut there is either a finished restore or one to undo, never the
   // backup's own sign-ins, PINs and trusted devices.
   db.pragma('wal_checkpoint(TRUNCATE)');
+  const keyNow = keyIdIn(db);
   saveHistory(applied.dataDir, {
     id: applied.id,
     backupName: applied.backupName,
@@ -504,6 +605,7 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
     message:
       `Restored. Everyone was signed out; PINs, trusted devices, displays, calendar feed addresses and the ${applied.cloud ? 'Homewick Cloud ' : ''}licence were kept as they were.` +
       (applied.cloud ? '' : ` The data it replaced is kept for ${ROLLBACK_KEEP_DAYS} days in ${applied.rollback}.`) +
+      (keyNow === keyThen ? '' : keyNow ? ' New backups are still protected with the passphrase in use before the restore.' : ' New backups are still not protected with a passphrase.') +
       (returned.length ? ` ${returned.join(', ')} had been removed since this backup and ${returned.length === 1 ? 'is' : 'are'} back without a PIN: send a PIN reset link from Settings → Family, or remove them again.` : ''),
   });
   fs.rmSync(path.join(restoreRoot(applied.dataDir), 'applying.json'), { force: true });

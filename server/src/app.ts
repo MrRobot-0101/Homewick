@@ -5,7 +5,7 @@ import { healthMigrations, registerHealth } from './core/health.js';
 import { appVersion, backupDirFor, backupMigrations, registerBackup, restoresInApp } from './core/backup.js';
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
 import { registerUpdateCheck } from './core/update-check.js';
-import { applyPendingRestore, finishRestore, revertRestore, undoInterruptedRestore } from './core/restore.js';
+import { applyPendingRestore, finishRestore, protectionBefore, revertRestore, undoInterruptedRestore } from './core/restore.js';
 import { undoInterruptedSwap } from './core/restore-files.js';
 import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
@@ -185,7 +185,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   let startup: PreparedStartup | null = null;
   if (config.upgradeCheck) {
     try {
-      startup = await prepareStartup({ db, dataDir: config.dataDir, backupDir: backupDirFor(config.dataDir), migrations, log: app.log, allowDowngrade: config.allowDowngrade, cloud: !!config.cloud });
+      startup = await prepareStartup({ db, dataDir: config.dataDir, backupDir: backupDirFor(config.dataDir), migrations, log: app.log, allowDowngrade: config.allowDowngrade, cloud: !!config.cloud, ...(restoring && { protection: () => protectionBefore(restoring) }) });
     } catch (err) {
       db.close();
       await giveUpRestore(err);
@@ -328,6 +328,13 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   registerOnboarding(app);
   // Activity log, recently deleted and search exist before any module registers.
   registerPlatform(app, createPlatform(app));
+  // In the restored data, whose log knows nothing of it.
+  if (restoring) {
+    app.services.activity?.record({
+      module: 'admin', action: 'backup-restored', recordType: 'household', recordId: null, summary: `Restored the backup ${restoring.backupName}`,
+      url: '/settings/backups', actor: { memberId: restoring.requestedBy.id, viaDisplay: false }, adminOnly: true,
+    });
+  }
 
   for (const m of modules) await m.register(app);
 
