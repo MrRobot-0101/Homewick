@@ -136,17 +136,19 @@ curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/homewick/main/compose
 docker compose up -d
 ```
 
-Open `http://<the-server's-address>:4000` in a browser on the same network and set up your household. The
-first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
+**Set up an `https://` address first if you can**, before you choose PINs. Over plain `http://`, others on your
+network could read PINs and sign-ins, and phones cannot install the app or receive notifications. Tailscale, Caddy
+and other ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones).
+
+Then open that address in a browser, or `http://<the-server's-address>:4000` on the same network, and set up your
+household. The first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
 `docker compose logs homewick | grep "Setup code"`.
 
 Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
 file next to `compose.yaml`; [.env.example](.env.example) lists them.
 
-**Set up an `https://` address first if you can.** Over plain `http://`, others on your network could read PINs
-and sign-ins, and phones cannot install the app or receive notifications. Tailscale, Caddy and other
-ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
-boxes, running without Docker, and running from source with Node.js 22.
+The [install guide](docs/INSTALL.md) also covers NAS boxes, running without Docker, and running from source with
+Node.js 22.
 
 ## Install on a phone
 

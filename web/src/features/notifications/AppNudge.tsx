@@ -41,11 +41,13 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(point
 
 /**
  * On Today: "Install Homewick" until this device has it installed, then, inside the installed app,
- * "Turn on notifications" until they are on. Never in the Android app (it asks for its own permission)
- * or on wall displays (they never see Today). "Not now" hides it on this device for a week.
+ * "Turn on notifications" until they are on. Neither is shown inside a self-built copy of the retired
+ * Android app (it asks for its own permission). Wall displays never see Today. "Not now" hides a card on
+ * this device for a week.
  *
  * Before either, an admin on a plain http address is told what that means: an app installed or allowed to
- * notify at that address would have to be set up again at the https one. One card at a time.
+ * notify at that address would have to be set up again at the https one. That card is shown in a self-built
+ * Android app too. One card at a time.
  */
 export function AppNudge() {
   const { isAdmin } = useAuth();

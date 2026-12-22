@@ -192,7 +192,8 @@ fine too: it never leaves the computer.
 So set up `https://` first, before you choose PINs and add phones: see
 [INSTALL.md](INSTALL.md#https-needed-for-phones). Admins who open Homewick over
 http see a reminder on Today, which they can put away for a week at a time.
-Nothing is switched off over http.
+Homewick itself keeps working over http, but phones cannot install it there, and
+notifications and location sharing do not work.
 
 If you have been using http and move to `https://`:
 
