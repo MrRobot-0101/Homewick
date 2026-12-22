@@ -44,6 +44,8 @@ describe('following someone from their link to being signed in', () => {
   it('tells a request that was turned down from one that ran out', () => {
     expect(joinStep(view([], [device('new', { status: 'rejected' })]), empty, 'alex', 'new', []).is).toBe('refused');
     expect(joinStep(view([]), empty, 'alex', 'new', []).is).toBe('gone');
+    // Approved by another admin, but nobody is signed in on it: not turned down.
+    expect(joinStep(view([], [device('new')]), empty, 'alex', 'new', []).is).toBe('gone');
   });
 
   it('never offers someone else’s device, a wall display, or one from before trusted devices', () => {

@@ -84,7 +84,7 @@ test('turning the wrong phone down lets the right person choose a new PIN', asyn
   const screen = admin.page.getByRole('dialog', { name: 'Sign Ines in' });
   await screen.getByRole('button', { name: 'Turn down' }).click();
   await confirmWithPin(admin.page, /^Turn down /, person.pin, 'Turn down');
-  await expect(screen.getByRole('status')).toContainText('You turned that device down.');
+  await expect(screen.getByRole('status')).toContainText('That device was turned down.');
   await expect(stranger.page.getByRole('heading', { name: 'Waiting for approval' })).toBeHidden({ timeout: 15_000 });
   expect((await (await stranger.page.request.get('/api/auth/status')).json()).session).toBeNull();
 

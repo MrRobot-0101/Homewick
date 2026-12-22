@@ -167,7 +167,7 @@ const STATUS_LINE: Record<JoinStep['is'], (name: string) => string> = {
   asking: (name) => `${name} is waiting for you to approve this device.`,
   opening: (name) => `Approved. Homewick is opening for ${name}…`,
   joined: (name) => `${name} is signed in and using Homewick.`,
-  refused: (name) => `You turned that device down. ${name} is still in the family, but is not signed in on it.`,
+  refused: (name) => `That device was turned down. ${name} is still in the family, but is not signed in on it.`,
   gone: () => 'That request is no longer waiting. It ran out, was cancelled, or was answered by someone else.',
 };
 
