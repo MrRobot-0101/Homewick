@@ -385,6 +385,10 @@ your pharmacist or doctor.
   Homewick Cloud are checked when you open the list; an admin can choose
   **Refresh now**. Homewick Cloud's listings cover about the next two weeks.
 - **Children** don't see events their listing says are for adults only.
+- **Pictures** on some event and deal cards come straight from another website,
+  which can see your internet address. An admin can hide them in **Settings →
+  Integrations → Event and deal pictures**
+  ([more about this](INTEGRATIONS.md#event-and-deal-pictures)).
 - **Search and filters.** Search, **Today**, **This weekend** and **Pick dates**
   are always on show. Everything else (dates, category, distance from home,
   budget and **Free events only**) is under **All filters**, with a count of

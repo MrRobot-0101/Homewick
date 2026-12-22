@@ -210,6 +210,8 @@ Some things do leave your server:
   goes to that provider. See the [AI disclaimer](#ai-disclaimer).
 - **Other integrations you switch on.** Event listings, deal feeds, energy prices, council bin days, the DVLA,
   subscribed calendars and recipe import each ask an outside service for something.
+- **Event and deal pictures, if you use Ticketmaster or deal feeds.** Your phone loads them straight from the
+  website that hosts them, which can see your internet address. An admin can hide them in **Settings → Integrations**.
 
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one and exactly what it sends.
 

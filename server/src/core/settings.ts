@@ -70,6 +70,7 @@ export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> 
     searchRadiusKm: 40,
     interests: [],
     schoolHolidays: [],
+    hideOutsidePictures: false,
     appearance: { palette: DEFAULT_PALETTE, scheme: 'system' },
     display: {
       theme: 'auto',
@@ -158,6 +159,7 @@ const HOUSEHOLD_FIELDS = {
   interests: z.array(line(80)).max(60),
   // Dates are read leniently where holidays are worked out (an entry that is not a real range is skipped there).
   schoolHolidays: z.array(z.object({ name: line(100), start: line(20), end: line(20) })).max(80),
+  hideOutsidePictures: z.boolean(),
 };
 
 const DISPLAY_FIELDS = {

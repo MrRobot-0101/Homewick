@@ -468,6 +468,11 @@ export interface HouseholdSettings {
   /** Free-text interests steering suggestions: "musicals", "walking", "castles". */
   interests: string[];
   schoolHolidays: SchoolHoliday[];
+  /**
+   * Hide the pictures on event and deal cards, which load straight from outside websites. Off unless an admin
+   * chooses otherwise. Always present in responses, and always true for a wall display, which never shows them.
+   */
+  hideOutsidePictures?: boolean;
   display: DisplaySettings;
   /**
    * Only returned in full to admins. For everyone else the secret strings are
