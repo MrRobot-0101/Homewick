@@ -90,7 +90,7 @@ export function forgetAlbum(qc: QueryClient, album: AlbumWithPhotos): void {
     return (data as Partial<Album & Photo>[]).filter((x) => x?.id !== album.id && x?.albumId !== album.id);
   });
   qc.invalidateQueries({ queryKey: keys.all });
-  const urls = [`/api/albums/${album.id}`, album.coverUrl, ...album.photos.flatMap((p) => [p.thumbUrl, p.displayUrl])];
+  const urls = [`/api/albums/${album.id}`, album.coverUrl, ...album.photos.flatMap((p) => [p.thumbUrl, p.mediumUrl, p.displayUrl])];
   void forgetOfflineCopies(urls.filter((u): u is string => Boolean(u)));
 }
 

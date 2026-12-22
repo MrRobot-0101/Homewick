@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import type { GiftIdea, GiftIdeaInput, GiftRecipient, GiftStatus, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
+import { PlusButton } from '../../lib/licence';
 import { Button, Field, Modal, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { Attachments } from '../attachments/Attachments';
 import { useDeleteGift, useOccasions, useOccasionsSettings, usePeople, useSaveGift } from './api';
@@ -129,9 +130,9 @@ export function GiftEditor({ target, onClose }: { target: GiftEditorTarget; onCl
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" form="occ-gift-form" loading={save.isPending}>
+            <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-gift-form" loading={save.isPending}>
               {editing ? 'Save' : 'Add'}
-            </Button>
+            </PlusButton>
           </>
         ) : (
           <Button onClick={onClose}>Close</Button>

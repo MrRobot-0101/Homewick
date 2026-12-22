@@ -8,7 +8,7 @@ import { Button, Card, Chip, IconButton, SectionTitle } from '../../ui';
 import { useBudget, useBudgetMonths, useCategories, useIncomes, useSpends } from './api';
 import { CategorySheet, IncomeSheet, SpendSheet, type CategoryTarget, type SpendTarget } from './BudgetSheets';
 import { costPath, dayLabel, gbp, gbp0, monthLabel } from './format';
-import { KindPill, LeftOverStat, Loaded, Meter, MoneyPage, NoBankNote, PersonName, Pill, SplitBar, Stat, Tile, useCanChangeMoney } from './parts';
+import { KindPill, LeftOverStat, Loaded, Meter, MoneyPage, NoBankNote, PersonName, Pill, SplitBar, Stat, Tile, useCanChangeMoney, ChangeButton } from './parts';
 
 /** Everyday pots most families want that are not in the built-in list. */
 const SUGGESTIONS = [
@@ -323,9 +323,9 @@ export function BudgetPage() {
                 <section aria-label="Spending">
                   <SectionTitle
                     action={
-                      <Button size="sm" variant="ghost" icon={<Plus size={16} />} onClick={() => setSpend({})}>
+                      <ChangeButton size="sm" variant="ghost" icon={<Plus size={16} />} onClick={() => setSpend({})}>
                         Log
-                      </Button>
+                      </ChangeButton>
                     }
                   >
                     Spending logged

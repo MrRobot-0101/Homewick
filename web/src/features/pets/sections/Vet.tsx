@@ -6,7 +6,7 @@ import type { ID, PetAppointment, PetAppointmentInput, PetProfile, PetRecord, Pe
 import { useAuth } from '../../../lib/auth';
 import { useSettings } from '../../../lib/hooks';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, SegmentedControl, Switch, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
-import { PlusBadge, PlusLock } from '../../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../../lib/licence';
 import { AttachmentCount, Attachments } from '../../attachments/Attachments';
 import { petsApi, usePetsAction } from '../api';
 import { RECORD_KINDS, dayLabel, daysFromToday, numberFrom, pounds, relativeDays, timeLabel, todayIso, yearLabel } from '../format';
@@ -105,14 +105,14 @@ export function VetSection({ profile }: { profile: PetProfile }) {
         {isAdult && (kind !== 'history' || needsFollowUp) && (
           <div className="pets-entry__actions">
             {kind === 'unanswered' && (
-              <Button variant="primary" size="sm" onClick={() => setAppt({ appointment: a, outcome: true })}>
+              <PlusButton feature="pets.advanced" variant="primary" size="sm" onClick={() => setAppt({ appointment: a, outcome: true })}>
                 How did it go?
-              </Button>
+              </PlusButton>
             )}
             {needsFollowUp && (
-              <Button variant="primary" size="sm" icon={<CalendarPlus size={16} />} onClick={() => setAppt({ followUpOf: a })}>
+              <PlusButton feature="pets.advanced" variant="primary" size="sm" icon={<CalendarPlus size={16} />} onClick={() => setAppt({ followUpOf: a })}>
                 Book the follow-up
-              </Button>
+              </PlusButton>
             )}
             {kind === 'upcoming' &&
               (a.eventId ? (
@@ -337,9 +337,9 @@ function AppointmentEditor({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="pets-appt-form" loading={act.isPending}>
+          <PlusButton feature="pets.advanced" variant="primary" type="submit" form="pets-appt-form" loading={act.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

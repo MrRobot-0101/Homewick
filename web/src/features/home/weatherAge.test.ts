@@ -29,6 +29,13 @@ describe('staleForecastNote', () => {
     expect(staleForecastNote(stale, local('2026-12-23T09:00:00'), clock)).toBe('Forecast from 15 Dec 14:15 — couldn’t update');
   });
 
+  it('counts days by the calendar it is given, not the device’s own', () => {
+    const stale = forecast({ stale: true });
+    // A wall display set to another zone: for the household the forecast is from the day before.
+    const householdDay = (d: Date) => (d.getTime() === local('2026-12-15T14:15:00').getTime() ? '2026-12-14' : '2026-12-15');
+    expect(staleForecastNote(stale, local('2026-12-15T18:30:00'), clock, householdDay)).toBe('Forecast from Mon 14:15 — couldn’t update');
+  });
+
   it('says only since when it could not update, once the forecast is too old to show', () => {
     const gone = forecast({ available: false, stale: true });
     expect(staleForecastNote(gone, local('2026-12-20T09:00:00'), clock)).toBe('Couldn’t update the forecast since Tue 14:15');

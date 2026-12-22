@@ -1,6 +1,6 @@
 /**
- * Step-up: on the wall display, a sensitive action (giving a medicine, anything with money, a restricted
- * smart-home control) needs to know who is doing it. The person picks themselves and enters their PIN,
+ * Step-up: on the wall display, a sensitive action (giving a pet its medicine, turning on a light scene)
+ * needs to know who is doing it. The person picks themselves and enters their PIN,
  * which buys one request within two minutes. See "Sign-in, step-up and wall displays" in docs/ARCHITECTURE.md.
  *
  *   const stepUp = useStepUp();
@@ -15,7 +15,7 @@
  */
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, LockKeyhole } from 'lucide-react';
-import type { ApiError, Member, StepUpGrant } from '@homewick/shared';
+import { PIN_RULES, type ApiError, type Member, type StepUpGrant } from '@homewick/shared';
 import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
@@ -164,7 +164,7 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
             <EmptyState
               icon={<LockKeyhole size={28} />}
               title="Nobody here can do this yet"
-              body="Set a PIN in Settings → Profile first."
+              body="Set a PIN in Settings → Me first."
             />
           ) : (
             <div className="auth__members stepup__members">
@@ -189,7 +189,7 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
               type="password"
               inputMode="numeric"
               autoComplete="off"
-              maxLength={8}
+              maxLength={PIN_RULES.max}
               placeholder="• • • •"
               value={pin}
               autoFocus

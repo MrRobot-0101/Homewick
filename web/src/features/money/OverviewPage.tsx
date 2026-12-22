@@ -9,7 +9,7 @@ import { IncomeSheet, SpendSheet, type SpendTarget } from './BudgetSheets';
 import { dayLabel, gbp, gbp0, monthLabel } from './format';
 import { GoalEditor } from './GoalSheets';
 import { PaymentEditor, type PaymentTarget } from './PaymentEditor';
-import { LeftOverStat, Loaded, Meter, MoneyPage, NoBankNote, Ring, SplitBar, Stat, Tile, useCanChangeMoney } from './parts';
+import { LeftOverStat, Loaded, Meter, MoneyPage, NoBankNote, Ring, SplitBar, Stat, Tile, useCanChangeMoney, ChangeButton } from './parts';
 
 const ALERT_ICONS: Record<MoneyAlert['kind'], typeof TrendingUp> = {
   'price-rise': TrendingUp,
@@ -311,9 +311,9 @@ export function OverviewPage() {
                   ) : (
                     <Card>
                       <p className="money-quiet">Nothing to save for yet.</p>
-                      <Button icon={<PiggyBank size={18} />} onClick={() => setGoal(true)}>
+                      <ChangeButton icon={<PiggyBank size={18} />} onClick={() => setGoal(true)}>
                         Add a savings goal
-                      </Button>
+                      </ChangeButton>
                     </Card>
                   )}
                 </section>

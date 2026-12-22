@@ -42,6 +42,26 @@ export async function confirmWithPin(page: Page, dialogName: string | RegExp, pi
   await expect(dialog).toBeHidden();
 }
 
+/** The screen asks to be a wall display and shows a code; an admin pairs it with that code and their PIN. Ends on the board. */
+export async function pairWallDisplay(admin: Page, screen: Page, pin: string) {
+  await screen.goto('/');
+  await screen.getByRole('button', { name: /Set up as a wall display/ }).click();
+  const code = (await screen.locator('.auth__code').innerText()).trim();
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+  await admin.goto('/settings/devices');
+  await admin.getByRole('button', { name: 'Pair a wall display' }).click();
+  const dialog = admin.getByRole('dialog', { name: /^Pair a wall display/ });
+  await dialog.getByLabel('Code').fill(code);
+  await dialog.getByPlaceholder('Kitchen display').fill('Hall display');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await confirmWithPin(admin, /^Pair this wall display/, pin, 'Pair');
+
+  // The screen moves on by itself and shows the family dashboard. (The pairing page also has "wall display" in its heading.)
+  await expect(screen.getByRole('heading', { name: /: wall display$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByText(/Nothing (planned|in the diary)/).first()).toBeVisible();
+}
+
 /** An admin approves the one device that is waiting, from Settings → Trusted devices. */
 export async function approveWaitingDevice(admin: Page, pin: string) {
   await admin.goto('/settings/devices');

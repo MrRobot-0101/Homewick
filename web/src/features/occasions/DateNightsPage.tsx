@@ -6,7 +6,7 @@ import type { DateIdea, DateSlot, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMembers, useTimeFormatter } from '../../lib/hooks';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useAddToCalendar, useDateIdeaDone, useDateIdeas, useDateNights, useDeleteDateIdea, useIdeaOffCalendar, useIdeaToCalendar, useSaveDateIdea } from './api';
 import { fullDate, parseMoney, pounds, useToday } from './format';
 import { Choice, FormError, Group, LoadError, MemberChips, MoneyInput, Pill, Tabs } from './parts';
@@ -72,9 +72,9 @@ function IdeaEditor({ target, onClose }: { target: IdeaTarget; onClose: () => vo
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-idea-form" loading={save.isPending}>
+          <PlusButton feature="occasions.dateNights" variant="primary" type="submit" form="occ-idea-form" loading={save.isPending}>
             {editing ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >

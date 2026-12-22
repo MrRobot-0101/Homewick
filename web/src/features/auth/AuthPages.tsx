@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, KeyRound, MapPin, ShieldCheck, Smartphone, Tv } from 'lucide-react';
 import { PIN_RULES, PLACEHOLDERS, type AuthStatus, type DemoGuide, type DeviceRequestResult, type JoinResult, type Role, type SetupInput } from '@homewick/shared';
@@ -29,12 +30,13 @@ export function AuthFrame({ title, subtitle, children }: { title: string; subtit
   );
 }
 
-function PinInput({ value, onChange, autoFocus, id, 'aria-label': ariaLabel, 'aria-describedby': describedBy }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; id?: string; 'aria-label'?: string; 'aria-describedby'?: string }) {
+function PinInput({ value, onChange, autoFocus, id, invalid, 'aria-label': ariaLabel, 'aria-describedby': describedBy }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; id?: string; invalid?: boolean; 'aria-label'?: string; 'aria-describedby'?: string }) {
   return (
     <TextInput
       id={id}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
+      aria-invalid={invalid || undefined}
       className="auth__pin"
       type="password"
       inputMode="numeric"
@@ -50,11 +52,11 @@ function PinInput({ value, onChange, autoFocus, id, 'aria-label': ariaLabel, 'ar
 }
 
 /** "Type it again" under a new PIN, so one slip of a finger can't lock anyone out. */
-function PinAgain({ pin, again, onChange }: { pin: string; again: string; onChange: (v: string) => void }) {
+function PinAgain({ pin, again, onChange, id, error }: { pin: string; again: string; onChange: (v: string) => void; id?: string; /** Said when the form was sent as it is. */ error?: string | null }) {
   const mismatch = again.length > 0 && again.length >= pin.length && pin !== again;
   return (
-    <Field label="Type it again" error={mismatch ? "Those PINs don't match" : null}>
-      <PinInput value={again} onChange={onChange} />
+    <Field label="Type it again" error={mismatch ? "Those PINs don't match" : error}>
+      <PinInput id={id} value={again} onChange={onChange} invalid={mismatch || Boolean(error)} />
     </Field>
   );
 }
@@ -118,6 +120,20 @@ function DemoGuideNote({ guide }: { guide: DemoGuide }) {
   );
 }
 
+/** The boxes of the first-run form that can be wrong, in the order they appear on the page (also their ids). */
+const SETUP_BOXES = ['setup-code', 'setup-household', 'setup-name', 'setup-pin', 'setup-pin-again'] as const;
+type SetupBox = (typeof SETUP_BOXES)[number];
+/** Which box a refusal from the server is about; anything else is said above the button. */
+const REFUSED_BOX: Record<string, SetupBox> = {
+  setup_token: 'setup-code',
+  too_many_requests: 'setup-code',
+  pin_format: 'setup-pin',
+  pin_too_short: 'setup-pin',
+  weak_pin: 'setup-pin',
+  pin_is_birthday: 'setup-pin',
+  pin_is_date: 'setup-pin',
+};
+
 /** First run: name the household, create the first (admin) member, set the home location. */
 export function SetupPage() {
   const { refresh, status } = useAuth();
@@ -134,9 +150,34 @@ export function SetupPage() {
   // Only asked for when whoever installed Homewick set one (HOMEWICK_SETUP_TOKEN): the server says so.
   const [needsCode, setNeedsCode] = useState(Boolean(status.setupCodeRequired));
   const [setupToken, setSetupToken] = useState('');
+  // Each problem is said under its own box (and anything else above the button), never in a message over the page.
+  const [errors, setErrors] = useState<Partial<Record<SetupBox | 'form', string>>>({});
+  const clear = (...boxes: SetupBox[]) => setErrors((was) => ({ ...was, form: undefined, ...Object.fromEntries(boxes.map((b) => [b, undefined])) }));
+
+  /** Say what is wrong and take the person to the first box that needs them. */
+  function refuse(problems: typeof errors) {
+    setErrors(problems);
+    const first = SETUP_BOXES.find((box) => problems[box]);
+    if (first) document.getElementById(first)?.focus();
+  }
+
+  function problems(): typeof errors {
+    const found: typeof errors = {};
+    if (needsCode && !setupToken.trim()) found['setup-code'] = status.cloud ? 'Enter the setup code from your welcome email.' : 'Enter the setup code. It is in the server’s log.';
+    if (!householdName.trim()) found['setup-household'] = 'Give your household a name.';
+    if (!name.trim()) found['setup-name'] = 'Enter your name.';
+    if (pin.length < minPin('admin')) found['setup-pin'] = pin ? `Use at least ${minPin('admin')} digits.` : `Choose a PIN of at least ${minPin('admin')} digits.`;
+    else if (!pinAgain) found['setup-pin-again'] = 'Type the same PIN again.';
+    else if (pin !== pinAgain) found['setup-pin-again'] = "Those PINs don't match";
+    return found;
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    const found = problems();
+    if (Object.keys(found).length) return refuse(found);
+    setErrors({});
     setBusy(true);
     try {
       const body: SetupInput = {
@@ -149,8 +190,11 @@ export function SetupPage() {
       await api.post('/api/auth/setup', { ...body, ...(setupToken ? { setupToken: setupToken.trim() } : {}) });
       await refresh();
     } catch (err) {
-      if (err instanceof ApiRequestError && err.code === 'setup_token') setNeedsCode(true);
-      toastError(err);
+      const code = err instanceof ApiRequestError ? err.code : '';
+      // A server that did not ask for the code up front: show its box first, so there is somewhere to say so.
+      if (code === 'setup_token') flushSync(() => setNeedsCode(true));
+      const box = REFUSED_BOX[code];
+      refuse({ [box && document.getElementById(box) ? box : 'form']: err instanceof Error ? err.message : 'Something went wrong' });
     } finally {
       setBusy(false);
     }
@@ -158,23 +202,36 @@ export function SetupPage() {
 
   return (
     <AuthFrame title="Welcome to Homewick">
-      <form className="auth__form" onSubmit={submit}>
-        <Field label="What should we call your household?">
-          <TextInput value={householdName} onChange={(e) => setHouseholdName(e.target.value)} placeholder="e.g. The Smiths" required maxLength={60} />
+      <form className="auth__form" onSubmit={submit} noValidate>
+        {needsCode && (
+          <Field
+            label="Setup code"
+            error={errors['setup-code']}
+            hint={
+              status.cloud
+                ? 'It is in your Homewick Cloud welcome email.'
+                : 'It is in the server’s log, printed when Homewick starts. Or ask whoever installed Homewick.'
+            }
+          >
+            <TextInput id="setup-code" value={setupToken} onChange={(e) => (setSetupToken(e.target.value), clear('setup-code'))} autoComplete="off" required aria-invalid={Boolean(errors['setup-code']) || undefined} />
+          </Field>
+        )}
+        <Field label="What should we call your household?" error={errors['setup-household']}>
+          <TextInput id="setup-household" value={householdName} onChange={(e) => (setHouseholdName(e.target.value), clear('setup-household'))} placeholder="e.g. The Smiths" required maxLength={60} aria-invalid={Boolean(errors['setup-household']) || undefined} />
         </Field>
-        <Field label="Your name" hint="You'll be the family admin.">
-          <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex" required maxLength={40} />
+        <Field label="Your name" hint="You'll be the family admin." error={errors['setup-name']}>
+          <TextInput id="setup-name" value={name} onChange={(e) => (setName(e.target.value), clear('setup-name'))} placeholder="e.g. Alex" required maxLength={40} aria-invalid={Boolean(errors['setup-name']) || undefined} />
         </Field>
+        <Field label="Choose a PIN" hint={pinRulesText('admin')} error={errors['setup-pin']}>
+          <PinInput id="setup-pin" value={pin} onChange={(v) => (setPin(v), clear('setup-pin', 'setup-pin-again'))} invalid={Boolean(errors['setup-pin'])} />
+        </Field>
+        <PinAgain id="setup-pin-again" pin={pin} again={pinAgain} onChange={(v) => (setPinAgain(v), clear('setup-pin-again'))} error={errors['setup-pin-again']} />
         <Field label="Pick your avatar">
           <EmojiPicker value={avatar} onChange={setAvatar} options={AVATAR_OPTIONS} />
         </Field>
         <Field label="…and your colour">
           <ColorPicker value={color} onChange={setColor} />
         </Field>
-        <Field label="Choose a PIN" hint={pinRulesText('admin')}>
-          <PinInput value={pin} onChange={setPin} />
-        </Field>
-        <PinAgain pin={pin} again={pinAgain} onChange={setPinAgain} />
         <div className="auth__where">
           <strong>Where is home, for the weather?</strong>
           {home ? (
@@ -199,19 +256,12 @@ export function SetupPage() {
             <LocationPicker savedPostcode="" onConfirm={(loc) => setHome(loc)} onSkip={() => setSkipped(true)} />
           )}
         </div>
-        {needsCode && (
-          <Field
-            label="Setup code"
-            hint={
-              status.cloud
-                ? 'It is in your Homewick Cloud welcome email.'
-                : 'It is in the server’s log, printed when Homewick starts. Or ask whoever installed Homewick.'
-            }
-          >
-            <TextInput value={setupToken} onChange={(e) => setSetupToken(e.target.value)} autoComplete="off" required />
-          </Field>
+        {errors.form && (
+          <p className="auth__formerror" role="alert">
+            {errors.form}
+          </p>
         )}
-        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!householdName.trim() || !name.trim() || pin.length < minPin('admin') || pin !== pinAgain}>
+        <Button type="submit" variant="primary" size="lg" block loading={busy}>
           Create our hub
         </Button>
       </form>
@@ -765,7 +815,7 @@ export function PinUpdatePage() {
       subtitle={
         keptDevice
           ? 'Type your PIN once to keep this device signed in.'
-          : 'Parent features now need a stronger PIN.'
+          : 'Grown-ups now need a stronger PIN.'
       }
     >
       <form className="auth__form" onSubmit={submit}>

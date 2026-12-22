@@ -3,7 +3,7 @@ import { Droplets, Umbrella } from 'lucide-react';
 import clsx from 'clsx';
 import type { WeatherForecast, WeatherHour } from '@homewick/shared';
 import { useTimeFormatter } from '../../../lib/hooks';
-import { useClock, useToday } from '../time';
+import { dayAt, useClock, useToday, useZone } from '../time';
 import { WeatherIcon, WET } from '../WeatherIcon';
 import { SimulatedTag } from '../../demo';
 import { WeatherCredit } from '../../../ui/WeatherCredit';
@@ -32,10 +32,11 @@ function rainOutlook(forecast: WeatherForecast, hourMs: number, fmt: (d: Date | 
 
 /** Right now: a big temperature and icon, what it's doing, what it feels like, and whether to take a coat. */
 export function WeatherNow({ forecast, className }: { forecast: WeatherForecast; className?: string }) {
-  const fmt = useTimeFormatter();
+  const zone = useZone();
+  const fmt = useTimeFormatter(zone);
   const hourMs = useClock((m) => m - (m % 3_600_000));
   const now = forecast.current;
-  const staleNote = staleForecastNote(forecast, new Date(hourMs), fmt);
+  const staleNote = staleForecastNote(forecast, new Date(hourMs), fmt, (d) => dayAt(d.getTime(), zone));
   if (!now) {
     if (!staleNote) return null;
     return (

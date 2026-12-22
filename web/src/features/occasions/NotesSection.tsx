@@ -5,7 +5,7 @@ import type { ID, OccasionNote, OccasionNoteVisibility, OccasionView } from '@ho
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Avatar, Button, Field, IconButton, Modal, SectionTitle, Spinner, TextArea, confirmDialog, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useDeleteNote, useOccasionNotes, useSaveNote } from './api';
 import { Choice, FormError } from './parts';
 
@@ -69,9 +69,9 @@ function NoteSheet({ occasionId, target, onClose }: { occasionId: ID; target: Ta
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-note-form" loading={save.isPending}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-note-form" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

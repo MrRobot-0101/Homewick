@@ -243,11 +243,12 @@ describe('photos: upload, renditions and media', () => {
         favorite: false,
         uploadedBy: t.admin.id,
         thumbUrl: `/media/photos/${p.id}/thumb`,
+        mediumUrl: `/media/photos/${p.id}/medium`,
         displayUrl: `/media/photos/${p.id}/display`,
         originalUrl: `/media/photos/${p.id}/original`,
       });
       expect(Object.keys(p).sort()).toEqual(
-        ['albumId', 'caption', 'createdAt', 'displayUrl', 'favorite', 'height', 'id', 'originalUrl', 'takenAt', 'thumbUrl', 'uploadedBy', 'width'].sort(),
+        ['albumId', 'caption', 'createdAt', 'displayUrl', 'favorite', 'height', 'id', 'mediumUrl', 'originalUrl', 'takenAt', 'thumbUrl', 'uploadedBy', 'width'].sort(),
       );
     }
     expect(new Set(photos.map((p) => p.id)).size).toBe(3);

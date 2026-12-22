@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, TrendingUp } from 'lucide-react';
 import type { MoneyCommitmentDetail } from '@homewick/shared';
-import { Button, Card, EmptyState, Modal, SectionTitle } from '../../ui';
+import { Card, EmptyState, Modal, SectionTitle } from '../../ui';
 import { useContracts } from './api';
 import { ChangeLine } from './CostDetailPage';
 import { costPath, daysUntil, dueLabel, gbp, gbp0, longDate, priceEach } from './format';
 import { PriceChangeSheet, type PriceChangeTarget } from './PriceChangeSheet';
-import { Loaded, MoneyPage, NoBankNote, Pill, Stat } from './parts';
+import { Loaded, MoneyPage, NoBankNote, Pill, Stat, ChangeButton } from './parts';
 
 const targetOf = (c: MoneyCommitmentDetail): PriceChangeTarget => ({ ref: c.ref, label: c.label, price: c.price, unit: c.priceUnit, frequency: c.frequency });
 
@@ -62,9 +62,9 @@ export function ContractsPage() {
     <MoneyPage
       actions={
         query.data && query.data.items.some((c) => c.trackable) ? (
-          <Button variant="primary" icon={<TrendingUp size={18} />} onClick={() => setPicking(true)}>
+          <ChangeButton variant="primary" icon={<TrendingUp size={18} />} onClick={() => setPicking(true)}>
             Add a price change
-          </Button>
+          </ChangeButton>
         ) : undefined
       }
     >
