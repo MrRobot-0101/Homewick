@@ -1,7 +1,7 @@
 /**
  * Access headers: extra HTTP request headers that a reverse proxy in front of
  * this Homewick insists on (Pangolin, Cloudflare Access…). The family types them
- * into the Android app's connect screen; see docs/ANDROID.md.
+ * into the (retired) Android app's connect screen; see ./index.
  *
  * The app adds them natively to every request that has no body (pages,
  * scripts, images, the service worker's own fetches). It cannot do that for

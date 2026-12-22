@@ -38,7 +38,6 @@ preview.env
 Dockerfile
 compose.yaml
 docker-compose*.yml
-android-app
 docs
 deploy
 release

@@ -1,5 +1,9 @@
 /**
- * The web side of the Homewick Android app (see docs/ANDROID.md).
+ * The web side of the retired Homewick Android app.
+ *
+ * The app was never published and its source has left this repository (it is in
+ * the history, up to 0.9.9). This side stays so that a copy somebody built for
+ * themselves keeps working after they update their server.
  *
  * `initNative()` is called once on every start of the web app. In an ordinary
  * browser — including the installed PWA — it does nothing at all. Inside the

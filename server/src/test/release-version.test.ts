@@ -21,7 +21,7 @@ describe('release version', () => {
   });
 
   it('every package is at the same version (shown in Settings → About and in backups)', () => {
-    for (const f of ['package.json', 'server/package.json', 'web/package.json', 'packages/shared/package.json', 'android-app/package.json']) {
+    for (const f of ['package.json', 'server/package.json', 'web/package.json', 'packages/shared/package.json']) {
       expect(JSON.parse(read(f)).version, f).toBe(PACKAGE_VERSION);
     }
   });
