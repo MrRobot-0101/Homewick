@@ -519,9 +519,14 @@ have it, Debian 12 and Raspberry Pi OS based on it do not):
 ```sh
 sudo apt-get install -y python3 python3-venv
 sudo python3 -m venv /opt/council-bins
-sudo /opt/council-bins/bin/pip install uk-bin-collection
+sudo /opt/council-bins/bin/pip install --require-hashes --no-deps --only-binary :all: \
+  -r /opt/homewick/server/council-helper/requirements.txt
 sudo systemctl restart homewick
 ```
+
+The last file lists every package the helper needs, at one exact version and with
+its checksum. The install stops if a download does not match. (Change
+`/opt/homewick` if your copy of Homewick is somewhere else.)
 
 Homewick looks for the helper at `/opt/council-bins/bin/python`, and then for
 `python3`, by itself. If you put it somewhere else, say where in `.env`:
@@ -543,7 +548,15 @@ The browser is a separate container of about 1 GB that uses several hundred MB
 of memory while a look-up runs, so it is a lot to ask of a small Raspberry Pi.
 It publishes no ports, and should stay that way: anything that can reach it
 can use the browser. Without Docker, any Selenium server will do — put its
-address in `COUNCIL_BINS_WEBDRIVER`. One council (Midlothian) needs a browser
+address in `COUNCIL_BINS_WEBDRIVER`.
+
+`compose.yaml` names one exact version of the browser, so it never changes
+without you. Browsers do need updating, so move to a newer one now and then: copy
+the newer `image:` line from the `compose.yaml` that comes with the latest
+Homewick release, then run `docker compose up -d`. If your `compose.yaml` says
+`:latest`, it keeps working as before; you can swap in the exact line too.
+
+One council (Midlothian) needs a browser
 with a visible window on the server itself, which Homewick does not support.
 
 ### Setting it up: what each council asks for
@@ -620,9 +633,10 @@ your own bin-day page on the council's website.
   your home's internet address.
 
 Nothing is sent to the helper's authors or to anyone connected with Homewick.
-The helper is given nothing else: Homewick starts it with an empty environment
-(none of your keys or settings), in a throwaway folder, with only those
-address details, and reads back a list of bin names and dates. The address is
+The helper is given nothing else: Homewick starts it with none of your keys or
+settings, in a throwaway folder, with only those address details, and reads back
+a list of bin names and dates. It is also kept away from your data: see
+[The council helper](SECURITY.md#the-council-helper) for how, and how to check. The address is
 stored in Homewick's database on your server and shown only to adults — not to
 children's phones or wall displays.
 
@@ -662,14 +676,17 @@ To get their fix, update the helper:
 docker compose pull
 docker compose up -d
 
-# Docker, built from source: rebuild without the saved copy, so the newest helper is downloaded
-docker compose build --pull --no-cache
-docker compose up -d
+# Docker, built from source: get the newest Homewick source, then build it again
+git pull
+docker build --pull --build-arg COUNCIL_BINS=1 -t homewick .
 
-# Without Docker
-sudo /opt/council-bins/bin/pip install --upgrade uk-bin-collection
+# Without Docker: update Homewick first (see INSTALL.md), then
+sudo /opt/council-bins/bin/pip install --require-hashes --no-deps --only-binary :all: \
+  -r /opt/homewick/server/council-helper/requirements.txt
 sudo systemctl restart homewick
 ```
+
+The helper's version is fixed for each Homewick release, however you install it.
 
 If it is still failing after that, the place to look (and to report it) is the
 [helper's issue list](https://github.com/robbrad/UKBinCollectionData/issues).
@@ -698,6 +715,26 @@ All optional, in `.env`:
 | `COUNCIL_BINS_WEBDRIVER` | Address of a Selenium browser for the councils that need one, e.g. `http://selenium:4444`. |
 | `COUNCIL_BINS_PYTHON` | Without Docker: the Python that has the helper installed, if it is not at `/opt/council-bins/bin/python` or `python3`. |
 | `COUNCIL_BINS_TIMEOUT_MS` | How long one look-up through the helper may take, in milliseconds. Default `120000` (two minutes). |
+| `COUNCIL_BINS_REQUIRE_ISOLATION` | `1` stops Homewick using the helper on a system that cannot fully keep it away from your data (full protection needs Linux 6.2 or newer). Unset (the default), the helper still runs there and the log carries a warning. See [The council helper](SECURITY.md#the-council-helper). |
+
+### Updating the helper's packages
+
+This part is for people who work on Homewick. `server/council-helper/requirements.txt`
+lists everything the helper is installed from: each package, its exact version and the
+checksum of every file allowed for it, for amd64 and arm64. Nothing else can get into
+the image, and nothing changes until this file does.
+
+1. Change the version in `server/council-helper/requirements.in` and run the `uv`
+   command written at the top of that file. It ignores anything published in the last
+   week or so, because a bad release is usually noticed within days.
+2. Read the difference in `requirements.txt`. Look twice at any package that is new.
+3. For a new helper version, rebuild the list of councils
+   (`server/scripts/build-councils.ts`) and check Homewick's reviewed rules against it.
+4. Run `npm test -w server`, then build the image for both platforms:
+   `docker buildx build --platform linux/amd64,linux/arm64 --build-arg COUNCIL_BINS=1 .`
+5. Update the browser image in `compose.yaml` at the same time. Find a dated tag of
+   `selenium/standalone-chromium`, and get its checksum with
+   `docker buildx imagetools inspect selenium/standalone-chromium:<tag>`.
 
 ## Ember and AI providers
 

@@ -24,6 +24,7 @@
  * councils.json (the helper's council list), helper.ts (the optional Python
  * helper), builtin/ (councils built in), match.ts (name/colour/icon guesses).
  */
+import path from 'node:path';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { capabilityFor, compareCouncilLists, describeSavedDetails, reviewSaved, validateCouncilInput } from '@homewick/shared';
@@ -46,6 +47,8 @@ import type {
   IsoDate,
   SessionRole,
 } from '@homewick/shared';
+import { backupDirFor } from '../../../core/backup.js';
+import { repoRoot } from '../../../core/config.js';
 import { dataFetch } from '../../../core/data-proxy.js';
 import type { Migration } from '../../../core/types.js';
 import { addDays, badRequest, httpError, localDate, notFound, parse, zonedToUtc } from '../../../core/util.js';
@@ -323,8 +326,14 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     now: () => new Date(),
     random: Math.random,
     helper: createHelper(
-      { python: app.config.councilBinsPython, webdriver: app.config.councilBinsWebdriver, timeoutMs: app.config.councilBinsTimeoutMs },
-      (message, detail) => app.log.warn({ detail }, message), // `detail` is only ever an error kind, never the helper's own text
+      {
+        python: app.config.councilBinsPython,
+        webdriver: app.config.councilBinsWebdriver,
+        timeoutMs: app.config.councilBinsTimeoutMs,
+        requireIsolation: app.config.councilBinsRequireIsolation,
+        hide: [app.config.dataDir, backupDirFor(app.config.dataDir), path.join(repoRoot, '.env'), path.join(repoRoot, 'server', '.env')],
+      },
+      (message, detail, level = 'warn') => app.log[level]({ detail }, message), // `detail` is only ever an error kind, never the helper's own text
     ),
     resolvers: [...builtinResolvers],
     tick: () => tick(),

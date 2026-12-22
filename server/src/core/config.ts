@@ -4,7 +4,7 @@ import { DB_FILE_NAME } from './datafile.js';
 import { checkRenamedEnv, envValue } from './env.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, '../../..');
+export const repoRoot = path.resolve(here, '../../..');
 
 export interface Config {
   port: number;
@@ -66,6 +66,8 @@ export interface Config {
   councilBinsWebdriver: string;
   /** How long one lookup through the helper may take before it is stopped. */
   councilBinsTimeoutMs: number;
+  /** Do not run the helper at all on a system that cannot fully shut it away from the household's data. Off by default. */
+  councilBinsRequireIsolation: boolean;
   /**
    * Which licence signing keys this server asks to trust (core/licensing/keys.ts). HOMEWICK_LICENCE_TRUST=staging
    * asks for the licensing service's staging keys instead of its production keys (never both). It is honoured
@@ -225,6 +227,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     councilBinsPython: (env.COUNCIL_BINS_PYTHON ?? '').trim(),
     councilBinsWebdriver: (env.COUNCIL_BINS_WEBDRIVER ?? '').trim(),
     councilBinsTimeoutMs: positiveInt(env.COUNCIL_BINS_TIMEOUT_MS, 120_000),
+    councilBinsRequireIsolation: (env.COUNCIL_BINS_REQUIRE_ISOLATION ?? '').trim() === '1',
     licenceTrust: env.HOMEWICK_LICENCE_TRUST === 'staging' ? 'staging' : 'production',
     cloud: cloudConfig(env, dataDir),
     providers: providerConfig(env, env.HOMEWICK_CLOUD === '1'),

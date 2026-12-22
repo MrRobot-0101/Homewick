@@ -1,0 +1,3 @@
+# Left out on purpose. It only drives a visible Chrome window on the server's own screen, which Homewick never
+# offers the helper. It is also the one package with no ready-made file: installing it would run its own code.
+undetected-chromedriver ; sys_platform == 'never'

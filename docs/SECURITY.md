@@ -373,6 +373,46 @@ time, and never written to the server's log (the address is logged as
   behind a subscription. Making a new Discover link where none is live is part
   of Discover's listings (Plus); the family calendar feed is Free.
 
+## The council helper
+
+The optional helper for council bin days is a large outside program that visits council
+websites. Homewick treats it as something that could go wrong one day:
+
+- **Only reviewed parts are installed.** Every package it uses is listed with its exact
+  version and checksum. An install stops if a download does not match.
+- **It gets no keys.** It starts with none of Homewick's settings, and only the address
+  details that your council needs.
+- **It cannot open your data.** On Linux, Homewick uses a feature called Landlock before
+  the helper starts. The helper can then read only Python, its own packages, the system's
+  programs and a few system files, and can save files only in its own temporary folder, which
+  is deleted afterwards. It cannot open the database, photos, attachments or backups, or read
+  the server's own settings and keys. Anything it starts, including something it has
+  downloaded, is held to the same limits.
+
+Some things are not blocked:
+
+- It can still use the network, because visiting council websites is its job. That includes
+  other devices on your home network.
+- It could still change the permissions on Homewick's files, which could stop Homewick
+  opening them. It could not read or edit what is in them.
+- Before Linux 6.12, it could stop the Homewick server while it is running.
+
+There is nothing to switch on, and `compose.yaml` does not need to change. Full protection
+needs Linux 6.2 or newer with Landlock turned on, and a Docker that allows it. On Linux 5.13
+to 6.1 the helper still cannot read your data, but a tampered helper could empty your files,
+the database included, so keep backups somewhere else too. To check, open
+**Settings → Bin days** once and look at the log (`docker compose logs homewick`):
+
+- `council helper is shut away from the household's data`: it is working in full.
+- `council helper runs, but this system can only partly shut it away from the household's data`:
+  the system is Linux 5.13 to 6.1. Updating it to Linux 6.2 or newer gives full protection.
+- `council helper runs, but this system cannot shut it away from the household's data`: the
+  system has no Landlock, or Docker blocks it. Bin days keep working, but only the first two
+  protections above apply. Updating the system or Docker may help.
+
+To not run the helper at all without full protection, set `COUNCIL_BINS_REQUIRE_ISOLATION=1` in `.env`.
+Bin days then behave as if the helper were not installed.
+
 ## The demo household
 
 With `HOMEWICK_DEMO=1` the server runs the fictional demo household and trusts

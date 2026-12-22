@@ -113,9 +113,12 @@ services:
   # lookup runs. No ports are published: it can only be reached by the other
   # containers in this file, and it must stay that way: anything that can
   # reach it can use the browser.
+  # The image is one exact version, so it only changes when you change it. To
+  # move to a newer browser, see "Councils that need a web browser" in
+  # docs/INTEGRATIONS.md.
   #
   # selenium:
-  #   image: selenium/standalone-chromium:latest
+  #   image: selenium/standalone-chromium:4.55.0-20261212@sha256:d0e779c70b1a656007100111274aebef9e40075a24bb6c138de2025de092e1b3
   #   container_name: homewick-selenium
   #   restart: unless-stopped
   #   shm_size: 2g
