@@ -750,7 +750,12 @@ All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md]
   - `TOOL_POLICY` lists every tool's group, sensitivity, children flag, hourly limit and whether it needs confirming;
   - confirmed actions run only from `POST /api/assistant/pending/:id/confirm`, claimed atomically.
 - **Safeguarding** (`safety/`): normalisation (confusables, leetspeak, spacing), core rules, admin rules, and checks on input, tool data and output.
-  - Child replies are released only after the whole reply passes.
+  - Child replies are released only after the whole reply passes, every model call of the turn included (`SafeOutput`).
+- **Streaming** (`chat.ts`):
+  - only a member whose role is `admin` or `adult` is streamed to; any other role gets a child's rules (`isGrownUp`);
+  - every event passes one gate that looks up the session, role and Ember access again (`sameAudience`). When they have changed, the reply ends with an `error` event marked `discard`, the model call is stopped and the text is not stored;
+  - a comment line goes out every 5 seconds, so a proxy does not close a quiet connection, and the same check runs then;
+  - a provider that refuses to stream is asked again without it; one that answers a streamed request in one piece is read as one piece.
 - **Memory and personal settings** (`memory.ts`, `tools-memory.ts`, `ember-member.ts`); retention in `jobs.ts` (`pruneEmber`).
 - **Admin API** (`ember-admin.ts`, `usage.ts`) and the web pages in `web/src/features/ember-admin/`.
 - **Upgrade** (`upgrade.ts`): an existing 0.5 Anthropic key becomes a provider without being copied, and children start off.
