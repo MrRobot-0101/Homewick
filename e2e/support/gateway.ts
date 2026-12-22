@@ -16,8 +16,9 @@ export interface Gateway {
    * Serve the service worker as a newer version of Homewick would: with different contents. `gone` are files that only
    * the old version had: they are answered 404 until the app has asked about one (HEAD) and the browser has then fetched
    * the new worker. Browsers also look for a new worker by themselves, at moments a test cannot choose.
+   * `takesOverAfterMs`: how long the new worker waits when the page asks it to take over, as on a slow device.
    */
-  newVersion(gone?: RegExp): void;
+  newVersion(gone?: RegExp, takesOverAfterMs?: number): void;
   /** Live streams the server has accepted so far. */
   streams(): number;
   stop(): Promise<void>;
@@ -83,10 +84,12 @@ export async function startGateway(server: TestServer): Promise<Gateway> {
       if (next === 'cut') gateway.closeAllConnections();
       else if (next !== 'silent') for (const res of live) res.destroy();
     },
-    newVersion(files) {
+    newVersion(files, takesOverAfterMs = 0) {
       gone = files ?? null;
       askedAbout = false;
-      workerNote = '\n// A newer version.\n';
+      // A slow device: the page has asked the new worker to take over, and it does so only later.
+      const slow = `const now = self.skipWaiting.bind(self); self.skipWaiting = () => new Promise((done) => setTimeout(done, ${takesOverAfterMs})).then(now);\n`;
+      workerNote = `\n// A newer version.\n${takesOverAfterMs ? slow : ''}`;
     },
     streams: () => streams,
     async stop() {
