@@ -443,6 +443,11 @@ tablet's bedtime / Do Not Disturb settings.
 The display is mostly for looking at. These things can be done on a touch
 screen:
 
+- **Events** — tap an event in **Today's plans** to open it where it is: when it
+  is, where, who it is for and how long until it starts. In **Coming up**, tap a
+  day to open everything on it. Tap again to close it, or leave it: it closes by
+  itself a minute after the last touch. The board never shows an event's notes,
+  guests or costs.
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
   display asks **Who did it?** with everyone's face to choose from. Tap a
   ticked chore again to undo it.
@@ -459,6 +464,11 @@ screen:
   member's PIN. Only the lights and scenes a grown-up has chosen for that display
   are there, and none are to begin with.
 
+When something asks for a PIN, a touch screen shows a large number pad. The PIN
+appears only as dots, and a real keyboard still works. The rules are the same as
+everywhere else: 6 to 12 digits for grown-ups, 4 to 12 for children, and a pause
+after several wrong tries.
+
 Touching the screen also brings up a small **full screen** button in the
 top-right corner, which is useful on a tablet's ordinary browser.
 
@@ -466,7 +476,7 @@ Nothing else can be changed from the wall: a paired display cannot add or
 edit events, open albums or reach Settings. Visitors can tick things off and
 switch those lights too. For a screen they pass, switch off **Anyone can tick
 things off** in that display's settings: it is then for looking at, apart from
-things done with a PIN.
+things done with a PIN. Events can still be opened.
 
 ## Good to know
 

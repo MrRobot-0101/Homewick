@@ -66,6 +66,7 @@ others**.
 
 **On the wall display**, some things ask you to pick yourself and enter your
 PIN, such as giving a pet a medicine. That PIN only counts for that one thing.
+On a touch screen a number pad appears for it.
 
 ## Search
 

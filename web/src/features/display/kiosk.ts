@@ -252,7 +252,7 @@ export function useAutoReload(enabled: boolean, root: RefObject<HTMLElement>): v
     const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
     let hadController = Boolean(sw?.controller);
     const auto = autoReload({
-      idle: () => root.current?.dataset.idle === '1' && !document.querySelector('.h-modal, .wd-overlays:not(:empty), [role="dialog"]'),
+      idle: () => root.current?.dataset.idle === '1' && !document.querySelector('.h-modal, .wd-overlays:not(:empty), [role="dialog"], .wd-about'),
       healthy: displayServerHealthy,
       activateUpdate: activateWaitingUpdate,
       reload: () => window.location.reload(),
