@@ -142,6 +142,10 @@ Your phone lost its connection while it was fetching that page, and trying a few
 times did not help. Check that you are online, then press **Try again**. If it
 says **Homewick has been updated**, **Try again** opens the new version.
 
+If it says **The map did not load**, the rest of the page still works. Finish
+what you are doing first. If **Try again** does not bring the map back, reload the
+page, or close Homewick and open it again.
+
 ## Wall display layouts
 
 Admins choose what the wall display shows in Settings → **Wall display**.
