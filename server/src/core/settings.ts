@@ -78,6 +78,8 @@ export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> 
       nightStart: '21:30',
       nightEnd: '06:30',
       slideshowSeconds: 20,
+      photoMovement: false,
+      nightView: 'board',
       panels: [...DEFAULT_DISPLAY_PANELS],
       pinnedListIds: [],
       dinnerRollover: DEFAULT_DINNER_ROLLOVER,
@@ -166,6 +168,8 @@ const DISPLAY_FIELDS = {
   nightStart: clock,
   nightEnd: clock,
   slideshowSeconds: z.number().int().min(3).max(3600),
+  photoMovement: z.boolean(),
+  nightView: z.enum(['board', 'clock']),
   pinnedListIds: z.array(line(40)).max(60),
 };
 

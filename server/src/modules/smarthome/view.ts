@@ -312,6 +312,7 @@ export function buildSummary(rt: Runtime, auth: AuthContext): SmartHomeSummary {
     appliances: view.appliances.map(({ id, name, icon, state, finishedAt }) => ({ id, name, icon, state, finishedAt })),
     heating,
     solar: view.solar?.summary ?? null,
+    controls: view.lights.some((l) => l.canControl) || view.scenes.some((x) => x.canControl),
   };
 }
 

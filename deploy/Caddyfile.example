@@ -16,7 +16,8 @@
 
 homewick.example.com {
 	# Compress pages and API answers, but leave the two live streams alone so
-	# updates and Ember's replies arrive the moment they are sent.
+	# updates and Ember's replies arrive the moment they are sent. The app's own
+	# scripts and styles arrive compressed already, and Caddy leaves them as they are.
 	@compressible not path /api/stream /api/assistant/chat
 	encode @compressible zstd gzip
 

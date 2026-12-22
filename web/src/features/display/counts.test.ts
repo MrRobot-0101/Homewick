@@ -70,11 +70,15 @@ describe('evening selection', () => {
 });
 
 describe('last update', () => {
-  it('takes the newest successful load and words it plainly', async () => {
-    const { latestSuccess, lastUpdateText } = await import('./kiosk');
-    expect(latestSuccess([0, 1000, undefined, 5000, 2000])).toBe(5000);
-    expect(latestSuccess([0, undefined])).toBeNull();
+  it('is worded plainly, with the day when it was not today', async () => {
+    const { lastUpdateText } = await import('./kiosk');
     expect(lastUpdateText(null, () => '')).toBe('Waiting for the first update');
-    expect(lastUpdateText(5000, () => ' 14:32 ')).toBe('Last updated 14:32');
+    expect(lastUpdateText(5000, () => ' 14:32 ', undefined, 6000)).toBe('Last updated 14:32');
+    const monday = new Date(2026, 11, 21, 23, 50).getTime();
+    expect(lastUpdateText(monday, () => '23:50', undefined, monday + 20 * 60_000)).toBe('Last updated Mon 21 Dec 23:50');
+    // The household's day decides, not the screen's: 11:30 and 12:30 UTC are either side of midnight in Auckland, and the same day in London.
+    const noon = Date.parse('2026-06-15T11:30:00Z');
+    expect(lastUpdateText(noon, () => '23:30', 'Pacific/Auckland', noon + 60 * 60_000)).toBe('Last updated Mon 15 Jun 23:30');
+    expect(lastUpdateText(noon, () => '12:30', 'Europe/London', noon + 60 * 60_000)).toBe('Last updated 12:30');
   });
 });

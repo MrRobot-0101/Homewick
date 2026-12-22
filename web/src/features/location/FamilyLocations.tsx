@@ -22,8 +22,8 @@ interface Row {
  * and nothing to tap. Renders nothing at all when nobody is sharing (or while
  * we do not know yet), so it never leaves an empty box behind.
  */
-export function FamilyLocations({ variant = 'card' }: { variant?: 'card' | 'display' }) {
-  const query = useFamilyLocations();
+export function FamilyLocations({ variant = 'card', refetchInterval }: { variant?: 'card' | 'display'; refetchInterval?: number | (() => number) }) {
+  const query = useFamilyLocations(refetchInterval);
   const members = useMemberMap();
   const now = useNow();
 

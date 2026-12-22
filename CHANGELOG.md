@@ -1,5 +1,49 @@
 # What's new in Homewick
 
+## 0.9.11
+
+**Wall displays: check two things after updating**
+
+- **The wall display now shows your household's time**, whatever time zone the screen is set to. Check that the time zone in
+  Settings → Household is right.
+- **Reload each display once**, or wait for its routine refresh. After that, displays pick up new versions by themselves soon
+  after an update (over https).
+
+**Wall displays**
+
+- **They rest at night.** Photos and ideas come down until morning and the display asks the server for much less. You can also
+  choose to show only a dim clock: Settings → Wall display → Show only the clock at night.
+- **Photos stay still** and fade from one to the next. To have them drift again, switch on Gentle photo movement. Every photo
+  in the slideshow is now shown before any repeats.
+- **They reconnect by themselves** after your server restarts. The small red offline dot appears within about a minute of
+  losing it. It is now in the top-left corner: tap there to see when the board last updated.
+- **PINs of 9 to 12 digits work** on the wall display.
+- **Ember's briefing changes as soon as the calendar does.** Dates no longer run into the coloured dot, and list rows are
+  easier to tap.
+- **Replacing a wall screen on Free** is now clearly offered, without needing Plus.
+
+**Faster, with less work for your server**
+
+- **Homewick opens faster on slow connections.** Its app files are now about a quarter to a third of the size to download, and
+  browsers no longer check files that have not changed.
+- **What is coming up takes much less work to load**, especially if you have several years of presents saved.
+- **Busy Home Assistant sensors no longer keep every screen working.** Lights, doors and appliances still update at once.
+  Readings such as watts and temperatures refresh about once a minute.
+
+**Phones and setting up**
+
+- **Approving a new device** is easy to read on phones and small laptops.
+- **The allergy reminder** no longer covers the meal's name or who is cooking.
+- **First-time setup** says what is wrong beside the box it is about.
+- **On Free, Plus features are marked** before you fill anything in.
+
+**Backups and guides**
+
+- **Every backup now gets a full check** of its database, so hidden damage is found sooner. The guides explain how to mend a
+  damaged database, and how to remove old versions from Docker safely.
+- **The guides match the app's current screens** for adding phones and wall displays, and say what can be changed from a wall
+  display.
+
 ## 0.9.10
 
 **Backups and restoring**

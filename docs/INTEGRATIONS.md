@@ -1122,10 +1122,12 @@ Children and wall displays never see locks, alarms or who is home.
 
 Homewick's server talks only to the Home Assistant address you entered, using
 your token, over its normal API (a live connection for instant updates, with
-regular checks as a fallback). Nothing about your home goes anywhere else. If
-the address is changed, the token is not sent to the new address until an admin
-enters it again. The last 48 hours of energy readings are kept in Homewick for the
-graphs.
+regular checks as a fallback). Open screens are told at once when a light,
+door, lock, person or appliance changes. Readings such as watts and
+temperatures are passed on at most once a minute, unless something else changes
+sooner. Nothing about your home goes anywhere else. If the address is changed,
+the token is not sent to the new address until an admin enters it again. The
+last 48 hours of energy readings are kept in Homewick for the graphs.
 
 On a self-hosted server that address is usually on your home network, and that
 is allowed. On **Homewick Cloud** the server is not on your network, so Home

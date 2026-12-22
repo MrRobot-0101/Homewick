@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import type { VehicleDetail, VehicleFinanceInput, VehicleFinanceType } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, EmptyState, Field, Modal, SectionTitle, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { dateLabel, dueLabel, FINANCE_LABEL, isDate, longDate, miles, money, parseNum, pounds, str } from './format';
@@ -131,9 +132,9 @@ function FinanceEditor({ v, open, onClose }: { v: VehicleDetail; open: boolean; 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-finance" loading={save.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-finance" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -207,9 +208,9 @@ export function Valuation({ v }: { v: VehicleDetail }) {
         error={error}
         hint={v.valuedOn && v.currentValue !== null ? `Last valued ${longDate(v.valuedOn)}.` : 'Optional.'}
       />
-      <Button type="submit" loading={save.isPending} disabled={text === str(v.currentValue)}>
+      <PlusButton feature="vehicles.manage" type="submit" loading={save.isPending} disabled={text === str(v.currentValue)}>
         Save
-      </Button>
+      </PlusButton>
     </form>
   );
 }
@@ -225,9 +226,9 @@ export function FinanceTab({ v }: { v: VehicleDetail }) {
           icon="💷"
           title="Is it on finance?"
           action={
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
+            <PlusButton feature="vehicles.manage" variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
               Add finance details
-            </Button>
+            </PlusButton>
           }
         />
         <FinanceEditor key="editor" v={v} open={editing} onClose={() => setEditing(false)} />

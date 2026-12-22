@@ -162,7 +162,7 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   are behind **Filters**, which shows how many are on, for example **Filters
   (2)**. **Reset** clears them all.
 - **Category colours:** an event takes its category's colour. In **Settings →
-  Categories**, choose from 24 colours, or tap the rainbow **+** for the colour
+  Event categories**, choose from 24 colours, or tap the rainbow **+** for the colour
   wheel. Drag round the wheel for the colour, out from the middle for how
   strong it is, set the **Brightness**, or type a hex code such as #2F7F86,
   then choose **Use this colour**. Homewick warns you if a colour would be hard

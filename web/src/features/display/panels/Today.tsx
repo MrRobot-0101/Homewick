@@ -6,7 +6,7 @@ import type { Category, EventOccurrence, ID, IsoDate, ListWithItems, Member } fr
 import { useCategories, useMemberMap, useTimeFormatter } from '../../../lib/hooks';
 import { countDay, dueTomorrow, todayMeta, tomorrowOrder } from '../counts';
 import { useFitSteps } from '../fit';
-import { addDaysIso, coversWholeDay, occDays, occEnd, occStart, occursOn, sortForDay, useMinute } from '../time';
+import { addDaysIso, coversWholeDay, minutesAt, occDays, occEnd, occStart, occursOn, sortForDay, useMinute, useZone } from '../time';
 import { Faces, Panel, Quiet } from './Panel';
 
 type Phase = 'done' | 'now' | 'next' | 'later';
@@ -49,6 +49,7 @@ function EventRow({
   categories,
   members,
   fmt,
+  zone,
 }: {
   ev: EventOccurrence;
   phase: Phase;
@@ -62,12 +63,14 @@ function EventRow({
   categories: Map<ID, Category>;
   members: Map<ID, Member>;
   fmt: (d: Date | string) => string;
+  /** The household's time zone. */
+  zone: string | undefined;
 }) {
   const category = ev.categoryId ? categories.get(ev.categoryId) : undefined;
   const start = occStart(ev);
   const end = occEnd(ev);
-  const { first, last } = occDays(ev);
-  const wholeDay = coversWholeDay(ev, day);
+  const { first, last } = occDays(ev, zone);
+  const wholeDay = coversWholeDay(ev, day, zone);
   const startedEarlier = first < day;
   const endsToday = last === day;
   const small = compact || dense || tight;
@@ -141,17 +144,18 @@ export function TodayPanel({
   lists?: ListWithItems[];
 }) {
   const now = useMinute();
-  const fmt = useTimeFormatter();
+  const zone = useZone();
+  const fmt = useTimeFormatter(zone);
   const members = useMemberMap();
   const categoryList = useCategories();
   const categories = useMemo(() => new Map(categoryList.map((c) => [c.id, c])), [categoryList]);
-  const evening = new Date(now).getHours() >= 18;
+  const evening = minutesAt(now, zone) >= 18 * 60;
   const tomorrow = addDaysIso(day, 1);
 
   const base = useMemo(() => {
-    const todays = events.filter((e) => occursOn(e, day)).sort(sortForDay(day));
-    const chips = todays.filter((e) => coversWholeDay(e, day) && !(hideBirthdays && e.source === 'birthday'));
-    const timed = todays.filter((e) => !coversWholeDay(e, day));
+    const todays = events.filter((e) => occursOn(e, day, zone)).sort(sortForDay(day, zone));
+    const chips = todays.filter((e) => coversWholeDay(e, day, zone) && !(hideBirthdays && e.source === 'birthday'));
+    const timed = todays.filter((e) => !coversWholeDay(e, day, zone));
 
     let nextTaken = false;
     const phased = timed.map((ev) => {
@@ -171,7 +175,7 @@ export function TodayPanel({
 
     const tail: Item[] = [];
     // Tomorrow's first appointment leads, so a long list of all-day things cannot push it off the screen.
-    const next = tomorrowOrder(events, tomorrow);
+    const next = tomorrowOrder(events, tomorrow, zone);
     const kit = evening ? dueTomorrow(lists, tomorrow) : [];
     if (evening) {
       if (nothingToday) tail.push({ t: 'note', key: 'today-none', text: 'Nothing in the diary today' });
@@ -188,7 +192,7 @@ export function TodayPanel({
     if (!nothingToday || evening) {
       for (let ahead = evening ? 2 : 1; ahead <= LOOK_AHEAD_DAYS; ahead++) {
         const date = addDaysIso(day, ahead);
-        const on = events.filter((e) => occursOn(e, date)).sort(sortForDay(date));
+        const on = events.filter((e) => occursOn(e, date, zone)).sort(sortForDay(date, zone));
         if (on.length === 0) continue;
         const d = parseISO(date);
         spare.push([
@@ -199,9 +203,9 @@ export function TodayPanel({
         ]);
       }
     }
-    const counts = countDay(events, day, (ev) => Math.max(occEnd(ev).getTime(), occStart(ev).getTime() + 60_000) <= now);
+    const counts = countDay(events, day, (ev) => Math.max(occEnd(ev).getTime(), occStart(ev).getTime() + 60_000) <= now, zone);
     return { chips, phased, doneCount, tail, spare, counts, empty: nothingToday && !evening };
-  }, [events, day, tomorrow, now, evening, hideBirthdays, lists]);
+  }, [events, day, tomorrow, now, evening, hideBirthdays, lists, zone]);
 
   /*
    * Fitting, roomiest first: show everything; if that overflows, fold away
@@ -266,6 +270,7 @@ export function TodayPanel({
             categories={categories}
             members={members}
             fmt={fmt}
+            zone={zone}
           />
         );
       case 'note':
@@ -277,7 +282,7 @@ export function TodayPanel({
           </h3>
         );
       case 'tomorrow':
-        return <EventRow ev={it.ev} phase="later" day={it.day} now={now} compact dense={dense} categories={categories} members={members} fmt={fmt} />;
+        return <EventRow ev={it.ev} phase="later" day={it.day} now={now} compact dense={dense} categories={categories} members={members} fmt={fmt} zone={zone} />;
     }
   };
 

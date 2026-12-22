@@ -6,6 +6,7 @@ import { ChevronRight, Pencil, Plus, Power, Scale, Trash2, X } from 'lucide-reac
 import type { HouseQuoteJob, Move, MoveAddressLine, MoveJob, MoveKind, MoveStage, MoveStep, MoveView, MovingState } from '@homewick/shared';
 import { Attachments } from '../attachments/Attachments';
 import { useAuth } from '../../lib/auth';
+import { PlusButton, usePlusLocked } from '../../lib/licence';
 import { Button, Card, Checkbox, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, TextInput, confirmDialog, toast } from '../../ui';
 import { houseApi, useAct, useMoving, useMovingFamily } from './api';
 import { QUOTE_JOBS, inDays, longDate, money, orNull, quoteJobMeta, shortDate, stageTitle, timeLeft } from './format';
@@ -196,9 +197,9 @@ function Jobs({ move, onCompare }: { move: MoveView; onCompare: (job: HouseQuote
     <section className="house-section" aria-label="Quotes">
       <SectionTitle
         action={
-          <Button icon={<Plus size={16} />} onClick={() => onCompare(null)}>
+          <PlusButton feature="house.moving" icon={<Plus size={16} />} onClick={() => onCompare(null)}>
             Compare quotes
-          </Button>
+          </PlusButton>
         }
       >
         Quotes
@@ -239,6 +240,7 @@ function Jobs({ move, onCompare }: { move: MoveView; onCompare: (job: HouseQuote
 /* ───────── The plan ───────── */
 
 function Steps({ move, onEdit, onCompare }: { move: MoveView; onEdit: (step?: MoveStep) => void; onCompare: (job: HouseQuoteJob) => void }) {
+  const locked = usePlusLocked('house.moving');
   const qc = useQueryClient();
   const { run } = useAct();
   const [showDone, setShowDone] = useState(false);
@@ -268,7 +270,7 @@ function Steps({ move, onEdit, onCompare }: { move: MoveView; onEdit: (step?: Mo
               </Link>
             )}
             {!s.done && s.quoteJob && !job && (
-              <button type="button" className="house-step__link" onClick={() => onCompare(s.quoteJob!)}>
+              <button type="button" className="house-step__link" disabled={locked} onClick={() => onCompare(s.quoteJob!)}>
                 Compare quotes
               </button>
             )}
@@ -291,9 +293,9 @@ function Steps({ move, onEdit, onCompare }: { move: MoveView; onEdit: (step?: Mo
     <section className="house-section" aria-label="The plan">
       <SectionTitle
         action={
-          <Button icon={<Plus size={16} />} onClick={() => onEdit()}>
+          <PlusButton feature="house.moving" icon={<Plus size={16} />} onClick={() => onEdit()}>
             Add a step
-          </Button>
+          </PlusButton>
         }
       >
         The plan
@@ -376,9 +378,9 @@ function Addresses({ move }: { move: MoveView }) {
         {todo.length > 0 ? <ul className="house-checks">{todo.map(row)}</ul> : <p className="house-settled__alldone">Everyone told.</p>}
         <form className="house-inline-add" onSubmit={add}>
           <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add someone else: the vet, the gym…" aria-label="Add someone to tell" maxLength={120} />
-          <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
+          <PlusButton feature="house.moving" type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
             Add
-          </Button>
+          </PlusButton>
         </form>
         {handled.length > 0 && (
           <>
@@ -493,9 +495,9 @@ export function MovingPage() {
             icon="📦"
             title="Moving house?"
             action={
-              <Button variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
+              <PlusButton feature="house.moving" variant="primary" icon={<Plus size={18} />} onClick={() => setEditing(true)}>
                 Start the plan
-              </Button>
+              </PlusButton>
             }
           />
           <PastMoves moves={state.finished} />

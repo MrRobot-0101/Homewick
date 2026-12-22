@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Plug, Plus, Zap } from 'lucide-react';
 import type { VehicleSummary } from '@homewick/shared';
-import { AvatarStack, Button, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';
+import { PlusButton } from '../../lib/licence';
+import { AvatarStack, EmptyState, LoadingBlock, Page, SectionTitle } from '../../ui';
 import { useChargingSetup, useVehicles } from './api';
 import { DvlaCard } from './DvlaCard';
 import { dateLabel, describe, FINANCE_LABEL, kindInfo, money, plugsIn, rate, statusTone } from './format';
@@ -105,9 +106,9 @@ export function ListPage() {
       className="veh"
       actions={
         all.length > 0 && (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+          <PlusButton feature="vehicles.manage" variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
             Add a vehicle
-          </Button>
+          </PlusButton>
         )
       }
     >
@@ -120,9 +121,9 @@ export function ListPage() {
           icon="🚗"
           title="Add your first car"
           action={
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
+            <PlusButton feature="vehicles.manage" variant="primary" icon={<Plus size={18} />} onClick={() => setAdding(true)}>
               Add a vehicle
-            </Button>
+            </PlusButton>
           }
         />
       ) : (

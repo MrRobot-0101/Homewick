@@ -2,6 +2,12 @@
 
 Every Plus capability is checked on the server. The web app's locks are explanations only.
 
+On Free, a button that starts something new in a Plus area is greyed out and marked Plus (Money leaves the button out),
+so nobody fills in a form that cannot be saved. A saved record still opens to be read, with its Save button marked the
+same way. A small button beside a saved record is greyed out without the mark, which the heading or the button above the
+list carries instead, so that the record keeps its room on a phone. `e2e/tests/14-plus-areas-on-free.spec.ts` opens the
+Plus pages on Free and fails if such a button is active.
+
 ## Layers
 
 | Entry point | Where | How |

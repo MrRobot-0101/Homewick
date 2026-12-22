@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { apiRequestIsCacheable, responseIsCacheable } from './cachePolicy';
+import { savedAtOf } from '../lib/freshness';
+import { apiRequestIsCacheable, copyToKeep, copyToServe, responseIsCacheable } from './cachePolicy';
 
 const read = (pathname: string, destination = '') => apiRequestIsCacheable({ method: 'GET', pathname, destination });
 
@@ -35,5 +36,18 @@ describe('offline cache policy', () => {
     expect(responseIsCacheable(200, h({ 'cache-control': 'private, No-Store' }))).toBe(false);
     expect(responseIsCacheable(200, h({ 'content-disposition': 'attachment; filename="x.tar.gz"' }))).toBe(false);
     expect(responseIsCacheable(206, h({}))).toBe(false);
+  });
+  it('marks a kept copy with when it was saved, and leaves the answer itself alone', async () => {
+    const answer = Response.json([{ id: 1 }], { headers: { 'x-other': 'kept' } });
+    const copy = copyToServe(copyToKeep(answer.clone(), 1_700_000_000_000));
+    expect(savedAtOf(answer.headers)).toBeNull();
+    expect(savedAtOf(copy.headers)).toBe(1_700_000_000_000);
+    expect(copy.headers.get('x-other')).toBe('kept');
+    expect(await copy.json()).toEqual([{ id: 1 }]);
+  });
+  it('dates a copy from before copies were marked by the server, and never takes one for a fresh answer', () => {
+    const date = 'Tue, 22 Dec 2026 14:32:00 GMT';
+    expect(savedAtOf(copyToServe(Response.json([], { headers: { date } })).headers)).toBe(Date.parse(date));
+    expect(savedAtOf(copyToServe(Response.json([])).headers)).toBe(0);
   });
 });

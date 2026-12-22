@@ -7,6 +7,7 @@ by the server on every request; the app only explains it.
 - [Who can do what](#who-can-do-what)
 - [PINs](#pins)
 - [Trusted devices](#trusted-devices)
+- [Plain http addresses](#plain-http-addresses)
 - [Wall displays](#wall-displays)
 - [Recovery](#recovery)
 - [Updating an existing household](#updating-an-existing-household)
@@ -143,8 +144,14 @@ must collect it within 24 hours of approval; the request token it used is
 spent in the same database statement, so it cannot be replayed.
 
 Sessions are tied to the device they started on. A session cookie or bearer
-token copied to another browser does not work there. A device is never
-recognised by its name, user agent, fingerprint, local storage or address.
+token copied to another browser does not work there on its own: it needs that
+device's credential too. Someone who copies **both** can use Homewick as that
+person. Signing out ends that sign-in; removing the device stops the copy
+being trusted at all. A browser sends both with every request, so what keeps
+them private is `https://` (see
+[Plain http addresses](#plain-http-addresses)). A device is never recognised
+by its name, user agent, fingerprint, local storage or address, so Homewick
+cannot tell such a copy from the real device.
 
 ### Settings → Trusted devices (admins)
 
@@ -164,6 +171,43 @@ everyone's information.
 Two admins answering the same request at the same moment: exactly one answer
 counts (the database update only applies to a request still pending), and the
 other is told it has already been answered.
+
+## Plain http addresses
+
+Homewick works on a plain `http://` address, such as
+`http://raspberrypi.local:4000`, but nothing sent to that address is
+encrypted. Someone on the same network who can read its traffic (a guest with
+the right tools, or a hacked camera or smart plug) could read:
+
+- PINs as they are typed, on a phone, a computer or a wall display;
+- the session and device cookies, which together let them use Homewick as that
+  person from their own computer;
+- whatever Homewick shows.
+
+They have to be on your network already, or somewhere between you and
+Homewick. Trusted devices do not stop this, because the copy carries the
+device's own credential. An `https://` address does. `http://localhost` is
+fine too: it never leaves the computer.
+
+So set up `https://` first, before you choose PINs and add phones: see
+[INSTALL.md](INSTALL.md#https-needed-for-phones). Admins who open Homewick over
+http see a reminder on Today, which they can put away for a week at a time.
+Homewick itself keeps working over http, but phones cannot install it there, and
+notifications and location sharing do not work.
+
+If you have been using http and move to `https://`:
+
+1. Open Homewick at the new address and approve your devices there.
+2. In **Settings → Trusted devices**, remove the devices approved before the
+   move, wall displays included (the list shows when each was approved). Until
+   then, a sign-in copied earlier could still work. If only `http` changed to
+   `https` and the name stayed the same, browsers keep their old approval:
+   remove those devices too and approve them again. A device cannot remove
+   itself, so do your own from another admin's device, or from a second device
+   of yours.
+3. Ask everyone to choose a new PIN (Settings → Me → PIN).
+4. Close the plain address if nothing needs it: see the `ports:` notes in
+   `compose.yaml`.
 
 ## Wall displays
 
@@ -274,8 +318,9 @@ them. Browsers that were signed in are not trusted indefinitely: each gets a
 - Whatever is not confirmed or approved within the 30 days stops being
   trusted and must ask again (code, or name and PIN). Sessions that had
   already run out are not carried over at all.
-- From then on every session works only from the browser it belongs to: a
-  copied cookie does not work elsewhere.
+- From then on every session works only with the device credential of the
+  browser it belongs to: a copied session cookie does not work elsewhere on
+  its own (see [What the device holds](#what-the-device-holds)).
 - Every saved PIN is marked to be checked. A parent or grown-up is asked once
   to type their PIN; if it is shorter than 6 digits or easy to guess, they
   choose a new one first. Until then they can read the household but not
@@ -471,6 +516,10 @@ sample. A real household keeps its call links.
   to other sites. The app's pages carry a content security policy that runs
   Homewick's own scripts only. Where `PUBLIC_URL` is `https://`, browsers are
   told to use https only.
+- **Private answers are not compressed.** Homewick compresses only the app's own files, which are the same for
+  every household. The size of a compressed private answer can give away some of what is in it, so answers with
+  household data, live streams and uploaded files are sent as they are. A proxy in front may still compress
+  them; the example Caddy file does, apart from the two live streams.
 - **Settings are checked before they are stored.** The household's settings
   keep only what Homewick knows, each with the right type and size.
 - **Private outings in family challenges.** A private or surprise outing counts

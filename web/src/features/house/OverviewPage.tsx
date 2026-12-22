@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ChevronRight, Hammer, Landmark, Package, Plus, Siren, Users, Wrench, X, Zap } from 'lucide-react';
 import type { HouseAttentionItem, HouseChecklistItem, HouseSummary } from '@homewick/shared';
-import { Button, Card, Checkbox, IconButton, LoadingBlock, SectionTitle, TextInput, confirmDialog } from '../../ui';
+import { PlusButton } from '../../lib/licence';
+import { Card, Checkbox, IconButton, LoadingBlock, SectionTitle, TextInput, confirmDialog } from '../../ui';
 import { houseApi, useAct, useChecklist, useSummary } from './api';
 import { inDays, money, pounds, shortDate, timeLeft } from './format';
 import { MovingCard } from './MovingPage';
@@ -117,9 +118,9 @@ function GettingSettled({ dismissed }: { dismissed: boolean }) {
       {todo.length === 0 ? <p className="house-settled__alldone">All done.</p> : <ul className="house-checks">{todo.map(row)}</ul>}
       <form className="house-inline-add" onSubmit={add}>
         <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add your own…" aria-label="Add your own checklist line" maxLength={160} />
-        <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
+        <PlusButton feature="house.property" type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
           Add
-        </Button>
+        </PlusButton>
       </form>
       {done.length > 0 && (
         <>

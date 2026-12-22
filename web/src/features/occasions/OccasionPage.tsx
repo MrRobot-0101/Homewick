@@ -5,7 +5,7 @@ import type { GiftRecipient, GiftRecipientGroup, ID, OccasionGiftsView } from '@
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock, usePlusLocked } from '../../lib/licence';
 import { useOccasionGifts, useSetBudget } from './api';
 import { countdown, countdownParts, longDate, useOccasionTitle, onlyAboutMe, parseMoney, pounds, reminderLabel } from './format';
 import { GiftEditor, type GiftEditorTarget } from './GiftEditor';
@@ -46,9 +46,9 @@ function BudgetSheet({ occasionId, target, onClose }: { occasionId: ID; target: 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-budget-form" loading={set.isPending} disabled={amount === undefined}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-budget-form" loading={set.isPending} disabled={amount === undefined}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -63,6 +63,7 @@ function BudgetSheet({ occasionId, target, onClose }: { occasionId: ID; target: 
 }
 
 function RecipientCard({ group, isAdult, onAdd, onOpen, onBudget, past }: { group: GiftRecipientGroup; isAdult: boolean; onAdd: () => void; onOpen: Parameters<typeof GiftRow>[0]['onOpen']; onBudget: () => void; past: boolean }) {
+  const locked = usePlusLocked('occasions.manage');
   const members = useMemberMap();
   const member = group.recipient.type === 'member' ? members.get(group.recipient.id) : null;
   return (
@@ -77,7 +78,7 @@ function RecipientCard({ group, isAdult, onAdd, onOpen, onBudget, past }: { grou
           </span>
         </div>
         {isAdult && !past && (
-          <IconButton label={`Budget for ${group.name}`} onClick={onBudget}>
+          <IconButton label={`Budget for ${group.name}`} onClick={onBudget} disabled={locked}>
             <Wallet size={18} />
           </IconButton>
         )}
@@ -175,9 +176,9 @@ function GiftsSection({ view, year, onYear }: { view: OccasionGiftsView; year: n
           <div className="occ-overall__head">
             <strong>{!canSetOverall ? 'Spending' : view.overallBudget !== null || view.overall.budget === null ? 'Budget for everyone' : 'Budgets added up'}</strong>
             {canSetOverall && (
-              <Button size="sm" variant="ghost" icon={<Wallet size={16} />} onClick={() => setBudget({ recipient: null, name: 'everyone', current: view.overallBudget })}>
+              <PlusButton feature="occasions.manage" size="sm" variant="ghost" icon={<Wallet size={16} />} onClick={() => setBudget({ recipient: null, name: 'everyone', current: view.overallBudget })}>
                 {view.overallBudget === null ? 'Set a budget' : 'Change'}
-              </Button>
+              </PlusButton>
             )}
           </div>
           {view.overall.budget === null && view.overall.planned === 0 ? <p className="muted">No budget yet.</p> : <BudgetBar money={view.overall} />}

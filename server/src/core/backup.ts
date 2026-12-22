@@ -45,9 +45,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -378,6 +380,40 @@ export interface VerifyResult {
   checked: { tables: number; rows: number; files: number; bytes: number };
 }
 
+const CHECK_WORKER = `
+  const { parentPort, workerData } = require('node:worker_threads');
+  const Database = require(workerData.sqlite);
+  const db = new Database(workerData.file, { readonly: true, fileMustExist: true });
+  const found = db.pragma('integrity_check', { simple: true });
+  db.close();
+  parentPort.postMessage(String(found));
+`;
+
+/**
+ * SQLite's full check of a database file: "ok", or the first thing wrong with it. Unlike `quick_check` it also
+ * compares every index with its table, which takes seconds for a large household, so it runs on a thread of its
+ * own while the server carries on. Throws when the file cannot be opened as a database.
+ */
+async function integrityCheck(file: string): Promise<string> {
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const workerData = { file, sqlite: createRequire(import.meta.url).resolve('better-sqlite3') };
+      const worker = new Worker(CHECK_WORKER, { eval: true, execArgv: [], workerData });
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', () => reject(new Error('the check stopped before it finished')));
+    });
+  } catch {
+    // No thread to be had must not make a good backup look bad: check it here instead (an unreadable file fails again).
+    const db = new Database(file, { readonly: true, fileMustExist: true });
+    try {
+      return String(db.pragma('integrity_check', { simple: true }));
+    } finally {
+      db.close();
+    }
+  }
+}
+
 /** Re-open a backup and check it against its manifest. Never throws. */
 export async function verifyBackup(dir: string): Promise<VerifyResult> {
   const problems: string[] = [];
@@ -395,13 +431,10 @@ export async function verifyBackup(dir: string): Promise<VerifyResult> {
     const dbPath = path.join(dir, backupDbFile(manifest));
     const sha = await sha256File(dbPath);
     if (sha !== manifest.database.sha256) problems.push("The database copy doesn't match its checksum");
+    const integrity = await integrityCheck(dbPath);
+    if (integrity !== 'ok') problems.push(`The database copy failed its integrity check (${integrity.slice(0, 120)})`);
     const copy = new Database(dbPath, { readonly: true, fileMustExist: true });
     try {
-      // quick_check finds damaged pages and broken structure in a fraction of the time (integrity_check also
-      // cross-checks every index entry, and blocks the server for seconds on a large household). A restore still
-      // runs the full check.
-      const integrity = copy.pragma('quick_check', { simple: true });
-      if (integrity !== 'ok') problems.push(`The database copy failed its integrity check (${String(integrity).slice(0, 120)})`);
       const counts = tableCounts(copy);
       for (const [table, n] of Object.entries(manifest.tables)) {
         checked.tables++;

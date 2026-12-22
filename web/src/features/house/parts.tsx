@@ -3,6 +3,8 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronLeft, CloudOff, Trash2 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
+import { PlusButton } from '../../lib/licence';
+import { featureForPage } from '../../shell/PlusPageNote';
 import { useSummary } from './api';
 import { Button, EmptyState, Field, Page, Select, TextArea, TextInput } from '../../ui';
 import './house.css';
@@ -211,8 +213,9 @@ export function MoreDetails({ label = 'More details', open: initial = false, chi
   );
 }
 
-/** Save / cancel (and delete, on the left) for a sheet. Pair with `<form id=…>`. */
+/** Save / cancel (and delete, on the left) for a sheet. Pair with `<form id=…>`. Save is marked Plus where the page needs it. */
 export function SheetFooter({ formId, saving, saveLabel = 'Save', onCancel, onDelete, extra }: { formId: string; saving: boolean; saveLabel?: string; onCancel: () => void; onDelete?: () => void; extra?: ReactNode }) {
+  const feature = featureForPage(useLocation().pathname);
   return (
     <div className="house-sheetfoot">
       {onDelete && (
@@ -224,9 +227,9 @@ export function SheetFooter({ formId, saving, saveLabel = 'Save', onCancel, onDe
       <Button variant="ghost" onClick={onCancel}>
         Cancel
       </Button>
-      <Button variant="primary" type="submit" form={formId} loading={saving}>
+      <PlusButton feature={feature} variant="primary" type="submit" form={formId} loading={saving}>
         {saveLabel}
-      </Button>
+      </PlusButton>
     </div>
   );
 }

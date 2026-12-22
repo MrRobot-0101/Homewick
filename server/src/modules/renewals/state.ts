@@ -40,9 +40,19 @@ export function createKeyValue(db: Database.Database): KeyValue {
     ),
     remove: db.prepare('DELETE FROM renewals_state WHERE key = ?'),
   };
+  type Row = { value: string; updated_at: string };
+  // Working out the energy costs once looks the same few keys up many times. Like the household's members, each is
+  // read once per turn of the event loop and kept until it ends or something is written. Kept as text, so nobody
+  // is handed a value that someone else has changed.
+  const rows = new Map<string, Row | undefined>();
+  const read = (key: string): Row | undefined => {
+    if (!rows.size) setImmediate(() => rows.clear());
+    if (!rows.has(key)) rows.set(key, q.get.get(key) as Row | undefined);
+    return rows.get(key);
+  };
   return {
     get<T>(key: string) {
-      const row = q.get.get(key) as { value: string; updated_at: string } | undefined;
+      const row = read(key);
       if (!row) return null;
       try {
         return { value: JSON.parse(row.value) as T, updatedAt: row.updated_at };
@@ -50,8 +60,14 @@ export function createKeyValue(db: Database.Database): KeyValue {
         return null;
       }
     },
-    set: (key, value, at) => void q.set.run(key, JSON.stringify(value), at),
-    remove: (key) => void q.remove.run(key),
+    set(key, value, at) {
+      rows.clear();
+      q.set.run(key, JSON.stringify(value), at);
+    },
+    remove(key) {
+      rows.clear();
+      q.remove.run(key);
+    },
   };
 }
 

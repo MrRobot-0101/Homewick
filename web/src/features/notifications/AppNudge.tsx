@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, Download, Smartphone, X } from 'lucide-react';
+import { BellRing, Download, LockOpen, Smartphone, X } from 'lucide-react';
+import { useAuth } from '../../lib/auth';
 import { homewickNative } from '../../native';
 import { getPushStatus, isIos, isStandalone, PushError, subscribeToPush, useInstallPrompt } from '../../pwa';
 import { Button, Card, IconButton, toast, toastError } from '../../ui';
@@ -12,6 +13,7 @@ import './notifications.css';
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 const INSTALL_KEY = 'homewick-install-nudge-until';
 const NOTIFY_KEY = 'homewick-notify-nudge-until';
+const ADDRESS_KEY = 'homewick-address-nudge-until';
 
 function snoozed(key: string): boolean {
   try {
@@ -39,10 +41,18 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(point
 
 /**
  * On Today: "Install Homewick" until this device has it installed, then, inside the installed app,
- * "Turn on notifications" until they are on. Never in the Android app (it asks for its own permission)
- * or on wall displays (they never see Today). "Not now" hides it on this device for a week.
+ * "Turn on notifications" until they are on. Neither is shown inside a self-built copy of the retired
+ * Android app (it asks for its own permission). Wall displays never see Today. "Not now" hides a card on
+ * this device for a week.
+ *
+ * Before either, an admin on a plain http address is told what that means: an app installed or allowed to
+ * notify at that address would have to be set up again at the https one. That card is shown in a self-built
+ * Android app too. One card at a time.
  */
 export function AppNudge() {
+  const { isAdmin } = useAuth();
+  const [addressHidden, snoozeAddress] = useSnooze(ADDRESS_KEY);
+  if (isAdmin && !window.isSecureContext && !addressHidden) return <AddressNudge onClose={snoozeAddress} />;
   if (homewickNative()) return null;
   return isStandalone() ? <NotifyNudge /> : <InstallNudge />;
 }
@@ -62,6 +72,15 @@ function Nudge({ icon, title, children, actions, onClose }: { icon: ReactNode; t
         <X size={18} />
       </IconButton>
     </Card>
+  );
+}
+
+function AddressNudge({ onClose }: { onClose: () => void }) {
+  return (
+    <Nudge icon={<LockOpen size={20} />} title="This address isn't secure (http)" onClose={onClose}>
+      Others on your network could read PINs and sign-ins. An https address keeps them private.{' '}
+      <Link to="/settings/about/install">What to do</Link>
+    </Nudge>
   );
 }
 
