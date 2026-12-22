@@ -132,7 +132,8 @@ How the limits work:
   written briefing is checked before it is shown (with the children's rules for a child's briefing and
   for the household briefing on the wall display). If it fails, the plain version is used. A member set to
   Only local AI never causes a cloud model to write a briefing, and only grown-ups can rewrite the
-  household briefing. A wall display set to show only some areas gets a briefing without the rest.
+  household briefing. A wall display that can't see chores, or can't see lists, gets a plain briefing
+  without them.
 
 ## Who can use Ember
 

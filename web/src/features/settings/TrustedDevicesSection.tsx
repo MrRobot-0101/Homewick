@@ -7,15 +7,17 @@ import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { Check, Laptop, Pencil, Plus, ShieldCheck, ShieldOff, Smartphone, Tablet, Trash2, Tv, X } from 'lucide-react';
-import type { ActivityPage, DisplayLink, StartPairing, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
+import { areasForPlace, DEFAULT_DISPLAY_PLACE, DISPLAY_PANELS, planPanels, type ActivityPage, type DisplayLink, type DisplayPlace, type StartPairing, type TrustedDevice, type TrustedDevicesView } from '@homewick/shared';
 import { api } from '../../lib/api';
+import { useSettings } from '../../lib/hooks';
 import { claimStartCode } from '../../lib/startSite';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { PlusNotice, useLicence } from '../../lib/licence';
-import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
+import { useModuleEnabled } from '../../shell/areas';
+import { PlaceChoice, seenOnDisplay } from './DisplayPlace';
 import { SectionSubhead, SettingsSection } from './SettingsSection';
-import { ErrorNote, Notice, Panel, Pill, type Tone } from './components';
+import { ErrorNote, FormGroup, Notice, Panel, Pill, type Tone } from './components';
 import './devices.css';
 
 const KEY = ['members', 'trusted-devices'] as const;
@@ -345,14 +347,15 @@ function RenameDialog({ d, onClose }: { d: TrustedDevice; onClose: () => void })
 
 /**
  * A parent types in the code a new device is showing. For a wall display it also gets display settings:
- * new ones called `name`, or an existing display's (`displayLink`, or the one chosen here when a new one
- * would be over the edition's limit).
+ * new ones called `name`, for the `place` it is in, or an existing display's (`displayLink`, or the one chosen
+ * here when a new one would be over the edition's limit), which are kept as they are.
  */
 export function PairDialog({ kind, displayLink: given, onClose }: { kind: 'member' | 'display'; displayLink?: DisplayLink; onClose: () => void }) {
   const formId = useId();
   const invalidate = useInvalidate();
   const [code, setCode] = useState('');
   const [name, setName] = useState(given?.name ?? '');
+  const [place, setPlace] = useState<DisplayPlace>(DEFAULT_DISPLAY_PLACE);
   const [replacing, setReplacing] = useState<DisplayLink | null>(null);
   const displayLink = given ?? replacing;
   const enabled = useModuleEnabled();
@@ -367,15 +370,16 @@ export function PairDialog({ kind, displayLink: given, onClose }: { kind: 'membe
   const primaryId = licence.data?.admin?.primaryDisplayId;
   const kept = links.data?.find((l) => l.id === primaryId) ?? links.data?.[0];
 
-  const shown = displayLink?.config?.areas ?? null;
-  const readable = ['Calendar', ...DISPLAY_AREAS.filter((a) => enabled(a.module) && (!shown || shown.includes(a.module))).map((a) => a.label)];
+  // A new display shows the household default, with its times of day.
+  const plan = useSettings()?.display.layout;
+  const areas = displayLink ? (displayLink.areas ?? displayLink.config?.areas ?? null) : areasForPlace(place, plan ? planPanels(plan) : DISPLAY_PANELS);
 
   const pair = useMutation({
     mutationFn: () =>
       withParentPin(
         {
           title: display ? 'Pair this wall display?' : 'Approve this device?',
-          body: display ? `Anyone near it can see: ${readable.join(', ')}. It never shows money or people’s medicines.` : 'It gets no admin permissions.',
+          body: display ? `Anyone near it can see: ${seenOnDisplay(areas, enabled)}. It never shows money or people’s medicines.` : 'It gets no admin permissions.',
           confirmLabel: display ? 'Pair' : 'Approve',
         },
         async (parentPin) => {
@@ -384,7 +388,7 @@ export function PairDialog({ kind, displayLink: given, onClose }: { kind: 'membe
             parentPin,
             kind,
             ...(name.trim() ? { name: name.trim() } : {}),
-            ...(displayLink ? { displayLinkId: displayLink.id } : {}),
+            ...(displayLink ? { displayLinkId: displayLink.id } : display ? { place } : {}),
           });
           // Homewick Cloud: a code from start.homewick.app. Hand the display its ticket there.
           if ('start' in r) {
@@ -462,6 +466,11 @@ export function PairDialog({ kind, displayLink: given, onClose }: { kind: 'membe
           <Field label={display ? 'What should we call it?' : 'Name (optional)'}>
             <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder={display ? 'Kitchen display' : 'Maya’s tablet'} />
           </Field>
+        )}
+        {display && !displayLink && (
+          <FormGroup label="Where is this screen?" hint="You can change this later in Settings → Wall display.">
+            <PlaceChoice value={place} onChange={setPlace} />
+          </FormGroup>
         )}
         <Notice tone="info">Only enter a code from a device you can see. Codes work once, for ten minutes.</Notice>
       </form>

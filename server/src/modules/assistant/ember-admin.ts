@@ -3,7 +3,7 @@
  * Keys are write-only: they are saved here and only ever shown masked.
  */
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
   EmberActivity,
   EmberAdminState,
@@ -165,6 +165,14 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     return row;
   };
 
+  /**
+   * The same change in the household's activity log (admins only), next to the other security changes. Only names
+   * from Homewick's own list and the address's host: a key pasted into the wrong box never reaches the log.
+   */
+  const recordService = (req: FastifyRequest, action: string, summary: string, changes: { field: string; from: string | null; to: string | null }[] = []) =>
+    app.services.activity?.record({ module: 'admin', action, recordType: 'ai-service', recordId: null, summary, changes, url: '/settings/ember-admin', actor: req, adminOnly: true });
+  const hostOf = (row: ProviderRow | null): string | null => (row?.baseUrl && URL.canParse(row.baseUrl) ? new URL(row.baseUrl).host : null);
+
   app.get('/api/admin/ember/providers', admin, async (): Promise<{ providers: EmberProvider[]; catalog: EmberProviderInfo[] }> => {
     await cloud?.currentModel();
     return { providers: ember.providers().map(publicProvider), catalog: catalog() };
@@ -177,6 +185,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     const row = ember.insertProvider(await validated(input, null));
     markAdminChanged(ember);
     ember.log('provider', req.auth?.memberId ?? null, `Added provider ${row.label}`);
+    recordService(req, 'ai-service-added', `Added an AI service for Ember: ${PROVIDER_CATALOG[row.kind].label}`, [{ field: 'Address', from: null, to: hostOf(row) }]);
     app.bus.publish('assistant');
     return publicProvider(row);
   });
@@ -191,6 +200,10 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
     markAdminChanged(ember);
     ember.log('provider', req.auth?.memberId ?? null, `Changed provider ${row.label}`);
+    recordService(req, 'ai-service-changed', `Changed an AI service Ember uses: ${PROVIDER_CATALOG[row.kind].label}${next.apiKey && next.apiKey !== existing.apiKey ? ' (with a new key)' : ''}`, [
+      { field: 'Address', from: hostOf(existing), to: hostOf(row) },
+      { field: 'Switched on', from: existing.enabled ? 'yes' : 'no', to: row.enabled ? 'yes' : 'no' },
+    ]);
     app.bus.publish('assistant');
     return publicProvider(row);
   });
@@ -203,6 +216,7 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     ember.saveConfig(pruneRefs(ember.config(), ember.providers()));
     markAdminChanged(ember);
     ember.log('provider', req.auth?.memberId ?? null, `Removed provider ${existing.label}`);
+    recordService(req, 'ai-service-removed', `Removed an AI service from Ember: ${PROVIDER_CATALOG[existing.kind].label}`);
     app.bus.publish('assistant');
     return { ok: true };
   });
@@ -329,6 +343,16 @@ export function registerEmberAdmin(app: FastifyInstance, state: AssistantState):
     }
     markAdminChanged(ember);
     const changed = (Object.keys(next) as (keyof EmberConfig)[]).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(before[k]));
+    if (changed.includes('routing')) {
+      const service = (r: EmberModelRef | null) => {
+        const row = rows.find((p) => p.id === r?.providerId);
+        return row ? PROVIDER_CATALOG[row.kind].label : 'not set';
+      };
+      recordService(req, 'ai-service-chosen', 'Changed which AI services or models Ember uses', [
+        { field: 'Everyday model', from: service(before.routing.economy), to: service(next.routing.economy) },
+        { field: 'Advanced model', from: service(before.routing.advanced), to: service(next.routing.advanced) },
+      ]);
+    }
     if (changed.length) ember.log('settings', req.auth?.memberId ?? null, `Changed Ember settings: ${changed.join(', ')}`);
     if (before.enabled !== next.enabled) ember.log('settings', req.auth?.memberId ?? null, next.enabled ? 'Switched Ember on for the household' : 'Switched Ember off for the household');
     app.bus.publish('assistant');

@@ -37,6 +37,8 @@ interface Options {
    * test. A test of what people see when an outside service is down names that service here with `test.use`.
    */
   expectedRefusals: string[];
+  /** Let an admin restore a backup from Settings (see ServerOptions). */
+  restoreInApp: boolean;
 }
 
 const local = (url: string, origins: string[]) => {
@@ -50,9 +52,10 @@ const local = (url: string, origins: string[]) => {
 
 export const test = base.extend<Fixtures & Options>({
   expectedRefusals: [[], { option: true }],
+  restoreInApp: [false, { option: true }],
 
-  server: async ({ expectedRefusals }, use) => {
-    const server = await startServer();
+  server: async ({ expectedRefusals, restoreInApp }, use) => {
+    const server = await startServer({ restoreInApp });
     try {
       await use(server);
       // The server must not have tried to reach the internet either (support/no-outbound.mjs refuses it and logs it),

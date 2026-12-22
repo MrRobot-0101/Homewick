@@ -92,6 +92,11 @@ export interface Config {
    * <DATA_DIR>/cloud/status.json). HOMEWICK_CLOUD_RESTORE=1 lets an admin restore a local backup (the host restarts Homewick on exit code 75). Null = self-hosted. See docs/cloud/integration.md.
    */
   cloud: { installationId: string; licenceFile: string; statusFile: string; restore?: boolean } | null;
+  /**
+   * HOMEWICK_RESTORE_IN_APP=1 on a self-hosted server: an admin can restore a backup from Settings → Backups. That stops
+   * Homewick (exit code 75), so whoever sets it says that Docker, systemd or the like starts it again.
+   */
+  restoreInApp: boolean;
   /** Third-party data providers: licensing posture, operator approvals and server-only credentials (core/providers). */
   providers: ProviderConfig;
 }
@@ -230,6 +235,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     councilBinsRequireIsolation: (env.COUNCIL_BINS_REQUIRE_ISOLATION ?? '').trim() === '1',
     licenceTrust: env.HOMEWICK_LICENCE_TRUST === 'staging' ? 'staging' : 'production',
     cloud: cloudConfig(env, dataDir),
+    restoreInApp: (env.HOMEWICK_RESTORE_IN_APP ?? '').trim() === '1',
     providers: providerConfig(env, env.HOMEWICK_CLOUD === '1'),
     aiGateway: 'aiGateway' in overrides ? null : parseAiGateway(env.HOMEWICK_AI_GATEWAY_URL, env.HOMEWICK_AI_GATEWAY_TOKEN),
     ...overrides,

@@ -243,6 +243,9 @@ async function settle<T>(work: () => Promise<T> | T, fallback: T, ms = 6_000): P
 /** How far ahead a briefing looks for renewals. */
 const RENEWAL_LOOKAHEAD_DAYS = 30;
 
+/** The areas a briefing leaves out for a wall display that may not see them. A display that may see them all gets the household's own briefing. */
+export const BRIEFING_AREAS = ['chores', 'lists'] as const satisfies readonly ModuleKey[];
+
 export interface GatherInput {
   kind: BriefingKind;
   /** null = the household briefing. */
@@ -270,7 +273,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
   const services = app.services;
   // An area the household has switched off, or that this wall display is not set up to show, stays out of the briefing.
   const switchedOff = settings.disabledModules ?? [];
-  const showArea = (area: ModuleKey) => !switchedOff.includes(area) && (!displayAreas || displayAreas.includes(area));
+  const showArea = (area: (typeof BRIEFING_AREAS)[number]) => !switchedOff.includes(area) && (!displayAreas || displayAreas.includes(area));
   const [occurrences, forecast, bins, chores, lists, holidays] = await Promise.all([
     settle<EventOccurrence[] | null>(() => services.events?.occurrences(today, horizon) ?? null, null),
     settle<WeatherForecast | null>(() => services.weather?.forecast() ?? null, null),

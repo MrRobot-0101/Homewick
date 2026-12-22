@@ -226,7 +226,7 @@ describe('backups from before the rename', () => {
     expect(listed).toEqual([second.name, legacyName]);
     expect((await verifyBackup(path.join(backupDir, legacyName))).ok).toBe(true);
     const migrations = (app.db.prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
-    expect((await checkRestorable(path.join(backupDir, legacyName), migrations)).ok).toBe(true);
+    expect((await checkRestorable(path.join(backupDir, legacyName), migrations, dataDir)).ok).toBe(true);
 
     const tested = await app.inject({ method: 'POST', url: '/api/admin/backups/restore-test', headers: { cookie: setup.cookies.map((c) => `${c.name}=${c.value}`).join('; ') } });
     expect(tested.statusCode).toBe(200);

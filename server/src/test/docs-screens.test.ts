@@ -84,14 +84,14 @@ describe('the names the guides use', () => {
     'docs/ADMIN.md': [
       'Waiting for you', 'Approve', 'Turn down', 'Add a device', 'Signed-in devices', 'Set up as a wall display', 'Pair a wall display', 'Displays',
       'Layout', 'Household default', 'Its own panels', 'Same look as the other displays', 'Anyone can tick things off', 'Allow things that need a PIN',
-      'Every area', 'Areas this screen may show', 'Look and timing', 'Dinner panel shows tomorrow from', 'Layouts', 'Times of day', 'Pinned lists',
+      'Where is this screen?', 'Hallway', 'Kitchen or living room', 'Private room', 'Choose the areas myself', 'Look and timing', 'Dinner panel shows tomorrow from', 'Layouts', 'Times of day', 'Pinned lists',
       'Status', 'How long to keep deleted things', 'How long to keep the activity log',
     ],
     'docs/PHONES.md': ['Invite a phone', 'Create an invite', 'Someone new', 'Create invite', 'Join the family', 'Waiting for approval', 'Waiting for you', 'Approve', 'Add person', 'Add calendar', 'Import a calendar file (.ics)'],
     'docs/WALL-DISPLAY.md': [
       'This device needs approval', 'Set up as a wall display', 'Pair a wall display', 'Preview display', 'Layouts', 'Household default', 'New layout',
       'Times of day', 'Layout', 'Pinned lists', 'Look and timing', 'Light or dark', 'Night dimming', 'Slideshow speed', 'Who did it?', 'Anyone can tick things off',
-      'Children can mark meals as fed', 'Children can mark walks as done', 'Pair new screen', 'Pair a replacement', 'Show only the clock at night', 'Gentle photo movement',
+      'Hallway', 'Kitchen or living room', 'Private room', 'Children can mark meals as fed', 'Children can mark walks as done', 'Pair new screen', 'Pair a replacement', 'Show only the clock at night', 'Gentle photo movement',
     ],
     'docs/HELP.md': ['Show a code for a family admin', 'Ask with my name and PIN', 'Change PIN'],
     'docs/INSTALL.md': ['Show a code for a family admin', 'Ask with my name and PIN', 'Send a PIN reset link'],

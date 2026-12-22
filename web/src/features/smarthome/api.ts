@@ -26,8 +26,9 @@ import type {
   SmartScene,
   SmartThingPatch,
 } from '@homewick/shared';
-import { api } from '../../lib/api';
+import { api, apiRequest } from '../../lib/api';
 import { toast, toastError } from '../../ui';
+import { withParentPin } from '../auth/ParentPin';
 
 /* ───────────── Following a command up ───────────── */
 
@@ -241,7 +242,13 @@ export function useConnect() {
 export function useDisconnect() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (forget: boolean) => api.delete(`/api/smarthome/connection${forget ? '?forget=1' : ''}`),
+    // Deleting the set-up as well takes the admin's PIN.
+    mutationFn: (forget: boolean) =>
+      forget
+        ? withParentPin({ title: 'Delete the Home Assistant set-up?', body: 'Rooms, names and who can use what are deleted.', confirmLabel: 'Delete', danger: true }, (parentPin) =>
+            apiRequest('DELETE', '/api/smarthome/connection?forget=1', { parentPin }),
+          )
+        : api.delete('/api/smarthome/connection'),
     onError: toastError,
     onSettled: invalidate,
   });

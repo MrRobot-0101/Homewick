@@ -26,8 +26,8 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
   fails the test if one is attempted) and answers the bank holiday list with an empty one. A test of what people
   see when an outside service is down names that service with `expectedRefusals`; the attempt is still refused. Weather and place search
   are not used because the tests skip the weather location in setup.
-- Service workers are blocked so every request passes the guard. Two wall display tests allow the app's own, because
-  they are about it; there the page's requests are still checked, but not the worker's.
+- Service workers are blocked so every request passes the guard. Two wall display tests and one of an interrupted download allow the app's
+  own, because they are about it; there the page's requests are still checked, but not the worker's.
 - `support/gateway.ts` is a small reverse proxy some tests put in front of the server, to answer 502, go silent, cut
   connections or offer a newer version of the app.
 
@@ -44,19 +44,22 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
 | `10-web-files` | The built app's scripts and styles are sent compressed; files with a hash in their name may be kept for a year; the page, service worker and manifest are always checked |
-| `11-pins-and-approvals` | A 12-digit PIN works at the wall display; a join request is readable and answerable on a phone; on Free a new screen takes over a removed one's place; pairing and set-up say what a display can do |
+| `11-pins-and-approvals` | A 12-digit PIN works at the wall display; a join request is readable and answerable on a phone; on Free a new screen takes over a removed one's place; pairing and set-up ask where a display is and say what it can see and do |
 | `12-meal-allergy-reminder` | At phone, tablet and computer widths, the "Check labels" reminder on the meal plan covers neither the meal nor the cook, and still opens |
 | `13-first-run-errors` | The first-run form says what is wrong under each box (or above the button), with no message over the page |
 | `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; at phone widths a greyed out button leaves the saved record beside it as much room as with Plus; the server still refuses by itself; with Plus nothing is greyed out |
 | `15-wall-display-night` | At night a paired display takes its photos down and asks for no more, and brings them back when the night ends; photos keep still unless movement is switched on; the night clock keeps urgent bins up and a touch shows the board; a photo change finishes its fade; a display resting at night still shows when it has lost the server, and finds it again |
 | `16-wall-display-time-and-layout` | A wall display on a device set to another time zone shows the household's time, date, event times and night hours, and rests and wakes by them; dates in "Coming up" keep clear of the coloured dots; list rows on a small touch screen are big enough for a finger; Ember's briefing on the wall follows a calendar change at once |
+| `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; a map leaves the form around it alone; a wall display keeps trying and shows no error |
+| `18-pin-for-important-changes` | Turning nightly backups off, and letting a wall display show more areas, ask for the admin's PIN; Cancel changes nothing; turning backups on and showing fewer areas ask for nothing |
+| `19-backup-passphrase` | An admin protects backups with a passphrase and must say they have kept the recovery key, which is the only thing on the printed page and stays up while the server can't be reached; the next backup is encrypted; changing the passphrase marks older backups; switching it off makes readable backups again; the page fits a phone. Restoring a protected backup from Settings asks for its passphrase or recovery key, a wrong one changes nothing, and Homewick comes back by itself with the restored data and the same passphrase setting |
 
 ## What is not covered
 
 - Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the pages in `11-pins-and-approvals`, the meal plan, first-run setup and the records with a button beside them on the Plus pages.
 - The installed web app, push notifications, and offline use, other than what the wall display does with its service worker.
-- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device, backups
-  and restores, and upgrading from an older version.
+- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device,
+  restoring a backup that is not protected, and upgrading from an older version.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.
 - Colours, layout and screenshots. The accessibility scan is automated and finds only part of what a person would.
 - The Docker image: these tests run the server from the source code. `scripts/release-smoke.mjs` checks the image.

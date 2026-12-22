@@ -7,6 +7,7 @@ by the server on every request; the app only explains it.
 - [Who can do what](#who-can-do-what)
 - [PINs](#pins)
 - [Trusted devices](#trusted-devices)
+- [Plain http addresses](#plain-http-addresses)
 - [Wall displays](#wall-displays)
 - [Recovery](#recovery)
 - [Updating an existing household](#updating-an-existing-household)
@@ -28,6 +29,9 @@ by the server on every request; the app only explains it.
 | Security settings (children's PINs required) | yes, with PIN | no | no | no |
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
 | Download the household export | yes, with PIN | no | no | no |
+| Switch nightly backups off, restore a backup, set or remove the backup passphrase, or let a wall display show more areas | yes, with PIN | no | no | no |
+| Disconnect Home Assistant | yes; with PIN if its set-up is deleted too | no | no | no |
+| Add, change or remove the AI service Ember uses | yes | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
 | See offers and deals | yes | yes | no | yes, never codes |
 | Turn on a child's location sharing, or learning about a child | yes | no | no (the child can turn either off) | no |
@@ -37,6 +41,13 @@ request (`parentPin`). Being signed in is not enough, so a phone left unlocked
 cannot be used to let a new device in or add a person. Approving a device never
 creates a person, and adding a person never approves a device: they are
 separate decisions.
+
+Changes to nightly backups being on or off or protected with a passphrase, restoring a
+backup from Settings, the areas a wall display may show,
+the Home Assistant connection being removed and the AI service are recorded in
+the activity log (admins only), with who made them. Keys and tokens are never
+recorded. When nightly backups are switched off, the other admins also get a
+notification.
 
 Only admins approve devices. A grown-up who is not an admin cannot, even with an
 admin's PIN; an admin can make them an admin (Settings → Family, with the
@@ -143,8 +154,14 @@ must collect it within 24 hours of approval; the request token it used is
 spent in the same database statement, so it cannot be replayed.
 
 Sessions are tied to the device they started on. A session cookie or bearer
-token copied to another browser does not work there. A device is never
-recognised by its name, user agent, fingerprint, local storage or address.
+token copied to another browser does not work there on its own: it needs that
+device's credential too. Someone who copies **both** can use Homewick as that
+person. Signing out ends that sign-in; removing the device stops the copy
+being trusted at all. A browser sends both with every request, so what keeps
+them private is `https://` (see
+[Plain http addresses](#plain-http-addresses)). A device is never recognised
+by its name, user agent, fingerprint, local storage or address, so Homewick
+cannot tell such a copy from the real device.
 
 ### Settings → Trusted devices (admins)
 
@@ -165,6 +182,43 @@ Two admins answering the same request at the same moment: exactly one answer
 counts (the database update only applies to a request still pending), and the
 other is told it has already been answered.
 
+## Plain http addresses
+
+Homewick works on a plain `http://` address, such as
+`http://raspberrypi.local:4000`, but nothing sent to that address is
+encrypted. Someone on the same network who can read its traffic (a guest with
+the right tools, or a hacked camera or smart plug) could read:
+
+- PINs as they are typed, on a phone, a computer or a wall display;
+- the session and device cookies, which together let them use Homewick as that
+  person from their own computer;
+- whatever Homewick shows.
+
+They have to be on your network already, or somewhere between you and
+Homewick. Trusted devices do not stop this, because the copy carries the
+device's own credential. An `https://` address does. `http://localhost` is
+fine too: it never leaves the computer.
+
+So set up `https://` first, before you choose PINs and add phones: see
+[INSTALL.md](INSTALL.md#https-needed-for-phones). Admins who open Homewick over
+http see a reminder on Today, which they can put away for a week at a time.
+Homewick itself keeps working over http, but phones cannot install it there, and
+notifications and location sharing do not work.
+
+If you have been using http and move to `https://`:
+
+1. Open Homewick at the new address and approve your devices there.
+2. In **Settings → Trusted devices**, remove the devices approved before the
+   move, wall displays included (the list shows when each was approved). Until
+   then, a sign-in copied earlier could still work. If only `http` changed to
+   `https` and the name stayed the same, browsers keep their old approval:
+   remove those devices too and approve them again. A device cannot remove
+   itself, so do your own from another admin's device, or from a second device
+   of yours.
+3. Ask everyone to choose a new PIN (Settings → Me → PIN).
+4. Close the plain address if nothing needs it: see the `ports:` notes in
+   `compose.yaml`.
+
 ## Wall displays
 
 A display pairs with a code like any device ("Set up as a wall display" on the
@@ -173,10 +227,21 @@ credential. It shows the dashboard for the display settings it was paired to.
 Nobody can sign in on it; it cannot see the family list (it gets names and
 avatars for what it shows, never birthdays), approve anything,
 change settings, or reach grown-ups-only areas, private settings or API keys.
+When pairing it, the admin says where the screen is (hallway, kitchen or living
+room, or private room). The server refuses it every area that does not suit that
+place and is not on its own panels. The kitchen choice is made unless the admin
+picks another, and leaves out trips and the emergency page. Displays paired
+before this question was asked can read every area that is not for grown-ups
+only, until an admin changes that in **Settings → Wall display**, which says
+what each display can see. Letting a display see more needs the admin's PIN,
+whether by its place, its areas or its own panels. Changing the layouts that
+displays share does not. A display that was given a place can then see the
+areas of the new panels, and that is recorded in the activity log. A display
+whose areas were chosen by hand never sees more that way.
 It is not sent the notes the family writes on events, trips, pets, the bucket
 list, lists, bins, meals, food in the kitchen or photo albums. The emergency
-page is the exception: a display can read the note beside a number unless the
-number is marked for grown-ups only.
+page is the exception: a display that may see it can read the note beside a
+number unless the number is marked for grown-ups only.
 People can still confirm a single action on it with their own PIN (step-up),
 which an admin can switch off per display. Removing it in Trusted devices, or
 removing its settings in **Settings → Wall display** (which needs the admin's
@@ -233,8 +298,22 @@ chat or email app that opens its own browser.
 Restoring a backup: the backup holds the household's trusted devices, so at the
 same address they carry on. At a new address browsers have no cookie for it,
 so make a recovery link for an admin there; they then approve everyone else's
-devices. Restoring is done on the server (docs/BACKUP.md), never through the
-web.
+devices.
+
+Restoring is done on the server (docs/BACKUP.md). It can also be done from
+**Settings → Backups** if whoever runs the server switches that on
+(`HOMEWICK_RESTORE_IN_APP=1`): a family admin, on a trusted device and never on a
+wall display, confirms with their PIN. It takes only the backups Homewick made
+itself, by name. Nothing can be uploaded. A protected backup also needs its passphrase
+or recovery key, which is never stored. It allows three a day, and keeps
+everyone's PIN and role, the trusted devices and the wall displays as they are now.
+Someone removed from the household since the backup comes back without a PIN.
+
+Losing a backup: a backup holds everything, including keys and scrambled PINs
+that can be guessed offline, unless an admin has set a passphrase for backups
+([BACKUP.md](BACKUP.md#protecting-backups-with-a-passphrase)). What to change
+afterwards is in
+[If a backup is lost or stolen](BACKUP.md#if-a-backup-is-lost-or-stolen).
 
 When no admin has a trusted device (for example after the update below, if no
 admin was signed in anywhere), the server says so in its log every time it
@@ -274,8 +353,9 @@ them. Browsers that were signed in are not trusted indefinitely: each gets a
 - Whatever is not confirmed or approved within the 30 days stops being
   trusted and must ask again (code, or name and PIN). Sessions that had
   already run out are not carried over at all.
-- From then on every session works only from the browser it belongs to: a
-  copied cookie does not work elsewhere.
+- From then on every session works only with the device credential of the
+  browser it belongs to: a copied session cookie does not work elsewhere on
+  its own (see [What the device holds](#what-the-device-holds)).
 - Every saved PIN is marked to be checked. A parent or grown-up is asked once
   to type their PIN; if it is shorter than 6 digits or easy to guess, they
   choose a new one first. Until then they can read the household but not
@@ -376,6 +456,40 @@ time, and never written to the server's log (the address is logged as
   Plus ends, so switching it off or replacing a live one is never locked
   behind a subscription. Making a new Discover link where none is live is part
   of Discover's listings (Plus); the family calendar feed is Free.
+
+## Limits on the container
+
+With Docker, Homewick runs as an ordinary user inside its container, not as root.
+`compose.yaml` adds these limits, in case the app or something it uses is ever taken over:
+
+| Line | What it does |
+| --- | --- |
+| `cap_drop: [ALL]` | Takes away the administrator powers that Docker normally leaves a container. Homewick uses none of them. |
+| `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]` | Gives back four of them, only for commands you run as root. The backup and restore commands need them to read, replace and hand over Homewick's files. Homewick itself still has none, unless you made it run as root with a `user:` line. |
+
+To switch them off, put a `#` in front of `cap_drop` and run `docker compose up -d`. Do not switch
+off `cap_add` alone, or you will not be able to restore a backup.
+
+**Two more are there but switched off,** because each would stop Homewick in some homes. To switch
+one on, remove the `#` in front of its line and the one space after it, then run
+`docker compose up -d`.
+
+- `pids_limit: 512` is the most processes and threads at once, so a fault cannot use up the whole
+  machine. Docker Compose refuses it together with limits under `deploy: resources: limits:`, such as
+  a memory limit in `compose.override.yaml`, and then no `docker compose` command works. If you have
+  limits there, leave this line off and add `pids: 512` beside them instead.
+- `no-new-privileges` stops a program gaining powers after it has started. Ubuntu can install Docker
+  as a "snap", and
+  [that version cannot start a container with it on](https://bugs.launchpad.net/snapd/+bug/1908448).
+  If your Docker came from `get.docker.com`, you can switch it on.
+
+There is no memory limit. A figure that suits one home would stop Homewick in another with more
+photos. You can set your own with `mem_limit`, unless you already have one under
+`deploy: resources: limits:`.
+
+A `compose.yaml` from before these limits keeps working, and updating never needs a new one. To
+have them, copy the `cap_drop` and `cap_add` lines into the `homewick` service in your own file
+(the service is called `hearth` in a file from before 0.8.7).
 
 ## The council helper
 

@@ -14,8 +14,9 @@
 # called "hearth")? Keep using that file: updating never needs a new one. To
 # switch to this one, first follow "Switching to the 0.8.7 compose.yaml" in
 # docs/INSTALL.md, so your existing volumes are used, not new empty ones.
-# Phones need HTTPS to install the app, get notifications and share location:
-# see docs/INSTALL.md (Tailscale is the easiest private option).
+# Set up HTTPS first if you can: over plain http, others on your network could
+# read PINs and sign-ins, and phones can't install the app, get notifications or
+# share location. See docs/INSTALL.md (Tailscale is the easiest private option).
 
 services:
   homewick:
@@ -47,17 +48,34 @@ services:
       # below with a folder on another disk, e.g.
       #   - /mnt/usb/homewick-backups:/backups   (writable by uid 1000)
       BACKUP_DIR: /backups
+      # An admin can restore a backup from Settings → Backups. That stops Homewick
+      # and relies on "restart: unless-stopped" above to start it again, so if you
+      # change that line, put HOMEWICK_RESTORE_IN_APP=0 in .env.
+      HOMEWICK_RESTORE_IN_APP: "${HOMEWICK_RESTORE_IN_APP:-1}"
     # Plain http on this machine's port 4000, on every network interface. Behind
     # Caddy (below) remove this whole "ports:" section, so the only way in is
     # through Caddy. With "tailscale serve" or another proxy on this machine,
     # publish on this machine only instead: "127.0.0.1:${HOMEWICK_PORT:-4000}:4000".
     ports:
       - "${HOMEWICK_PORT:-${HEARTH_PORT:-4000}}:4000"
-    # Extra container hardening. Left off because it has not been tried on every
-    # Docker set-up (the image runs as an ordinary user and needs no special
-    # permissions, so it is expected to work). To try it, remove the two "#":
+    # Docker normally leaves a container some of the machine administrator's
+    # powers. Homewick runs as an ordinary user and needs none, so they are all
+    # taken away. The four added back only help commands run as root: the ones
+    # in docs/BACKUP.md that read, replace and hand over Homewick's files.
+    # To switch this off, put a "#" in front of "cap_drop".
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+    # Two more limits are off, because each would stop Homewick in some homes.
+    # To switch one on, remove the "#" and the one space after it.
+    # The most processes and threads at once, so a fault cannot use up the whole
+    # machine (Homewick normally uses under 100). Leave it off if you set limits
+    # under "deploy: resources: limits:", here or in compose.override.yaml:
+    # Docker Compose refuses the two together. Put "pids: 512" there instead.
+    # pids_limit: 512
+    # Stops a program gaining powers after it has started. Homewick would not
+    # start with it on Ubuntu's "snap" version of Docker ("operation not
+    # permitted"). With Docker from get.docker.com it works.
     # security_opt: ["no-new-privileges:true"]
-    # cap_drop: [ALL]
     volumes:
       # Everything Homewick stores (homewick.db, photos/ and attachments/). See docs/BACKUP.md.
       # To keep the data in a normal folder instead, replace the line below with e.g.
