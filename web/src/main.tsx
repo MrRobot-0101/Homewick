@@ -18,7 +18,11 @@ import { Button, EmptyState, LoadingBlock, UiProvider } from './ui';
 import { App } from './App';
 import { DemoBadge } from './features/demo';
 import { noteFromStart } from './lib/startSite';
+import { watchStyles } from './lib/styles';
+import { noteStarted } from './boot/progress';
 
+noteStarted();
+watchStyles();
 noteFromStart();
 initTheme();
 registerServiceWorker();

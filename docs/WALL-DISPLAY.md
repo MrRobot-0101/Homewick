@@ -117,6 +117,10 @@ display at home can use Homewick's local address instead
 (`http://raspberrypi.local:4000`). If the display runs on the very computer
 that runs Homewick, use `http://localhost:4000`.
 
+Use the `https://` address if the display can reach it. Over plain `http://`
+between two devices, others on your network could read what the display shows
+and any PIN typed on it.
+
 One difference: over `https://` (or `localhost`) Homewick can ask the device to
 keep its screen awake. Over a plain `http://` address it cannot, so make sure
 the device's own settings stop the screen sleeping — the instructions below
@@ -476,6 +480,11 @@ things done with a PIN.
   what it last knew. Tap the dot to see when it last updated. The dot also appears
   if the calendar could not be read for ten minutes, or for 40 minutes at night,
   when it is read less often. It goes, and the display catches up, by itself.
+- **If the network drops while Homewick is opening,** the display keeps trying by
+  itself until it has loaded. This can take up to five minutes after the network
+  is back. You can press **Try again** if you do not want to wait. If the device has
+  never opened Homewick before, or its browser data was cleared, it may not have
+  received the part that keeps trying. If nothing happens, press **Try again** once.
 - **Wrong time on the clock?** The display shows your household's time zone,
   whatever zone the device is set to. Check it under **Settings → Household**.
   If the time is wrong by some minutes, it is the device's own clock that is

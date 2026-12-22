@@ -32,6 +32,8 @@ let currentRegistration: ServiceWorkerRegistration | null = null;
 /** A newer worker is installed and waiting, or has already taken over this (now stale) page. */
 let reloadPending = false;
 let activating = false;
+/** This page cannot go on without the new version (see `moveToNewVersion`). */
+let updateNeeded = false;
 let lastUpdateCheck = 0;
 const updateListeners = new Set<() => void>();
 
@@ -39,7 +41,7 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60_000;
 const UPDATE_CHECK_ON_RETURN_MS = 15 * 60_000;
 
 /** Someone is in the middle of something (a sheet is open or a field has focus): not the moment to reload. */
-function userIsBusy(): boolean {
+export function userIsBusy(): boolean {
   if (document.querySelector('.h-modal')) return true;
   const el = document.activeElement;
   if (!el || el === document.body) return false;
@@ -68,8 +70,8 @@ function applyUpdate(): void {
 
 function markUpdateReady(): void {
   reloadPending = true;
-  // Nobody is looking: update now. Otherwise wait for the next navigation or for the app to be put away.
-  if (document.visibilityState === 'hidden' && !userIsBusy()) applyUpdate();
+  // Nobody is looking, or this version no longer works: update now. Otherwise wait for the next navigation or for the app to be put away.
+  if ((updateNeeded || document.visibilityState === 'hidden') && !userIsBusy()) applyUpdate();
   updateListeners.forEach((fn) => fn());
 }
 
@@ -86,6 +88,17 @@ export function activateWaitingUpdate(): boolean {
   if (!waiting) return false;
   waiting.postMessage({ type: MSG_SKIP_WAITING });
   return true;
+}
+
+/**
+ * The server has a newer version, and a file this page needs went with the old one: reload onto the new version. With a
+ * service worker a plain reload would bring the old version back, so the new one is fetched and takes over first.
+ */
+export function moveToNewVersion(): void {
+  if (!currentRegistration || !navigator.serviceWorker.controller) return window.location.reload();
+  updateNeeded = true;
+  if (reloadPending) applyUpdate();
+  else checkForUpdate();
 }
 
 /** Run `fn` after the app moves to a different page (in-app navigation or back/forward). */

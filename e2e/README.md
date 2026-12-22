@@ -26,8 +26,8 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
   fails the test if one is attempted) and answers the bank holiday list with an empty one. A test of what people
   see when an outside service is down names that service with `expectedRefusals`; the attempt is still refused. Weather and place search
   are not used because the tests skip the weather location in setup.
-- Service workers are blocked so every request passes the guard. Two wall display tests allow the app's own, because
-  they are about it; there the page's requests are still checked, but not the worker's.
+- Service workers are blocked so every request passes the guard. Two wall display tests and one of an interrupted download allow the app's
+  own, because they are about it; there the page's requests are still checked, but not the worker's.
 - `support/gateway.ts` is a small reverse proxy some tests put in front of the server, to answer 502, go silent, cut
   connections or offer a newer version of the app.
 
@@ -50,6 +50,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; at phone widths a greyed out button leaves the saved record beside it as much room as with Plus; the server still refuses by itself; with Plus nothing is greyed out |
 | `15-wall-display-night` | At night a paired display takes its photos down and asks for no more, and brings them back when the night ends; photos keep still unless movement is switched on; the night clock keeps urgent bins up and a touch shows the board; a photo change finishes its fade; a display resting at night still shows when it has lost the server, and finds it again |
 | `16-wall-display-time-and-layout` | A wall display on a device set to another time zone shows the household's time, date, event times and night hours, and rests and wakes by them; dates in "Coming up" keep clear of the coloured dots; list rows on a small touch screen are big enough for a finger; Ember's briefing on the wall follows a calendar change at once |
+| `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; a map leaves the form around it alone; a wall display keeps trying and shows no error |
 
 ## What is not covered
 

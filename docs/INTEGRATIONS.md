@@ -12,6 +12,7 @@ does, how to set it up, and exactly what is sent.
 - [Events near you (Ticketmaster)](#events-near-you-ticketmaster)
 - [Skiddle affiliate feeds and Awin offers (operator only)](#skiddle-affiliate-feeds-and-awin-offers-operator-only)
 - [Deal feeds](#deal-feeds)
+- [Event and deal pictures](#event-and-deal-pictures)
 - [Energy price check](#energy-price-check)
 - [Bin days from your council](#bin-days-from-your-council)
 - [Ember and AI providers](#ember-and-ai-providers)
@@ -309,6 +310,9 @@ Your home coordinates rounded to about 1 km, the search radius and the range of 
 your key. Nothing about who is in the family or what is on your calendar.
 Homewick asks at most every six hours and reuses the answer in between.
 
+Event pictures are different: each phone or computer loads them itself. See
+[Event and deal pictures](#event-and-deal-pictures).
+
 ### If nothing appears
 
 - Check the key was copied whole, with no spaces — it is the *Consumer Key*,
@@ -399,8 +403,25 @@ address it checked (the same goes for every redirect). The same rule applies to
 subscribed calendar links, recipe imports, forecourt price feeds and the
 price-cap file below. Calendar links are limited to 2 MB.
 
-The pictures on deal and event cards are loaded by your phone's browser
-straight from the listing's own website, as they would be for any web page.
+The server does not fetch the pictures on deal cards. See the next section.
+
+## Event and deal pictures
+
+Some events and deals come with a picture. Only two sources supply them:
+Ticketmaster, and deal feeds you have added. If you use neither, there are no
+such pictures.
+
+- **How they load.** The phone, tablet or computer showing the card fetches the
+  picture straight from the website that hosts it, as it would for any web
+  page. Homewick keeps no copy.
+- **What that website can see.** Your internet address (your home's, when you
+  are on your home Wi-Fi), when the picture was loaded, and the usual browser
+  details. Homewick does not tell it which page you were on.
+- **When they load.** Only as a card comes near the screen, not all at once.
+- **Hiding them.** An admin can switch off **Settings → Integrations → Event and
+  deal pictures → Show pictures from outside websites**. Cards then show an icon
+  instead, for everyone in the household. It is on unless you change it.
+- **Wall displays** never show these pictures, whatever you choose.
 
 ## Energy price check
 

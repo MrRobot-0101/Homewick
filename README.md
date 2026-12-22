@@ -136,16 +136,19 @@ curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/homewick/main/compose
 docker compose up -d
 ```
 
-Open `http://<the-server's-address>:4000` in a browser on the same network and set up your household. The
-first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
+**Set up an `https://` address first if you can**, before you choose PINs. Over plain `http://`, others on your
+network could read PINs and sign-ins, and phones cannot install the app or receive notifications. Tailscale, Caddy
+and other ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones).
+
+Then open that address in a browser, or `http://<the-server's-address>:4000` on the same network, and set up your
+household. The first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
 `docker compose logs homewick | grep "Setup code"`.
 
 Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
 file next to `compose.yaml`; [.env.example](.env.example) lists them.
 
-Phones need an `https://` address to install the app and receive notifications. Tailscale, Caddy and other
-ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
-boxes, running without Docker, and running from source with Node.js 22.
+The [install guide](docs/INSTALL.md) also covers NAS boxes, running without Docker, and running from source with
+Node.js 24 (22 works too).
 
 ## Install on a phone
 
@@ -221,6 +224,8 @@ Some things do leave your server:
   goes to that provider. See the [AI disclaimer](#ai-disclaimer).
 - **Other integrations you switch on.** Event listings, deal feeds, energy prices, council bin days, the DVLA,
   subscribed calendars and recipe import each ask an outside service for something.
+- **Event and deal pictures, if you use Ticketmaster or deal feeds.** Your phone loads them straight from the
+  website that hosts them, which can see your internet address. An admin can hide them in **Settings → Integrations**.
 
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one and exactly what it sends.
 
