@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import type { CostFrequency, RegularPayment, RegularPaymentInput, RegularPaymentKind, RegularPaymentPatch } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Checkbox, Field, Modal, SegmentedControl, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCategories, useCommitments, useSavePayment } from './api';
 import { FREQUENCIES, isDate, parseAmount, priceEach } from './format';
@@ -190,9 +191,9 @@ export function PaymentEditor({ target, onClose, onSaved }: { target: PaymentTar
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-payment-form" loading={save.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-payment-form" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

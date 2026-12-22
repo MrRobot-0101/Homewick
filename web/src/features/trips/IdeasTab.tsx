@@ -4,7 +4,7 @@ import { CalendarPlus, ExternalLink, Heart, Pencil, Plus } from 'lucide-react';
 import type { TripDetail, TripIdea, TripIdeaInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, IconButton, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock, usePlusLocked } from '../../lib/licence';
 import { useCreateIdea, useDeleteIdea, useHeartIdea, usePromoteIdea, useUpdateIdea } from './api';
 import { dayLabel, isDate, linkHost, money, parseAmount } from './format';
 import { dayOptions } from './ItineraryTab';
@@ -65,9 +65,9 @@ function IdeaEditor({ trip, target, onClose }: { trip: TripDetail; target: { ide
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-idea-form" loading={create.isPending || update.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-idea-form" loading={create.isPending || update.isPending}>
             {idea ? 'Save' : 'Add idea'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -134,9 +134,9 @@ function PromoteSheet({ trip, idea, onClose }: { trip: TripDetail; idea: TripIde
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-promote-form" loading={promote.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-promote-form" loading={promote.isPending}>
             {idea.plannedDate ? 'Move' : 'Add to the plan'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -167,6 +167,7 @@ function PromoteSheet({ trip, idea, onClose }: { trip: TripDetail; idea: TripIde
 
 /** Things we might do: everyone can add and heart; grown-ups put the favourites on a day. */
 export function IdeasTab({ trip }: { trip: TripDetail }) {
+  const locked = usePlusLocked('trips.manage');
   const { me, isAdult } = useAuth();
   const heart = useHeartIdea(me?.id ?? null);
   const [editor, setEditor] = useState<{ idea?: TripIdea } | null>(null);
@@ -255,7 +256,8 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
                 <div className="trips-idea__foot">
                   <People ids={idea.hearts} size={22} />
                   {isAdult && (
-                    <Button size="sm" icon={<CalendarPlus size={16} />} onClick={() => setPromoting(idea)}>
+                    // Marked once, on “Add an idea” above: with a mark in here it does not fit a small phone.
+                    <Button size="sm" icon={<CalendarPlus size={16} />} disabled={locked} onClick={() => setPromoting(idea)}>
                       {idea.plannedDate ? 'Move day' : 'Add to plan'}
                     </Button>
                   )}

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { CalendarPlus, Check, ChevronRight, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { HouseContact, HouseJob, HouseJobDoneBy, HouseJobDone, HouseJobInput, HouseJobTemplate } from '@homewick/shared';
+import { PlusBadge, PlusButton, usePlusLocked } from '../../lib/licence';
 import { Button, Chip, EmojiPicker, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, confirmDialog, toast } from '../../ui';
 import { houseApi, useAct, useContacts, useJobTemplates, useJobs } from './api';
 import { fromNumber, inDays, intervalText, longDate, money, orNull, pounds, shortDate, toNumber, useToday } from './format';
@@ -290,7 +291,7 @@ function DoneSheet({ job, contacts, onClose }: { job: HouseJob | null; contacts:
 
 /* ───────── The page ───────── */
 
-function JobCard({ job, onOpen, onDone }: { job: HouseJob; onOpen: () => void; onDone: () => void }) {
+function JobCard({ job, locked, onOpen, onDone }: { job: HouseJob; locked: boolean; onOpen: () => void; onDone: () => void }) {
   const who = job.doneBy === 'tradesperson' ? (job.contactName ?? 'A tradesperson') : null;
   return (
     <li className={clsx('house-job', `house-job--${job.status}`)}>
@@ -306,7 +307,7 @@ function JobCard({ job, onOpen, onDone }: { job: HouseJob; onOpen: () => void; o
         </span>
       </button>
       {job.status !== 'done' && (
-        <Button size="sm" icon={<Check size={16} />} onClick={onDone} aria-label={`Mark ${job.title} as done`}>
+        <Button size="sm" icon={<Check size={16} />} disabled={locked} onClick={onDone} aria-label={`Mark ${job.title} as done`}>
           Done
         </Button>
       )}
@@ -314,7 +315,7 @@ function JobCard({ job, onOpen, onDone }: { job: HouseJob; onOpen: () => void; o
   );
 }
 
-function Starters({ templates, onPick }: { templates: HouseJobTemplate[]; onPick: (t: HouseJobTemplate) => void }) {
+function Starters({ templates, locked, onPick }: { templates: HouseJobTemplate[]; locked: boolean; onPick: (t: HouseJobTemplate) => void }) {
   return (
     <ul className="house-starters">
       {templates.map((t) => (
@@ -330,7 +331,7 @@ function Starters({ templates, onPick }: { templates: HouseJobTemplate[]; onPick
           {t.active ? (
             <Pill tone="good">On</Pill>
           ) : (
-            <Button size="sm" onClick={() => onPick(t)} aria-label={`Switch on ${t.title}`}>
+            <Button size="sm" disabled={locked} onClick={() => onPick(t)} aria-label={`Switch on ${t.title}`}>
               Switch on
             </Button>
           )}
@@ -342,6 +343,7 @@ function Starters({ templates, onPick }: { templates: HouseJobTemplate[]; onPick
 
 /** /house/maintenance — the jobs that keep the house in good order. */
 export function MaintenancePage() {
+  const locked = usePlusLocked('house.property');
   const [params, setParams] = useSearchParams();
   const query = useJobs();
   const templates = useJobTemplates();
@@ -380,9 +382,9 @@ export function MaintenancePage() {
     <HousePage
       title="Maintenance"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+        <PlusButton feature="house.property" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
           Add a job
-        </Button>
+        </PlusButton>
       }
     >
       {query.isPending ? (
@@ -403,10 +405,11 @@ export function MaintenancePage() {
 
           {groups.map((g) => (
             <section key={g.key} className={clsx('house-section', `house-group--${g.key}`)} aria-label={g.title}>
-              <SectionTitle>{g.title}</SectionTitle>
+              {/* The heading carries the mark: inside each “Done” it would squeeze the job beside it. */}
+              <SectionTitle>{g.title} {locked && <PlusBadge />}</SectionTitle>
               <ul className="house-jobs">
                 {g.items.map((j) => (
-                  <JobCard key={j.id} job={j} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
+                  <JobCard key={j.id} job={j} locked={locked} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
                 ))}
               </ul>
             </section>
@@ -421,7 +424,7 @@ export function MaintenancePage() {
               {showFinished && (
                 <ul className="house-jobs">
                   {finished.map((j) => (
-                    <JobCard key={j.id} job={j} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
+                    <JobCard key={j.id} job={j} locked={locked} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
                   ))}
                 </ul>
               )}
@@ -430,7 +433,7 @@ export function MaintenancePage() {
 
           {templates.data && (
             <section className="house-section" aria-label="Starter jobs">
-              <SectionTitle>Starter jobs</SectionTitle>
+              <SectionTitle>Starter jobs {locked && <PlusBadge />}</SectionTitle>
               {active.length > 0 && !showStarters ? (
                 <button type="button" className="house-toggle" aria-expanded={false} onClick={() => setShowStarters(true)}>
                   <ChevronRight size={18} aria-hidden />
@@ -438,7 +441,7 @@ export function MaintenancePage() {
                 </button>
               ) : (
                 <>
-                  <Starters templates={templates.data} onPick={(t) => setSheet({ template: t })} />
+                  <Starters templates={templates.data} locked={locked} onPick={(t) => setSheet({ template: t })} />
                 </>
               )}
             </section>

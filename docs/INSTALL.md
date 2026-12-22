@@ -60,7 +60,8 @@ Docker installed in the last couple of years has it).
 
 Optional settings go in a file called `.env` next to `compose.yaml`; the
 defaults are fine to start with. [`.env.example`](../.env.example) lists them
-all.
+all. If you keep passwords or keys in it, stop other accounts on the machine
+reading it: `chmod 600 .env`.
 
 These are worth knowing about:
 
@@ -91,6 +92,10 @@ These are worth knowing about:
 `compose.yaml` also keeps Docker's own log of Homewick small, with up to three
 files of 10 MB each, so it cannot fill an SD card over the years.
 
+It also limits what the container may do, in case something in it ever goes wrong
+(see [Limits on the container](SECURITY.md#limits-on-the-container)). To switch that
+off, put a `#` in front of the `cap_drop` line in `compose.yaml`.
+
 One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
 `HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
@@ -99,10 +104,17 @@ image is about 300 MB bigger. See
 
 ### 3. Open it
 
+**We recommend setting up `https://` first.** Follow
+[HTTPS](#https-needed-for-phones) below, then open Homewick at the `https://`
+address and carry on here. PINs and sign-ins are then private from the start,
+and phones do not have to sign in again at a new address later. You can also
+start on the plain address and add `https://` afterwards.
+
 On any device on the same network, open `http://<name-or-address>:4000` — for
 a Raspberry Pi with the default name that is `http://raspberrypi.local:4000`.
 You should see "Welcome to Homewick". Fill it in, choosing a PIN, and you are the
-family admin. Every grown-up has a PIN; children's are optional.
+family admin. Every grown-up has a PIN of at least 6 digits; children's are optional. If something is missing or
+wrong, the page says so under that box.
 
 The page asks for a **setup code**, so that nobody else who can reach the address
 sets the household up before you do. Homewick prints the code in its log each time
@@ -188,7 +200,11 @@ cd /opt/homewick
 sudo -u homewick -H npm ci
 sudo -u homewick -H npm run build
 sudo -u homewick -H cp .env.example .env
+sudo -u homewick -H chmod 600 .env
 ```
+
+The last line stops other accounts on the machine reading your settings, which can
+include passwords and keys.
 
 `npm ci` downloads ready-made builds of the two native components Homewick
 uses (the database and the image resizer). If it stops with a compiler error
@@ -217,8 +233,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now homewick
 ```
 
-Homewick now starts on boot and restarts if it ever stops. Open
-`http://<name-or-address>:4000`.
+Homewick now starts on boot and restarts if it ever stops. Set up
+[HTTPS](#https-needed-for-phones) first if you can, then open Homewick at that
+address. The plain address, `http://<name-or-address>:4000`, works too.
 
 ```sh
 systemctl status homewick     # is it running?
@@ -250,15 +267,22 @@ set -a; . ./.env; set +a; npm start
 
 ## HTTPS: needed for phones
 
-Up to here Homewick is on a plain `http://` address. That is fine on a laptop,
-but phones insist on a secure `https://` address before they will:
+Up to here Homewick is on a plain `http://` address. It works, but nothing sent
+to it is encrypted: someone else on your network with the right tools could
+read PINs as they are typed, and copy a sign-in and use it as their own. That
+is true on a laptop and a wall display as well as a phone. See
+[SECURITY.md](SECURITY.md#plain-http-addresses).
+
+Phones also insist on a secure `https://` address before they will:
 
 - **install Homewick as an app** (rather than a mere bookmark),
 - **show notifications**,
 - **share location**, for "time to leave" and place reminders,
 - **receive photos from the share sheet**.
 
-So HTTPS is not an optional extra — plan to do one of the following.
+So do one of the following first, before you choose PINs and add phones. If you
+are already using the plain address, it keeps working, and you can move at any
+time.
 
 ### Option 1: Tailscale (easiest, and private)
 
@@ -311,9 +335,10 @@ Two things to know:
   subscribe to Homewick's calendar feed through a Tailscale-only address. See
   [PHONES.md](PHONES.md#seeing-homewick-events-in-google-calendar) for ways
   round it.
-- A wall display on the home network does not need Tailscale; it can keep
-  using the plain `http://…:4000` address. See
-  [WALL-DISPLAY.md](WALL-DISPLAY.md).
+- A wall display is safest on the `https://` address too, with Tailscale
+  installed on it. If it cannot run Tailscale, it can keep using the plain
+  `http://…:4000` address, but others on your network could then read what it
+  shows and any PIN typed on it. See [WALL-DISPLAY.md](WALL-DISPLAY.md).
 
 ### Option 2: Caddy with your own domain
 
@@ -427,6 +452,9 @@ long as it:
   (these are long-lived live streams);
 - allows large uploads — photos can be up to 40 MB each.
 
+Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies
+such as Caddy and nginx see that and pass them on as they are.
+
 ## Setting PUBLIC_URL
 
 `PUBLIC_URL` is the address the family uses to reach Homewick, with no slash on
@@ -446,7 +474,9 @@ sudo systemctl restart homewick   # Node.js route
 Open Homewick through that address from then on. A phone signed in at the old
 `http://…:4000` address will need signing in again at the new one, because
 browsers treat them as different sites — an invite from **Settings → Family**
-is the quickest way.
+is the quickest way. Once everyone has moved, remove the old entries in
+**Settings → Trusted devices** and choose new PINs
+([why](SECURITY.md#plain-http-addresses)).
 
 ## Ports
 
@@ -550,13 +580,14 @@ migrations only add indexes, which Homewick builds itself when it starts. As the
 3. Only then does it update the database. If the backup cannot be made (for example, the backup disk is full),
    Homewick **does not start and does not touch the data**. `docker compose logs homewick` says why; Docker
    keeps trying again, so fixing the cause (freeing some space) is enough, or go back to the version you had
-   (below).
+   (below). If the log says the database copy failed its integrity check, freeing space does not help: see
+   [If the database fails its check](BACKUP.md#if-the-database-fails-its-check).
 4. Admins see a one-time **Updated to 0.5** card on Today, linking to what's new and saying when a backup was
    made first.
 
 While Homewick backs up, it does not answer yet: with many photos that can take a few minutes. Phones, wall
 displays and calendar subscriptions carry on afterwards: sign-ins, pairings and feed addresses are all kept.
-To see that it worked: **Settings → About** shows the version, and **Settings → Backups** lists the backup.
+To see that it worked: **Settings → About Homewick** shows the version, and **Settings → Backups** lists the backup.
 
 **With the council helper,** `HOMEWICK_VARIANT=-council` in `.env` keeps you on the image that includes it
 (`:latest-council`).
@@ -584,6 +615,34 @@ so **to go back to stable**, restore the backup made before the update, followin
 [Going back to the previous version](#going-back-to-the-previous-version) below (pin the stable release you had,
 for example `HOMEWICK_TAG=0.9.8`), then remove the `HOMEWICK_TAG` line to follow `latest` again. Do not run a
 pre-release on data you cannot afford to lose.
+
+### Removing old versions
+
+Docker keeps the version you had before each update. Nothing removes it for you, so on a small SD card the old
+versions add up: roughly 150 MB for each update, or 500 MB with the council helper. If the card fills up,
+Homewick can no longer make its nightly backup, and it does not start a new version without one.
+
+Every few updates, once you have seen that the new version works (**Settings → About Homewick**), run:
+
+```sh
+docker image prune --filter label=org.opencontainers.image.title=Homewick
+```
+
+Docker asks before it removes anything. This removes only versions of Homewick that an update has replaced and
+nothing uses any more. It does not touch the version you are running, your other containers, or your household's
+data and backups. If you go back later, Docker downloads the older version again.
+
+**If you name releases with `HOMEWICK_TAG`,** the command above leaves them alone. List them, then remove the
+ones you no longer want by name (Docker refuses to remove the one in use):
+
+```sh
+docker image ls ghcr.io/mrrobot-0101/homewick-server
+docker image rm ghcr.io/mrrobot-0101/homewick-server:0.9.7
+```
+
+**Do not use** `docker volume prune`, `docker system prune --volumes` or `docker compose down -v` to make room. Your
+household's data and backups are in Docker volumes, and those commands can delete them. To see what is using the
+space, run `docker system df`.
 
 ### Going back to the previous version
 
@@ -717,7 +776,7 @@ curl http://localhost:4000/api/health
 should answer `{"ok":true,"name":"hearth"}`. With Docker, `docker compose ps`
 shows `healthy` once Homewick has been up for a minute, and
 `docker compose logs -f homewick` shows its log. Inside the app,
-**Settings → About** shows "Server connected". Admins can also look at
+**Settings → About Homewick** shows "Server connected". Admins can also look at
 **Settings → Integrations**, which shows how each outside service is doing
 and when it last worked, and **Settings → Backups**, which shows the last
 checked backup and the last restore test.
@@ -731,6 +790,26 @@ than `https://` on port 4000, and that the device is on the same network.
 **Docker: the container keeps restarting with a permissions error.** The data
 folder is not writable by Homewick, which runs as user 1000 inside the
 container. Run `sudo chown -R 1000:1000 data` on the folder you mapped.
+
+**Docker: "Operation not permitted" or "Permission denied" from a command run with
+`--user root`.** Look for `cap_drop: [ALL]` in your `compose.yaml`. The backup and restore
+commands also need this line under it (the newest `compose.yaml` has it):
+
+```yaml
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+```
+
+Or put a `#` in front of `cap_drop`. Then run the command again.
+
+**Docker: "exec …: operation not permitted" and Homewick never starts.** Your
+`compose.yaml` has `no-new-privileges` switched on, and your Docker is Ubuntu's "snap"
+version, which cannot start Homewick that way. Put a `#` in front of the
+`security_opt` line, then run `docker compose up -d`.
+
+**Docker: "can't set distinct values on 'pids_limit' and 'deploy.resources.limits.pids'".**
+You switched on `pids_limit` in `compose.yaml`, and you also have limits under `deploy`, there or
+in `compose.override.yaml`. Put a `#` in front of `pids_limit`, and add `pids: 512` beside your
+other limits if you want one.
 
 **Docker: "env file .env not found".** Run `cp .env.example .env`.
 
@@ -758,7 +837,7 @@ reload the page and try again.
 **A phone, tablet or computer says "This device needs approval".** Every new
 device must be approved by a family admin before it can be used, so that knowing
 your Homewick address is not enough to get in. On the new device choose **Show
-a code for a parent**; an admin types the code in **Settings → Trusted
+a code for a family admin**; an admin types the code in **Settings → Trusted
 devices** and confirms with their PIN. (Or choose **Ask with my name and PIN**:
 the admins get a notification to approve it.) See
 [SECURITY.md](SECURITY.md#trusted-devices).
@@ -800,7 +879,7 @@ them pauses for a minute, then longer each time it happens again (up to an
 hour); many wrong PINs from one device pause that device. Wait, or use a reset
 link. Admins can see failed attempts in **Settings → Activity**.
 
-**After updating, a parent is asked to "Please update your PIN".** Parent
+**After updating, a grown-up is asked to "Please update your PIN".** Grown-ups'
 PINs must now be at least 6 digits and not easy to guess. They type their
 current PIN; if it is too short or too easy they choose a new one. Updating
 signs nobody out, but choosing a new PIN signs that person out on their other

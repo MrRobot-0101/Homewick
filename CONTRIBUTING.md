@@ -95,6 +95,14 @@ docker build -t homewick-check --build-arg HOMEWICK_VERSION=$(cat VERSION) .
 node scripts/release-smoke.mjs --image homewick-check --version $(cat VERSION)
 ```
 
+That also starts the image with the limits `compose.yaml` puts on the container, and restores a backup under them. If you
+change those limits, change `LIMITS` in the script too (`npm test` checks that they match).
+
+**Base images are named by tag, not by digest.** Every release build takes the newest image behind the tag, with its
+latest security fixes. A digest would stay the same until somebody changed it, and nothing here does that yet, so
+releases would slowly fall behind. What people run is fixed all the same: a published version is never replaced, and its
+digest is in the release notes. Pin them once something opens a pull request for each new base image.
+
 To see which run and commit built a released image (releases after 0.9.9), with the [GitHub CLI](https://cli.github.com/):
 
 ```sh

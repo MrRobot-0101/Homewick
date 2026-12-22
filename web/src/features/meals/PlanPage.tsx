@@ -240,11 +240,11 @@ export function PlanPage() {
                     const clickable = isAdult || !!meal.recipeId;
                     const Tag = clickable && !isDisplay ? 'button' : 'div';
                     const loud = date >= today && meal.warnings.some((w) => w.kind === 'allergy' || w.kind === 'unchecked');
-                    // The quiet reminder sits beside the card as a tap-to-show shield (a button can't hold another
-                    // button). The wall display can't be tapped, so it keeps the written line.
+                    // The quiet reminder sits under the meal as a tap-to-show shield, outside the card's own button (a
+                    // button can't hold another button). The wall display can't be tapped, so it keeps the written line.
                     const tip = !loud && !isDisplay && date >= today && meal.safetyNote ? meal.safetyNote : null;
                     const card = (
-                      <Tag key={slot} type={Tag === 'button' ? 'button' : undefined} className={clsx('meals-slot', loud && 'meals-slot--allergy', tip && 'meals-slot--tip')} onClick={Tag === 'button' ? () => open(date, slot, meal) : undefined}>
+                      <Tag key={slot} type={Tag === 'button' ? 'button' : undefined} className={clsx('meals-slot', loud && 'meals-slot--allergy')} onClick={Tag === 'button' ? () => open(date, slot, meal) : undefined}>
                         <span className="meals-slot__emoji" aria-hidden>
                           {mealEmoji(meal.title)}
                         </span>

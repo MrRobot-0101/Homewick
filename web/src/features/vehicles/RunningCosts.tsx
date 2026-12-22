@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { VehicleAssumption, VehicleDetail } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, IconButton, SectionTitle, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { isDate, longDate, money, num, parseNum, pence2, plugsIn, rate, todayIso } from './format';
@@ -46,9 +47,9 @@ function AddFillUp({ v }: { v: VehicleDetail }) {
         </Field>
       </div>
       <div className="veh-savebar">
-        <Button variant="primary" type="submit" icon={<Plus size={18} />} loading={add.isPending}>
+        <PlusButton feature="vehicles.manage" variant="primary" type="submit" icon={<Plus size={18} />} loading={add.isPending}>
           Add fill-up
-        </Button>
+        </PlusButton>
       </div>
     </form>
   );

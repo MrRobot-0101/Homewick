@@ -5,7 +5,7 @@ import type { ID, Member, TripDetail, TripPackingCategory, TripPackingItem } fro
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Checkbox, Chip, EmptyState, Modal, Select, Spinner, TextInput, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useAddPackingItem, useApplyPacking, useDeletePackingItem, usePackingTemplates, useTickPackingItem, useTrips } from './api';
 import { PACKING_CATEGORIES } from './format';
 import { Meter } from './parts';
@@ -69,9 +69,9 @@ function StartSheet({ trip, open, onClose }: { trip: TripDetail; open: boolean; 
                 </option>
               ))}
             </Select>
-            <Button type="submit" disabled={!from} loading={apply.isPending}>
+            <PlusButton feature="trips.manage" type="submit" disabled={!from} loading={apply.isPending}>
               Copy
-            </Button>
+            </PlusButton>
           </div>
         </form>
       )}

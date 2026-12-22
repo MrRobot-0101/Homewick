@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, PiggyBank, Plus, TrendingUp } from 'lucide-react';
 import type { RenewalView } from '@homewick/shared';
 import { useModuleEnabled } from '../../shell/areas';
-import { Button, SectionTitle } from '../../ui';
+import { PlusButton } from '../../lib/licence';
+import { SectionTitle } from '../../ui';
 import { useCategories, useCommitment } from '../money/api';
 import { costPath, gbp, longDate } from '../money/format';
 import { PaymentEditor, type PaymentTarget } from '../money/PaymentEditor';
@@ -83,14 +84,14 @@ export function InBudget({ renewal }: { renewal: RenewalView }) {
           ))}
           <div className="rnw-hero__actions">
             {c.trackable && (
-              <Button icon={<TrendingUp size={18} />} onClick={() => setPrice({ ref: c.ref, label: c.label, price: c.price, unit: c.priceUnit, frequency: c.frequency })}>
+              <PlusButton feature="money.budget" icon={<TrendingUp size={18} />} onClick={() => setPrice({ ref: c.ref, label: c.label, price: c.price, unit: c.priceUnit, frequency: c.frequency })}>
                 Price is changing
-              </Button>
+              </PlusButton>
             )}
             {!c.paidBy && (
-              <Button variant="ghost" icon={<Plus size={18} />} onClick={() => setPayment({ linked: { module: 'renewals', id: renewal.id }, name: renewal.title, category: c.category })}>
+              <PlusButton feature="money.budget" variant="ghost" icon={<Plus size={18} />} onClick={() => setPayment({ linked: { module: 'renewals', id: renewal.id }, name: renewal.title, category: c.category })}>
                 Paid monthly? Add the payment
-              </Button>
+              </PlusButton>
             )}
           </div>
         </>

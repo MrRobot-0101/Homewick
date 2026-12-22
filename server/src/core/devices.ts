@@ -169,6 +169,8 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
     longitude: null,
     postcode: '',
     interests: [],
+    // Pictures from outside websites never load on a wall display, whatever the household chose.
+    hideOutsidePictures: true,
     security: { childPinsRequired: false },
     display: {
       ...safe.display,

@@ -63,12 +63,15 @@ going under **Settings → Backups** (admins only).
   backups takes little more room than one. (Copying a backup folder elsewhere
   with `cp -a` or `rsync -aH` keeps it that way.)
 - **Checked every time:** straight after writing a backup Homewick opens the
-  copy, runs SQLite's `PRAGMA integrity_check`, compares every table's row
-  count with the manifest and every file's checksum with the manifest. Only a
+  copy, runs SQLite's full check on it (`PRAGMA integrity_check`), and compares
+  every table's row count and every file's checksum with the manifest. The
+  full check can take a while with a large household, but Homewick carries on
+  as normal meanwhile. Only a
   backup that passes is counted as a backup. One that fails is deleted (so it
   can never be mistaken for a good one), tried once more, and the admins get a
   notification. **The Backups page never shows a backup as good unless it
-  passed these checks.**
+  passed these checks.** If it keeps failing, see
+  [If the database fails its check](#if-the-database-fails-its-check).
 - **Before an update:** when a newer version of Homewick starts on data an
   older version last used, it first makes one of these backups, checks it the
   same way, and lists it as **Before updating to 0.5**. Only then does it
@@ -101,6 +104,40 @@ mkdir -p offsite
 docker run --rm -v <folder>_homewick-backups:/backups:ro -v "$PWD/offsite:/out" alpine \
   sh -c 'cp -a /backups/. /out/'
 ```
+
+### If the database fails its check
+
+"The database copy failed its integrity check" usually means the household's
+own database is damaged, for example by a failing disk or SD card, because
+every backup is a copy of it. No good backup can be made until it is mended,
+and Homewick does not update either. The good backups you already have are kept.
+
+If the message says that something is **missing from index** or that there is a
+**wrong number of entries in index**, only the database's own look-up lists are
+wrong. They can be rebuilt from your data. With Docker, from the folder that
+holds `compose.yaml`, stop Homewick, copy the data folder first (see
+[The simple way](#the-simple-way-stop-copy-start)), then:
+
+```sh
+docker compose stop homewick
+docker compose run --rm --no-deps homewick node -e 'const D = require("better-sqlite3"); const db = new D("/data/homewick.db", { fileMustExist: true }); db.exec("REINDEX"); console.log(db.pragma("integrity_check", { simple: true }))'
+```
+
+With Node.js:
+
+```sh
+sudo systemctl stop homewick
+cd /opt/homewick/server
+sudo -u homewick node -e 'const D = require("better-sqlite3"); const db = new D("/var/lib/homewick/data/homewick.db", { fileMustExist: true }); db.exec("REINDEX"); console.log(db.pragma("integrity_check", { simple: true }))'
+```
+
+If the message names `hearth.db`, write `hearth.db` in place of `homewick.db` in
+the command. If the command says it is `unable to open database file`, nothing
+was changed: check the folder and file name in it.
+
+If it prints `ok`, start Homewick again and press **Back up now**. If it prints
+anything else, or the message was a different one, restore your newest good
+backup (below). Either way, think about replacing the disk or SD card.
 
 ## Restoring a built-in backup
 
@@ -402,6 +439,10 @@ and your data stays exactly as it was.** Start Homewick again and it carries on
 as before.
 
 There must be room for the backup beside the data you have now.
+
+If it says "Operation not permitted" or "Permission denied" with Docker, your
+`compose.yaml` may have `cap_drop: [ALL]` without the `cap_add` line that belongs
+with it. See [Troubleshooting](INSTALL.md#troubleshooting).
 
 The command came after 0.9.9. If yours prints a list of other commands, or says
 there is no Homewick database, it is older. With Docker, put

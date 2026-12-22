@@ -28,3 +28,73 @@ export function displayRefreshDelay(now: Date, jitter: number): number {
 export function recoveryAllowed(last: number, now: number): boolean {
   return !Number.isFinite(last) || last <= 0 || last > now || now - last >= 5 * 60_000;
 }
+
+export interface AutoReloadParts {
+  /** Nobody is touching the screen, and nothing is open on it. */
+  idle(): boolean;
+  healthy(): Promise<boolean>;
+  /** Let a waiting new version take over; false when none is waiting. */
+  activateUpdate(): boolean;
+  reload(): void;
+  /** How long until the routine refresh. */
+  refreshDelay: number;
+}
+
+/**
+ * Reloads a real kiosk for its routine refresh and for a new version, but only while it is idle and the server is
+ * healthy; otherwise it looks again a minute later. A new version is first told to take over, and the page reloads
+ * once it has: a reload on its own does not reliably switch versions.
+ */
+export function autoReload({ idle, healthy, activateUpdate, reload, refreshDelay }: AutoReloadParts) {
+  const refreshAt = Date.now() + refreshDelay;
+  let updateWaiting = false;
+  let newVersion = false;
+  let asked = false;
+  let checking = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const schedule = (delay: number) => {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(() => void attempt(), delay);
+  };
+  const wanted = () => updateWaiting || newVersion || Date.now() >= refreshAt;
+  const attempt = async () => {
+    if (stopped || checking) return;
+    checking = true;
+    const ready = idle() && (await healthy().catch(() => false)) && !stopped && idle();
+    checking = false;
+    if (stopped) return;
+    if (ready && wanted()) {
+      const announced = updateWaiting;
+      updateWaiting = false;
+      // Ask once only: a version that never takes over must not keep the display from its routine refresh, or keep it
+      // reloading. One that was announced but is not waiting has already taken over.
+      if (!newVersion && !asked && activateUpdate()) asked = true;
+      else if (newVersion || announced || Date.now() >= refreshAt) {
+        stopped = true;
+        reload();
+        return;
+      }
+    }
+    schedule(wanted() ? 60_000 : refreshAt - Date.now());
+  };
+  schedule(refreshDelay);
+  return {
+    /** A new version is installed and waiting. */
+    updateReady: () => {
+      updateWaiting = true;
+      asked = false;
+      schedule(1000);
+    },
+    /** A new version has taken over; this page is still the old one. */
+    versionChanged: () => {
+      newVersion = true;
+      schedule(1000);
+    },
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}

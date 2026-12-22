@@ -6,7 +6,7 @@ import type { ID, Member, Wishlist, WishlistItem, WishlistWant } from '@homewick
 import { useAuth } from '../../lib/auth';
 import { useMemberMap, useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, Select, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useClaimWish, useDeleteWish, useOccasions, useSaveWish, useUnclaimWish, useWishlists } from './api';
 import { STATUS, WANT, mediumDate, parseMoney, pounds } from './format';
 import { Choice, FormError, Group, LoadError, MoneyInput, Pill, Tabs } from './parts';
@@ -69,9 +69,9 @@ function WishEditor({ target, ownerName, onClose }: { target: WishTarget; ownerN
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-wish-form" loading={save.isPending}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-wish-form" loading={save.isPending}>
             {editing ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -138,9 +138,9 @@ function ClaimSheet({ item, owner, onClose }: { item: WishlistItem | null; owner
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} loading={claim.isPending}>
+          <PlusButton feature="occasions.manage" variant="primary" onClick={submit} loading={claim.isPending}>
             Yes, I’m getting it
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -235,9 +235,9 @@ function ItemRow({ item, list, owner, onEdit, onClaim }: { item: WishlistItem; l
           </IconButton>
         )}
         {!mine && !myClaim && !other && !given && (
-          <Button size="sm" variant="primary" icon={<Gift size={16} />} onClick={onClaim}>
+          <PlusButton feature="occasions.manage" size="sm" variant="primary" icon={<Gift size={16} />} onClick={onClaim}>
             I’m getting this
-          </Button>
+          </PlusButton>
         )}
       </div>
       {!mine && owner && <span className="sr-only">{owner.name} cannot see who is getting it.</span>}

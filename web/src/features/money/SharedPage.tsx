@@ -4,6 +4,7 @@ import { ArrowRight, HandCoins, Plus, Trash2 } from 'lucide-react';
 import type { ExpenseSplitMode, ID, Member, SharedExpense, SharedExpensesView } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
+import { PlusButton } from '../../lib/licence';
 import { Avatar, Button, Card, EmptyState, Field, Modal, SectionTitle, SegmentedControl, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { Attachments } from '../attachments/Attachments';
 import { useDeleteExpense, useExpenses, useSaveExpense, useSettleUp } from './api';
@@ -109,9 +110,9 @@ function ExpenseSheet({ target, onClose }: { target: ExpenseTarget | null; onClo
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-expense-form" loading={save.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-expense-form" loading={save.isPending}>
             {editing ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -245,9 +246,9 @@ function SettleSheet({ target, onClose }: { target: SettleTarget | null; onClose
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-settle-form" loading={settle.isPending || save.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-settle-form" loading={settle.isPending || save.isPending}>
             {editing ? 'Save' : 'Mark as paid'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -304,9 +305,9 @@ function Balances({ v, onSettle }: { v: SharedExpensesView; onSettle: (t: Settle
                   <strong className="money-repayment__sum tabular">{gbp(r.amount)}</strong>
                 </span>
               </span>
-              <Button variant="primary" icon={<HandCoins size={18} />} onClick={() => onSettle(r)}>
+              <ChangeButton variant="primary" icon={<HandCoins size={18} />} onClick={() => onSettle(r)}>
                 Settle up
-              </Button>
+              </ChangeButton>
             </li>
           ))}
         </ul>

@@ -238,8 +238,8 @@ win over the environment.
 - `GET /api/albums` → `Album[]` (newest date first) · `POST` (`AlbumInput`) · `GET /api/albums/:id` → `AlbumWithPhotos` · `PATCH /api/albums/:id` · `DELETE /api/albums/:id`
 - `POST /api/albums/:id/photos` (multipart, one or more files in field `photos`) → `Photo[]`. Uses sharp to auto-rotate and write thumb (~400px) + display (~1920px) JPEG/WebP renditions under `config.dataDir/photos`; reads EXIF date with exifr.
 - `PATCH /api/photos/:id` `{ caption?, favorite?, albumId? }` → `Photo` · `DELETE /api/photos/:id`
-- `GET /api/photos/slideshow?limit=` → `Photo[]` (favourites first, then a shuffled recent mix) · `GET /api/photos/memories` → `Photo[]` (taken on this day/week in earlier years)
-- `GET /media/photos/:id/:variant` (`thumb|display|original`, cookie-authenticated, long cache headers)
+- `GET /api/photos/slideshow?limit=` → `Photo[]` (favourites first, then a mix leaning towards recent ones; the same choice and order for six hours, each display its own) · `GET /api/photos/memories` → `Photo[]` (taken on this day/week in earlier years)
+- `GET /media/photos/:id/:variant` (`thumb|medium|display|original`, cookie-authenticated, long cache headers; `medium` is made from `display` when asked for and never stored)
 
 **home** (`modules/home`, topics `weather`, `bins`, `holidays`)
 - `GET /api/weather` → `WeatherForecast` (MET Norway Locationforecast `api.met.no/weatherapi/locationforecast/2.0/complete` by default, or Open-Meteo's commercial API `customer-api.open-meteo.com` when licensed; cached ~30 min and never refetched before the provider's `Expires`, `If-Modified-Since` on repeats, stale cache served on failure, `available:false` when no location or no licensed provider; `attribution` names the provider)
@@ -342,8 +342,9 @@ win over the environment.
   button at bottom-right — so **do not place your own floating buttons
   bottom-right**; put the primary action in the `Page` `actions` slot.
   Touch targets ≥ 44px. Every async view has loading, empty and error states.
-- Dates: the browser is assumed to be in the household timezone. Use date-fns
-  with `weekStartsOn` from settings. All-day events use `IsoDate` strings —
+- Dates: the browser is assumed to be in the household timezone (not on the wall
+  display, which uses the household's zone from settings: `features/display/time.ts`).
+  Use date-fns with `weekStartsOn` from settings. All-day events use `IsoDate` strings —
   build them with `format(d, 'yyyy-MM-dd')`, parse with `parseISO`.
 - Tone: warm, plain British English, sentence case, no exclamation-mark spam.
 - Shared components other features own (import them; placeholders exist until
@@ -354,6 +355,13 @@ win over the environment.
   `features/notifications/NotificationBell.tsx`, `features/location/LocationSettings.tsx`,
   `features/location/FamilyLocations.tsx` → `<FamilyLocations variant="card|display" />`,
   `pwa/index.ts` → `registerServiceWorker()`, `takeSharedFiles()`.
+- Serving the build (`server/src/core/web-files.ts`): `npm run build` ends by writing a `.br` and a `.gz` copy
+  of each script, style sheet and other text file (`web/scripts/precompress.mjs`), and the server sends the one
+  the browser accepts. Nothing is compressed at request time. `index.html` has no copies: it is small, and the
+  page's security policy is worked out from it. Files in `assets/` with a hash in their name may be kept by a
+  browser for a year; everything else is sent with `no-cache`, so it is checked each time. Do not put a file that
+  changes under a fixed name into `assets/`. API answers, live streams and household files are never compressed
+  by Homewick.
 - Check your work: `cd web && npx tsc -p tsconfig.json` must be clean. To look
   at it for real, run a backend and Vite side by side
   (`DATA_DIR=… PORT=… npx tsx server/src/index.ts`, then
@@ -483,7 +491,7 @@ Today and the wall display show it once, not twice. Modules create the event
 themselves through a server route (`POST …/calendar`) and hear about deletions
 through `app.services.calendar.onEventDeleted`.
 
-**Switching an area off.** Settings → Areas hides an area from everyone and
+**Switching an area off.** Settings → Areas of Homewick hides an area from everyone and
 stops its background jobs: a scheduler job named `<area>-…` is skipped while the
 area is off (`{ runWhenOff: true }` opts out, used by smart home to keep its
 connection state honest). Its data is kept.
@@ -554,10 +562,10 @@ as long as their display link. `GET /api/auth/devices` lists sessions (admins:
 everyone's; others: their own) and `DELETE /api/auth/devices/:id` signs one out.
 
 **Step-up: identified actions on the wall display.** A wall display may tick
-off ordinary chores and list items anonymously. Anything sensitive (giving a
-medicine, anything with money, a restricted smart-home control) needs to know
-*who* is doing it. The person picks themselves on the display and types their
-PIN for that one action:
+off ordinary chores and list items anonymously. Anything sensitive needs to know
+*who* is doing it: today, giving a pet a medicine and running a light scene.
+(Money and people's medicines are refused to a display, PIN or not.) The person
+picks themselves on the display and types their PIN for that one action:
 
 1. The web app calls `POST /api/auth/step-up { memberId, pin }` → `StepUpGrant`
    `{ token, expiresAt, member }`. It works from any signed-in session (it is

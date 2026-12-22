@@ -252,7 +252,9 @@ export async function prepareStartup(opts: {
       [
         `Homewick ${to} has not started: it could not make the backup it takes before updating this household's data from ${fromText(plan.stored)}, so the data was not changed.`,
         `Why: ${reason}`,
-        `Fix that (for example, free some space in the backup folder, ${opts.backupDir}) and start Homewick again, or go back to the version you had: see "Updating" in docs/INSTALL.md.`,
+        reason.includes('integrity check')
+          ? `The household's database is probably damaged: see "If the database fails its check" in docs/BACKUP.md, which says how to mend it. Then start Homewick again.`
+          : `Fix that (for example, free some space in the backup folder, ${opts.backupDir}) and start Homewick again, or go back to the version you had: see "Updating" in docs/INSTALL.md.`,
       ].join('\n'),
     );
   }

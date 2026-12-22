@@ -4,6 +4,7 @@ import type { ID, TripBooking, TripBookingInput, TripBookingType, TripDetail } f
 import { useMembers } from '../../lib/hooks';
 import { CostSplitEditor } from '../costs/CostSplitEditor';
 import { checkCost, costDraftFrom, costSplitInput, emptyCost, memberRef, type CostDraft, type PersonRef } from '../costs/costModel';
+import { PlusButton } from '../../lib/licence';
 import { Button, Field, MemberPicker, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCreateBooking, useUpdateBooking } from './api';
 import { BOOKING_TYPES, bookingMeta, isDate, parseAmount } from './format';
@@ -250,9 +251,9 @@ export function BookingEditor({ trip, target, onClose, onSaved }: { trip: TripDe
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-booking-form" loading={create.isPending || update.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-booking-form" loading={create.isPending || update.isPending}>
             {editing ? 'Save' : 'Add booking'}
-          </Button>
+          </PlusButton>
         </>
       }
     >

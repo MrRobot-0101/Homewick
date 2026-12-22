@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Search } from 'lucide-react';
 import clsx from 'clsx';
 import type { DvlaLookup, ID, MotJurisdiction, VehicleDetail, VehicleFuel, VehicleInput, VehicleType } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Field, MemberPicker, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useAuth } from '../../lib/auth';
 import { calls, useAct, useDvlaStatus } from './api';
@@ -237,9 +238,9 @@ export function VehicleEditor({ open, onClose, vehicle, stay }: { open: boolean;
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-editor" loading={create.isPending || update.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-editor" loading={create.isPending || update.isPending}>
             {vehicle ? 'Save' : 'Add vehicle'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
