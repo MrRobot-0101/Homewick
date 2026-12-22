@@ -349,6 +349,8 @@ export interface EmberCloudAllowance {
   status: 'ok' | 'limited' | 'suspended' | null;
   periodStart: IsoDateTime | null;
   periodEnd: IsoDateTime | null;
+  /** Which allowance these figures are: the day's or the month's. Null when Ember is stopped by a limit they do not show. */
+  limitPeriod: 'day' | 'month' | null;
   /** What the allowance counts: tokens, requests, or pence (GBP). */
   unit: 'tokens' | 'requests' | 'gbp_pence' | null;
   limit: number | null;

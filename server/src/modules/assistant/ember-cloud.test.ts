@@ -507,13 +507,14 @@ describe('Homewick Cloud: limits reached', () => {
     expect(gw.calls('/v1/messages')).toHaveLength(1);
   });
 
-  it('still retries a gateway that has a passing server problem', async () => {
+  it.each([500, 502, 503, 529])('asks once when the gateway fails (%i), because each try may be charged', async (status) => {
     const { t, gw } = await cloudHousehold();
-    const down: Reply = { status: 529, headers: { 'retry-after-ms': '1' }, body: { type: 'error', error: { type: 'overloaded_error', message: 'busy' } } };
-    const broken: Reply = { status: 500, headers: { 'retry-after-ms': '1' }, body: { type: 'error', error: { type: 'api_error', message: 'oops' } } };
-    gw.messages = [down, broken];
+    gw.messages = Array.from({ length: 8 }, () => ({ status, headers: { 'retry-after-ms': '1' }, body: { type: 'error', error: { type: 'api_error', message: 'oops' } } }));
+    expect(errorOf((await chat(t, 'Write a short poem about our cat')).events)).toBe("Ember couldn't reach the AI provider just now. Try again in a moment.");
+    expect(gw.calls('/v1/messages')).toHaveLength(1);
+    // Asking again is the person's choice, and works.
+    gw.messages = [];
     expect(textOf((await chat(t, 'Write a short poem about our cat')).events)).toBe('Hello from Homewick Cloud');
-    expect(gw.calls('/v1/messages')).toHaveLength(3);
   });
 });
 

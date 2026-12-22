@@ -541,21 +541,35 @@ What changes in **Settings → Ember AI**:
 - **Everything else is still the household's:** who can use Ember, safeguarding, blocked words, tools,
   privacy, memory, retention and briefings. The message and token limits still apply, but **only as an
   extra, stricter cap**: Homewick Cloud's allowance is enforced by the gateway, not by these settings.
+  If the gateway gives shorter answers than the household's setting, the gateway's length is used.
   Costs show as zero, because the household isn't charged per request.
 - **Connection diagnostics** and the test button ask the gateway for its model list; they send no chat
   message.
 
 What people see when a limit is reached:
 
-- **The household's allowance is used up:** "This month's Ember allowance has been used. It resets on
-  1 January." (the date when Homewick Cloud gives one). The chat also shows this above the message box
-  until the allowance resets or Ember answers again. Built-in answers keep working.
+- **The household's allowance for the month is used up:** "This month's Ember allowance has been used. It
+  resets on 1 January." (the date when Homewick Cloud gives one). The chat also shows this above the message
+  box until the allowance resets or Ember answers again. Built-in answers keep working.
+- **The day's allowance is used up:** "Today's Ember allowance has been used. It resets at 00:00 on
+  23 December." The time is shown in the household's time zone.
+- **A limit is reached, but Homewick Cloud doesn't say which:** "Ember's allowance has been used for now."
+- **A chat is too long:** "This chat has got too long for Ember to read in one go. Start a new chat and ask
+  again there." When Homewick Cloud reports how much a request may hold, Ember leaves out the oldest messages
+  of a long chat first, so this should be rare. The saved chat is not changed.
+- **A single question needs too much reading:** "That needs more reading than Ember can do in one go. Try
+  asking for something smaller. If it keeps happening, an admin can switch off tools you don't use in
+  Settings → Ember AI."
 - **Homewick Cloud as a whole is busy:** "Ember is busy across Homewick Cloud right now. Try again later."
 - **The credential is turned down or suspended:** "Ember can't use Homewick Cloud's AI for this household
   right now. An admin can check the household's Homewick Cloud account."
-- Passing server errors are retried as before.
+- **The gateway has a problem:** "Ember couldn't reach the AI provider just now. Try again in a moment."
 
-Requests to the gateway carry only text and Homewick's own tools: no prompt caching, no beta features and
+A failed request may have used some of the allowance, so Ember does not ask again by itself. The one
+exception is when it could not connect to the gateway at all: then nothing was used, and it tries once more.
+
+Requests to the gateway carry only text, Homewick's own tools and, for AI models that accept it, a setting
+that asks for low thinking effort, as on your own server. There is no prompt caching, no beta features and
 no images or files (Ember doesn't send any). Conversations go to Homewick Cloud's AI gateway, and from there
 to its AI service; the chat's notice says "Messages are sent to Homewick Cloud to answer."
 

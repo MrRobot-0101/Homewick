@@ -179,7 +179,7 @@ export class ProviderService {
       } catch (err) {
         const e = err instanceof ProviderError ? err : new ProviderError('server', 'The provider had a problem answering.');
         if (e.code === 'aborted') throw e;
-        this.health(c.row, e.code === 'rate_limited' || e.code === 'limit_reached' ? 'warning' : 'error', e.message);
+        this.health(c.row, e.code === 'rate_limited' || e.code === 'limit_reached' || e.code === 'too_long' ? 'warning' : 'error', e.message);
         if (!e.retryable || streamed || attempt >= retries || request.signal.aborted) throw e;
         await sleep(Math.min(4000, 500 * 2 ** attempt));
       }

@@ -157,6 +157,9 @@ async function runTurn(input: TurnInput): Promise<void> {
   // Worked out once per turn, for this person: switched-off areas and tool groups, money and smart home
   // unless an admin allowed them, and children's limits. Fixed for the whole loop so a cached prompt prefix never shifts.
   const tools: NeutralTool[] = toolsFor(toolContext).map((t) => ({ name: t.name, description: t.description ?? '', schema: t.input_schema as Record<string, unknown> }));
+  // Homewick Cloud: leave out the oldest messages of a chat too long for the gateway. Only here, before the first
+  // call: the model's thinking is tied to the conversation it was given, so the start must not change during a turn.
+  if (state.cloud) messages.splice(0, await state.cloud.surplus({ system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages, tools }));
 
   for (let round = 0; round <= maxRounds; round++) {
     let streamedThisRound = false;
@@ -283,8 +286,8 @@ const isAborted = (err: unknown, signal: AbortSignal): boolean =>
 function friendlyError(err: unknown): string {
   if (err instanceof TurnStopped) return err.message;
   if (err instanceof ProviderError) {
-    // Homewick Cloud's allowance and credential refusals: already written for the person (providers/cloud.ts).
-    if (err.code === 'limit_reached' || err.code === 'cloud_refused') return err.message;
+    // Homewick Cloud's refusals (allowance, credential, size): already written for the person (providers/cloud.ts).
+    if (err.code === 'limit_reached' || err.code === 'cloud_refused' || err.code === 'too_long') return err.message;
     if (err.code === 'auth') return "Ember's AI provider turned down its key. An admin can check it in Settings → Ember.";
     if (err.code === 'rate_limited') return 'The AI provider is busy right now. Try again in a minute.';
     if (err.code === 'timeout') return 'The AI provider took too long to answer. Try again in a moment.';
