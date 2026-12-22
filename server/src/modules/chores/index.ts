@@ -532,7 +532,7 @@ function register(app: FastifyInstance): void {
   }
 
   /** A notification is only ever about the day it was written: afterwards it has run out, whatever happened to the chore. */
-  const dayState = (date: string | undefined): 'today' | 'past' | 'ahead' | 'none' => (!date ? 'none' : date === today() ? 'today' : date < today() ? 'past' : 'ahead');
+  const dayState = (date: string | undefined): 'today' | 'past' | 'other' => (!date ? 'other' : date === today() ? 'today' : date < today() ? 'past' : 'other');
 
   // "Your turn: Hoover" at four o'clock. One button, and only for the one person whose turn it is.
   handleSubject(app, 'chore', {
@@ -540,11 +540,10 @@ function register(app: FastifyInstance): void {
     state(about, memberId): SubjectState {
       const day = dayState(about.date);
       if (day === 'past') return { open: false, how: 'expired' };
-      if (day === 'none' || !about.slot || about.slot !== memberId || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
+      if (day === 'other' || !about.slot || about.slot !== memberId || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
       const turn = turnOf(about.id, about.date!, about.slot);
       if (!turn) return { open: false, how: 'gone' };
       if (turn.done) return { open: false, how: 'done', by: turn.done.done_by };
-      // A day still to come is only asked about for a reminder the phone will show then; pressing it early is refused below.
       return { open: true, actions: ['done'] };
     },
     act(req, about) {
@@ -562,7 +561,7 @@ function register(app: FastifyInstance): void {
     state(about, memberId): SubjectState {
       const day = dayState(about.date);
       if (day === 'past') return { open: false, how: 'expired' };
-      if (day === 'none' || about.id !== memberId || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
+      if (day === 'other' || about.id !== memberId || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
       const mine = schedule(about.date!, about.date!).filter((c) => c.assigneeId === memberId);
       if (mine.some((c) => !c.done)) return { open: true };
       return mine.length ? { open: false, how: 'done', by: mine[mine.length - 1]!.doneBy } : { open: false, how: 'gone' };

@@ -220,7 +220,6 @@ export function createStore(db: Database.Database) {
        VALUES (@id, @member_id, @kind, @title, @body, @url, @dedupe_key, @created_at, NULL, @about_type, @about_id, @about_date, @about_slot, @expires_at)`,
     ),
     byId: db.prepare('SELECT * FROM notifications WHERE member_id = ? AND id = ?'),
-    byKey: db.prepare('SELECT * FROM notifications WHERE member_id = ? AND dedupe_key = ?'),
     anyById: db.prepare('SELECT * FROM notifications WHERE id = ?'),
     waiting: db.prepare('SELECT * FROM notifications WHERE about_type = ? AND ended_at IS NULL'),
     waitingTypes: db.prepare('SELECT DISTINCT about_type AS type FROM notifications WHERE about_type IS NOT NULL AND ended_at IS NULL'),
@@ -230,6 +229,7 @@ export function createStore(db: Database.Database) {
          AND about_date IS @about_date AND about_slot IS @about_slot AND ended_at IS NULL AND id <> @id`,
     ),
     // Whatever has been dealt with is no longer unread. One that only ran out of time still is: nobody saw to it.
+    redone: db.prepare("UPDATE notifications SET outcome = 'done', done_by = ? WHERE id = ? AND ended_at IS NOT NULL"),
     end: db.prepare(
       `UPDATE notifications SET ended_at = @now, outcome = @outcome, done_by = @done_by,
          read_at = CASE WHEN @outcome = 'expired' THEN read_at ELSE COALESCE(read_at, @now) END
@@ -353,9 +353,8 @@ export function createStore(db: Database.Database) {
       return q.list.all(memberId, limit) as NotificationRow[];
     },
     /** One of this member's own. Anyone else's reads as not there. */
-    own(memberId: ID, by: { id?: ID; key?: string }): NotificationRow | null {
-      const row = by.id ? q.byId.get(memberId, by.id) : by.key ? q.byKey.get(memberId, by.key) : undefined;
-      return (row as NotificationRow | undefined) ?? null;
+    own(memberId: ID, id: ID): NotificationRow | null {
+      return (q.byId.get(memberId, id) as NotificationRow | undefined) ?? null;
     },
     anyById(id: ID): NotificationRow | null {
       return (q.anyById.get(id) as NotificationRow | undefined) ?? null;
@@ -378,6 +377,11 @@ export function createStore(db: Database.Database) {
     /** False when it had already ended. */
     end(id: ID, outcome: NotificationOutcome, doneBy: ID | null, now: string): boolean {
       return q.end.run({ id, outcome, done_by: doneBy, now }).changes > 0;
+    },
+
+    /** Dealt with, undone, and now dealt with again from the same notification. */
+    redone(id: ID, doneBy: ID): void {
+      q.redone.run(doneBy, id);
     },
 
     /* what each device shows */

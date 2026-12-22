@@ -104,8 +104,6 @@ function followAppData(): void {
         const data = event.query.state.data as { session?: { member?: { id?: string } | null } | null } | undefined;
         const next = data?.session?.member?.id ?? null;
         if (next === memberId) return;
-        // Straight from one person to another: what was on this phone was meant for the first.
-        if (memberId && next) void cancelAllReminders();
         memberId = next;
         if (next) {
           resyncSoon();

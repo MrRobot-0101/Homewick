@@ -164,9 +164,12 @@ export function createRegistry(app: FastifyInstance): Registry {
     if (about.id.startsWith('subject:')) return now.items.filter((i) => i.date === about.date && i.subject === about.id.slice('subject:'.length));
     return now.each.filter((i) => i.date === about.date && `${i.module}:${i.id}` === about.id);
   }
-  /** The area whose button applies. A bill two areas both keep has none: dealing with it in one may not settle the other. */
-  const actionsOf = (item: AgendaItem, all: AgendaItem[]) =>
-    item.subject && all.some((i) => i.subject === item.subject && i.date === item.date && i.module !== item.module) ? undefined : agendaActions.get(item.module);
+  /**
+   * The area whose button applies. A bill two areas both keep has none: dealing with it in one may not settle the
+   * other. Nor does a reminder sent for one, even if only one area keeps it now: by its subject alone it could be another car's.
+   */
+  const actionsOf = (about: NotificationAbout, item: AgendaItem, all: AgendaItem[]) =>
+    about.id.startsWith('subject:') || (item.subject && all.some((i) => i.subject === item.subject && i.date === item.date && i.module !== item.module)) ? undefined : agendaActions.get(item.module);
   const window = () => {
     const today = localDate(app.settings.get().timezone);
     return { today, ...collect(today, addDays(today, MAX_REMIND_DAYS)) };
@@ -189,12 +192,12 @@ export function createRegistry(app: FastifyInstance): Registry {
       }
       const item = found.find((i) => audience(i).includes(memberId));
       if (!item) return { open: false, how: 'gone' };
-      return { open: true, actions: actionsOf(item, now.each)?.actions(item, memberId) ?? [] };
+      return { open: true, actions: actionsOf(about, item, now.each)?.actions(item, memberId) ?? [] };
     },
     act(req, about, action) {
       const now = window();
       const [item] = find(about, now);
-      const handler = item && actionsOf(item, now.each);
+      const handler = item && actionsOf(about, item, now.each);
       if (!item || !handler) throw notFound('That is no longer waiting');
       return handler.act(req, item, action);
     },

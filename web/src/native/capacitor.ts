@@ -48,13 +48,6 @@ export interface LocalNotificationInput {
   iconColor?: string;
   autoCancel?: boolean;
   isExactNotification?: boolean;
-  /** Which set of buttons to show (see `registerActionTypes`). Android shows only the words; each button opens the app. */
-  actionTypeId?: string;
-}
-
-export interface LocalNotificationActionType {
-  id: string;
-  actions: { id: string; title: string }[];
 }
 
 export interface StoredLocalNotification {
@@ -73,14 +66,9 @@ export interface LocalNotificationsPlugin {
   getPending(): Promise<{ notifications?: StoredLocalNotification[] }>;
   getAll?(options?: { state?: 'SCHEDULED' | 'TRIGGERED' }): Promise<{ notifications?: StoredLocalNotification[] }>;
   cancel(options: { notifications: { id: number }[] }): Promise<void>;
-  /** Older plugin builds lack it: always check. Saved by the plugin, so a notification scheduled earlier still gets its buttons. */
-  registerActionTypes?(options: { types: LocalNotificationActionType[] }): Promise<void>;
-  /** Take notifications that have already fired off the screen (`cancel` only stops ones that are still waiting). */
-  removeDeliveredNotificationsById?(options: { ids: number[] }): Promise<void>;
-  removeDeliveredNotifications?(options: { notifications: { id: number }[] }): Promise<void>;
   addListener(
     event: 'localNotificationActionPerformed',
-    cb: (action: { actionId?: string; inputValue?: string; notification?: StoredLocalNotification }) => void,
+    cb: (action: { actionId?: string; notification?: StoredLocalNotification }) => void,
   ): Listening;
 }
 
@@ -192,8 +180,6 @@ export const PREF = {
   headersOrigin: 'homewick.headersOrigin',
   notificationsAsked: 'homewick.notificationsAsked',
   locationAsked: 'homewick.locationAsked',
-  /** A button press that could not reach the server yet (see native/reminders.ts). */
-  pendingActions: 'homewick.pendingActions',
 } as const;
 
 export function warn(what: string, err?: unknown): void {

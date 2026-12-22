@@ -91,8 +91,6 @@ export interface NotificationsRuntime {
   idle(): Promise<void>;
   /** The notification as its member sees it now: what they can do about it, or how it ended. */
   present(row: NotificationRow, cache?: Map<string, unknown>): AppNotification;
-  /** Buttons for something not stored yet (a reminder still to come). */
-  actionsFor(about: NotifyInput['about'], memberId: ID, cache?: Map<string, unknown>): NotificationActionId[];
   /** Do what a button says. Throws when it cannot be done; the notification then stays. */
   act(req: FastifyRequest, row: NotificationRow, action: NotificationActionId): Promise<NotificationActResult>;
   /** End every waiting notification whose thing has been dealt with. All types, or just these. Returns how many ended. */
@@ -120,6 +118,8 @@ const SWEEP_DELAY_MS = 200;
 const CLEAR_DELAY_MS = 8_000;
 /** A push is held for a day at most, so older ones are not worth chasing. */
 const CLEAR_WITHIN_MS = 48 * 60 * 60_000;
+/** A push has to stay well under 4 KB, or the push service refuses it and nothing is cleared. */
+const CLEAR_PER_PUSH = 50;
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
 /**
@@ -449,7 +449,10 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
           byDevice.set(sub.id, device);
         }
       }
-      const jobs = [...byDevice.values()].map(({ sub, rows }) => ({ sub, payload: clearPayload(rows, sub.member_id) }));
+      const jobs: { sub: OpenDelivery; payload: PushPayload }[] = [];
+      for (const { sub, rows } of byDevice.values()) {
+        for (let i = 0; i < rows.length; i += CLEAR_PER_PUSH) jobs.push({ sub, payload: clearPayload(rows.slice(i, i + CLEAR_PER_PUSH), sub.member_id) });
+      }
       void pushAll(jobs, 'normal', PUSH_TTL_SECONDS);
     } catch (err) {
       app.log.error({ err }, 'taking settled notifications off other devices failed');
@@ -489,7 +492,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
   async function actNow(req: FastifyRequest, first: NotificationRow, action: NotificationActionId): Promise<NotificationActResult> {
     const memberId = req.auth!.memberId!;
     const read = () => {
-      const row = store.own(memberId, { id: first.id });
+      const row = store.own(memberId, first.id);
       if (!row) throw notFound('That notification is no longer there');
       return row;
     };
@@ -499,8 +502,10 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       return { ok: true, result, notification: present(row) };
     };
     const row = read();
-    // One that a newer notification took over from is still about something that needs doing, so its button still works.
-    if (row.ended_at && row.outcome !== 'expired' && row.outcome !== 'replaced') return settled('already');
+    // One that a newer notification took over from is still about something that needs doing, so its button still works. So does
+    // one that was dealt with and then undone, on a phone still showing it: "already" would be untrue.
+    const wasSettled = Boolean(row.ended_at) && row.outcome !== 'expired' && row.outcome !== 'replaced';
+    if (wasSettled && !stateOf(row, new Map()).open) return settled('already');
     const about = aboutOf(row);
     const handler = about ? subjectHandler(app, about.type) : undefined;
     if (!about || !handler?.act) throw httpError(409, 'no_action', 'Open Homewick to deal with this one');
@@ -524,13 +529,16 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
       throw err;
     }
     sweep([about.type], { row, by: memberId });
+    if (wasSettled) {
+      store.redone(row.id, memberId);
+      app.bus.publish('notifications');
+    }
     return settled('done');
   }
 
   const runtime: NotificationsRuntime = {
     store,
     present,
-    actionsFor,
     act,
     sweep,
     clearLeftovers,

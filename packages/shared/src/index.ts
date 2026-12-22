@@ -1431,10 +1431,9 @@ export interface AppNotification {
   doneBy?: ID | null;
 }
 
-/** POST /api/notifications/act. `key` is an UpcomingReminder id, for apps that schedule reminders on the phone. */
+/** POST /api/notifications/act. */
 export interface NotificationActInput {
-  id?: ID;
-  key?: string;
+  id: ID;
   action: NotificationActionId;
 }
 
@@ -1450,8 +1449,7 @@ export interface NotificationActResult {
  * should take down: dealt with, read, out of date, or meant for someone else who used this browser.
  */
 export interface NotificationsShowingInput {
-  ids?: ID[];
-  keys?: string[];
+  ids: ID[];
 }
 export interface NotificationsShowingResult {
   close: string[];
@@ -1466,8 +1464,6 @@ export interface UpcomingReminder {
   body: string;
   url: string;
   fireAt: IsoDateTime;
-  /** Buttons to offer when it shows. */
-  actions?: NotificationActionId[];
 }
 
 /**

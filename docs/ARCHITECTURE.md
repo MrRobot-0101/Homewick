@@ -289,8 +289,8 @@ win over the environment.
 - `GET /api/notifications/upcoming?hours=` → `UpcomingReminder[]` (what will fire for the caller; the Android app schedules these as local notifications)
 - `POST /api/notifications/test` → sends the caller a test push
 - Service: `notify.send(...)`. Minute job: event reminders, bin-night reminders, chore reminders, daily digest.
-- `GET /api/notifications/item/:id` → one `AppNotification` (with its `actions` while it is still waiting) · `POST /api/notifications/act` `{ id | key, action }` → `{ ok, result: 'done' | 'already', notification }` · `POST /api/notifications/showing` `{ ids?, keys? }` → `{ close }` (which of the ones a device still shows are over) · `POST /api/notifications/closed` `{ ids }` (the person swept them away by hand)
-- Prefs: `notificationActions` (default on) switches buttons off for that person on pushes and Android reminders. The in-app bell and tap bar always show them.
+- `GET /api/notifications/item/:id` → one `AppNotification` (with its `actions` while it is still waiting) · `POST /api/notifications/act` `{ id, action }` → `{ ok, result: 'done' | 'already', notification }` · `POST /api/notifications/showing` `{ ids }` → `{ close }` (which of the ones a device still shows are over) · `POST /api/notifications/closed` `{ ids }` (the person swept them away by hand)
+- Prefs: `notificationActions` (default on) switches buttons off for that person on pushes. The in-app bell and tap bar always show them.
 
 #### Notifications about a thing: subjects and buttons
 

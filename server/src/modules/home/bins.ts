@@ -640,15 +640,14 @@ export function registerBins(app: FastifyInstance): BinsInternals {
       const now = today();
       if (date < now) return { open: false, how: 'expired' };
       const key = 'bins-out';
-      const list = (cache.get(key) as BinCollection[] | undefined) ?? upcoming(7);
+      const list = (cache.get(key) as BinCollection[] | undefined) ?? upcoming(2);
       cache.set(key, list);
       const collection = list.find((c) => c.date === date);
       if (!collection || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
       if (collection.putOut) return { open: false, how: 'done', by: collection.putOut.by };
       // Noon on the day is when the lorry has been: after that the reminder has run out.
       if (date === now && localParts(safeTimezone(app.settings.get().timezone), new Date()).hour >= 12) return { open: false, how: 'expired' };
-      // Further ahead is only asked about for a reminder the phone will show the evening before; pressing it early is refused.
-      return { open: true, actions: ['done'] };
+      return { open: true, actions: date === now || date === addDays(now, 1) ? ['done'] : [] };
     },
     act(req, about) {
       if (!about.date) throw httpError(409, 'out_of_date', 'That reminder is out of date. Open Homewick to see where things are');

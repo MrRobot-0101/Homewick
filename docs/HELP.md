@@ -152,10 +152,6 @@ with elsewhere. If it was the only Homewick notification showing, it may be
 replaced by a quiet note, "Done by Sam", rather than disappearing, and that note
 goes the next time Homewick is opened or another notification arrives.
 
-**The Android app** is different: a button on a reminder opens Homewick for a
-moment to do it, and a reminder dealt with elsewhere is removed the next time the app is open and
-syncs. See [ANDROID.md](ANDROID.md).
-
 ## No signal? Changes wait on your phone
 
 The installed app (and the wall display) keeps working without a

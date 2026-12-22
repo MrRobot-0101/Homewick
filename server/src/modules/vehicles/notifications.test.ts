@@ -101,6 +101,26 @@ describe('a reminder for a car date', () => {
     expect((await press(robin.cookie, mine!.id)).status).toBe(409);
   });
 
+  it('never acts on another car, when what the reminder was about has moved', async () => {
+    const renewal = await t.api<{ id: string }>('POST', '/api/renewals', { title: 'Car tax', kind: 'car-tax', renewalDate: plusDays(3), remindDaysBefore: [3] });
+    expect(renewal.status).toBeLessThan(300);
+    const cars = [await car({ nickname: 'Alpha', taxDue: plusDays(3) }), await car({ nickname: 'Beta', registration: 'cd34 efg', taxDue: plusDays(3) })];
+    await remind();
+    // One car's reminder is kept together with the renewal, under what they share; the other car has its own.
+    const aboutOf = (id: string) => (t.app.db.prepare('SELECT about_id FROM notifications WHERE id = ?').get(id) as { about_id: string }).about_id;
+    const shared = (await feed(robin.cookie)).filter((n) => aboutOf(n.id).startsWith('subject:'));
+    expect(shared).toHaveLength(1);
+    const moved = cars.find((c) => shared[0]!.title.includes(c.nickname))!;
+    const other = cars.find((c) => c !== moved)!;
+    expect((await t.api('DELETE', `/api/renewals/${renewal.body.id}`)).status).toBeLessThan(300);
+    await t.api('PATCH', `/api/vehicles/${moved.id}/dates/${dateOf(moved, 'tax').id}`, { dueDate: plusDays(40) });
+    await flush();
+    expect((await feed(robin.cookie)).find((n) => n.id === shared[0]!.id)!.actions).toBeUndefined();
+    expect((await press(robin.cookie, shared[0]!.id)).body.result).not.toBe('done');
+    expect((await fresh(other, 'tax')).dueDate).toBe(plusDays(3));
+    expect((await fresh(moved, 'tax')).dueDate).toBe(plusDays(40));
+  });
+
   it('has no button until the date is within a month', async () => {
     await car({});
     const v = (await t.api<VehicleDetail[]>('GET', '/api/vehicles')).body[0]!;

@@ -103,6 +103,26 @@ describe('a button on a notification', () => {
     expect(acted).toHaveLength(1);
   });
 
+  it('does it again if it was undone, on a phone still showing the old notification, instead of saying "already"', async () => {
+    await sendJob('a');
+    const [mine] = await feed(sam.cookie);
+    const [theirs] = await feed(kit.cookie);
+    await act(kit.cookie, theirs!.id);
+    expect((await feed(sam.cookie))[0]).toMatchObject({ outcome: 'done', doneBy: kit.member.id });
+    expect((await act(sam.cookie, mine!.id)).body.result).toBe('already');
+    // Kit takes it back in the app.
+    jobs.set('a', { open: true });
+    t.app.bus.publish('lists');
+    await flush();
+    const again = await Promise.all([act(sam.cookie, mine!.id), act(sam.cookie, mine!.id)]);
+    expect(again.map((r) => r.body.result).sort()).toEqual(['already', 'done']);
+    expect(acted.map((a) => a.by)).toEqual([kit.member.id, sam.member.id]);
+    expect((await feed(sam.cookie))[0]).toMatchObject({ outcome: 'done', doneBy: sam.member.id });
+    // Undone, and not theirs to do: it says so rather than claiming success.
+    jobs.set('a', { open: true, onlyFor: [sam.member.id] });
+    expect((await act(kit.cookie, theirs!.id)).status).toBe(409);
+  });
+
   it('works only on your own notification, and does not say whether someone else’s exists', async () => {
     await sendJob('a');
     const [theirs] = await feed(kit.cookie);
@@ -151,12 +171,6 @@ describe('a button on a notification', () => {
     expect(mine).toMatchObject({ outcome: 'expired', read: false });
     expect((await act(sam.cookie, mine!.id)).body.error).toBe('out_of_date');
     expect(acted).toEqual([]);
-  });
-
-  it('can be found by its reminder key, for reminders a phone scheduled itself', async () => {
-    await sendJob('a');
-    expect((await as(sam.cookie, 'POST', '/api/notifications/act', { key: 'job:a', action: 'done' })).body.result).toBe('done');
-    expect((await as(sam.cookie, 'POST', '/api/notifications/act', { action: 'done' })).status).toBe(400);
   });
 
   it('is not sent in the push when that person has buttons turned off, but stays in the app', async () => {
@@ -339,6 +353,23 @@ describe('taking it down on other devices', () => {
     expect(push.sendNotification).not.toHaveBeenCalled();
   });
 
+  it('splits a great many into pushes small enough to be accepted', async () => {
+    await subscribe(sam.cookie, 'sam');
+    const names = Array.from({ length: 120 }, (_, i) => `many${i}`);
+    for (const name of names) await sendJob(name);
+    push.sendNotification.mockClear();
+    for (const name of names) finish(name);
+    await flush();
+    const sent = pushes().map((p) => p.payload);
+    expect(sent.map((p) => p.clear!.length)).toEqual([50, 50, 20]);
+    expect(new Set(sent.flatMap((p) => p.clear!)).size).toBe(120);
+    for (const p of sent) expect(JSON.stringify(p).length).toBeLessThan(3000);
+    push.sendNotification.mockClear();
+    rt().clearLeftovers();
+    await flush();
+    expect(push.sendNotification).not.toHaveBeenCalled();
+  });
+
   it('knows which push services may be asked', () => {
     expect(mayClearRemotely(`${HOSTS.chrome}/x`)).toBe(true);
     expect(mayClearRemotely(`${HOSTS.firefox}/x`)).toBe(true);
@@ -376,15 +407,6 @@ describe('what a device still shows', () => {
     finish('a');
     await flush();
     expect((await as(display.cookie, 'POST', '/api/notifications/showing', { ids: [mine!.id] })).body.close).toEqual([mine!.id]);
-  });
-
-  it('answers by reminder key too, and keeps one it has never heard of', async () => {
-    jobs.set('a', { open: true });
-    await sendJob('a');
-    expect((await as(sam.cookie, 'POST', '/api/notifications/showing', { keys: ['job:a', 'chore:2030-01-01'] })).body.close).toEqual([]);
-    finish('a');
-    await flush();
-    expect((await as(sam.cookie, 'POST', '/api/notifications/showing', { keys: ['job:a', 'chore:2030-01-01'] })).body.close).toEqual(['job:a']);
   });
 });
 

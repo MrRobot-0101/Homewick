@@ -62,14 +62,6 @@ your server, and adds a few things a browser can't do.
   is closed, the phone is offline, or the server is switched off. The copy is
   refreshed each time you open the app, every 15 minutes while it is open, and
   straight after anything changes.
-- **Buttons on reminders.** The bin night reminder, and the chore reminder when
-  you have just one that day, carry a
-  button such as **Done**. On Android a button always opens Homewick for a
-  moment: pressing it starts the app, which then tells the server and does not
-  take you to another page. If the server cannot be reached the press is kept
-  on the phone and sent the next time the app syncs, but only if that is the
-  same day; after that it is dropped. If the server says no (someone else got
-  there first, or you may no longer do it) the reminder's page opens instead.
 - **Location sharing over plain http.** If you have switched on location
   sharing in Homewick (*Settings → Location*), the app reports the phone's
   position while it is open — using the phone's location service directly, so
@@ -86,12 +78,6 @@ Be clear-eyed about these before choosing it over the PWA:
 - **No instant push.** Things that are not known in advance — "Mum added
   eggs to the shopping list", arrive/leave place reminders, Ember's briefings —
   only show up when you next open the app. Scheduled reminders are unaffected.
-- **A reminder dealt with elsewhere stays until you open the app.** If you
-  tick something on another phone, or someone else does, a reminder that is
-  already scheduled or already showing here is removed the next time Homewick
-  is open and syncs, not at the moment it happens. The phone has no push
-  connection and nothing runs while the app is closed, so it can still fire
-  in the meantime.
 - **Reminders further than 72 hours away** are picked up the next time the
   app is opened. Open it at least every couple of days (most families do).
 - **No location when the app is closed.** Android only gives the app your
@@ -491,16 +477,6 @@ every entry point so it can never break the web app. Hooks for other features:
 - Reminders come from `GET /api/notifications/upcoming?hours=72`; each
   `UpcomingReminder.id` is hashed to a stable 31-bit Android notification id,
   and `url` is opened in-app when the notification is tapped.
-- A reminder's optional `actions` are registered with the plugin as one
-  action type per set of buttons (`homewick-actions:done`) and are part of the
-  reminder's signature, so reminders scheduled before they had buttons are
-  rescheduled with them. A pressed button sends
-  `POST /api/notifications/act {key: <reminder id>, action}`; unsent presses
-  are kept in Preferences (`homewick.pendingActions`). After each sync the app
-  asks `POST /api/notifications/showing {keys}` about reminders that are on
-  screen and removes the ones the server names. Only notifications marked
-  `extra.homewick` are touched. Each step is skipped if the plugin lacks the
-  method.
 
 **Building locally** needs Node 24+ (the Capacitor 9 CLI refuses older), JDK
 21 and the Android SDK:
