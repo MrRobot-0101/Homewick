@@ -36,8 +36,8 @@ precaution.
 
 ## Pairing a display
 
-A display does not sign in as a person. A parent pairs it with a short code,
-and from then on it shows the family dashboard and nothing else: nobody can
+A display does not sign in as a person. A family admin pairs it with a short
+code, and from then on it shows the family dashboard and nothing else: nobody can
 sign in on it, and it cannot change settings or approve anything.
 
 1. On the screen itself, open your Homewick address in its web browser. It
@@ -46,7 +46,7 @@ sign in on it, and it cannot change settings or approve anything.
    `DDSZ-HXQN`. It works once, for ten minutes.
 3. On your own phone or computer, go to **Settings → Trusted devices** and
    choose **Pair a wall display** (or **Settings → Wall display → Pair a
-   display**). Type the code, give the display a name ("Kitchen tablet") and
+   wall display**). Type the code, give the display a name ("Kitchen tablet") and
    confirm with your PIN.
 4. The screen moves on by itself and shows the display. Its everyday address is
    your Homewick address followed by `/display`.
@@ -85,7 +85,7 @@ long as it is used at least once every 400 days.
 
 Screens paired with an old pairing link before this version keep working.
 An old pairing link opened again no longer signs anything in: it only asks a
-parent to approve that screen.
+family admin to approve that screen.
 
 **Preview display** on the same settings page shows the display on the device
 in your hand, which is handy while you arrange the panels.
@@ -297,19 +297,31 @@ when it wakes.
 
 ## Choosing what it shows
 
-Everything is under **Settings → Wall display**, and applies to every paired
-display. Changes appear on the wall within a moment.
+Everything is under **Settings → Wall display**. Changes appear on the wall
+within a moment.
 
-**Panels.** Switch panels on or off and put them in order, top to bottom:
+**Layouts.** A layout is a set of panels. Every display shows the **Household
+default** unless you give it a layout of its own. Tap the pencil next to a layout
+to switch panels on or off, put them in order, top to bottom, and choose their
+size. **New layout** saves another, such as Morning or Guests.
+
+**Times of day** (part of Homewick Plus) switches to a saved layout at the times
+you choose. **One screen only:** tap the settings button next to a display and
+choose its **Layout**.
+
+The panels are:
 
 | Panel | Shows |
 | --- | --- |
 | Clock and date | The time, big enough to read across the room, with a line for birthdays, bank holidays and school holidays |
 | Weather | Now, later today and the days ahead |
+| Dinner tonight | Tonight's meal, who is cooking, what to take out of the freezer and food to use up soon |
 | Today's plans | Everyone's events for today |
 | Coming up | The next few days at a glance |
 | Bin day | Which bins go out next |
+| At home | Who is in, the heating, anything left open and when the washing has finished |
 | Chores | Today's jobs, to tick off on a touch screen |
+| Pets | Who has been fed and walked today, to tick off on a touch screen |
 | Lists | The lists you pin, such as the shopping list |
 | Photo slideshow | Family photos, one after another — favourites first |
 | Ideas | Things to do, picked for the weather and your free days |
@@ -327,10 +339,10 @@ list is the usual one.
 
 **Look and timing.**
 
-- **Theme** — Light, Dark, or Auto (light in the daytime, dark during the
+- **Light or dark** — Light, Dark, or Auto (light in the daytime, dark during the
   night hours below).
 - **Night dimming** — the two times between which the display dims.
-- **Photo slideshow** — how long each photo stays up, from 5 seconds to 10
+- **Slideshow speed** — how long each photo stays up, from 5 seconds to 10
   minutes.
 
 ## Night dimming
@@ -347,7 +359,7 @@ tablet's bedtime / Do Not Disturb settings.
 
 ## Using it by touch
 
-The display is for looking at, with two exceptions that are handy on a touch
+The display is mostly for looking at. These things can be done on a touch
 screen:
 
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
@@ -356,13 +368,20 @@ screen:
 - **Lists** — tap an item on a pinned list to tick it off. It stays on
   screen, crossed out, for a few seconds in case you want to tap it again to
   undo, then slips away.
+- **Pets** — tap a feed or a walk to tick it off, and again to undo it. Tapping a
+  medicine asks who is giving it and for their PIN.
+- **At home** — tap a light to switch it on or off. A scene asks for a family
+  member's PIN. Only the lights and scenes a grown-up has chosen for that display
+  are there, and none are to begin with.
 
 Touching the screen also brings up a small **full screen** button in the
 corner, which is useful on a tablet's ordinary browser.
 
 Nothing else can be changed from the wall: a paired display cannot add or
-edit events, open albums or reach Settings, so it is safe to leave where
-visitors can touch it.
+edit events, open albums or reach Settings. Visitors can tick things off and
+switch those lights too. For a screen they pass, switch off **Anyone can tick
+things off** in that display's settings: it is then for looking at, apart from
+things done with a PIN.
 
 ## Good to know
 

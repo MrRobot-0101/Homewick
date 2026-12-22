@@ -556,7 +556,7 @@ migrations only add indexes, which Homewick builds itself when it starts. As the
 
 While Homewick backs up, it does not answer yet: with many photos that can take a few minutes. Phones, wall
 displays and calendar subscriptions carry on afterwards: sign-ins, pairings and feed addresses are all kept.
-To see that it worked: **Settings → About** shows the version, and **Settings → Backups** lists the backup.
+To see that it worked: **Settings → About Homewick** shows the version, and **Settings → Backups** lists the backup.
 
 **With the council helper,** `HOMEWICK_VARIANT=-council` in `.env` keeps you on the image that includes it
 (`:latest-council`).
@@ -717,7 +717,7 @@ curl http://localhost:4000/api/health
 should answer `{"ok":true,"name":"hearth"}`. With Docker, `docker compose ps`
 shows `healthy` once Homewick has been up for a minute, and
 `docker compose logs -f homewick` shows its log. Inside the app,
-**Settings → About** shows "Server connected". Admins can also look at
+**Settings → About Homewick** shows "Server connected". Admins can also look at
 **Settings → Integrations**, which shows how each outside service is doing
 and when it last worked, and **Settings → Backups**, which shows the last
 checked backup and the last restore test.
@@ -758,7 +758,7 @@ reload the page and try again.
 **A phone, tablet or computer says "This device needs approval".** Every new
 device must be approved by a family admin before it can be used, so that knowing
 your Homewick address is not enough to get in. On the new device choose **Show
-a code for a parent**; an admin types the code in **Settings → Trusted
+a code for a family admin**; an admin types the code in **Settings → Trusted
 devices** and confirms with their PIN. (Or choose **Ask with my name and PIN**:
 the admins get a notification to approve it.) See
 [SECURITY.md](SECURITY.md#trusted-devices).
@@ -800,7 +800,7 @@ them pauses for a minute, then longer each time it happens again (up to an
 hour); many wrong PINs from one device pause that device. Wait, or use a reset
 link. Admins can see failed attempts in **Settings → Activity**.
 
-**After updating, a parent is asked to "Please update your PIN".** Parent
+**After updating, a grown-up is asked to "Please update your PIN".** Grown-ups'
 PINs must now be at least 6 digits and not easy to guess. They type their
 current PIN; if it is too short or too easy they choose a new one. Updating
 signs nobody out, but choosing a new PIN signs that person out on their other

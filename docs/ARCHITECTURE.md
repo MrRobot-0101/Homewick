@@ -483,7 +483,7 @@ Today and the wall display show it once, not twice. Modules create the event
 themselves through a server route (`POST …/calendar`) and hear about deletions
 through `app.services.calendar.onEventDeleted`.
 
-**Switching an area off.** Settings → Areas hides an area from everyone and
+**Switching an area off.** Settings → Areas of Homewick hides an area from everyone and
 stops its background jobs: a scheduler job named `<area>-…` is skipped while the
 area is off (`{ runWhenOff: true }` opts out, used by smart home to keep its
 connection state honest). Its data is kept.

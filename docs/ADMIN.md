@@ -28,13 +28,27 @@ Who can do what, in short:
 
 ## Devices and wall displays
 
+### Trusted devices
+
+A family admin approves every new phone, tablet, computer and wall display
+once, whoever it belongs to. You do it in **Settings → Trusted devices**, and
+each of these needs your PIN:
+
+- **Waiting for you** lists the devices asking to join. Choose **Approve** or
+  **Turn down**.
+- **Add a device** takes the code a new phone or computer is showing.
+- **Pair a wall display** takes the code a screen is showing (see below).
+- The bin button next to a device removes it. It is signed out, and must be
+  approved again before it can be used.
+
 ### Signed-in devices
 
-**Settings → Devices** lists every phone, browser and wall display signed in
-to Homewick, grouped by person, with wall displays last. Each shows what it is,
-whose it is, when it was signed in and when it was last used. Tap the sign-out
-button next to one to send it back to the sign-in screen; it needs a PIN to
-come back.
+Further down the same page, **Signed-in devices** lists every phone, browser
+and wall display signed in to Homewick, grouped by person, with wall displays
+last. Each shows what it is, when it was signed in and when it was last used.
+Tap the sign-out button next to one to send it back to the sign-in screen; it
+needs a PIN to come back, but stays trusted. (A wall display just restarts: to
+stop one, remove it from the trusted devices.)
 
 Phones and browsers stay signed in while they're used at least every 60 days,
 and for a year at most. Everyone can see their own devices under
@@ -42,34 +56,41 @@ and for a year at most. Everyone can see their own devices under
 
 ### Adding a wall display
 
-1. **Settings → Wall display → Displays → Add a display.** Give it a name
-   that says where it lives.
-2. Open the link it gives you on the screen (or scan the QR code). Keep the
-   link until the screen is set up.
+1. On the screen, open your Homewick address in a browser and choose **Set up as
+   a wall display**. It shows a code, which works once, for ten minutes.
+2. On your own phone or computer, open **Settings → Wall display** and choose
+   **Pair a wall display**. Type the code, give the screen a name that says where
+   it lives, and confirm with your PIN. The screen then opens the display.
 
-To stop using a display, remove it from the same list. Any screen paired with
-that link is signed out straight away.
+[WALL-DISPLAY.md](WALL-DISPLAY.md#pairing-a-display) has the details, including
+the short address to use on Homewick Cloud.
+
+To stop using a display, remove it from the **Displays** list on the same page.
+Any screen showing it goes blank straight away and must be paired again.
 
 ### Settings for each display
 
 Tap the settings button next to a display (its label is **Set up** and the
 display's name). Each display can differ from the others:
 
-- **Show the household's panels.** On, it shows the panels chosen under
-  **Panels** on the same page. Switch it off to choose and order this
-  screen's own panels.
-- **Anyone can tick things off.** Chores, list items and pet feeds can be
-  ticked off without picking who you are. Switch it off for a screen in a
-  hallway that visitors use.
+- **Layout.** **Household default** shows the panels everyone shares, and
+  changes with the times of day. Or choose a layout you have saved, or **Its own
+  panels** to pick and order panels just for this screen.
+- **Same look as the other displays.** Switch it off to give this screen its
+  own colours, or keep it light or dark.
+- **Anyone can tick things off.** Chores, list items, pet feeds and walks can be
+  ticked off with no PIN. Switch it off for a screen in a hallway that visitors
+  use: it is then for looking at, apart from things done with a PIN.
 - Under **More options**:
   - **Allow things that need a PIN.** See step-up, below.
   - **Every area.** Switch it off and choose under **Areas this screen may
     show**. Anything not chosen is hidden on that screen, and the screen
     can't ask for it.
 
-The rest of the page applies to every display: **Look and timing** (theme,
-night dimming, slideshow speed, and **Dinner panel looks ahead from**, which
-is 20:00 to begin with), **Panels** and **Pinned lists**.
+The rest of the page is shared by every display that has no choice of its own:
+**Look and timing** (light or dark, colours, night dimming, slideshow speed, and
+**Dinner panel shows tomorrow from**, which is 20:00 to begin with),
+**Layouts**, **Times of day** and **Pinned lists**.
 
 A wall display never gets anything private: no money, no surprise presents,
 no adults-only areas, no vet notes, no exact locations. The home address is
@@ -80,9 +101,8 @@ just the street name, just the postcode, or the full address).
 ### Step-up: a PIN for one action
 
 Some things are too sensitive for anyone standing at a display: giving a pet
-a medicine, anything with money, and smart-home controls beyond ordinary
-lights. For those the display asks the person to pick themselves and enter
-their PIN. That PIN is good for that one action only, for two minutes. Only
+a medicine, or turning on a smart-home scene. For those the display asks the
+person to pick themselves and enter their PIN. That PIN is good for that one action only, for two minutes. Only
 people who have a PIN can do it, and grown-up-only actions only offer
 grown-ups.
 
@@ -96,13 +116,16 @@ be done there at all.
 **Settings → Family → Add person.**
 
 - **Grown-ups** choose their own PIN. Once you've added them you get a link to
-  open on their phone. It works once, and asks them to choose a PIN.
+  open on their phone. It works once, and asks them to choose a PIN. You then
+  approve the phone.
 - **Children's** PINs are optional. You can set one for them when you add
   them. To make every child have one, switch on **Children need a PIN too**
   under **Signing in** on the same page. Children without one will be asked to
   choose one the next time they use Homewick.
-- **Invite a phone** makes a link or QR code that signs a phone or tablet
-  straight in. Each one works once and lasts three days.
+- **Invite a phone → Create an invite** makes a link and QR code to open on
+  someone's phone or tablet. Each one works once and lasts three days. A phone
+  that is new to the household then waits for you to approve it in **Settings →
+  Trusted devices**, and signs in once you have.
 
 Anyone shown with **No PIN yet** can't sign in on a new device. Open them
 (the pencil) and choose **Send a sign-in link**.
@@ -181,7 +204,7 @@ friendly "This isn't available to you" page.
 ## Integrations and how they're doing
 
 **Settings → Integrations** (admins) has the keys and settings for outside
-services, and **How they're doing** at the top: every outside service Homewick
+services, and **Status** at the top: every outside service Homewick
 uses and when it last worked. It refreshes every minute.
 
 | It says | Meaning |
@@ -220,9 +243,10 @@ once saved, other members see a blank and admins see a mask.
 - Backups made some other way (a NAS, a script) are shown as "not visible to
   Homewick" rather than as fine, because Homewick can't check them.
 
-**Restoring** is done on the server, not in the app: stop Homewick, run its
-restore command on a backup and start it again. The command checks the backup
-first, and keeps the data it replaces. The exact commands are in
+**Restoring** is done on the server, not in the app (on Homewick Cloud see
+[BACKUP.md](BACKUP.md)): stop Homewick, run its restore command on a backup and
+start it again. The command checks the backup first, and keeps the data it
+replaces. The exact commands are in
 [BACKUP.md → Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
 
 ## Exporting the household's data
@@ -261,8 +285,8 @@ so and leaves it here rather than making a second copy. Putting back money
 records brings them back exactly as they were, so totals aren't counted
 twice.
 
-Things are kept for **30 days**. Admins can change that under **More
-options** on the same page (1 week to 90 days).
+Things are kept for **30 days**. Admins can change that under **How long to
+keep deleted things** on the same page (1 week to 90 days).
 
 ### Activity
 
@@ -274,8 +298,8 @@ Sign-ins, failed PINs, device sign-outs and exports are for admins only.
 It never records PINs, keys, prices of surprise presents, medical or vet
 notes, or anyone's location.
 
-Lines are kept for **a year**. Admins can change that under **More options**
-(1 month to 5 years).
+Lines are kept for **a year**. Admins can change that under **How long to keep
+the activity log** (1 month to 5 years).
 
 ## Home Assistant: who can use what
 
