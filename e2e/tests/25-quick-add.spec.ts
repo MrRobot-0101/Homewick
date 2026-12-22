@@ -1,5 +1,14 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures.ts';
 import { madeUpPerson, setUpHousehold } from '../support/steps.ts';
+
+/** Opens the form and waits until it has put the keyboard in the title, or that could happen in the middle of typing. */
+async function newEvent(page: Page) {
+  await page.goto('/calendar?new=1');
+  const dialog = page.getByRole('dialog', { name: 'New event' });
+  await expect(dialog.getByLabel('Title', { exact: true })).toBeFocused();
+  return dialog;
+}
 
 test('a line typed into Quick Add fills in the form, is checked, and is only saved by Add event', async ({ server, newDevice }) => {
   const { page } = await newDevice();
@@ -14,8 +23,7 @@ test('a line typed into Quick Add fills in the form, is checked, and is only sav
     await route.continue();
   });
 
-  await page.goto('/calendar?new=1');
-  const dialog = page.getByRole('dialog', { name: 'New event' });
+  const dialog = await newEvent(page);
   const quick = dialog.getByLabel('Quick add: type the event in one line');
   await quick.pressSequentially('Swimming for Morgan every Thursday 4 to 5pm at Mill Lane Pool except half term');
   // The names arrive after the line was typed: it is read again.
@@ -56,8 +64,7 @@ test('on a phone set to another time zone, a time typed into Quick Add is the ti
   // The household is in London; the phone is in Japan, nine hours ahead in January.
   expect((await page.request.patch('/api/settings', { data: { timezone: 'Europe/London' } })).ok()).toBe(true);
 
-  await page.goto('/calendar?new=1');
-  const dialog = page.getByRole('dialog', { name: 'New event' });
+  const dialog = await newEvent(page);
   await dialog.getByLabel('Quick add: type the event in one line').fill('Dentist 14 January 2030 at 9:30am');
   const reading = dialog.getByRole('group', { name: 'What was understood' });
   await expect(reading.getByText('Mon 14 Jan 2030, 09:30')).toBeVisible();
@@ -80,8 +87,7 @@ test('a line typed before the time at home is known is moved to it, and other ch
     await held;
     await route.continue();
   });
-  await page.goto('/calendar?new=1');
-  const dialog = page.getByRole('dialog', { name: 'New event' });
+  const dialog = await newEvent(page);
   await dialog.getByLabel('Quick add: type the event in one line').fill('Dentist 14 January 2030 at 9:30am');
   await expect(dialog.getByLabel('Start time')).toHaveValue('09:30');
   await dialog.getByLabel('Title', { exact: true }).fill('Dentist, bring forms');
