@@ -74,7 +74,7 @@ import {
 } from './kiosk';
 import { buildPlan, panelToDrop, sanitizePanels, type Cell, type Row } from './layout';
 import { useTimeFormatter } from '../../lib/hooks';
-import { isNightAt, occursOn, useClock, useHour, useToday } from './time';
+import { isNightAt, occursOn, useClock, useHour, useToday, useZone } from './time';
 import { AuxSlot } from './panels/AuxSlot';
 import { BinsPanel } from './panels/Bins';
 import { ChoresPanel } from './panels/Chores';
@@ -140,6 +140,7 @@ function useLayoutView(settings: HouseholdSettings | undefined, previewId: strin
 const Board = memo(function Board({ settings, settled, mode, layout }: { settings: HouseholdSettings | undefined; settled: boolean; mode: DisplayMode; layout: DisplayLayoutView | null }) {
   const today = useToday();
   const hour = useHour();
+  const zone = useZone();
   const display = settings?.display;
 
   // Until settings arrive, show only the clock so panels the family switched off never flash up.
@@ -268,10 +269,10 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
       }
     }
     for (const e of eventList) {
-      if (e.source === 'birthday' && occursOn(e, today)) out.push({ key: `b-${e.occurrenceId}`, icon: <Cake aria-hidden />, text: e.title });
+      if (e.source === 'birthday' && occursOn(e, today, zone)) out.push({ key: `b-${e.occurrenceId}`, icon: <Cake aria-hidden />, text: e.title });
     }
     return out;
-  }, [holidayList, eventList, today]);
+  }, [holidayList, eventList, today, zone]);
 
   const renderCell = (cell: Cell, row: Row): ReactNode => {
     // In portrait a panel alone on its row spans the full width and can use a roomier arrangement.
@@ -423,8 +424,8 @@ function DisplayShell() {
   const stageRef = useRef<HTMLElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
 
-  // Night hours dim the display whatever the theme; "auto" also switches to the dark palette.
-  const night = useClock((m) => isNightAt(m, display?.nightStart, display?.nightEnd));
+  // Night hours (household time) dim the display whatever the theme; "auto" also switches to the dark palette.
+  const night = useClock((m) => isNightAt(m, display?.nightStart, display?.nightEnd, settings?.timezone));
   const theme = !display ? null : display.theme === 'light' || display.theme === 'dark' ? display.theme : night ? 'dark' : 'light';
   // A display's own palette (Settings → Wall display); a preview shows the household's wall-display palette.
   const palette = !display ? null : isPaletteId(display.palette) ? display.palette : (settings?.appearance?.palette ?? DEFAULT_PALETTE);
@@ -437,7 +438,7 @@ function DisplayShell() {
   const offline = useOffline();
   const lastUpdate = useLastUpdate();
   const delayed = useCalendarDelay();
-  const fmtTime = useTimeFormatter();
+  const fmtTime = useTimeFormatter(settings?.timezone);
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
   const updateText = delayed === null ? lastUpdateText(lastUpdate, fmtTime)
     : delayed ? `Calendar delayed · ${lastUpdateText(delayed, fmtTime)}` : 'Calendar unavailable · Waiting for the first update';

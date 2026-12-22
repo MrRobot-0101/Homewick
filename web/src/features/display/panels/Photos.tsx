@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { Image as ImageIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Photo } from '@homewick/shared';
 import { useDisplay } from '../kiosk';
+import { dayAt, useZone } from '../time';
 
 interface Slide {
   n: number;
@@ -30,8 +31,9 @@ function preload(url: string): Promise<void> {
 
 function SlideView({ slide, contain, driftSeconds }: { slide: Slide; contain: boolean; driftSeconds: number }) {
   const { photo } = slide;
+  const zone = useZone();
   const taken = photo.takenAt ? new Date(photo.takenAt) : null;
-  const date = taken && !Number.isNaN(taken.getTime()) ? format(taken, 'd MMMM yyyy') : '';
+  const date = taken && !Number.isNaN(taken.getTime()) ? format(parseISO(dayAt(taken.getTime(), zone)), 'd MMMM yyyy') : '';
   return (
     <figure className={clsx('wd-slide', contain && 'wd-slide--contain')}>
       {contain && <div className="wd-slide__fill" style={{ backgroundImage: `url("${photo.displayUrl}")` }} />}

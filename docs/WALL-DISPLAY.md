@@ -336,9 +336,10 @@ list is the usual one.
 ## Night dimming
 
 Between the **From** and **Until** times (21:30 and 06:30 unless you change
-them) the display dims right down so it is not glaring in a dark house, and
-the slideshow and animations slow to a gentle pace. Touch the screen and it
-brightens for a few seconds so you can read it, then settles again.
+them, in your household's time zone) the display dims right down so it is not
+glaring in a dark house, and the slideshow and animations slow to a gentle
+pace. Touch the screen and it brightens for a few seconds so you can read it,
+then settles again.
 
 The dimming is done by Homewick darkening the picture; it cannot change the
 screen's own backlight. For a completely dark screen overnight use the
@@ -377,8 +378,8 @@ visitors can touch it.
   says so ("Calendar delayed" or "Calendar unavailable") and the display keeps
   showing what it last knew.
 - **Ember is still on the display.** Its briefing sits just under the clock.
-  Ember's flame stays still there, because its animation kept the screen
-  redrawing all day.
+  When the calendar changes, the briefing changes with it. Ember's flame stays
+  still there, because its animation kept the screen redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net. Without the live
   connection it checks as often as each panel needs (as often as every minute).
@@ -390,9 +391,10 @@ visitors can touch it.
   minutes, so nothing sits on exactly the same pixels all day.
 - **If the network drops,** a small "offline" marker appears and the display
   carries on showing what it last knew. It reconnects by itself.
-- **Wrong time on the clock?** The display uses the clock and time zone of the
-  device it is running on. Set the device's time zone to match your
-  household's.
+- **Wrong time on the clock?** The display shows your household's time zone,
+  whatever zone the device is set to. Check it under **Settings → Household**.
+  If the time is wrong by some minutes, it is the device's own clock that is
+  out: turn on automatic date and time on the device.
 - **Text too small or too large?** The display sizes everything from the
   screen's shape. Make sure the browser's zoom is at 100% and, on a Pi, that
   the screen resolution is set to the monitor's own.

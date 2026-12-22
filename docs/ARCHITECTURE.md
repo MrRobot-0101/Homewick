@@ -342,8 +342,9 @@ win over the environment.
   button at bottom-right — so **do not place your own floating buttons
   bottom-right**; put the primary action in the `Page` `actions` slot.
   Touch targets ≥ 44px. Every async view has loading, empty and error states.
-- Dates: the browser is assumed to be in the household timezone. Use date-fns
-  with `weekStartsOn` from settings. All-day events use `IsoDate` strings —
+- Dates: the browser is assumed to be in the household timezone (not on the wall
+  display, which uses the household's zone from settings: `features/display/time.ts`).
+  Use date-fns with `weekStartsOn` from settings. All-day events use `IsoDate` strings —
   build them with `format(d, 'yyyy-MM-dd')`, parse with `parseISO`.
 - Tone: warm, plain British English, sentence case, no exclamation-mark spam.
 - Shared components other features own (import them; placeholders exist until
