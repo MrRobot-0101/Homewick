@@ -15,7 +15,7 @@
  *
  * First run: the container starts as compose.yaml starts it, Docker calls it healthy, the web app is served, a new
  * household can be set up, a photo is converted and stored, a verified backup records the right version, and that
- * backup can be restored.
+ * backup can be restored, with the command in docs/BACKUP.md and from Settings, where the container restarts by itself.
  * Update: a household made with the older image is still signed in and has its data, and a backup was made first.
  *
  * Everything it creates (containers, volumes and networks named homewick-smoke-...) is removed again. Exit code 1 on failure.
@@ -29,6 +29,7 @@ import { olderStables, parseVersion } from './release-tags.mjs';
 
 const START_TIMEOUT_MS = 180_000;
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mNwaDhAEmIY1TCqYfhqAACldYAQpric7gAAAABJRU5ErkJggg==';
+const PIN = '482915';
 const SETUP_CODE = 'smoke-setup-code-0000';
 const HOUSEHOLD = 'Smoke test household';
 const ITEM = 'Oat milk';
@@ -92,12 +93,16 @@ class Household {
     if (!this.network) this.network = docker(['network', 'create', this.id]);
     docker([
       'run', '--detach', '--init', '--name', this.id, '--network', this.id, ...this.platform, ...LIMITS, ...this.storage,
-      '--publish', '127.0.0.1::4000',
+      '--publish', '127.0.0.1::4000', '--restart', 'unless-stopped', '--env', 'HOMEWICK_RESTORE_IN_APP=1',
       '--env', 'BACKUP_DIR=/backups', '--env', `HOMEWICK_SETUP_TOKEN=${SETUP_CODE}`,
       // The image's own check, only more often than every 30 seconds.
       '--health-interval', '2s', '--health-start-period', '120s',
       image,
     ]);
+    await this.ready(image);
+  }
+
+  async ready(image) {
     await until(`${image} to start`, async () => {
       const [state, health] = docker(['inspect', '--format', '{{.State.Status}} {{.State.Health.Status}}', this.id]).split(' ');
       if (state !== 'running') throw new Error(`${image} stopped while starting`);
@@ -138,7 +143,7 @@ class Household {
   async setUp() {
     const html = await (await this.request('GET', '/')).text();
     if (!/<script[^>]+src=/.test(html)) throw new Error('The web app is not served');
-    await this.api('POST', '/api/auth/setup', { householdName: HOUSEHOLD, member: { name: 'Robin', pin: '482915' }, setupToken: SETUP_CODE });
+    await this.api('POST', '/api/auth/setup', { householdName: HOUSEHOLD, member: { name: 'Robin', pin: PIN }, setupToken: SETUP_CODE });
     const list = await this.api('POST', '/api/lists', { name: 'Smoke test list' });
     await this.api('POST', `/api/lists/${list.id}/items`, { text: ITEM });
     const album = await this.api('POST', '/api/albums', { title: 'Smoke test album' });
@@ -186,6 +191,20 @@ class Household {
       'sh', '-c', `node --import tsx src/cli.ts restore /backups/${name} && chown -R node:node /data`,
     ]);
     await this.start(image);
+  }
+
+  /** Put a backup back from Settings: Homewick stops, Docker starts it again as compose.yaml says, and it restores as it starts. */
+  async restoreFromSettings(image, name) {
+    const { id } = await this.api('POST', '/api/lists', { name: 'Made since the backup' });
+    await this.api('POST', '/api/admin/backups/restore', { name, parentPin: PIN });
+    await until('Docker to start Homewick again', async () => docker(['inspect', '--format', '{{.RestartCount}}', this.id]) !== '0');
+    await this.ready(image);
+    // Everyone is signed out, on devices that are still trusted.
+    const { members } = await this.api('GET', '/api/auth/status');
+    await this.api('POST', '/api/auth/login', { memberId: members[0].id, pin: PIN });
+    const { homeRestore } = await this.api('GET', '/api/admin/backups');
+    if (homeRestore.lastRestore?.state !== 'restored') throw new Error(`The restore from Settings did not work: ${homeRestore.lastRestore?.message}`);
+    if ((await this.api('GET', '/api/lists')).some((l) => l.id === id)) throw new Error('A list made after the backup is still there');
   }
 
   async checkUpdateBackup() {
@@ -255,8 +274,10 @@ async function main(argv) {
     if (o.council) docker(['exec', home.id, '/opt/council-bins/bin/python', '-c', 'import uk_bin_collection']);
     await home.restore(o.image, backup);
     await home.checkData();
+    await home.restoreFromSettings(o.image, backup);
+    await home.checkData();
   });
-  say(`First run: ${o.image} starts, sets up a household, reports ${packageVersion(o.version)} and restores its backup.`);
+  say(`First run: ${o.image} starts, sets up a household, reports ${packageVersion(o.version)} and restores its backup, by hand and from Settings.`);
 
   if (previous) {
     fetchImage(previous);

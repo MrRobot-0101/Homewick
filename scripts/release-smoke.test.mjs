@@ -103,6 +103,10 @@ else console.log('ok');
         assert.ok(call.includes(image), name);
       }
       const run = calls.find((c) => c[0] === 'run');
+      // As compose.yaml: restoring from Settings relies on Docker starting Homewick again.
+      const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+      assert.equal(run[run.indexOf('--restart') + 1], /^    restart: (.+)$/m.exec(compose)[1]);
+      assert.match(compose, /HOMEWICK_RESTORE_IN_APP: "\$\{HOMEWICK_RESTORE_IN_APP:-1\}"/);
       assert.deepEqual(run.slice(run.indexOf('--cap-drop')).slice(0, LIMITS.length), LIMITS);
     } finally {
       server.close();
