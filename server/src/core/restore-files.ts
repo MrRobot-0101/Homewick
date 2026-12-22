@@ -25,7 +25,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { appVersion, FILE_DIRS, formatBytes, freeBytes, listFiles, verifyBackup } from './backup.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { BACKUP_NAME, restoreRoot, undoInterruptedRestore } from './restore.js';
-import { findLink, present, RestoreStuck, settle, undoMoves, writeNote } from './restore-undo.js';
+import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote } from './restore-undo.js';
 import { compareVersions, readVersionRecord } from './upgrade.js';
 
 /** Where a restore puts the data it replaces, inside the data folder. */
@@ -275,7 +275,7 @@ function swap(dataDir: string, staging: string): string | null {
     for (const [from, to] of done.reverse()) fs.renameSync(to, from);
     if (present(kept)) fs.rmdirSync(kept);
     fs.rmSync(note, { force: true });
-    throw new RestoreRefused(`The data folder couldn't be changed (${(err as Error).message}).`);
+    throw new RestoreRefused(`The data folder couldn't be changed (${(err as Error).message}).${isMountError(err) ? ` Part of it is a disk or folder of its own. ${OWN_DISK_STEPS}` : ''}`);
   }
   settle(dataDir);
   fs.rmSync(note, { force: true });

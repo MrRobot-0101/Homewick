@@ -249,11 +249,15 @@ describe('restoring from Settings: a backup that is damaged, incomplete or tampe
   });
 });
 
-/** A household with a restore of `backup` asked for, as it is when Homewick starts again. */
-function staged(): { dataDir: string; backupDir: string } {
+/**
+ * A household with a restore of `backup` asked for, as it is when Homewick starts again. After a clean stop
+ * (`cleanStop`) there is only the database, here without documents either. Otherwise Homewick was cut off before, so
+ * there is a write-ahead file too, which is part of the household's data.
+ */
+function staged(cleanStop = false): { dataDir: string; backupDir: string } {
   const dataDir = copyOf(live);
-  // Homewick was cut off before, so there is a write-ahead file too. It is part of the household's data.
-  fs.writeFileSync(path.join(dataDir, 'homewick.db-wal'), 'the last few changes');
+  if (cleanStop) fs.rmSync(path.join(dataDir, 'attachments'), { recursive: true });
+  else fs.writeFileSync(path.join(dataDir, 'homewick.db-wal'), 'the last few changes');
   const backupDir = folder();
   copyOf(backup, path.join(backupDir, NAME));
   stageRestore(dataDir, NAME, { id: adminId, name: 'Sam' });
@@ -303,11 +307,11 @@ async function cutPowerWhenEmpty(make: () => string, job: (dataDir: string) => u
 }
 
 describe('restoring from Settings: when the disk or the power fails', () => {
-  it('a power cut at any moment, and another while putting things right, loses nothing', async () => {
+  it.each([['Homewick had been cut off before', false], ['Homewick had stopped cleanly', true]])('a power cut at any moment, and another while putting things right, loses nothing (%s)', async (_, cleanStop) => {
     let cut = true;
     let moments = 0;
     for (let at = 0; cut; at++) {
-      const { dataDir, backupDir } = staged();
+      const { dataDir, backupDir } = staged(cleanStop);
       const before = snapshot(dataDir);
       cut = await cutPowerAt(at, () => apply(dataDir, backupDir));
       if (cut) moments++;
@@ -321,6 +325,26 @@ describe('restoring from Settings: when the disk or the power fails', () => {
       }
     }
     expect(moments).toBeGreaterThan(12); // it did stop in the middle of things
+  });
+
+  it('a power cut while the restored household is open leaves nothing of it beside the household’s own database', async () => {
+    const { dataDir, backupDir } = staged(true);
+    const before = snapshot(dataDir);
+    expect(before).not.toHaveProperty('homewick.db-wal');
+    expect(await apply(dataDir, backupDir)).not.toBeNull();
+    // It is opened as Homewick opens it, and its first changes are still in the write-ahead file.
+    const restored = new Database(db(dataDir));
+    restored.pragma('journal_mode = WAL');
+    restored.prepare("UPDATE members SET name = 'From the backup'").run();
+    const cut = copyOf(dataDir);
+    restored.close();
+    expect(fs.statSync(path.join(cut, 'homewick.db-wal')).size).toBeGreaterThan(0);
+
+    undoInterruptedRestore(cut, db(cut), log);
+    expect(snapshot(cut)).toEqual(before);
+    const own = new Database(db(cut));
+    expect(own.prepare('SELECT name FROM members').get()).toEqual({ name: 'Now' });
+    own.close();
   });
 
   it('says that nothing was changed when the power went before anything was moved', async () => {
@@ -384,8 +408,14 @@ describe('restoring from Settings: when the disk or the power fails', () => {
     const before = snapshot(dataDir);
     const statfs = vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 100, bsize: 4096 } as fs.StatsFs);
     expect(await apply(dataDir, backupDir)).toBeNull();
-    expect(readHistory(dataDir)[0]!.message).toMatch(/There isn't room to restore that backup/);
+    expect(readHistory(dataDir)[0]!.message).toMatch(/There isn't room to restore that backup.* can be used\.$/);
     expect(snapshot(dataDir)).toEqual(before);
+    // What earlier restores left behind is named, since nobody else would know it is there.
+    fs.mkdirSync(path.join(restoreRoot(dataDir), 'rollback-earlier'));
+    fs.writeFileSync(path.join(restoreRoot(dataDir), 'rollback-earlier', 'homewick.db'), 'x'.repeat(3_000_000));
+    stageRestore(dataDir, NAME, { id: adminId, name: 'Sam' });
+    expect(await apply(dataDir, backupDir)).toBeNull();
+    expect(readHistory(dataDir)[0]!.message).toMatch(/Data replaced by earlier restores takes up (2\.9|3(\.0)?) MB\. It is in the restore folder/);
     statfs.mockRestore();
 
     stageRestore(dataDir, NAME, { id: adminId, name: 'Sam' });
@@ -411,7 +441,7 @@ describe('restoring from Settings: when the disk or the power fails', () => {
     expect(await apply(dataDir, backupDir)).toBeNull();
     vi.restoreAllMocks();
     expect(snapshot(dataDir)).toEqual(before);
-    expect(readHistory(dataDir)[0]!.message).toMatch(/a disk or folder of its own/);
+    expect(readHistory(dataDir)[0]!.message).toMatch(/a disk or folder of its own.*"If photos are on a disk of their own" in docs\/BACKUP\.md/);
   });
 });
 
@@ -505,6 +535,59 @@ describe('restoring from Settings on a self-hosted server', () => {
     fs.utimesSync(old, new Date(Date.now() - 8 * 86_400_000), new Date(Date.now() - 8 * 86_400_000));
     await stop(await start(dataDir));
     expect(fs.existsSync(old)).toBe(false);
+  });
+
+  it('refuses without stopping Homewick when the photos or documents are on another disk', async () => {
+    const { app, dataDir } = await household(true);
+    let restarts = 0;
+    backupControl(app).restart = () => void restarts++;
+    const ask = async () => app.inject({ method: 'POST', url: '/api/admin/backups/restore', headers: { cookie }, payload: { name: NAME, parentPin: TEST_PIN } });
+    const statSync = fs.statSync;
+    for (const dir of ['photos', 'attachments']) {
+      vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike, o?: fs.StatSyncOptions) => {
+        const st = statSync(p, o);
+        if (st && String(p) === path.join(dataDir, dir)) st.dev = Number(st.dev) + 1;
+        return st;
+      }) as typeof fs.statSync);
+      const res = await ask();
+      vi.restoreAllMocks();
+      expect(res.statusCode).toBe(409);
+      expect(res.json().message).toMatch(new RegExp(`^The ${dir} folder is on a disk of its own.*"If photos are on a disk of their own" in docs/BACKUP.md`));
+    }
+    // A link to a disk that isn't attached.
+    fs.renameSync(path.join(dataDir, 'photos'), path.join(dataDir, 'elsewhere'));
+    fs.symlinkSync(path.join(dataDir, 'not-attached'), path.join(dataDir, 'photos'));
+    expect((await ask()).json().message).toMatch(/^The photos folder is on a disk of its own/);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(restarts).toBe(0);
+    expect(fs.existsSync(restoreRoot(dataDir))).toBe(false);
+    // A link to a folder on the same disk can be moved like any other.
+    fs.rmSync(path.join(dataDir, 'photos'));
+    fs.symlinkSync(path.join(dataDir, 'elsewhere'), path.join(dataDir, 'photos'));
+    expect((await ask()).statusCode).toBe(200);
+  });
+
+  it('deletes the replaced data after 7 days without a restart, with nightly backups off, but not while a restore waits', async () => {
+    const { app, dataDir } = await household(true);
+    const day = 86_400_000;
+    const make = (name: string, days: number) => {
+      const dir = path.join(restoreRoot(dataDir), name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'homewick.db'), 'the household before');
+      fs.utimesSync(dir, new Date(Date.now() - days * day), new Date(Date.now() - days * day));
+      return dir;
+    };
+    const old = make('rollback-old', 8);
+    const newer = [make('rollback-a', 6), make('rollback-b', 0)];
+    expect((await app.inject({ method: 'PUT', url: '/api/admin/backups/settings', headers: { cookie }, payload: { enabled: false } })).statusCode).toBe(200);
+    stageRestore(dataDir, NAME, { id: adminId, name: 'Sam' });
+    await backupControl(app).tick();
+    expect(fs.existsSync(old)).toBe(true);
+    fs.rmSync(path.join(restoreRoot(dataDir), 'pending.json'));
+    await backupControl(app).tick();
+    expect([old, ...newer].map((d) => fs.existsSync(d))).toEqual([false, true, true]);
+    await backupControl(app).tick(new Date(Date.now() + 2 * day));
+    expect(newer.map((d) => fs.existsSync(d))).toEqual([false, true]);
   });
 
   it('really stops, with an exit code that Docker and systemd start it again for, while a phone is connected', async () => {
@@ -677,6 +760,16 @@ describe('restoring by hand', () => {
     const done = await restoreFiles({ source: copy, dataDir });
     expect(done.warnings).toEqual([expect.stringMatching(/^1 of the 1 photos .* is not in the backup or is empty/)]);
     expect(snapshot(done.kept!, whole)).toEqual(before);
+  });
+
+  it('says what to do when the photos are a disk of their own, which can’t be moved', async () => {
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from) === path.join(dataDir, 'photos')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      rename(from, to);
+    });
+    await refused(good, /EBUSY.*"If photos are on a disk of their own" in docs\/BACKUP\.md/);
+    expect(fs.readFileSync(path.join(SERVER, '..', 'docs/BACKUP.md'), 'utf8')).toContain('\n### If photos are on a disk of their own\n');
   });
 
   it('a file where a folder belongs is refused', async () => {

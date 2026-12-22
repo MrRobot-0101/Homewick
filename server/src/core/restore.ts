@@ -37,9 +37,9 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
 import type { BackupRestore } from '@homewick/shared';
-import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
+import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, listFiles, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
-import { findLink, present, RestoreStuck, settle, undoMoves, writeNote, type Moved } from './restore-undo.js';
+import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote, type Moved } from './restore-undo.js';
 import { compareVersions } from './upgrade.js';
 import { newId, nowIso } from './util.js';
 
@@ -139,10 +139,12 @@ export interface RestoreCheck {
 /**
  * Can this backup be restored by this server? It must verify, hold nothing but plain files where Homewick keeps
  * them, come from this version of Homewick or an older one (no migration this server does not know), fit on the disk
- * beside the data there is now (`dataDir`) and, when `memberId` is given, contain that person, so whoever restores
+ * beside the data there is now (`dataDir`), which must be all on one disk, and, when `memberId` is given, contain that person, so whoever restores
  * can still sign in afterwards with the PIN they have now.
  */
 export async function checkRestorable(backupPath: string, knownMigrations: Iterable<string>, dataDir: string, memberId?: string): Promise<RestoreCheck> {
+  const apart = FILE_DIRS.find((d) => onOwnDisk(dataDir, d));
+  if (apart) return { ok: false, message: `The ${apart} folder is on a disk of its own, so a backup can't be restored from here. ${OWN_DISK_STEPS}` };
   const verified = await verifyBackup(backupPath);
   if (!verified.ok) return { ok: false, message: `That backup didn't check out, so it can't be restored: ${verified.problems.slice(0, 3).join('; ')}` };
   try {
@@ -171,13 +173,26 @@ export async function checkRestorable(backupPath: string, knownMigrations: Itera
     const need = manifest.database.bytes + manifest.files.reduce((n, f) => n + f.bytes, 0);
     const free = freeBytes(dataDir);
     if (free !== null && need + SPACE_MARGIN > free) {
-      return { ok: false, message: `There isn't room to restore that backup beside the data that is there now: it needs about ${formatBytes(need)} and only ${formatBytes(Math.max(0, free - SPACE_MARGIN))} can be used.` };
+      const kept = (await Promise.all((await rollbacks(dataDir)).map((r) => listFiles(r.full)))).flat().reduce((n, f) => n + f.bytes, 0);
+      return {
+        ok: false,
+        message:
+          `There isn't room to restore that backup beside the data that is there now: it needs about ${formatBytes(need)} and only ${formatBytes(Math.max(0, free - SPACE_MARGIN))} can be used.` +
+          (kept ? ` Data replaced by earlier restores takes up ${formatBytes(kept)}. It is in the restore folder inside the data folder, and is deleted after ${ROLLBACK_KEEP_DAYS} days.` : ''),
+      };
     }
     return { ok: true, message: 'Ready to restore', manifest };
   } catch (err) {
     return { ok: false, message: `That backup can't be read (${(err as Error).message.slice(0, 120)}).` };
   }
 }
+
+/**
+ * Is this folder of the household's on another disk than the data folder: mounted there, or a link to one? Then it
+ * can't be moved aside and back by renaming. (One mounted from the same disk is only found when moving it fails.)
+ */
+const onOwnDisk = (dataDir: string, dir: string): boolean =>
+  present(path.join(dataDir, dir)) && fs.statSync(path.join(dataDir, dir), { throwIfNoEntry: false })?.dev !== fs.statSync(dataDir).dev;
 
 /** A file inside one of the household's own folders, written plainly: no "..", nothing absolute. */
 const isDataFile = (rel: string): boolean => {
@@ -215,8 +230,8 @@ function putBack(dataDir: string, dbFile: string, rollback: string, had?: string
   undoMoves(items);
 }
 
-/** Old rollback folders: kept for ROLLBACK_KEEP_DAYS and, on Homewick Cloud (`newestOnly`), only the newest. */
-async function clearOldRollbacks(dataDir: string, newestOnly: boolean, now = Date.now()): Promise<void> {
+/** The folders of data that restores replaced, newest first. */
+async function rollbacks(dataDir: string): Promise<{ full: string; at: number }[]> {
   const root = restoreRoot(dataDir);
   const found: { full: string; at: number }[] = [];
   for (const name of await fsp.readdir(root).catch(() => [] as string[])) {
@@ -224,8 +239,15 @@ async function clearOldRollbacks(dataDir: string, newestOnly: boolean, now = Dat
     const st = await fsp.stat(path.join(root, name)).catch(() => null);
     if (st) found.push({ full: path.join(root, name), at: st.mtimeMs });
   }
-  found.sort((a, b) => b.at - a.at);
-  for (const [i, r] of found.entries()) {
+  return found.sort((a, b) => b.at - a.at);
+}
+
+/**
+ * Old rollback folders: kept for ROLLBACK_KEEP_DAYS and, on Homewick Cloud (`newestOnly`), only the newest. Done at
+ * start and every few minutes (core/backup.ts), never while a restore is asked for or under way.
+ */
+export async function clearOldRollbacks(dataDir: string, newestOnly: boolean, now = Date.now()): Promise<void> {
+  for (const [i, r] of (await rollbacks(dataDir)).entries()) {
     if ((newestOnly && i > 0) || now - r.at > ROLLBACK_KEEP_DAYS * 86_400_000) await fsp.rm(r.full, { recursive: true, force: true }).catch(() => undefined);
   }
 }
@@ -271,7 +293,7 @@ function finish(dataDir: string, p: Pending, state: BackupRestore['state'], mess
 function why(err: unknown): string {
   const { code, message } = err as NodeJS.ErrnoException;
   if (code === 'ENOSPC') return 'the disk is full.';
-  if (code === 'EBUSY' || code === 'EXDEV') return 'part of the data folder is a disk or folder of its own, which only a restore by hand can deal with (docs/BACKUP.md).';
+  if (isMountError(err)) return `part of the data folder is a disk or folder of its own. ${OWN_DISK_STEPS}`;
   return message.slice(0, 200);
 }
 

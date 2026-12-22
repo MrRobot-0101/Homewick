@@ -159,9 +159,12 @@ signs in again.
 - **The data it replaces is kept for 7 days**, in a folder called
   `restore/rollback-…` inside the data folder. The Backups page gives its exact
   name. To go back to it, use the commands below with that folder as the backup.
-  Homewick deletes it the first time it starts after the 7 days.
+  Homewick deletes it after the 7 days. Every restore keeps its own, so several in a
+  week take up more room.
 - If the backup is damaged or incomplete, comes from a newer Homewick, or there is
   no room for it beside the data you have, nothing is changed and the page says why.
+- It can't be used if the photos or documents are on another disk than the rest of the
+  data. See [If photos are on a disk of their own](#if-photos-are-on-a-disk-of-their-own).
 - If the power goes, or the restored household won't start, Homewick puts back the
   data you had the next time it starts.
 - At most three restores a day.
@@ -564,6 +567,56 @@ empty household.) Its log says so, and says where your data is. **Don't delete
 anything.** Run the restore command again, with the backup you wanted. It puts the
 earlier data back first if it can, and otherwise keeps every file it finds in the
 new `before-restore-…` folder.
+
+### If photos are on a disk of their own
+
+This is for you only if you put `photos` (or `attachments`) inside the data folder on
+another disk: with an extra line under `volumes:` such as
+`- /mnt/usb/photos:/data/photos`, or by mounting a disk there. A restore can't move a
+disk aside, so it says that part of the data folder is a disk of its own, and changes
+nothing. Take the disk away first, restore, then copy the photos onto it.
+
+The disk that holds `homewick.db` needs room for the whole backup while you do this. If
+it is too small, restore into a new, empty data folder on the bigger disk instead, and
+use that as the data folder from then on, photos and all.
+
+With Docker:
+
+1. Run `docker compose stop homewick`.
+2. In `compose.yaml`, put a `#` in front of the extra volume line.
+3. Restore with the long `docker compose run` command from the steps above, but don't
+   start Homewick yet.
+4. Copy the restored photos onto the disk, with your own folder in place of
+   `/mnt/usb/photos`:
+
+   ```sh
+   docker compose run --rm --no-deps --user root -v /mnt/usb/photos:/disk \
+     homewick sh -c 'cp -a /data/photos/. /disk/ && rm -r /data/photos'
+   ```
+
+5. Take the `#` out again and run `docker compose up -d homewick`.
+
+With Node.js and systemd, for a disk that `/etc/fstab` mounts at
+`/var/lib/homewick/data/photos`:
+
+1. Run `sudo systemctl stop homewick`, then `sudo umount /var/lib/homewick/data/photos`.
+2. Restore with the `restore` and `chown` commands from the steps above, but don't start
+   Homewick yet.
+3. Copy the restored photos onto the disk, and start Homewick:
+
+   ```sh
+   cd /var/lib/homewick
+   sudo mv data/photos photos-restored
+   sudo mkdir data/photos
+   sudo mount /var/lib/homewick/data/photos
+   sudo cp -a photos-restored/. data/photos/ && sudo rm -r photos-restored
+   sudo systemctl start homewick
+   ```
+
+The photos that were on the disk stay there, including any added since the backup,
+which Homewick no longer shows. For attachments, do the same with `attachments` in place of
+`photos`. If `photos` is a link to another disk, there is nothing to unmount: restore
+with the commands, copy the photos to the disk, and make the link again.
 
 ## Moving to a new machine
 

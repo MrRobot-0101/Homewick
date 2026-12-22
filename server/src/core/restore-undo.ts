@@ -15,6 +15,10 @@ import path from 'node:path';
 /** A restore that stopped part-way cannot be undone by itself. The server must not start: it would look like a new, empty household. */
 export class RestoreStuck extends Error {}
 
+/** What moving a folder fails with when it is a disk or folder mounted in the data folder, and what to say then. */
+export const isMountError = (err: unknown): boolean => ['EBUSY', 'EXDEV'].includes((err as NodeJS.ErrnoException)?.code ?? '');
+export const OWN_DISK_STEPS = 'See "If photos are on a disk of their own" in docs/BACKUP.md for how to restore then.';
+
 /** Is there anything at `p`? A link counts, wherever it leads. Anything but "no" for an answer (no permission, say) throws. */
 export function present(p: string): boolean {
   try {

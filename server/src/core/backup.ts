@@ -58,7 +58,7 @@ import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettin
 import type { Config } from './config.js';
 import type { Migration } from './types.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
-import { BACKUP_NAME, checkRestorable, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
+import { BACKUP_NAME, checkRestorable, clearOldRollbacks, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 
 export const backupMigrations: Migration[] = [
@@ -754,7 +754,7 @@ export interface BackupControl {
   restoreTest(): Promise<RestoreTest | null>;
   prune(): Promise<string[]>;
   overview(): Promise<BackupOverview>;
-  /** The scheduler's tick: back up when due, then a weekly restoration test. Exposed for tests. */
+  /** The scheduler's tick: clear away what old restores replaced, back up when due, then a weekly restoration test. Exposed for tests. */
   tick(now?: Date): Promise<void>;
   /** Where restoration tests unpack: null = the system's temporary folder. Tests give each household its own. */
   tempRoot: string | null;
@@ -1167,6 +1167,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   }
 
   async function tick(at: Date = new Date()): Promise<void> {
+    // First, whether or not backups are on: a home server can run for months without a restart.
+    if (!busy()) await clearOldRollbacks(app.config.dataDir, Boolean(cloud), at.getTime()).catch((err) => app.log.warn({ err }, "Data replaced by an old restore couldn't be deleted"));
     const s = settings();
     if (!s.enabled || busy()) return;
     const zone = tz();
