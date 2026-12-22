@@ -151,11 +151,12 @@ export function registerLicensing(app: FastifyInstance): EntitlementService {
     if (limit !== null && displayCount() >= limit) throw plusRequired('displays.multiple', false);
   });
 
-  // Display layouts that change by time of day: saving a schedule needs Plus (an existing one is kept, unused).
+  // Display layouts that change by time of day or kind of day: saving one needs Plus (existing ones are kept, unused).
   app.addHook('preHandler', async (req) => {
     if (req.method !== 'PATCH' || (req.url.split('?')[0] ?? '') !== '/api/settings') return;
-    const display = (req.body as { display?: { schedule?: unknown } } | null)?.display;
+    const display = (req.body as { display?: { schedule?: unknown; dayLayouts?: unknown } } | null)?.display;
     if (display && Array.isArray(display.schedule) && display.schedule.length > 0) ent.require('displays.scheduledLayouts');
+    if (display?.dayLayouts && typeof display.dayLayouts === 'object' && Object.values(display.dayLayouts).some(Boolean)) ent.require('displays.scheduledLayouts');
   });
 
   /** The activity log, for admins only (it never holds the licence text). */

@@ -147,7 +147,25 @@ How the limits work:
 - Per person (under *Limits for…*): AI messages a day, *Only local AI*, and which areas Ember can help
   with.
 - With children, Ember never handles money, anyone's location, browsing for events, deleting, or
-  settings, and it never streams a reply: each reply is checked in full before it's shown.
+  settings, and a reply never appears bit by bit: it is checked in full, look-ups included, before any
+  of it is shown.
+
+### Replies as they are written
+
+- **Grown-ups see a reply as it is written,** a sentence or so at a time. Each part is checked before it is
+  shown, and Ember stops if a later part fails the check.
+- **Children never do.** They see Ember's reply once all of it is written and checked. What Ember did, such as
+  adding to a list, and any card to confirm appear with the reply, and their words are checked too. Anyone whose role
+  Homewick doesn't recognise is treated as a child. Wall displays can't chat with Ember.
+- **A reply stops if the person it is for changes part-way:** their role changes, they are signed out or
+  removed, or Ember is switched off for them. What was on the screen is taken away and isn't kept,
+  even if they close the chat first. Anything Ember had already done stays done, and the chat says so in
+  plain words ("Updated a list").
+- **Stop** ends a reply. What was already shown stays in the chat. Some providers still charge for what
+  they had written.
+- **Some replies arrive all at once.** Some AI models don't send their answer bit by bit, and Homewick
+  Cloud passes each answer on once it is complete. A proxy that holds replies back has the same effect: see
+  [INSTALL.md](INSTALL.md#other-ways). Nothing is lost; it just appears later.
 
 ## Safeguarding
 

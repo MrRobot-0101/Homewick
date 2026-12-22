@@ -36,6 +36,7 @@
 
 - **No more empty pages.** If your connection drops while Homewick is loading, it tries again by itself. If a page still won't
   open you get a Try again button, and wall displays keep trying on their own.
+- **Invitation links always open.** On a slow connection one could stay on "Loading…" for good.
 - **Ember on Homewick Cloud** no longer sends a failed question again and again, so it uses less of your allowance. It says
   whether the day's or the month's allowance has been used, and copes better with long chats.
 
