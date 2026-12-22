@@ -64,6 +64,7 @@ import {
   useIdle,
   useCalendarDelay,
   useLastUpdate,
+  useLiveStream,
   useNotice,
   useOffline,
   usePixelShift,
@@ -94,6 +95,9 @@ import './display.css';
 
 /** Used only when settings cannot be loaded at all (mirrors the server default). */
 const FALLBACK_PANELS: DisplayPanel[] = ['clock', 'weather', 'dinner', 'today', 'upcoming', 'bins', 'chores', 'lists', 'suggestions', 'photos'];
+
+/** How long the calendar may go unread before the board marks it. */
+const CALENDAR_OLD_MS = 10 * 60_000;
 
 const NO_EVENTS: EventOccurrence[] = [];
 const NO_AGENDA: AgendaItem[] = [];
@@ -151,6 +155,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
   const sizes = layout?.panelSizes ?? display?.panelSizes;
   const sizesKey = JSON.stringify(sizes ?? {});
   const on = (p: DisplayPanel) => panels.includes(p);
+  useLiveStream(); // the queries below poll more often without it
 
   const events = useDisplayEvents(today, on('clock') || on('today') || on('upcoming'));
   const holidays = useDisplayHolidays(today, on('clock') || on('upcoming'));
@@ -436,10 +441,11 @@ function DisplayShell() {
   useAutoReload(isDisplay, rootRef);
   const offline = useOffline();
   const lastUpdate = useLastUpdate();
-  const delayed = useCalendarDelay();
+  const delayed = useCalendarDelay(offline);
   const fmtTime = useTimeFormatter();
+  useToday(); // an update from before midnight needs its day
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
-  const updateText = delayed === null ? lastUpdateText(lastUpdate, fmtTime)
+  const updateText = delayed === null ? `${offline ? 'Offline · ' : ''}${lastUpdateText(lastUpdate, fmtTime)}`
     : delayed ? `Calendar delayed · ${lastUpdateText(delayed, fmtTime)}` : 'Calendar unavailable · Waiting for the first update';
   const showUpdate = useCallback(() => showNotice(updateText, 6000), [updateText]);
   useEffect(() => {
@@ -449,6 +455,9 @@ function DisplayShell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [showUpdate]);
+  // The red dot also covers a calendar that has not been read for a while although the server answers.
+  const calendarOld = useClock((m) => delayed !== null && m - delayed >= CALENDAR_OLD_MS);
+  const warning = offline ? `Offline, showing the last update. ${updateText}` : calendarOld ? updateText : '';
   const notice = useNotice();
   const fullscreen = useFullscreen();
 
@@ -483,12 +492,12 @@ function DisplayShell() {
           <Board settings={settings} settled={settled && (layout !== null || !display?.layout)} mode={mode} layout={layout} />
         </main>
         <div className="wd-dim" aria-hidden />
-        {offline && (
-          <div className="wd-offline" role="status" title="Offline — showing the last update">
-            <span className="sr-only">Offline — showing the last update</span>
-          </div>
-        )}
-        <button type="button" className="wd-update" onClick={showUpdate} aria-label="When did this last update?" title={updateText} />
+        <div className="sr-only" role="status">
+          {warning}
+        </div>
+        <button type="button" className="wd-update" onClick={showUpdate} aria-label={updateText} title={updateText}>
+          {warning && <span className="wd-offline" />}
+        </button>
         <OutboxStatus variant="display" />
         {notice && (
           <div className="wd-pill wd-notice" role="status">

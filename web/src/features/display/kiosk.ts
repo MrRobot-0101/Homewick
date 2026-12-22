@@ -3,12 +3,18 @@
  * burn-in protection, self-reload, offline detection, fullscreen.
  */
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type Query } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { ApiRequestError } from '../../lib/api';
 import type { PaletteId } from '@homewick/shared';
 import { pinAppearance } from '../../lib/theme';
 import type { DisplayMode } from './layout';
-import { displayServerHealthy, displayRefreshDelay } from './recovery';
+import { isoDay } from './time';
+import { latestAnswer, onAnswer, savedCopyTime } from '../../lib/freshness';
+import { liveStreamOpen, onLiveStreamChange, renewLiveStream } from '../../lib/realtime';
+import { activateWaitingUpdate, checkForUpdate, onUpdateReady } from '../../pwa';
+import { watchConnection } from './connection';
+import { autoReload, displayServerHealthy, displayRefreshDelay } from './recovery';
 
 /* ───────── Shared context ───────── */
 
@@ -213,46 +219,30 @@ export function useAutoReload(enabled: boolean, root: RefObject<HTMLElement>): v
     if (!enabled) return;
     const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
     let hadController = Boolean(sw?.controller);
-    let disposed = false;
-    let reloading = false;
-    let timer: number | undefined;
-    const reload = () => {
-      if (disposed || reloading) return;
-      reloading = true;
-      window.location.reload();
-    };
-    const idle = () => root.current?.dataset.idle === '1' &&
-      !document.querySelector('.h-modal, .wd-overlays:not(:empty), [role="dialog"]');
-    let checking = false;
-    const schedule = (delay: number) => {
-      window.clearTimeout(timer);
-      if (!disposed && !reloading) timer = window.setTimeout(() => void attempt(), delay);
-    };
-    const attempt = async () => {
-      if (disposed || reloading || checking) return;
-      checking = true;
-      try {
-        if (idle() && await displayServerHealthy() && !disposed && idle()) {
-          reload();
-          return;
-        }
-      } finally {
-        checking = false;
-      }
-      schedule(60_000);
-    };
+    const auto = autoReload({
+      idle: () => root.current?.dataset.idle === '1' && !document.querySelector('.h-modal, .wd-overlays:not(:empty), [role="dialog"]'),
+      healthy: displayServerHealthy,
+      activateUpdate: activateWaitingUpdate,
+      reload: () => window.location.reload(),
+      refreshDelay: displayRefreshDelay(new Date(), Math.random() * 10 * 60_000),
+    });
     // First installation claiming the page isn't an update. Subsequent changes
     // use the same guarded refresh path, rather than interrupting a touch.
     const onControllerChange = () => {
       if (!hadController) { hadController = true; return; }
-      schedule(1000);
+      auto.versionChanged();
     };
     sw?.addEventListener('controllerchange', onControllerChange);
-    schedule(displayRefreshDelay(new Date(), Math.random() * 10 * 60_000));
+    const offUpdate = onUpdateReady(auto.updateReady);
+    // Homewick restarts to update, which drops the live stream: once it is back is the moment to look for a new version.
+    const offStream = onLiveStreamChange(() => {
+      if (liveStreamOpen()) checkForUpdate();
+    });
     return () => {
-      disposed = true;
-      window.clearTimeout(timer);
+      auto.stop();
       sw?.removeEventListener('controllerchange', onControllerChange);
+      offUpdate();
+      offStream();
     };
   }, [enabled, root]);
 }
@@ -263,8 +253,38 @@ function isConnectivityError(err: unknown): boolean {
   return err instanceof ApiRequestError ? err.status === 0 || err.status >= 502 : err instanceof TypeError;
 }
 
-/** True while the browser is offline or any query on screen is failing to reach the server. */
+/** Re-renders the caller when the live stream connects or drops, so its queries take up the right polling interval at once. */
+export const useLiveStream = (): boolean => useSyncExternalStore(onLiveStreamChange, liveStreamOpen);
+
+/** Whether the server answers (see ./connection). When it comes back, so does the live stream. */
+function useServerReachable(): boolean {
+  const [reachable, setReachable] = useState(true);
+  useEffect(() => {
+    let lostAt = 0;
+    const watch = watchConnection(displayServerHealthy, (connected) => {
+      setReachable(connected);
+      if (connected) renewLiveStream(lostAt);
+      else lostAt = Date.now();
+    });
+    // Signs that something changed. A saved copy means the server failed or was very slow.
+    const offStream = onLiveStreamChange(watch.check);
+    const offAnswers = onAnswer((savedAt) => {
+      if (savedAt !== null) watch.check();
+    });
+    window.addEventListener('online', watch.check);
+    return () => {
+      watch.stop();
+      offStream();
+      offAnswers();
+      window.removeEventListener('online', watch.check);
+    };
+  }, []);
+  return reachable;
+}
+
+/** True while the browser is offline, the server does not answer, or any query on screen is failing to reach it. */
 export function useOffline(): boolean {
+  const reachable = useServerReachable();
   const qc = useQueryClient();
   const subscribe = useCallback(
     (notify: () => void) => {
@@ -286,55 +306,46 @@ export function useOffline(): boolean {
       .getAll()
       .some((q) => q.getObserversCount() > 0 && (isConnectivityError(q.state.error) || isConnectivityError(q.state.fetchFailureReason)));
   }, [qc]);
-  return useSyncExternalStore(subscribe, get);
+  const failing = useSyncExternalStore(subscribe, get);
+  return failing || !reachable;
 }
 
-/** The newest successful update among the given times (epoch ms; 0 or missing means never), or null when there is none. */
-export function latestSuccess(times: ReadonlyArray<number | undefined>): number | null {
-  let best = 0;
-  for (const t of times) if (typeof t === 'number' && Number.isFinite(t) && t > best) best = t;
-  return best > 0 ? best : null;
+/** "Last updated 14:32" ("Last updated Mon 21 Dec 14:32" when that was not today), or "Waiting for the first update" before anything has loaded. */
+export function lastUpdateText(at: number | null, fmt: (d: Date) => string, now = Date.now()): string {
+  if (at === null) return 'Waiting for the first update';
+  const day = isoDay(new Date(at)) === isoDay(new Date(now)) ? '' : `${format(new Date(at), 'EEE d MMM')} `;
+  return `Last updated ${day}${fmt(new Date(at)).trim()}`;
 }
 
-/** "Last updated 14:32", or "Waiting for the first update" before anything has loaded. */
-export function lastUpdateText(at: number | null, fmt: (d: Date) => string): string {
-  return at === null ? 'Waiting for the first update' : `Last updated ${fmt(new Date(at)).trim()}`;
+/** Since when a calendar read is out of date, or null while it is not: its last answer came from a saved copy, or it failed. */
+export function calendarDelay(queries: readonly CalendarQuery[], offline: boolean, copyTime = savedCopyTime): number | null {
+  let oldest: number | null = null;
+  for (const q of queries) {
+    const [area, view] = q.queryKey;
+    if (view !== 'display' || (area !== 'events' && area !== 'agenda') || !q.getObserversCount()) continue;
+    const path = q.meta?.path;
+    const copy = typeof path === 'string' ? copyTime(path) : undefined;
+    if (offline || copy !== undefined || q.state.error || q.state.fetchFailureReason || q.state.fetchStatus === 'paused') {
+      oldest = Math.min(oldest ?? Infinity, copy ?? q.state.dataUpdatedAt);
+    }
+  }
+  return oldest;
 }
+type CalendarQuery = Pick<Query, 'queryKey' | 'meta' | 'getObserversCount'> & {
+  state: Pick<Query['state'], 'error' | 'fetchFailureReason' | 'fetchStatus' | 'dataUpdatedAt'>;
+};
 
 // A fresh weather response must never disguise a failed calendar refresh.
-export function useCalendarDelay(): number | null {
+export function useCalendarDelay(offline: boolean): number | null {
   const qc = useQueryClient();
   const subscribe = useCallback((notify: () => void) => qc.getQueryCache().subscribe(notify), [qc]);
-  const get = useCallback(() => {
-    let oldest: number | null = null;
-    for (const q of qc.getQueryCache().getAll()) {
-      const [area, view] = q.queryKey;
-      if (view !== 'display' || (area !== 'events' && area !== 'agenda') || !q.getObserversCount()) continue;
-      if (q.state.error || q.state.fetchFailureReason || q.state.fetchStatus === 'paused') {
-        oldest = Math.min(oldest ?? Infinity, q.state.dataUpdatedAt);
-      }
-    }
-    return oldest;
-  }, [qc]);
+  const get = useCallback(() => calendarDelay(qc.getQueryCache().getAll(), offline), [qc, offline]);
   return useSyncExternalStore(subscribe, get);
 }
 
-/** When anything on screen last loaded successfully (epoch ms), or null. Only changes when data arrives. */
+/** When the server last answered a read (epoch ms, to the minute), or null. A saved copy counts from when it was saved. */
 export function useLastUpdate(): number | null {
-  const qc = useQueryClient();
-  const subscribe = useCallback((notify: () => void) => qc.getQueryCache().subscribe(notify), [qc]);
-  const get = useCallback(
-    () =>
-      latestSuccess(
-        qc
-          .getQueryCache()
-          .getAll()
-          .filter((q) => q.getObserversCount() > 0)
-          .map((q) => q.state.dataUpdatedAt),
-      ) ?? 0,
-    [qc],
-  );
-  const v = useSyncExternalStore(subscribe, get);
+  const v = useSyncExternalStore(onAnswer, () => latestAnswer() - (latestAnswer() % 60_000));
   return v > 0 ? v : null;
 }
 

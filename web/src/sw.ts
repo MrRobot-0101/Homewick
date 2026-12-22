@@ -30,7 +30,7 @@ import {
   type NavigateMessage,
   type PushPayload,
 } from './pwa/shared';
-import { apiRequestIsCacheable, responseIsCacheable } from './pwa/cachePolicy';
+import { apiRequestIsCacheable, copyToKeep, copyToServe, responseIsCacheable } from './pwa/cachePolicy';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
@@ -67,13 +67,19 @@ const okOnly = {
   cacheWillUpdate: async ({ response }: { response: Response }) => (responseIsCacheable(response.status, response.headers) ? response : null),
 };
 
+/** Marks answers that come from the cache with when they were saved, so the page can tell them from the server's. */
+const markCopies = {
+  cacheWillUpdate: async ({ response }: { response: Response }) => copyToKeep(response, Date.now()),
+  cachedResponseWillBeUsed: async ({ cachedResponse }: { cachedResponse?: Response }) => (cachedResponse ? copyToServe(cachedResponse) : null),
+};
+
 registerRoute(
   ({ url, request, sameOrigin }) =>
     sameOrigin && apiRequestIsCacheable({ method: request.method, pathname: url.pathname, destination: request.destination, accept: request.headers.get('accept') }),
   new NetworkFirst({
     cacheName: API_CACHE,
     networkTimeoutSeconds: 4,
-    plugins: [okOnly, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true })],
+    plugins: [okOnly, markCopies, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true })],
   }),
 );
 

@@ -70,11 +70,11 @@ describe('evening selection', () => {
 });
 
 describe('last update', () => {
-  it('takes the newest successful load and words it plainly', async () => {
-    const { latestSuccess, lastUpdateText } = await import('./kiosk');
-    expect(latestSuccess([0, 1000, undefined, 5000, 2000])).toBe(5000);
-    expect(latestSuccess([0, undefined])).toBeNull();
+  it('is worded plainly, with the day when it was not today', async () => {
+    const { lastUpdateText } = await import('./kiosk');
     expect(lastUpdateText(null, () => '')).toBe('Waiting for the first update');
-    expect(lastUpdateText(5000, () => ' 14:32 ')).toBe('Last updated 14:32');
+    expect(lastUpdateText(5000, () => ' 14:32 ', 6000)).toBe('Last updated 14:32');
+    const monday = new Date(2026, 11, 21, 23, 50).getTime();
+    expect(lastUpdateText(monday, () => '23:50', monday + 20 * 60_000)).toBe('Last updated Mon 21 Dec 23:50');
   });
 });

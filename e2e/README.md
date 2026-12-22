@@ -26,7 +26,10 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
   fails the test if one is attempted) and answers the bank holiday list with an empty one. A test of what people
   see when an outside service is down names that service with `expectedRefusals`; the attempt is still refused. Weather and place search
   are not used because the tests skip the weather location in setup.
-- Service workers are blocked so every request passes the guard.
+- Service workers are blocked so every request passes the guard. Two wall display tests allow the app's own, because
+  they are about it; there the page's requests are still checked, but not the worker's.
+- `support/gateway.ts` is a small reverse proxy some tests put in front of the server, to answer 502, go silent, cut
+  connections or offer a newer version of the app.
 
 ## What is covered
 
@@ -36,7 +39,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `02-new-device-approval` | A second browser asks to be let in with a name and PIN; an admin approves it (or turns it down) |
 | `03-invitations` | An admin invites a grown-up and a child; each joins, is approved, and has the role chosen for them; a link works once |
 | `04-event-with-typed-place` | An event with a place typed as text, seen on the calendar and on the event page |
-| `05-wall-display` | A wall display is paired with a code, loads, and stays up across a reload |
+| `05-wall-display` | A wall display is paired with a code, loads, and stays up across a reload; a tap in the corner shows when it last updated; it gets its live link back after a gateway error, says when it is offline with the true time of its last update, and takes a new version by itself |
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
@@ -44,7 +47,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 ## What is not covered
 
 - Other browsers (Firefox, Safari) and phone-sized screens, other than the portrait wall display.
-- The installed web app and its service worker, push notifications, and offline use.
+- The installed web app, push notifications, and offline use, other than what the wall display does with its service worker.
 - Photos, lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device, backups
   and restores, and upgrading from an older version.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.

@@ -40,6 +40,7 @@ const MIN = 60_000;
 /**
  * Poll every `ms`, even when the kiosk browser thinks the tab is in the background. While the live stream is
  * connected every change arrives through it, so the poll is only a safety net and runs every 5 minutes at most.
+ * A query only looks at its interval again when its component renders: the board does so when the stream comes or goes.
  */
 const poll = (ms: number) => ({
   refetchInterval: () => (liveStreamOpen() ? Math.max(ms, 5 * MIN) : ms),
@@ -72,9 +73,11 @@ export function useDisplaySettings(): { settings: HouseholdSettings | undefined;
 export function useDisplayEvents(today: IsoDate, enabled: boolean) {
   const from = today;
   const to = addDaysIso(today, 8);
+  const path = `/api/events${qs({ from, to })}`;
   return useQuery({
     queryKey: ['events', 'display', from, to],
-    queryFn: async () => asList<EventOccurrence>(await api.get(`/api/events${qs({ from, to })}`)),
+    queryFn: async () => asList<EventOccurrence>(await api.get(path)),
+    meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(2 * MIN),
@@ -101,9 +104,11 @@ export function useDisplayHolidays(today: IsoDate, enabled: boolean) {
 export function useDisplayAgenda(today: IsoDate, enabled: boolean) {
   const from = today;
   const to = addDaysIso(today, 7);
+  const path = `/api/agenda${qs({ from, to })}`;
   return useQuery({
     queryKey: ['agenda', 'display', from, to],
-    queryFn: async () => asList<AgendaItem>(await api.get(`/api/agenda${qs({ from, to })}`)),
+    queryFn: async () => asList<AgendaItem>(await api.get(path)),
+    meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(5 * MIN),

@@ -6,23 +6,57 @@ import { FetchEventSource } from '../native/eventStream';
 import { outbox } from './outbox';
 
 /**
- * Subscribes to the server's SSE stream while mounted and invalidates every
- * query whose key starts with the changed topic. So: always make the FIRST
- * element of a query key the Topic it depends on, e.g. ['events', from, to].
- */
-/**
  * Whether the live stream is connected right now. While it is, every change reaches the app as it happens, so
  * screens that also poll (the wall display) can poll far less often.
  */
 let streamOpen = false;
 export const liveStreamOpen = (): boolean => streamOpen;
 
+let openedAt = 0;
+let reopen: (() => void) | null = null;
+const streamListeners = new Set<() => void>();
+
+/** Hear when the live stream connects or drops. */
+export function onLiveStreamChange(fn: () => void): () => void {
+  streamListeners.add(fn);
+  return () => void streamListeners.delete(fn);
+}
+
+function setStreamOpen(open: boolean): void {
+  if (open) openedAt = Date.now();
+  if (open === streamOpen) return;
+  streamOpen = open;
+  streamListeners.forEach((fn) => fn());
+}
+
+/**
+ * The connection was lost at `lostAt` and is back: start a new stream, unless one has connected since. A stream that
+ * died without a word still looks open, and would never deliver anything again.
+ */
+export function renewLiveStream(lostAt: number): void {
+  if (!streamOpen || openedAt <= lostAt) reopen?.();
+}
+
+/** How long to wait before asking again for a stream that was refused: 5 seconds, doubling to 2 minutes, plus up to half as much again so that a household's screens do not all ask at once. */
+export const streamRetryDelay = (failures: number, random = Math.random()): number => Math.min(5_000 * 2 ** failures, 120_000) * (1 + random / 2);
+
+/**
+ * Subscribes to the server's SSE stream while mounted and invalidates every
+ * query whose key starts with the changed topic. So: always make the FIRST
+ * element of a query key the Topic it depends on, e.g. ['events', from, to].
+ */
 export function useRealtime(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
     let es: EventSource | FetchEventSource | null = null;
     let closed = false;
+    let failures = 0;
+    /** Something may have changed while there was no stream. */
+    let missed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const open = () => {
+      clearTimeout(retry);
+      es?.close();
       // Only inside the Android app, behind a proxy that wants an access header on every request:
       // EventSource cannot send request headers, so the same stream is read with fetch instead.
       es = accessHeadersActive() ? new FetchEventSource('/api/stream') : new EventSource('/api/stream');
@@ -35,31 +69,43 @@ export function useRealtime(enabled: boolean): void {
         }
       };
       es.onerror = () => {
-        streamOpen = false;
-        // CONNECTING means it is trying again by itself. CLOSED means the server refused it and it has given up:
-        // most likely this device has been signed out, so check, or the page would go on showing the family's data.
-        if (es?.readyState === EventSource.CLOSED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
+        missed = true;
+        setStreamOpen(false);
+        // CONNECTING means it is trying again by itself. CLOSED means it was refused and has given up. This device
+        // may have been signed out, so check, or the page would go on showing the family's data. Or a proxy or
+        // tunnel answered for a server that is restarting, so ask again later: nothing else would on a wall display.
+        if (es?.readyState !== EventSource.CLOSED) return;
+        void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
+        clearTimeout(retry);
+        retry = setTimeout(open, streamRetryDelay(failures++));
       };
       es.onopen = () => {
-        streamOpen = true;
+        failures = 0;
+        setStreamOpen(true);
         // After a reconnect we may have missed messages; refresh everything visible,
         // and send whatever was saved on this device while the connection was down.
-        if (reconnected) {
+        if (missed) {
           queryClient.invalidateQueries();
           void outbox.retry();
         }
-        reconnected = true;
+        missed = false;
       };
     };
-    let reconnected = false;
     open();
+    reopen = () => {
+      missed = true;
+      setStreamOpen(false);
+      open();
+    };
     const onVisible = () => {
       if (document.visibilityState === 'visible' && !closed && es?.readyState === EventSource.CLOSED) open();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       closed = true;
-      streamOpen = false;
+      reopen = null;
+      clearTimeout(retry);
+      setStreamOpen(false);
       document.removeEventListener('visibilitychange', onVisible);
       es?.close();
     };

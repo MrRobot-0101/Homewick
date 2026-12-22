@@ -222,8 +222,8 @@ does. To get out of kiosk mode, plug in a keyboard and press **Alt+F4**.
 
 ### 5. Restart it every night (optional but sensible)
 
-Homewick's display already refreshes itself in the small hours and whenever a
-new version arrives, but a computer that is never switched off benefits from
+Homewick's display already refreshes itself in the small hours and picks up new
+versions by itself, but a computer that is never switched off benefits from
 a regular restart:
 
 ```sh
@@ -358,7 +358,7 @@ screen:
   undo, then slips away.
 
 Touching the screen also brings up a small **full screen** button in the
-corner, which is useful on a tablet's ordinary browser.
+top-right corner, which is useful on a tablet's ordinary browser.
 
 Nothing else can be changed from the wall: a paired display cannot add or
 edit events, open albums or reach Settings, so it is safe to leave where
@@ -372,24 +372,35 @@ visitors can touch it.
 - **In the evening** the panel leads with tomorrow's first appointment. A "Get
   ready" line lists anything on your lists that is due tomorrow. Long shopping
   names wrap instead of being cut off.
-- **When did it last update?** Tap the top corner of the screen, or press **i** on
-  a keyboard, to see "Last updated 14:32". If Homewick cannot read the calendar it
-  says so ("Calendar delayed" or "Calendar unavailable") and the display keeps
-  showing what it last knew.
+- **When did it last update?** Tap the **top-left** corner of the screen, or press
+  **i** on a keyboard, to see "Last updated 14:32" (with the day, if it was not
+  today). If Homewick cannot read the calendar it says so there ("Calendar
+  delayed" or "Calendar unavailable") and the display keeps showing what it last
+  knew. The time is when Homewick itself last answered, even if the display is
+  showing a saved copy. Screen readers can read it from the same corner.
 - **Ember is still on the display.** Its briefing sits just under the clock.
   Ember's flame stays still there, because its animation kept the screen
   redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net. Without the live
-  connection it checks as often as each panel needs (as often as every minute).
+  connection it checks as often as each panel needs (as often as every minute). If
+  the live connection is refused, for example because a proxy or tunnel answers
+  while Homewick restarts, the display asks for it again by itself. It also makes
+  a very small check every 30 seconds that Homewick still answers.
 
 - **It looks after itself.** The display keeps itself up to date as things
-  change, reloads itself quietly in the small hours and when a new version of
-  Homewick arrives, and hides the mouse pointer when nobody is using it.
+  change, reloads itself quietly in the small hours, and hides the mouse pointer
+  when nobody is using it. Over `https://` (or `localhost`) it also switches to a
+  new version of Homewick soon after it arrives, but waits while someone is
+  touching the screen. Over a plain `http://` address it takes the new version at
+  its next refresh, which is at most about six hours away.
 - **Burn-in protection.** The whole picture shifts by a few pixels every few
   minutes, so nothing sits on exactly the same pixels all day.
-- **If the network drops,** a small "offline" marker appears and the display
-  carries on showing what it last knew. It reconnects by itself.
+- **If the network drops,** or Homewick stops answering, a small red dot appears
+  in the top-left corner within about a minute and the display carries on showing
+  what it last knew. Tap the dot to see when it last updated. The dot also appears
+  if the calendar has not been read for ten minutes. It goes, and the display
+  catches up, by itself.
 - **Wrong time on the clock?** The display uses the clock and time zone of the
   device it is running on. Set the device's time zone to match your
   household's.
