@@ -58,13 +58,16 @@ services:
     # To switch this off, put a "#" in front of "cap_drop".
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
-    # Homewick may run at most this many processes and threads at once, so a
-    # fault cannot use up the whole machine. It normally uses under 100. To
-    # switch this off, put a "#" in front.
-    pids_limit: 512
-    # One more lock. It is off because Homewick would not start with it on
-    # Ubuntu's "snap" version of Docker ("operation not permitted"). With Docker
-    # from get.docker.com it works: to switch it on, remove the "#".
+    # Two more limits are off, because each would stop Homewick in some homes.
+    # To switch one on, remove the "#" and the one space after it.
+    # The most processes and threads at once, so a fault cannot use up the whole
+    # machine (Homewick normally uses under 100). Leave it off if you set limits
+    # under "deploy: resources: limits:", here or in compose.override.yaml:
+    # Docker Compose refuses the two together. Put "pids: 512" there instead.
+    # pids_limit: 512
+    # Stops a program gaining powers after it has started. Homewick would not
+    # start with it on Ubuntu's "snap" version of Docker ("operation not
+    # permitted"). With Docker from get.docker.com it works.
     # security_opt: ["no-new-privileges:true"]
     volumes:
       # Everything Homewick stores (homewick.db, photos/ and attachments/). See docs/BACKUP.md.

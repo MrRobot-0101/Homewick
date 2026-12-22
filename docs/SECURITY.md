@@ -386,22 +386,29 @@ With Docker, Homewick runs as an ordinary user inside its container, not as root
 | --- | --- |
 | `cap_drop: [ALL]` | Takes away the administrator powers that Docker normally leaves a container. Homewick uses none of them. |
 | `cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]` | Gives back four of them, only for commands you run as root. The backup and restore commands need them to read, replace and hand over Homewick's files. Homewick itself still has none. |
-| `pids_limit: 512` | The most processes and threads at once, so a fault cannot use up the whole machine. |
 
-To switch one off, put a `#` in front of its line and run `docker compose up -d`. If you remove
-`cap_add`, remove `cap_drop` too, or you will not be able to restore a backup.
+To switch them off, put a `#` in front of `cap_drop` and run `docker compose up -d`. Do not switch
+off `cap_add` alone, or you will not be able to restore a backup.
 
-**One more is there but switched off:** `no-new-privileges`, which stops a program gaining powers
-after it has started. Ubuntu can install Docker as a "snap", and
-[that version cannot start a container with it on](https://bugs.launchpad.net/snapd/+bug/1908448),
-so Homewick would stop working in those homes. If your Docker came from `get.docker.com`, you can
-switch it on: remove the `#` in front of `security_opt`.
+**Two more are there but switched off,** because each would stop Homewick in some homes. To switch
+one on, remove the `#` in front of its line and the one space after it, then run
+`docker compose up -d`.
+
+- `pids_limit: 512` is the most processes and threads at once, so a fault cannot use up the whole
+  machine. Docker Compose refuses it together with limits under `deploy: resources: limits:`, such as
+  a memory limit in `compose.override.yaml`, and then no `docker compose` command works. If you have
+  limits there, leave this line off and add `pids: 512` beside them instead.
+- `no-new-privileges` stops a program gaining powers after it has started. Ubuntu can install Docker
+  as a "snap", and
+  [that version cannot start a container with it on](https://bugs.launchpad.net/snapd/+bug/1908448).
+  If your Docker came from `get.docker.com`, you can switch it on.
 
 There is no memory limit. A figure that suits one home would stop Homewick in another with more
-photos. You can set your own with `mem_limit`.
+photos. You can set your own with `mem_limit`, unless you already have one under
+`deploy: resources: limits:`.
 
 A `compose.yaml` from before these limits keeps working, and updating never needs a new one. To
-have them, copy the lines into the `homewick` service in your own file.
+have them, copy the `cap_drop` and `cap_add` lines into the `homewick` service in your own file.
 
 ## The council helper
 

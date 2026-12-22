@@ -50,8 +50,7 @@ describe('the limits on the container', () => {
   it('are the ones compose.yaml sets', () => {
     const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
     const list = (key) => (new RegExp(`^    ${key}: \\[(.*)\\]$`, 'm').exec(compose)?.[1] ?? '').split(', ');
-    const pids = /^    pids_limit: (\d+)$/m.exec(compose)?.[1];
-    assert.deepEqual(LIMITS, [...list('cap_drop').flatMap((c) => ['--cap-drop', c]), ...list('cap_add').flatMap((c) => ['--cap-add', c]), '--pids-limit', pids]);
+    assert.deepEqual(LIMITS, [...list('cap_drop').flatMap((c) => ['--cap-drop', c]), ...list('cap_add').flatMap((c) => ['--cap-add', c])]);
   });
 });
 

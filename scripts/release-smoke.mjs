@@ -33,7 +33,7 @@ const SETUP_CODE = 'smoke-setup-code-0000';
 const HOUSEHOLD = 'Smoke test household';
 const ITEM = 'Oat milk';
 /** The limits compose.yaml puts on the container. The tests check that the two stay the same. */
-export const LIMITS = ['--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER', '--cap-add', 'FSETID', '--pids-limit', '512'];
+export const LIMITS = ['--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER', '--cap-add', 'FSETID'];
 
 /** The version the server reports, from its package version: 0.9 is 0.9.0, everything else stays as it is. */
 export function packageVersion(version) {

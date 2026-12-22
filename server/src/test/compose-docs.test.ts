@@ -47,7 +47,13 @@ describe('compose.yaml and the install guides agree', () => {
     // docs/BACKUP.md runs tar, the restore command and chown as root on files that belong to the "node" user. Without
     // these, root can neither open nor hand over those files, and a restore fails when it is needed most.
     expect(compose).toMatch(/^    cap_add: \[CHOWN, DAC_OVERRIDE, FOWNER, FSETID\]$/m);
-    expect(compose).toMatch(/^    pids_limit: 512$/m);
+  });
+
+  it('sets no resource limit itself, because Compose refuses it beside limits a household has under "deploy"', () => {
+    // With "deploy: {resources: {limits: {memory: 1g}}}" in compose.override.yaml, a live pids_limit makes the whole
+    // project invalid, so even "docker compose stop" fails. A limit under "deploy" here would clash with mem_limit.
+    expect(compose).toMatch(/^    # pids_limit: 512$/m);
+    expect(compose).not.toMatch(/^    (pids_limit|mem_limit|cpus|deploy):/m);
   });
 
   it('leaves no-new-privileges off, because Homewick would not start with it on the snap version of Docker', () => {

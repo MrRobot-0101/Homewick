@@ -93,8 +93,8 @@ These are worth knowing about:
 files of 10 MB each, so it cannot fill an SD card over the years.
 
 It also limits what the container may do, in case something in it ever goes wrong
-(see [Limits on the container](SECURITY.md#limits-on-the-container)). Each limit is
-one line in `compose.yaml`, and a `#` in front of that line switches it off.
+(see [Limits on the container](SECURITY.md#limits-on-the-container)). To switch that
+off, put a `#` in front of the `cap_drop` line in `compose.yaml`.
 
 One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
@@ -755,6 +755,11 @@ Or put a `#` in front of `cap_drop`. Then run the command again.
 `compose.yaml` has `no-new-privileges` switched on, and your Docker is Ubuntu's "snap"
 version, which cannot start Homewick that way. Put a `#` in front of the
 `security_opt` line, then run `docker compose up -d`.
+
+**Docker: "can't set distinct values on 'pids_limit' and 'deploy.resources.limits.pids'".**
+You switched on `pids_limit` in `compose.yaml`, and you also have limits under `deploy`, there or
+in `compose.override.yaml`. Put a `#` in front of `pids_limit`, and add `pids: 512` beside your
+other limits if you want one.
 
 **Docker: "env file .env not found".** Run `cp .env.example .env`.
 
