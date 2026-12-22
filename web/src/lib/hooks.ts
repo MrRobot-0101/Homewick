@@ -15,8 +15,8 @@ export function useMemberMap(): Map<ID, Member> {
   return useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
 }
 
-export function useSettings(): HouseholdSettings | undefined {
-  return useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/api/settings'), staleTime: 5 * 60_000 }).data;
+export function useSettings({ enabled = true } = {}): HouseholdSettings | undefined {
+  return useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/api/settings'), staleTime: 5 * 60_000, enabled }).data;
 }
 
 export function useUpdateSettings() {
