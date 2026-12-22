@@ -379,13 +379,8 @@ router.
    authentication settings:
    - *Browsers* (the installable web app, the wall display): sign in through
      Pangolin's own login page the first time; the browser then remembers it.
-   - *The Android app* (a beta you build yourself): it checks the address before opening it and does not
-     go through Pangolin's login page, so give it a header instead — either create a **Shareable Link** and use
-     its access token (two headers, `P-Access-Token-Id` and `P-Access-Token`
-     by default), or switch on **Header Auth** (a username and password, sent
-     as `Authorization: Basic …`). Type them into the app under **Advanced**
-     on its connect screen — see [ANDROID.md](ANDROID.md). Pangolin expects
-     the header on every request, and the app sends it on every request.
+   - *Pangolin's access tokens and Header Auth* need an extra header on every request, which a
+     browser cannot add, so use the login page instead.
 5. **Let outside services reach the two things they need** (only if you use
    them). Under the resource's **Rules** tab add *Bypass Auth* rules of type
    Path:

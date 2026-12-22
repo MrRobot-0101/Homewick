@@ -855,10 +855,7 @@ older one is in brackets.
 
 ### Connecting a Google account (each adult)
 
-1. Go to **Settings → Calendars** and press **Connect Google Calendar**. In
-   the Android app this opens in the phone's browser, because Google does not
-   allow signing in inside another app's window; when it is done, press **Back
-   to Homewick**.
+1. Go to **Settings → Calendars** and press **Connect Google Calendar**.
 2. Choose your Google account. If you see "Google hasn't verified this app",
    press **Advanced** → **Go to Homewick (unsafe)** (see step 4 above).
 3. Google lists what Homewick is asking for. **Leave the calendar box ticked** —
@@ -1171,8 +1168,6 @@ rules than everything else.
 A phone sends its position to **your Homewick server only**, and only **while
 Homewick is open** on that phone. The web app cannot track a phone in the
 background, so a position reflects the last time that person had Homewick open.
-(The optional native Android app in [ANDROID.md](ANDROID.md) is described
-there.)
 
 Journey times are worked out by Homewick itself from the straight-line distance
 and a typical speed for walking, cycling, public transport or driving. **No
@@ -1187,7 +1182,7 @@ Two related lookups do go out, neither of which contains a person's position:
 - when an event has a location written on it, that text is looked up once so
   Homewick knows how far away it is.
 
-And, as described [above](#what-is-sent-to-anthropic), if your household uses
+And, as described [above](#what-is-sent-to-an-ai-provider), if your household uses
 Ember with an Anthropic key and someone asks Ember where a sharing family
 member is, the place label is part of that conversation.
 

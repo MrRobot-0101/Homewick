@@ -5,7 +5,7 @@ listed below, which keep their own licences. This file gives each package, its v
 and the copyright and licence notices those licences ask to be passed on with copies of the software.
 
 Generated from the installed packages (`package-lock.json` and each package's own `package.json`
-and licence files) for the server, the web app and the Android app. Regenerate it after changing
+and licence files) for the server and the web app. Regenerate it after changing
 dependencies.
 
 ## Credits
@@ -48,23 +48,12 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 - Fonts (`@fontsource-variable/*`, SIL Open Font License 1.1): may be bundled with software; the
   font licence text below must stay with them.
 
-## Packages shipped with Homewick (253)
+## Packages shipped with Homewick (243)
 
 | Package | Version | Licence | Used by |
 | --- | --- | --- | --- |
 | @anthropic-ai/sdk | 1.17.0 | Apache-2.0 | server / web |
 | @babel/runtime | 7.29.17 | MIT | server / web |
-| @capacitor/android | 9.1.0 | MIT | Android app |
-| @capacitor/app | 9.0.2 | MIT | Android app |
-| @capacitor/browser | 9.0.2 | MIT | Android app |
-| @capacitor/core | 9.1.0 | MIT | Android app |
-| @capacitor/geolocation | 9.0.0 | MIT | Android app |
-| @capacitor/local-notifications | 9.0.0 | MIT | Android app |
-| @capacitor/preferences | 9.0.2 | MIT | Android app |
-| @capacitor/share | 9.0.2 | MIT | Android app |
-| @capacitor/splash-screen | 9.0.2 | MIT | Android app |
-| @capacitor/status-bar | 9.0.2 | MIT | Android app |
-| @capacitor/synapse | 1.0.4 | ISC | Android app |
 | @esbuild/linux-x64 | 0.28.2 | MIT | server / web |
 | @fastify/accept-negotiator | 2.1.3 | MIT | server / web |
 | @fastify/ajv-compiler | 4.0.9 | MIT | server / web |
@@ -100,21 +89,21 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | agent-base | 7.1.4 | MIT | server / web |
 | ajv | 8.20.0 | MIT | server / web |
 | ajv-formats | 3.0.1 | MIT | server / web |
-| ansi-regex | 5.0.1 | MIT | server / web, Android app |
-| ansi-styles | 4.3.0 | MIT | server / web, Android app |
+| ansi-regex | 5.0.1 | MIT | server / web |
+| ansi-styles | 4.3.0 | MIT | server / web |
 | anynum | 1.0.1 | MIT | server / web |
 | asn1.js | 5.4.1 | MIT | server / web |
 | asynckit | 0.4.0 | MIT | server / web |
 | atomic-sleep | 1.0.0 | MIT | server / web |
 | avvio | 9.3.1 | MIT | server / web |
 | axios | 1.7.7 | MIT | server / web |
-| balanced-match | 4.0.4 | MIT | server / web, Android app |
-| base64-js | 1.5.1 | MIT | server / web, Android app |
+| balanced-match | 4.0.4 | MIT | server / web |
+| base64-js | 1.5.1 | MIT | server / web |
 | better-sqlite3 | 11.10.0 | MIT | server / web |
 | bindings | 1.5.0 | MIT | server / web |
 | bl | 4.1.0 | MIT | server / web |
 | bn.js | 4.12.5 | MIT | server / web |
-| brace-expansion | 5.1.2 | MIT | server / web, Android app |
+| brace-expansion | 5.1.2 | MIT | server / web |
 | buffer | 5.7.1 | MIT | server / web |
 | buffer-equal-constant-time | 1.0.1 | BSD-3-Clause | server / web |
 | call-bind-apply-helpers | 1.0.2 | MIT | server / web |
@@ -123,27 +112,27 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | cliui | 6.0.0 | ISC | server / web |
 | clsx | 2.1.1 | MIT | server / web |
 | color | 4.2.3 | MIT | server / web |
-| color-convert | 2.0.1 | MIT | server / web, Android app |
-| color-name | 1.1.4 | MIT | server / web, Android app |
+| color-convert | 2.0.1 | MIT | server / web |
+| color-name | 1.1.4 | MIT | server / web |
 | color-string | 1.9.1 | MIT | server / web |
 | combined-stream | 1.0.8 | MIT | server / web |
 | content-disposition | 0.5.4 | MIT | server / web |
 | cookie | 2.0.2 | MIT | server / web |
-| cross-spawn | 7.1.2 | MIT | server / web, Android app |
+| cross-spawn | 7.1.2 | MIT | server / web |
 | csstype | 3.2.4 | MIT | server / web |
 | date-fns | 4.4.0 | MIT | server / web |
-| debug | 4.4.3 | MIT | server / web, Android app |
+| debug | 4.4.3 | MIT | server / web |
 | decamelize | 1.2.0 | MIT | server / web |
 | decompress-response | 6.0.0 | MIT | server / web |
 | deep-extend | 0.6.0 | MIT | server / web |
 | delayed-stream | 1.0.0 | MIT | server / web |
 | depd | 2.0.0 | MIT | server / web |
 | dequal | 2.0.3 | MIT | server / web |
-| detect-libc | 2.1.2 | Apache-2.0 | server / web, Android app |
+| detect-libc | 2.1.2 | Apache-2.0 | server / web |
 | dijkstrajs | 1.0.3 | MIT | server / web |
 | dunder-proto | 1.0.1 | MIT | server / web |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 | server / web |
-| emoji-regex | 8.0.0 | MIT | server / web, Android app |
+| emoji-regex | 8.0.0 | MIT | server / web |
 | end-of-stream | 1.4.5 | MIT | server / web |
 | es-define-property | 1.0.1 | MIT | server / web |
 | es-errors | 1.3.0 | MIT | server / web |
@@ -188,13 +177,13 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | https-proxy-agent | 7.0.6 | MIT | server / web |
 | ical-generator | 8.1.1 | MIT | server / web |
 | ieee754 | 1.2.1 | BSD-3-Clause | server / web |
-| inherits | 2.0.4 | ISC | server / web, Android app |
+| inherits | 2.0.4 | ISC | server / web |
 | ini | 1.3.8 | ISC | server / web |
 | ipaddr.js | 2.5.0 | MIT | server / web |
 | is-arrayish | 0.3.4 | MIT | server / web |
-| is-fullwidth-code-point | 3.0.0 | MIT | server / web, Android app |
+| is-fullwidth-code-point | 3.0.0 | MIT | server / web |
 | is-unsafe | 2.0.3 | MIT | server / web |
-| isexe | 2.0.0 | ISC | server / web, Android app |
+| isexe | 2.0.0 | ISC | server / web |
 | jackspeak | 4.2.3 | BlueOak-1.0.0 | server / web |
 | js-tokens | 4.0.0 | MIT | server / web |
 | json-schema-ref-resolver | 3.0.1 | MIT | server / web |
@@ -205,7 +194,7 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | light-my-request | 6.8.1 | BSD-3-Clause | server / web |
 | locate-path | 5.0.0 | MIT | server / web |
 | loose-envify | 1.4.0 | MIT | server / web |
-| lru-cache | 11.5.4 | BlueOak-1.0.0 | server / web, Android app |
+| lru-cache | 11.5.4 | BlueOak-1.0.0 | server / web |
 | lucide-react | 0.460.0 | ISC | server / web |
 | math-intrinsics | 1.1.0 | MIT | server / web |
 | mime | 3.0.0 | MIT | server / web |
@@ -215,11 +204,11 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | minimalistic-assert | 1.0.1 | ISC | server / web |
 | minimatch | 10.2.6 | BlueOak-1.0.0 | server / web |
 | minimist | 1.2.8 | MIT | server / web |
-| minipass | 7.1.3 | BlueOak-1.0.0 | server / web, Android app |
+| minipass | 7.1.3 | BlueOak-1.0.0 | server / web |
 | mkdirp-classic | 0.5.3 | MIT | server / web |
 | moment | 2.31.0 | MIT | server / web |
 | moment-timezone | 0.5.48 | MIT | server / web |
-| ms | 2.1.3 | MIT | server / web, Android app |
+| ms | 2.1.3 | MIT | server / web |
 | nanoid | 5.1.16 | MIT | server / web |
 | napi-build-utils | 2.0.0 | MIT | server / web |
 | node-abi | 3.104.0 | MIT | server / web |
@@ -229,10 +218,10 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | p-limit | 2.3.0 | MIT | server / web |
 | p-locate | 4.1.0 | MIT | server / web |
 | p-try | 2.2.0 | MIT | server / web |
-| package-json-from-dist | 1.0.1 | BlueOak-1.0.0 | server / web, Android app |
+| package-json-from-dist | 1.0.1 | BlueOak-1.0.0 | server / web |
 | path-exists | 4.0.0 | MIT | server / web |
 | path-expression-matcher | 1.6.2 | MIT | server / web |
-| path-key | 3.1.1 | MIT | server / web, Android app |
+| path-key | 3.1.1 | MIT | server / web |
 | path-scurry | 2.0.2 | BlueOak-1.0.0 | server / web |
 | pino | 10.4.0 | MIT | server / web |
 | pino-abstract-transport | 3.0.0 | MIT | server / web |
@@ -249,7 +238,7 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | react-dom | 18.3.1 | MIT | server / web |
 | react-router | 6.30.6 | MIT | server / web |
 | react-router-dom | 6.30.6 | MIT | server / web |
-| readable-stream | 3.6.2 | MIT | server / web, Android app |
+| readable-stream | 3.6.2 | MIT | server / web |
 | real-require | 1.0.0 | MIT | server / web |
 | require-directory | 2.1.1 | MIT | server / web |
 | require-from-string | 2.0.2 | MIT | server / web |
@@ -258,30 +247,30 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | reusify | 1.1.0 | MIT | server / web |
 | rfdc | 1.4.1 | MIT | server / web |
 | rrule | 2.8.1 | BSD-3-Clause | server / web |
-| safe-buffer | 5.2.1 | MIT | server / web, Android app |
+| safe-buffer | 5.2.1 | MIT | server / web |
 | safe-regex2 | 5.1.2 | MIT | server / web |
 | safe-stable-stringify | 2.5.0 | MIT | server / web |
 | safer-buffer | 2.1.2 | MIT | server / web |
 | scheduler | 0.23.2 | MIT | server / web |
 | secure-json-parse | 4.1.1 | BSD-3-Clause | server / web |
-| semver | 7.8.6 | ISC | server / web, Android app |
+| semver | 7.8.6 | ISC | server / web |
 | set-blocking | 2.0.0 | ISC | server / web |
 | set-cookie-parser | 3.2.3 | MIT | server / web |
 | setprototypeof | 1.2.0 | ISC | server / web |
 | sharp | 0.33.5 | Apache-2.0 | server / web |
-| shebang-command | 2.0.0 | MIT | server / web, Android app |
-| shebang-regex | 3.0.0 | MIT | server / web, Android app |
+| shebang-command | 2.0.0 | MIT | server / web |
+| shebang-regex | 3.0.0 | MIT | server / web |
 | signal-exit | 4.1.0 | ISC | server / web |
 | simple-concat | 1.0.1 | MIT | server / web |
 | simple-get | 4.0.1 | MIT | server / web |
 | simple-swizzle | 0.2.4 | MIT | server / web |
 | sonic-boom | 4.2.1 | MIT | server / web |
-| split2 | 4.2.0 | ISC | server / web, Android app |
+| split2 | 4.2.0 | ISC | server / web |
 | standardwebhooks | 1.3.0 | MIT | server / web |
 | statuses | 2.0.2 | MIT | server / web |
-| string_decoder | 1.4.0 | MIT | server / web, Android app |
-| string-width | 4.2.3 | MIT | server / web, Android app |
-| strip-ansi | 6.0.1 | MIT | server / web, Android app |
+| string_decoder | 1.4.0 | MIT | server / web |
+| string-width | 4.2.3 | MIT | server / web |
+| strip-ansi | 6.0.1 | MIT | server / web |
 | strip-json-comments | 2.0.1 | MIT | server / web |
 | strnum | 2.5.1 | MIT | server / web |
 | tar-fs | 2.1.6 | MIT | server / web |
@@ -290,14 +279,14 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | toad-cache | 3.7.4 | MIT | server / web |
 | toidentifier | 1.0.1 | MIT | server / web |
 | ts-algebra | 2.0.0 | MIT | server / web |
-| tslib | 2.9.1 | 0BSD | server / web, Android app |
+| tslib | 2.9.1 | 0BSD | server / web |
 | tsx | 4.23.15 | MIT | server / web |
 | tunnel-agent | 0.6.0 | Apache-2.0 | server / web |
-| util-deprecate | 1.0.2 | MIT | server / web, Android app |
+| util-deprecate | 1.0.2 | MIT | server / web |
 | uuid | 10.0.0 | MIT | server / web |
 | uuid-random | 1.3.2 | MIT | server / web |
 | web-push | 3.6.7 | MPL-2.0 | server / web |
-| which | 2.0.2 | ISC | server / web, Android app |
+| which | 2.0.2 | ISC | server / web |
 | which-module | 2.0.1 | ISC | server / web |
 | wrap-ansi | 6.2.0 | MIT | server / web |
 | wrappy | 1.0.2 | ISC | server / web |
@@ -307,9 +296,9 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | yargs-parser | 18.1.3 | ISC | server / web |
 | zod | 3.25.76 | MIT | server / web |
 
-## Development tools only (407, not shipped)
+## Development tools only (337, not shipped)
 
-Used to build and test Homewick; not part of the server image, the web app or the Android app.
+Used to build and test Homewick; not part of the server image or the web app.
 
 | Package | Version | Licence | Used by |
 | --- | --- | --- | --- |
@@ -406,25 +395,7 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | @babel/template | 7.29.17 | MIT | server / web |
 | @babel/traverse | 7.29.17 | MIT | server / web |
 | @babel/types | 7.29.17 | MIT | server / web |
-| @capacitor/cli | 9.1.0 | MIT | Android app |
-| @emnapi/runtime | 1.11.3 | MIT | Android app |
 | @esbuild/linux-x64 | 0.21.5 | MIT | server / web |
-| @img/colour | 1.1.0 | MIT | Android app |
-| @img/sharp-libvips-linux-x64 | 1.3.5 | LGPL-3.0-or-later | Android app |
-| @img/sharp-libvips-linuxmusl-x64 | 1.3.5 | LGPL-3.0-or-later | Android app |
-| @img/sharp-linux-x64 | 0.35.6 | Apache-2.0 | Android app |
-| @img/sharp-linuxmusl-x64 | 0.35.6 | Apache-2.0 | Android app |
-| @img/sharp-wasm32 | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | Android app |
-| @ionic/cli-framework-output | 2.2.8 | MIT | Android app |
-| @ionic/utils-array | 2.1.6 | MIT | Android app |
-| @ionic/utils-fs | 3.1.7 | MIT | Android app |
-| @ionic/utils-object | 2.1.6 | MIT | Android app |
-| @ionic/utils-process | 2.1.12 | MIT | Android app |
-| @ionic/utils-stream | 3.1.7 | MIT | Android app |
-| @ionic/utils-subprocess | 3.0.1 | MIT | Android app |
-| @ionic/utils-terminal | 2.3.5 | MIT | Android app |
-| @isaacs/fs-minipass | 4.0.1 | ISC | Android app |
-| @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 | Android app |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | server / web |
 | @jridgewell/remapping | 2.3.5 | MIT | server / web |
 | @jridgewell/resolve-uri | 3.1.3 | MIT | server / web |
@@ -446,13 +417,10 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | @types/babel__traverse | 7.28.0 | MIT | server / web |
 | @types/better-sqlite3 | 7.6.13 | MIT | server / web |
 | @types/estree | 1.0.11 | MIT | server / web |
-| @types/fs-extra | 8.1.5 | MIT | Android app |
 | @types/node | 22.20.7 | MIT | server / web |
-| @types/node | 26.6.11 | MIT | Android app |
 | @types/qrcode | 1.5.6 | MIT | server / web |
 | @types/react-dom | 18.3.7 | MIT | server / web |
 | @types/resolve | 1.20.2 | MIT | server / web |
-| @types/slice-ansi | 4.0.0 | MIT | Android app |
 | @types/trusted-types | 2.0.7 | MIT | server / web |
 | @types/web-push | 3.6.4 | MIT | server / web |
 | @vitejs/plugin-react | 4.7.0 | MIT | server / web |
@@ -463,29 +431,21 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | @vitest/snapshot | 2.1.9 | MIT | server / web |
 | @vitest/spy | 2.1.9 | MIT | server / web |
 | @vitest/utils | 2.1.9 | MIT | server / web |
-| @xmldom/xmldom | 0.9.12 | MIT | Android app |
 | acorn | 8.19.0 | MIT | server / web |
-| agent-cli-detector | 0.1.8 | MIT | Android app |
 | array-buffer-byte-length | 1.0.2 | MIT | server / web |
 | arraybuffer.prototype.slice | 1.0.4 | MIT | server / web |
 | assertion-error | 2.0.1 | MIT | server / web |
-| astral-regex | 2.0.0 | MIT | Android app |
 | async | 3.2.6 | MIT | server / web |
 | async-function | 1.0.0 | MIT | server / web |
-| at-least-node | 1.0.0 | ISC | server / web, Android app |
+| at-least-node | 1.0.0 | ISC | server / web |
 | available-typed-arrays | 1.0.7 | MIT | server / web |
 | babel-plugin-polyfill-corejs2 | 0.4.17 | MIT | server / web |
 | babel-plugin-polyfill-corejs3 | 0.14.2 | MIT | server / web |
 | babel-plugin-polyfill-regenerator | 0.6.8 | MIT | server / web |
 | balanced-match | 1.0.2 | MIT | server / web |
 | baseline-browser-mapping | 2.11.42 | Apache-2.0 | server / web |
-| big-integer | 1.6.52 | Unlicense | Android app |
-| bplist-creator | 0.1.0 | MIT | Android app |
-| bplist-parser | 0.3.1 | MIT | Android app |
-| bplist-parser | 0.3.2 | MIT | Android app |
 | brace-expansion | 2.1.8 | MIT | server / web |
 | browserslist | 4.29.6 | MIT | server / web |
-| buffer-crc32 | 0.2.13 | MIT | Android app |
 | buffer-from | 1.1.2 | MIT | server / web |
 | cac | 6.7.14 | MIT | server / web |
 | call-bind | 1.0.9 | MIT | server / web |
@@ -493,8 +453,6 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | caniuse-lite | 1.0.30001830 | CC-BY-4.0 | server / web |
 | chai | 5.3.3 | MIT | server / web |
 | check-error | 2.1.3 | MIT | server / web |
-| chownr | 3.0.0 | BlueOak-1.0.0 | Android app |
-| commander | 12.1.0 | MIT | Android app |
 | commander | 2.20.3 | MIT | server / web |
 | common-tags | 1.8.2 | MIT | server / web |
 | convert-source-map | 2.0.0 | MIT | server / web |
@@ -506,12 +464,9 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | deep-eql | 5.0.2 | MIT | server / web |
 | deepmerge | 4.3.1 | MIT | server / web |
 | define-data-property | 1.1.4 | MIT | server / web |
-| define-lazy-prop | 2.0.0 | MIT | Android app |
 | define-properties | 1.2.1 | MIT | server / web |
 | ejs | 3.1.10 | Apache-2.0 | server / web |
 | electron-to-chromium | 1.5.501 | ISC | server / web |
-| elementtree | 0.1.7 | Apache-2.0 | Android app |
-| env-paths | 2.2.1 | MIT | Android app |
 | es-abstract | 1.24.2 | MIT | server / web |
 | es-abstract-get | 1.0.0 | MIT | server / web |
 | es-module-lexer | 1.7.0 | MIT | server / web |
@@ -524,26 +479,22 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | eta | 4.6.1 | MIT | server / web |
 | expect-type | 1.4.0 | Apache-2.0 | server / web |
 | fast-json-stable-stringify | 2.1.0 | MIT | server / web |
-| fd-slicer | 1.1.0 | MIT | Android app |
 | fdir | 6.5.0 | MIT | server / web |
 | filelist | 1.0.6 | Apache-2.0 | server / web |
 | for-each | 0.3.5 | MIT | server / web |
-| fs-extra | 11.4.1 | MIT | Android app |
-| fs-extra | 9.1.0 | MIT | server / web, Android app |
+| fs-extra | 9.1.0 | MIT | server / web |
 | function.prototype.name | 1.2.0 | MIT | server / web |
 | functions-have-names | 1.2.3 | MIT | server / web |
 | generator-function | 2.0.1 | MIT | server / web |
 | gensync | 1.0.0-beta.2 | MIT | server / web |
 | get-own-enumerable-property-symbols | 3.0.2 | ISC | server / web |
 | get-symbol-description | 1.1.0 | MIT | server / web |
-| glob | 14.0.7 | BlueOak-1.0.0 | Android app |
 | globalthis | 1.0.4 | MIT | server / web |
-| graceful-fs | 4.2.12 | BlueOak-1.0.0 | server / web, Android app |
+| graceful-fs | 4.2.12 | BlueOak-1.0.0 | server / web |
 | has-bigints | 1.1.0 | MIT | server / web |
 | has-property-descriptors | 1.0.2 | MIT | server / web |
 | has-proto | 1.2.0 | MIT | server / web |
 | idb | 7.1.1 | ISC | server / web |
-| ini | 4.1.3 | ISC | Android app |
 | internal-slot | 1.1.0 | MIT | server / web |
 | is-array-buffer | 3.0.5 | MIT | server / web |
 | is-async-function | 2.1.1 | MIT | server / web |
@@ -553,7 +504,6 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | is-core-module | 2.18.0 | MIT | server / web |
 | is-data-view | 1.0.2 | MIT | server / web |
 | is-date-object | 1.1.0 | MIT | server / web |
-| is-docker | 2.2.1 | MIT | Android app |
 | is-document.all | 1.0.0 | MIT | server / web |
 | is-finalizationregistry | 1.1.1 | MIT | server / web |
 | is-generator-function | 1.1.2 | MIT | server / web |
@@ -573,44 +523,33 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | is-weakmap | 2.0.2 | MIT | server / web |
 | is-weakref | 1.1.1 | MIT | server / web |
 | is-weakset | 2.0.4 | MIT | server / web |
-| is-wsl | 2.2.0 | MIT | Android app |
 | isarray | 2.0.5 | MIT | server / web |
 | jake | 10.9.4 | Apache-2.0 | server / web |
 | jsesc | 3.1.0 | MIT | server / web |
 | json5 | 2.2.3 | MIT | server / web |
-| jsonfile | 6.2.1 | MIT | server / web, Android app |
+| jsonfile | 6.2.1 | MIT | server / web |
 | jsonpointer | 5.0.1 | MIT | server / web |
-| kleur | 3.0.3 | MIT | Android app |
-| kleur | 4.1.5 | MIT | Android app |
 | leven | 3.1.0 | MIT | server / web |
 | lodash.debounce | 4.0.8 | MIT | server / web |
 | loupe | 3.2.1 | MIT | server / web |
 | lru-cache | 5.1.1 | ISC | server / web |
 | magic-string | 0.30.21 | MIT | server / web |
-| minimatch | 11.0.10 | BlueOak-1.0.0 | Android app |
 | minimatch | 5.1.9 | ISC | server / web |
-| minizlib | 3.1.0 | MIT | Android app |
 | nanoid | 3.3.20 | MIT | server / web |
-| native-run | 2.1.0 | MIT | Android app |
 | node-releases | 2.0.67 | MIT | server / web |
 | object-inspect | 1.14.0 | MIT | server / web |
 | object-keys | 1.1.1 | MIT | server / web |
 | object.assign | 4.1.7 | MIT | server / web |
-| open | 8.4.2 | MIT | Android app |
 | own-keys | 1.0.2 | MIT | server / web |
 | path-parse | 1.0.7 | MIT | server / web |
-| path-scurry | 3.0.3 | BlueOak-1.0.0 | Android app |
 | pathe | 1.1.2 | MIT | server / web |
 | pathval | 2.0.1 | MIT | server / web |
-| pend | 1.2.0 | MIT | Android app |
 | picocolors | 1.1.1 | ISC | server / web |
 | picomatch | 4.0.7 | MIT | server / web |
-| plist | 3.1.1 | MIT | Android app |
 | possible-typed-array-names | 1.1.0 | MIT | server / web |
 | postcss | 8.5.34 | MIT | server / web |
 | pretty-bytes | 5.6.0 | MIT | server / web |
 | pretty-bytes | 6.1.1 | MIT | server / web |
-| prompts | 2.4.2 | MIT | Android app |
 | react-refresh | 0.17.0 | MIT | server / web |
 | reflect.getprototypeof | 1.0.10 | MIT | server / web |
 | regenerate | 1.5.0 | MIT | server / web |
@@ -620,27 +559,20 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | regjsgen | 0.8.0 | MIT | server / web |
 | regjsparser | 1.0.1 | BSD-2-Clause | server / web |
 | resolve | 1.22.14 | MIT | server / web |
-| rimraf | 6.1.4 | BlueOak-1.0.0 | Android app |
 | rollup | 4.70.0 | MIT | server / web |
 | safe-array-concat | 1.1.4 | MIT | server / web |
 | safe-push-apply | 1.0.0 | MIT | server / web |
 | safe-regex-test | 1.1.0 | MIT | server / web |
-| sax | 1.1.4 | ISC | Android app |
 | semver | 6.3.2 | ISC | server / web |
 | serialize-javascript | 7.1.5 | BSD-3-Clause | server / web |
 | set-function-length | 1.2.2 | MIT | server / web |
 | set-function-name | 2.0.2 | MIT | server / web |
 | set-proto | 1.0.0 | MIT | server / web |
-| sharp | 0.35.6 | Apache-2.0 | Android app |
 | side-channel | 1.1.1 | MIT | server / web |
 | side-channel-list | 1.0.1 | MIT | server / web |
 | side-channel-map | 1.0.1 | MIT | server / web |
 | side-channel-weakmap | 1.0.2 | MIT | server / web |
 | siginfo | 2.0.0 | ISC | server / web |
-| signal-exit | 3.0.7 | ISC | Android app |
-| simple-plist | 1.3.1 | MIT | Android app |
-| sisteransi | 1.0.5 | MIT | Android app |
-| slice-ansi | 4.0.0 | MIT | Android app |
 | smob | 1.6.2 | MIT | server / web |
 | source-map | 0.6.1 | BSD-3-Clause | server / web |
 | source-map | 0.8.0 | BSD-3-Clause | server / web |
@@ -649,7 +581,6 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | stackback | 0.0.2 | MIT | server / web |
 | std-env | 3.10.0 | MIT | server / web |
 | stop-iteration-iterator | 1.1.0 | MIT | server / web |
-| stream-buffers | 2.2.0 | Unlicense | Android app |
 | string.prototype.matchall | 4.1.0 | MIT | server / web |
 | string.prototype.trim | 1.2.11 | MIT | server / web |
 | string.prototype.trimend | 1.0.10 | MIT | server / web |
@@ -657,34 +588,29 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | stringify-object | 3.3.0 | BSD-2-Clause | server / web |
 | strip-comments | 2.0.1 | MIT | server / web |
 | supports-preserve-symlinks-flag | 1.0.0 | MIT | server / web |
-| tar | 7.5.24 | BlueOak-1.0.0 | Android app |
 | temp-dir | 2.0.0 | MIT | server / web |
 | tempy | 0.6.0 | MIT | server / web |
 | terser | 5.51.4 | BSD-2-Clause | server / web |
-| through2 | 4.0.2 | MIT | Android app |
 | tinybench | 2.9.0 | MIT | server / web |
 | tinyexec | 0.3.2 | MIT | server / web |
 | tinyglobby | 0.2.17 | MIT | server / web |
 | tinypool | 1.1.1 | MIT | server / web |
 | tinyrainbow | 1.2.0 | MIT | server / web |
 | tinyspy | 3.0.2 | MIT | server / web |
-| tree-kill | 1.2.2 | MIT | Android app |
 | type-fest | 0.16.0 | (MIT OR CC0-1.0) | server / web |
 | typed-array-buffer | 1.0.3 | MIT | server / web |
 | typed-array-byte-length | 1.0.3 | MIT | server / web |
 | typed-array-byte-offset | 1.0.5 | MIT | server / web |
 | typed-array-length | 1.0.8 | MIT | server / web |
-| typescript | 5.9.3 | Apache-2.0 | server / web, Android app |
+| typescript | 5.9.3 | Apache-2.0 | server / web |
 | unbox-primitive | 1.1.0 | MIT | server / web |
 | undici-types | 6.21.0 | MIT | server / web |
-| undici-types | 8.9.0 | MIT | Android app |
 | unicode-canonical-property-names-ecmascript | 2.0.1 | MIT | server / web |
 | unicode-match-property-ecmascript | 2.0.0 | MIT | server / web |
 | unicode-match-property-value-ecmascript | 2.2.1 | MIT | server / web |
 | unicode-property-aliases-ecmascript | 2.2.0 | MIT | server / web |
 | unique-string | 2.0.0 | MIT | server / web |
-| universalify | 2.0.1 | MIT | server / web, Android app |
-| untildify | 4.0.0 | MIT | Android app |
+| universalify | 2.0.1 | MIT | server / web |
 | upath | 1.2.0 | MIT | server / web |
 | update-browserslist-db | 1.4.0 | MIT | server / web |
 | vite | 5.4.21 | MIT | server / web |
@@ -712,14 +638,7 @@ Used to build and test Homewick; not part of the server image, the web app or th
 | workbox-streams | 7.4.1 | MIT | server / web |
 | workbox-sw | 7.4.1 | MIT | server / web |
 | workbox-window | 7.4.1 | MIT | server / web |
-| wrap-ansi | 7.0.0 | MIT | Android app |
-| xcode | 4.0.0 | Apache-2.0 | Android app |
-| xml2js | 0.6.2 | MIT | Android app |
-| xmlbuilder | 11.0.1 | MIT | Android app |
-| xmlbuilder | 15.1.1 | MIT | Android app |
 | yallist | 3.1.1 | ISC | server / web |
-| yallist | 5.0.0 | BlueOak-1.0.0 | Android app |
-| yauzl | 2.10.0 | MIT | Android app |
 
 ## Licence and notice texts
 
@@ -975,86 +894,6 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### @capacitor/android 9.1.0, @capacitor/core 9.1.0
-
-```text
-MIT License
-
-Copyright (c) 2017-present Drifty Co.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### @capacitor/app 9.0.2, @capacitor/browser 9.0.2, @capacitor/local-notifications 9.0.0, @capacitor/preferences 9.0.2, @capacitor/share 9.0.2, @capacitor/splash-screen 9.0.2, @capacitor/status-bar 9.0.2
-
-```text
-Copyright 2020-present Ionic
-https://ionic.io
-
-MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### @capacitor/geolocation 9.0.0, @capacitor/synapse 1.0.4
-
-```text
-MIT License
-
-Copyright (c) 2025 Ionic
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 ```
 
 ### @fastify/accept-negotiator 2.1.3, @fastify/ajv-compiler 4.0.9, @fastify/deepmerge 3.2.4, @fastify/fast-json-stringify-compiler 5.2.0

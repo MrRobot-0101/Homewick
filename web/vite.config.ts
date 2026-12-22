@@ -8,8 +8,8 @@ import legacyCss from './scripts/legacy-css';
 const api = process.env.HOMEWICK_API ?? process.env.HEARTH_API ?? 'http://localhost:4000';
 
 /*
- * The oldest browsers the build supports: Chrome / Android System WebView 89 (the Android app's WebView;
- * see docs/ANDROID.md), Safari 15 (iOS 15), Firefox 89. esbuild lowers newer JavaScript and CSS syntax to
+ * The oldest browsers the build supports: Chrome / Android System WebView 89 (older wall
+ * tablets; see docs/PHONES.md), Safari 15 (iOS 15), Firefox 89. esbuild lowers newer JavaScript and CSS syntax to
  * suit (CSS nesting, for one); scripts/legacy-css.ts adds the fallbacks esbuild can't (color-mix(),
  * container queries). Newer features with no fallback must degrade on their own.
  */

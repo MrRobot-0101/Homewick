@@ -9,7 +9,6 @@ every phone, browser and the wall display are clients of it.
 packages/shared   TypeScript types for every JSON shape (THE API contract)
 server            Fastify 5 + better-sqlite3, run with tsx. Feature modules in src/modules/*
 web               React 18 + Vite + TanStack Query PWA. Features in src/features/*
-android-app       Capacitor Android wrapper (own package.json, not an npm workspace)
 docs              This file + setup guides
 ```
 
@@ -286,7 +285,7 @@ win over the environment.
 - `GET /api/push/key` → `{ publicKey: string }` · `POST /api/push/subscriptions` `{ subscription: PushSubscriptionJSON }` · `DELETE /api/push/subscriptions` `{ endpoint }`
 - `GET /api/notifications[?limit=]` → `AppNotification[]` (for the caller) · `GET /api/notifications/unread-count` → `{ count }` · `POST /api/notifications/read` `{ ids?: ID[] }` (omit = all)
 - `GET /api/notifications/prefs` → `NotificationPrefs` · `PUT /api/notifications/prefs` → `NotificationPrefs`
-- `GET /api/notifications/upcoming?hours=` → `UpcomingReminder[]` (what will fire for the caller; the Android app schedules these as local notifications)
+- `GET /api/notifications/upcoming?hours=` → `UpcomingReminder[]` (what will fire for the caller; kept for self-built copies of the retired Android app, which schedule these on the phone)
 - `POST /api/notifications/test` → sends the caller a test push
 - Service: `notify.send(...)`. Minute job: event reminders, bin-night reminders, chore reminders, daily digest.
 
@@ -710,7 +709,7 @@ Still named `hearth`, on purpose:
 
 | Kept | Why |
 | --- | --- |
-| `name: "hearth"` in `/api/health` | Android apps from before 0.8.7 only connect to a server that answers it. The web app and the Android app from 0.8.7 accept `"homewick"` too, so it can change in a later release. |
+| `name: "hearth"` in `/api/health` | Self-built copies of the retired Android app from before 0.8.7 only connect to a server that answers it. The web app and later copies accept `"homewick"` too, so it can change in a later release. |
 | UIDs for imported events that had none (`hearth-<hash>`) | Stored: a file imported again later must match what it brought in before. |
 | `'hearth'` values stored in the database (e.g. Google Calendar sync origins), the SQL of migrations already applied, Discover UIDs already stored (`…@hearth`) | Stored data and history. New ones use Homewick names. |
 

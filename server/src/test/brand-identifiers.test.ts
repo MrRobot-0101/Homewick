@@ -145,7 +145,7 @@ describe('installed web app', () => {
   });
 
   it('ships brand artwork with no scripts, styles, event handlers or outside references', () => {
-    const svgs = ['web/public/icon.svg', 'web/public/favicon.svg', 'web/public/icons/icon-maskable.svg', 'android-app/www/icon.svg']
+    const svgs = ['web/public/icon.svg', 'web/public/favicon.svg', 'web/public/icons/icon-maskable.svg']
       .concat(fs.readdirSync(path.join(repo, 'web/public/brand')).map((f) => `web/public/brand/${f}`));
     for (const file of svgs) {
       const svg = read(file);
@@ -161,58 +161,9 @@ describe('installed web app', () => {
   });
 });
 
-describe('Android app', () => {
-  const res = 'android-app/android/app/src/main/res';
-
-  it('has no Hearth names left in the app, only the server API name it checks for', () => {
-    const skip = new Set(['node_modules', 'build', '.gradle', 'package-lock.json']);
-    const found: string[] = [];
-    const walk = (rel: string) => {
-      for (const e of fs.readdirSync(path.join(repo, rel), { withFileTypes: true })) {
-        if (skip.has(e.name)) continue;
-        const r = `${rel}/${e.name}`;
-        if (/hearth/i.test(e.name)) found.push(r);
-        if (e.isDirectory()) walk(r);
-        else if (/\.(java|xml|ts|mjs|js|json|html|css|gradle)$/.test(e.name)) {
-          read(r).split('\n').forEach((line, i) => {
-            if (/hearth/i.test(line.replace(/data\.name === 'hearth'|"hearth" on servers that have not switched yet/g, ''))) found.push(`${r}:${i + 1}`);
-          });
-        }
-      }
-    };
-    walk('android-app');
-    expect(found).toEqual([]);
-  });
-
-  it('uses the Homewick app id everywhere', () => {
-    expect(read('android-app/capacitor.config.ts')).toMatch(/appId: 'app\.homewick',/);
-    expect(read('android-app/android/app/build.gradle')).toMatch(/applicationId "app\.homewick"/);
-    expect(read('android-app/android/app/build.gradle')).toMatch(/namespace = "app\.homewick"/);
-    const strings = read(`${res}/values/strings.xml`);
-    expect(strings).toContain('<string name="app_name">Homewick</string>');
-    expect(strings).toContain('<string name="package_name">app.homewick</string>');
-    expect(strings).toContain('<string name="custom_url_scheme">app.homewick</string>');
-  });
-
-  it('has every launcher, notification and splash image its resources refer to', () => {
-    const densities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
-    const exists = (rel: string) => fs.existsSync(path.join(repo, res, rel));
-    for (const d of densities) {
-      for (const f of ['ic_launcher', 'ic_launcher_round', 'ic_launcher_foreground', 'ic_launcher_monochrome']) expect(exists(`mipmap-${d}/${f}.png`), `${d} ${f}`).toBe(true);
-      expect(exists(`drawable-${d}/ic_stat_homewick.png`), `${d} ic_stat_homewick`).toBe(true);
-      expect(exists(`drawable-port-${d}/splash.png`) && exists(`drawable-land-${d}/splash.png`), `${d} splash`).toBe(true);
-    }
-    // The web app asks Android for this small icon by name.
+describe('the retired Android app', () => {
+  it('still gets the names a self-built copy looks for from the web app', () => {
     expect(read('web/src/native/reminders.ts')).toContain("const SMALL_ICON = 'ic_stat_homewick';");
-
-    const colours = fs.readdirSync(path.join(repo, res)).filter((d) => d.startsWith('values')).map((d) => fs.readdirSync(path.join(repo, res, d)).map((f) => read(`${res}/${d}/${f}`)).join('\n')).join('\n');
-    for (const file of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
-      const xml = read(`${res}/mipmap-anydpi-v26/${file}`);
-      expect(xml).toMatch(/^<\?xml version="1\.0" encoding="utf-8"\?>\n<adaptive-icon [^>]+>[\s\S]*<\/adaptive-icon>\n$/);
-      for (const [, kind, name] of xml.matchAll(/@(mipmap|color|drawable)\/(\w+)/g)) {
-        if (kind === 'color') expect(colours, name).toContain(`<color name="${name}">`);
-        else expect(densities.every((d) => exists(`${kind}-${d}/${name}.png`)), name).toBe(true);
-      }
-    }
+    expect(read('web/src/native/capacitor.ts')).toContain("serverUrl: 'homewick.serverUrl',");
   });
 });
