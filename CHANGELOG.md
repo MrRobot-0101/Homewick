@@ -1,5 +1,9 @@
 # What's new in Homewick
 
+## 0.9.10-rc.1
+
+A test of the new release process. The changes are those of 0.9.10, listed below.
+
 ## 0.9.10
 
 **Backups and restoring**
