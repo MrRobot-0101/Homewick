@@ -510,7 +510,8 @@ things done with a PIN.
   if the calendar could not be read for ten minutes, or for 40 minutes at night,
   when it is read less often. It goes, and the display catches up, by itself.
 - **If the network drops while Homewick is opening,** the display keeps trying by
-  itself until it has loaded. This can take up to five minutes after the network
+  itself until it has loaded, at first every few seconds and then less often. The
+  page may reload a few times. This can take up to five minutes after the network
   is back. You can press **Try again** if you do not want to wait. If the device has
   never opened Homewick before, or its browser data was cleared, it may not have
   received the part that keeps trying. If nothing happens, press **Try again** once.

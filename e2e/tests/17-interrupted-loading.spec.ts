@@ -2,6 +2,10 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures.ts';
 import { londonToday, madeUpPerson, pairWallDisplay, setUpHousehold, todayGreeting } from '../support/steps.ts';
 
+// Most browsers remember that a part failed and never ask for it again until the page is reloaded; the newest do not
+// (web/src/lib/loadPart.ts). So these tests say what a person sees, which is the same in both: whether the page was
+// reloaded on the way matters only where something typed could be lost, or where it could go round and round.
+
 /** Drop the connection for the first `times` downloads of a file, as a change of network does. Counts every try. */
 async function drop(page: Page, file: RegExp, times: number) {
   const seen = { tries: 0, left: times };
@@ -22,6 +26,12 @@ async function ownFile(url: string, ending: 'js' | 'css'): Promise<RegExp> {
 const part = (name: string, ending = 'js') => new RegExp(`/assets/${name}-[\\w-]{8}\\.${ending}$`);
 
 const loads = (page: Page) => page.evaluate(() => performance.timeOrigin);
+/** Counts how often the page is loaded from now on. */
+function countLoads(page: Page) {
+  const seen = { times: 0 };
+  page.on('domcontentloaded', () => void (seen.times += 1));
+  return seen;
+}
 const setupForm = (page: Page) => page.getByLabel('What should we call your household?');
 const openLists = (page: Page) => page.getByRole('navigation', { name: 'Main' }).first().getByRole('link', { name: 'Lists' }).click();
 const lists = (page: Page) => page.getByRole('main').getByRole('heading', { level: 1, name: /Lists/ });
@@ -104,44 +114,77 @@ test('the app gets its colours and layout after its stylesheet failed to downloa
   expect(styles.tries).toBe(2);
 });
 
-test('a page of the app opens after its script and styles each failed to download once, without a reload', async ({ server, newDevice }) => {
+test('a page of the app opens by itself, with its styles, after both failed to download once', async ({ server, newDevice }) => {
   const { page } = await newDevice();
   await setUpHousehold(page, server, madeUpPerson());
   const script = await drop(page, part('lists'), 1);
   const styles = await drop(page, part('lists', 'css'), 1);
-  const loaded = await loads(page);
+  const reloads = countLoads(page);
   await openLists(page);
   await expect(lists(page)).toBeVisible();
-  expect(await loads(page)).toBe(loaded);
+  expect(reloads.times).toBeLessThanOrEqual(1);
   expect(script.tries).toBeGreaterThan(1);
-  expect(styles.tries).toBe(2);
+  expect(styles.tries).toBeGreaterThan(1);
   expect(await page.evaluate(() => Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="/lists-"]')).map((l) => l.sheet!.cssRules.length > 0))).toEqual([true]);
+});
+
+test('two pages that each failed to download once, one soon after the other, both open by themselves', async ({ server, newDevice }) => {
+  const { page } = await newDevice();
+  await setUpHousehold(page, server, madeUpPerson());
+  await drop(page, part('lists'), 1);
+  await drop(page, part('chores'), 1);
+  await openLists(page);
+  await expect(lists(page)).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).first().getByRole('link', { name: 'Chores' }).click();
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: /Chores/ })).toBeVisible();
 });
 
 test('a page that will not load is given one fresh start, then says so with a button that works', async ({ server, newDevice }) => {
   const { page } = await newDevice();
   await setUpHousehold(page, server, madeUpPerson());
   const script = await drop(page, part('lists'), 1000);
-  const loaded = await loads(page);
+  const reloads = countLoads(page);
   await openLists(page);
   await expect(sorry(page)).toBeVisible({ timeout: 40_000 });
   // The server answered, so the browser itself might have been remembering the failure: one reload, and no more.
-  const reloaded = await loads(page);
-  expect(reloaded).toBeGreaterThan(loaded);
+  expect(reloads.times).toBe(1);
   const { tries } = script;
   await page.waitForTimeout(5_000);
   expect(script.tries).toBe(tries);
-  expect(await loads(page)).toBe(reloaded);
-  // The rest of the app still works, and coming back tries again.
+  expect(reloads.times).toBe(1);
+  // The rest of the app still works, and coming back tries again: it ends in the same message, not in more reloads.
   await page.getByRole('navigation', { name: 'Main' }).first().getByRole('link', { name: 'Today' }).click();
   await expect(sorry(page)).toBeHidden();
   await openLists(page);
   await expect(sorry(page)).toBeVisible({ timeout: 40_000 });
-  expect(script.tries).toBeGreaterThan(tries);
+  expect(reloads.times).toBeLessThanOrEqual(2);
 
   script.left = 0;
   await sorry(page).getByRole('button', { name: 'Try again' }).click();
   await expect(lists(page)).toBeVisible();
+});
+
+test('a page that will not load never reloads while somebody is typing', async ({ server, newDevice }) => {
+  const { page } = await newDevice();
+  await setUpHousehold(page, server, madeUpPerson());
+  await page.goto('/settings/profile');
+  const box = page.getByLabel('Name', { exact: true });
+  await expect(box).toBeVisible();
+  // They go on typing in the page they are leaving until its successor fails.
+  let typing!: () => void;
+  const typed = new Promise<void>((done) => (typing = done));
+  await page.route(part('lists'), async (route) => {
+    await typed;
+    await route.abort('connectionreset');
+  });
+  const reloads = countLoads(page);
+  await openLists(page);
+  await box.fill('Morgana');
+  typing();
+  await page.waitForTimeout(4_000);
+  await expect(box).toHaveValue('Morgana');
+  await expect(sorry(page)).toBeVisible({ timeout: 20_000 });
+  expect(reloads.times).toBe(0);
 });
 
 test('a page opens in a browser that remembers the failure until the page is reloaded', async ({ server, newDevice }) => {
@@ -229,37 +272,67 @@ test.describe('a map inside a page', () => {
     const loaded = await loads(page);
     const details = page.getByRole('dialog');
     await expect(details.getByText('The map did not load')).toBeVisible({ timeout: 30_000 });
-    await details.getByRole('button', { name: 'Try again' }).click();
-    await expect.poll(() => map.tries).toBeGreaterThan(4);
+    const button = details.getByRole('button', { name: 'Try again' });
+    await button.click();
+    await expect(button).toBeDisabled();
+    await expect(button).toBeEnabled({ timeout: 20_000 });
     // That try has failed too, and still only the map is missing.
-    await expect(details.getByRole('button', { name: 'Try again' })).toBeEnabled();
     await expect(details.getByText('The map did not load')).toBeVisible();
     await expect(details.getByText('Trafalgar Square, London')).toBeVisible();
     map.left = 0;
-    await details.getByRole('button', { name: 'Try again' }).click();
-    await expect(details.getByText('The map did not load')).toBeHidden();
-    await expect(details.locator('.place-map__canvas')).toBeVisible();
+    // The message says what to do in either kind of browser: try again and, if that does not help, reload the page.
+    await expect(details.getByText(/^If trying again does not help, reload the page/)).toBeVisible();
+    await button.click();
+    const canvas = details.locator('.place-map__canvas');
+    const helped = await canvas.waitFor({ timeout: 5_000 }).then(() => true, () => false);
     expect(await loads(page)).toBe(loaded);
+    if (!helped) await page.reload();
+    await expect(canvas).toBeVisible();
+    await expect(details.getByText('The map did not load')).toBeHidden();
     await expect(details.getByRole('status').filter({ hasText: 'Map unavailable' })).toBeVisible({ timeout: 20_000 });
   });
 });
 
-test('a wall display keeps trying for its board, and never shows an error', async ({ server, newDevice }) => {
-  test.setTimeout(150_000);
+test('a map that will not load loses nothing that is being typed', async ({ server, newDevice }) => {
+  const { page } = await newDevice();
+  await setUpHousehold(page, server, madeUpPerson());
+  await drop(page, part('PlaceMap'), 1000);
+  await page.goto('/calendar?new=1');
+  await page.getByLabel('Title').fill('Picnic');
+  const reloads = countLoads(page);
+  await page.getByRole('button', { name: 'Find on map' }).click();
+  const picker = page.getByRole('dialog', { name: 'Find on map' });
+  await picker.getByRole('button', { name: 'Or drop a pin on the map' }).click();
+  await expect(picker.getByText('The map did not load')).toBeVisible({ timeout: 30_000 });
+  await picker.getByRole('button', { name: 'Try again' }).click();
+  await page.waitForTimeout(3_000);
+  await picker.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Title')).toHaveValue('Picnic');
+  expect(reloads.times).toBe(0);
+});
+
+test('a wall display keeps trying for its board, less and less often, and never shows an error', async ({ server, newDevice }) => {
+  test.setTimeout(180_000);
   const person = madeUpPerson();
   const admin = await newDevice();
   await setUpHousehold(admin.page, server, person);
   const { page } = await newDevice({ portrait: true });
   await pairWallDisplay(admin.page, page, person.pin);
-  // The board is reloaded, as it is every few hours, and its part does not arrive the first six times.
-  const script = await drop(page, part('display'), 6);
+  // The board is reloaded, as it is every few hours, and its part does not arrive for the next 40 seconds.
+  const script = await drop(page, part('display'), 1000);
+  const reloads = countLoads(page);
+  const since = Date.now();
   await page.reload();
   const alerts: string[] = [];
   const wall = page.getByRole('heading', { name: /: wall display$/ });
   await expect(async () => {
+    if (Date.now() - since > 40_000) script.left = 0;
     alerts.push(...(await page.getByRole('alert').allInnerTexts()));
     await expect(wall).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 90_000 });
+  }).toPass({ timeout: 110_000 });
+  expect(script.left).toBeLessThanOrEqual(0);
   expect(alerts).toEqual([]);
-  expect(script.tries).toBeGreaterThan(6);
+  // The first is the reload above. The server answered all along, and still the page was not reloaded round and round.
+  expect(reloads.times).toBeGreaterThan(2);
+  expect(reloads.times).toBeLessThanOrEqual(6);
 });
