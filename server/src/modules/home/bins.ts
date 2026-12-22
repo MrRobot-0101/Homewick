@@ -3,9 +3,11 @@ import * as rruleNs from 'rrule';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { Bin, BinCollection, BinOverride, CollectionNote, ID, IsoDate, SearchHit } from '@homewick/shared';
-import type { Actor, Migration } from '../../core/types.js';
+import type { FastifyRequest } from 'fastify';
+import type { Actor, AuthContext, Migration } from '../../core/types.js';
+import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
 import { whoDid } from '../../core/platform/names.js';
-import { addDays, badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, httpError, localDate, localParts, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { isRealDate, queryString, safeTimezone, warn } from './common.js';
 
 // `rrule` ships CommonJS: under plain Node ESM its named exports hang off `default`.
@@ -48,6 +50,17 @@ export const binMigrations: Migration[] = [
         PRIMARY KEY (bin_id, date)
       ) WITHOUT ROWID;
       ALTER TABLE home_bins ADD COLUMN council_linked INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    // "The bins are out": one row per collection date, whoever put them out. Old rows are pruned as new ones are added.
+    id: 'home-007-bins-out',
+    sql: `
+      CREATE TABLE home_bins_out (
+        date TEXT PRIMARY KEY,
+        member_id TEXT REFERENCES members(id) ON DELETE SET NULL,
+        at TEXT NOT NULL
+      );
     `,
   },
 ];
@@ -258,6 +271,10 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     unlinkAll: db.prepare('UPDATE home_bins SET council_linked = 0 WHERE council_linked = 1'),
     link: db.prepare('UPDATE home_bins SET council_linked = 1 WHERE id = ?'),
     linked: db.prepare('SELECT id FROM home_bins WHERE council_linked = 1 ORDER BY created_at, rowid'),
+    out: db.prepare('SELECT date, member_id, at FROM home_bins_out WHERE date >= ?'),
+    putOut: db.prepare('INSERT OR IGNORE INTO home_bins_out (date, member_id, at) VALUES (?, ?, ?)'),
+    takeIn: db.prepare('DELETE FROM home_bins_out WHERE date = ?'),
+    pruneOut: db.prepare('DELETE FROM home_bins_out WHERE date < ?'),
   };
   const deletedListeners: ((id: ID) => void)[] = [];
   let noticeSource: CollectionNoticeSource | null = null;
@@ -389,6 +406,7 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     for (const h of app.services.holidays?.bankHolidaysSaved?.(from, to) ?? []) if (!bank.has(h.date)) bank.set(h.date, h.name);
     const officialUrl = noticeSource?.officialUrl() ?? null;
 
+    const out = new Map((q.out.all(from) as { date: string; member_id: string | null; at: string }[]).map((r) => [r.date, { by: r.member_id, at: r.at }]));
     return [...byDate.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, slot]) => {
@@ -402,7 +420,7 @@ export function registerBins(app: FastifyInstance): BinsInternals {
             url,
           });
         }
-        return { date, bins: [...slot.bins.values()], moved: slot.moved, ...(slot.estimated ? { estimated: true } : {}), ...(notes.length ? { notes } : {}) };
+        return { date, bins: [...slot.bins.values()], moved: slot.moved, ...(slot.estimated ? { estimated: true } : {}), ...(notes.length ? { notes } : {}), ...(out.has(date) ? { putOut: out.get(date)! } : {}) };
       });
   }
 
@@ -559,6 +577,7 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     }
     // Overrides for collections long gone are of no further use.
     q.pruneOverrides.run({ cutoff: addDays(today(), -90) });
+    forgetOut(input.originalDate, input.newDate, existing?.new_date);
     app.bus.publish('bins');
     logChange(
       req,
@@ -572,10 +591,68 @@ export function registerBins(app: FastifyInstance): BinsInternals {
     const row = q.overrideById.get((req.params as { id: string }).id) as OverrideRow | undefined;
     if (!row) throw notFound('No such change to a collection');
     q.removeOverride.run(row.id);
+    forgetOut(row.original_date, row.new_date);
     app.bus.publish('bins');
     const bin = q.get.get(row.bin_id) as BinRow | undefined;
     if (bin) logChange(req, `${whoDid(app, req)} put the ${bin.name} collection on ${shortDay(row.original_date)} back to its usual day`, row.id);
     return { ok: true };
+  });
+
+  /* ──────────────────────────────── Put out ──────────────────────────────── */
+
+  const outSchema = z.object({ date: isoDate });
+
+  /** The collection on `date`, if it is a real one today or tomorrow: those are the only ones the bins can be out for. */
+  function collectionToPutOut(date: IsoDate): BinCollection {
+    const now = today();
+    if (date !== now && date !== addDays(now, 1)) throw badRequest('date: bins can only be put out for a collection today or tomorrow');
+    const collection = upcoming(1).find((c) => c.date === date);
+    if (!collection) throw badRequest(`date: no bins are collected on ${date}`);
+    return collection;
+  }
+
+  /** Say the bins are out (or, with `out` false, that they are not after all). Saying the same again changes nothing. Shared with the reminder's button. */
+  function setPutOut(req: FastifyRequest, date: IsoDate, out: boolean): BinCollection {
+    collectionToPutOut(date);
+    let changed: boolean;
+    if (out) {
+      changed = q.putOut.run(date, (req.auth as AuthContext | undefined)?.memberId ?? null, nowIso()).changes > 0;
+      q.pruneOut.run(addDays(today(), -7));
+    } else changed = q.takeIn.run(date).changes > 0;
+    if (changed) app.bus.publish('bins');
+    return collectionToPutOut(date);
+  }
+
+  app.post('/api/bins/out', { config: { displayWritable: true } }, async (req): Promise<BinCollection> => setPutOut(req, parse(outSchema, req.body).date, true));
+  app.delete('/api/bins/out', { config: { displayWritable: true } }, async (req): Promise<BinCollection> => setPutOut(req, parse(outSchema, req.query).date, false));
+
+  /** A moved or cancelled collection is a different day's job: what was said about those dates no longer holds. */
+  const forgetOut = (...dates: (IsoDate | null | undefined)[]) => {
+    for (const d of dates) if (d) q.takeIn.run(d);
+  };
+
+  // "Bins tonight" has one button: they are out. It goes for everyone once somebody says so, or the collection moves or is cancelled.
+  handleSubject(app, 'bins-out', {
+    topics: ['bins'],
+    state(about, memberId, cache): SubjectState {
+      const date = about.date;
+      if (!date || !isRealDate(date)) return { open: false, how: 'gone' };
+      const now = today();
+      if (date < now) return { open: false, how: 'expired' };
+      const key = 'bins-out';
+      const list = (cache.get(key) as BinCollection[] | undefined) ?? upcoming(2);
+      cache.set(key, list);
+      const collection = list.find((c) => c.date === date);
+      if (!collection || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
+      if (collection.putOut) return { open: false, how: 'done', by: collection.putOut.by };
+      // Noon on the day is when the lorry has been: after that the reminder has run out.
+      if (date === now && localParts(safeTimezone(app.settings.get().timezone), new Date()).hour >= 12) return { open: false, how: 'expired' };
+      return { open: true, actions: date === now || date === addDays(now, 1) ? ['done'] : [] };
+    },
+    act(req, about) {
+      if (!about.date) throw httpError(409, 'out_of_date', 'That reminder is out of date. Open Homewick to see where things are');
+      setPutOut(req, about.date, true);
+    },
   });
 
   const service: BinsService = { upcoming };

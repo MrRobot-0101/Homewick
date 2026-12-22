@@ -16,6 +16,11 @@ describe('offline cache policy', () => {
     for (const p of ['/api/admin/export', '/api/admin/backups', '/api/licence/download', '/api/security/devices', '/api/calendar/export', '/api/calendar/feeds', '/api/discover/feeds/links', '/api/auth/status', '/api/medicines/export', '/api/stream'])
       expect(read(p)).toBe(false);
   });
+  it('never keeps one notification (it says whether it has been dealt with), but still keeps the feed', () => {
+    expect(read('/api/notifications/item/abc123')).toBe(false);
+    expect(read('/api/notifications')).toBe(true);
+    expect(read('/api/notifications/unread-count')).toBe(true);
+  });
   it('never keeps medicines, what was said to Ember, or where people are', () => {
     for (const p of [
       '/api/medicines', '/api/medicines/today', '/api/medicines/people/m1', '/api/medicines/abc',

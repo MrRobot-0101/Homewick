@@ -12,7 +12,7 @@ import type { ID, IntegrationStatus, Member, SmartEnergyRole, SmartHomeCan, Smar
 import type { AuthContext } from '../../core/types.js';
 import { forbidden, httpError, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { subjectOf } from './access.js';
-import { evaluateAlerts } from './alerts.js';
+import { evaluateAlerts, registerSmartNotices } from './alerts.js';
 import { createTracker, type SavedCommand, type Tracker } from './commands.js';
 import { finishedMessage, nudgeMessage, observeDoor, observePower, observeStateWord, tickCycle, type CycleEvent } from './appliances.js';
 import { classify, countsDaily, domainOf, iconFor, nameOf, proposeAppliances, proposeRoles, roomIcon, sceneContents } from './discover.js';
@@ -287,6 +287,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
           url: '/smarthome',
           ...(memberIds.length ? { memberIds } : {}),
           dedupeKey: `smarthome:appliance:${a.id}:${ev.cycleId}:${ev.type}`,
+          about: { type: 'smarthome', id: `appliance:${a.id}`, slot: `${ev.cycleId}|${ev.type}` },
         });
       });
     }
@@ -920,10 +921,12 @@ export function createRuntime(app: FastifyInstance): Runtime {
         url: '/smarthome',
         memberIds: members,
         dedupeKey: `smarthome:boost-not-ended:${thing.id}:${Math.floor(rt.now().getTime() / 3_600_000)}`,
+        about: { type: 'smarthome', id: `boost:${thing.id}` },
       });
     });
   }
 
+  registerSmartNotices(app, () => runtimes.get(app));
   runtimes.set(app, rt);
   adoptSettingsToken();
   adoptLegacyAddress();

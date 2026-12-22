@@ -9,6 +9,13 @@ export interface Device {
 export interface DeviceOptions {
   /** A tall screen, as a wall display has. */
   portrait?: boolean;
+  /**
+   * Let the app's service worker run (it is blocked by default, because it answers requests out of sight of the guard
+   * below). The guard still covers it: see the note in the README.
+   */
+  serviceWorkers?: boolean;
+  /** Allow this device to show notifications (the browser's permission, as if the person had tapped Allow). */
+  notifications?: boolean;
 }
 
 interface Fixtures {
@@ -26,6 +33,8 @@ interface Options {
    * test. A test of what people see when an outside service is down names that service here with `test.use`.
    */
   expectedRefusals: string[];
+  /** The server can be told to send today's chore reminders (support/serve.ts). Off for almost every test. */
+  reminders: boolean;
 }
 
 const local = (url: string, server: TestServer) => {
@@ -39,9 +48,10 @@ const local = (url: string, server: TestServer) => {
 
 export const test = base.extend<Fixtures & Options>({
   expectedRefusals: [[], { option: true }],
+  reminders: [false, { option: true }],
 
-  server: async ({ expectedRefusals }, use) => {
-    const server = await startServer();
+  server: async ({ expectedRefusals, reminders }, use) => {
+    const server = await startServer({ reminders });
     try {
       await use(server);
       // The server must not have tried to reach the internet either (support/no-outbound.mjs refuses it and logs it),
@@ -66,11 +76,12 @@ export const test = base.extend<Fixtures & Options>({
         baseURL: server.url,
         locale: 'en-GB',
         timezoneId: 'Europe/London',
-        // The service worker would cache and answer requests out of sight of the guard below.
-        serviceWorkers: 'block',
+        // Blocked unless the test is about the service worker: it would cache and answer requests out of sight of the guard below.
+        serviceWorkers: options.serviceWorkers ? 'allow' : 'block',
         ...(options.portrait ? { viewport: { width: 1080, height: 1920 } } : {}),
       });
       opened.push(context);
+      if (options.notifications) await context.grantPermissions(['notifications'], { origin: server.url });
       // Only the test server may be reached. Anything else is recorded (the test then fails) and refused.
       await context.route('**/*', (route) => {
         const url = route.request().url();

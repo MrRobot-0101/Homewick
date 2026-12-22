@@ -11,8 +11,20 @@
  * changes while the app is open, every 15 minutes, and each time the app comes
  * back to the foreground.
  */
-import type { UpcomingReminder } from '@homewick/shared';
-import { PREF, plugins, prefGet, prefSet, quietApi, warn, type LocalNotificationExtra, type LocalNotificationInput, type StoredLocalNotification } from './capacitor';
+import { NOTIFICATION_ACTION_LABELS, type NotificationActionId, type NotificationActResult, type NotificationsShowingResult, type UpcomingReminder } from '@homewick/shared';
+import {
+  PREF,
+  plugins,
+  prefGet,
+  prefRemove,
+  prefSet,
+  quietApi,
+  warn,
+  type LocalNotificationActionType,
+  type LocalNotificationExtra,
+  type LocalNotificationInput,
+  type StoredLocalNotification,
+} from './capacitor';
 
 /** How far ahead to schedule. Further-out reminders are picked up by a later sync. */
 const HOURS_AHEAD = 72;
@@ -28,6 +40,8 @@ let running = false;
 let queued = false;
 let channelReady = false;
 let lastSyncAt = 0;
+/** Button sets already handed to the plugin in this run of the app. */
+const registeredTypes = new Set<string>();
 
 export function lastReminderSyncAt(): number {
   return lastSyncAt;
@@ -43,8 +57,23 @@ export function numericId(id: string): number {
   return (h >>> 1) || 1;
 }
 
+/** The buttons we know how to label, in the order the server gave them. Anything else is ignored. */
+export function actionsOf(r: Pick<UpcomingReminder, 'actions'>): NotificationActionId[] {
+  const out: NotificationActionId[] = [];
+  for (const a of Array.isArray(r.actions) ? r.actions : []) {
+    if (Object.prototype.hasOwnProperty.call(NOTIFICATION_ACTION_LABELS, a) && !out.includes(a)) out.push(a);
+  }
+  return out;
+}
+
+/** One registered set of buttons per combination, named after it. Empty when there are no buttons. */
+export function actionTypeIdFor(actions: NotificationActionId[]): string {
+  return actions.length ? `homewick-actions:${actions.join(',')}` : '';
+}
+
 function signature(r: UpcomingReminder): string {
-  return [r.title, r.body, r.fireAt, r.url].join('\u001f');
+  // The buttons are part of it so that reminders scheduled before an upgrade are rescheduled with them.
+  return [r.title, r.body, r.fireAt, r.url, actionsOf(r).join(',')].join('\u001f');
 }
 
 function extraOf(n: StoredLocalNotification): LocalNotificationExtra | null {
@@ -170,9 +199,61 @@ async function exactAlarmsAllowed(): Promise<boolean> {
   }
 }
 
+/** Tell the plugin the sets of buttons it will meet, once each; it keeps them, so they are there when the alarm fires. */
+async function ensureActionTypes(notifications: LocalNotificationInput[]): Promise<void> {
+  const ln = plugins().LocalNotifications;
+  if (typeof ln?.registerActionTypes !== 'function') return;
+  const types: LocalNotificationActionType[] = [];
+  for (const n of notifications) {
+    const id = n.actionTypeId;
+    if (!id || registeredTypes.has(id) || types.some((t) => t.id === id)) continue;
+    const ids = id.slice(id.indexOf(':') + 1).split(',') as NotificationActionId[];
+    types.push({ id, actions: ids.map((a) => ({ id: a, title: NOTIFICATION_ACTION_LABELS[a] })) });
+  }
+  if (!types.length) return;
+  try {
+    await ln.registerActionTypes({ types });
+    for (const t of types) registeredTypes.add(t.id);
+  } catch (err) {
+    warn('could not register the reminder buttons', err);
+  }
+}
+
+/** Reminders that have fired and are still in the shade, with the server's id for each. Ours only. */
+async function deliveredByUs(): Promise<Map<string, number>> {
+  const ln = plugins().LocalNotifications;
+  const mine = new Map<string, number>();
+  if (typeof ln?.getAll !== 'function') return mine;
+  const res = await ln.getAll({ state: 'TRIGGERED' });
+  for (const n of res?.notifications ?? []) {
+    const extra = extraOf(n);
+    if (extra?.homewick === true && typeof extra.rid === 'string' && typeof n.id === 'number') mine.set(extra.rid, n.id);
+  }
+  return mine;
+}
+
+/**
+ * Take down reminders that were dealt with somewhere else (done on another phone, ticked in the app, the event was
+ * deleted…). Only the server knows, so it is asked about the ones on screen. Runs only while the app is open.
+ */
+async function clearResolved(): Promise<void> {
+  const ln = plugins().LocalNotifications;
+  if (!ln || (typeof ln.removeDeliveredNotificationsById !== 'function' && typeof ln.removeDeliveredNotifications !== 'function')) return;
+  const showing = await deliveredByUs();
+  if (!showing.size) return;
+  const res = await quietApi<NotificationsShowingResult>('POST', '/api/notifications/showing', { keys: [...showing.keys()].slice(0, 100) });
+  if (!res.ok || !Array.isArray(res.data?.close)) return;
+  const ids = res.data.close.map((key) => showing.get(key)).filter((id): id is number => typeof id === 'number');
+  if (!ids.length) return;
+  if (typeof ln.removeDeliveredNotificationsById === 'function') await ln.removeDeliveredNotificationsById({ ids });
+  else await ln.removeDeliveredNotifications?.({ notifications: ids.map((id) => ({ id })) });
+}
+
 async function runSync(): Promise<void> {
   const ln = plugins().LocalNotifications;
   if (!ln) return;
+
+  await sendPendingActions();
 
   const res = await quietApi<unknown>('GET', `/api/notifications/upcoming?hours=${HOURS_AHEAD}`);
   if (!res.ok) {
@@ -197,6 +278,7 @@ async function runSync(): Promise<void> {
       body: r.body ?? '',
       ...(r.body && r.body.length > 60 ? { largeBody: r.body } : {}),
       schedule: { at: new Date(at).toISOString(), allowWhileIdle: true },
+      ...(actionTypeIdFor(actionsOf(r)) ? { actionTypeId: actionTypeIdFor(actionsOf(r)) } : {}),
       extra: { homewick: true, rid: r.id, url: typeof r.url === 'string' ? r.url : '/', sig: signature(r) },
       channelId: CHANNEL_ID,
       smallIcon: SMALL_ICON,
@@ -216,12 +298,19 @@ async function runSync(): Promise<void> {
     if (at <= now + PAST_GRACE_MS) return false;
     return current.get(n.id)?.sig !== n.extra?.sig;
   });
-  if (!fresh.length) return;
-  if (!(await ensurePermission())) return;
+  if (fresh.length && (await ensurePermission())) {
+    await ensureChannel();
+    await ensureActionTypes([...wanted.values()]);
+    const exact = await exactAlarmsAllowed();
+    await ln.schedule({ notifications: exact ? fresh : fresh.map((n) => ({ ...n, isExactNotification: false })) });
+  }
 
-  await ensureChannel();
-  const exact = await exactAlarmsAllowed();
-  await ln.schedule({ notifications: exact ? fresh : fresh.map((n) => ({ ...n, isExactNotification: false })) });
+  // 3. Reminders already on screen that no longer need anyone. A failure here must not spoil the sync.
+  try {
+    await clearResolved();
+  } catch (err) {
+    warn('could not clear finished reminders', err);
+  }
 }
 
 /**
@@ -246,18 +335,87 @@ export async function syncReminders(): Promise<void> {
   }
 }
 
-/** Open the reminder's page when its notification is tapped (also when the tap launched the app). */
+/* ───────── Buttons ───────── */
+
+interface PendingAction {
+  rid: string;
+  action: NotificationActionId;
+  /** The phone's calendar day when it was pressed: "Done" must never land on another day. */
+  day: string;
+}
+
+export const localDay = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** The server could not be asked (offline, restarting, busy): worth trying again later. Anything else is its answer. */
+const unreachable = (status: number): boolean => status === 0 || status === 408 || status === 429 || status >= 500;
+
+async function readPending(): Promise<PendingAction[]> {
+  try {
+    const raw = await prefGet(PREF.pendingActions);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list)
+      ? list.filter((p): p is PendingAction => !!p && typeof p.rid === 'string' && typeof p.day === 'string' && Object.prototype.hasOwnProperty.call(NOTIFICATION_ACTION_LABELS, p.action))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writePending(list: PendingAction[]): Promise<void> {
+  if (list.length) await prefSet(PREF.pendingActions, JSON.stringify(list));
+  else await prefRemove(PREF.pendingActions);
+}
+
+/** Presses that could not be sent are sent at the next sync, once, unless the day has moved on. */
+async function sendPendingActions(): Promise<void> {
+  const list = await readPending();
+  if (!list.length) return;
+  const today = localDay(new Date());
+  // Taken out of storage before sending, so a press can never be sent twice; put back only if the server was not reached.
+  await writePending([]);
+  const again: PendingAction[] = [];
+  for (const p of list) {
+    if (p.day !== today) continue;
+    const res = await quietApi<NotificationActResult>('POST', '/api/notifications/act', { key: p.rid, action: p.action });
+    if (!res.ok && unreachable(res.status)) again.push(p);
+  }
+  if (again.length) await writePending([...again, ...(await readPending())]);
+}
+
+/** What a button press did: `sent` (server did it or had it already), `kept` (to try later), `refused` (open the page). */
+export async function performAction(rid: string, action: NotificationActionId, now: Date = new Date()): Promise<'sent' | 'kept' | 'refused'> {
+  const res = await quietApi<NotificationActResult>('POST', '/api/notifications/act', { key: rid, action });
+  if (res.ok) return 'sent';
+  if (!unreachable(res.status)) return 'refused';
+  await writePending([...(await readPending()), { rid, action, day: localDay(now) }]);
+  return 'kept';
+}
+
+/** One press or tap on one of our reminders. A button never navigates unless the server said no. */
+export async function handleReminderAction(action: { actionId?: string; notification?: StoredLocalNotification } | undefined, open: (url: string) => void): Promise<void> {
+  const extra = action?.notification ? extraOf(action.notification) : null;
+  if (!extra?.homewick) return;
+  const url = typeof extra.url === 'string' && extra.url ? extra.url : '';
+  const id = action?.actionId;
+  if (typeof id === 'string' && typeof extra.rid === 'string' && Object.prototype.hasOwnProperty.call(NOTIFICATION_ACTION_LABELS, id)) {
+    const outcome = await performAction(extra.rid, id as NotificationActionId);
+    if (outcome === 'refused') {
+      if (url) open(url);
+    } else if (outcome === 'sent') {
+      void syncReminders();
+    }
+    return;
+  }
+  if (url) open(url);
+}
+
+/** Open the reminder's page when its notification is tapped (also when the tap launched the app); a button does its job instead. */
 export function listenForReminderTaps(open: (url: string) => void): void {
   const ln = plugins().LocalNotifications;
   if (!ln) return;
   void Promise.resolve(
     ln.addListener('localNotificationActionPerformed', (action) => {
-      try {
-        const extra = action?.notification ? extraOf(action.notification) : null;
-        if (extra?.homewick && typeof extra.url === 'string' && extra.url) open(extra.url);
-      } catch (err) {
-        warn('could not open the tapped reminder', err);
-      }
+      handleReminderAction(action, open).catch((err) => warn('could not handle the reminder', err));
     }),
   ).catch((err) => warn('could not listen for reminder taps', err));
 }

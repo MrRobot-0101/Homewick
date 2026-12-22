@@ -28,6 +28,8 @@ export const LEGACY_CACHES = ['hearth-api', 'hearth-media', 'hearth-share-target
 export const MSG_SKIP_WAITING = 'SKIP_WAITING';
 /** Page → worker: forget cached API responses and photos (someone signed out). */
 export const MSG_CLEAR_PRIVATE = 'CLEAR_PRIVATE_CACHES';
+/** Page → worker: these notifications are about to be taken down by the page; do not report them as swept away by hand. */
+export const MSG_OWN_CLOSE = 'homewick:own-close';
 /** Worker → page: a notification was tapped; go to `url` without reloading. */
 export const MSG_NAVIGATE = 'homewick:navigate';
 /** The same message from a service worker before 0.8.7 that has not updated yet. */
@@ -37,15 +39,6 @@ export interface NavigateMessage {
   type: typeof MSG_NAVIGATE;
   url: string;
   notificationId: string | null;
-}
-
-/** What the server sends in a push message (see server/src/modules/notifications). */
-export interface PushPayload {
-  title: string;
-  body: string;
-  url: string;
-  kind: string;
-  id: string;
 }
 
 /** VAPID public keys travel as URL-safe base64; `pushManager.subscribe` wants bytes. */

@@ -4,6 +4,7 @@ import { queryClient } from './queryClient';
 import { accessHeadersActive } from '../native/accessHeaders';
 import { FetchEventSource } from '../native/eventStream';
 import { outbox } from './outbox';
+import { syncScreen, syncScreenSoon } from '../pwa/screen';
 
 /**
  * Subscribes to the server's SSE stream while mounted and invalidates every
@@ -30,6 +31,8 @@ export function useRealtime(enabled: boolean): void {
         try {
           const msg = JSON.parse(e.data) as StreamMessage;
           queryClient.invalidateQueries({ queryKey: [msg.topic] });
+          // Something may have been dealt with elsewhere: take down what is still on this device's screen.
+          if (msg.topic === 'notifications') syncScreenSoon();
         } catch {
           /* ignore malformed frames */
         }
@@ -44,6 +47,7 @@ export function useRealtime(enabled: boolean): void {
         if (reconnected) {
           queryClient.invalidateQueries();
           void outbox.retry();
+          syncScreenSoon();
         }
         reconnected = true;
       };
@@ -51,8 +55,11 @@ export function useRealtime(enabled: boolean): void {
     let reconnected = false;
     open();
     const onVisible = () => {
+      if (document.visibilityState === 'visible') void syncScreen();
       if (document.visibilityState === 'visible' && !closed && es?.readyState === EventSource.CLOSED) open();
     };
+    // When the app opens.
+    void syncScreen();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       closed = true;

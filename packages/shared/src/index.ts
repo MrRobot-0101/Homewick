@@ -1214,6 +1214,8 @@ export interface BinCollection {
    * `council_unclear` (the council has published changes Homewick cannot apply with confidence).
    */
   notes?: CollectionNote[];
+  /** Set once someone has put these bins out (today or tomorrow's collection only): who, and when. Left out until then. */
+  putOut?: { by: ID | null; at: string } | null;
 }
 
 export interface CollectionNote {

@@ -15,7 +15,9 @@
  * Alerts go to the grown-ups unless the family picked people, and always to named members —
  * never to wall displays, and never to children unless someone chose them.
  */
+import type { FastifyInstance } from 'fastify';
 import type { ID, SmartAlertSettings, SmartOpening } from '@homewick/shared';
+import { handleSubject, type NotificationAbout, type SubjectState } from '../../core/notification-subjects.js';
 import { localDate, localTime } from '../../core/util.js';
 import { isAvailable, readOpening, readPerson } from './read.js';
 import type { Runtime } from './runtime.js';
@@ -53,7 +55,7 @@ const startOf = (lastChanged: string, now: number): number => {
 };
 
 /** Bring the episodes up to date with what Home Assistant says now. Cheap; safe to call often. */
-export function trackEpisodes(rt: Runtime): void {
+export function trackEpisodes(rt: Runtime): boolean {
   const now = rt.now().getTime();
   const store = rt.store;
 
@@ -70,7 +72,8 @@ export function trackEpisodes(rt: Runtime): void {
     }
     if (readOpening(t, s).open) next[t.id] = known ?? startOf(s.last_changed, now);
   }
-  if (JSON.stringify(next) !== JSON.stringify(before)) store.setKv('openSince', next);
+  const episodesChanged = JSON.stringify(next) !== JSON.stringify(before);
+  if (episodesChanged) store.setKv('openSince', next);
 
   const was = store.kv<number | null>('everyoneLeftAt', () => null);
   let left = was;
@@ -85,6 +88,7 @@ export function trackEpisodes(rt: Runtime): void {
     // Otherwise someone has no signal: neither a departure nor a return.
   }
   if (left !== was) store.setKv('everyoneLeftAt', left);
+  return episodesChanged || left !== was;
 }
 
 /** When the last person left, if every (matched, non-hidden) person is away; null otherwise. */
@@ -128,7 +132,9 @@ const minutesOfDay = (hhmm: string): number => {
 
 export async function evaluateAlerts(rt: Runtime): Promise<void> {
   if (!rt.configured() || !rt.setupDone() || !rt.client?.connected) return;
-  trackEpisodes(rt);
+  // The notices about an opening that has since closed end when the area says something changed; the episodes are
+  // what they look at, so say so once they are up to date.
+  if (trackEpisodes(rt)) rt.publishSoon();
   const notify = rt.app.services.notify;
   if (!notify) return;
   const settings: SmartAlertSettings = rt.store.alerts();
@@ -138,11 +144,11 @@ export async function evaluateAlerts(rt: Runtime): Promise<void> {
 
   let done = sent.get(rt);
   if (!done) sent.set(rt, (done = new Set()));
-  const send = async (key: string, title: string, body: string) => {
+  const send = async (key: string, title: string, body: string, about: NotificationAbout) => {
     if (done.has(key)) return;
     done.add(key);
     if (done.size > 500) done.clear();
-    await notify.send({ kind: 'smarthome', title, body, url: '/smarthome', memberIds, dedupeKey: key });
+    await notify.send({ kind: 'smarthome', title, body, url: '/smarthome', memberIds, dedupeKey: key, about });
   };
 
   const now = rt.now();
@@ -153,14 +159,14 @@ export async function evaluateAlerts(rt: Runtime): Promise<void> {
       if (o.kind === 'lock' || !o.since) continue;
       const minutes = Math.floor((now.getTime() - Date.parse(o.since)) / 60_000);
       if (minutes < settings.leftOpenMinutes) continue;
-      await send(`smarthome:left-open:${o.id}:${o.since}`, `${o.name} left open`, `It has been open for ${minutes >= 120 ? `${Math.floor(minutes / 60)} hours` : `${minutes} minutes`}.`);
+      await send(`smarthome:left-open:${o.id}:${o.since}`, `${o.name} left open`, `It has been open for ${minutes >= 120 ? `${Math.floor(minutes / 60)} hours` : `${minutes} minutes`}.`, { type: 'smarthome', id: `left-open:${o.id}`, slot: o.since });
     }
   }
 
   if (settings.everyoneLeft && open.length) {
     const since = everyoneAwaySince(rt);
     if (since !== null && now.getTime() - since >= AWAY_GRACE_MS) {
-      await send(`smarthome:everyone-left:${new Date(since).toISOString()}`, open.length === 1 ? 'Everyone is out and something is open' : `Everyone is out and ${open.length} things are open`, describeOpen(open));
+      await send(`smarthome:everyone-left:${new Date(since).toISOString()}`, open.length === 1 ? 'Everyone is out and something is open' : `Everyone is out and ${open.length} things are open`, describeOpen(open), { type: 'smarthome', id: 'everyone-left', slot: new Date(since).toISOString() });
     }
   }
 
@@ -174,8 +180,92 @@ export async function evaluateAlerts(rt: Runtime): Promise<void> {
       if (open.length) {
         const lightsOn = rt.store.things().filter((t) => rt.lightLike(t) && rt.visible(t) && rt.stateOf(t)?.state === 'on').length;
         const lights = lightsOn ? ` ${lightsOn === 1 ? 'One light is' : `${lightsOn} lights are`} still on.` : '';
-        await send(`smarthome:bedtime:${today}`, `Bedtime check: ${open.length === 1 ? 'one thing' : `${open.length} things`} still open`, `${describeOpen(open)}${lights}`);
+        await send(`smarthome:bedtime:${today}`, `Bedtime check: ${open.length === 1 ? 'one thing' : `${open.length} things`} still open`, `${describeOpen(open)}${lights}`, { type: 'smarthome', id: 'bedtime', date: today });
       }
     }
   }
+}
+
+/* ───────────── Ending the notices ───────────── */
+
+const registeredFor = new WeakSet<FastifyInstance>();
+
+const grownUp = (rt: Runtime, memberId: ID): boolean => rt.members().some((m) => m.id === memberId && (m.role === 'admin' || m.role === 'adult'));
+
+/** Is anything still open? A thing with no signal that was open when the signal went counts as open: it is not known to be shut. */
+function anythingOpen(rt: Runtime): boolean {
+  const since = openSince(rt);
+  for (const t of rt.store.things()) {
+    if (!OPENING_KINDS.includes(t.kind) || !rt.visible(t)) continue;
+    const s = rt.stateOf(t);
+    if (!isAvailable(s)) {
+      if (since[t.id] !== undefined) return true;
+    } else if (readOpening(t, s).open) return true;
+  }
+  return false;
+}
+
+/**
+ * What the smart home notices are about, and when each ends. None has a button: a door cannot be shut from here, and
+ * the others are only looked at. Whenever the house cannot be read (not set up, not connected, a thing with no
+ * signal) the answer is "still open", never "done".
+ *
+ *   left-open:<thing>   (slot: when it was first seen open)  ends when that thing is seen shut or locked
+ *   everyone-left       (slot: when the last person left)    ends when someone is home, or nothing is open
+ *   bedtime             (date: the day)                      ends when nothing is open, or the day is over
+ *   appliance:<id>      (slot: the cycle, then | and finished or nudge) ends when it is emptied or started again
+ *   boost:<thing>                                            ends when the heating is no longer boosting
+ */
+export function registerSmartNotices(app: FastifyInstance, current: () => Runtime | undefined): void {
+  // The runtime is made again when the connection is set up afresh (and by tests); the handler is registered once and asks for the live one.
+  if (registeredFor.has(app)) return;
+  registeredFor.add(app);
+  handleSubject(app, 'smarthome', {
+    topics: ['smarthome'],
+    state(about, memberId): SubjectState {
+      const rt = current();
+      if (!rt) return { open: true };
+      if (!grownUp(rt, memberId) && !about.id.startsWith('appliance:')) return { open: false, how: 'gone' };
+      const colon = about.id.indexOf(':');
+      const kind = colon < 0 ? about.id : about.id.slice(0, colon);
+      const ref = colon < 0 ? '' : about.id.slice(colon + 1);
+
+      if (kind === 'appliance') {
+        const a = rt.store.appliance(ref);
+        if (!a) return { open: false, how: 'gone' };
+        const cycle = (about.slot ?? '').split('|')[0];
+        // A new cycle has begun, so this one is no longer the news.
+        if (a.state.cycleId !== cycle) return { open: false, how: 'gone' };
+        return a.state.finishedAt === null ? { open: false, how: 'done' } : { open: true };
+      }
+
+      // Everything below reads the house as it is now; without a working link to it, nothing can be said to be settled.
+      if (!rt.configured() || !rt.client?.connected) return { open: true };
+
+      if (kind === 'left-open' || kind === 'boost') {
+        const t = rt.store.thing(ref);
+        // A zone hidden from the family can still be boosting; only a door or window that is no longer watched is over.
+        if (!t || (kind === 'left-open' && !rt.visible(t))) return { open: false, how: 'gone' };
+        const s = rt.stateOf(t);
+        if (!isAvailable(s)) return { open: true };
+        if (kind === 'boost') return s.attributes.preset_mode === 'boost' ? { open: true } : { open: false, how: 'done' };
+        if (readOpening(t, s).open) {
+          // Shut and opened again since: that is another episode, with its own notice if it lasts.
+          const since = openSince(rt)[t.id];
+          return since !== undefined && about.slot && new Date(since).toISOString() !== about.slot ? { open: false, how: 'done' } : { open: true };
+        }
+        return { open: false, how: 'done' };
+      }
+      if (kind === 'everyone-left') {
+        const since = everyoneAwaySince(rt);
+        if (since === null || new Date(since).toISOString() !== about.slot) return { open: false, how: 'done' };
+        return anythingOpen(rt) ? { open: true } : { open: false, how: 'done' };
+      }
+      if (kind === 'bedtime') {
+        if (about.date && about.date < localDate(rt.timezone(), rt.now())) return { open: false, how: 'expired' };
+        return anythingOpen(rt) ? { open: true } : { open: false, how: 'done' };
+      }
+      return { open: true };
+    },
+  });
 }

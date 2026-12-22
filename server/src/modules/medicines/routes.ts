@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ID, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member } from '@homewick/shared';
+import type { ID, IsoDate, Medicine, MedicinePerson, MedicinesExport, MedicinesOverview, MedicinesToday, Member } from '@homewick/shared';
 import { MEDICINE_NOTE, MEDICINE_UNDO_MINUTES } from '@homewick/shared';
 import { HttpError, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { CLOCK_SKEW_MS, DOUBLE_TAP_MINUTES, TIME_RE, isRealDate, limitProblem, limitsOf, nextAllowedAt, scheduledOn, shortDay, waitText } from './logic.js';
@@ -68,7 +68,15 @@ const viewerOf = (req: FastifyRequest): Viewer => ({ role: req.auth!.role, membe
 const tidyTimes = (times: string[]): string[] => [...new Set(times)].sort();
 const tidyDays = (days: number[]): number[] => [...new Set(days)].sort();
 
-export function registerRoutes(app: FastifyInstance, store: MedicineStore, platform: MedicinesPlatform): void {
+/** What the notifications module needs from the routes: the one way a dose is logged, and the queue that keeps it to one at a time. */
+export interface MedicineLogging {
+  /** The app's own "log a dose", for `id`, with `body` as the person's input. `onDate` refuses (409 `out_of_date`) unless it is still that day. */
+  logDose(req: FastifyRequest, id: string, body: unknown, onDate?: IsoDate): Promise<Medicine>;
+  /** Work for one medicine waits for the work before it, exactly as a tap in the app does. */
+  oneAtATime: ReturnType<typeof keyedQueue>;
+}
+
+export function registerRoutes(app: FastifyInstance, store: MedicineStore, platform: MedicinesPlatform): MedicineLogging {
   const db = app.db;
   const changed = (): void => app.bus.publish('medicines');
   const oneAtATime = keyedQueue();
@@ -341,12 +349,16 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     return new HttpError(409, 'too_many', `The label says at most ${row.max_per_24h} in 24 hours, and this would be ${problem.count}. The next dose is allowed at ${when}${wait}.`, { nextAllowedAt: nextIso });
   }
 
-  async function logDose(req: FastifyRequest): Promise<Medicine> {
+  /**
+   * Log one dose. This is the app's own route and a notification's button alike. A dose is always logged for today, so a
+   * caller that is acting on something it wrote down earlier says which day that was in `onDate`: if it is no longer that
+   * day, nothing is logged.
+   */
+  async function logDose(req: FastifyRequest, id: string, body: unknown, onDate?: IsoDate): Promise<Medicine> {
     const viewer = viewerOf(req);
-    const id = idOf(req);
     const { row: first, owner } = store.medicineFor(viewer, id);
     if (!store.canLog(viewer, owner)) throw forbidden('Ask a grown-up to log this. A grown-up can let you log your own doses in Medicines.');
-    const input = parse(logSchema, req.body ?? {});
+    const input = parse(logSchema, body ?? {});
     const status = input.status ?? 'taken';
     if (input.override && !store.canOverride(viewer, owner)) throw forbidden('Only a grown-up can log a dose past the limits');
     if (input.override && !input.reason) throw badRequest('reason: say why this dose is being logged past the limits');
@@ -355,6 +367,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     const daily = store.scheduleOf(first) === 'daily';
     if (!daily && status === 'skipped') throw badRequest('status: only a scheduled dose can be skipped');
     const date = store.today();
+    if (onDate !== undefined && onDate !== date) throw httpError(409, 'out_of_date', 'That was for another day. Open Homewick to see where things are');
     let slotTime: string | null = null;
     if (daily) {
       const times = store.timesOf(first);
@@ -417,7 +430,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
 
     if (done.crossedLow && done.left !== null) {
       const n = lowStockNotice(owner, store.settingsOf(owner), done.row, done.left, carersOf(store, owner), done.doseId);
-      void app.services.notify?.send({ kind: 'medicine', title: n.title, body: n.body, url: n.url, memberIds: n.memberIds, dedupeKey: n.dedupeKey }).catch(() => undefined);
+      void app.services.notify?.send({ kind: 'medicine', title: n.title, body: n.body, url: n.url, memberIds: n.memberIds, dedupeKey: n.dedupeKey, about: n.about }).catch(() => undefined);
     }
     changed();
     platform.record(owner, req, {
@@ -430,7 +443,7 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
     return store.medicine(viewer, id);
   }
 
-  app.post('/api/medicines/:id/log', (req) => oneAtATime(idOf(req), () => logDose(req)));
+  app.post('/api/medicines/:id/log', (req) => oneAtATime(idOf(req), () => logDose(req, idOf(req), req.body)));
 
   /** Undo the most recent log of a medicine, within the window. It stays on the record, marked undone. */
   app.post('/api/medicines/logs/:logId/undo', async (req): Promise<Medicine> => {
@@ -456,4 +469,6 @@ export function registerRoutes(app: FastifyInstance, store: MedicineStore, platf
       return store.medicine(viewer, found.medicine_id);
     });
   });
+
+  return { logDose, oneAtATime };
 }

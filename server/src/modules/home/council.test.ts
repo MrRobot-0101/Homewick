@@ -29,6 +29,7 @@ import { builtinResolvers, type AddressResolver } from './council/resolver.js';
 import { gatedResolvers } from './council/resolvers/lists.js';
 import type { CouncilListItem, CouncilStatusPlus, HouseholdSettings, WeatherForecast } from '@homewick/shared';
 import { councilState } from './council/index.js';
+import { getRuntime } from '../notifications/service.js';
 import { HELPER_MODULE, buildHelperArgs, classifyHelperFailure, parseHelperOutput } from './council/helper.js';
 import { councilsFromInputJson, snapshotCouncils, tidyNote } from './council/list.js';
 import { binKind, lookFor, suggestBins } from './council/match.js';
@@ -1150,7 +1151,10 @@ describe('council bins: keeping up to date', () => {
     const sam = await t.addMember({ name: 'Sam', role: 'adult' });
     const pat = await t.addMember({ name: 'Pat', role: 'admin' });
     const notes = async (cookie: string) => ((await as(cookie, 'GET', '/api/notifications')).body as AppNotification[]).filter((n) => n.kind === 'system');
-    const settle = () => new Promise((r) => setTimeout(r, 20));
+    const settle = async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      getRuntime(t.app).flush();
+    };
     await check(ABERDEEN);
     await save({ ...ABERDEEN, createMissing: true });
     const before = summary(await upcoming());
@@ -1217,6 +1221,10 @@ describe('council bins: keeping up to date', () => {
     expect(summary(await upcoming())).toEqual(['2026-12-14 Garden Waste', '2026-12-18 General Waste', '2026-12-24 Recycling']);
     await settle();
     expect(await notes(t.cookie)).toHaveLength(1);
+    // The notice about it went by itself at that success, for both admins, and was never offered a button.
+    expect((await notes(t.cookie))[0]).toMatchObject({ outcome: 'done' });
+    expect((await notes(pat.cookie))[0]).toMatchObject({ outcome: 'done' });
+    expect((await notes(t.cookie))[0]!.actions).toBeUndefined();
 
     // A fresh run of failures counts from scratch: two days is not enough, the third tells them again.
     setScenario({ run: { hang: false, exit: 1, stderr: TRACEBACK("KeyError: 'rows'") } });

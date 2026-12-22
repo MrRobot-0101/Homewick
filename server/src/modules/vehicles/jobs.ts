@@ -52,6 +52,9 @@ export function agileStale(cache: AgileCache, region: string, now: Date, tz: str
   return false;
 }
 
+/** One round of a key date's work: the date it is set for and when it was last done. It changes when either does. */
+export const roundOf = (d: { due_date: string | null; last_done_date: string | null }): string => `${d.due_date ?? '-'}|${d.last_done_date ?? '-'}`;
+
 export interface Jobs {
   /** Fetch half-hourly prices if they are due (or `force`). Resolves when done; never rejects. */
   refreshAgile(force?: boolean): Promise<void>;
@@ -353,6 +356,7 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
         if (!reached.length) continue;
         // One "time round": it starts again when the work is done or the date is changed by hand.
         const cycle = `${d.lastDoneDate ?? ''}|${d.dueMiles ?? ''}|${d.dueDate ?? ''}`;
+        const round = roundOf({ due_date: d.dueDate, last_done_date: d.lastDoneDate });
         const memo = state.kv.get<{ cycle: string; sent: number[] }>(stateKeys.reminded(d.id));
         const already = memo && memo.cycle === cycle ? memo.sent : [];
         if (reached.every((stage) => already.includes(stage))) continue;
@@ -369,6 +373,8 @@ export function createJobs(app: FastifyInstance, store: Store): Jobs {
             url: `/vehicles/${v.id}`,
             memberIds: adults,
             dedupeKey: `vehicles:due:${d.id}:${cycle}:${Math.min(...reached)}`,
+            // Each stage replaces the one before; all end when the work is done or the date is changed.
+            about: { type: 'vehicle-date', id: d.id, date: round },
           });
           if (state.closed) return sent;
           state.kv.set(stateKeys.reminded(d.id), { cycle, sent: [...new Set([...already, ...reached])] });

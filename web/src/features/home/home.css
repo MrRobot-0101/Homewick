@@ -469,3 +469,10 @@ a.home-memory:hover { text-decoration: none; box-shadow: var(--shadow-2); transf
 .home-chores__done > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); cursor: pointer; font-size: var(--text-sm); font-weight: 650; color: var(--text-2); }
 .home-chores__done .home-chore { min-height: 40px; }
 .home-chores__done .home-chore .h-check { min-height: 40px; }
+
+/* "Put out" on the bin card (home/PutOutControl.tsx) */
+.home-bins__out { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 650; }
+.home-bins__out svg { flex: none; width: 16px; height: 16px; color: var(--success); }
+.home-bins__out-btn { min-height: var(--tap); padding: 0 var(--space-4); border: none; border-radius: var(--radius-full); background: var(--accent); color: var(--text-on-accent); font-weight: 650; }
+.home-bins__out-btn:disabled { opacity: 0.7; }
+.home-bins__out-undo { min-height: 32px; padding: 0 var(--space-2); border: none; background: none; color: var(--accent); font-size: var(--text-sm); font-weight: 650; text-decoration: underline; }

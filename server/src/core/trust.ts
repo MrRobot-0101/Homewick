@@ -22,6 +22,7 @@ import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, 
 import type { Migration } from './types.js';
 import { HttpError, badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
 import { describeDevice } from './devices.js';
+import { handleSubject } from './notification-subjects.js';
 import { verifyNothing, verifyPin } from './pins.js';
 
 export const DEVICE_COOKIE = 'homewick_device';
@@ -333,7 +334,9 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     // A browser has one request at a time: a new one replaces the last.
     const old = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (old && old.length <= 100) {
-      db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(old));
+      const replaced = db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(old));
+      // The admins' notification about the request it replaces is over.
+      if (replaced.changes) app.bus.publish('members');
     }
     const token = randomToken();
     const now = Date.now();
@@ -381,10 +384,32 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
         url: '/settings/devices',
         memberIds: admins,
         dedupeKey: `device-request-${r.id}`,
+        // It ends for every admin once the request is answered, withdrawn or out of time (see the handler below).
+        about: { type: 'device-request', id: r.id },
+        ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
       })
       .catch((err: unknown) => app.log.warn({ err }, 'could not send the device request notification'));
     app.bus.publish('members');
   };
+
+  /**
+   * "A new device is asking to join" stays on admins' phones only while the request is waiting. There is deliberately
+   * no button: approving a device needs the admin's PIN, so a tap on a notification only opens Settings > Devices.
+   */
+  handleSubject(app, 'device-request', {
+    topics: ['members'],
+    state(about, memberId) {
+      // Only admins are asked, so someone who is no longer one has nothing to answer.
+      if (deps.memberRows().find((m) => m.id === memberId)?.role !== 'admin') return { open: false, how: 'gone' };
+      const r = store.byId(about.id);
+      if (!r) return { open: false, how: 'gone' };
+      // Expiry is only written down when something next looks at the list, so the clock is read here too.
+      if (r.status === 'pending') return r.expires_at && r.expires_at < nowIso() ? { open: false, how: 'expired' } : { open: true };
+      if (r.status === 'approved' || r.status === 'rejected') return { open: false, how: 'done', by: r.decided_by };
+      // Withdrawn by the asking device, replaced by a newer request, or timed out.
+      return { open: false, how: r.status === 'expired' ? 'expired' : 'gone' };
+    },
+  });
 
   /* ───────────── Limits on asking (no PINs involved: just stop floods) ───────────── */
   const asks = new Map<string, number[]>();
@@ -566,7 +591,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   app.delete('/api/auth/device/request', { config: { public: true } }, async (req, reply) => {
     const token = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
     if (token && token.length <= 100) {
-      db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(token));
+      const withdrawn = db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(token));
+      if (withdrawn.changes) app.bus.publish('members');
     }
     reply.clearCookie(REQUEST_COOKIE, { path: '/' });
     reply.clearCookie(LEGACY_REQUEST_COOKIE, { path: '/' });

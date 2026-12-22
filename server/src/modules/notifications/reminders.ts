@@ -311,6 +311,8 @@ export function computeDue(
             kind: 'event',
             ...text,
             fireAt: fireAt.toISOString(),
+            // Every reminder for one occurrence is about the same thing, so a later one replaces an earlier one.
+            about: { type: 'event', id: occ.id, date: occ.occurrenceStart },
           });
         }
       }
@@ -321,6 +323,8 @@ export function computeDue(
   const binMembers = withPref('binReminders');
   if (wants('bins') && binMembers.length && app.services.bins) {
     for (const c of collections('bins')) {
+      // Already put out: nothing left to remind anyone of.
+      if (c.putOut) continue;
       const evening = addDays(c.date, -1);
       const names = c.bins.map((b) => b.name).join(' + ');
       for (const m of binMembers) {
@@ -337,6 +341,9 @@ export function computeDue(
           body: reminderBody(c),
           url: '/',
           fireAt: fireAt.toISOString(),
+          // Noon on the collection day: after that the lorry has been.
+          expiresAt: zonedToUtc(tz, c.date, '12:00').toISOString(),
+          about: { type: 'bins-out', id: 'bins', date: c.date },
         });
       }
     }
@@ -348,6 +355,7 @@ export function computeDue(
     for (const day of windowDays) {
       const fireAt = zonedToUtc(tz, day, CHORE_REMINDER_TIME);
       if (!inWindow(fireAt)) continue;
+      const endOfDay = zonedToUtc(tz, addDays(day, 1), '00:00').toISOString();
       const open = choresOn(day, 'chores').filter((c) => !c.done && c.assigneeId);
       for (const m of choreMembers) {
         const mine = open.filter((c) => c.assigneeId === m.id);
@@ -362,6 +370,10 @@ export function computeDue(
           body: mine.length === 1 ? 'Tick it off once it is done.' : joinNames(titles),
           url: '/chores',
           fireAt: fireAt.toISOString(),
+          // The end of that local day (clock changes included): a reminder for today means nothing tomorrow.
+          expiresAt: endOfDay,
+          // One chore: press "Done" for that person's turn. Several: no button, it just goes once they are all done.
+          about: mine.length === 1 ? { type: 'chore', id: mine[0]!.choreId, date: day, slot: m.id } : { type: 'chores-day', id: m.id, date: day },
         });
       }
     }
@@ -395,6 +407,7 @@ export function computeDue(
         }),
         url: '/',
         fireAt: fireAt.toISOString(),
+        expiresAt: zonedToUtc(tz, addDays(day, 1), '00:00').toISOString(),
       });
     }
   }

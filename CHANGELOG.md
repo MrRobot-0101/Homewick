@@ -1,5 +1,18 @@
 # What's new in Homewick
 
+## Unreleased
+
+**Notifications**
+
+- **Buttons on notifications.** Some reminders now have a button, so you can deal with them without opening Homewick: **Done** on the 4pm chore nudge when you have exactly one chore that day, on the evening bin reminder and on a job someone gave you; **Taken** on a medicine reminder only when exactly one medicine is due at that time and only on the day; **Fed** and **Given** on pet meals and doses; **Renewed** on a renewal within 30 days; and **Done** on a due vehicle date, house upkeep job or moving step (grown-ups only for those). Where one tap could mean more than one thing (several chores, several medicines, a dose that needs a quantity, events, meals, money) there is no button and tapping opens the app. A button does exactly what the same button in the app does, and an old notification never acts on a different day.
+- **Reminders go away when the thing is done any other way.** Tick the chore, log the dose, put the bins out, feed the pet or finish the job in the app, on the wall display or on someone else's phone, and its reminder is taken off every phone it was sent to. The bell keeps a quiet "Done by Sam" or "No longer needed" line instead. Reminders for something that is deleted, moved or given to someone else go too, and a reminder for a day does not outlast that day.
+- **Bins: a "Put out" button.** The Today bins card and the wall display have **Put out** (with Undo), for today's or tomorrow's collection. Anyone can press it, children included. Once the bins are out the evening reminder is not sent, and one already sent goes.
+- **iPhones and iPads.** They cannot show buttons. Tap the notification and Homewick opens with a small bar holding the same button. A reminder dealt with elsewhere is cleared when you open Homewick or when the next notification arrives, because an iPhone cannot take one away quietly.
+- **Another phone with Homewick closed** may briefly keep a quiet "Done by Sam" note, in place of the reminder, when that reminder was the only Homewick notification showing. It goes when Homewick is opened or the next notification arrives.
+- **A switch for the buttons.** **Settings → Notifications → Buttons on notifications**. Anyone holding your phone can press a button, so you may want them off on a phone that is left lying about. Reminders still clear themselves, and the same buttons stay in the app.
+- **The Android app** shows the same buttons; pressing one opens Homewick for a moment. A press made with no connection is kept and sent the next time the app syncs that day. A reminder dealt with elsewhere is removed the next time the app is open and syncs.
+- **If a button cannot be pressed** (no connection, or someone got there first) the notification says so, and a plain tap opens the app at the right place.
+
 ## 0.9.9
 
 **Maps**

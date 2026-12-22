@@ -8,8 +8,10 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID } from '@homewick/shared';
+import type { NotificationAbout } from '../../core/notification-subjects.js';
 import { FEED_LATE_MINUTES, LATE_MINUTES, daysBetween, listText, minutesOf } from './logic.js';
 import { SYSTEM_VIEWER, type PetStore } from './store.js';
+import { doseAbout, endOfDay, mealAbout, overdueAbout, walkAbout } from './subjects.js';
 
 /** A nudge whose moment was missed (server off) is still sent up to this many minutes late — after that it would only confuse. */
 export const CATCH_UP_MINUTES = 120;
@@ -39,7 +41,7 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
         sentFor = today;
       }
       const adults = store.adultIds();
-      const send = async (key: string, input: { title: string; body: string; url: string; memberIds?: ID[] }): Promise<void> => {
+      const send = async (key: string, input: { title: string; body: string; url: string; memberIds?: ID[]; about: NotificationAbout; expiresAt?: string }): Promise<void> => {
         if (sent.has(key)) return;
         sent.add(key);
         await notify.send({ kind: 'pet', ...input, dedupeKey: key });
@@ -53,6 +55,8 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
           title: `${f.petEmoji} Has ${f.petName} been fed?`,
           body: `${f.name} (${f.time}) has not been marked as fed yet.`,
           url: '/pets',
+          about: mealAbout(f.mealId, today),
+          expiresAt: endOfDay(store, today),
         });
       }
 
@@ -69,6 +73,8 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
               body: what || `Due at ${d.time}.`,
               url: `/pets/${d.petId}/medication`,
               memberIds: to,
+              about: doseAbout(d.medicationId, today, d.time),
+              expiresAt: endOfDay(store, today),
             });
           } else if (late >= LATE_MINUTES && late <= LATE_MINUTES + CATCH_UP_MINUTES) {
             // An hour on and still not ticked: tell all the grown-ups, not only the usual giver.
@@ -77,6 +83,9 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
               body: what ? `${what}. Tick it off once it has been given.` : 'Tick it off once it has been given.',
               url: `/pets/${d.petId}/medication`,
               memberIds: [...new Set([...to, ...adults])],
+              // The same about as the first reminder: this one replaces it, and both go when the dose is given.
+              about: doseAbout(d.medicationId, today, d.time),
+              expiresAt: endOfDay(store, today),
             });
           }
         } else if (d.state === 'overdue' && store.nowTime() >= OVERDUE_FROM_TIME) {
@@ -87,12 +96,14 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
             body: `It was due ${days} days ago${what ? ` — ${what}` : ''}.`,
             url: `/pets/${d.petId}/medication`,
             memberIds: to,
+            // About the date it fell due: a dose given since then moves that on, and the notice goes.
+            about: overdueAbout(d.medicationId, d.date),
           });
         }
       }
 
       // One reminder per walker per slot, naming every dog they are taking.
-      const groups = new Map<string, { walkerId: ID; slotName: string; time: string; pets: string[] }>();
+      const groups = new Map<string, { walkerId: ID; slotId: ID; slotName: string; time: string; pets: string[] }>();
       for (const w of store.walksOn(today, SYSTEM_VIEWER)) {
         if (w.state !== 'upcoming' || !w.walkerId || !w.slotId) continue;
         const lead = minutesOf(w.time) - now;
@@ -100,7 +111,7 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
         const key = `pets:walk:${today}:${w.slotId}:${w.walkerId}`;
         const g = groups.get(key);
         if (g) g.pets.push(w.petName);
-        else groups.set(key, { walkerId: w.walkerId, slotName: w.slotName, time: w.time, pets: [w.petName] });
+        else groups.set(key, { walkerId: w.walkerId, slotId: w.slotId, slotName: w.slotName, time: w.time, pets: [w.petName] });
       }
       for (const [key, g] of groups) {
         await send(key, {
@@ -108,6 +119,8 @@ export function createPetJobs(app: FastifyInstance, store: PetStore) {
           body: `Your turn to walk ${listText(g.pets)} at ${g.time} (${g.slotName.toLowerCase()}).`,
           url: '/pets',
           memberIds: [g.walkerId],
+          about: walkAbout(g.slotId, today, g.walkerId),
+          expiresAt: endOfDay(store, today),
         });
       }
     } catch (err) {

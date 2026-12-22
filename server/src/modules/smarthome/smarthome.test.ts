@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AppNotification,
   SmartApplianceConfig,
   SmartHomeSetup,
   SmartHomeStatus,
@@ -19,6 +20,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { smarthomeRuntime } from './index.js';
+import { getRuntime } from '../notifications/service.js';
 
 /* ──────────────────────────────── Plumbing ─────────────────────────────── */
 
@@ -1718,6 +1720,246 @@ describe('door and window alerts', () => {
     const saved = await alerts(h, { memberIds: ['nobody', h.sam.id] });
     expect(saved.status).toBe(200);
     expect((await h.setup()).alerts.memberIds).toEqual([h.sam.id]);
+  });
+});
+
+/* ─────────────────────────── Notices that end by themselves ─────────────── */
+
+describe('smart home notices that end when the thing is dealt with', () => {
+  const T0 = Date.parse('2026-12-07T14:00:00.000Z');
+  const MIN = 60_000;
+  const alerts = (h: House, patch: Record<string, unknown>) =>
+    h.t.api('PUT', '/api/smarthome/setup/alerts', { leftOpenMinutes: null, memberIds: [], everyoneLeft: false, bedtimeCheck: false, bedtimeTime: '22:30', ...patch });
+  const feed = async (h: House, cookie: string) => (await as<AppNotification[]>(h.t, cookie, 'GET', '/api/notifications')).body;
+  /** Let the notifications module look at what changed, without waiting for its clock. */
+  const settle = async (h: House) => {
+    await h.rt.idle();
+    // The area announces a change a moment after it happens (publishSoon); say so now rather than wait for it.
+    h.t.app.bus.publish('smarthome');
+    getRuntime(h.t.app).flush();
+    await getRuntime(h.t.app).idle();
+  };
+  const only = async (h: House, cookie: string, title: string) => {
+    const found = (await feed(h, cookie)).filter((n) => n.title === title);
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  };
+
+  it('a door left open ends when it is shut, stays while there is no signal, and has no button', async () => {
+    const h = track(await house());
+    await alerts(h, { leftOpenMinutes: 20, memberIds: [h.sam.id] });
+    const opened = Date.parse(h.ha.get('binary_sensor.kitchen_window')!.last_changed);
+    h.rt.now = () => new Date(opened + 21 * MIN);
+    await h.rt.tick();
+    await settle(h);
+    const note = await only(h, h.sam.cookie, 'Kitchen window left open');
+    expect(note.outcome).toBeUndefined();
+    expect(note.actions).toBeUndefined();
+
+    // No signal is not the same as shut.
+    h.ha.set('binary_sensor.kitchen_window', 'unavailable');
+    await h.settled('binary_sensor.kitchen_window', 'unavailable');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, 'Kitchen window left open')).outcome).toBeUndefined();
+
+    h.ha.set('binary_sensor.kitchen_window', 'on');
+    await h.settled('binary_sensor.kitchen_window', 'on');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, 'Kitchen window left open')).outcome).toBeUndefined();
+
+    h.ha.set('binary_sensor.kitchen_window', 'off');
+    await h.settled('binary_sensor.kitchen_window', 'off');
+    await settle(h);
+    expect(await only(h, h.sam.cookie, 'Kitchen window left open')).toMatchObject({ outcome: 'done' });
+  });
+
+  it('is over once the door has been shut and opened again, because that is another opening', async () => {
+    const h = track(await house());
+    await alerts(h, { leftOpenMinutes: 20, memberIds: [h.sam.id] });
+    const opened = Date.parse(h.ha.get('binary_sensor.kitchen_window')!.last_changed);
+    h.rt.now = () => new Date(opened + 21 * MIN);
+    await h.rt.tick();
+    await settle(h);
+    const first = await only(h, h.sam.cookie, 'Kitchen window left open');
+    // Shut and opened between two looks: the clock the first notice was about has been reset.
+    h.ha.set('binary_sensor.kitchen_window', 'off');
+    await h.settled('binary_sensor.kitchen_window', 'off');
+    h.ha.set('binary_sensor.kitchen_window', 'on');
+    await h.settled('binary_sensor.kitchen_window', 'on');
+    await settle(h);
+    expect((await feed(h, h.sam.cookie)).find((n) => n.id === first.id)!.outcome).toBe('done');
+  });
+
+  it('does not end while Home Assistant cannot be reached', async () => {
+    const h = track(await house());
+    await alerts(h, { leftOpenMinutes: 20, memberIds: [h.sam.id] });
+    const opened = Date.parse(h.ha.get('binary_sensor.kitchen_window')!.last_changed);
+    h.rt.now = () => new Date(opened + 21 * MIN);
+    await h.rt.tick();
+    await settle(h);
+    h.ha.set('binary_sensor.kitchen_window', 'off');
+    await h.settled('binary_sensor.kitchen_window', 'off');
+    h.rt.disconnect();
+    await settle(h);
+    expect((await only(h, h.sam.cookie, 'Kitchen window left open')).outcome).toBeUndefined();
+  });
+
+  it('"everyone is out" ends when someone gets home, or when nothing is left open', async () => {
+    const h = track(await house());
+    await alerts(h, { everyoneLeft: true });
+    h.ha.set('lock.front_door', 'unlocked');
+    h.ha.set('person.alex', 'not_home');
+    await h.settled('person.alex', 'not_home');
+    await h.rt.idle();
+    const left = Date.parse(h.ha.get('person.alex')!.last_changed);
+    h.rt.now = () => new Date(left + 4 * MIN);
+    await h.rt.tick();
+    await h.rt.tick();
+    await settle(h);
+    const title = 'Everyone is out and 2 things are open';
+    expect((await only(h, h.sam.cookie, title)).outcome).toBeUndefined();
+
+    // Shutting one of two is not enough.
+    h.ha.set('binary_sensor.kitchen_window', 'off');
+    await h.settled('binary_sensor.kitchen_window', 'off');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, title)).outcome).toBeUndefined();
+
+    h.ha.set('lock.front_door', 'locked');
+    await h.settled('lock.front_door', 'locked');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, title)).outcome).toBe('done');
+    expect((await only(h, h.t.cookie, title)).outcome).toBe('done');
+  });
+
+  it('"everyone is out" ends when somebody comes home', async () => {
+    const h = track(await house());
+    await alerts(h, { everyoneLeft: true });
+    h.ha.set('person.alex', 'not_home');
+    await h.settled('person.alex', 'not_home');
+    await h.rt.idle();
+    const left = Date.parse(h.ha.get('person.alex')!.last_changed);
+    h.rt.now = () => new Date(left + 4 * MIN);
+    await h.rt.tick();
+    await h.rt.tick();
+    await settle(h);
+    const [note] = (await feed(h, h.sam.cookie)).filter((n) => n.title.startsWith('Everyone is out'));
+    expect(note!.outcome).toBeUndefined();
+    h.ha.set('person.alex', 'home');
+    await h.settled('person.alex', 'home');
+    await settle(h);
+    expect((await feed(h, h.sam.cookie)).find((n) => n.id === note!.id)!.outcome).toBe('done');
+  });
+
+  it('the bedtime check ends when everything is shut, and is out of date the next day', async () => {
+    const h = track(await house());
+    await alerts(h, { bedtimeCheck: true, bedtimeTime: '22:30' });
+    h.rt.now = () => new Date('2026-12-07T21:00:00.000Z'); // well before the check, whatever the real time is
+    h.ha.set('binary_sensor.back_door', 'on');
+    await h.settled('binary_sensor.back_door', 'on');
+    h.rt.now = () => new Date('2026-12-07T22:31:00.000Z');
+    await h.rt.tick();
+    await h.rt.tick();
+    await settle(h);
+    const title = 'Bedtime check: 2 things still open';
+    expect((await only(h, h.sam.cookie, title)).outcome).toBeUndefined();
+    h.ha.set('binary_sensor.back_door', 'off');
+    h.ha.set('binary_sensor.kitchen_window', 'off');
+    await h.settled('binary_sensor.kitchen_window', 'off');
+    await h.settled('binary_sensor.back_door', 'off');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, title)).outcome).toBe('done');
+  });
+
+  it('a bedtime check nobody dealt with is out of date by the next day', async () => {
+    const h = track(await house());
+    await alerts(h, { bedtimeCheck: true, bedtimeTime: '22:30' });
+    h.rt.now = () => new Date('2026-12-07T22:31:00.000Z');
+    await h.rt.tick();
+    await h.rt.tick();
+    await settle(h);
+    const title = 'Bedtime check: one thing still open';
+    expect((await only(h, h.sam.cookie, title)).outcome).toBeUndefined();
+    h.rt.now = () => new Date('2026-12-08T07:00:00.000Z');
+    h.rt.app.bus.publish('smarthome');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, title)).outcome).toBe('expired');
+  });
+
+  async function washerFinished(h: House) {
+    const at = (minute: number) => {
+      h.rt.now = () => new Date(T0 + minute * MIN);
+    };
+    const power = async (minute: number, watts: string) => {
+      at(minute);
+      h.ha.set('sensor.washing_machine_power', watts);
+      await h.settled('sensor.washing_machine_power', watts);
+    };
+    const tick = async (minute: number) => {
+      at(minute);
+      await h.rt.tick();
+      await h.rt.idle();
+    };
+    await power(0, '2100');
+    await tick(2);
+    await power(32, '0.8');
+    await tick(34);
+    await tick(36);
+    return { power, tick };
+  }
+  const washerTitle = 'The washing machine has finished 🧺';
+
+  it('"finished" ends when the door is opened, for everyone who was told', async () => {
+    const h = track(await house());
+    await washerFinished(h);
+    await settle(h);
+    expect((await only(h, h.sam.cookie, washerTitle)).outcome).toBeUndefined();
+    expect((await only(h, h.maya.cookie, washerTitle)).outcome).toBeUndefined();
+    h.ha.set('binary_sensor.washing_machine_door', 'on');
+    await h.settled('binary_sensor.washing_machine_door', 'on');
+    await settle(h);
+    for (const cookie of [h.sam.cookie, h.maya.cookie, h.t.cookie]) {
+      const note = await only(h, cookie, washerTitle);
+      expect(note.outcome).toBe('done');
+      expect(note.actions).toBeUndefined();
+    }
+  });
+
+  it('"finished" also ends when the machine is started again, and the nudge goes the same way', async () => {
+    const h = track(await house());
+    const w = await washerFinished(h);
+    await w.tick(63);
+    await settle(h);
+    const nudge = 'The washing machine still needs emptying 🧺';
+    expect((await only(h, h.sam.cookie, nudge)).outcome).toBeUndefined();
+    await w.power(70, '2100');
+    await w.tick(72);
+    await settle(h);
+    expect((await only(h, h.sam.cookie, nudge)).outcome).toBe('gone');
+    expect((await only(h, h.sam.cookie, washerTitle)).outcome).toBe('gone');
+  });
+
+  it('"may still be boosting" ends when the heating stops boosting, not before', async () => {
+    const h = track(await house());
+    let skew = 0;
+    h.rt.now = () => new Date(Date.now() + skew);
+    const living = await h.id('Living room');
+    await h.t.api('POST', `/api/smarthome/heating/${living}`, { boost: true });
+    await waitFor(() => h.rt.client?.states.get('climate.living_room')?.attributes.preset_mode === 'boost', 'boost');
+    skew = 61 * 60_000;
+    h.ha.failServices(500);
+    await h.rt.tick();
+    h.ha.failServices(null);
+    await h.rt.tick();
+    skew = 67 * 60_000;
+    await h.rt.tick();
+    await settle(h);
+    const title = 'Living room may still be boosting';
+    expect((await only(h, h.sam.cookie, title)).outcome).toBeUndefined();
+    h.ha.set('climate.living_room', 'heat', { ...h.ha.get('climate.living_room')!.attributes, preset_mode: 'none' });
+    await waitFor(() => h.rt.client?.states.get('climate.living_room')?.attributes.preset_mode === 'none', 'boost over');
+    await settle(h);
+    expect((await only(h, h.sam.cookie, title)).outcome).toBe('done');
   });
 });
 

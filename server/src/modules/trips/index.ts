@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { HomewickModule } from '../../core/types.js';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { localTime } from '../../core/util.js';
 import { guardRecordsExist } from '../attachments/guard.js';
 import { registerTripsPlatform } from './platform.js';
@@ -33,6 +34,8 @@ export async function sendDocumentWarnings(app: FastifyInstance): Promise<number
         url: `/trips/${problem.tripId}`,
         memberIds: adults,
         dedupeKey: problem.dedupeKey,
+        // One notice per person's document on a trip: the monthly and weekly repeats replace each other.
+        about: { type: 'trip-document', id: `${problem.tripId}:${problem.check.memberId}:${problem.check.type}` },
       });
       sent++;
     } catch (err) {
@@ -78,6 +81,19 @@ const mod: HomewickModule = {
         app.bus.publish('trips');
         app.bus.publish('agenda');
       }
+    });
+
+    // A passport warning ends when the same check no longer finds the problem: the passport or nationality was put right, the trip
+    // changed or went by, or it was deleted. It is the very check that sent it, so a failed read is "unsure" and the notice stays.
+    handleSubject(app, 'trip-document', {
+      topics: ['trips'],
+      state(about, memberId, cache) {
+        const role = app.listMembers().find((m) => m.id === memberId)?.role;
+        if (role !== 'admin' && role !== 'adult') return { open: false, how: 'gone' };
+        const found = (cache.get('trip-document') as ReturnType<typeof store.documentProblems> | undefined) ?? store.documentProblems();
+        cache.set('trip-document', found);
+        return found.some((p) => `${p.tripId}:${p.check.memberId}:${p.check.type}` === about.id) ? { open: true } : { open: false, how: 'done' };
+      },
     });
 
     app.registry.agenda('trips', (from, to) => store.agenda(from, to));

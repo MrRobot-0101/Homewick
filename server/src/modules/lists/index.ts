@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import type { FastifyRequest } from 'fastify';
 import type { ID, List, ListItem, ListItemBase, ListType, ListWithItems } from '@homewick/shared';
 import type { HomewickModule } from '../../core/types.js';
 import { editConflict } from '../../core/conflicts.js';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { badRequest, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { aisleFor } from './aisles.js';
 import { createAddNotifier } from './notifier.js';
@@ -312,6 +314,8 @@ const mod: HomewickModule = {
           url: `/lists/${list.id}`,
           memberIds: [to],
           dedupeKey: `list-assign:${item.id}:${to}:${item.due_date ?? ''}`,
+          // Ticked off by anyone, deleted or handed to someone else: it goes (see the "list-item" handler below).
+          about: { type: 'list-item', id: item.id },
         });
         Promise.resolve(sent).catch((err) => app.log.warn({ err }, 'list job notification failed'));
       } catch (err) {
@@ -358,6 +362,37 @@ const mod: HomewickModule = {
             notifyKind: 'list' as const,
           };
         });
+    });
+
+    /* "Kate gave you a job" and the day's reminder for it: a button, and gone once the job is done or handed on. */
+    const jobOf = db.prepare('SELECT list_id, done, done_by, assignee_id FROM list_items WHERE id = ?');
+    handleSubject(app, 'list-item', {
+      topics: ['lists'],
+      state(about, memberId) {
+        const job = jobOf.get(about.id) as { list_id: string; done: number; done_by: string | null; assignee_id: string | null } | undefined;
+        if (!job) return { open: false, how: 'gone' };
+        if (job.done) return { open: false, how: 'done', by: job.done_by };
+        // Given to someone else (or to nobody) since: it is no longer this person's job.
+        if (job.assignee_id !== memberId) return { open: false, how: 'gone' };
+        return { open: true, actions: ['done'] };
+      },
+      act(req, about) {
+        const job = jobOf.get(about.id) as { list_id: string } | undefined;
+        if (!job) throw notFound('No such item');
+        // The same code as ticking it in the app; no `base`, so there is nothing for an edit to clash with.
+        return patchItem(req, job.list_id, about.id, { done: true });
+      },
+    });
+    // The reminder on the day of a dated job is an agenda reminder (it ends by itself); this adds the button.
+    app.registry?.agendaActions('lists', {
+      actions: (item, memberId) => (item.id.startsWith('job-') && item.memberIds.includes(memberId) ? ['done'] : []),
+      act(req, item, action) {
+        if (action !== 'done' || !item.id.startsWith('job-')) throw badRequest('That cannot be done from a notification');
+        const itemId = item.id.slice('job-'.length);
+        const job = jobOf.get(itemId) as { list_id: string } | undefined;
+        if (!job) throw notFound('No such item');
+        return patchItem(req, job.list_id, itemId, { done: true });
+      },
     });
 
     /* ─────────────── Lists ─────────────── */
@@ -490,83 +525,89 @@ const mod: HomewickModule = {
       return toItem(saved);
     });
 
+    /**
+     * Change an item, as the person making `req`. The app's PATCH route and the "done" button on a notification both come through
+     * here, so ticking from either follows the same rules: edit conflicts, who is recorded as having done it, the activity log.
+     */
+    const patchItem = (req: FastifyRequest, listId: ID, itemId: ID, input: unknown): ListItem => {
+      const list = listRow(listId);
+      const row = itemRow(list.id, itemId);
+      const body = parse(patchSchema, input);
+      const clash = editConflict<ListItemBase>({
+        recordType: 'list.item',
+        recordId: row.id,
+        current: toItem(row),
+        change: body,
+        base: body.base,
+        fields: CONFLICT_FIELDS,
+        message: `“${row.text}” was changed by someone else before your change arrived, so theirs was kept`,
+      });
+      if (clash) throw clash;
+      if (body.assigneeId !== undefined) checkAssignee(body.assigneeId);
+      const shopping = list.type === 'shopping';
+
+      let text = row.text;
+      let quantity = body.quantity ?? row.quantity;
+      if (body.text !== undefined) {
+        text = tidy(body.text);
+        // "3 milk" typed into the name of a shopping item still means three of them.
+        if (shopping && !body.quantity) {
+          const parsed = parseQuantity(text);
+          if (parsed) ({ text, quantity } = parsed);
+        }
+      }
+      const key = textKey(text);
+      const renamed = key !== row.text_key;
+
+      let section = row.section;
+      let sectionAuto = row.section_auto;
+      if (body.section !== undefined) {
+        // On a shopping list a blank section means "work the aisle out for me".
+        const auto = shopping && body.section === '';
+        section = auto ? aisleFor(text) : body.section;
+        sectionAuto = auto ? 1 : 0;
+      } else if (shopping && sectionAuto && renamed) {
+        section = aisleFor(text);
+      }
+
+      let doneBy = row.done_by;
+      let doneAt = row.done_at;
+      const done = body.done ?? Boolean(row.done);
+      if (done !== Boolean(row.done)) {
+        doneBy = done ? (req.auth?.memberId ?? null) : null;
+        doneAt = done ? nowIso() : null;
+      }
+
+      db.transaction(() => {
+        q.updateItem.run({
+          id: row.id,
+          text,
+          text_key: key,
+          quantity,
+          section,
+          section_auto: sectionAuto,
+          notes: body.notes ?? row.notes,
+          done: done ? 1 : 0,
+          done_by: doneBy,
+          done_at: doneAt,
+          assignee_id: body.assigneeId === undefined ? row.assignee_id : body.assigneeId,
+          due_date: body.dueDate === undefined ? row.due_date : body.dueDate,
+          sort_order: body.sortOrder ?? row.sort_order,
+        });
+        if (renamed) q.remember.run(list.id, key, text, nowIso());
+      })();
+      changed();
+      if (done !== Boolean(row.done)) platform.itemDone(req, list, { id: row.id, text }, done);
+      const after = itemRow(list.id, row.id);
+      if (after.assignee_id && after.assignee_id !== row.assignee_id) tellAssignee(req.auth?.memberId ?? null, list, after);
+      agendaTouched(row, after);
+      return toItem(after);
+    };
+
     app.patch<{ Params: { id: string; itemId: string } }>(
       '/api/lists/:id/items/:itemId',
       { config: { displayWritable: true } },
-      async (req): Promise<ListItem> => {
-        const list = listRow(req.params.id);
-        const row = itemRow(list.id, req.params.itemId);
-        const body = parse(patchSchema, req.body);
-        const clash = editConflict<ListItemBase>({
-          recordType: 'list.item',
-          recordId: row.id,
-          current: toItem(row),
-          change: body,
-          base: body.base,
-          fields: CONFLICT_FIELDS,
-          message: `“${row.text}” was changed by someone else before your change arrived, so theirs was kept`,
-        });
-        if (clash) throw clash;
-        if (body.assigneeId !== undefined) checkAssignee(body.assigneeId);
-        const shopping = list.type === 'shopping';
-
-        let text = row.text;
-        let quantity = body.quantity ?? row.quantity;
-        if (body.text !== undefined) {
-          text = tidy(body.text);
-          // "3 milk" typed into the name of a shopping item still means three of them.
-          if (shopping && !body.quantity) {
-            const parsed = parseQuantity(text);
-            if (parsed) ({ text, quantity } = parsed);
-          }
-        }
-        const key = textKey(text);
-        const renamed = key !== row.text_key;
-
-        let section = row.section;
-        let sectionAuto = row.section_auto;
-        if (body.section !== undefined) {
-          // On a shopping list a blank section means "work the aisle out for me".
-          const auto = shopping && body.section === '';
-          section = auto ? aisleFor(text) : body.section;
-          sectionAuto = auto ? 1 : 0;
-        } else if (shopping && sectionAuto && renamed) {
-          section = aisleFor(text);
-        }
-
-        let doneBy = row.done_by;
-        let doneAt = row.done_at;
-        const done = body.done ?? Boolean(row.done);
-        if (done !== Boolean(row.done)) {
-          doneBy = done ? (req.auth?.memberId ?? null) : null;
-          doneAt = done ? nowIso() : null;
-        }
-
-        db.transaction(() => {
-          q.updateItem.run({
-            id: row.id,
-            text,
-            text_key: key,
-            quantity,
-            section,
-            section_auto: sectionAuto,
-            notes: body.notes ?? row.notes,
-            done: done ? 1 : 0,
-            done_by: doneBy,
-            done_at: doneAt,
-            assignee_id: body.assigneeId === undefined ? row.assignee_id : body.assigneeId,
-            due_date: body.dueDate === undefined ? row.due_date : body.dueDate,
-            sort_order: body.sortOrder ?? row.sort_order,
-          });
-          if (renamed) q.remember.run(list.id, key, text, nowIso());
-        })();
-        changed();
-        if (done !== Boolean(row.done)) platform.itemDone(req, list, { id: row.id, text }, done);
-        const after = itemRow(list.id, row.id);
-        if (after.assignee_id && after.assignee_id !== row.assignee_id) tellAssignee(req.auth?.memberId ?? null, list, after);
-        agendaTouched(row, after);
-        return toItem(after);
-      },
+      async (req): Promise<ListItem> => patchItem(req, req.params.id, req.params.itemId, req.body),
     );
 
     app.delete<{ Params: { id: string; itemId: string } }>('/api/lists/:id/items/:itemId', { config: { displayWritable: true } }, async (req) => {

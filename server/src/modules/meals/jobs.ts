@@ -5,7 +5,8 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID, InventoryItem, MealsToday, PlannedMeal } from '@homewick/shared';
-import { addDays, localTime } from '../../core/util.js';
+import { handleSubject } from '../../core/notification-subjects.js';
+import { addDays, localTime, zonedToUtc } from '../../core/util.js';
 import type { InventoryStore } from './inventory.js';
 import type { PlanStore } from './plan.js';
 import { isDisplay, quietMeal } from './prefs.js';
@@ -76,6 +77,24 @@ export function registerToday(app: FastifyInstance, state: MealsState, deps: { r
     return { ...t, meals: t.meals.map(quietMeal), tonight: quiet(t.tonight), tomorrow: quiet(t.tomorrow) };
   });
 
+  /**
+   * "Take the chicken and peas out of the freezer" is about that day's list. It is waiting while anything tonight's meal
+   * needs is still in the freezer; moving, using up or deleting the things (or changing tonight's meal) empties the list.
+   * There is no button: it can name several things and "out of the freezer" means a different place for each.
+   */
+  handleSubject(app, 'defrost', {
+    topics: ['meals'],
+    state(about, _memberId, cache) {
+      const day = state.today();
+      if (about.id < day) return { open: false, how: 'expired' };
+      // Not today (a clock change, a mistake): say nothing rather than guess.
+      if (about.id > day) return { open: true };
+      const t = (cache.get('meals-today') as MealsToday | undefined) ?? today();
+      cache.set('meals-today', t);
+      return t.defrost.length ? { open: true } : { open: false, how: 'gone' };
+    },
+  });
+
   /** Send whichever nudges are due right now. Safe to call as often as you like: each goes once a day. */
   return async function runNudges(): Promise<NudgeResult> {
     const result: NudgeResult = { defrost: false, tonight: false };
@@ -100,6 +119,9 @@ export function registerToday(app: FastifyInstance, state: MealsState, deps: { r
         url: '/meals/inventory',
         memberIds: defrostTo,
         dedupeKey: `meals:defrost:${t.date}`,
+        about: { type: 'defrost', id: t.date },
+        // Out of date at the end of that day, whether or not anything was done.
+        expiresAt: zonedToUtc(state.timezone(), addDays(t.date, 1), '00:00').toISOString(),
       });
       state.set('nudge:defrost', t.date);
       result.defrost = true;

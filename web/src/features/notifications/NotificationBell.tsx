@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict, isSameYear } from 'date-fns';
 import { Bell, BellRing, CalendarDays, Car, CheckCheck, Gift, Lightbulb, ListChecks, PawPrint, Pill, PiggyBank, Plane, ReceiptText, Settings, ShieldCheck, SprayCan, Sunrise, Trash2, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import type { AppNotification, ID } from '@homewick/shared';
+import type { AppNotification, ID, NotificationActInput, NotificationActResult } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useMemberMap } from '../../lib/hooks';
 import { setAppBadge, syncPushSubscription } from '../../pwa';
-import { Button, EmptyState, IconButton, LoadingBlock, Modal, toastError } from '../../ui';
+import { ACT_PATH, pressText, rowView, topicsAfterPress } from '../../pwa/notices';
+import { Button, EmptyState, IconButton, LoadingBlock, Modal, toast, toastError } from '../../ui';
 import { notificationKeys } from './data';
 import { groupNotifications, type BellRow } from './group';
 import './notifications.css';
@@ -99,6 +101,22 @@ export function NotificationBell() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
+  // A button on a waiting notification: the same thing the button on the lock screen does. Errors say what the server said.
+  const members = useMemberMap();
+  const nameOf = (memberId: ID) => members.get(memberId)?.name;
+  const byId = new Map(items.map((n) => [n.id, n] as const));
+  const press = useMutation({
+    mutationFn: (v: { id: ID; action: NotificationActInput['action'] }) => api.post<NotificationActResult>(ACT_PATH, v satisfies NotificationActInput),
+    onSuccess: (res) => toast(pressText(res.result, res.notification, nameOf), 'success'),
+    onError: (err) => toastError(err),
+    // Whatever the press touched (the area the notification was about, and the notifications themselves), and after a failure too:
+    // the server may have found it already dealt with.
+    onSettled: (res, _err, v) => {
+      const kind = res?.notification.kind ?? byId.get(v.id)?.kind ?? '';
+      for (const topic of topicsAfterPress(kind)) void qc.invalidateQueries({ queryKey: [topic] });
+    },
+  });
+
   const go = (url: string) => {
     setOpen(false);
     if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener');
@@ -161,8 +179,10 @@ export function NotificationBell() {
           <ul className="notif-list">
             {rows.map((n) => {
               const Icon = KIND_ICON[n.kind] ?? BellRing;
+              const view = rowView(n.ids, byId, nameOf);
+              const pressing = press.isPending && press.variables?.id === view.id;
               return (
-                <li key={n.key}>
+                <li key={n.key} className={clsx('notif-row', view.note && 'is-settled')}>
                   <button type="button" className={clsx('notif-item', !n.read && 'is-unread')} onClick={() => openItem(n)}>
                     <span className={clsx('notif-item__icon', `notif-item__icon--${n.kind}`)} aria-hidden="true">
                       <Icon size={20} />
@@ -170,6 +190,7 @@ export function NotificationBell() {
                     <span className="notif-item__text">
                       <span className="notif-item__title">{n.title}</span>
                       {n.body && <span className="notif-item__body">{n.body}</span>}
+                      {view.note && <span className="notif-item__outcome">{view.note}</span>}
                       <time className="notif-item__time" dateTime={n.createdAt}>
                         {relativeTime(n.createdAt)}
                       </time>
@@ -180,6 +201,15 @@ export function NotificationBell() {
                       </span>
                     )}
                   </button>
+                  {view.id && view.buttons.length > 0 && (
+                    <div className="notif-item__actions">
+                      {view.buttons.map((b) => (
+                        <Button key={b.action} size="sm" variant="secondary" loading={pressing && press.variables?.action === b.action} disabled={pressing} onClick={() => press.mutate({ id: view.id!, action: b.action })} aria-label={`${b.label}: ${n.title}`}>
+                          {b.label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </li>
               );
             })}

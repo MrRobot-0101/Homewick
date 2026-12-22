@@ -197,6 +197,27 @@ in a browser tab, tap the padlock beside the address → **Permissions** →
 battery. In the phone's settings, exclude Homewick (or Chrome) from battery
 optimisation.
 
+## Buttons on notifications
+
+Some notifications carry a button, such as **Done**, **Fed**, **Given** or
+**Taken**: a chore (when you have just one that day), the bins, a job someone
+gave you, a medicine dose (only when it is the one medicine due at that time),
+a pet's meal or dose, and, for grown-ups, a renewal or a due vehicle or house
+job. The full list and the rules are in [HELP.md](HELP.md#notifications-buttons-and-tidying-up-after-themselves).
+
+- **Chrome on Android and computers** show the button under the notification.
+  Some phones show only two. Pressing it does it without opening Homewick. If the
+  phone has no connection the notification comes back saying "Not saved. Check your
+  connection and try again."
+- **A notification goes away by itself** when the thing is done any other way:
+  ticked in the app, by someone else, or on the wall display.
+- **Buttons can be switched off** under **Settings → Notifications → Buttons
+  on notifications**. Anyone holding your phone can press a button, so you may
+  want them off on a shared or unlocked device. Notifications still clear
+  themselves.
+- **The Android app** (beta) shows the same buttons, but pressing one briefly
+  opens Homewick. See [ANDROID.md](ANDROID.md).
+
 ## Sharing photos from the gallery
 
 Once Homewick is **installed on an Android phone** (the Chrome route above), it
@@ -324,6 +345,14 @@ apps.
 been added to the Home Screen and is **opened from that icon** — so install
 first, then go to **Settings → Notifications** inside Homewick and turn them on.
 This needs iOS or iPadOS 16.4 or newer.
+
+**Notification buttons.** iPhones and iPads cannot show buttons on a
+notification, and cannot have one taken down quietly from elsewhere without risking the
+phone's permission for Homewick. So instead: tap the notification, and Homewick
+opens with a small bar at the top holding the same one-tap button (or "Already
+done by Sam" if it was dealt with). A notification that was dealt with another
+way is cleared when you open Homewick, or when the next notification arrives.
+The same buttons are also under the bell.
 
 **Calendar.** The built-in Calendar app can subscribe to Homewick's feed
 directly: a family admin opens **Settings → Private calendar links**, scans the QR code with the camera (or

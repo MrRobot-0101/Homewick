@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { mayDeleteEvent, type CalendarEvent, type Category, type EventOccurrence, type EventPlace, type GroupBooking, type ID } from '@homewick/shared';
 import { MEMBER_COLORS } from '../../core/auth.js';
+import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import {
   BIRTHDAY_PREFIX,
@@ -383,6 +384,7 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
         memberIds: e.memberIds.length > 0 ? e.memberIds : undefined,
         exceptMemberId: actorId,
         dedupeKey: `event-${kind}:${e.id}:${e.start}:${e.end}`,
+        about: { type: 'event-news', id: e.id },
       });
       Promise.resolve(sent).catch((err) => app.log.warn({ err }, 'event notification failed'));
     } catch (err) {
@@ -641,6 +643,37 @@ export function registerEvents(app: FastifyInstance, store: Store): CalendarCore
     else if (scope.kind !== 'all') trashId = platform.removedDates(req, current, scope.kind, scope.occurrence.start, removedDetached);
     app.bus.publish('events');
     return { ok: true, trashId };
+  });
+
+  /* ─────────────────────── Notifications about events ─────────────────────── */
+
+  // "Dentist in 30 minutes": about one occurrence. It goes when that occurrence is no longer at that time or no longer
+  // includes this person (the reminder's own end time covers it passing). There is nothing to press.
+  handleSubject(app, 'event', {
+    topics: ['events'],
+    state(about, memberId, cache): SubjectState {
+      const start = about.date;
+      if (!start) return { open: false, how: 'gone' };
+      const allDay = !start.includes('T');
+      const when = allDay ? Date.parse(`${start}T12:00:00Z`) : Date.parse(start);
+      if (!Number.isFinite(when)) return { open: false, how: 'gone' };
+      const day = allDay ? start.slice(0, 10) : localDate(tz(), new Date(when));
+      const key = `events:${day}`;
+      const list = (cache.get(key) as EventOccurrence[] | undefined) ?? occurrences(day, day, { clamp: true });
+      cache.set(key, list);
+      const occ = list.find((o) => o.id === about.id && o.occurrenceStart === start);
+      if (!occ) return { open: false, how: 'gone' };
+      if (occ.memberIds?.length && !occ.memberIds.includes(memberId)) return { open: false, how: 'gone' };
+      return { open: true };
+    },
+  });
+
+  // "New event" and "Event moved": gone once the event is deleted. (A later move is its own news.)
+  handleSubject(app, 'event-news', {
+    topics: ['events'],
+    state(about): SubjectState {
+      return store.event(about.id) ? { open: true } : { open: false, how: 'gone' };
+    },
   });
 
   /* ─────────────────────────────── Service ──────────────────────────── */

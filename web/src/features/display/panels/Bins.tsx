@@ -4,6 +4,9 @@ import { CalendarClock, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { BinCollection, IsoDate } from '@homewick/shared';
 import { useHour } from '../time';
+import { showNotice } from '../kiosk';
+import { PutOutControl } from '../../home/PutOutControl';
+import type { Collection } from '../../home/binsOut';
 import { CollectionNotes } from '../../home/CollectionNotes';
 
 /** Lorries have usually been by lunchtime; after that, look ahead to the next collection. */
@@ -67,6 +70,7 @@ export function BinsPanel({ day, collections }: { day: IsoDate; collections: Bin
             </li>
           ))}
         </ul>
+        <PutOutControl collection={next as Collection} now={new Date(`${day}T12:00:00`)} by={null} variant="wall" onError={(_err, out) => showNotice(out ? 'Couldn’t mark the bins as put out — try again in a moment' : 'Couldn’t undo that — try again in a moment')} />
         {after && (
           <p className="wd-bins__after">
             Then {format(parseISO(after.date), 'EEE d MMM')}: {after.bins.map((b) => b.name).join(', ')}

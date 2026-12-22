@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { GiftIdea, ID, Wishlist, WishlistClaim, WishlistItem, WishlistWant } from '@homewick/shared';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import type { Actor } from '../../core/types.js';
 import { GIFT_STATUSES, tidyLink, type GiftRow, type GiftStore } from './gifts.js';
@@ -145,16 +146,34 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
     const ids = new Set<ID>();
     let url = '/occasions/gifts';
     for (const g of gifts.everything()) {
-      if (g.wishlist_item_id !== item.id || g.status === 'given') continue;
-      const who = g.buyer_id ?? g.created_by;
-      const member = who ? members.get(who) : undefined;
-      if (!member || member.id === item.member_id || member.id === actorId) continue;
-      if (!gifts.canSee(g, toViewer({ role: member.role, memberId: member.id }))) continue;
+      const member = claimerOf(item, g, members);
+      if (!member || member.id === actorId) continue;
       ids.add(member.id);
       if (g.occasion_id) url = `/occasions/o/${g.occasion_id}`;
     }
     return { ids: [...ids], url };
   }
+
+  /** The person who is getting this wishlist item through this present, if it is still to give, is not the owner and they may see it. */
+  function claimerOf(item: WishRow, g: GiftRow, members: Map<ID, ReturnType<typeof app.listMembers>[number]>): ReturnType<typeof app.listMembers>[number] | null {
+    if (g.wishlist_item_id !== item.id || g.status === 'given') return null;
+    const who = g.buyer_id ?? g.created_by;
+    const member = who ? members.get(who) : undefined;
+    if (!member || member.id === item.member_id) return null;
+    return gifts.canSee(g, toViewer({ role: member.role, memberId: member.id })) ? member : null;
+  }
+
+  // "Changed on their wishlist" news is for the people getting that item, and only while they still are. It is never sent to
+  // the owner or to anyone a present is hidden from, and this asks the same question about the person whose notice it is.
+  handleSubject(app, 'wish', {
+    topics: ['occasions'],
+    state(about, memberId) {
+      const item = q.get.get(about.id) as WishRow | undefined;
+      if (!item) return { open: false, how: 'gone' };
+      const members = new Map(app.listMembers().map((m) => [m.id, m]));
+      return gifts.everything().some((g) => claimerOf(item, g, members)?.id === memberId) ? { open: true } : { open: false, how: 'gone' };
+    },
+  });
 
   function tellClaimers(item: WishRow, actorId: ID, what: 'changed' | 'removed'): void {
     const { ids, url } = claimersOf(item, actorId);
@@ -169,6 +188,8 @@ export function registerWishlists(app: FastifyInstance, gifts: GiftStore): Wishl
         url,
         memberIds: ids,
         dedupeKey: `wish-${what}:${item.id}:${what === 'changed' ? Date.now() : 'gone'}`,
+        // A newer change replaces the older one. "Removed" is news about something that is gone, so it has no subject to end with.
+        ...(what === 'changed' ? { about: { type: 'wish', id: item.id } } : {}),
       })
       .catch((err: unknown) => app.log.warn({ err }, 'occasions: could not tell the people getting a wishlist item'));
   }

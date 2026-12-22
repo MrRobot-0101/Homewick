@@ -5,12 +5,16 @@
 import { z } from 'zod';
 import type { AgendaItem, CostItem, HouseJob, HouseJobDone, HouseJobStatus, HouseJobTemplate, IsoDate } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
-import { addDays, badRequest, newId, notFound, nowIso, parse } from '../../core/util.js';
+import type { FastifyRequest } from 'fastify';
+import type { AgendaActions } from '../../core/registry.js';
+import { addDays, badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { pickSameBill } from '../../core/same-bill.js';
 import {
   ADULT,
   addMonths,
   agendaItem,
+  isGrownUp,
+  NEAR_DAYS,
   daysBetween,
   idParam,
   inRange,
@@ -367,6 +371,8 @@ const doneSchema = z.object({
 export interface MaintenanceStore {
   all(): HouseJob[];
   agenda(from: IsoDate, to: IsoDate): AgendaItem[];
+  /** The "Done" button on a reminder for a job that is due soon. */
+  agendaActions: AgendaActions;
   costs(): CostItem[];
   /** Typical spend over a year across the recurring jobs. */
   yearlyCost(): number;
@@ -571,9 +577,10 @@ export function registerMaintenance(ctx: HouseCtx): MaintenanceStore {
   });
 
   /** "Done": keep a history line, then roll the date on (or put a one-off away). */
-  app.post('/api/house/jobs/:id/done', ADULT, async (req): Promise<HouseJob> => {
-    const current = getRow(idParam(req));
-    const input = parse(doneSchema, req.body ?? {});
+  function markJobDone(req: FastifyRequest, id: string, input: z.infer<typeof doneSchema>, seenDue?: IsoDate | null): HouseJob {
+    const current = getRow(id);
+    // A reminder names the date it was about: if the job has moved on since (done by someone else, a second press), nothing rolls.
+    if (seenDue !== undefined && seenDue !== current.next_due) throw httpError(409, 'already_done', 'This has changed since it was sent — someone may already have marked it as done.');
     const today = ctx.today();
     const date = input.date ?? today;
     if (date > today) throw badRequest('date: that is in the future — change the next due date instead');
@@ -639,7 +646,26 @@ export function registerMaintenance(ctx: HouseCtx): MaintenanceStore {
       app.services.renewals?.followRenewal?.({ subject: 'boiler-service', from: current.next_due, to: nextDue, price: current.interval_months === 12 && cost ? cost : null });
     }
     return one(current.id);
-  });
+  }
+
+  app.post('/api/house/jobs/:id/done', ADULT, async (req): Promise<HouseJob> => markJobDone(req, idParam(req), parse(doneSchema, req.body ?? {})));
+
+  /** A job that is due within a month and still has the date the reminder was about. */
+  const tapJob = (item: AgendaItem): JobRow | null => {
+    if (!item.id.startsWith('job:')) return null;
+    const row = db.prepare('SELECT * FROM house_jobs WHERE id = ?').get(item.id.slice(4)) as JobRow | undefined;
+    return row && row.archived === 0 && row.next_due === item.date && item.date <= addDays(ctx.today(), NEAR_DAYS) ? row : null;
+  };
+  const agendaActions: AgendaActions = {
+    actions: (item, memberId) => (isGrownUp(ctx, memberId) && tapJob(item) ? ['done'] : []),
+    act(req, item, action) {
+      if (action !== 'done') throw badRequest('That cannot be done from here');
+      if (req.auth?.role !== 'admin' && req.auth?.role !== 'adult') throw forbidden('Only a grown-up can do that');
+      const row = tapJob(item);
+      if (!row) throw notFound('That is no longer waiting');
+      return markJobDone(req, row.id, {}, item.date);
+    },
+  };
 
   // …and the other way: the boiler service marked renewed in Renewals moves the upkeep job on.
   app.services.house = {
@@ -724,5 +750,5 @@ export function registerMaintenance(ctx: HouseCtx): MaintenanceStore {
     return money(rows.reduce((sum, r) => sum + yearlyJobCost(r.typical_cost, r.interval_months), 0));
   };
 
-  return { all, agenda, costs, yearlyCost };
+  return { all, agenda, agendaActions, costs, yearlyCost };
 }

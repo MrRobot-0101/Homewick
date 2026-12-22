@@ -10,6 +10,10 @@ import { useAuth } from '../../lib/auth';
 import { HomeCard, Skeleton } from './parts';
 import { isoDate } from './time';
 import { CollectionNotes } from './CollectionNotes';
+import { PutOutControl } from './PutOutControl';
+import type { Collection } from './binsOut';
+import { isHeld } from '../../lib/outbox';
+import { toastError } from '../../ui';
 
 /** From late afternoon, tomorrow's collection becomes tonight's job. */
 const PUT_OUT_FROM_HOUR = 16;
@@ -49,7 +53,7 @@ function BinChips({ bins }: { bins: BinCollection['bins'] }) {
 
 /** The next bin collection: which bins, and when to put them out. */
 export function BinsCard({ now }: { now: Date }) {
-  const { isAdult } = useAuth();
+  const { isAdult, me } = useAuth();
   const q = useQuery({
     queryKey: ['bins', 'home', 'upcoming', 14],
     queryFn: () => api.get<BinCollection[]>(`/api/bins/upcoming${qs({ days: 14 })}`),
@@ -99,6 +103,7 @@ export function BinsCard({ now }: { now: Date }) {
         </span>
       </div>
       <BinChips bins={next.bins} />
+      <PutOutControl collection={next as Collection} now={now} by={me?.id ?? null} variant="home" onError={(err) => !isHeld(err) && toastError(err)} />
       <CollectionNotes notes={next.notes} />
       {after && (
         <p className="home-bins__then">
