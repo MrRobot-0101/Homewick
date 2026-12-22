@@ -21,11 +21,11 @@ import { SectionSubhead, SettingsSection } from './SettingsSection';
 import { ErrorNote, FormGroup, Notice, Panel, Pill, type Tone } from './components';
 import './devices.css';
 
-const KEY = ['members', 'trusted-devices'] as const;
+export const KEY = ['members', 'trusted-devices'] as const;
 
 /** Requests, answers and removals arrive through the live connection; the check is then only for what does not ("Last used", a request that ran out). */
 const CHECK_LIVE_MS = 60_000;
-const CHECK_MS = 15_000;
+export const CHECK_MS = 15_000;
 
 const TYPE_ICON = { phone: Smartphone, app: Smartphone, tablet: Tablet, computer: Laptop, display: Tv } as const;
 const STATUS: Record<TrustedDevice['status'], { label: string; tone: Tone }> = {
@@ -55,7 +55,8 @@ const WHERE_NOTE = 'A rough guess from the connection. It can be wrong.';
 function useInvalidate() {
   const qc = useQueryClient();
   return () => {
-    qc.invalidateQueries({ queryKey: KEY });
+    // Covers KEY too: whoever asked may have just chosen their first PIN.
+    qc.invalidateQueries({ queryKey: ['members'] });
     qc.invalidateQueries({ queryKey: ['settings', 'display-links'] });
     qc.invalidateQueries({ queryKey: ['activity', 'devices'] });
   };
@@ -217,7 +218,7 @@ function DeviceIcon({ d }: { d: TrustedDevice }) {
   );
 }
 
-function RequestRow({ d, busy, onApprove, onReject }: { d: TrustedDevice; busy: boolean; onApprove: () => void; onReject: () => void }) {
+export function RequestRow({ d, busy, onApprove, onReject }: { d: TrustedDevice; busy: boolean; onApprove: () => void; onReject: () => void }) {
   const device = d.kind === 'display' ? 'A wall display' : d.device;
   // The person first, where there is one; the device always shows too, as a name alone does not say what is asking.
   const person = d.requestedBy && (d.joining ? `${d.requestedBy.name} wants to join as ${d.joining.role === 'adult' ? 'a grown-up' : 'a child'}` : `New device for ${d.requestedBy.name}`);

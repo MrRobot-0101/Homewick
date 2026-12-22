@@ -177,7 +177,15 @@ export class ProviderService {
         this.health(c.row, 'ok', 'Answered');
         return result;
       } catch (err) {
-        const e = err instanceof ProviderError ? err : new ProviderError('server', 'The provider had a problem answering.');
+        // Cut off part-way through reading the answer: stopped by the person, or out of time. Neither comes classified.
+        const e =
+          err instanceof ProviderError
+            ? err
+            : request.signal.aborted
+              ? new ProviderError('aborted', 'Stopped.')
+              : err instanceof Error && err.name === 'TimeoutError'
+                ? new ProviderError('timeout', 'The provider took too long to answer.')
+                : new ProviderError('server', 'The provider had a problem answering.');
         if (e.code === 'aborted') throw e;
         this.health(c.row, e.code === 'rate_limited' || e.code === 'limit_reached' || e.code === 'too_long' ? 'warning' : 'error', e.message);
         if (!e.retryable || streamed || attempt >= retries || request.signal.aborted) throw e;

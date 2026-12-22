@@ -21,6 +21,7 @@ import {
   DEFAULT_PALETTE,
   HOUSEHOLD_LAYOUT_ID,
   isPaletteId,
+  planLayouts,
   widgetAllowed,
   widgetForPanel,
   type AgendaItem,
@@ -79,7 +80,7 @@ import { buildPlan, panelToDrop, sanitizePanels, type Cell, type Row } from './l
 import { nextBins } from './bins';
 import { calendarOverdue, panelsForNow } from './night';
 import { useTimeFormatter } from '../../lib/hooks';
-import { isNightAt, occursOn, useClock, useHour, useToday, useZone } from './time';
+import { dayAt, isNightAt, occursOn, useClock, useHour, useToday, useZone } from './time';
 import { AuxSlot } from './panels/AuxSlot';
 import { BinsPanel } from './panels/Bins';
 import { ChoresPanel } from './panels/Chores';
@@ -110,7 +111,7 @@ const NO_HOLIDAYS: Holiday[] = [];
 
 /**
  * The layout to show now. A display gets its plan for the day from the server (its own layout, or the household
- * default with its time-of-day changes) and switches by its own clock. A preview (`/display?layout=<id>`, from
+ * default with its changes by time of day and kind of day) and switches by its own clock. A preview (`/display?layout=<id>`, from
  * Settings → Wall display) shows one saved layout, with the areas the household switched off left out.
  */
 function useLayoutView(settings: HouseholdSettings | undefined, previewId: string | null): DisplayLayoutView | null {
@@ -121,7 +122,7 @@ function useLayoutView(settings: HouseholdSettings | undefined, previewId: strin
     enabled: Boolean(previewId && previewId !== HOUSEHOLD_LAYOUT_ID),
     staleTime: 60_000,
   });
-  const activeId = useClock((m) => (plan ? activeLayout(plan, clockIn(m, settings?.timezone)).layoutId : ''));
+  const activeId = useClock((m) => (plan ? activeLayout(plan, clockIn(m, settings?.timezone), dayAt(m, settings?.timezone)).layoutId : ''));
   return useMemo(() => {
     if (!settings) return null;
     if (previewId) {
@@ -136,7 +137,7 @@ function useLayoutView(settings: HouseholdSettings | undefined, previewId: strin
       if (layouts.isPending) return null;
     }
     if (!plan) return null;
-    return [plan.base, ...plan.schedule].find((v) => v.layoutId === activeId) ?? plan.base;
+    return planLayouts(plan).find((v) => v.layoutId === activeId) ?? plan.base;
   }, [settings, previewId, layouts.data, layouts.isPending, plan, activeId]);
 }
 
@@ -435,7 +436,7 @@ function DisplayShell() {
   const [params] = useSearchParams();
   const layout = useLayoutView(settings, preview ? params.get('layout') : null);
   // Name the layout in the preview bar once there is more than one to tell apart.
-  const layoutName = preview && layout && (layout.layoutId !== HOUSEHOLD_LAYOUT_ID || (display?.layout?.schedule.length ?? 0) > 0) ? layout.name : null;
+  const layoutName = preview && layout && (layout.layoutId !== HOUSEHOLD_LAYOUT_ID || (display?.layout && planLayouts(display.layout).length > 1)) ? layout.name : null;
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLElement>(null);

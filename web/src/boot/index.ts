@@ -7,8 +7,8 @@
  * has opened Homewick before already has it when the network fails. The page names it twice, in case its first
  * download is lost along with the others; the second copy does nothing if the first one ran.
  *
- * Only a reload will do: a page does not ask again for a script it names, and Safari and older versions of Firefox
- * remember that a module failed.
+ * Only a reload will do: a page does not ask again for a script it names, and most browsers remember that a module
+ * failed.
  * It reloads only once Homewick answers, after a pause that grows with every reload up to five minutes, and never
  * once the app has started, so nothing anybody typed can be lost.
  */

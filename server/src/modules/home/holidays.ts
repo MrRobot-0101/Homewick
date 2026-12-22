@@ -63,6 +63,8 @@ export interface HolidaysService {
   refresh(): Promise<boolean>;
   /** Bank holidays for the household's region from the saved copy only. [] when there is none (never a guess). */
   bankHolidaysSaved(from: IsoDate, to: IsoDate): { date: IsoDate; name: string }[];
+  /** The last day the saved copy can speak for: gov.uk lists whole years. Null when there is no copy. Outside the UK: always. */
+  bankHolidaysKnownTo(): IsoDate | null;
   /** Refresh when the cache is missing or older than a week. */
   refreshIfDue(): Promise<boolean>;
 }
@@ -71,6 +73,7 @@ export function createHolidaysService(app: FastifyInstance): HolidaysService {
   const db = app.db;
   const q = {
     range: db.prepare('SELECT date, title FROM home_bank_holidays WHERE division = ? AND date >= ? AND date <= ? ORDER BY date, title'),
+    last: db.prepare('SELECT MAX(date) AS date FROM home_bank_holidays WHERE division = ?'),
     all: db.prepare('SELECT division, date, title FROM home_bank_holidays ORDER BY division, date, title'),
     insert: db.prepare('INSERT OR IGNORE INTO home_bank_holidays (division, date, title) VALUES (?, ?, ?)'),
     // gov.uk drops old years over time; only replace the window the new document covers and keep older history.
@@ -158,6 +161,16 @@ export function createHolidaysService(app: FastifyInstance): HolidaysService {
         return [];
       }
     },
+    bankHolidaysKnownTo() {
+      try {
+        const s = app.settings.get();
+        if (!isUk(s)) return '9999-12-31';
+        const { date } = q.last.get(divisionOf(s)) as { date: string | null };
+        return date ? `${date.slice(0, 4)}-12-31` : null;
+      } catch {
+        return null;
+      }
+    },
     async between(fromInput, toInput) {
       const from = String(fromInput ?? '').slice(0, 10);
       const to = String(toInput ?? '').slice(0, 10);
@@ -198,7 +211,7 @@ export function registerHolidays(app: FastifyInstance): HolidaysService {
     return service.between(from, to);
   });
 
-  app.services.holidays = { between: (from, to) => service.between(from, to), bankHolidaysSaved: (from, to) => service.bankHolidaysSaved(from, to) };
+  app.services.holidays = { between: (from, to) => service.between(from, to), bankHolidaysSaved: (from, to) => service.bankHolidaysSaved(from, to), bankHolidaysKnownTo: () => service.bankHolidaysKnownTo() };
 
   // Checked daily, fetched weekly: a missed run (server asleep, no network) is retried the next day.
   app.scheduler.every(

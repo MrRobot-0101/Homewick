@@ -13,10 +13,10 @@ Plus pages on Free and fails if such a button is active.
 | Entry point | Where | How |
 |---|---|---|
 | API routes (and Ember tools, which call routes as the person asking) | `core/licensing/index.ts` onRequest gate + `rules.ts` | Longest matching rule wins. Modes: `write` (reading stays allowed: records can be viewed and exported), `all` (integrations: refused entirely), `remove` (refused except `DELETE`, so integrations can always be disconnected), `free` (explicit exemption). 403 `plus_required` with the feature and whether records stay readable |
-| Settings | preHandler on `PATCH /api/settings` | A non-empty time-of-day display schedule needs `displays.scheduledLayouts` |
+| Settings | preHandler on `PATCH /api/settings` | A non-empty time-of-day display schedule, or a layout for school days, weekends or holidays, needs `displays.scheduledLayouts` |
 | Wall display pairing | onRequest gate | Creating a display link beyond the edition's limit needs `displays.multiple` |
 | Paired wall displays | onRequest gate | On Free, every display except the primary one gets 403 `display_paused` (it may still read its licence state, its own status, the live stream and sign out). Pairings are kept |
-| Display schedule | `core/devices.ts` `scheduleIfEntitled` | A saved schedule is kept and ignored without Plus |
+| Display schedule | `core/devices.ts` `scheduleIfEntitled` | A saved schedule, and saved layouts for kinds of day, are kept and ignored without Plus |
 | Background jobs | `app.ts` scheduler → `jobAllowed` | `gcal-sync`, `council-bins`, `discover-refresh`, `discover-sources`, `discover-attraction-prices`, `renewals-price-cap`, `vehicles-prices`, `vehicles-evening`, `vehicles-fuel`, `vehicles-dvla`, `location-leave-now` do not run without their feature. Every other job is listed in `FREE_JOBS` with why it stays on (essential reminders, backups, housekeeping, or a check inside) |
 | Reads that compute or call out | `rules.ts` `COMPUTED` and `all` rules | `GET /api/money/forecast`, `/api/vehicles/:id/plan`, `/api/house/mortgage/parts/:id/estimate`, `/api/admin/ember/providers/:id/models`, EV prices, offer price checks, local events, energy, Google Calendar, Home Assistant, council lookups and travel times need Plus for every method. Vehicle records on Free leave out tonight's charging plan |
 | Route and job audit | `route-audit.json` + test | All 652 API routes (297 need Plus) and 34 jobs, classified; any new or changed route or job fails the test until it is regenerated and reviewed |

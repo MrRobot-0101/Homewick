@@ -88,8 +88,12 @@ function useOverflowWatch(ref: RefObject<HTMLElement>, canShrink: boolean): void
  * Progressive fitting: start at step 0 (the roomiest rendering) and, while the
  * element overflows, move to the next step (a denser one). Resets to step 0
  * whenever `resetKey` or the box size changes. Keep `maxStep` small (≲ 20).
+ *
+ * `snug` is for rows made taller for a finger (see display.css). At each step the tall rows are tried first, then the
+ * usual ones (class `is-snug`), and only if those overflow too does anything give way. So a touch screen always shows
+ * what the same screen without touch would.
  */
-export function useFitSteps<E extends HTMLElement>(maxStep: number, resetKey: string | number): { ref: RefObject<E>; step: number } {
+export function useFitSteps<E extends HTMLElement>(maxStep: number, resetKey: string | number, snug = false): { ref: RefObject<E>; step: number } {
   const ref = useRef<E>(null);
   const epoch = useBoxEpoch(ref);
   const key = `${resetKey}|${epoch}`;
@@ -99,10 +103,16 @@ export function useFitSteps<E extends HTMLElement>(maxStep: number, resetKey: st
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (step < maxStep && overflows(el)) setFit({ key, step: step + 1 });
+    el.classList.remove('is-snug');
+    if (!overflows(el)) return;
+    if (snug) {
+      el.classList.add('is-snug');
+      if (!overflows(el)) return;
+    }
+    if (step < maxStep) setFit({ key, step: step + 1 });
   });
 
-  useOverflowWatch(ref, step < maxStep);
+  useOverflowWatch(ref, snug || step < maxStep);
 
   return { ref, step };
 }

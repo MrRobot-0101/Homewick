@@ -9,7 +9,8 @@
     "build": "vite build && node scripts/precompress.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run src",
+    "test": "npm run test:scripts && vitest run src",
+    "test:scripts": "node --import tsx --test \"scripts/*.test.ts\"",
     "palettes": "tsx scripts/gen-palettes.ts"
   },
   "dependencies": {

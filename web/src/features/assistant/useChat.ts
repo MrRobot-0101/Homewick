@@ -134,9 +134,9 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
           ? [...messages, { id: `local-${++localSeq.current}`, conversationId: conversationId.current ?? '', role: 'assistant', text: draft.text.trim(), actions: draft.actions, createdAt: new Date().toISOString() }]
           : messages;
 
-      const fail = (reason: string) => {
+      const fail = (reason: string, discard = false) => {
         finished = true;
-        setState((s) => ({ ...s, messages: keepPartial(s.messages), phase: 'idle', draft: null, failure: { message: reason, retryText: message } }));
+        setState((s) => ({ ...s, messages: discard ? s.messages : keepPartial(s.messages), phase: 'idle', draft: null, failure: { message: reason, retryText: message } }));
       };
 
       try {
@@ -183,7 +183,7 @@ export function useChat(routeId: ID | null, onAdopt: (id: ID) => void) {
               break;
             }
             case 'error':
-              fail(ev.message || 'Something went wrong on my side.');
+              fail(ev.message || 'Something went wrong on my side.', ev.discard);
               break;
           }
         });

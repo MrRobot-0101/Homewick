@@ -17,7 +17,7 @@
  *   DELETE /api/display/layouts/:id    (admin)    → { ok: true }  (displays using it go back to the household default)
  * The household default layout is not a row: it is `settings.display.panels` (+ `panelSizes`), as before.
  */
-import type { DisplayPanel, ID, IsoDateTime, ModuleKey } from './index.js';
+import type { DisplayPanel, ID, IsoDate, IsoDateTime, ModuleKey, SchoolHoliday } from './index.js';
 
 /** How much room a widget takes. Today: small = the narrow column, medium = the wide column, large = the full width. */
 export type WidgetSize = 'small' | 'medium' | 'large';
@@ -328,6 +328,39 @@ export interface DisplayScheduleEntry {
   layoutId: ID;
 }
 
+/**
+ * The kinds of day a wall display can have its own layout for:
+ * - `weekend`: every Saturday and Sunday.
+ * - `holiday`: a weekday that is a bank holiday or in a school holiday the household entered.
+ * - `school`: any other weekday, as far as the household's dates reach (see `dayKind`).
+ */
+export const DAY_KINDS = ['school', 'weekend', 'holiday'] as const;
+export type DayKind = (typeof DAY_KINDS)[number];
+
+/** A saved layout's id for each kind of day that has its own. A kind left out shows the household default. */
+export type DayLayouts = Partial<Record<DayKind, ID>>;
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** School holidays that are real date ranges (dates are stored as they were typed). */
+const realHolidays = (list: readonly SchoolHoliday[] | undefined): SchoolHoliday[] =>
+  (Array.isArray(list) ? list : []).filter((h) => h && ISO_DAY.test(h.start) && ISO_DAY.test(h.end) && h.start <= h.end);
+
+/** Do the school holidays entered reach as far as `date`? After the last one on the list, nobody can say whether a weekday is a school day. */
+export const schoolDatesReach = (date: IsoDate, schoolHolidays: readonly SchoolHoliday[] | undefined): boolean => realHolidays(schoolHolidays).some((h) => h.end >= date);
+
+/**
+ * What kind of day `date` is, or null when that is not known (the display then keeps its ordinary layout).
+ * `bankHoliday`: whether it is one; null when the bank holiday dates for that day are not there.
+ */
+export function dayKind(date: IsoDate, schoolHolidays: readonly SchoolHoliday[] | undefined, bankHoliday: boolean | null): DayKind | null {
+  if (!ISO_DAY.test(date)) return null;
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  if (weekday === 0 || weekday === 6) return 'weekend';
+  if (bankHoliday || realHolidays(schoolHolidays).some((h) => h.start <= date && date <= h.end)) return 'holiday';
+  return bankHoliday === null || !schoolDatesReach(date, schoolHolidays) ? null : 'school';
+}
+
 /** What a wall display shows, resolved: panels already filtered for the areas it may use. */
 export interface DisplayLayoutView {
   layoutId: ID;
@@ -340,6 +373,11 @@ export interface DisplayLayoutView {
 export interface DisplayLayoutPlan {
   base: DisplayLayoutView;
   schedule: (DisplayLayoutView & { from: string; to: string })[];
+  /**
+   * Layouts that take the base layout's place on certain dates (household dates, yesterday and the two weeks from
+   * today, so a display that loses the server still changes at midnight). Missing: the same layout every day.
+   */
+  days?: (DisplayLayoutView & { dates: IsoDate[] })[];
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -369,13 +407,16 @@ export function clockIn(ms: number, timeZone?: string): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** The layout to show at "HH:mm" `now`. */
-export function activeLayout(plan: DisplayLayoutPlan, now: string): DisplayLayoutView {
-  return plan.schedule.find((s) => inPeriod(now, s.from, s.to)) ?? plan.base;
+/** The layout to show at "HH:mm" `now` on `date` (both household time): a time of day first, then the kind of day, then the base. */
+export function activeLayout(plan: DisplayLayoutPlan, now: string, date?: IsoDate): DisplayLayoutView {
+  return plan.schedule.find((s) => inPeriod(now, s.from, s.to)) ?? (date ? plan.days?.find((d) => d.dates.includes(date)) : undefined) ?? plan.base;
 }
 
-/** Every panel a plan shows at some time of day. */
-export const planPanels = (plan: DisplayLayoutPlan): DisplayPanel[] => [...new Set([plan.base, ...plan.schedule].flatMap((v) => v.panels))];
+/** Every layout a plan can show. */
+export const planLayouts = (plan: DisplayLayoutPlan): DisplayLayoutView[] => [plan.base, ...plan.schedule, ...(plan.days ?? [])];
+
+/** Every panel a plan shows at some time of day, on any day. */
+export const planPanels = (plan: DisplayLayoutPlan): DisplayPanel[] => [...new Set(planLayouts(plan).flatMap((v) => v.panels))];
 
 /** Where a wall display is, as the admin answered when pairing it. It decides what the screen may read beyond its own panels. */
 export type DisplayPlace = 'hallway' | 'kitchen' | 'private';
