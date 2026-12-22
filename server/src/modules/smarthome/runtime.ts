@@ -429,7 +429,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
       const problem =
         state === 'unreachable'
           ? c?.lastFailure === 'untrusted_certificate'
-            ? 'Home Assistant’s certificate is not one this computer trusts. Use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS.'
+            ? 'Home Assistant’s certificate is not one this computer trusts. Use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS. An old certificate with a short key (RSA below 2048 bits) has to be replaced instead.'
             : 'Home Assistant is not answering. Homewick will keep trying — check that it is switched on and that Homewick can reach it.'
           : state === 'bad_token'
             ? 'Home Assistant no longer accepts the access token. An admin needs to create a new one and reconnect. Homewick tries again every twenty minutes.'

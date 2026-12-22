@@ -727,9 +727,18 @@ dates are when the Node.js project stops fixing security problems:
 | 22 | 30 April 2027 |
 | 24 | 30 April 2028 |
 
-Please move before 30 April 2027. First [update Homewick](#nodejs-route) and check that it starts: older releases
-have no ready-made database component for Node.js 24. Then make a backup (**Settings → Backups → Back up now**)
-and run:
+Please move before 30 April 2027. First [update Homewick](#nodejs-route) and check that it starts. Then check that
+this release has a database component ready for Node.js 24:
+
+```sh
+grep '"version"' /opt/homewick/node_modules/better-sqlite3/package.json
+```
+
+The number must start with 12 or higher. **If it starts with 11, stop here and stay on Node.js 22,** even if you
+have the newest release. Homewick 0.9.9 and older are not ready for Node.js 24, and Homewick might not start
+again. Try again after the next release.
+
+If it is 12 or higher, make a backup (**Settings → Backups → Back up now**) and run:
 
 ```sh
 sudo systemctl stop homewick
@@ -750,8 +759,8 @@ before the `apt-get install` line. If you later go back to an older Homewick rel
 
 **One thing that is stricter in Node.js 24,** with or without Docker: it refuses an `https://` address whose
 certificate uses an old, short key (RSA below 2048 bits). A certificate from Tailscale, Caddy or Let's Encrypt is
-fine. If a home device or calendar with its own old certificate stops connecting, give it a new certificate with
-a 2048-bit key.
+fine. If Home Assistant, a home device or a calendar with its own old certificate stops connecting, give it a new
+certificate with a 2048-bit key. Adding the old one with `NODE_EXTRA_CA_CERTS` does not help.
 
 ## Checking it is healthy
 
