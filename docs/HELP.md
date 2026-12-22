@@ -162,14 +162,36 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 
 - **Add an event** with the **+** button, or tap a day and choose **Add
   event**.
-- **Quick Add:** type the whole event in one line, such as "School run every
-  weekday at 8:30am until 12 February". Homewick understands times like
-  "quarter to 8am" and "half past 6pm", and a repeat with an end date. Before
-  you save, it shows the first date and time (**First on**), how it **Repeats**
-  and when it **Stops**. A repeat that starts on a weekday begins on the next
-  one, and "until" ends it on that date. If part of the line can't be acted on
-  (such as "except school holidays"), Homewick highlights it and offers a button:
-  **Add to notes**, or **Set the end** for an end date it could not read.
+- **Quick Add:** type the whole event in one line at the top of the new event
+  form. Homewick fills in the form below as you type. For example:
+  - "Dentist for Sam Tuesday 3:30pm at the health centre"
+  - "Swimming every Thursday 4pm to 5"
+  - "Half term 15 Feb to 19 Feb"
+  - "School run every weekday at 8:30am until 12 February"
+- **Check it before you save.** Homewick lists what it understood: when, how it
+  **Repeats**, when it **Stops**, who and where. Nothing is saved until you
+  press **Add event**. Enter in the Quick Add box takes you to this list.
+  - Where words can mean two things, it picks one and says so. "3:30" is read as
+    the afternoon, "3/4" as 3 April, and "next Friday" as the Friday of next
+    week.
+  - If part of the line can't be used (such as "except school holidays", or
+    "every 3 weeks"), Homewick highlights it and offers a button to the right
+    field.
+- **What Quick Add knows:**
+  - **Days:** dates, weekdays, "tomorrow", "in 2 weeks", "Tuesday week", and
+    first and last days such as "Friday to Sunday".
+  - **Times:** "3pm", "15:30", "quarter to 8am", "noon", "7pm to 9", "for 45
+    minutes". A day with no time is an all-day event.
+  - **Repeats:** every day, weekday, week, two weeks, month or year, on one or
+    more weekdays, "until" a date, or "10 times".
+  - **People:** "for Sam and Mia" picks them under **Who's going**. So does "for
+    me" or "for the kids". If two people share a name, you choose.
+  - **Places:** "at" and a place fills in **Where**.
+- **Quick Add is private.** Plain rules on your own device read the line. No AI
+  is used, and nothing is sent anywhere until you add the event. Times are the
+  time at home, from the time zone in **Settings → Household**, even if your
+  phone is set to another one. The form then shows this device's time as well,
+  and says so.
 - **Filters:** the busiest categories sit in a row above the calendar. The rest
   are behind **Filters**, which shows how many are on, for example **Filters
   (2)**. **Reset** clears them all.
