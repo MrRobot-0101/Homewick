@@ -550,7 +550,8 @@ migrations only add indexes, which Homewick builds itself when it starts. As the
 3. Only then does it update the database. If the backup cannot be made (for example, the backup disk is full),
    Homewick **does not start and does not touch the data**. `docker compose logs homewick` says why; Docker
    keeps trying again, so fixing the cause (freeing some space) is enough, or go back to the version you had
-   (below).
+   (below). If the log says the database copy failed its integrity check, freeing space does not help: see
+   [If the database fails its check](BACKUP.md#if-the-database-fails-its-check).
 4. Admins see a one-time **Updated to 0.5** card on Today, linking to what's new and saying when a backup was
    made first.
 

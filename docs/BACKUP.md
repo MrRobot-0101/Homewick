@@ -120,7 +120,7 @@ holds `compose.yaml`, stop Homewick, copy the data folder first (see
 
 ```sh
 docker compose stop homewick
-docker compose run --rm --no-deps homewick node -e 'const D = require("better-sqlite3"); const db = new D("/data/homewick.db"); db.exec("REINDEX"); console.log(db.pragma("integrity_check", { simple: true }))'
+docker compose run --rm --no-deps homewick node -e 'const D = require("better-sqlite3"); const db = new D("/data/homewick.db", { fileMustExist: true }); db.exec("REINDEX"); console.log(db.pragma("integrity_check", { simple: true }))'
 ```
 
 With Node.js:
@@ -128,8 +128,12 @@ With Node.js:
 ```sh
 sudo systemctl stop homewick
 cd /opt/homewick/server
-sudo -u homewick node -e 'const D = require("better-sqlite3"); const db = new D("/var/lib/homewick/data/homewick.db"); db.exec("REINDEX"); console.log(db.pragma("integrity_check", { simple: true }))'
+sudo -u homewick node -e 'const D = require("better-sqlite3"); const db = new D("/var/lib/homewick/data/homewick.db", { fileMustExist: true }); db.exec("REINDEX"); console.log(db.pragma("integrity_check", { simple: true }))'
 ```
+
+If the message names `hearth.db`, write `hearth.db` in place of `homewick.db` in
+the command. If the command says it is `unable to open database file`, nothing
+was changed: check the folder and file name in it.
 
 If it prints `ok`, start Homewick again and press **Back up now**. If it prints
 anything else, or the message was a different one, restore your newest good
