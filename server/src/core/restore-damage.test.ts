@@ -579,7 +579,7 @@ describe('restoring from Settings on a self-hosted server', () => {
     };
     const old = make('rollback-old', 8);
     const newer = [make('rollback-a', 6), make('rollback-b', 0)];
-    expect((await app.inject({ method: 'PUT', url: '/api/admin/backups/settings', headers: { cookie }, payload: { enabled: false } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/api/admin/backups/settings', headers: { cookie }, payload: { enabled: false, parentPin: TEST_PIN } })).statusCode).toBe(200);
     stageRestore(dataDir, NAME, { id: adminId, name: 'Sam' });
     await backupControl(app).tick();
     expect(fs.existsSync(old)).toBe(true);
