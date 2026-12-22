@@ -28,7 +28,8 @@
 **Ember**
 
 - **A child's whole reply is checked before any of it is shown**, including what Ember did for them.
-- **A reply stops part-way** if the person's role changes or they are signed out.
+- **A reply stops part-way** if the person's role changes or they are signed out. Until now Ember finished the reply it had
+  started. This is a security fix, so please update soon.
 - **AI services that can't send an answer bit by bit** now work too.
 
 **Bin days**
