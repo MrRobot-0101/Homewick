@@ -241,8 +241,21 @@ describe('what an admin is told', () => {
     expect(security({ security: false })).toBe('unknown');
     expect(security({ security: false, securityVersion: '0.9.10' })).toBe('yes');
     expect(security({ security: false, securityVersion: '0.9.10' }, '0.9.10')).toBe('no');
+    // An older fix this server already has says nothing about 0.9.12 itself.
+    expect(security({ securityVersion: '0.9.10' }, '0.9.11')).toBe('unknown');
+    expect(security({ security: 'true', securityVersion: '0.9.10' }, '0.9.11')).toBe('unknown');
+    expect(security({ security: null, securityVersion: '0.9.10' }, '0.9.11')).toBe('unknown');
+    expect(security({ securityVersion: '0.9.10' })).toBe('yes');
     expect(security({ securityVersion: '0.9.13' })).toBe('unknown');
     expect(security({ securityVersion: 'soon' })).toBe('unknown');
+  });
+
+  it('still knows the website did not say once the answer has been saved', async () => {
+    const t = await household();
+    answer = () => Response.json({ applicationVersion: NEWER, securityVersion: '0.0.1' });
+    await looked(t);
+    expect(readUpdateCheck(t.app.db).latest).toMatchObject({ version: NEWER, security: null, securityVersion: '0.0.1' });
+    expect((await status(t)).update).toMatchObject({ version: NEWER, security: 'unknown' });
   });
 
   it('shows the Docker command only where it is the right one', () => {

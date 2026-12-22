@@ -17,7 +17,7 @@
  * The file (all but `applicationVersion` may be missing):
  *
  *   applicationVersion  the newest released version, "0.9.12"
- *   security            true when that version fixes a security problem
+ *   security            true when that version fixes a security problem, false when it does not
  *   securityVersion     the newest version that fixed one, so a home several versions behind is told too
  *   summary             a sentence or two about what changed
  *
@@ -54,7 +54,8 @@ const RELEASED = /^(0|[1-9]\d{0,3})(\.(0|[1-9]\d{0,3})){1,2}$/;
 /** What the version file said, once cleaned. */
 export interface PublishedVersion {
   version: string;
-  security: boolean;
+  /** null: the file does not say. */
+  security: boolean | null;
   securityVersion: string | null;
   summary: string | null;
 }
@@ -100,7 +101,7 @@ export function cleanPublished(value: unknown): PublishedVersion | null {
   const sec = v.securityVersion;
   // A security fix newer than the newest version makes no sense: ignored.
   const securityVersion = typeof sec === 'string' && RELEASED.test(sec) && (compareVersions(sec, version) ?? 1) <= 0 ? sec : null;
-  return { version, security: v.security === true, securityVersion, summary: cleanSummary(v.summary) };
+  return { version, security: typeof v.security === 'boolean' ? v.security : null, securityVersion, summary: cleanSummary(v.summary) };
 }
 
 /** What to tell someone running `running`, or null when there is nothing newer (or the file is behind). */
@@ -109,8 +110,8 @@ export function availableUpdate(latest: PublishedVersion | null, running: string
   const missesFix = latest.securityVersion ? (compareVersions(latest.securityVersion, running) ?? 0) > 0 : null;
   return {
     version: latest.version,
-    // `security` alone is about the newest version only. Not being marked is not the same as "no security fixes".
-    security: latest.security || missesFix ? 'yes' : missesFix === false ? 'no' : 'unknown',
+    // "No" needs both: `security` is about the newest version only, and `securityVersion` may be left over from before it.
+    security: latest.security === true || missesFix ? 'yes' : latest.security === false && missesFix === false ? 'no' : 'unknown',
     summary: latest.summary,
     notesUrl: releaseNotesUrl(latest.version),
     guideUrl: `https://github.com/MrRobot-0101/Homewick/blob/v${latest.version}/docs/INSTALL.md#updating`,

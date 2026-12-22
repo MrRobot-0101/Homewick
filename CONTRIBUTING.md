@@ -71,7 +71,8 @@ After a stable release, update the website's public `version.json`. Homes that c
 (`server/src/core/update-check.ts`), and are told nothing until it changes:
 
 - `applicationVersion`: the version just released, for example `0.9.12`. Never a pre-release.
-- `security`: `true` if that version fixes a security problem, otherwise `false`.
+- `security`: `true` if that version fixes a security problem, otherwise `false`. Set it every time: if it is missing,
+  homes are told to look at what's new.
 - `securityVersion`: the newest version that fixed one. Keep it when a later release fixes none, so homes several
   versions behind are still told.
 - `summary`: one or two plain sentences about what changed (up to 300 characters).
