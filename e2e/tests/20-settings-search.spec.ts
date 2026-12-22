@@ -68,6 +68,39 @@ test('with the keyboard: type an everyday word, choose a result, and land on the
   await expect(page.getByRole('status').filter({ hasText: 'No settings found' })).toBeAttached();
 });
 
+for (const from of ['the box', 'a result']) {
+  test(`holding Enter in ${from} opens the setting but does not press its switch`, async ({ server, newDevice }) => {
+    const { page } = await newDevice();
+    await setUpHousehold(page, server, madeUpPerson());
+    const saved: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().endsWith('/api/notifications/prefs')) saved.push(r.postData() ?? '');
+    });
+    await page.goto('/settings/profile');
+    const trips = page.getByRole('switch', { name: 'Trips', exact: true });
+    await box(page).fill('trips');
+    await expect(results(page).first()).toHaveAccessibleName('Trips in Notifications');
+    await (from === 'the box' ? box(page) : results(page).first()).focus();
+
+    // Playwright sends the second and later "down" of a key as repeats, as a keyboard does while the key is held.
+    await page.keyboard.down('Enter');
+    // Once with a repeat while the page is still opening (it must not call off the jump), once only after landing.
+    if (from === 'a result') await page.keyboard.down('Enter');
+    await expect(trips).toBeFocused();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    // Time for a change to have been saved.
+    await page.waitForTimeout(500);
+    expect(saved).toEqual([]);
+    await expect(trips).toHaveAttribute('aria-checked', 'true');
+
+    // Once the key has been let go, Enter presses the switch as usual.
+    await page.keyboard.press('Enter');
+    await expect(trips).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(() => saved.length).toBe(1);
+  });
+}
+
 test('on a phone: a result opens its page at the setting, and Back returns to the results', async ({ server, newDevice }) => {
   const { page } = await newDevice({ touch: true });
   await page.setViewportSize({ width: 390, height: 844 });

@@ -29,25 +29,41 @@ export interface FoundSetting {
 }
 
 interface Candidate extends FoundSetting {
-  title: string[];
-  words: string[];
+  title: Word[];
+  words: Word[];
   /** The section's own name and description: they narrow a search ("backup passphrase"), but never match by themselves. */
-  context: string[];
+  context: Word[];
 }
 
-/** Words as they are compared: lower case, no accents or apostrophes, and no plural "s" ("bins" finds "bin"). */
-export function wordsOf(text: string): string[] {
+interface Word {
+  /** As written, but in lower case and without accents or apostrophes. */
+  raw: string;
+  /** The same for one and for many: "bin" and "bins", "category" and "categories", "box" and "boxes". */
+  stem: string;
+}
+
+/** Not always a real word ("movie" and "movies" are both "movy"): only ever compared with other stems. */
+const stemOf = (w: string) =>
+  w.length > 3
+    ? w
+        .replace(/(ss|x|ch|sh)es$/, '$1')
+        .replace(/([^s])s$/, '$1')
+        .replace(/(..)ie$/, '$1y')
+    : w;
+
+/** The words of a text, ready to compare. */
+export function wordsOf(text: string): Word[] {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f'’]/g, '')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
-    .map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+    .map((raw) => ({ raw, stem: stemOf(raw) }));
 }
 
 /** Left out of a search that has other words in it: "how do I turn on dark mode" looks for "dark mode". */
-const FILLER = new Set(wordsOf('a an the my our your i we me to in on off of for and or is it how do does can where what which when turn switch set change setting settings make with please'));
+const FILLER = new Set(wordsOf('a an the my our your i we me to in on off of for and or is it how do does can where what which when turn switch set change setting settings make with please').map((w) => w.stem));
 
 const mayUse = (who: SectionAccess | undefined, p: Searcher) => who === undefined || who === 'everyone' || (who === 'admin' ? p.isAdmin : p.isAdult);
 
@@ -88,30 +104,34 @@ export function searchable(p: Searcher): Candidate[] {
   });
 }
 
+const same = (a: Word, b: Word) => a.stem === b.stem;
+/** Compared as written too, so that "categori" is on its way to "categories". */
+const starts = (w: Word, typed: Word) => w.raw.startsWith(typed.raw) || w.stem.startsWith(typed.stem);
+
 /** How well one typed word fits: the whole word beats the start of one, and the name beats the other words for it. */
-function fit(word: string, c: Candidate): number {
-  if (c.title.includes(word)) return 10;
-  if (c.words.includes(word)) return 7;
-  if (c.title.some((w) => w.startsWith(word))) return 6;
-  if (c.words.some((w) => w.startsWith(word))) return 4;
+function fit(word: Word, c: Candidate): number {
+  if (c.title.some((w) => same(w, word))) return 10;
+  if (c.words.some((w) => same(w, word))) return 7;
+  if (c.title.some((w) => starts(w, word))) return 6;
+  if (c.words.some((w) => starts(w, word))) return 4;
   return 0;
 }
 
 /** The settings that match every word typed, best first; ties keep the order of the menu. */
 export function searchSettings(text: string, p: Searcher): FoundSetting[] {
   const typed = wordsOf(text);
-  const meant = typed.filter((w) => !FILLER.has(w));
+  const meant = typed.filter((w) => !FILLER.has(w.stem));
   const words = meant.length ? meant : typed;
   if (words.length === 0) return [];
   const hits: { c: Candidate; score: number }[] = [];
   for (const c of searchable(p)) {
     const fits = words.map((w) => fit(w, c));
     if (!fits.some(Boolean)) continue;
-    if (!words.every((w, i) => fits[i] || c.context.some((x) => x.startsWith(w)))) continue;
+    if (!words.every((w, i) => fits[i] || c.context.some((x) => starts(x, w)))) continue;
     // A name that is just what was typed comes before a longer one that has it somewhere.
-    const whole = c.title.length === words.length && words.every((w) => c.title.includes(w));
+    const whole = c.title.length === words.length && words.every((w) => c.title.some((t) => same(t, w)));
     // Between equals: the section, then the settings in a section about it, then the rest ("bins": Bin days, Your bins, Bin night).
-    const home = c.setting === undefined ? 1 : words.some((w) => c.context.includes(w)) ? 0.5 : 0;
+    const home = c.setting === undefined ? 1 : words.some((w) => c.context.some((x) => same(x, w))) ? 0.5 : 0;
     hits.push({ c, score: fits.reduce((a, b) => a + b, 0) / words.length + (whole ? 5 : 0) + home });
   }
   return hits.sort((a, b) => b.score - a.score).map(({ c }) => ({ key: c.key, section: c.section, setting: c.setting, to: c.to, at: c.at }));

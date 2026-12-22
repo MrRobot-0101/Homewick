@@ -87,6 +87,22 @@ export function useJumpToSetting() {
       for (const e of DOING) window.removeEventListener(e, stop, true);
     }
 
+    // Enter chose the result and may still be down. Its repeats must not press the switch that gets the focus, nor count
+    // as doing something else (so this listens before `stop` does).
+    const heldEnter = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter') return;
+      if (e.type === 'keydown' && e.repeat) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      } else released();
+    };
+    const released = () => {
+      window.removeEventListener('keydown', heldEnter, true);
+      window.removeEventListener('keyup', heldEnter, true);
+    };
+    window.addEventListener('keydown', heldEnter, true);
+    window.addEventListener('keyup', heldEnter, true);
+
     for (const e of DOING) window.addEventListener(e, stop, { capture: true, passive: true });
     show();
     const title = page.querySelector<HTMLElement>('.set-page__titles h1');
@@ -94,6 +110,7 @@ export function useJumpToSetting() {
     if (names.length) watch.observe(page, { childList: true, subtree: true });
     return () => {
       stop();
+      released();
       window.clearTimeout(fade);
       unmark();
     };

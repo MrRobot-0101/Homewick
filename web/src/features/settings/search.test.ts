@@ -72,6 +72,20 @@ describe('finding a setting', () => {
     expect(names('passphrasé')).toEqual(names('passphrase'));
   });
 
+  it('takes one and many for the same word, also while it is being typed', () => {
+    for (const text of ['category', 'categories', 'categori', 'event category', 'EVENT CATEGORIES']) expect(names(text), text).toContain('Event categories');
+    expect(names('category')[0]).toBe('Event categories');
+    expect(names('allergy')).toContain('Ember AI: Privacy and memory');
+    expect(names('grocery')).toContain('Areas of Homewick: Lists');
+    expect(names('birthday')).toEqual(names('birthdays'));
+    expect(names('memories')).toContain('Ember: What Ember remembers');
+    expect([...names('todo')].sort()).toEqual(['Areas of Homewick: Lists', 'Notifications: List changes', 'Wall display: Pinned lists']);
+    for (const [one, many] of [['memory', 'memories'], ['hobby', 'hobbies'], ['address', 'addresses'], ['box', 'boxes'], ['movie', 'movies'], ['pie', 'pies']]) {
+      expect(wordsOf(one!)[0]!.stem, many).toBe(wordsOf(many!)[0]!.stem);
+      expect(names(one!), many).toEqual(names(many!));
+    }
+  });
+
   it('needs every word to fit, and the section’s name helps to narrow it', () => {
     expect(names('backup passphrase')).toEqual(['Backups: Protect backups with a passphrase']);
     expect(names('wall display dark')[0]).toBe('Wall display: Light or dark');

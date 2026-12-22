@@ -183,7 +183,7 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
       { title: 'Dinner panel shows tomorrow from', words: 'meals tea time evening screen' },
       { title: 'Layouts', words: 'panels arrange screen widgets order size what it shows weather' },
       { title: 'Times of day', words: 'schedule scheduled layout morning evening change automatically screen', feature: 'displays.scheduledLayouts' },
-      { title: 'Pinned lists', words: 'shopping to-do screen show' },
+      { title: 'Pinned lists', words: 'shopping to-do todo screen show' },
     ],
   },
   devices: {
@@ -291,7 +291,7 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
 
 /** Other words for the switches in "Areas of Homewick", by area. */
 export const AREA_WORDS: Record<string, string> = {
-  lists: 'shopping to-do groceries',
+  lists: 'shopping to-do todo groceries',
   chores: 'jobs housework tasks pocket money',
   meals: 'food dinner recipes cooking',
   occasions: 'birthdays gifts presents christmas',
@@ -313,7 +313,7 @@ export const NOTIFICATION_WORDS: Record<string, string> = {
   binReminders: 'bins rubbish recycling put out evening',
   choreReminders: 'jobs housework',
   dailyDigest: 'digest morning today time',
-  listChanges: 'shopping to-do added',
+  listChanges: 'shopping to-do todo added',
   leaveNowReminders: 'travel traffic late departure',
   placeReminders: 'arrive leave location',
   assistantBriefings: 'morning evening summary ai',
