@@ -595,7 +595,7 @@ Docker keeps the version you had before each update. Nothing removes it for you,
 versions add up: roughly 150 MB for each update, or 500 MB with the council helper. If the card fills up,
 Homewick can no longer make its nightly backup, and it does not start a new version without one.
 
-Every few updates, once you have seen that the new version works (**Settings → About**), run:
+Every few updates, once you have seen that the new version works (**Settings → About Homewick**), run:
 
 ```sh
 docker image prune --filter label=org.opencontainers.image.title=Homewick
