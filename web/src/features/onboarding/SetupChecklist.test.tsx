@@ -62,6 +62,7 @@ describe('the checklist on Today', () => {
     const http = html(state(list()));
     expect(http).toContain('0 of 5 done');
     expect(http).toContain('Set up an https address');
+    expect(http).toContain('Others on your network could read PINs and sign-ins');
     expect(http).not.toContain('Skip Notifications');
     expect(http).not.toContain('Skip Homewick on your phone');
     browser(true);

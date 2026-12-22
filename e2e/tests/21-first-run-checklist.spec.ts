@@ -73,6 +73,20 @@ test('hiding the checklist hides it for good, and the full guide stays in Settin
   await expect(page.getByText(/^Step 1 of/)).toBeVisible();
 });
 
+test('on plain http the checklist says why it matters, and hiding it leaves the warning about the address', async ({ server, newDevice }) => {
+  const { page } = await newDevice();
+  await page.setViewportSize({ width: 390, height: 844 });
+  // What a browser answers at an http address that is not this computer's own.
+  await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
+  await setUpHousehold(page, server, madeUpPerson());
+  const list = checklist(page);
+  await expect(list).toContainText('Others on your network could read PINs and sign-ins');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await list.getByRole('button', { name: 'Hide this' }).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.locator('.app-nudge')).toContainText("This address isn't secure (http)");
+});
+
 test('opening Homewick as an installed app on a phone ticks that off', async ({ server, newDevice }) => {
   const { page } = await newDevice();
   await page.addInitScript(() => {

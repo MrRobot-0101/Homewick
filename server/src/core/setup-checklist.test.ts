@@ -66,6 +66,18 @@ describe('a new household', () => {
     expect(at(await get(), 'family')).toBe('done');
   });
 
+  it('does not count a link the admin made to sign in on their own phone as inviting anyone', async () => {
+    const link = async (memberId: string) => expect((await t.api('POST', '/api/auth/invites', { memberId, parentPin: TEST_PIN })).status).toBe(200);
+    await link(t.admin.id);
+    expect(at(await get(), 'family')).toBe('todo');
+    t.app.db.prepare('UPDATE invites SET used_at = ?').run(new Date().toISOString());
+    expect(at(await get(), 'family')).toBe('todo');
+
+    const { member: kid } = await t.addMember({ name: 'Kid', role: 'child' });
+    await link(kid.id);
+    expect(at(await get(), 'family')).toBe('done');
+  });
+
   it('keeps notifications and the phone app to the admin they belong to', async () => {
     const other = await t.addMember({ name: 'Sam', role: 'admin' });
     await subscribe(t.cookie, 'https://fcm.googleapis.com/fcm/send/morgan');

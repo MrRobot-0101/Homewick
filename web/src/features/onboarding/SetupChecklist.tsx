@@ -15,7 +15,7 @@ const ITEMS: Record<SetupItemId, { title: string; hint: string; to: string; icon
   home: { title: 'Home and weather', hint: 'Set where home is', to: '/settings/household', icon: House },
   bins: { title: 'Bin days', hint: 'Which bins go out, and when', to: '/settings/bins', icon: Trash2 },
   family: { title: 'Invite your family', hint: 'Send a link or a QR code', to: '/settings/family', icon: Users },
-  https: { title: 'Set up an https address', hint: 'Phones need it for the app and notifications', to: '/settings/about/install', icon: LockOpen },
+  https: { title: 'Set up an https address', hint: 'Others on your network could read PINs and sign-ins. Phones need it too.', to: '/settings/about/install', icon: LockOpen },
   install: { title: 'Homewick on your phone', hint: 'Add it, then open it from its icon', to: '/settings/about/install', icon: Smartphone },
   notifications: { title: 'Notifications', hint: 'Reminders on your devices', to: '/settings/notifications', icon: BellRing },
   display: { title: 'Wall display', hint: 'Pair a screen for everyone', to: '/settings/display', icon: Tv },
@@ -50,7 +50,8 @@ export function SetupChecklist({ list }: { list: SetupItem[] }) {
   }, [noteInstalled, qc]);
 
   const hide = () => {
-    snoozeNudges(['https', 'install', 'notifications']);
+    // Not https: that card is a warning about PINs, and hiding a to-do list is not an answer to it.
+    snoozeNudges(['install', 'notifications']);
     update.mutate({ dismissed: true }, { onSuccess: () => toast('Hidden. Everything on it is in Settings.') });
   };
   const skip = (id: SetupItemId) => {

@@ -159,10 +159,10 @@ export function registerOnboarding(app: FastifyInstance): void {
       case 'bins':
         return has('home_bins');
       case 'family':
-        // Somebody else can sign in, or has been sent an invitation that still works.
+        // Somebody else can sign in, or has been sent an invitation that still works. A link this admin made for a phone of their own is neither.
         return (
           !!app.db.prepare('SELECT 1 FROM members WHERE id <> ? AND pin_hash IS NOT NULL LIMIT 1').get(memberId) ||
-          !!app.db.prepare("SELECT 1 FROM invites WHERE kind = 'invite' AND (used_at IS NOT NULL OR expires_at > ?) LIMIT 1").get(nowIso())
+          !!app.db.prepare("SELECT 1 FROM invites WHERE kind = 'invite' AND (member_id IS NULL OR member_id <> ?) AND (used_at IS NOT NULL OR expires_at > ?) LIMIT 1").get(memberId, nowIso())
         );
       case 'install':
         return list.installedBy.includes(memberId);
