@@ -199,7 +199,11 @@ If you have been using http and move to `https://`:
 1. Open Homewick at the new address and approve your devices there.
 2. In **Settings → Trusted devices**, remove the devices approved before the
    move, wall displays included (the list shows when each was approved). Until
-   then, a sign-in copied earlier could still work.
+   then, a sign-in copied earlier could still work. If only `http` changed to
+   `https` and the name stayed the same, browsers keep their old approval:
+   remove those devices too and approve them again. A device cannot remove
+   itself, so do your own from another admin's device, or from a second device
+   of yours.
 3. Ask everyone to choose a new PIN (Settings → Me → PIN).
 4. Close the plain address if nothing needs it: see the `ports:` notes in
    `compose.yaml`.
