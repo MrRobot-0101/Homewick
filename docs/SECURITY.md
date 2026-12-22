@@ -173,6 +173,10 @@ credential. It shows the dashboard for the display settings it was paired to.
 Nobody can sign in on it; it cannot see the family list (it gets names and
 avatars for what it shows, never birthdays), approve anything,
 change settings, or reach grown-ups-only areas, private settings or API keys.
+It is not sent the notes the family writes on events, trips, pets, the bucket
+list, lists, bins, meals, food in the kitchen or photo albums. The emergency
+page is the exception: a display can read the note beside a number unless the
+number is marked for grown-ups only.
 People can still confirm a single action on it with their own PIN (step-up),
 which an admin can switch off per display. Removing it in Trusted devices, or
 removing its settings in **Settings → Wall display** (which needs the admin's

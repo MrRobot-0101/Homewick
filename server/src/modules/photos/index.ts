@@ -300,6 +300,8 @@ const mod: HomewickModule = {
     const limit = createLimiter(PROCESS_CONCURRENCY);
     const timezone = () => app.settings.get().timezone;
     const quota = storageQuota(app);
+    /** Visitors may be near a wall display: it is not sent what the family wrote about an album. */
+    const forWall = (req: FastifyRequest, album: Album): Album => (req.auth?.role === 'display' ? { ...album, description: '' } : album);
     const viewerOf = (req: FastifyRequest): Viewer => ({ role: req.auth!.role, memberId: req.auth!.memberId });
 
     const albumRow = (id: string): AlbumRow | undefined => db.prepare(`${ALBUM_SELECT} WHERE a.id = ?`).get(id) as AlbumRow | undefined;
@@ -357,7 +359,7 @@ const mod: HomewickModule = {
       return rows
         .map((r) => ({ r, k: key(r) }))
         .sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : a.r.created_at < b.r.created_at ? 1 : a.r.created_at > b.r.created_at ? -1 : 0))
-        .map((x) => toAlbum(x.r));
+        .map((x) => forWall(req, toAlbum(x.r)));
     });
 
     app.post('/api/albums', async (req): Promise<Album> => {
@@ -390,7 +392,7 @@ const mod: HomewickModule = {
 
     app.get<{ Params: { id: string } }>('/api/albums/:id', async (req): Promise<AlbumWithPhotos> => {
       const album = mustAlbum(req, req.params.id);
-      return { ...toAlbum(album), photos: albumPhotos(album.id).map(toPhoto) };
+      return { ...forWall(req, toAlbum(album)), photos: albumPhotos(album.id).map(toPhoto) };
     });
 
     app.patch<{ Params: { id: string } }>('/api/albums/:id', async (req): Promise<Album> => {

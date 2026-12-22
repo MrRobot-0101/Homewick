@@ -8,6 +8,7 @@ import type { AgendaItem, DateKind, ExpiryState, ID, InventoryItem, IsoDate, Sto
 import type { Migration } from '../../core/types.js';
 import { addDays, badRequest, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { storageLife } from './data.js';
+import { isDisplay, quietStock } from './prefs.js';
 import type { MealsState } from './state.js';
 import { canonUnit, toBase } from './units.js';
 
@@ -250,7 +251,8 @@ export function registerInventory(app: FastifyInstance, state: MealsState): Inve
   app.get('/api/meals/inventory', async (req): Promise<InventoryItem[]> => {
     const { place } = req.query as { place?: string };
     if (place && !(PLACES as string[]).includes(place)) throw badRequest('place must be freezer, fridge or cupboard');
-    return all().filter((i) => !place || i.place === place);
+    const found = all().filter((i) => !place || i.place === place);
+    return isDisplay(req) ? found.map(quietStock) : found;
   });
 
   app.get('/api/meals/inventory/suggest-date', async (req): Promise<StorageSuggestion | null> => {
