@@ -109,11 +109,12 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
   },
 
   /* ───────── Family and home ───────── */
-  setup: { words: 'wizard guide getting started first steps set up onboarding', settings: [] },
+  setup: { words: 'checklist wizard guide getting started first steps set up onboarding', settings: [] },
   family: {
     words: 'members people users children kids parents relatives',
     settings: [
       { title: 'People', words: 'add person member child kid adult grown-up user role admin edit remove reset pin birthday', who: 'admin' },
+      { title: 'Add a grown-up', at: 'People', words: 'new adult husband wife partner parent grandparent nan phone link qr code join approve', who: 'admin' },
       { title: 'Children need a PIN too', words: 'kids passcode sign in signing in login security', who: 'admin' },
       { title: 'Invite a phone', words: 'invitation link qr code new phone join someone new add device', who: 'admin' },
     ],
@@ -183,11 +184,12 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
       { title: 'Dinner panel shows tomorrow from', words: 'meals tea time evening screen' },
       { title: 'Layouts', words: 'panels arrange screen widgets order size what it shows weather' },
       { title: 'Times of day', words: 'schedule scheduled layout morning evening change automatically screen', feature: 'displays.scheduledLayouts' },
+      { title: 'School days, weekends and holidays', words: 'schedule scheduled layout half term inset bank holiday saturday sunday change automatically screen', feature: 'displays.scheduledLayouts' },
       { title: 'Pinned lists', words: 'shopping to-do todo screen show' },
     ],
   },
   devices: {
-    words: 'phones tablets computers browsers allow new device waiting',
+    words: 'phones tablets computers browsers allow approve new device waiting',
     settings: [
       { title: 'Signed-in devices', words: 'phones tablets sessions sign out who is signed in lost phone' },
       { title: 'Recent device activity', words: 'history log security new sign in' },

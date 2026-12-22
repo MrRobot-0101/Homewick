@@ -62,6 +62,8 @@ describe('finding a setting', () => {
     expect(names('rubbish')).toContain('Bin days');
     expect(names('wifi password')).toEqual([]);
     expect(names('postc')).toEqual(['Household: Where home is']);
+    expect(names('add grown-up')[0]).toBe('Family: Add a grown-up');
+    expect(names('checklist')).toEqual(['Finish setting up']);
   });
 
   it('looks past filler words, plurals, capitals, accents and apostrophes', () => {
@@ -131,6 +133,8 @@ describe('only what a person may use', () => {
     const free = { ...admin, entitled: () => false };
     expect(names('times of day')[0]).toBe('Wall display: Times of day');
     expect(names('times of day', free)).not.toContain('Wall display: Times of day');
+    expect(names('weekend layout')).toContain('Wall display: School days, weekends and holidays');
+    expect(names('weekend layout', free)).toEqual([]);
     expect(all(free)).not.toContain('bins:Bin days from your council');
     expect(all(free)).toContain('bins:Your bins');
   });
