@@ -104,3 +104,53 @@ test('turning the wrong phone down lets the right person choose a new PIN', asyn
   await expect(todayGreeting(phone.page)).toBeVisible({ timeout: 30_000 });
   await expect(admin.page.getByRole('dialog', { name: 'Ines is in' })).toBeVisible({ timeout: 15_000 });
 });
+
+// Some proxies hold back or drop the live stream. The admin's page then learns only what it asks for.
+for (const ending of ['turned down', 'cancelled'] as const) {
+  test(`without live updates, a new link after a request is ${ending} still has the right person choose a new PIN`, async ({ server, newDevice }) => {
+    const person = madeUpPerson();
+    const admin = await newDevice();
+    await admin.page.route('**/api/stream', (route) => route.abort());
+    await setUpHousehold(admin.page, server, person);
+    const link = await addGrownUp(admin.page, person);
+
+    const stranger = await newDevice();
+    await openLink(stranger, link, PIN);
+    const screen = admin.page.getByRole('dialog', { name: 'Sign Ines in' });
+    await expect(screen.getByRole('status')).toHaveText('Ines is waiting for you to approve this device.');
+    if (ending === 'turned down') {
+      await screen.getByRole('button', { name: 'Turn down' }).click();
+      await confirmWithPin(admin.page, /^Turn down /, person.pin, 'Turn down');
+      await expect(screen.getByRole('status')).toContainText('That device was turned down.');
+    } else {
+      await stranger.page.getByRole('button', { name: 'Cancel the request' }).click();
+      await expect(screen.getByRole('status')).toContainText('That request is no longer waiting.');
+    }
+
+    await screen.getByRole('button', { name: 'Make a new link' }).click();
+    await confirmWithPin(admin.page, 'Make a new link for Ines?', person.pin, 'Make the link');
+    await expect(screen.getByRole('status')).toHaveText('Waiting for Ines to open the link…');
+    const phone = await newDevice();
+    await phone.page.goto(await screen.getByLabel('Link').inputValue());
+    await expect(phone.page.getByLabel('New PIN')).toBeVisible();
+  });
+}
+
+test('without live updates, a phone turned down after the link screen was closed leaves a PIN reset link to send', async ({ server, newDevice }) => {
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await admin.page.route('**/api/stream', (route) => route.abort());
+  await setUpHousehold(admin.page, server, person);
+  const link = await addGrownUp(admin.page, person);
+  await admin.page.getByRole('dialog', { name: 'Sign Ines in' }).getByRole('button', { name: 'Close' }).last().click();
+  // Within the app, as people move about it: loading the page again would fetch everything afresh.
+  await admin.page.getByRole('link', { name: /Trusted devices/ }).first().click();
+  const stranger = await newDevice();
+  await openLink(stranger, link, PIN);
+  await admin.page.getByRole('button', { name: 'Turn down' }).click({ timeout: 25_000 });
+  await confirmWithPin(admin.page, /^Turn down /, person.pin, 'Turn down');
+
+  await admin.page.getByRole('link', { name: /^Family/ }).first().click();
+  await admin.page.getByRole('button', { name: 'Edit Ines' }).click();
+  await expect(admin.page.getByRole('button', { name: 'Send a PIN reset link' })).toBeVisible();
+});

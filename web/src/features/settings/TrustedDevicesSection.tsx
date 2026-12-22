@@ -50,7 +50,8 @@ const WHERE_NOTE = 'A rough guess from the connection. It can be wrong.';
 function useInvalidate() {
   const qc = useQueryClient();
   return () => {
-    qc.invalidateQueries({ queryKey: KEY });
+    // Covers KEY too: whoever asked may have just chosen their first PIN.
+    qc.invalidateQueries({ queryKey: ['members'] });
     qc.invalidateQueries({ queryKey: ['settings', 'display-links'] });
     qc.invalidateQueries({ queryKey: ['activity', 'devices'] });
   };

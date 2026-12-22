@@ -137,7 +137,9 @@ data, and every other route answers `401`.
    requests, and answers them in the same way: the admin's PIN is asked for
    again. If the link gave them their first PIN and the request was turned down
    or ran out, **Make a new link** there makes a PIN reset link, so a PIN chosen
-   by whoever opened the first one stops working.
+   by whoever opened the first one stops working once the new one is chosen. Once
+   that screen is closed, **Send a PIN reset link** (the pencil) does the same
+   for a grown-up.
 
 Once a request made with a name and PIN, or with an invite link, is approved,
 the person who asked is signed in on that device when it collects its

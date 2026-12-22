@@ -100,25 +100,29 @@ export function AddGrownUpDialog({ members, onClose, onLink }: { members: Member
 /* ───────── Sign someone in on a phone ───────── */
 
 type Link = { url: string; expiresAt: string };
+/** `first`: made as the screen opens. `asked`: by hand, because that did not work out. `another`: the one shown was used. */
+type Making = 'first' | 'asked' | 'another';
 
 /** One person's link, and what becomes of it. `parentPin`: the PIN just typed to add them, used again for their link. */
 export function PhoneLinkDialog({ member, parentPin, onClose }: { member: Member; parentPin?: string; onClose: () => void }) {
+  const qc = useQueryClient();
   const [link, setLink] = useState<Link | null>(null);
   // Before this link: `member` follows the family list, which changes as soon as they choose a PIN.
   const [hadPin] = useState(member.hasPin);
   const [joined, setJoined] = useState(false);
 
   const make = useMutation({
-    mutationFn: async (first: boolean): Promise<Link | null> => {
+    mutationFn: async (making: Making): Promise<Link | null> => {
       // They had no PIN, and a spent link gave them one. If the wrong person opened it, that PIN is not theirs, so
-      // the next link has them choose a new one.
-      if (!hadPin && member.hasPin) {
+      // the next link has them choose a new one. The server is asked: the list here is out of date without the live stream.
+      const list = making === 'another' && !hadPin ? await qc.fetchQuery({ queryKey: ['members'], queryFn: () => api.get<Member[]>('/api/members'), staleTime: 0 }) : [];
+      if (list.some((m) => m.id === member.id && m.hasPin)) {
         return withParentPin({ title: `Make a new link for ${member.name}?`, body: 'They choose a new PIN with it.', confirmLabel: 'Make the link' }, (pin) => api.post<PinResetLink>(`/api/members/${member.id}/reset-pin`, { parentPin: pin }));
       }
       const send = (pin: string) => api.post<Invite>('/api/auth/invites', { memberId: member.id, parentPin: pin });
       const ask = () => withParentPin({ title: 'Make an invite link?', confirmLabel: 'Make the link' }, send);
       // The server checks the PIN again.
-      return first && parentPin ? send(parentPin).catch(ask) : ask();
+      return making === 'first' && parentPin ? send(parentPin).catch(ask) : ask();
     },
     onSuccess: (r) => r && setLink(r),
     onError: toastError,
@@ -130,7 +134,7 @@ export function PhoneLinkDialog({ member, parentPin, onClose }: { member: Member
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    mutate(true);
+    mutate('first');
   }, [mutate]);
 
   return (
@@ -145,15 +149,15 @@ export function PhoneLinkDialog({ member, parentPin, onClose }: { member: Member
       }
     >
       {link ? (
-        <JoinProgress key={link.url} member={member} choosesPin={!hadPin && member.role !== 'child'} link={link} onJoined={setJoined} onNewLink={() => mutate(false)} making={make.isPending} />
+        <JoinProgress key={link.url} member={member} choosesPin={!hadPin && member.role !== 'child'} link={link} onJoined={setJoined} onNewLink={() => mutate('another')} making={make.isPending} />
       ) : make.isPending ? (
         <LoadingBlock label="Making the link…" />
       ) : make.isError ? (
-        <ErrorNote message={make.error instanceof Error ? make.error.message : undefined} onRetry={() => mutate(false)} />
+        <ErrorNote message={make.error instanceof Error ? make.error.message : undefined} onRetry={() => mutate('asked')} />
       ) : (
         <>
           <p>{member.name} needs a link to sign in on their phone.</p>
-          <Button variant="primary" icon={<Smartphone size={18} />} onClick={() => mutate(false)}>
+          <Button variant="primary" icon={<Smartphone size={18} />} onClick={() => mutate('asked')}>
             Make the link
           </Button>
         </>
@@ -210,7 +214,8 @@ function JoinProgress({ member, choosesPin, link, onJoined, onNewLink, making }:
       ),
     onError: toastError,
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: DEVICES_KEY });
+      // Covers the devices too. Whoever asked may have just chosen their first PIN.
+      qc.invalidateQueries({ queryKey: ['members'] });
       qc.invalidateQueries({ queryKey: ['activity', 'devices'] });
     },
   });

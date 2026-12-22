@@ -49,9 +49,16 @@ For a grown-up, one screen does it all:
    as them, and your screen says they are in.
 
 You can close your screen before they are done. Approve their phone later in
-**Settings → Trusted devices**, under **Waiting for you**. If you turn a phone
-down because you don't know it, choose **Make a new link**: they choose a new PIN
-with it.
+**Settings → Trusted devices**, under **Waiting for you**.
+
+If you turn a phone down because you don't know it, whoever has it may have
+chosen the PIN, so the right person needs a new one:
+
+- If the screen with the link is still open, choose **Make a new link** there.
+- If you had closed it, open the person (the pencil) and choose **Send a PIN
+  reset link**.
+
+Either way they choose a new PIN on their phone, and you approve it as before.
 
 The phone icon next to anyone in the list opens the same screen, for a new phone
 or a child's first one.
