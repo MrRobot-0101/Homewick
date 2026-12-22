@@ -28,7 +28,7 @@ import type {
   WeatherForecast,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
-import { liveStreamOpen } from '../../lib/realtime';
+import { useLiveStreamOpen } from '../../lib/realtime';
 import { outbox } from '../../lib/outbox';
 import { choreTickChange } from '../chores/api';
 import { useListItemToggle as useListItemToggleIn } from '../lists/data';
@@ -42,12 +42,14 @@ const MIN = 60_000;
 /**
  * Poll every `ms`, even when the kiosk browser thinks the tab is in the background. While the live stream is
  * connected every change arrives through it, so the poll is only a safety net: every 5 minutes at most, and every
- * 30 minutes on a paired display at night.
+ * 30 minutes on a paired display at night. The connection is read as state, so losing it shortens the wait at once
+ * instead of after the long wait already running.
  */
 export function usePoll() {
   const { quiet } = useDisplay();
+  const live = useLiveStreamOpen();
   return (ms: number, unseen = false) => ({
-    refetchInterval: () => checkEvery(ms, { live: liveStreamOpen(), night: quiet, unseen }),
+    refetchInterval: checkEvery(ms, { live, night: quiet, unseen }),
     refetchIntervalInBackground: true,
     staleTime: Math.min(ms / 2, 30_000),
   });
@@ -62,13 +64,14 @@ function asList<T>(value: unknown): T[] {
 
 /** Same cache entry as `useSettings()`, but also says whether the first load has finished (so we don't flash panels). */
 export function useDisplaySettings(paired: boolean): { settings: HouseholdSettings | undefined; settled: boolean } {
+  const live = useLiveStreamOpen();
   const q = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<HouseholdSettings>('/api/settings'),
     staleTime: 5 * MIN,
     refetchInterval: (query) => {
       const display = query.state.data?.display;
-      return checkEvery(5 * MIN, { live: liveStreamOpen(), night: paired && isNightAt(Date.now(), display?.nightStart, display?.nightEnd) });
+      return checkEvery(5 * MIN, { live, night: paired && isNightAt(Date.now(), display?.nightStart, display?.nightEnd) });
     },
     refetchIntervalInBackground: true,
   });
@@ -332,12 +335,13 @@ const SLIDESHOW_PHOTOS = 200;
  */
 export function useDisplayPhotos(enabled: boolean) {
   const { quiet } = useDisplay();
+  const live = useLiveStreamOpen();
   return useQuery({
     queryKey: ['albums', 'display', 'slideshow'],
     queryFn: async () => asList<Photo>(await api.get(`/api/photos/slideshow${qs({ limit: SLIDESHOW_PHOTOS })}`)).filter((p) => Boolean(p?.displayUrl)),
     enabled,
     placeholderData: keepPreviousData,
-    refetchInterval: () => (quiet || liveStreamOpen() ? NIGHT_CHECK_MS : 5 * MIN),
+    refetchInterval: quiet || live ? NIGHT_CHECK_MS : 5 * MIN,
     refetchIntervalInBackground: true,
   });
 }

@@ -408,8 +408,8 @@ visitors can touch it.
   redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net, or every 30
-  minutes at night. Without the live connection it checks as often as each panel
-  needs (as often as every minute).
+  minutes at night. As soon as the live connection drops, it goes back to checking
+  what is on screen as often as each panel needs (as often as every minute).
 - **Photo sizes.** The display loads a smaller copy of each photo when that is
   sharp enough for the panel, and the full-screen copy when it is not.
 

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { StreamMessage } from '@homewick/shared';
 import { queryClient } from './queryClient';
 import { accessHeadersActive } from '../native/accessHeaders';
@@ -15,7 +15,22 @@ import { outbox } from './outbox';
  * screens that also poll (the wall display) can poll far less often.
  */
 let streamOpen = false;
+const streamListeners = new Set<() => void>();
 export const liveStreamOpen = (): boolean => streamOpen;
+
+function setStreamOpen(open: boolean): void {
+  if (open === streamOpen) return;
+  streamOpen = open;
+  for (const changed of streamListeners) changed();
+}
+
+const onStreamChange = (changed: () => void): (() => void) => {
+  streamListeners.add(changed);
+  return () => void streamListeners.delete(changed);
+};
+
+/** `liveStreamOpen()` for a component: it draws again when the connection drops or comes back. */
+export const useLiveStreamOpen = (): boolean => useSyncExternalStore(onStreamChange, liveStreamOpen, liveStreamOpen);
 
 export function useRealtime(enabled: boolean): void {
   useEffect(() => {
@@ -35,13 +50,13 @@ export function useRealtime(enabled: boolean): void {
         }
       };
       es.onerror = () => {
-        streamOpen = false;
+        setStreamOpen(false);
         // CONNECTING means it is trying again by itself. CLOSED means the server refused it and it has given up:
         // most likely this device has been signed out, so check, or the page would go on showing the family's data.
         if (es?.readyState === EventSource.CLOSED) void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
       };
       es.onopen = () => {
-        streamOpen = true;
+        setStreamOpen(true);
         // After a reconnect we may have missed messages; refresh everything visible,
         // and send whatever was saved on this device while the connection was down.
         if (reconnected) {
@@ -59,7 +74,7 @@ export function useRealtime(enabled: boolean): void {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       closed = true;
-      streamOpen = false;
+      setStreamOpen(false);
       document.removeEventListener('visibilitychange', onVisible);
       es?.close();
     };
