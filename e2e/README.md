@@ -57,12 +57,13 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `21-first-run-checklist` | A new household's checklist on Today: skipping is remembered, an invitation and a paired display tick themselves off, it goes when nothing is left, hiding it is for good but leaves the warning about a plain http address, and the installed app on a phone ticks its own line |
 | `22-wall-display-day-layouts` | A wall display that has lost the server still changes to its weekend layout at the household's midnight, on a device set to another time zone; on Free the settings for school days, weekends and holidays are greyed out, and with Plus a choice is sent and says when school days are not known |
 | `24-add-a-grown-up` | From one screen an admin adds a grown-up, sees their phone ask, approves it with the PIN and sees them signed in; a wrong PIN lets nothing in; typing the same name again offers their link; after a phone is turned down, the new link has the person choose a new PIN, also when the admin's page gets no live updates or the screen was closed |
+| `26-ember-replies` | A reply from Ember appears as it arrives, and **Stop** keeps what is there; a reply the server takes back leaves the screen (the test plays the server's part of the chat, so no AI is asked) |
 
 ## What is not covered
 
 - Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the pages in `11-pins-and-approvals`, the meal plan, first-run setup and the records with a button beside them on the Plus pages.
 - The installed web app, push notifications, and offline use, other than what the wall display does with its service worker.
-- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device,
+- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, what Ember answers, sign-in with an existing PIN on a trusted device,
   restoring a backup that is not protected, and upgrading from an older version.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.
 - Colours, layout and screenshots. The accessibility scan is automated and finds only part of what a person would.
