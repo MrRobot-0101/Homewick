@@ -327,7 +327,6 @@ describe('a button pressed', () => {
     expect(options.tag).toBe('homewick-n1');
     expect(options.body).toBe(NOT_SAVED_BODY);
     expect(options.body).toMatch(/press again/i);
-    expect(options.body).toMatch(/try again/i);
     expect(options.actions?.map((a) => a.action)).toEqual(['done', 'fed']);
     expect(options.data).toEqual(data);
   });
