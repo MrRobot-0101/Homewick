@@ -177,8 +177,17 @@ describe.skipIf(!linuxWithPython)('the council helper is shut away from the hous
 
   it.skipIf(!canIsolate)('holds a program it downloaded to the same limits', () => {
     // As docs/SECURITY.md says: it can be started (here from memory), but gets no further than the helper itself.
-    const code = `import os, shutil, subprocess\nfd = os.memfd_create("downloaded", 0)\nos.write(fd, open(shutil.which("cat"), "rb").read())\nfor f in ("own.txt", ${JSON.stringify(path.join(dataDir, 'homewick.db'))}):\n  if f == "own.txt": open(f, "w").write("own")\n  r = subprocess.run(["cat", f], executable="/proc/self/fd/%d" % fd, pass_fds=[fd], capture_output=True, text=True)\n  print(r.returncode, r.stdout)`;
-    expect(launch(LAUNCHER, [], code)).toMatchObject({ status: 0, out: '0 own\n1' });
+    // The program is a copy of Python, not `cat`: Ubuntu 26.04's `cat` refuses to run from a copy of itself.
+    const code = `import os, subprocess, sys
+fd = os.memfd_create("downloaded", 0)
+with open(os.path.realpath(sys.executable), "rb") as program:
+  while chunk := program.read(1 << 20): os.write(fd, chunk)
+with open("own.txt", "w") as own: own.write("own")
+for f in ("own.txt", ${JSON.stringify(path.join(dataDir, 'homewick.db'))}):
+  r = subprocess.run([sys.executable, "-I", "-S", "-c", "import sys; print(open(sys.argv[1]).read())", f], executable="/proc/self/fd/%d" % fd, pass_fds=[fd], capture_output=True, text=True)
+  print(r.returncode, r.stdout.strip() or r.stderr.strip().splitlines()[-1])`;
+    const { status, out } = launch(LAUNCHER, [], code);
+    expect({ status, lines: out.split('\n') }).toEqual({ status: 0, lines: ['0 own', expect.stringMatching(/^1 PermissionError: /)] });
   });
 
   it.each([
