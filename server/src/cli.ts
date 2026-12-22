@@ -14,6 +14,12 @@
  * address is never enough. For anyone else it is an ordinary reset link, and a parent still approves
  * the device it is opened on. It works while Homewick is running. See "Recovery" in docs/SECURITY.md.
  *
+ * To restore a backup, with Homewick stopped (the full steps are in docs/BACKUP.md):
+ *
+ *   restore <.tar.gz or folder> [--ignore-manifest]
+ *                                           Checks the backup first and changes nothing if it isn't complete, then
+ *                                           swaps it in and keeps the replaced data (core/restore-files.ts).
+ *
  * For whoever hosts the household (Homewick Cloud runs these inside the household's container), two commands
  * with machine-readable output (one JSON object on stdout; exit code 0 when it worked, 2 when refused):
  *
@@ -34,6 +40,7 @@ import Database from 'better-sqlite3';
 import { loadConfig } from './core/config.js';
 import { LEGACY_DB_FILE_NAME } from './core/datafile.js';
 import { createResetLink, RECOVERY_MINUTES, RESET_HOURS } from './core/auth.js';
+import { RestoreRefused, restoreFiles } from './core/restore-files.js';
 import { listMembers, OperatorError, recoveryLink, resetDevices, type OperatorActor } from './core/operator.js';
 
 function usage(): never {
@@ -48,6 +55,9 @@ function usage(): never {
   reset-devices [--keep-displays] [--json]
                        Stop trusting every phone, computer and wall display (keep the displays with
                        --keep-displays) and sign everyone out. An admin then needs a recovery link.
+  restore <.tar.gz or folder> [--ignore-manifest]
+                       Restore a backup. Stop Homewick first. The backup is checked before anything is
+                       changed, and the data it replaces is kept.
 `);
   process.exit(1);
 }
@@ -90,6 +100,28 @@ function refuse(json: boolean, err: unknown): never {
     process.exit(2);
   }
   throw err;
+}
+
+/** Before anything opens the database: there may not be one yet, or not one that works. */
+async function restore(args: string[]): Promise<void> {
+  const opts = options(args);
+  if (!opts.text) usage();
+  const config = loadConfig();
+  if (config.cloud) {
+    console.error('A Homewick Cloud household is restored from Settings → Backups.');
+    process.exit(1);
+  }
+  console.log(`Checking ${opts.text} before restoring it into ${config.dataDir} ...`);
+  try {
+    const done = await restoreFiles({ source: opts.text, dataDir: config.dataDir, ignoreManifest: opts.flags.has('ignore-manifest'), allowDowngrade: config.allowDowngrade });
+    for (const w of done.warnings) console.log(`Note: ${w}`);
+    console.log(`Restored. Family members: ${done.members}. Photos: ${done.photos}.`);
+    if (done.kept) console.log(`The data it replaced is in ${done.kept}. Delete that folder once Homewick is running and looks right.`);
+  } catch (err) {
+    if (!(err instanceof RestoreRefused)) throw err;
+    console.error(`${err.message}\nNothing was restored, and your data is as it was.`);
+    process.exit(1);
+  }
 }
 
 function main(): void {
@@ -158,4 +190,5 @@ function main(): void {
   }
 }
 
-main();
+if (process.argv[2] === 'restore') await restore(process.argv.slice(3));
+else main();
