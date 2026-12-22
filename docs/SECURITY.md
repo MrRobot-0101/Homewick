@@ -173,9 +173,16 @@ credential. It shows the dashboard for the display settings it was paired to.
 Nobody can sign in on it; it cannot see the family list (it gets names and
 avatars for what it shows, never birthdays), approve anything,
 change settings, or reach grown-ups-only areas, private settings or API keys.
+When pairing it, the admin says where the screen is (hallway, kitchen or living
+room, or private room). The server refuses it every area that does not suit that
+place and is not on its own panels. The kitchen choice is made unless the admin
+picks another, and leaves out trips and the emergency page. Displays paired
+before this question was asked can read every area that is not for grown-ups
+only, until an admin changes that in **Settings → Wall display**, which says
+what each display can see.
 It is not sent the notes the family writes on events, trips, pets, the bucket
 list, lists, bins, meals, food in the kitchen or photo albums. The emergency
-page is the exception: a display can read the note beside a number unless the
+page is the exception: a display that may see it can read the note beside a number unless the
 number is marked for grown-ups only.
 People can still confirm a single action on it with their own PIN (step-up),
 which an admin can switch off per display. Removing it in Trusted devices, or

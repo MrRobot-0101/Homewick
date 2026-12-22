@@ -145,6 +145,9 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 - **One screen, its own layout:** in a display's set-up, choose **Layout**.
 - A display never shows anything grown-ups-only, and nothing from an area
   your household has switched off.
+- **What a screen can see** depends on where it is: hallway, kitchen or living
+  room, or private room. You say so when you pair it, and can change it in the
+  display's set-up. It can always see what its own panels show.
 
 ## Calendar
 

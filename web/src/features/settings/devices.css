@@ -3,6 +3,7 @@
 .set-devices__group + .set-devices__group { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 .set-devices__head { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); margin-bottom: var(--space-1); }
 .set-display-config { display: flex; flex-direction: column; gap: var(--space-4); }
+.set-row__sees { margin: 0; font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere; }
 .set-display-config__areas { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* A row with labelled buttons: where the row is narrow (a phone, or a small laptop with the settings menu beside it)

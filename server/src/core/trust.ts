@@ -18,10 +18,10 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { DeviceRequestResult, DeviceRequestVia, DeviceStatus, DeviceTrust, ID, Member, Role, StartPairing, TrustedDevice, TrustedDevicesView } from '@homewick/shared';
+import { DEFAULT_DISPLAY_PLACE, type DeviceRequestResult, type DeviceRequestVia, type DeviceStatus, type DeviceTrust, type DisplayPlace, type ID, type Member, type Role, type StartPairing, type TrustedDevice, type TrustedDevicesView } from '@homewick/shared';
 import type { Migration } from './types.js';
 import { HttpError, badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
-import { describeDevice } from './devices.js';
+import { cleanDisplayConfig, describeDevice } from './devices.js';
 import { verifyNothing, verifyPin } from './pins.js';
 
 export const DEVICE_COOKIE = 'homewick_device';
@@ -50,6 +50,9 @@ const DAY = 86_400_000;
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+
+/** A newly paired display's settings: it may read what suits the place it is in. Not said (an older app): the usual place. */
+const newConfig = (place: string | null | undefined): string => JSON.stringify(cleanDisplayConfig({ place: place ?? DEFAULT_DISPLAY_PLACE }));
 
 /** Letters and digits that cannot be mistaken for each other (no 0/O, 1/I/L). */
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -117,6 +120,12 @@ export const trustMigrations: Migration[] = [
       UPDATE sessions SET device_id = 'mig-' || id WHERE ('mig-' || id) IN (SELECT id FROM devices);
     `,
   },
+  {
+    // Where a wall display paired through start.homewick.app is, kept until it arrives and its settings are made.
+    // Adds a column only: an older Homewick ignores it.
+    id: 'core-auth-006-display-place',
+    sql: `ALTER TABLE devices ADD COLUMN display_place TEXT;`,
+  },
 ];
 
 export interface DeviceRow {
@@ -138,6 +147,8 @@ export interface DeviceRow {
   approved_at: string | null;
   last_active_at: string | null;
   display_link_id: string | null;
+  /** Where a display from start.homewick.app was said to be, until its settings are made. */
+  display_place: string | null;
   /** A request made by joining with a "someone new" invite: the person that join made (removed if it is turned down). */
   joined_member_id?: string | null;
 }
@@ -356,6 +367,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       approved_at: null,
       last_active_at: null,
       display_link_id: opts.displayLinkId ?? null,
+      display_place: null,
       joined_member_id: opts.joinedMember ? opts.requestedBy : null,
     };
     db.prepare(
@@ -551,7 +563,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     if (spent.changes !== 1) throw httpError(404, 'bad_ticket', 'This set-up link has expired or was already used. Get a new code on the display.');
     if (!r.display_link_id) {
       const linkId = newId();
-      db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(linkId, r.name || 'Wall display', sha256(randomToken()), nowIso(), '{}');
+      db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(linkId, r.name || 'Wall display', sha256(randomToken()), nowIso(), newConfig(r.display_place));
       db.prepare('UPDATE devices SET display_link_id = ? WHERE id = ?').run(linkId, r.id);
     }
     store.issue(req, reply, r.id);
@@ -677,15 +689,15 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
    * have no internet access); the display collects it at /display/join, within START_MINUTES. Only the ticket's hash
    * is kept. New display settings are made when the display arrives, so a code that goes nowhere leaves nothing behind.
    */
-  const startPairing = (req: FastifyRequest, parent: { id: ID; name: string }, opts: { name: string; displayLinkId: ID | null }): StartPairing => {
+  const startPairing = (req: FastifyRequest, parent: { id: ID; name: string }, opts: { name: string; displayLinkId: ID | null; place: DisplayPlace | null }): StartPairing => {
     if (opts.displayLinkId && !db.prepare('SELECT 1 FROM display_links WHERE id = ?').get(opts.displayLinkId)) throw notFound('No such display settings');
     const ticket = randomToken();
     const now = Date.now();
     const id = newId();
     db.prepare(
-      `INSERT INTO devices (id, kind, name, user_agent, status, request_hash, requested_via, network, requested_at, expires_at, decided_by, decided_at, approved_at, display_link_id)
-       VALUES (?, 'display', ?, '', 'approved', ?, 'start', '', ?, ?, ?, ?, ?, ?)`,
-    ).run(id, opts.name, sha256(ticket), new Date(now).toISOString(), new Date(now + START_MINUTES * 60_000).toISOString(), parent.id, new Date(now).toISOString(), new Date(now).toISOString(), opts.displayLinkId);
+      `INSERT INTO devices (id, kind, name, user_agent, status, request_hash, requested_via, network, requested_at, expires_at, decided_by, decided_at, approved_at, display_link_id, display_place)
+       VALUES (?, 'display', ?, '', 'approved', ?, 'start', '', ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, opts.name, sha256(ticket), new Date(now).toISOString(), new Date(now + START_MINUTES * 60_000).toISOString(), parent.id, new Date(now).toISOString(), new Date(now).toISOString(), opts.displayLinkId, opts.place);
     deps.activity(req, { action: 'device-approved', recordType: 'device', recordId: id, summary: `${parent.name} paired the wall display "${opts.name}" with a code from start.homewick.app` });
     return { start: { deviceId: id, ticket, householdName: app.settings.get().householdName, origin: START_ORIGIN } };
   };
@@ -706,6 +718,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
         kind: z.enum(['member', 'display']),
         name: nameSchema.optional(),
         displayLinkId: z.string().max(60).nullable().optional(),
+        // Where a new display is. Not used with `displayLinkId`: an existing display keeps its set-up.
+        place: z.enum(['hallway', 'kitchen', 'private']).optional(),
       }),
       req.body,
     );
@@ -719,7 +733,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
     // Not one of this household's own codes: on Homewick Cloud, a wall display's code from start.homewick.app.
     if (!r && body.kind === 'display' && code.length === 8 && app.config.cloud) {
       if (tooMany(`start:${key}`, 10, 3_600_000)) throw httpError(429, 'too_many_requests', 'Too many displays paired in a short time. Try again later.');
-      return startPairing(req, parent, { name: body.name ?? 'Wall display', displayLinkId: body.displayLinkId ?? null });
+      return startPairing(req, parent, { name: body.name ?? 'Wall display', displayLinkId: body.displayLinkId ?? null, place: body.place ?? null });
     }
     if (!r) {
       const m = codeMisses.get(key) ?? { n: 0, until: 0 };
@@ -739,7 +753,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
         displayLinkId = body.displayLinkId;
       } else {
         displayLinkId = newId();
-        db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(displayLinkId, body.name ?? 'Wall display', sha256(randomToken()), nowIso(), '{}');
+        db.prepare('INSERT INTO display_links (id, name, key_hash, created_at, config) VALUES (?, ?, ?, ?, ?)').run(displayLinkId, body.name ?? 'Wall display', sha256(randomToken()), nowIso(), newConfig(body.place));
       }
     }
     decide(r, 'approved', parent.id, { name: body.name, kind: body.kind, displayLinkId });

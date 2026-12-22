@@ -60,7 +60,8 @@ and for a year at most. Everyone can see their own devices under
    a wall display**. It shows a code, which works once, for ten minutes.
 2. On your own phone or computer, open **Settings → Wall display** and choose
    **Pair a wall display**. Type the code, give the screen a name that says where
-   it lives, and confirm with your PIN. The screen then opens the display.
+   it lives, choose where the screen is, and confirm with your PIN. The screen
+   then opens the display.
 
 [WALL-DISPLAY.md](WALL-DISPLAY.md#pairing-a-display) has the details, including
 the short address to use on Homewick Cloud.
@@ -76,17 +77,21 @@ display's name). Each display can differ from the others:
 - **Layout.** **Household default** shows the panels everyone shares, and
   changes with the times of day. Or choose a layout you have saved, or **Its own
   panels** to pick and order panels just for this screen.
+- **Where is this screen?** Decides what it can see: **Hallway** (the calendar,
+  weather, bins and lists), **Kitchen or living room** (also chores, meals,
+  occasions, pets and photos) or **Private room** (everything a display may
+  show). It can always see what its own panels show. To pick for yourself,
+  choose **Choose the areas myself**: anything not chosen is hidden on that
+  screen, and the screen can't ask for it. The list of displays says what each
+  one can see. Displays paired before this question see every area until you
+  change them.
 - **Same look as the other displays.** Switch it off to give this screen its
   own colours, or keep it light or dark.
 - **Anyone can tick things off.** Chores, list items, pet feeds and walks can be
   ticked off with no PIN. Switch it off for a screen in a hallway that visitors
   use: it is then for looking at, apart from things done with a PIN.
-- Under **More options**:
-  - **Allow things that need a PIN.** A pet's medicine and light scenes. See
-    step-up, below.
-  - **Every area.** Switch it off and choose under **Areas this screen may
-    show**. Anything not chosen is hidden on that screen, and the screen
-    can't ask for it.
+- Under **More options**, **Allow things that need a PIN.** A pet's medicine
+  and light scenes. See step-up, below.
 
 The rest of the page is shared by every display that has no choice of its own:
 **Look and timing** (light or dark, colours, night dimming, the night clock,

@@ -16,7 +16,7 @@ import type { EmberPendingAction, EmberStatus } from './ember.js';
  */
 
 import type { AppearanceChoice, HouseholdAppearance, PaletteId } from './palettes.js';
-import type { DisplayLayoutPlan, DisplayScheduleEntry, PanelSizes, WidgetSize } from './widgets.js';
+import type { DisplayLayoutPlan, DisplayPlace, DisplayScheduleEntry, PanelSizes, WidgetSize } from './widgets.js';
 
 export type ID = string;
 export type IsoDateTime = string;
@@ -284,6 +284,8 @@ export interface DisplayLink {
   lastSeenAt?: IsoDateTime | null;
   /** How many screens are signed in with this link. */
   sessions?: number;
+  /** The areas it may read at the moment (from `config`, its panels and the household's areas), for showing to admins. */
+  areas?: ModuleKey[];
 }
 
 /** One wall display's own configuration (PATCH /api/auth/display-links/:id, admin). */
@@ -300,8 +302,13 @@ export interface DisplayDeviceConfig {
   layoutId?: ID | null;
   /** Lists pinned on this display. Null = the household's choice. */
   pinnedListIds: ID[] | null;
-  /** Areas this display may use. Null = every area the household has switched on. */
+  /** Areas this display may use. Null = worked out from `place`, or every area the household has switched on. */
   areas: ModuleKey[] | null;
+  /**
+   * Where the screen is, used while `areas` is null: what it may read follows from this and the panels it shows
+   * (`areasForPlace`). Null or missing = never asked (paired before this question): every area.
+   */
+  place?: DisplayPlace | null;
   /** Anyone may tick off chores and list items here without picking who they are. */
   allowTicks: boolean;
   /** Sensitive actions (medicines, money, restricted smart-home controls) after someone enters their PIN. */

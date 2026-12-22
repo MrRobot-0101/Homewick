@@ -374,6 +374,30 @@ export function activeLayout(plan: DisplayLayoutPlan, now: string): DisplayLayou
   return plan.schedule.find((s) => inPeriod(now, s.from, s.to)) ?? plan.base;
 }
 
+/** Every panel a plan shows at some time of day. */
+export const planPanels = (plan: DisplayLayoutPlan): DisplayPanel[] => [...new Set([plan.base, ...plan.schedule].flatMap((v) => v.panels))];
+
+/** Where a wall display is, as the admin answered when pairing it. It decides what the screen may read beyond its own panels. */
+export type DisplayPlace = 'hallway' | 'kitchen' | 'private';
+export const DISPLAY_PLACES: readonly DisplayPlace[] = ['hallway', 'kitchen', 'private'];
+/** The answer already chosen when a new display is paired, and used when nobody was asked. */
+export const DEFAULT_DISPLAY_PLACE: DisplayPlace = 'kitchen';
+
+/** Areas a display may read in each place, whatever its panels. (Calendar, weather and bins are not switchable areas: every display has them.) */
+const PLACE_AREAS: Record<Exclude<DisplayPlace, 'private'>, readonly ModuleKey[]> = {
+  hallway: ['lists'],
+  kitchen: ['lists', 'chores', 'meals', 'occasions', 'pets', 'photos'],
+};
+
+/**
+ * The areas a display may read: the place's own, plus the area of every panel it shows, so no panel is ever left
+ * out because of where the screen is. Null = every area (a private room).
+ */
+export function areasForPlace(place: DisplayPlace, panels: readonly DisplayPanel[]): ModuleKey[] | null {
+  if (place === 'private') return null;
+  return [...new Set([...PLACE_AREAS[place], ...panels.flatMap((p) => widgetForPanel(p)?.module ?? [])])];
+}
+
 /** Known panel sizes only, and only where the panel can be that size. Medium is left out (it is the default). */
 export function cleanPanelSizes(value: unknown): PanelSizes {
   const out: PanelSizes = {};

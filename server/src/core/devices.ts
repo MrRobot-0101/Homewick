@@ -8,7 +8,7 @@
  *   lists, the areas it may not use listed as switched off, and nothing private (location, keys).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { DEFAULT_PALETTE, isPaletteId, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@homewick/shared';
+import { areasForPlace, DEFAULT_PALETTE, DISPLAY_PLACES, isPaletteId, planPanels, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@homewick/shared';
 import { layoutNow, layoutPlan, readLayouts } from './layouts.js';
 import { cleanModuleKeys, MODULE_KEYS } from './modules.js';
 import { cleanDisplayPanels, sanitiseSettings } from './settings.js';
@@ -56,7 +56,10 @@ export function describeDevice(userAgent: string): { kind: DeviceSession['kind']
 
 /* ───────────────────────────── Display configuration ───────────────────────────── */
 
-export const DEFAULT_DISPLAY_CONFIG: DisplayDeviceConfig = { panels: null, layoutId: null, pinnedListIds: null, areas: null, allowTicks: true, allowStepUp: true, palette: null, theme: null };
+export const DEFAULT_DISPLAY_CONFIG: DisplayDeviceConfig = { panels: null, layoutId: null, pinnedListIds: null, areas: null, place: null, allowTicks: true, allowStepUp: true, palette: null, theme: null };
+
+/** A stored place this version does not know (from a newer one, say) is read as the one that allows least. */
+const cleanPlace = (v: unknown): DisplayPlace | null => (v === null || v === undefined ? null : ((DISPLAY_PLACES as readonly unknown[]).includes(v) ? (v as DisplayPlace) : 'hallway'));
 
 const DISPLAY_THEMES: readonly DisplaySettings['theme'][] = ['auto', 'light', 'dark'];
 const isDisplayTheme = (v: unknown): v is DisplaySettings['theme'] => (DISPLAY_THEMES as readonly unknown[]).includes(v);
@@ -65,6 +68,9 @@ const isDisplayTheme = (v: unknown): v is DisplaySettings['theme'] => (DISPLAY_T
 export function cleanDisplayConfig(value: unknown, base: DisplayDeviceConfig = DEFAULT_DISPLAY_CONFIG): DisplayDeviceConfig {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof DisplayDeviceConfig, unknown>>;
   const pick = <K extends keyof DisplayDeviceConfig>(k: K): boolean => Object.prototype.hasOwnProperty.call(v, k);
+  // A list of areas chosen by hand and a place are two answers to one question: the one just given replaces the other.
+  const chosen = pick('areas') && v.areas !== null;
+  const place = chosen ? null : pick('place') ? cleanPlace(v.place) : (base.place ?? null);
   return {
     panels: pick('panels') ? (v.panels === null ? null : cleanDisplayPanels(v.panels)) : base.panels,
     // A saved layout's id (checked when the plan is worked out: a removed layout means the household default).
@@ -76,13 +82,24 @@ export function cleanDisplayConfig(value: unknown, base: DisplayDeviceConfig = D
           ? [...new Set(v.pinnedListIds.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 40))].slice(0, 20)
           : base.pinnedListIds
       : base.pinnedListIds,
-    areas: pick('areas') ? (v.areas === null ? null : cleanModuleKeys(v.areas)) : base.areas,
+    areas: chosen ? cleanModuleKeys(v.areas) : pick('areas') || place ? null : base.areas,
+    place,
     allowTicks: pick('allowTicks') && typeof v.allowTicks === 'boolean' ? v.allowTicks : base.allowTicks,
     allowStepUp: pick('allowStepUp') && typeof v.allowStepUp === 'boolean' ? v.allowStepUp : base.allowStepUp,
     // An unknown palette or theme (from a newer version, say) means "follow the household", not an error.
     palette: pick('palette') ? (isPaletteId(v.palette) ? v.palette : null) : (base.palette ?? null),
     theme: pick('theme') ? (isDisplayTheme(v.theme) ? v.theme : null) : (base.theme ?? null),
   };
+}
+
+/**
+ * A display's configuration with `areas` filled in from where the screen is and the panels it shows over the day
+ * (null: every area). Worked out each time, so a panel added to its layout later is never left out.
+ */
+export function withAreas(app: FastifyInstance, config: DisplayDeviceConfig): DisplayDeviceConfig {
+  if (!config.place) return config;
+  const plan = layoutPlan(config, scheduleIfEntitled(app, app.settings.get()), readLayouts(app.db), MODULE_KEYS);
+  return { ...config, areas: areasForPlace(config.place, planPanels(plan)) };
 }
 
 /** The display asking, with its configuration resolved against the household's. Set by core auth on every display request. */

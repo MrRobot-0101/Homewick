@@ -44,7 +44,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
 | `10-web-files` | The built app's scripts and styles are sent compressed; files with a hash in their name may be kept for a year; the page, service worker and manifest are always checked |
-| `11-pins-and-approvals` | A 12-digit PIN works at the wall display; a join request is readable and answerable on a phone; on Free a new screen takes over a removed one's place; pairing and set-up say what a display can do |
+| `11-pins-and-approvals` | A 12-digit PIN works at the wall display; a join request is readable and answerable on a phone; on Free a new screen takes over a removed one's place; pairing and set-up ask where a display is and say what it can see and do |
 | `12-meal-allergy-reminder` | At phone, tablet and computer widths, the "Check labels" reminder on the meal plan covers neither the meal nor the cook, and still opens |
 | `13-first-run-errors` | The first-run form says what is wrong under each box (or above the button), with no message over the page |
 | `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; at phone widths a greyed out button leaves the saved record beside it as much room as with Plus; the server still refuses by itself; with Plus nothing is greyed out |

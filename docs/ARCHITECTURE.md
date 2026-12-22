@@ -106,7 +106,7 @@ Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
 Trusted devices and parent PINs (see [SECURITY.md](SECURITY.md)): `POST|DELETE /api/auth/device/request` (public:
 a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `POST /api/auth/pin-upgrade`
 `{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
-`POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId? }`, `POST /api/security/devices/revoke-others`;
+`POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId?, place? }`, `POST /api/security/devices/revoke-others`;
 admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
 `parentPin` is also required by `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
 `DELETE /api/auth/display-links/:id`, `DELETE /api/members/:id`, `POST /api/calendar/export/rotate`, `DELETE /api/calendar/export`,
@@ -621,8 +621,14 @@ return <>{…}{stepUp.dialog}</>;                   // render the dialog somewhe
 default and its times of day), `panels` (its own list, kept from before saved
 layouts and used only while `layoutId` is null; null = the household's Settings
 → Wall display list), `pinnedListIds`
-(null = household), `areas` (null = every area that is on; otherwise only these
-areas' routes answer the display, the rest `403 display_area_off`),
+(null = household), `areas` (only these areas' routes answer the display, the
+rest `403 display_area_off`; null = worked out from `place`, or every area that
+is on), `place` (`hallway | kitchen | private`: where the screen is. While
+`areas` is null, `areasForPlace` adds the area of every panel the display shows
+over the day to the place's own; `private` = every area; null = paired before
+the question, also every area. `withAreas` in `core/devices.ts` works this out
+on every request, so `req.homewickDisplay.config.areas` is always the answer in
+force. Pairing a new display without a `place` stores `kitchen`),
 `allowTicks` (anonymous ticking of chores and list items, default on) and
 `allowStepUp` (default on). A display's `GET /api/settings` already carries its
 own panels and pinned lists, and lists the areas it may not use in
