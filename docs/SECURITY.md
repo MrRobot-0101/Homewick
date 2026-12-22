@@ -144,6 +144,22 @@ Only two things trust a device without an admin on another device: the
 first-run setup (the household's first device) and a
 [recovery link](#recovery) printed by the server's command line.
 
+### While it waits
+
+A waiting device holds one live connection open (`/api/stream/device`) and is
+told the moment its request is approved, turned down, cancelled or runs out. It
+is told only that: no name, no household details and no credential. The connection
+only opens for a browser that has made a request, and only for its own request. A
+browser can hold three, and a household's server 300 in all.
+
+If the connection cannot be made, the device asks for its status instead: about
+every 4 seconds for the first minute, every 10 seconds up to ten minutes, every
+30 seconds up to an hour, then once a minute. A page nobody is looking at stops
+asking and checks once when it is opened again. (A wall display checks once a
+minute instead, because some kiosk browsers always say the page is hidden.) How
+many devices may ask, and how long a code or request lasts, are the same either
+way.
+
 ### What the device holds
 
 On approval the device collects, once, a random 256-bit credential in an

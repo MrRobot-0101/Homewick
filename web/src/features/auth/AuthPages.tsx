@@ -12,6 +12,7 @@ import { Avatar, Button, ColorPicker, EmojiPicker, Field, LoadingBlock, Logo, Te
 import { DemoBadge, SimulatedTag } from '../demo';
 import { LocationPicker, type ConfirmedLocation } from '../weatherLocation/LocationPicker';
 import { askBeforeReplacing, whoWouldBeSignedOut } from './joinGuard';
+import { useWaitForAnswer } from './waiting';
 import './auth.css';
 
 export const AVATAR_OPTIONS = ['🦊', '🐻', '🦉', '🐙', '🦁', '🐼', '🦄', '🐢', '🐸', '🐧', '🦖', '🐝', '🌻', '🚀', '⚽', '🎸'];
@@ -595,15 +596,14 @@ export function NewDevicePage() {
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
 
-  // While a parent decides, check every few seconds: the moment they approve, this page moves on.
+  // While a parent decides: the moment they approve, this page moves on.
+  useWaitForAnswer(device.status === 'pending', device.kind === 'display');
+  // Only the minutes left on the page: nothing is asked for.
   useEffect(() => {
     if (device.status !== 'pending') return;
-    const timer = setInterval(() => {
-      void refresh();
-      tick((n) => n + 1);
-    }, 4000);
+    const timer = setInterval(() => tick((n) => n + 1), 10_000);
     return () => clearInterval(timer);
-  }, [device.status, refresh]);
+  }, [device.status]);
   useEffect(() => {
     if (device.status !== 'pending') saveCode(null);
   }, [device.status]);

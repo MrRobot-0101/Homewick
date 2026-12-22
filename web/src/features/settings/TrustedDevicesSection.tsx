@@ -10,6 +10,7 @@ import { Check, Laptop, Pencil, Plus, ShieldCheck, ShieldOff, Smartphone, Tablet
 import { areasForPlace, DEFAULT_DISPLAY_PLACE, DISPLAY_PANELS, planPanels, type ActivityPage, type DisplayLink, type DisplayPlace, type StartPairing, type TrustedDevice, type TrustedDevicesView } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useSettings } from '../../lib/hooks';
+import { useLiveStreamOpen } from '../../lib/realtime';
 import { claimStartCode } from '../../lib/startSite';
 import { Button, EmptyState, Field, IconButton, LoadingBlock, Modal, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
@@ -21,6 +22,10 @@ import { ErrorNote, FormGroup, Notice, Panel, Pill, type Tone } from './componen
 import './devices.css';
 
 const KEY = ['members', 'trusted-devices'] as const;
+
+/** Requests, answers and removals arrive through the live connection; the check is then only for what does not ("Last used", a request that ran out). */
+const CHECK_LIVE_MS = 60_000;
+const CHECK_MS = 15_000;
 
 const TYPE_ICON = { phone: Smartphone, app: Smartphone, tablet: Tablet, computer: Laptop, display: Tv } as const;
 const STATUS: Record<TrustedDevice['status'], { label: string; tone: Tone }> = {
@@ -57,7 +62,8 @@ function useInvalidate() {
 }
 
 export function TrustedDevicesSection() {
-  const q = useQuery({ queryKey: KEY, queryFn: () => api.get<TrustedDevicesView>('/api/security/devices'), refetchInterval: 15_000 });
+  const live = useLiveStreamOpen();
+  const q = useQuery({ queryKey: KEY, queryFn: () => api.get<TrustedDevicesView>('/api/security/devices'), refetchInterval: live ? CHECK_LIVE_MS : CHECK_MS });
   const invalidate = useInvalidate();
   const [pairing, setPairing] = useState<'member' | 'display' | null>(null);
   const [renaming, setRenaming] = useState<TrustedDevice | null>(null);

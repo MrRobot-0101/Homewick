@@ -436,7 +436,8 @@ router.
 These details come from Pangolin's documentation at the time of writing and
 have not been tested against a live Pangolin; menu names may differ between
 versions. Two things to check on your own setup: that live updates keep
-flowing (Homewick holds `/api/stream` and `/api/assistant/chat` open), and that
+flowing (Homewick holds `/api/stream`, `/api/stream/device` and
+`/api/assistant/chat` open), and that
 photo uploads of up to 40 MB get through.
 
 ### Other ways
@@ -454,8 +455,10 @@ long as it:
   **Settings → Integrations → Remote access** names the address when one is
   needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
   common set-ups;
-- does not buffer responses from `/api/stream` and `/api/assistant/chat`
-  (these are long-lived live streams);
+- does not buffer responses from `/api/stream`, `/api/stream/device` and
+  `/api/assistant/chat` (these are long-lived live streams). If it holds back
+  `/api/stream/device`, new devices can still be approved, but take a few seconds
+  longer to notice;
 - allows large uploads — photos can be up to 40 MB each.
 
 Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies

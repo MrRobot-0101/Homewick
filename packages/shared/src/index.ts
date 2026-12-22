@@ -193,6 +193,11 @@ export interface DeviceTrust {
   expiresAt?: IsoDateTime | null;
 }
 
+/** `GET /api/stream/device`: how this device's own request stands. Sent at once, repeated while it waits, and sent last when it is answered or runs out. */
+export interface DeviceWaitMessage {
+  status: DeviceTrust['status'];
+}
+
 /**
  * POST /api/auth/device/request (no session): ask the household to trust this browser.
  * `code` shows a short pairing code that a parent types in on their own device;

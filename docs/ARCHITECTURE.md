@@ -110,7 +110,9 @@ Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
 `GET /api/health`.
 
 Trusted devices and parent PINs (see [SECURITY.md](SECURITY.md)): `POST|DELETE /api/auth/device/request` (public:
-a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `POST /api/auth/pin-upgrade`
+a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `GET /api/stream/device` (public, SSE: while
+that request waits, `{ status }` at once, every 25 seconds, and last when it is answered; needs the request's cookie; the device then
+collects its credential with `GET /api/auth/status`) · `POST /api/auth/pin-upgrade`
 `{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
 `POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId?, place? }`, `POST /api/security/devices/revoke-others`;
 admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
