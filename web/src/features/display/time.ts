@@ -16,6 +16,7 @@ import { useSettings } from '../../lib/hooks';
 
 const MINUTE = 60_000;
 const listeners = new Set<() => void>();
+/** The minute the listeners were last told about. */
 let current = floorMinute(Date.now());
 let timer: number | undefined;
 
@@ -56,11 +57,8 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function snapshot(): number {
-  const m = floorMinute(Date.now());
-  if (m !== current) current = m;
-  return current;
-}
+/** Leaves `current` alone: when one part happens to draw first in a new minute, the others must still be told of it. */
+const snapshot = (): number => floorMinute(Date.now());
 
 /** Subscribe to a primitive derived from the current minute (epoch ms). */
 export function useClock<T extends string | number | boolean>(selector: (minuteMs: number) => T): T {
