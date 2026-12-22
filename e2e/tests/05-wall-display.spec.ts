@@ -123,6 +123,31 @@ test('a wall display that loses the server says so within about a minute, with t
   expect(truth).not.toContain((await corner.getAttribute('aria-label'))!.slice(-5));
 });
 
+test('a wall display without "Coming up" still gives its last update when an outage runs past midnight', async ({ server, gateway, newDevice }) => {
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await setUpHousehold(admin.page, server, person);
+  const res = await admin.page.request.patch('/api/settings', { data: { display: { panels: ['clock', 'today'] } } });
+  expect(res.ok(), await res.text()).toBe(true);
+
+  const { page } = await newDevice({ portrait: true, through: gateway });
+  // Late in the evening: 22:50 in winter, 23:50 in summer.
+  await page.clock.install({ time: new Date(`${londonToday()}T22:50:00Z`) });
+  await pairWallDisplay(admin.page, page, person.pin);
+  const corner = page.locator('.wd-update');
+  await expect(corner).toHaveAccessibleName(/^Last updated \d\d:\d\d$/);
+  await expect(page.getByText(/Nothing (planned|in the diary)/).first()).toBeVisible();
+
+  gateway.become('502');
+  await expect(async () => {
+    await page.clock.fastForward(15_000);
+    await expect(corner).toHaveAccessibleName(/^Calendar delayed · Last updated \d\d:\d\d$/, { timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+
+  await page.clock.fastForward('01:20:00');
+  await expect(corner).toHaveAccessibleName(/^Calendar unavailable · Last updated \w{3} \d+ \w{3} 2[23]:5\d$/);
+});
+
 test('a wall display takes a new version by itself soon after Homewick restarts', async ({ server, gateway, newDevice }) => {
   test.setTimeout(150_000);
   const person = madeUpPerson();

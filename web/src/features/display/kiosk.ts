@@ -317,12 +317,25 @@ export function lastUpdateText(at: number | null, fmt: (d: Date) => string, now 
   return `Last updated ${day}${fmt(new Date(at)).trim()}`;
 }
 
-/** Since when a calendar read is out of date, or null while it is not: its last answer came from a saved copy, or it failed. */
+/**
+ * What the corner of the display says. `delayed` is `calendarDelay`: 0 when nothing of the calendar has loaded, as after
+ * midnight without the server (each day is read afresh). The board has still been updated before, so that time is given.
+ */
+export function updateSummary(delayed: number | null, lastUpdate: number | null, offline: boolean, fmt: (d: Date) => string, now = Date.now()): string {
+  if (delayed) return `Calendar delayed · ${lastUpdateText(delayed, fmt, now)}`;
+  const state = delayed === 0 ? 'Calendar unavailable · ' : offline ? 'Offline · ' : '';
+  return `${state}${lastUpdateText(lastUpdate, fmt, now)}`;
+}
+
+/**
+ * Since when a calendar read is out of date, or null while it is not: its last answer came from a saved copy, or it failed.
+ * Reads that no panel on this layout needs are switched off, and do not count.
+ */
 export function calendarDelay(queries: readonly CalendarQuery[], offline: boolean, copyTime = savedCopyTime): number | null {
   let oldest: number | null = null;
   for (const q of queries) {
     const [area, view] = q.queryKey;
-    if (view !== 'display' || (area !== 'events' && area !== 'agenda') || !q.getObserversCount()) continue;
+    if (view !== 'display' || (area !== 'events' && area !== 'agenda') || !q.isActive()) continue;
     const path = q.meta?.path;
     const copy = typeof path === 'string' ? copyTime(path) : undefined;
     if (offline || copy !== undefined || q.state.error || q.state.fetchFailureReason || q.state.fetchStatus === 'paused') {
@@ -331,7 +344,7 @@ export function calendarDelay(queries: readonly CalendarQuery[], offline: boolea
   }
   return oldest;
 }
-type CalendarQuery = Pick<Query, 'queryKey' | 'meta' | 'getObserversCount'> & {
+type CalendarQuery = Pick<Query, 'queryKey' | 'meta' | 'isActive'> & {
   state: Pick<Query['state'], 'error' | 'fetchFailureReason' | 'fetchStatus' | 'dataUpdatedAt'>;
 };
 

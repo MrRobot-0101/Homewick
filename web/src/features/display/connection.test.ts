@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Query } from '@tanstack/react-query';
+import { QueryClient, QueryObserver, type Query } from '@tanstack/react-query';
 import { latestAnswer, noteAnswer, savedCopyTime } from '../../lib/freshness';
 import { watchConnection, type ConnectionWatch } from './connection';
-import { calendarDelay } from './kiosk';
+import { calendarDelay, updateSummary } from './kiosk';
 import { autoReload } from './recovery';
 
 beforeEach(() => void vi.useFakeTimers());
@@ -57,7 +57,7 @@ describe('knowing whether Homewick can be reached', () => {
 describe('how old what is on screen really is', () => {
   const path = '/api/events?from=2026-12-22&to=2026-12-30';
   const query = (key: string[], state: Partial<Query['state']> = {}) =>
-    ({ queryKey: key, meta: { path }, getObserversCount: () => 1, state: { error: null, fetchFailureReason: null, fetchStatus: 'idle', dataUpdatedAt: 9_000, ...state } }) as never;
+    ({ queryKey: key, meta: { path }, isActive: () => true, state: { error: null, fetchFailureReason: null, fetchStatus: 'idle', dataUpdatedAt: 9_000, ...state } }) as never;
 
   it('counts a saved copy from when it was saved, until the server answers again', () => {
     vi.setSystemTime(5_000);
@@ -76,6 +76,30 @@ describe('how old what is on screen really is', () => {
     expect(calendarDelay([query(['agenda', 'display'], { error: new Error('no') })], false)).toBe(9_000);
     expect(calendarDelay([query(['events', 'display'])], true)).toBe(9_000);
     expect(calendarDelay([query(['bins', 'display'], { error: new Error('no') })], true)).toBeNull();
+  });
+
+  it('leaves out a calendar read that is switched off because no panel needs it', () => {
+    const qc = new QueryClient();
+    const watch = (key: string[], enabled: boolean) =>
+      new QueryObserver(qc, { queryKey: key, queryFn: () => [], enabled, staleTime: Infinity }).subscribe(() => undefined);
+    const stops = [watch(['agenda', 'display'], false)];
+    expect(calendarDelay(qc.getQueryCache().getAll(), true)).toBeNull();
+    qc.setQueryData(['events', 'display'], [], { updatedAt: 9_000 });
+    stops.push(watch(['events', 'display'], true));
+    expect(calendarDelay(qc.getQueryCache().getAll(), true)).toBe(9_000);
+    stops.forEach((stop) => stop());
+    qc.clear();
+  });
+
+  it('still says when the board was last updated once an outage has run past midnight', () => {
+    const before = new Date(2026, 11, 21, 23, 57).getTime();
+    const after = new Date(2026, 11, 22, 0, 5).getTime();
+    const fmt = () => '23:57';
+    expect(updateSummary(before, before, true, fmt, before + 60_000)).toBe('Calendar delayed · Last updated 23:57');
+    expect(updateSummary(0, before, true, fmt, after)).toBe('Calendar unavailable · Last updated Mon 21 Dec 23:57');
+    expect(updateSummary(0, null, true, fmt, after)).toBe('Calendar unavailable · Waiting for the first update');
+    expect(updateSummary(null, before, true, fmt, before)).toBe('Offline · Last updated 23:57');
+    expect(updateSummary(null, before, false, fmt, before)).toBe('Last updated 23:57');
   });
 });
 

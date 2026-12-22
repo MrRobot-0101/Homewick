@@ -59,7 +59,7 @@ import {
   useAutoReload,
   useDisplayTheme,
   useFullscreen,
-  lastUpdateText,
+  updateSummary,
   showNotice,
   useIdle,
   useCalendarDelay,
@@ -445,8 +445,7 @@ function DisplayShell() {
   const fmtTime = useTimeFormatter();
   useToday(); // an update from before midnight needs its day
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
-  const updateText = delayed === null ? `${offline ? 'Offline · ' : ''}${lastUpdateText(lastUpdate, fmtTime)}`
-    : delayed ? `Calendar delayed · ${lastUpdateText(delayed, fmtTime)}` : 'Calendar unavailable · Waiting for the first update';
+  const updateText = updateSummary(delayed, lastUpdate, offline, fmtTime);
   const showUpdate = useCallback(() => showNotice(updateText, 6000), [updateText]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

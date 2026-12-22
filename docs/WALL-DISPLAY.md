@@ -375,8 +375,8 @@ visitors can touch it.
 - **When did it last update?** Tap the **top-left** corner of the screen, or press
   **i** on a keyboard, to see "Last updated 14:32" (with the day, if it was not
   today). If Homewick cannot read the calendar it says so there ("Calendar
-  delayed" or "Calendar unavailable") and the display keeps showing what it last
-  knew. The time is when Homewick itself last answered, even if the display is
+  delayed" or "Calendar unavailable", with the time) and the display keeps showing
+  what it last knew. The time is when Homewick itself last answered, even if the display is
   showing a saved copy. Screen readers can read it from the same corner.
 - **Ember is still on the display.** Its briefing sits just under the clock.
   Ember's flame stays still there, because its animation kept the screen
