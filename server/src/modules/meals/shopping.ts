@@ -42,7 +42,7 @@ import { isRealDate, type PlanStore } from './plan.js';
 import type { PriceBook, PriceStore } from './prices.js';
 import { toSummary, type RecipeStore } from './recipes.js';
 import type { MealsState } from './state.js';
-import { displayRecipe, isDisplay } from './prefs.js';
+import { displayRecipe, isDisplay, quietStock } from './prefs.js';
 import { formatQuantity, fromBase, matchKey, mergeAmounts, nameKey, scaleQuantity, stockKey, toBase, type Amount, type BaseAmount, type MergedAmount } from './units.js';
 
 const money = (n: number): number => Math.round(n * 100) / 100;
@@ -492,7 +492,7 @@ export function registerShopping(app: FastifyInstance, state: MealsState, deps: 
 
   app.get('/api/meals/use-it-up', async (req): Promise<UseItUp> => {
     const found = useItUp();
-    return isDisplay(req) ? { ...found, recipes: found.recipes.map(quiet) } : found;
+    return isDisplay(req) ? { items: found.items.map(quietStock), recipes: found.recipes.map(quiet) } : found;
   });
 
   app.get('/api/meals/suggestions', async (req): Promise<MealSuggestions> => {

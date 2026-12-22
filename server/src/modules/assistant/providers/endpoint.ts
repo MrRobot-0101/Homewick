@@ -6,12 +6,15 @@
  *   network: loopback, private ranges or Tailscale's 100.64.0.0/10. Link-local addresses (cloud
  *   metadata), multicast and Homewick's own port are refused.
  * - A custom provider marked cloud must be a public https host.
+ * - The name is looked up once per request, and the connection goes to the very addresses that were
+ *   checked: a name that answers differently a moment later cannot move it (core/outbound.ts).
  * - Requests only go to fixed paths under the configured base URL, never follow redirects, have a
  *   timeout and a size cap, and errors never repeat the key.
  */
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
 import type { EmberProviderKind, EmberProviderLocation } from '@homewick/shared';
+import { outboundRequest, viaEnvProxy } from '../../../core/outbound.js';
 import { isPrivateAddress } from '../../discover/safeFetch.js';
 import { PROVIDER_CATALOG } from './catalog.js';
 import { ProviderError, providerErrorFromStatus } from './types.js';
@@ -28,8 +31,12 @@ function ipv4(ip: string): number[] | null {
   return parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? parts : null;
 }
 
+/** Cloud metadata services that sit inside the private ranges below. No home device or Tailscale node has these addresses. */
+const METADATA_ADDRESSES: ReadonlySet<string> = new Set(['100.100.100.200', 'fd00:ec2::254', 'fd20:ce::254', 'fd00:c1::a9fe:a9fe']);
+
 /** On the household's own network, and not a special address that must never be reached. */
 export function isHouseholdAddress(ip: string): boolean {
+  if (METADATA_ADDRESSES.has(ip.toLowerCase().replace(/^::ffff:/, '').replace(/%.*$/, ''))) return false;
   const v4 = ipv4(ip.startsWith('::ffff:') ? ip.slice(7) : ip);
   if (v4) {
     const [a, b] = v4;
@@ -90,15 +97,20 @@ export function normaliseBaseUrl(kind: EmberProviderKind, location: EmberProvide
 
 /** Full check, including where the host name points. Run when saving and before every request. */
 export async function checkEndpoint(input: EndpointCheck): Promise<URL> {
+  return (await resolveEndpoint(input)).url;
+}
+
+/** `checkEndpoint`, with the addresses it checked: the only ones the request may connect to. Null for a fixed cloud host. */
+async function resolveEndpoint(input: EndpointCheck): Promise<{ url: URL; addresses: string[] | null }> {
   const base = normaliseBaseUrl(input.kind, input.location, input.baseUrl);
   const url = new URL(base);
   const info = PROVIDER_CATALOG[input.kind];
-  if (!info.baseUrlEditable) return url; // fixed, well-known host
+  if (!info.baseUrlEditable) return { url, addresses: null }; // fixed, well-known host
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const resolve = input.resolve ?? defaultResolve;
   let addresses: string[];
   if (net.isIP(host)) addresses = [host];
-  else if (host === 'localhost') addresses = ['127.0.0.1'];
+  else if (host === 'localhost') addresses = ['127.0.0.1', '::1'];
   else {
     try {
       addresses = await resolve(host);
@@ -118,7 +130,7 @@ export async function checkEndpoint(input: EndpointCheck): Promise<URL> {
   } else if (addresses.some((a) => isPrivateAddress(a))) {
     throw new EndpointError('A cloud provider must be a public address. Mark it as local if it runs on your own network.');
   }
-  return url;
+  return { url, addresses };
 }
 
 export interface ProviderRequest {
@@ -146,28 +158,47 @@ export function scrub(text: string, secrets: string[]): string {
 /** Send one request to a provider. Throws ProviderError (never with the key in it). */
 export async function providerFetch(req: ProviderRequest): Promise<Response> {
   let base: URL;
+  let addresses: string[] | null;
   try {
-    base = await checkEndpoint(req.check);
+    ({ url: base, addresses } = await resolveEndpoint(req.check));
   } catch (err) {
     throw new ProviderError('unsafe_endpoint', err instanceof Error ? err.message : 'That address cannot be used.');
   }
   const url = `${base.toString().replace(/\/+$/, '')}${req.path}`;
   const timeout = AbortSignal.timeout(req.timeoutMs);
   const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
+  const init = {
+    method: req.method,
+    headers: { 'content-type': 'application/json', accept: 'application/json', ...req.headers },
+    body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    signal,
+  };
   let res: Response;
   try {
-    res = await fetch(url, {
-      method: req.method,
-      headers: { 'content-type': 'application/json', accept: 'application/json', ...req.headers },
-      body: req.body === undefined ? undefined : JSON.stringify(req.body),
-      redirect: 'error',
-      signal,
-    });
+    if (addresses) {
+      const checked = addresses.map((address) => ({ address }));
+      const local = req.check.location === 'local';
+      res = await outboundRequest(new URL(url), {
+        ...init,
+        // fetch adds one by itself; this path does not, and some firewalls refuse a request without one.
+        headers: { 'user-agent': 'Homewick (+https://homewick.app/)', ...init.headers },
+        resolver: async () => checked,
+        ...(local ? { allowAddress: isHouseholdAddress } : {}),
+        // A cloud service may only be reachable through the server's own proxy setting, which then does the connecting.
+        ownConnection: local || !viaEnvProxy(),
+      });
+    } else res = await fetch(url, { ...init, redirect: 'error' });
   } catch (err) {
     if (req.signal?.aborted) throw new ProviderError('aborted', 'Stopped.');
     if (timeout.aborted) throw new ProviderError('timeout', 'The provider took too long to answer.');
-    const msg = err instanceof Error ? scrub(err.message, req.secrets) : '';
+    const code = (err as { code?: unknown } | null)?.code;
+    const msg = err instanceof Error ? scrub(typeof code === 'string' ? code : err.message, req.secrets) : '';
     throw new ProviderError('unreachable', `Could not reach the provider${msg ? ` (${msg})` : ''}.`);
+  }
+  // Never followed: the new address has not been checked, and the key would go with it.
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new ProviderError('unreachable', 'Could not reach the provider (it sent the request on to another address).');
   }
   if (!res.ok) {
     let detail = '';

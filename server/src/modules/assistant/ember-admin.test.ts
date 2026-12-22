@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantStatus, EmberActivity, EmberAdminState, EmberConfig, EmberDiagnostics, EmberProvider, EmberRule, EmberRuleTestResult } from '@homewick/shared';
 import type { EmberUsageSummary } from '@homewick/shared';
+import { setOutboundTransport } from '../../core/outbound.js';
 import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
 import { assistantState } from './state.js';
 import { localDate } from '../../core/util.js';
@@ -10,7 +11,7 @@ beforeEach(async () => {
   t = await createTestApp();
 });
 afterEach(async () => {
-  vi.unstubAllGlobals();
+  setOutboundTransport(null);
   await t.close();
 });
 
@@ -117,7 +118,7 @@ describe('Settings → Ember AI', () => {
     const none = (await t.api<EmberDiagnostics>('POST', '/api/admin/ember/diagnostics')).body;
     expect(none.problems.some((p) => p.includes('No model is chosen'))).toBe(true);
 
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [{ id: 'small' }, { id: 'big' }] }), { headers: { 'content-type': 'application/json' } })));
+    setOutboundTransport(async () => new Response(JSON.stringify({ data: [{ id: 'small' }, { id: 'big' }] }), { headers: { 'content-type': 'application/json' } }));
     const p = await t.api<EmberProvider>('POST', '/api/admin/ember/providers', { kind: 'ollama', baseUrl: 'http://192.168.1.9:11434/v1', models: [{ id: 'small' }] });
     await saveConfig((c) => ({ ...c, routing: { ...c.routing, economy: { providerId: p.body.id, model: 'small' } } }));
     const d = (await t.api<EmberDiagnostics>('POST', '/api/admin/ember/diagnostics')).body;

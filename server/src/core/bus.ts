@@ -85,8 +85,21 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
         clients.set(reply, { sessionId, role: req.auth?.role ?? null, areas: req.homewickDisplay?.config.areas ?? null });
         req.raw.on('close', () => clients.delete(reply));
       });
+      const session = app.db.prepare('SELECT 1 FROM sessions WHERE id = ?');
+      const signedIn = (id: string): boolean => {
+        try {
+          return session.get(id) !== undefined;
+        } catch {
+          return true; // the database is busy: look again next time
+        }
+      };
       heartbeat = setInterval(() => {
-        for (const c of [...clients.keys()]) send(c, ': ping\n\n');
+        for (const [c, who] of [...clients]) {
+          // Whoever ends a session closes its streams at once (`drop`). The server's own command line is another
+          // process and cannot, so a stream whose session has gone is also noticed here.
+          if (who.sessionId && !signedIn(who.sessionId)) drop(c);
+          else send(c, ': ping\n\n');
+        }
       }, 25_000);
       heartbeat.unref();
     },

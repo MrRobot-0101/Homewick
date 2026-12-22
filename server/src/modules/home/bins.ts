@@ -436,7 +436,8 @@ export function registerBins(app: FastifyInstance): BinsInternals {
 
   /* ─────────────────────────────── Bin routes ─────────────────────────────── */
 
-  app.get('/api/bins', async (): Promise<Bin[]> => listBins());
+  // A bin's notes (where it is kept, a gate code) are not for a wall display: visitors may be near it.
+  app.get('/api/bins', async (req): Promise<Bin[]> => (req.auth?.role === 'display' ? listBins().map((b) => ({ ...b, notes: '' })) : listBins()));
 
   app.post('/api/bins', { config: { adult: true } }, async (req): Promise<Bin> => {
     const input = parse(binCreateSchema, req.body);

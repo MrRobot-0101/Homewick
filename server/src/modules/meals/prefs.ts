@@ -123,7 +123,8 @@ export const isDisplay = (req: FastifyRequest): boolean => req.auth?.role === 'd
 
 /*
  * A wall display is on show to visitors: whose favourite a recipe is, who asked for a meal, every
- * allergy or diet warning and every price or cost stay off it.
+ * allergy or diet warning, every price or cost and every note (on a meal, a request or something in
+ * the kitchen) stay off it.
  */
 const NO_COST: RecipeCost = { total: null, perServing: null, source: 'none', rough: false, missing: [] };
 export const displayRecipe = <T extends { favouriteOf: ID[]; cost: RecipeCost }>(r: T): T => ({
@@ -132,9 +133,11 @@ export const displayRecipe = <T extends { favouriteOf: ID[]; cost: RecipeCost }>
   cost: NO_COST,
   ...('estimatedCost' in r ? { estimatedCost: null } : {}),
 });
-export const hideAsker = <T extends { memberId: ID | null }>(r: T): T => ({ ...r, memberId: null });
-export const quietMeal = <T extends { warnings: unknown[]; recipe: { favouriteOf: ID[]; cost: RecipeCost } | null; cost: number | null; estimatedCost: number | null }>(m: T): T => ({
+export const hideAsker = <T extends { memberId: ID | null; note: string }>(r: T): T => ({ ...r, memberId: null, note: '' });
+export const quietStock = <T extends { notes: string }>(item: T): T => ({ ...item, notes: '' });
+export const quietMeal = <T extends { note: string; warnings: unknown[]; recipe: { favouriteOf: ID[]; cost: RecipeCost } | null; cost: number | null; estimatedCost: number | null }>(m: T): T => ({
   ...m,
+  note: '',
   warnings: [],
   cost: null,
   estimatedCost: null,

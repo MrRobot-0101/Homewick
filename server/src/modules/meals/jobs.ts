@@ -8,7 +8,7 @@ import type { ID, InventoryItem, MealsToday, PlannedMeal } from '@homewick/share
 import { addDays, localTime } from '../../core/util.js';
 import type { InventoryStore } from './inventory.js';
 import type { PlanStore } from './plan.js';
-import { isDisplay, quietMeal } from './prefs.js';
+import { isDisplay, quietMeal, quietStock } from './prefs.js';
 import type { RecipeStore } from './recipes.js';
 import type { MealsState } from './state.js';
 import { containsPhrase, matchKey } from './units.js';
@@ -73,7 +73,7 @@ export function registerToday(app: FastifyInstance, state: MealsState, deps: { r
     const t = today();
     if (!isDisplay(req)) return t;
     const quiet = (m: PlannedMeal | null) => (m ? quietMeal(m) : null);
-    return { ...t, meals: t.meals.map(quietMeal), tonight: quiet(t.tonight), tomorrow: quiet(t.tomorrow) };
+    return { ...t, meals: t.meals.map(quietMeal), expiringSoon: t.expiringSoon.map(quietStock), tonight: quiet(t.tonight), tomorrow: quiet(t.tomorrow) };
   });
 
   /** Send whichever nudges are due right now. Safe to call as often as you like: each goes once a day. */

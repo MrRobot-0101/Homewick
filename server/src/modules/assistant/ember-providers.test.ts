@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmberProvider } from '@homewick/shared';
+import { setOutboundTransport } from '../../core/outbound.js';
 import { agreeToEmber, createTestApp, type TestApp } from '../../test/helpers.js';
 import { buildApp } from '../../app.js';
 import type { LlmClientFactory, LlmMessage } from './model.js';
@@ -39,13 +40,18 @@ function mockFetch(...responses: (Response | Error)[]) {
     return next;
   });
   vi.stubGlobal('fetch', fn);
+  // Local and custom servers are reached through the guarded outbound request instead.
+  setOutboundTransport((url, init) => fn(url.toString(), init));
   return calls;
 }
 
 const openai = (over: Partial<ConstructorParameters<typeof OpenAiCompatAdapter>[0]> = {}) =>
   new OpenAiCompatAdapter({ kind: 'openai', location: 'cloud', baseUrl: '', apiKey: KEY, timeoutMs: 5000, ...over });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setOutboundTransport(null);
+});
 
 describe('OpenAI-compatible adapter', () => {
   it('sends a whole request and reads tool calls and usage', async () => {

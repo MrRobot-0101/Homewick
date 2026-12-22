@@ -124,14 +124,15 @@ export type Resolver = (host: string) => Promise<{ address: string; family?: num
 const defaultResolver: Resolver = (host) => dnsLookup(host, { all: true, verbatim: true });
 
 /**
- * Resolve `host` once and refuse it when ANY answer is non-public (unless private addresses are allowed).
- * A literal address needs no lookup. Throws `OutboundBlockedError`.
+ * Resolve `host` once and refuse it when ANY answer is non-public (unless private addresses are allowed, or the
+ * caller's own `allowAddress` rule decides). A literal address needs no lookup. Throws `OutboundBlockedError`.
  */
-export async function resolveChecked(host: string, opts: { allowPrivate?: boolean; resolver?: Resolver } = {}): Promise<ResolvedAddress[]> {
+export async function resolveChecked(host: string, opts: { allowPrivate?: boolean; allowAddress?: (address: string) => boolean; resolver?: Resolver } = {}): Promise<ResolvedAddress[]> {
+  const refused = (address: string): boolean => (opts.allowAddress ? !opts.allowAddress(address) : !opts.allowPrivate && isPrivateAddress(address));
   const bare = host.replace(/^\[|\]$/g, '');
   const literal = net.isIP(bare);
   if (literal) {
-    if (!opts.allowPrivate && isPrivateAddress(bare)) throw new OutboundBlockedError('private', bare);
+    if (refused(bare)) throw new OutboundBlockedError('private', bare);
     return [{ address: bare, family: literal as 4 | 6 }];
   }
   let answers: { address: string; family?: number }[];
@@ -141,7 +142,7 @@ export async function resolveChecked(host: string, opts: { allowPrivate?: boolea
     throw new OutboundBlockedError('unresolved', bare);
   }
   if (!answers.length) throw new OutboundBlockedError('unresolved', bare);
-  if (!opts.allowPrivate && answers.some((a) => isPrivateAddress(a.address))) throw new OutboundBlockedError('private', bare);
+  if (answers.some((a) => refused(a.address))) throw new OutboundBlockedError('private', bare);
   return answers.map((a) => ({ address: a.address, family: (net.isIP(a.address) === 6 ? 6 : 4) as 4 | 6 }));
 }
 
@@ -183,6 +184,17 @@ export interface OutboundInit {
    * (Home Assistant on the home network). Never set it for an address a visitor or a feed can influence.
    */
   allowPrivate?: boolean;
+  /**
+   * The caller's own rule for which addresses may be reached, used instead of "public only" (and of `allowPrivate`).
+   * Every answer must pass, and the connection only goes to those answers. For a target that must be on the home
+   * network but never a link-local or cloud metadata address (a local AI server).
+   */
+  allowAddress?: (address: string) => boolean;
+  /**
+   * Open a new connection straight to the checked addresses. Without it, a connection another caller left open to
+   * the same name (checked by that caller's rule, not this one) can be used again, and an environment proxy is honoured.
+   */
+  ownConnection?: boolean;
   /** Answers name lookups (tests). Defaults to the system resolver. */
   resolver?: Resolver;
   /**
@@ -292,6 +304,7 @@ const realTransport: Transport = async (url, init, pinned) => {
         method: init.method ?? 'GET',
         // The socket asks for the host's address here: it is given the checked ones and nothing else.
         lookup: pinnedLookup(pinned) as never,
+        ...(init.ownConnection ? { agent: false as const } : {}),
         headers: { 'accept-encoding': 'gzip, deflate, br', ...(init.headers ?? {}), ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
       },
       (res) => done(toWebResponse(res, controller)),
@@ -336,7 +349,7 @@ export async function outboundRequest(url: URL, init: OutboundInit = {}): Promis
   }
   let pinned: ResolvedAddress[] | null;
   try {
-    pinned = await resolveChecked(host, { allowPrivate: init.allowPrivate, resolver: init.resolver });
+    pinned = await resolveChecked(host, { allowPrivate: init.allowPrivate, allowAddress: init.allowAddress, resolver: init.resolver });
   } catch (err) {
     if (err instanceof OutboundBlockedError && err.kind === 'unresolved' && !init.allowPrivate && viaEnvProxy()) pinned = null;
     else throw err;
