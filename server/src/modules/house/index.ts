@@ -83,6 +83,7 @@ const mod: HomewickModule = {
     const tapped = (item: { id: string }) => (item.id.startsWith('job:') ? maintenance.agendaActions : item.id.startsWith('move-step:') ? moving.agendaActions : null);
     app.registry.agendaActions('house', {
       actions: (item, memberId) => tapped(item)?.actions(item, memberId) ?? [],
+      route: (item) => tapped(item)?.route(item) ?? '/api/house',
       act(req, item, action) {
         const handler = tapped(item);
         if (!handler) throw notFound('That is no longer waiting');

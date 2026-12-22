@@ -13,6 +13,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AgendaItem, CostItem, ID, IsoDate, NotificationActionId, SessionRole, Topic } from '@homewick/shared';
 import { handleSubject, type NotificationAbout } from './notification-subjects.js';
 import { displayMayUse } from './devices.js';
+import { entitled, requirementFor } from './licensing/index.js';
 import { isModuleKey } from './modules.js';
 import { addDays, badRequest, isIsoDate, localDate, localTime, notFound } from './util.js';
 
@@ -42,6 +43,11 @@ export interface Registry {
 export interface AgendaActions {
   /** What this member may do about it with one tap, today. Empty for nothing. */
   actions(item: AgendaItem, memberId: ID): NotificationActionId[];
+  /**
+   * The app's own route this button stands in for (any id will do: `/api/house/jobs/x/done`). The button needs whatever that
+   * route needs, so records that are read-only on Free cannot be changed from a notification either.
+   */
+  route(item: AgendaItem): string;
   /** Do it, through the module's own code and rules, as the person making `req`. Never read `req.body`. */
   act(req: FastifyRequest, item: AgendaItem, action: NotificationActionId): unknown;
 }
@@ -164,12 +170,18 @@ export function createRegistry(app: FastifyInstance): Registry {
     if (about.id.startsWith('subject:')) return now.items.filter((i) => i.date === about.date && i.subject === about.id.slice('subject:'.length));
     return now.each.filter((i) => i.date === about.date && `${i.module}:${i.id}` === about.id);
   }
+  /** The area's button, unless this edition of Homewick does not include making that change. */
+  const allowed = (item: AgendaItem): AgendaActions | undefined => {
+    const handler = agendaActions.get(item.module);
+    const need = handler && requirementFor('POST', handler.route(item));
+    return need && !entitled(app, need.feature) ? undefined : handler;
+  };
   /**
    * The area whose button applies. A bill two areas both keep has none: dealing with it in one may not settle the
    * other. Nor does a reminder sent for one, even if only one area keeps it now: by its subject alone it could be another car's.
    */
   const actionsOf = (about: NotificationAbout, item: AgendaItem, all: AgendaItem[]) =>
-    about.id.startsWith('subject:') || (item.subject && all.some((i) => i.subject === item.subject && i.date === item.date && i.module !== item.module)) ? undefined : agendaActions.get(item.module);
+    about.id.startsWith('subject:') || (item.subject && all.some((i) => i.subject === item.subject && i.date === item.date && i.module !== item.module)) ? undefined : allowed(item);
   const window = () => {
     const today = localDate(app.settings.get().timezone);
     return { today, ...collect(today, addDays(today, MAX_REMIND_DAYS)) };

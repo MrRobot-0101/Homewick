@@ -939,6 +939,7 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
   };
   const agendaActions: AgendaActions = {
     actions: (item, memberId) => (isGrownUp(ctx, memberId) && tapStep(item) ? ['done'] : []),
+    route: () => '/api/house/moving/x/steps/x',
     act(req: FastifyRequest, item, action) {
       if (action !== 'done') throw badRequest('That cannot be done from here');
       if (req.auth?.role !== 'admin' && req.auth?.role !== 'adult') throw forbidden('Only a grown-up can do that');

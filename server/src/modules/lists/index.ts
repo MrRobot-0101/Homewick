@@ -385,6 +385,7 @@ const mod: HomewickModule = {
     });
     // The reminder on the day of a dated job is an agenda reminder (it ends by itself); this adds the button.
     app.registry?.agendaActions('lists', {
+      route: () => '/api/lists/x/items/x',
       actions: (item, memberId) => (item.id.startsWith('job-') && item.memberIds.includes(memberId) ? ['done'] : []),
       act(req, item, action) {
         if (action !== 'done' || !item.id.startsWith('job-')) throw badRequest('That cannot be done from a notification');

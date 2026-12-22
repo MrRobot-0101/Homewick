@@ -658,6 +658,7 @@ export function registerMaintenance(ctx: HouseCtx): MaintenanceStore {
   };
   const agendaActions: AgendaActions = {
     actions: (item, memberId) => (isGrownUp(ctx, memberId) && tapJob(item) ? ['done'] : []),
+    route: () => '/api/house/jobs/x/done',
     act(req, item, action) {
       if (action !== 'done') throw badRequest('That cannot be done from here');
       if (req.auth?.role !== 'admin' && req.auth?.role !== 'adult') throw forbidden('Only a grown-up can do that');

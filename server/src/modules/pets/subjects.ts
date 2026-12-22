@@ -206,6 +206,7 @@ export function registerSubjects(app: FastifyInstance, store: PetStore, actions:
   };
 
   app.registry.agendaActions('pets', {
+    route: (item) => (parts(item.id)[0] === 'appointment' ? '/api/pets/appointments/x' : '/api/pets/medications/x/given'),
     actions: (item, memberId) => {
       const offer = agendaOffer(item, memberId);
       return offer ? [offer.action] : [];

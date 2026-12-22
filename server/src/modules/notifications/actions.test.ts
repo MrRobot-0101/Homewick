@@ -349,6 +349,25 @@ describe('taking it down on other devices', () => {
     expect(push.sendNotification).not.toHaveBeenCalled();
   });
 
+  it('still clears one that was settled while its own push was on the way', async () => {
+    await subscribe(sam.cookie, 'sam');
+    let arrive!: () => void;
+    push.sendNotification.mockImplementationOnce(() => new Promise((r) => (arrive = () => r({ statusCode: 201, body: '', headers: {} }))));
+    jobs.set('slow', { open: true });
+    void t.app.services.notify!.send({ kind: 'system', title: 'Job slow', body: 'Please', url: '/lists', dedupeKey: 'job:slow', about: { type: 'test-job', id: 'slow' } });
+    await vi.waitFor(() => expect(push.sendNotification).toHaveBeenCalledTimes(1));
+    finish('slow');
+    // Settled, and the round of clearing pushes has been and gone, before the first push is accepted.
+    rt().flush();
+    push.sendNotification.mockClear();
+    arrive();
+    await settle();
+    await flush();
+    const [mine] = await feed(sam.cookie);
+    expect(mine!.outcome).toBe('done');
+    expect(pushes().map((p) => p.payload.clear)).toEqual([[mine!.id]]);
+  });
+
   it('splits a great many into pushes small enough to be accepted', async () => {
     await subscribe(sam.cookie, 'sam');
     const names = Array.from({ length: 120 }, (_, i) => `many${i}`);
@@ -448,7 +467,7 @@ describe('agenda reminders', () => {
       t.app.bus.publish('house');
     });
     t.app.registry.agenda('house', () => (done ? [] : [item()]));
-    t.app.registry.agendaActions('house', { actions: () => ['done'], act: (_req, i, action) => (did as (...a: unknown[]) => void)(i.id, action) });
+    t.app.registry.agendaActions('house', { actions: () => ['done'], route: () => '/api/house/jobs/x/done', act: (_req, i, action) => (did as (...a: unknown[]) => void)(i.id, action) });
     await t.app.registry.sendDueReminders(at());
     const [mine] = await feed(sam.cookie);
     expect(mine!.actions).toEqual(['done']);
@@ -472,7 +491,7 @@ describe('agenda reminders', () => {
     let house = [item({ subject: 'boiler-service' })];
     t.app.registry.agenda('house', () => house);
     t.app.registry.agenda('renewals', () => renewals);
-    t.app.registry.agendaActions('house', { actions: () => ['done'], act: () => undefined });
+    t.app.registry.agendaActions('house', { actions: () => ['done'], route: () => '/api/house/jobs/x/done', act: () => undefined });
     await t.app.registry.sendDueReminders(at());
     expect((await feed(sam.cookie))[0]!.actions).toBeUndefined();
     house = [];

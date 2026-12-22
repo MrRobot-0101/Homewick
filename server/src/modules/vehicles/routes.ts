@@ -940,6 +940,7 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     return { row: vehicleId ? (store.q.date.get(dateId, vehicleId) as DateRow | undefined) : undefined, vehicleId };
   };
   app.registry.agendaActions('vehicles', {
+    route: () => '/api/vehicles/x/dates/x/done',
     actions(item, memberId) {
       const role = app.listMembers().find((m) => m.id === memberId)?.role;
       if (role !== 'admin' && role !== 'adult') return [];
