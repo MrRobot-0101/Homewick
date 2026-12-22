@@ -54,6 +54,9 @@ jobs:
       - name: Typecheck the web app
         run: npm run typecheck -w web
 
+      - name: Typecheck the browser tests
+        run: npx tsc -p e2e/tsconfig.json
+
       - name: Test the web app
         run: npm test -w web
 
