@@ -26,6 +26,7 @@ describe('the update card', () => {
   });
   it('says so when it is a security fix', () => {
     expect(card({ security: 'yes' })).toContain('is available: security fix');
+    expect(card({ security: 'yes' })).toContain('Updating fixes a security problem');
     expect(card({ security: 'no' })).toContain('no security fixes');
   });
   it('shows the website’s words as text, never as markup', () => {

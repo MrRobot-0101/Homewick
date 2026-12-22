@@ -8,8 +8,8 @@ import { UPDATE_CHECK_PRIVACY, useCloseUpdate, useSetUpdateCheck, useUpdateCheck
 import './admin.css';
 
 export const SECURITY_WORDS: Record<AvailableUpdate['security'], string> = {
-  yes: 'It fixes a security problem, so please update soon.',
-  no: 'It has no security fixes for the version you run.',
+  yes: 'Updating fixes a security problem, so please do it soon.',
+  no: 'Updating brings no security fixes for the version you run.',
   unknown: "See what's new to find out whether it fixes a security problem.",
 };
 
