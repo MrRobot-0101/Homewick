@@ -348,3 +348,56 @@ test('a wall display without touch keeps the plain PIN box', async ({ server, ne
   await expect(dialog.getByLabel(/enter your PIN/)).toHaveAttribute('inputmode', 'numeric');
   await expect(dialog.getByRole('group', { name: 'Number pad' })).toHaveCount(0);
 });
+
+test('when the kind of day changes the layout at midnight, an open event and an open PIN box close with it', async ({ server, newDevice }) => {
+  test.setTimeout(120_000);
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await setUpHousehold(admin.page, server, person);
+  const pet = await post(admin, '/api/pets', { name: 'Biscuit', species: 'dog' });
+  await post(admin, `/api/pets/${pet.id}/medications`, { name: 'Metacam', times: ['00:00'] });
+  await post(admin, '/api/events', { title: 'Swimming gala', location: 'Riverside pool', start: londonAt('10:00', 3), end: londonAt('12:00', 3) });
+
+  // The test household is on Free, where the server leaves layouts for kinds of day out: add what it sends with Plus.
+  const { page } = await newDevice({ portrait: true, touch: true });
+  const tomorrow = new Date(Date.parse(`${londonToday()}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  await page.route('**/api/settings', async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    const view = (name: string, panels: string[]) => ({ layoutId: name, name, panels, panelSizes: {} });
+    if (body.display?.layout) body.display.layout = { base: view('household', ['clock', 'today', 'pets']), schedule: [], days: [{ ...view('Weekend', ['clock', 'upcoming']), dates: [tomorrow] }] };
+    await route.fulfill({ response: answer, json: body });
+  });
+  await admin.page.request.patch('/api/settings', { data: { display: { panels: ['clock', 'today', 'pets', 'upcoming'] } } });
+  await pairWallDisplay(admin.page, page, person.pin);
+  await page.clock.install({ time: new Date(Date.parse(londonAt('00:00', 1)) - 30_000) });
+  await page.reload();
+  const time = page.locator('.wd-clock__time');
+  await expect(time).toHaveText('23:59');
+
+  // Half a PIN is in when the pets leave the board: the box goes too, and nothing is given.
+  const medicine = page.getByRole('button', { name: /Metacam.*asks for a PIN/ });
+  await medicine.tap();
+  const dialog = page.getByRole('dialog', { name: /^Give Biscuit/ });
+  await dialog.getByRole('button', { name: person.name }).tap();
+  await dialog.getByRole('button', { name: '4', exact: true }).tap();
+  await expect(dialog.getByLabel(/enter your PIN/)).toHaveValue('4');
+  await page.clock.runFor(35_000);
+  await expect(time).toHaveText('00:00');
+  await expect(page.locator('.wd-panel--upcoming')).toBeVisible();
+  await expect(medicine).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  expect((await (await admin.page.request.get(`/api/pets/${pet.id}`)).json()).dosesToday.filter((d: { state: string }) => d.state === 'given')).toEqual([]);
+
+  // The new board answers a finger, and the event opened on it closes with it at the next midnight, well inside its minute.
+  const day = page.locator('.wd-panel--upcoming').getByRole('button', { name: /^More about \w+day \d+ \w+$/ });
+  const about = page.locator('.wd-about');
+  await page.clock.fastForward(Date.parse(londonAt('00:00', 2)) - 30_000 - (await page.evaluate(() => Date.now())));
+  await expect(time).toHaveText('23:59');
+  await day.tap();
+  await expect(about).toContainText('Riverside pool');
+  await page.clock.runFor(35_000);
+  await expect(time).toHaveText('00:00');
+  await expect(page.locator('.wd-panel--today')).toBeVisible();
+  await expect(about).toHaveCount(0);
+});
