@@ -731,9 +731,12 @@ is the one place that decides what a date is, from the weekday, the saved bank
 holidays and `settings.schoolHolidays`; it answers null when it cannot know, and
 the household default shows. The plan carries the dates (`days[].dates`,
 yesterday to two weeks ahead), so a display changes at the household's midnight
-by itself; a screen from before this ignores them. Every chosen layout is in the
-plan whatever the date, so the areas that follow from a display's place do not
-come and go. An entry of the schedule wins over the kind of day.
+by itself; a screen from before this ignores them. Only the layout is known ahead,
+not what its panels show: a panel's data is fetched once the panel is on, so
+without the server a panel that was not already showing may be missing until it is
+back (times of day work the same way). Every chosen layout is in the plan whatever
+the date, so the areas that follow from a display's place do not come and go. An
+entry of the schedule wins over the kind of day.
 
 ## Ember
 

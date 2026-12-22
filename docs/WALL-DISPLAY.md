@@ -373,7 +373,8 @@ choose its **Layout**.
 **School days, weekends and holidays** (part of Homewick Plus) shows a saved
 layout in place of the household default on some kinds of day. Nothing changes
 until you choose one. The display changes over at midnight, in your household's
-time zone, and does so even if it has lost the server for up to two weeks.
+time zone. If it has lost the server it still changes over, for up to two weeks,
+but panels that were not already showing may be missing until the server is back.
 
 | Kind of day | Which days |
 | --- | --- |
