@@ -291,7 +291,7 @@ function DoneSheet({ job, contacts, onClose }: { job: HouseJob | null; contacts:
 
 /* ───────── The page ───────── */
 
-function JobCard({ job, onOpen, onDone }: { job: HouseJob; onOpen: () => void; onDone: () => void }) {
+function JobCard({ job, locked, onOpen, onDone }: { job: HouseJob; locked: boolean; onOpen: () => void; onDone: () => void }) {
   const who = job.doneBy === 'tradesperson' ? (job.contactName ?? 'A tradesperson') : null;
   return (
     <li className={clsx('house-job', `house-job--${job.status}`)}>
@@ -307,9 +307,9 @@ function JobCard({ job, onOpen, onDone }: { job: HouseJob; onOpen: () => void; o
         </span>
       </button>
       {job.status !== 'done' && (
-        <PlusButton feature="house.property" size="sm" icon={<Check size={16} />} onClick={onDone} aria-label={`Mark ${job.title} as done`}>
+        <Button size="sm" icon={<Check size={16} />} disabled={locked} onClick={onDone} aria-label={`Mark ${job.title} as done`}>
           Done
-        </PlusButton>
+        </Button>
       )}
     </li>
   );
@@ -405,10 +405,11 @@ export function MaintenancePage() {
 
           {groups.map((g) => (
             <section key={g.key} className={clsx('house-section', `house-group--${g.key}`)} aria-label={g.title}>
-              <SectionTitle>{g.title}</SectionTitle>
+              {/* The heading carries the mark: inside each “Done” it would squeeze the job beside it. */}
+              <SectionTitle>{g.title} {locked && <PlusBadge />}</SectionTitle>
               <ul className="house-jobs">
                 {g.items.map((j) => (
-                  <JobCard key={j.id} job={j} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
+                  <JobCard key={j.id} job={j} locked={locked} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
                 ))}
               </ul>
             </section>
@@ -423,7 +424,7 @@ export function MaintenancePage() {
               {showFinished && (
                 <ul className="house-jobs">
                   {finished.map((j) => (
-                    <JobCard key={j.id} job={j} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
+                    <JobCard key={j.id} job={j} locked={locked} onOpen={() => setSheet({ job: j })} onDone={() => setDoing(j)} />
                   ))}
                 </ul>
               )}

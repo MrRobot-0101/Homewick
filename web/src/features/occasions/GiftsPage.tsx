@@ -4,7 +4,7 @@ import { Archive, ChevronRight, Pencil, Plus, Trash2, UserPlus } from 'lucide-re
 import type { GiftIdea, OccasionPerson } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
-import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock, usePlusLocked } from '../../lib/licence';
 import { useAnyTimeGifts, useDeletePerson, useOccasions, useOccasionsSettings, usePeople, useSaveOccasionsSettings, useSavePerson } from './api';
 import { giftLine } from './ComingUpPage';
 import { countdown, dayMonth, fullDate, isDate, mediumDate, useOccasionTitle, onlyAboutMe, pounds, recipientKey, useRecipientNames } from './format';
@@ -179,6 +179,7 @@ function MoreOptions() {
 
 /** /occasions/gifts — where the presents stand for each occasion, ideas for any time, and the people outside the household. */
 export function GiftsPage() {
+  const locked = usePlusLocked('occasions.manage');
   const { me, isAdult } = useAuth();
   const titleOf = useOccasionTitle(me?.id);
   const occasions = useOccasions();
@@ -323,9 +324,10 @@ export function GiftsPage() {
                     {[p.relationship, p.birthday ? `Birthday ${p.birthYearKnown ? fullDate(p.birthday) : dayMonth(p.birthday)}` : null].filter(Boolean).join(' · ') || 'No birthday yet'}
                   </span>
                 </span>
-                <PlusButton feature="occasions.manage" size="sm" onClick={() => setGift({ recipient: { type: 'person', id: p.id } })}>
+                {/* Marked once, on “Add someone” in the heading: a mark in here would squeeze the person beside it. */}
+                <Button size="sm" disabled={locked} onClick={() => setGift({ recipient: { type: 'person', id: p.id } })}>
                   Idea
-                </PlusButton>
+                </Button>
                 {isAdult && (
                   <IconButton label={`Edit ${p.name}`} onClick={() => setPerson({ person: p })}>
                     <Pencil size={18} />

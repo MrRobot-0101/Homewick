@@ -3,13 +3,21 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures.ts';
+import { box, overlap } from '../support/layout.ts';
 import type { TestServer } from '../support/server.ts';
-import { madeUpPerson, setUpHousehold } from '../support/steps.ts';
+import { londonToday, madeUpPerson, setUpHousehold } from '../support/steps.ts';
 
 /** How a button that starts something new is worded. (A saved record's own row opens it to read, which stays possible.) */
 const STARTS_SOMETHING = /^(add|new|start|log|set up|set a|compare|switch on|enter level|gift idea|date idea|idea|note|plan a|record one|update|take all|settle up|price is changing)\b/i;
 /** Free on every plan (attaching a file), a choice of status, or only a link to another tab. */
 const NOT_FORMS = '.attachments, .house-chips, .veh-linkbtn';
+
+/** A date this many days from today, as YYYY-MM-DD. */
+function inDays(days: number): string {
+  const d = new Date(`${londonToday()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 /** What a household that had Plus still has on Free. Written straight to its data: Free cannot make these. */
 function leftFromPlus(server: TestServer) {
@@ -18,9 +26,15 @@ function leftFromPlus(server: TestServer) {
   try {
     const now = new Date().toISOString();
     db.prepare('INSERT INTO vehicles (id, nickname, fuel, notes, created_at) VALUES (?, ?, ?, ?, ?)').run('veh1', 'The blue one', 'electric', 'Spare key in the drawer', now);
+    db.prepare('INSERT INTO vehicles_dates (id, vehicle_id, kind, due_date, repeat_months, cost, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('dat1', 'veh1', 'tax', inDays(21), 12, 195, now);
+    db.prepare('INSERT INTO house_jobs (id, title, interval_months, next_due, created_at) VALUES (?, ?, ?, ?, ?)').run('job1', 'Test smoke and CO alarms', 1, inDays(-11), now);
     db.prepare('INSERT INTO house_contacts (id, name, trade, phone, created_at) VALUES (?, ?, ?, ?, ?)').run('con1', 'Bright Sparks', 'Electrician', '01632 960001', now);
     db.prepare('INSERT INTO house_projects (id, name, created_at) VALUES (?, ?, ?)').run('pro1', 'Paint the hall', now);
     db.prepare('INSERT INTO occasions_people (id, name, created_at) VALUES (?, ?, ?)').run('per1', 'Grandma', now);
+    const family = ['kid1', 'kid2', 'kid3', 'kid4'];
+    for (const id of family) db.prepare("INSERT INTO members (id, name, role, color, avatar, created_at) VALUES (?, ?, 'child', '#2F7F86', '🐻', ?)").run(id, id, now);
+    db.prepare('INSERT INTO trips (id, name, start_date, end_date, member_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('tri1', 'The seaside', inDays(30), inDays(33), JSON.stringify(family), now, now);
+    db.prepare('INSERT INTO trips_ideas (id, trip_id, title, hearts, created_at) VALUES (?, ?, ?, ?, ?)').run('ide1', 'tri1', 'Crab fishing off the pier', JSON.stringify(family), now);
   } finally {
     db.close();
   }
@@ -31,6 +45,16 @@ async function addRenewal(page: Page): Promise<string> {
   const made = await page.request.post('/api/renewals', { data: { title: 'Broadband', kind: 'broadband', renewalDate: '2031-03-01', price: 30, pricePeriod: 'month' } });
   expect(made.ok(), await made.text()).toBe(true);
   return (await made.json()).id;
+}
+
+/** The screens believe what the server reports, so a report of Plus is enough to show them unlocked. */
+async function reportPlus(page: Page) {
+  await page.route('**/api/licence', async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    for (const feature of Object.keys(body.features)) body.features[feature] = 'full';
+    await route.fulfill({ response: answer, json: body });
+  });
 }
 
 /** Buttons in the page that would open an empty form (or send one) and are not greyed out. */
@@ -68,6 +92,7 @@ const AREAS: Record<string, { at: string; locked?: string }[]> = {
     { at: '/occasions/dates', locked: 'Date idea' },
     { at: '/occasions/bucket', locked: 'Add an idea' },
     { at: '/trips', locked: 'Plan a trip' },
+    { at: '/trips/tri1/ideas', locked: 'Add an idea' },
     { at: '/trips/documents' },
   ],
   Money: [
@@ -147,16 +172,53 @@ test('on Free, what is saved can still be opened, and the server still decides',
   expect((await direct.json()).error).toBe('plus_required');
 });
 
+/** Saved records with a button of their own beside them. `due`: how soon, which the button must not cover. */
+const ROWS = [
+  { at: '/vehicles/veh1', row: '.veh-row', record: 'Road tax', text: '.veh-row__text', due: '21 days', button: 'Taxed', heading: 'Key dates' },
+  { at: '/house/maintenance', row: '.house-job', record: 'Test smoke and CO alarms', text: '.house-row__text', due: 'Was due 11 days ago', button: 'Done', heading: 'Overdue' },
+  { at: '/occasions/gifts', row: '.occ-row', record: 'Grandma', text: '.occ-row__text', due: null, button: 'Idea', heading: 'People we buy for' },
+  // Under the idea, beside the faces of everyone who likes it. Marked on “Add an idea” above the list.
+  { at: '/trips/tri1/ideas', row: '.trips-idea', record: 'Crab fishing off the pier', text: '.trips-idea__text', due: null, button: 'Add to plan', heading: null },
+];
+
+test('on a phone on Free, a greyed out button leaves the saved record beside it as much room as with Plus', async ({ server, newDevice }) => {
+  test.setTimeout(180_000);
+  const { page } = await newDevice();
+  await setUpHousehold(page, server, madeUpPerson());
+  leftFromPlus(server);
+
+  /** How wide each record's words are, once the button is as it should be on this plan. */
+  const measure = async (plus: boolean) => {
+    const widths: Record<string, number> = {};
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const { at, row, record, text, due, button, heading } of ROWS) {
+        const where = `${at} at ${width} px, ${plus ? 'Plus' : 'Free'}`;
+        await page.goto(at);
+        const line = page.locator('main').locator(row).filter({ hasText: record });
+        const action = line.locator('.h-btn').filter({ hasText: button });
+        if (plus) await expect(action, where).toBeEnabled();
+        else await expect(action, where).toBeDisabled();
+        // Said once, in the section's heading.
+        if (heading && !plus) await expect.soft(page.getByRole('region', { name: heading }).locator('.h-section-title'), where).toContainText('Plus');
+        const place = await box(action);
+        expect.soft(place.x + place.width, `the button is all on the screen: ${where}`).toBeLessThanOrEqual(width);
+        widths[`${at} at ${width} px`] = Math.round((await box(line.locator(text))).width);
+        if (due) expect.soft(overlap(place, await box(line.getByText(due, { exact: true }))), `the button covers “${due}”: ${where}`).toBe(false);
+      }
+    }
+    return widths;
+  };
+  const free = await measure(false);
+  await reportPlus(page);
+  const plus = await measure(true);
+  for (const [where, width] of Object.entries(free)) expect.soft(width, `room for the record: ${where}`).toBeGreaterThanOrEqual(plus[where]!);
+});
+
 test('with Plus, none of it is greyed out', async ({ server, newDevice }) => {
   const { page } = await newDevice();
   await setUpHousehold(page, server, madeUpPerson());
-  // The screens believe what the server reports, so a report of Plus is enough to show them unlocked.
-  await page.route('**/api/licence', async (route) => {
-    const answer = await route.fetch();
-    const body = await answer.json();
-    for (const feature of Object.keys(body.features)) body.features[feature] = 'full';
-    await route.fulfill({ response: answer, json: body });
-  });
+  await reportPlus(page);
   for (const [at, name] of [
     ['/vehicles', 'Add a vehicle'],
     ['/house/projects', 'New project'],

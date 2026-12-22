@@ -4,7 +4,7 @@ import { CalendarPlus, ExternalLink, Heart, Pencil, Plus } from 'lucide-react';
 import type { TripDetail, TripIdea, TripIdeaInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, IconButton, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
-import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock, usePlusLocked } from '../../lib/licence';
 import { useCreateIdea, useDeleteIdea, useHeartIdea, usePromoteIdea, useUpdateIdea } from './api';
 import { dayLabel, isDate, linkHost, money, parseAmount } from './format';
 import { dayOptions } from './ItineraryTab';
@@ -167,6 +167,7 @@ function PromoteSheet({ trip, idea, onClose }: { trip: TripDetail; idea: TripIde
 
 /** Things we might do: everyone can add and heart; grown-ups put the favourites on a day. */
 export function IdeasTab({ trip }: { trip: TripDetail }) {
+  const locked = usePlusLocked('trips.manage');
   const { me, isAdult } = useAuth();
   const heart = useHeartIdea(me?.id ?? null);
   const [editor, setEditor] = useState<{ idea?: TripIdea } | null>(null);
@@ -255,9 +256,10 @@ export function IdeasTab({ trip }: { trip: TripDetail }) {
                 <div className="trips-idea__foot">
                   <People ids={idea.hearts} size={22} />
                   {isAdult && (
-                    <PlusButton feature="trips.manage" size="sm" icon={<CalendarPlus size={16} />} onClick={() => setPromoting(idea)}>
+                    // Marked once, on “Add an idea” above: with a mark in here it does not fit a small phone.
+                    <Button size="sm" icon={<CalendarPlus size={16} />} disabled={locked} onClick={() => setPromoting(idea)}>
                       {idea.plannedDate ? 'Move day' : 'Add to plan'}
-                    </PlusButton>
+                    </Button>
                   )}
                 </div>
               </div>

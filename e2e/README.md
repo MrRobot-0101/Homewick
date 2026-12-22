@@ -42,11 +42,11 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
 | `12-meal-allergy-reminder` | At phone, tablet and computer widths, the "Check labels" reminder on the meal plan covers neither the meal nor the cook, and still opens |
 | `13-first-run-errors` | The first-run form says what is wrong under each box (or above the button), with no message over the page |
-| `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; the server still refuses by itself; with Plus nothing is greyed out |
+| `14-plus-areas-on-free` | On Free, the Plus pages grey out buttons that start something new; saved records still open; at phone widths a greyed out button leaves the saved record beside it as much room as with Plus; the server still refuses by itself; with Plus nothing is greyed out |
 
 ## What is not covered
 
-- Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the meal plan and first-run setup.
+- Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the meal plan, first-run setup and the records with a button beside them on the Plus pages.
 - The installed web app and its service worker, push notifications, and offline use.
 - Photos, lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device, backups
   and restores, and upgrading from an older version.

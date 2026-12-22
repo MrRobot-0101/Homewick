@@ -418,7 +418,7 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
                 .filter(Boolean)
                 .join(' · ');
               return (
-                <li key={d.id} className="veh-row">
+                <li key={d.id} className="veh-row veh-row--date">
                   <button type="button" className="veh-row__main" onClick={() => setTarget({ date: d })}>
                     <span className="veh-row__icon" aria-hidden>
                       {info.emoji}
@@ -436,9 +436,10 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
                     <DuePill date={d} />
                   </button>
                   {info.doneLabel && (d.status === 'overdue' || d.status === 'due-soon') && (
-                    <PlusButton feature="vehicles.manage" size="sm" icon={<Check size={16} />} onClick={() => setDoing(d)}>
+                    // Marked once, on “Add a date” in the heading: a mark in here would squeeze the date beside it.
+                    <Button size="sm" icon={<Check size={16} />} disabled={locked} onClick={() => setDoing(d)}>
                       {info.doneLabel}
-                    </PlusButton>
+                    </Button>
                   )}
                 </li>
               );

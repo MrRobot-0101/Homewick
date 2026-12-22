@@ -51,6 +51,8 @@ export function PlusLock({ feature, children }: { feature: FeatureId; children: 
 /**
  * A button that starts or saves a change in a Plus area: greyed out and marked Plus while the area is locked. Use it to
  * open an empty form, and as Save in a form that can also be opened to look at a saved record (which stays readable).
+ * Not for a button beside a saved record in a list: there the mark squeezes the record on a phone. Use `usePlusLocked`, and
+ * put the mark in the heading.
  */
 export function PlusButton({ feature, disabled, children, ...rest }: ComponentProps<typeof Button> & { feature: FeatureId | null }) {
   const locked = usePlusLocked(feature);

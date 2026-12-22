@@ -1,14 +1,6 @@
-import type { Locator } from '@playwright/test';
 import { test, expect } from '../support/fixtures.ts';
+import { box, overlap } from '../support/layout.ts';
 import { londonToday, madeUpPerson, setUpHousehold } from '../support/steps.ts';
-
-const box = async (what: Locator) => {
-  const b = await what.boundingBox();
-  expect(b, `${what} is on the page`).not.toBeNull();
-  return b!;
-};
-const overlap = (a: Awaited<ReturnType<typeof box>>, b: Awaited<ReturnType<typeof box>>) =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 test('the allergy reminder on the meal plan covers neither the meal nor the cook', async ({ server, newDevice }) => {
   const { page } = await newDevice();
