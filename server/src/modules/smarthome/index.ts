@@ -36,7 +36,7 @@ const FAILURE_WORDS: Record<HaFailure, string> = {
   not_home_assistant: 'Something answered at that address, but it does not look like Home Assistant. Check the address and the port (usually 8123).',
   refused: 'Home Assistant answered with an error. Try again in a moment.',
   untrusted_certificate:
-    'Home Assistant’s certificate is not one this computer trusts — use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS.',
+    'Home Assistant’s certificate is not one this computer trusts — use the http address on your home network, or add your certificate with NODE_EXTRA_CA_CERTS. An old certificate with a short key (RSA below 2048 bits) has to be replaced instead.',
 };
 
 const connectionInput = z.object({ url: z.string().trim().min(1).max(300), token: z.string().trim().min(1).max(4000).optional() }).strict();
@@ -222,15 +222,30 @@ function registerRoutes(app: FastifyInstance, rt: Runtime, log: Log): void {
     return statusFor(req);
   });
 
-  /** Disconnect: forget the token and stop talking to Home Assistant. `?forget=1` also forgets the set-up. */
+  /** Disconnect: forget the token and stop talking to Home Assistant. `?forget=1` also forgets the set-up, which takes the admin's PIN. */
   app.delete('/api/smarthome/connection', { config: { admin: true } }, async (req) => {
     const forget = (req.query as { forget?: string }).forget === '1';
+    const body = parse(z.object({ parentPin: z.string().max(12).optional() }), req.body ?? {});
+    if (forget) app.homewickAuth.confirmParent(req, body.parentPin);
+    const wasConnected = store.token() !== '';
     rt.disconnect();
     store.setToken('');
     app.settings.patch({ integrations: { homeAssistantToken: '', homeAssistantUrl: '' } });
     if (forget) {
       store.setAddress('');
       store.wipeSetup();
+    }
+    // Under Settings, not Smart home: the line stays in the log when the Smart home area is switched off.
+    if (forget || wasConnected) {
+      app.services.activity?.record({
+        module: 'admin',
+        action: forget ? 'home-assistant-forgotten' : 'home-assistant-disconnected',
+        recordType: 'integration',
+        recordId: null,
+        summary: forget ? 'Disconnected Home Assistant and deleted its set-up' : 'Disconnected Home Assistant',
+        actor: req,
+        adminOnly: true,
+      });
     }
     rt.reportHealth(true);
     app.bus.publish('settings');

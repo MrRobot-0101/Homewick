@@ -27,6 +27,7 @@ import {
   type ModuleKey,
   type PanelSizes,
 } from '@homewick/shared';
+import { watchDisplayAreas } from './devices.js';
 import type { Migration } from './types.js';
 import { cleanDisplayPanels, cleanSchedule } from './settings.js';
 export { cleanSchedule, MAX_SCHEDULE } from './settings.js';
@@ -164,7 +165,9 @@ export function registerLayouts(app: FastifyInstance): void {
     const current = toLayout(row);
     const panels = body.panels ? cleanDisplayPanels(body.panels) : current.panels;
     const sizes = onlyFor(panels, body.panelSizes ? cleanPanelSizes(body.panelSizes) : current.panelSizes);
+    const recordAreas = watchDisplayAreas(app, req);
     db.prepare('UPDATE display_layouts SET name = ?, panels = ?, panel_sizes = ?, updated_at = ? WHERE id = ?').run(body.name ?? current.name, JSON.stringify(panels), JSON.stringify(sizes), nowIso(), row.id);
+    recordAreas();
     app.bus.publish('settings');
     return toLayout(one.get(row.id) as LayoutRow);
   });
@@ -172,6 +175,7 @@ export function registerLayouts(app: FastifyInstance): void {
   app.delete<{ Params: { id: string } }>('/api/display/layouts/:id', { config: { admin: true } }, async (req) => {
     const row = one.get(req.params.id) as LayoutRow | undefined;
     if (!row) return { ok: true };
+    const recordAreas = watchDisplayAreas(app, req);
     db.transaction(() => {
       db.prepare('DELETE FROM display_layouts WHERE id = ?').run(row.id);
       // Displays that showed it go back to the household default.
@@ -182,6 +186,7 @@ export function registerLayouts(app: FastifyInstance): void {
     })();
     const schedule = cleanSchedule(app.settings.get().display.schedule);
     if (schedule.some((e) => e.layoutId === row.id)) app.settings.patch({ display: { schedule: schedule.filter((e) => e.layoutId !== row.id) } });
+    recordAreas();
     app.services.activity?.record({ module: 'settings', action: 'display-layout-removed', recordType: 'display-layout', recordId: row.id, summary: `The wall layout "${row.name}" was removed`, url: '/settings/display', actor: req, adminOnly: true });
     app.bus.publish('settings');
     return { ok: true };

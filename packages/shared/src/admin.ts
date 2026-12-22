@@ -81,6 +81,8 @@ export interface BackupOverview {
   managed: ManagedBackups | null;
   /** Self-hosted: whether new backups are protected with a passphrase, and since when. Null on Homewick Cloud. */
   protection?: { on: boolean; since: IsoDateTime | null } | null;
+  /** Self-hosted: restoring one of these backups. Null on Homewick Cloud and the demo; missing from an older server. */
+  homeRestore?: HomeRestore | null;
 }
 
 /** The shortest passphrase that protects a backup, in characters. */
@@ -109,7 +111,7 @@ export interface BackupProtectionSet {
   overview: BackupOverview;
 }
 
-/** A restore of a household from one of its local backups (Homewick Cloud only). */
+/** A restore of a household from one of its local backups, from Settings → Backups. */
 export interface BackupRestore {
   id: ID;
   backupName: string;
@@ -141,13 +143,22 @@ export interface ManagedBackups {
   lastRestore: BackupRestore | null;
 }
 
-/** `POST /api/admin/backups/restore` (Homewick Cloud): the admin's PIN confirms it. */
+/** Restoring on a self-hosted server (HOMEWICK_RESTORE_IN_APP). */
+export interface HomeRestore extends Pick<ManagedBackups, 'restoreAvailable' | 'restoresPerDay' | 'restoresUsed' | 'pendingRestore' | 'lastRestore'> {
+  /** Days the data a restore replaces is kept. */
+  keepDays: number;
+  /** The commands that restore on the server instead, with `{backup}` where the backup's name goes. */
+  command: string;
+}
+
+/** `POST /api/admin/backups/restore` (where restoreAvailable): the admin's PIN confirms it. */
 export interface BackupRestoreInput {
   name: string;
   parentPin: string;
 }
 
-export type BackupSettingsInput = Partial<BackupSettings>;
+/** `parentPin`: the admin's own PIN, needed when `enabled` turns nightly backups off. */
+export type BackupSettingsInput = Partial<BackupSettings> & { parentPin?: string };
 
 /* ───────────── Updates ───────────── */
 
@@ -166,6 +177,42 @@ export interface UpdateNotice {
   backupName: string | null;
   /** Where to read what changed. */
   notesUrl: string;
+}
+
+/**
+ * Looking for a newer version of Homewick: off until an admin says yes, never on Homewick Cloud or in the demo.
+ * `GET /api/admin/update-check`; `PATCH` with `{ enabled }` answers the question or changes the setting;
+ * `POST /api/admin/update-check/close` with `{ version }` closes the card for the admin who asks.
+ */
+export interface UpdateCheckStatus {
+  /** False on Homewick Cloud and in the demo: nothing is asked or shown. */
+  available: boolean;
+  enabled: boolean;
+  /** Nobody has answered yet: ask once, on Today. */
+  offer: boolean;
+  /** The version this server runs. */
+  running: string;
+  /** When the version file was last read successfully. */
+  checkedAt: IsoDateTime | null;
+  /** The last try got no usable answer. */
+  failed: boolean;
+  /** A newer version than the one running, if there is one. */
+  update: AvailableUpdate | null;
+  /** This admin has closed the card for that version. */
+  closed: boolean;
+}
+
+export interface AvailableUpdate {
+  version: string;
+  /** Whether updating brings a security fix. `unknown`: the website does not say. */
+  security: 'yes' | 'no' | 'unknown';
+  /** What changed, in the website's words. Plain text from outside: never treat it as markup or a link. */
+  summary: string | null;
+  /** Where to read what changed, and how to update. */
+  notesUrl: string;
+  guideUrl: string;
+  /** The command to run on the server; null when it does not run from the Docker image (see the guide). */
+  command: string | null;
 }
 
 /* ───────────── Household export ───────────── */

@@ -14,7 +14,8 @@
  *                          the same, using the newest older stable release found there ("-council" with --council)
  *
  * First run: the container starts as compose.yaml starts it, Docker calls it healthy, the web app is served, a new
- * household can be set up, a photo is converted and stored, and a verified backup records the right version.
+ * household can be set up, a photo is converted and stored, a verified backup records the right version, and that
+ * backup can be restored.
  * Update: a household made with the older image is still signed in and has its data, and a backup was made first.
  *
  * Everything it creates (containers, volumes and networks named homewick-smoke-...) is removed again. Exit code 1 on failure.
@@ -31,6 +32,8 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mNwaDhAEmI
 const SETUP_CODE = 'smoke-setup-code-0000';
 const HOUSEHOLD = 'Smoke test household';
 const ITEM = 'Oat milk';
+/** The limits compose.yaml puts on the container. The tests check that the two stay the same. */
+export const LIMITS = ['--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER', '--cap-add', 'FSETID'];
 
 /** The version the server reports, from its package version: 0.9 is 0.9.0, everything else stays as it is. */
 export function packageVersion(version) {
@@ -80,6 +83,7 @@ class Household {
     this.id = `homewick-smoke-${randomBytes(4).toString('hex')}`;
     this.platform = platform;
     this.cookies = new Map();
+    this.storage = ['--volume', `${this.id}-data:/data`, '--volume', `${this.id}-backups:/backups`];
   }
 
   /** Start an image on this household's data and wait until Docker and the health address both say it is up. */
@@ -87,9 +91,8 @@ class Household {
     docker(['rm', '--force', this.id], { quiet: true });
     if (!this.network) this.network = docker(['network', 'create', this.id]);
     docker([
-      'run', '--detach', '--init', '--name', this.id, '--network', this.id, ...this.platform,
+      'run', '--detach', '--init', '--name', this.id, '--network', this.id, ...this.platform, ...LIMITS, ...this.storage,
       '--publish', '127.0.0.1::4000',
-      '--volume', `${this.id}-data:/data`, '--volume', `${this.id}-backups:/backups`,
       '--env', 'BACKUP_DIR=/backups', '--env', `HOMEWICK_SETUP_TOKEN=${SETUP_CODE}`,
       // The image's own check, only more often than every 30 seconds.
       '--health-interval', '2s', '--health-start-period', '120s',
@@ -159,17 +162,30 @@ class Household {
     if (!res.headers.get('content-type')?.startsWith('image/')) throw new Error('The photo cannot be shown');
   }
 
-  /** Make a backup, and check the version the running server writes in it. */
+  /** Make a backup, and check the version the running server writes in it. Returns the backup's name. */
   async checkVersion(version) {
     const before = await this.api('GET', '/api/admin/backups');
     await this.api('POST', '/api/admin/backups/run');
     const run = await until('a backup', async () => {
       const now = await this.api('GET', '/api/admin/backups');
-      return !now.running && now.lastAttempt && now.lastAttempt.id !== before.lastAttempt?.id && now.lastAttempt;
+      // Read just as the backup ends, the page can still list it as "running" with nothing running any more. Ask again.
+      const done = !now.running && now.lastAttempt && now.lastAttempt.state !== 'running';
+      return done && now.lastAttempt.id !== before.lastAttempt?.id && now.lastAttempt;
     });
     if (run.state !== 'verified') throw new Error(`The backup was not verified: ${run.message}`);
     const { appVersion } = JSON.parse(docker(['exec', this.id, 'cat', `/backups/${run.name}/manifest.json`]));
     if (appVersion !== packageVersion(version)) throw new Error(`The running server says it is ${appVersion}, not ${packageVersion(version)}`);
+    return run.name;
+  }
+
+  /** Put a backup back as docs/BACKUP.md says: a command run as root, under the same limits. Then start again. */
+  async restore(image, name) {
+    docker(['stop', this.id]);
+    docker([
+      'run', '--rm', '--user', 'root', '--network', 'none', ...this.platform, ...LIMITS, ...this.storage, image,
+      'sh', '-c', `node --import tsx src/cli.ts restore /backups/${name} && chown -R node:node /data`,
+    ]);
+    await this.start(image);
   }
 
   async checkUpdateBackup() {
@@ -235,10 +251,12 @@ async function main(argv) {
     const problem = labelProblem(home.labels(), o);
     if (problem) throw new Error(problem);
     await home.setUp();
-    await home.checkVersion(o.version);
+    const backup = await home.checkVersion(o.version);
     if (o.council) docker(['exec', home.id, '/opt/council-bins/bin/python', '-c', 'import uk_bin_collection']);
+    await home.restore(o.image, backup);
+    await home.checkData();
   });
-  say(`First run: ${o.image} starts, sets up a household and reports ${packageVersion(o.version)}.`);
+  say(`First run: ${o.image} starts, sets up a household, reports ${packageVersion(o.version)} and restores its backup.`);
 
   if (previous) {
     fetchImage(previous);

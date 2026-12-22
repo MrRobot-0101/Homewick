@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { ArrowDown, ArrowUp, ExternalLink, Link2, ListChecks, Monitor, Moon, Plus, Settings2, Sun, Trash2, Tv } from 'lucide-react';
-import { PALETTES, type DisplayDeviceConfig, type DisplayLink, type DisplayPanel, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
+import { areasForPlace, PALETTES, planPanels, type DisplayDeviceConfig, type DisplayLink, type DisplayPanel, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
 import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
@@ -14,8 +14,9 @@ import { SettingsSection } from './SettingsSection';
 import { AutosaveStatus, ErrorNote, FormGroup, LinkHandover, Notice, Panel, SaveRow, useDraft } from './components';
 import { useSettingsQuery } from './HouseholdSection';
 import { PalettePicker } from './PalettePicker';
+import { PLACE_NAMES, PlaceChoice, seenOnDisplay } from './DisplayPlace';
 import { PairDialog } from './TrustedDevicesSection';
-import { withParentPin } from '../auth/ParentPin';
+import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
 import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDisplayLayouts } from './WallLayouts';
 
 /** Wall display: pairing screens, and what they show. */
@@ -58,6 +59,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   const qc = useQueryClient();
   const links = useQuery({ queryKey: ['settings', 'display-links'], queryFn: () => api.get<DisplayLink[]>('/api/auth/display-links') });
   const layouts = useDisplayLayouts();
+  const enabled = useModuleEnabled();
   const layoutName = (id: string | null | undefined) => (id ? layouts.data?.find((l) => l.id === id)?.name : undefined);
   const [adding, setAdding] = useState(false);
   const [pairingTo, setPairingTo] = useState<DisplayLink | null>(null);
@@ -116,6 +118,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                     <span className="set-meta">
                       {link.lastSeenAt ? `Last seen ${formatDistanceToNowStrict(new Date(link.lastSeenAt))} ago` : link.sessions ? 'Paired' : 'No screen is using this'}
                     </span>
+                    {link.config?.place && <span className="set-meta">{PLACE_NAMES[link.config.place]}</span>}
                     <span className="set-meta">Added {format(new Date(link.createdAt), 'd MMMM yyyy')}</span>
                     {layoutName(link.config?.layoutId) ? (
                       <span className="set-meta">Shows {layoutName(link.config?.layoutId)}</span>
@@ -124,6 +127,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                     )}
                     {link.config && (link.config.panels || link.config.layoutId || link.config.areas || !link.config.allowTicks || !link.config.allowStepUp || link.config.palette || link.config.theme) && <span className="set-meta">Own set-up</span>}
                   </div>
+                  {link.areas && <p className="set-row__sees">Can see: {seenOnDisplay(link.areas, enabled)}.</p>}
                 </div>
                 <div className="set-row__actions">
                   <Button size="sm" icon={<Link2 size={16} />} aria-label={`Pair new screen as ${link.name}`} onClick={() => setPairingTo(link)}>
@@ -289,7 +293,7 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
 function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; household: DisplayPanel[]; onClose: () => void }) {
   const qc = useQueryClient();
   const enabled = useModuleEnabled();
-  const start: DisplayDeviceConfig = { panels: null, layoutId: null, pinnedListIds: null, areas: null, allowTicks: true, allowStepUp: true, palette: null, theme: null, ...link.config };
+  const start: DisplayDeviceConfig = { panels: null, layoutId: null, pinnedListIds: null, areas: null, place: null, allowTicks: true, allowStepUp: true, palette: null, theme: null, ...link.config };
   const settings = useSettingsQuery().data;
   const householdLook = { palette: settings?.display.palette ?? settings?.appearance?.palette ?? 'woodland', theme: settings?.display.theme ?? 'auto' };
   const [palette, setPalette] = useState<PaletteId | null>(start.palette);
@@ -299,18 +303,28 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   // '' = the household default (with its times of day), 'own' = this screen's own panel list, else a saved layout.
   const [layout, setLayout] = useState<string>(start.layoutId ?? (start.panels ? 'own' : ''));
   const [areas, setAreas] = useState<ModuleKey[] | null>(start.areas);
+  const [place, setPlace] = useState<DisplayPlace | null>(start.place ?? null);
   const [allowTicks, setAllowTicks] = useState(start.allowTicks);
   const [allowStepUp, setAllowStepUp] = useState(start.allowStepUp);
-  const [more, setMore] = useState(Boolean(start.areas) || !start.allowStepUp);
+  const [more, setMore] = useState(!start.allowStepUp);
   const onAreas = DISPLAY_AREAS.filter((a) => enabled(a.module));
+  // The panels this screen shows over the day, with the layout chosen here.
+  const layouts = useDisplayLayouts().data;
+  const shownPanels = layout === 'own' ? (panels ?? household) : (layouts?.find((l) => l.id === layout)?.panels ?? (settings?.display.layout ? planPanels(settings.display.layout) : household));
+  const sees = areas ?? (place ? areasForPlace(place, shownPanels) : null);
 
   const save = useMutation({
+    // The server asks for the PIN only when the screen would show more areas than before.
     mutationFn: () =>
-      api.patch<DisplayLink>(`/api/auth/display-links/${link.id}`, {
-        name: name.trim(),
-        config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, allowTicks, allowStepUp, palette, theme },
-      }),
-    onSuccess: () => {
+      withParentPinIfAsked({ title: `Show more on ${name.trim()}?`, body: 'Anyone near this screen can see the areas you added, and whatever its panels show.', confirmLabel: 'Save' }, (parentPin) =>
+        api.patch<DisplayLink>(`/api/auth/display-links/${link.id}`, {
+          name: name.trim(),
+          config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, place: areas ? null : place, allowTicks, allowStepUp, palette, theme },
+          ...(parentPin ? { parentPin } : {}),
+        }),
+      ),
+    onSuccess: (saved) => {
+      if (!saved) return;
       toast(`${name.trim()} saved`, 'success');
       qc.invalidateQueries({ queryKey: ['settings', 'display-links'] });
       onClose();
@@ -318,10 +332,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
     onError: toastError,
   });
 
-  const toggleArea = (m: ModuleKey) => {
-    const now = areas ?? onAreas.map((a) => a.module);
-    setAreas(now.includes(m) ? now.filter((x) => x !== m) : [...now, m]);
-  };
+  const toggleArea = (m: ModuleKey, now: ModuleKey[]) => setAreas(now.includes(m) ? now.filter((x) => x !== m) : [...now, m]);
 
   return (
     <Modal
@@ -370,6 +381,28 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
             </FormGroup>
           </div>
         )}
+        <FormGroup label="Where is this screen?" hint={`It can see: ${seenOnDisplay(sees, enabled)}.`}>
+          <PlaceChoice
+            // A display from before this question can see every area, as in a private room.
+            value={areas ? 'own' : (place ?? 'private')}
+            onChange={(v) => {
+              setAreas(null);
+              setPlace(v);
+            }}
+            onOwn={() => setAreas(areas ?? onAreas.map((a) => a.module).filter((m) => !sees || sees.includes(m)))}
+          />
+        </FormGroup>
+        {areas !== null && (
+          <FormGroup label="Areas this screen may show" hint="Panels from any other area are left out.">
+            <div className="set-display-config__areas">
+              {onAreas.map((a) => (
+                <Chip key={a.module} selected={areas.includes(a.module)} onClick={() => toggleArea(a.module, areas)} icon={<a.icon size={16} />}>
+                  {a.label}
+                </Chip>
+              ))}
+            </div>
+          </FormGroup>
+        )}
         <Switch
           checked={allowTicks}
           onChange={setAllowTicks}
@@ -381,30 +414,12 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
             More options
           </Button>
         ) : (
-          <>
-            <Switch
-              checked={allowStepUp}
-              onChange={setAllowStepUp}
-              label="Allow things that need a PIN"
-              description="A pet’s medicine and light scenes. Never money or people’s medicines."
-            />
-            <Switch
-              checked={areas === null}
-              onChange={(v) => setAreas(v ? null : onAreas.map((a) => a.module))}
-              label="Every area"
-            />
-            {areas !== null && (
-              <FormGroup label="Areas this screen may show">
-                <div className="set-display-config__areas">
-                  {onAreas.map((a) => (
-                    <Chip key={a.module} selected={areas.includes(a.module)} onClick={() => toggleArea(a.module)} icon={<a.icon size={16} />}>
-                      {a.label}
-                    </Chip>
-                  ))}
-                </div>
-              </FormGroup>
-            )}
-          </>
+          <Switch
+            checked={allowStepUp}
+            onChange={setAllowStepUp}
+            label="Allow things that need a PIN"
+            description="A pet’s medicine and light scenes. Never money or people’s medicines."
+          />
         )}
       </div>
     </Modal>

@@ -99,7 +99,7 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | axios | 1.7.7 | MIT | server / web |
 | balanced-match | 4.0.4 | MIT | server / web |
 | base64-js | 1.5.1 | MIT | server / web |
-| better-sqlite3 | 11.10.0 | MIT | server / web |
+| better-sqlite3 | 12.11.1 | MIT | server / web |
 | bindings | 1.5.0 | MIT | server / web |
 | bl | 4.1.0 | MIT | server / web |
 | bn.js | 4.12.5 | MIT | server / web |
@@ -296,7 +296,7 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | yargs-parser | 18.1.3 | ISC | server / web |
 | zod | 3.25.76 | MIT | server / web |
 
-## Development tools only (337, not shipped)
+## Development tools only (333, not shipped)
 
 Used to build and test Homewick; not part of the server image or the web app.
 
@@ -395,7 +395,7 @@ Used to build and test Homewick; not part of the server image or the web app.
 | @babel/template | 7.29.17 | MIT | server / web |
 | @babel/traverse | 7.29.17 | MIT | server / web |
 | @babel/types | 7.29.17 | MIT | server / web |
-| @esbuild/linux-x64 | 0.21.5 | MIT | server / web |
+| @esbuild/linux-x64 | 0.25.12 | MIT | server / web |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | server / web |
 | @jridgewell/remapping | 2.3.5 | MIT | server / web |
 | @jridgewell/resolve-uri | 3.1.3 | MIT | server / web |
@@ -410,12 +410,15 @@ Used to build and test Homewick; not part of the server image or the web app.
 | @rollup/pluginutils | 5.6.0 | MIT | server / web |
 | @rollup/rollup-linux-x64-gnu | 4.70.0 | MIT | server / web |
 | @rollup/rollup-linux-x64-musl | 4.70.0 | MIT | server / web |
+| @standard-schema/spec | 1.1.0 | MIT | server / web |
 | @trickfilm400/rollup-plugin-off-main-thread | 3.0.0-pre1 | Apache-2.0 | server / web |
 | @types/babel__core | 7.20.5 | MIT | server / web |
 | @types/babel__generator | 7.27.0 | MIT | server / web |
 | @types/babel__template | 7.4.4 | MIT | server / web |
 | @types/babel__traverse | 7.28.0 | MIT | server / web |
 | @types/better-sqlite3 | 7.6.13 | MIT | server / web |
+| @types/chai | 5.2.3 | MIT | server / web |
+| @types/deep-eql | 4.0.2 | MIT | server / web |
 | @types/estree | 1.0.11 | MIT | server / web |
 | @types/node | 22.20.7 | MIT | server / web |
 | @types/qrcode | 1.5.6 | MIT | server / web |
@@ -424,13 +427,13 @@ Used to build and test Homewick; not part of the server image or the web app.
 | @types/trusted-types | 2.0.7 | MIT | server / web |
 | @types/web-push | 3.6.4 | MIT | server / web |
 | @vitejs/plugin-react | 4.7.0 | MIT | server / web |
-| @vitest/expect | 2.1.9 | MIT | server / web |
-| @vitest/mocker | 2.1.9 | MIT | server / web |
-| @vitest/pretty-format | 2.1.9 | MIT | server / web |
-| @vitest/runner | 2.1.9 | MIT | server / web |
-| @vitest/snapshot | 2.1.9 | MIT | server / web |
-| @vitest/spy | 2.1.9 | MIT | server / web |
-| @vitest/utils | 2.1.9 | MIT | server / web |
+| @vitest/expect | 4.1.12 | MIT | server / web |
+| @vitest/mocker | 4.1.12 | MIT | server / web |
+| @vitest/pretty-format | 4.1.12 | MIT | server / web |
+| @vitest/runner | 4.1.12 | MIT | server / web |
+| @vitest/snapshot | 4.1.12 | MIT | server / web |
+| @vitest/spy | 4.1.12 | MIT | server / web |
+| @vitest/utils | 4.1.12 | MIT | server / web |
 | acorn | 8.19.0 | MIT | server / web |
 | array-buffer-byte-length | 1.0.2 | MIT | server / web |
 | arraybuffer.prototype.slice | 1.0.4 | MIT | server / web |
@@ -447,12 +450,10 @@ Used to build and test Homewick; not part of the server image or the web app.
 | brace-expansion | 2.1.8 | MIT | server / web |
 | browserslist | 4.29.6 | MIT | server / web |
 | buffer-from | 1.1.2 | MIT | server / web |
-| cac | 6.7.14 | MIT | server / web |
 | call-bind | 1.0.9 | MIT | server / web |
 | call-bound | 1.0.4 | MIT | server / web |
 | caniuse-lite | 1.0.30001830 | CC-BY-4.0 | server / web |
-| chai | 5.3.3 | MIT | server / web |
-| check-error | 2.1.3 | MIT | server / web |
+| chai | 6.3.0 | MIT | server / web |
 | commander | 2.20.3 | MIT | server / web |
 | common-tags | 1.8.2 | MIT | server / web |
 | convert-source-map | 2.0.0 | MIT | server / web |
@@ -461,7 +462,6 @@ Used to build and test Homewick; not part of the server image or the web app.
 | data-view-buffer | 1.0.2 | MIT | server / web |
 | data-view-byte-length | 1.0.2 | MIT | server / web |
 | data-view-byte-offset | 1.0.1 | MIT | server / web |
-| deep-eql | 5.0.2 | MIT | server / web |
 | deepmerge | 4.3.1 | MIT | server / web |
 | define-data-property | 1.1.4 | MIT | server / web |
 | define-properties | 1.2.1 | MIT | server / web |
@@ -469,9 +469,9 @@ Used to build and test Homewick; not part of the server image or the web app.
 | electron-to-chromium | 1.5.501 | ISC | server / web |
 | es-abstract | 1.24.2 | MIT | server / web |
 | es-abstract-get | 1.0.0 | MIT | server / web |
-| es-module-lexer | 1.7.0 | MIT | server / web |
+| es-module-lexer | 2.3.2 | MIT | server / web |
 | es-to-primitive | 1.3.4 | MIT | server / web |
-| esbuild | 0.21.5 | MIT | server / web |
+| esbuild | 0.25.12 | MIT | server / web |
 | escalade | 3.2.0 | MIT | server / web |
 | estree-walker | 2.0.2 | MIT | server / web |
 | estree-walker | 3.0.3 | MIT | server / web |
@@ -531,7 +531,6 @@ Used to build and test Homewick; not part of the server image or the web app.
 | jsonpointer | 5.0.1 | MIT | server / web |
 | leven | 3.1.0 | MIT | server / web |
 | lodash.debounce | 4.0.8 | MIT | server / web |
-| loupe | 3.2.1 | MIT | server / web |
 | lru-cache | 5.1.1 | ISC | server / web |
 | magic-string | 0.30.21 | MIT | server / web |
 | minimatch | 5.1.9 | ISC | server / web |
@@ -540,10 +539,10 @@ Used to build and test Homewick; not part of the server image or the web app.
 | object-inspect | 1.14.0 | MIT | server / web |
 | object-keys | 1.1.1 | MIT | server / web |
 | object.assign | 4.1.7 | MIT | server / web |
+| obug | 2.2.1 | MIT | server / web |
 | own-keys | 1.0.2 | MIT | server / web |
 | path-parse | 1.0.7 | MIT | server / web |
-| pathe | 1.1.2 | MIT | server / web |
-| pathval | 2.0.1 | MIT | server / web |
+| pathe | 2.0.3 | MIT | server / web |
 | picocolors | 1.1.1 | ISC | server / web |
 | picomatch | 4.0.7 | MIT | server / web |
 | possible-typed-array-names | 1.1.0 | MIT | server / web |
@@ -579,7 +578,7 @@ Used to build and test Homewick; not part of the server image or the web app.
 | source-map-js | 1.3.0 | BSD-3-Clause | server / web |
 | source-map-support | 0.5.21 | MIT | server / web |
 | stackback | 0.0.2 | MIT | server / web |
-| std-env | 3.10.0 | MIT | server / web |
+| std-env | 4.3.0 | MIT | server / web |
 | stop-iteration-iterator | 1.1.0 | MIT | server / web |
 | string.prototype.matchall | 4.1.0 | MIT | server / web |
 | string.prototype.trim | 1.2.11 | MIT | server / web |
@@ -592,11 +591,9 @@ Used to build and test Homewick; not part of the server image or the web app.
 | tempy | 0.6.0 | MIT | server / web |
 | terser | 5.51.4 | BSD-2-Clause | server / web |
 | tinybench | 2.9.0 | MIT | server / web |
-| tinyexec | 0.3.2 | MIT | server / web |
+| tinyexec | 1.6.0 | MIT | server / web |
 | tinyglobby | 0.2.17 | MIT | server / web |
-| tinypool | 1.1.1 | MIT | server / web |
-| tinyrainbow | 1.2.0 | MIT | server / web |
-| tinyspy | 3.0.2 | MIT | server / web |
+| tinyrainbow | 3.2.1 | MIT | server / web |
 | type-fest | 0.16.0 | (MIT OR CC0-1.0) | server / web |
 | typed-array-buffer | 1.0.3 | MIT | server / web |
 | typed-array-byte-length | 1.0.3 | MIT | server / web |
@@ -613,10 +610,9 @@ Used to build and test Homewick; not part of the server image or the web app.
 | universalify | 2.0.1 | MIT | server / web |
 | upath | 1.2.0 | MIT | server / web |
 | update-browserslist-db | 1.4.0 | MIT | server / web |
-| vite | 5.4.21 | MIT | server / web |
-| vite-node | 2.1.9 | MIT | server / web |
+| vite | 6.4.6 | MIT | server / web |
 | vite-plugin-pwa | 0.21.2 | MIT | server / web |
-| vitest | 2.1.9 | MIT | server / web |
+| vitest | 4.1.12 | MIT | server / web |
 | which-boxed-primitive | 1.1.1 | MIT | server / web |
 | which-builtin-type | 1.2.1 | MIT | server / web |
 | which-collection | 1.0.2 | MIT | server / web |
@@ -2141,7 +2137,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### better-sqlite3 11.10.0
+### better-sqlite3 12.11.1
 
 ```text
 The MIT License (MIT)

@@ -17,6 +17,30 @@ async function pairDisplay(screen: Page, admin: Page, person: Person) {
   await expect(screen.getByRole('heading', { name: /wall display/ })).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * The space between the date and the coloured dot of the row called "Dentist". The board draws its rows again when the
+ * screen changes size, and a row that has just been replaced measures 0. So look the row up afresh each time, and
+ * answer once two measurements in a row agree.
+ */
+async function settledGap(page: Page): Promise<number> {
+  const measure = () =>
+    page.evaluate(() => {
+      const row = Array.from(document.querySelectorAll('.wd-up__day')).find((r) => r.textContent?.includes('Dentist'));
+      if (!row) return null;
+      const text = document.createRange();
+      text.selectNodeContents(row.querySelector('.wd-up__label')!);
+      return row.querySelector('.wd-up__dot')!.getBoundingClientRect().left - text.getBoundingClientRect().right;
+    });
+  let last: number | null = null;
+  await expect(async () => {
+    const before = last;
+    last = await measure();
+    expect(last).not.toBeNull();
+    expect(last).toBe(before);
+  }).toPass({ intervals: [150], timeout: 10_000 });
+  return last!;
+}
+
 test('a screen left on another time zone shows the household’s time, day and night hours', async ({ server, newDevice }) => {
   const person = madeUpPerson();
   const admin = await newDevice();
@@ -50,11 +74,7 @@ test('a screen left on another time zone shows the household’s time, day and n
   for (const [width, height] of [[1080, 1920], [800, 1280], [1920, 1080], [1280, 800], [390, 844]] as const) {
     await screen.page.setViewportSize({ width, height });
     await expect(dentist).toBeVisible();
-    const gap = await dentist.evaluate((row) => {
-      const text = document.createRange();
-      text.selectNodeContents(row.querySelector('.wd-up__label')!);
-      return row.querySelector('.wd-up__dot')!.getBoundingClientRect().left - text.getBoundingClientRect().right;
-    });
+    const gap = await settledGap(screen.page);
     expect(gap, `space between the date and the dot at ${width}x${height}`).toBeGreaterThan(2);
   }
 });

@@ -12,6 +12,7 @@ it.
 - [Homewick's built-in backups](#homewicks-built-in-backups)
 - [Protecting backups with a passphrase](#protecting-backups-with-a-passphrase)
 - [Restoring a built-in backup](#restoring-a-built-in-backup)
+- [If a restore stops part-way](#if-a-restore-stops-part-way)
 - [What is in the data folder](#what-is-in-the-data-folder)
 - [Where the data folder is](#where-the-data-folder-is)
 - [The simple way: stop, copy, start](#the-simple-way-stop-copy-start)
@@ -31,8 +32,7 @@ Homewick Cloud support. The household goes back to how it was then, Homewick
 restarts and everyone signs in again; PINs, trusted devices, wall displays and
 the subscription stay as they are now. Up to three restores a day. What a
 restore replaces is kept for 7 days, so support can put it back. Everything
-below is for households that run Homewick themselves, where backups and
-restores work exactly as described.
+below is for households that run Homewick themselves.
 
 ## Homewick's built-in backups
 
@@ -94,7 +94,8 @@ going under **Settings → Backups** (admins only).
   the two newest backups made before an update. The newest good backup is never
   removed. Homewick only ever removes folders it
   made itself (`homewick-backup-…`, and `hearth-backup-…` from before 0.8.7); anything else in the folder is left alone.
-- **Switching it off:** Settings → Backups → *Back up every night*, or
+- **Switching it off:** Settings → Backups → *Back up every night* (it asks
+  for your PIN and tells the other admins), or
   `BACKUP_ENABLED=0` for a new install. If you back up another way (the
   methods below, or a NAS), Homewick can't see those copies; the Backups page
   shows them as "not visible to Homewick" rather than pretending they are fine.
@@ -220,9 +221,51 @@ the top of `server/src/core/backup-protection.ts`.
 
 ## Restoring a built-in backup
 
-A built-in backup folder has the same layout as the data folder, so restoring
-is a copy. Pick the backup you want: the newest one with a `verified.json`
-inside (the Backups page lists them by date).
+There are two ways: from **Settings → Backups**, if that is switched on, or with
+commands on the server. Pick the backup you want: usually the newest one, or the
+last one made before things went wrong. The commands work even when Homewick itself
+won't start.
+
+### Restoring from Settings
+
+In **Settings → Backups** an admin presses **Restore** beside a backup and
+confirms with their PIN. Homewick checks the backup, stops, starts again and
+restores it. That takes a minute or two, longer with many photos. Then everyone
+signs in again.
+
+- The household goes back to how it was then, photos and documents included.
+  Everyone's PIN and role, the trusted devices, the wall displays, the calendar
+  feed addresses and the licence stay as they are now.
+- **The data it replaces is kept for 7 days**, in a folder called
+  `restore/rollback-…` inside the data folder. The Backups page gives its exact
+  name. To go back to it, use the commands below with that folder as the backup.
+  Homewick deletes it after the 7 days. Every restore keeps its own, so several in a
+  week take up more room.
+- If the backup is damaged or incomplete, comes from a newer Homewick, or there is
+  no room for it beside the data you have, nothing is changed and the page says why.
+- It can't be used if the photos or documents are on another disk than the rest of the
+  data. See [If photos are on a disk of their own](#if-photos-are-on-a-disk-of-their-own).
+- If the power goes, or the restored household won't start, Homewick puts back the
+  data you had the next time it starts.
+- At most three restores a day.
+
+**Switching it on.** Restoring stops Homewick, so something must start it again:
+`restart: unless-stopped` in `compose.yaml`, or `Restart=on-failure` in the systemd
+service. The `compose.yaml` and `homewick.service` that come with releases after
+0.9.11 have that and switch the button on. If yours is older, nothing changes until
+you add this line to `.env`:
+
+```
+HOMEWICK_RESTORE_IN_APP=1
+```
+
+Then run `docker compose up -d`, or `sudo systemctl restart homewick`. Leave it out
+if you start Homewick by hand, or changed the restart line. If nothing starts
+Homewick again it stays off, but your data is safe: start it yourself and it
+finishes the restore. `HOMEWICK_RESTORE_IN_APP=0` switches it off.
+
+Without it, the page has a **How to restore** button that shows the commands below
+with the right names filled in.
 
 ### Docker
 
@@ -235,6 +278,9 @@ docker compose run --rm --no-deps --user root homewick \
   sh -c 'node --import tsx src/cli.ts restore /backups/homewick-backup-2026-12-07-023112 && chown -R node:node /data'
 docker compose start homewick
 ```
+
+(If your `compose.yaml` is from before 0.8.7, the service is called `hearth`: use
+that in place of `homewick` in all three.)
 
 The long command checks the backup, puts it in place of the data that was
 there, and gives the files to the user Homewick runs as. See
@@ -271,7 +317,8 @@ protected backup: only Homewick can open that.)
 | `homewick.db-wal`, `homewick.db-shm` | Working files that sit beside the database once Homewick has run. They belong with `homewick.db` as it is at that moment (see below), so copy them along with it when Homewick is stopped — and never mix them with a `homewick.db` from another time |
 | `photos/` | One folder per album. Each photo is stored three times: the original as it was uploaded (`….original.jpg` and so on), a screen-sized copy (`….display.webp`) and a thumbnail (`….thumb.webp`) |
 | `backups/` | Homewick's own nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose does). Leave it out of the copies below: `tar … --exclude=./backups` |
-| `before-restore-…/` | Only after a restore: the data the restore replaced, kept until you delete it. See [Afterwards](#afterwards) |
+| `restore/` | Only after a restore from **Settings → Backups**: its record, and for 7 days the data it replaced. See [Restoring from Settings](#restoring-from-settings) |
+| `before-restore-…/` | Only after a restore by hand: the data the restore replaced, kept until you delete it. See [Afterwards](#afterwards) |
 | `attachments/` | Files attached to things in Homewick: receipts, warranties, manuals, booking confirmations, vet letters, policy documents, recipe photos. Each file is stored as it was uploaded, with a small preview image for pictures |
 | `hearth.db`, `database-migration.json` | Only on installs from before 0.8.7: the original database, kept unchanged, and the record of it being copied to `homewick.db`. See [The database file](#the-database-file) |
 
@@ -580,7 +627,15 @@ replace.
 incomplete, it says so and your data stays exactly as it was.** Start Homewick again and it carries on
 as before.
 
-There must be room for the backup beside the data you have now.
+There must be room for the backup beside the data you have now. The command works
+that out before it unpacks anything.
+
+If the backup's database lists photos or documents that are not in the backup, the
+command says how many. The rest is still restored.
+
+If it says "Operation not permitted" or "Permission denied" with Docker, your
+`compose.yaml` may have `cap_drop: [ALL]` without the `cap_add` line that belongs
+with it. See [Troubleshooting](INSTALL.md#troubleshooting).
 
 The command came after 0.9.9. If yours prints a list of other commands, or says
 there is no Homewick database, it is older. With Docker, put
@@ -650,6 +705,68 @@ sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /v
   family's information. With Docker:
   `docker compose exec homewick sh -c 'rm -r /data/before-restore-*'`. With
   Node.js: `sudo sh -c 'rm -r /var/lib/homewick/data/before-restore-*'`.
+
+### If a restore stops part-way
+
+A power cut in the middle of a restore does not lose anything. Your data is only
+ever moved to another folder, never deleted. The next time Homewick starts, before
+it does anything else, it puts back what was there before. Then restore again.
+
+If it can't do that by itself, Homewick does not start. (It would look like a new,
+empty household.) Its log says so, and says where your data is. **Don't delete
+anything.** Run the restore command again, with the backup you wanted. It puts the
+earlier data back first if it can, and otherwise keeps every file it finds in the
+new `before-restore-…` folder.
+
+### If photos are on a disk of their own
+
+This is for you only if you put `photos` (or `attachments`) inside the data folder on
+another disk: with an extra line under `volumes:` such as
+`- /mnt/usb/photos:/data/photos`, or by mounting a disk there. A restore can't move a
+disk aside, so it says that part of the data folder is a disk of its own, and changes
+nothing. Take the disk away first, restore, then copy the photos onto it.
+
+The disk that holds `homewick.db` needs room for the whole backup while you do this. If
+it is too small, restore into a new, empty data folder on the bigger disk instead, and
+use that as the data folder from then on, photos and all.
+
+With Docker:
+
+1. Run `docker compose stop homewick`.
+2. In `compose.yaml`, put a `#` in front of the extra volume line.
+3. Restore with the long `docker compose run` command from the steps above, but don't
+   start Homewick yet.
+4. Copy the restored photos onto the disk, with your own folder in place of
+   `/mnt/usb/photos`:
+
+   ```sh
+   docker compose run --rm --no-deps --user root -v /mnt/usb/photos:/disk \
+     homewick sh -c 'cp -a /data/photos/. /disk/ && rm -r /data/photos'
+   ```
+
+5. Take the `#` out again and run `docker compose up -d homewick`.
+
+With Node.js and systemd, for a disk that `/etc/fstab` mounts at
+`/var/lib/homewick/data/photos`:
+
+1. Run `sudo systemctl stop homewick`, then `sudo umount /var/lib/homewick/data/photos`.
+2. Restore with the `restore` and `chown` commands from the steps above, but don't start
+   Homewick yet.
+3. Copy the restored photos onto the disk, and start Homewick:
+
+   ```sh
+   cd /var/lib/homewick
+   sudo mv data/photos photos-restored
+   sudo mkdir data/photos
+   sudo mount /var/lib/homewick/data/photos
+   sudo cp -a photos-restored/. data/photos/ && sudo rm -r photos-restored
+   sudo systemctl start homewick
+   ```
+
+The photos that were on the disk stay there, including any added since the backup,
+which Homewick no longer shows. For attachments, do the same with `attachments` in place of
+`photos`. If `photos` is a link to another disk, there is nothing to unmount: restore
+with the commands, copy the photos to the disk, and make the link again.
 
 ## Moving to a new machine
 

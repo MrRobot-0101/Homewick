@@ -20,6 +20,12 @@ docs              This file + setup guides
 - No secrets, no telemetry, and no calls to third-party hosts other than the
   ones a feature documents. Make `fetch` injectable or mocked in tests, and
   never let a failed fetch crash a request.
+- A self-hosted server contacts Homewick's own website for one thing only, and
+  only after an admin has said yes: reading the public version file to see
+  whether a newer version is out (`server/src/core/update-check.ts`). At most
+  once a day, with nothing about the household or its version in the request.
+  Never on Homewick Cloud or in the demo. Do not add anything to that request,
+  and do not switch it on for people.
 - UK-first defaults (Europe/London, °C, bank holidays from gov.uk) but nothing
   hard-coded that settings already expose.
 
@@ -106,9 +112,10 @@ Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
 Trusted devices and parent PINs (see [SECURITY.md](SECURITY.md)): `POST|DELETE /api/auth/device/request` (public:
 a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `POST /api/auth/pin-upgrade`
 `{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
-`POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId? }`, `POST /api/security/devices/revoke-others`;
+`POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId?, place? }`, `POST /api/security/devices/revoke-others`;
 admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
-`parentPin` is also required by `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
+`parentPin` is also required by `PUT /api/admin/backups/settings` when it turns `enabled` off, `PATCH /api/auth/display-links/:id`
+when it lets the display read more, `DELETE /api/smarthome/connection?forget=1`, `POST /api/members`, `POST /api/auth/invites`, `POST /api/members/:id/reset-pin`,
 `DELETE /api/auth/display-links/:id`, `DELETE /api/members/:id`, `POST /api/calendar/export/rotate`, `DELETE /api/calendar/export`,
 `POST /api/discover/feeds/household/rotate`, `DELETE /api/discover/feeds/household`, `POST`/`DELETE /api/discover/feeds/personal`, `DELETE /api/discover/feeds/personal/:memberId`, `PATCH /api/members/:id` when it changes a role or someone else's PIN, and
 `PATCH /api/settings` when it changes `security`. A session only works from the trusted device it started on
@@ -132,15 +139,16 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `GET /api/platform/retention` · `PUT` | adult · admin | `PlatformRetention { activityDays, trashDays }` (defaults 365 and 30; limits 30–3650 and 1–365). |
 | `GET /api/admin/integrations` | admin | → `IntegrationHealth[]`: everything that has reported, plus configured-but-silent integrations (`unknown`) and those not set up (`off`). `core/health.ts` |
 | `GET /api/admin/backups` | admin | → `BackupOverview`. `core/backup.ts` |
-| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview` |
+| `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview`. Turning `enabled` off needs `parentPin` (`403 parent_pin_required` without it) and tells the other admins. |
 | `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
+| `POST /api/admin/backups/restore` | admin, with their PIN | `BackupRestoreInput` → `{ restore: BackupRestore }`, then Homewick stops with exit code 75 and restores as it next starts. Only registered where restoring from Settings is switched on (`HOMEWICK_RESTORE_IN_APP=1`; on Homewick Cloud, the host's own setting). At most three a day. `core/restore.ts` |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
 | `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `homewick-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
 | `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState` (the "Finish setting up" guide). `core/onboarding.ts` |
 | `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
 | `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
 | `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
-| `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). |
+| `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig, parentPin? }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). `parentPin` is needed only when the display could then read more areas (by `areas`, `place` or its panels), or when `place` replaces areas chosen by hand. |
 | `GET /api/display/layouts` | members (not displays: 403) | → `DisplayLayout[]`, the saved wall layouts. `core/layouts.ts` |
 | `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day. |
 
@@ -189,14 +197,20 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 | `.backup-work-*/` | A readable copy of the database while a protected backup is made or checked. Removed straight after, and at start. |
 | `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
 | `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.8.7 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. With a backup passphrase set, every file is encrypted as `<name>.enc` and `protected.json` says what can be known without the key (`core/backup-protection.ts` has the format). |
+| `restore/` | Restores from Settings → Backups: `history.json`, `pending.json` (asked for, waiting for the restart), `applying.json` (under way, with what was there before) and `rollback-<id>/`, the data a restore replaced, kept for 7 days. `core/restore.ts` |
+| `before-restore-<date>-<time>/`, `.restore-swap.json` | Restores by hand: the data one replaced, and the note of one under way. `core/restore-files.ts` |
+
+A restore under way is undone at the next start, before anything else looks at the
+data folder and whatever the settings (`core/restore-undo.ts`).
 
 Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
 `BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
 time), `BACKUP_KEEP_NIGHTLY` (7), `BACKUP_KEEP_WEEKLY` (4). All but the folder
 can be changed by an admin; those choices are kept in `backup_settings` and
-win over the environment. The key to protected backups is kept there too (never
-the passphrase or recovery key), so that backups run unattended. Homewick Cloud
-ignores it.
+win over the environment. `HOMEWICK_RESTORE_IN_APP=1` lets an admin restore from
+Settings → Backups. The key to protected backups is kept in `backup_settings` too
+(never the passphrase or recovery key), so that backups run unattended. Homewick
+Cloud ignores it.
 
 ### Feature routes (the contract — types named are from `@homewick/shared`)
 
@@ -371,6 +385,33 @@ ignores it.
   `HOMEWICK_API=http://localhost:<port> npx vite --port <port>` from `web/`),
   create a household with `POST /api/auth/setup`, and check it at phone
   (390×844) and desktop (1280×800) sizes.
+
+## When a file of the app fails to download
+
+A change of network or a restart of Homewick can lose a download. The page must not stay empty because of it.
+
+- **The app's own script** (`web/src/boot/`): a small separate script, first in the page, notices the failure
+  and reloads. It is a file with a hash in its name, never written into the page, so the security policy stays
+  as it is and a browser that has been here before already has it. The page names it twice, first and last
+  (`web/scripts/boot-script.ts`): a change of network can lose every download at once, and the second tag
+  makes the browser ask for it again. The second copy does nothing if the first one ran; if it is the only
+  one, it also looks after the page's `load` event, as it may have missed the failure. It waits until
+  `/api/health` answers, and the pause grows with each reload (2, 5, 15 and 60 seconds, then 5 minutes). It
+  does nothing once the app has started. After 8 seconds `index.html` itself shows a short message and a **Try
+  again** link; that needs no script. That link is all there is when both downloads of the small script are
+  lost, which can only happen in a browser that does not have the file yet.
+- **Parts loaded when needed** (`lib/lazyPart.tsx`, rules in `lib/loadPart.ts`): use `lazyPart()` instead of
+  `React.lazy`. It tries four times over about seven seconds, then shows a message with **Try again**. A
+  wall display never gives up and never shows the message.
+- **Browsers that remember a failure.** Safari and older versions of Firefox can fail the same import again
+  without asking the server. If the server answers and the part still will not load, the page is reloaded once
+  (at most once in five minutes, with the wall display's own limit in `features/display/recovery.ts`), unless
+  a dialog is open, somebody is typing or they have moved to another page.
+- **A part that went with an old version.** If the page's own script is gone from the server too, there is a
+  new version, and `moveToNewVersion()` in `pwa/index.ts` goes to it through the usual update.
+- **A part inside a page** (`inside`, for the map): never reloads, because there may be a half-filled form
+  around it.
+- **Stylesheets** (`lib/styles.ts`): asked for again without a reload.
 
 ## Offline saving (the outbox)
 
@@ -624,8 +665,14 @@ return <>{…}{stepUp.dialog}</>;                   // render the dialog somewhe
 default and its times of day), `panels` (its own list, kept from before saved
 layouts and used only while `layoutId` is null; null = the household's Settings
 → Wall display list), `pinnedListIds`
-(null = household), `areas` (null = every area that is on; otherwise only these
-areas' routes answer the display, the rest `403 display_area_off`),
+(null = household), `areas` (only these areas' routes answer the display, the
+rest `403 display_area_off`; null = worked out from `place`, or every area that
+is on), `place` (`hallway | kitchen | private`: where the screen is. While
+`areas` is null, `areasForPlace` adds the area of every panel the display shows
+over the day to the place's own; `private` = every area; null = paired before
+the question, also every area. `withAreas` in `core/devices.ts` works this out
+on every request, so `req.homewickDisplay.config.areas` is always the answer in
+force. Pairing a new display without a `place` stores `kitchen`),
 `allowTicks` (anonymous ticking of chores and list items, default on) and
 `allowStepUp` (default on). A display's `GET /api/settings` already carries its
 own panels and pinned lists, and lists the areas it may not use in

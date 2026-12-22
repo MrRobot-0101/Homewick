@@ -5,7 +5,7 @@
 #   - the code is in /opt/homewick (with `npm ci` and `npm run build` already run);
 #     not under /home, which this unit deliberately cannot see,
 #   - a dedicated user called "homewick" owns /opt/homewick,
-#   - Node.js 22+ is installed system-wide, so npm is /usr/bin/npm
+#   - Node.js 24 (or 22) is installed system-wide, so npm is /usr/bin/npm
 #     (check with `which npm` and change ExecStart if yours differs),
 #   - optional settings live in /opt/homewick/.env (see .env.example).
 #
@@ -17,7 +17,8 @@
 #   journalctl -u homewick -f
 #
 # Installed with an earlier version of this file? Keep the unit you have: nothing in it needs
-# changing (see "Updating" in docs/INSTALL.md).
+# changing (see "Updating" in docs/INSTALL.md). To restore backups from Settings → Backups, put
+# HOMEWICK_RESTORE_IN_APP=1 in .env.
 
 [Unit]
 Description=Homewick household hub
@@ -35,6 +36,9 @@ WorkingDirectory=/opt/homewick
 Environment=NODE_ENV=production
 Environment=PORT=4000
 Environment=DATA_DIR=/var/lib/homewick/data
+# An admin can restore a backup from Settings → Backups. That stops Homewick with a
+# non-zero exit code and relies on Restart=on-failure below to start it again.
+Environment=HOMEWICK_RESTORE_IN_APP=1
 EnvironmentFile=-/opt/homewick/.env
 
 # systemd creates /var/lib/homewick, owned by the homewick user, for the data

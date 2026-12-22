@@ -1,8 +1,10 @@
 /**
- * Homewick Cloud: restoring a household from one of its own local backups.
+ * Restoring a household from one of its own local backups, from Settings → Backups.
  *
- * Only a managed Cloud household (HOMEWICK_CLOUD=1) has this. A self-hosted household restores by hand
- * (docs/BACKUP.md), exactly as before.
+ * Homewick Cloud has this where the host switched it on (HOMEWICK_CLOUD_RESTORE=1). A self-hosted household has it
+ * when its owner says that Homewick is started again whenever it stops (HOMEWICK_RESTORE_IN_APP=1, set in
+ * compose.yaml and deploy/homewick.service beside the restart policy). Without that it restores by hand
+ * (core/restore-files.ts, docs/BACKUP.md), and Settings → Backups shows the commands.
  *
  * A restore cannot swap the database under a running server, so it happens in two halves:
  *
@@ -12,7 +14,7 @@
  *      `<DATA_DIR>/restore/` and the server exits (code 75), so the host restarts it.
  *   2. Apply (`applyPendingRestore`, at the very start of the next start, before the database opens): the
  *      backup is verified again; the current database and files are MOVED into
- *      `<DATA_DIR>/restore/rollback-<id>/` (kept, never deleted until the next restore or 7 days); the
+ *      `<DATA_DIR>/restore/rollback-<id>/` (kept for 7 days; on Homewick Cloud only until the next restore); the
  *      backup is copied in and its database integrity-checked. Then the server opens it, runs migrations,
  *      and `finishRestore` copies back from the rollback what a restore must never change:
  *        - the Cloud licence and installation identity (licence_state, licence_tokens),
@@ -20,7 +22,8 @@
  *          everyone's PIN and role (for people in both), the child-PIN rule and feed links,
  *        - the backup log itself,
  *      and signs everyone out. Anything that fails part-way puts the previous data back (now, or at the
- *      next start if the server stopped part-way: `applying.json` marks that).
+ *      next start if the server stopped part-way: `applying.json` marks that, and lists what was there before
+ *      the first move, so the household's own files are never taken for the backup's: core/restore-undo.ts).
  *
  * Restore requests and their outcomes are kept in `<DATA_DIR>/restore/history.json`, outside the database,
  * so restoring an old copy does not reset the rate limit or forget a restore happened.
@@ -34,14 +37,15 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { FastifyBaseLogger } from 'fastify';
 import type { BackupRestore } from '@homewick/shared';
-import { appVersion, backupDbFile, FILE_DIRS, verifyBackup, type Manifest } from './backup.js';
+import { appVersion, backupDbFile, FILE_DIRS, formatBytes, freeBytes, listFiles, SPACE_MARGIN, verifyBackup, type Manifest } from './backup.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
+import { findLink, isMountError, OWN_DISK_STEPS, present, RestoreStuck, settle, undoMoves, writeNote, type Moved } from './restore-undo.js';
 import { compareVersions } from './upgrade.js';
 import { newId, nowIso } from './util.js';
 
 /** Restores one admin may start in any 24 hours, counted across the household. */
 export const RESTORES_PER_DAY = 3;
-/** How long the data replaced by a restore is kept (it is also replaced by the next restore). */
+/** How long the data replaced by a restore is kept (on Homewick Cloud the next restore also replaces it). */
 export const ROLLBACK_KEEP_DAYS = 7;
 /** The exit code that asks the host to start Homewick again to finish a restore. */
 export const RESTART_EXIT_CODE = 75;
@@ -77,6 +81,8 @@ interface Pending {
 interface Applying extends Pending {
   rollback: string;
   startedAt: string;
+  /** What there was before the first move, by its name in the rollback folder. Missing in one written by 0.9.11 or earlier. */
+  had?: string[];
 }
 
 /* ───────────────────────────── State files ───────────────────────────── */
@@ -89,13 +95,6 @@ function readJson<T>(file: string): T | null {
   }
 }
 
-function writeJson(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(value, null, 1)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
-}
-
 export function readHistory(dataDir: string): BackupRestore[] {
   const h = readJson<BackupRestore[]>(path.join(restoreRoot(dataDir), 'history.json'));
   return Array.isArray(h) ? h : [];
@@ -104,11 +103,12 @@ export function readHistory(dataDir: string): BackupRestore[] {
 function saveHistory(dataDir: string, entry: BackupRestore): void {
   const list = readHistory(dataDir).filter((e) => e.id !== entry.id);
   list.unshift(entry);
-  writeJson(path.join(restoreRoot(dataDir), 'history.json'), list.slice(0, HISTORY_KEEP));
+  writeNote(path.join(restoreRoot(dataDir), 'history.json'), list.slice(0, HISTORY_KEEP));
 }
 
 export function pendingRestore(dataDir: string): Pending | null {
-  return readJson<Pending>(path.join(restoreRoot(dataDir), 'pending.json'));
+  const p = readJson<Pending>(path.join(restoreRoot(dataDir), 'pending.json'));
+  return typeof p?.id === 'string' && typeof p.backupName === 'string' && typeof p.requestedBy?.name === 'string' ? p : null;
 }
 
 /** Restores requested in the 24 hours before `now`, whatever became of them. */
@@ -123,7 +123,7 @@ export function stageRestore(dataDir: string, backupName: string, by: { id: stri
   const pending: Pending = { id: newId(), backupName, requestedAt: nowIso(), requestedBy: by };
   const entry: BackupRestore = { id: pending.id, backupName, state: 'pending', requestedAt: pending.requestedAt, requestedBy: by.name, finishedAt: null, message: 'Homewick is restarting to restore this backup.' };
   saveHistory(dataDir, entry);
-  writeJson(path.join(restoreRoot(dataDir), 'pending.json'), pending);
+  writeNote(path.join(restoreRoot(dataDir), 'pending.json'), pending);
   return entry;
 }
 
@@ -137,80 +137,101 @@ export interface RestoreCheck {
 }
 
 /**
- * Can this backup be restored by this server? It must verify, come from this version of Homewick or an older
- * one (no migration this server does not know) and, when `memberId` is given, contain that person, so whoever
- * restores can still sign in afterwards with the PIN they have now.
+ * Can this backup be restored by this server? It must verify, hold nothing but plain files where Homewick keeps
+ * them, come from this version of Homewick or an older one (no migration this server does not know), fit on the disk
+ * beside the data there is now (`dataDir`), which must be all on one disk, and, when `memberId` is given, contain that person, so whoever restores
+ * can still sign in afterwards with the PIN they have now.
  */
-export async function checkRestorable(backupPath: string, knownMigrations: Iterable<string>, memberId?: string): Promise<RestoreCheck> {
+export async function checkRestorable(backupPath: string, knownMigrations: Iterable<string>, dataDir: string, memberId?: string): Promise<RestoreCheck> {
+  const apart = FILE_DIRS.find((d) => onOwnDisk(dataDir, d));
+  if (apart) return { ok: false, message: `The ${apart} folder is on a disk of its own, so a backup can't be restored from here. ${OWN_DISK_STEPS}` };
   const verified = await verifyBackup(backupPath);
   if (!verified.ok) return { ok: false, message: `That backup didn't check out, so it can't be restored: ${verified.problems.slice(0, 3).join('; ')}` };
-  let manifest: Manifest;
   try {
-    manifest = JSON.parse(await fsp.readFile(path.join(backupPath, 'manifest.json'), 'utf8')) as Manifest;
-  } catch {
-    return { ok: false, message: "That backup's manifest can't be read." };
-  }
-  const known = new Set(knownMigrations);
-  const unknown = manifest.migrations.filter((id) => !known.has(id));
-  if (unknown.length || (compareVersions(manifest.appVersion, appVersion()) ?? 0) > 0) {
-    return { ok: false, message: `That backup was made by a newer Homewick (${manifest.appVersion}) than this one (${appVersion()}), so it can't be restored here.` };
-  }
-  if (memberId) {
+    const manifest = JSON.parse(await fsp.readFile(path.join(backupPath, 'manifest.json'), 'utf8')) as Manifest;
+    const link = await findLink(backupPath);
+    if (link) return { ok: false, message: `That backup has a link or a special file in it, so it isn't safe to restore: ${link}` };
+    const odd = manifest.files.find((f) => !isDataFile(f.path));
+    if (odd) return { ok: false, message: `That backup lists a file that isn't a photo or a document, so it isn't safe to restore: ${odd.path}` };
+
     const copy = new Database(path.join(backupPath, backupDbFile(manifest)), { readonly: true, fileMustExist: true });
     try {
-      if (!copy.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) {
+      // What the database itself says counts, not only what the manifest says about it.
+      const known = new Set(knownMigrations);
+      const applied = (copy.prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
+      const unknown = [...manifest.migrations, ...applied].filter((id) => !known.has(id));
+      if (unknown.length || (compareVersions(manifest.appVersion, appVersion()) ?? 0) > 0) {
+        return { ok: false, message: `That backup was made by a newer Homewick (${manifest.appVersion}) than this one (${appVersion()}), so it can't be restored here.` };
+      }
+      if (memberId && !copy.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) {
         return { ok: false, message: "You weren't in the household when that backup was made, so you couldn't sign in after restoring it. Ask another admin who was, or choose a newer backup." };
       }
     } finally {
       copy.close();
     }
+
+    const need = manifest.database.bytes + manifest.files.reduce((n, f) => n + f.bytes, 0);
+    const free = freeBytes(dataDir);
+    if (free !== null && need + SPACE_MARGIN > free) {
+      const kept = (await Promise.all((await rollbacks(dataDir)).map((r) => listFiles(r.full)))).flat().reduce((n, f) => n + f.bytes, 0);
+      return {
+        ok: false,
+        message:
+          `There isn't room to restore that backup beside the data that is there now: it needs about ${formatBytes(need)} and only ${formatBytes(Math.max(0, free - SPACE_MARGIN))} can be used.` +
+          (kept ? ` Data replaced by earlier restores takes up ${formatBytes(kept)}. It is in the restore folder inside the data folder, and is deleted after ${ROLLBACK_KEEP_DAYS} days.` : ''),
+      };
+    }
+    return { ok: true, message: 'Ready to restore', manifest };
+  } catch (err) {
+    return { ok: false, message: `That backup can't be read (${(err as Error).message.slice(0, 120)}).` };
   }
-  return { ok: true, message: 'Ready to restore', manifest };
 }
+
+/**
+ * Is this folder of the household's on another disk than the data folder: mounted there, or a link to one? Then it
+ * can't be moved aside and back by renaming. (One mounted from the same disk is only found when moving it fails.)
+ */
+const onOwnDisk = (dataDir: string, dir: string): boolean =>
+  present(path.join(dataDir, dir)) && fs.statSync(path.join(dataDir, dir), { throwIfNoEntry: false })?.dev !== fs.statSync(dataDir).dev;
+
+/** A file inside one of the household's own folders, written plainly: no "..", nothing absolute. */
+const isDataFile = (rel: string): boolean => {
+  const parts = rel.split('/');
+  return parts.length > 1 && (FILE_DIRS as readonly string[]).includes(parts[0]!) && parts.every((p) => p !== '' && p !== '.' && p !== '..');
+};
 
 /* ───────────────────────────── Moving files ───────────────────────────── */
 
-async function move(from: string, to: string): Promise<void> {
-  await fsp.mkdir(path.dirname(to), { recursive: true });
-  try {
-    await fsp.rename(from, to);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-    await fsp.cp(from, to, { recursive: true, errorOnExist: true, force: false });
-    await fsp.rm(from, { recursive: true, force: true });
-  }
-}
-
-const exists = (p: string) => fs.existsSync(p);
-
 /** The household's own data: the database (and its side files) and the photo and document folders. */
-function dataPaths(dataDir: string, dbFile: string, savedDb: string = DB_FILE_NAME): { live: string; saved: string }[] {
+function dataPaths(dataDir: string, dbFile: string, savedDb: string = DB_FILE_NAME): { live: string; name: string }[] {
   return [
-    { live: dbFile, saved: savedDb },
-    ...DB_SIDE.map((s) => ({ live: `${dbFile}${s}`, saved: `${savedDb}${s}` })),
-    ...FILE_DIRS.map((d) => ({ live: path.join(dataDir, d), saved: d })),
+    { live: dbFile, name: savedDb },
+    ...DB_SIDE.map((s) => ({ live: `${dbFile}${s}`, name: `${savedDb}${s}` })),
+    ...FILE_DIRS.map((d) => ({ live: path.join(dataDir, d), name: d })),
   ];
 }
 
-async function removeLive(dataDir: string, dbFile: string): Promise<void> {
-  for (const p of dataPaths(dataDir, dbFile)) await fsp.rm(p.live, { recursive: true, force: true });
-}
-
 /** The database in a rollback folder: homewick.db, or hearth.db when the restore was started before the rename. */
-const rollbackDb = (rollback: string): string => (exists(path.join(rollback, LEGACY_DB_FILE_NAME)) && !exists(path.join(rollback, DB_FILE_NAME)) ? LEGACY_DB_FILE_NAME : DB_FILE_NAME);
+const rollbackDb = (rollback: string): string => (present(path.join(rollback, LEGACY_DB_FILE_NAME)) && !present(path.join(rollback, DB_FILE_NAME)) ? LEGACY_DB_FILE_NAME : DB_FILE_NAME);
 
-/** Put the data moved aside back in place. */
-async function putBack(dataDir: string, dbFile: string, rollback: string): Promise<void> {
-  const savedDb = rollbackDb(rollback);
-  await removeLive(dataDir, dbFile);
-  for (const p of dataPaths(dataDir, dbFile, savedDb)) {
-    const saved = path.join(rollback, p.saved);
-    if (exists(saved)) await move(saved, p.live);
+/** Put the data moved aside back in place. Throws RestoreStuck, leaving everything where it is, if the database is nowhere to be found. */
+function putBack(dataDir: string, dbFile: string, rollback: string, had?: string[]): void {
+  const items: Moved[] = dataPaths(dataDir, dbFile, rollbackDb(rollback)).map((p) => ({ live: p.live, saved: path.join(rollback, p.name), had: true }));
+  if (had) for (const i of items) i.had = had.includes(path.basename(i.saved));
+  // Started by 0.9.11 or earlier, which kept no list. It copied the backup in only once everything was moved, so
+  // with a database in both places, what is not in the rollback folder was not there before.
+  else if (present(items[0]!.saved) && present(dbFile)) for (const i of items) i.had = present(i.saved);
+  if (items[0]!.had && !present(items[0]!.saved) && !present(dbFile)) {
+    throw new RestoreStuck(
+      `A restore stopped part-way and the household's database is in neither ${dataDir} nor ${rollback}. Homewick has changed nothing and won't start, ` +
+        'because it would look like a new household. Restore a backup by hand: see "Restoring a built-in backup" in docs/BACKUP.md.',
+    );
   }
+  undoMoves(items);
 }
 
-/** Old rollback folders: only the newest is kept, and only for ROLLBACK_KEEP_DAYS. */
-async function clearOldRollbacks(dataDir: string, now = Date.now()): Promise<void> {
+/** The folders of data that restores replaced, newest first. */
+async function rollbacks(dataDir: string): Promise<{ full: string; at: number }[]> {
   const root = restoreRoot(dataDir);
   const found: { full: string; at: number }[] = [];
   for (const name of await fsp.readdir(root).catch(() => [] as string[])) {
@@ -218,9 +239,16 @@ async function clearOldRollbacks(dataDir: string, now = Date.now()): Promise<voi
     const st = await fsp.stat(path.join(root, name)).catch(() => null);
     if (st) found.push({ full: path.join(root, name), at: st.mtimeMs });
   }
-  found.sort((a, b) => b.at - a.at);
-  for (const [i, r] of found.entries()) {
-    if (i > 0 || now - r.at > ROLLBACK_KEEP_DAYS * 86_400_000) await fsp.rm(r.full, { recursive: true, force: true }).catch(() => undefined);
+  return found.sort((a, b) => b.at - a.at);
+}
+
+/**
+ * Old rollback folders: kept for ROLLBACK_KEEP_DAYS and, on Homewick Cloud (`newestOnly`), only the newest. Done at
+ * start and every few minutes (core/backup.ts), never while a restore is asked for or under way.
+ */
+export async function clearOldRollbacks(dataDir: string, newestOnly: boolean, now = Date.now()): Promise<void> {
+  for (const [i, r] of (await rollbacks(dataDir)).entries()) {
+    if ((newestOnly && i > 0) || now - r.at > ROLLBACK_KEEP_DAYS * 86_400_000) await fsp.rm(r.full, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -232,71 +260,134 @@ export interface AppliedRestore {
   requestedAt: string;
   requestedBy: { id: string; name: string };
   rollback: string;
+  had: string[];
   dataDir: string;
   dbFile: string;
+  cloud: boolean;
 }
+
+type Log = Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
 
 export interface ApplyOptions {
   dataDir: string;
   dbFile: string;
   backupDir: string;
   knownMigrations: string[];
-  log: Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
+  /** A Homewick Cloud household: only the newest rollback is kept, and messages are worded for it. */
+  cloud: boolean;
+  /** Whether this server restores from Settings → Backups. If not, a request left behind is dropped. */
+  enabled: boolean;
+  log: Log;
 }
 
-function finish(dataDir: string, p: Pending, state: BackupRestore['state'], message: string): void {
-  saveHistory(dataDir, { id: p.id, backupName: p.backupName, state, requestedAt: p.requestedAt, requestedBy: p.requestedBy.name, finishedAt: nowIso(), message });
+/** Record what became of a restore. A disk too full to write it down must not keep Homewick from starting. */
+function finish(dataDir: string, p: Pending, state: BackupRestore['state'], message: string, log: Log): void {
+  try {
+    saveHistory(dataDir, { id: p.id, backupName: p.backupName, state, requestedAt: p.requestedAt, requestedBy: p.requestedBy.name, finishedAt: nowIso(), message });
+  } catch (err) {
+    log.error({ err }, `The outcome of a restore couldn't be recorded: ${message}`);
+  }
+}
+
+/** Why a restore failed, in plain words where they are known. */
+function why(err: unknown): string {
+  const { code, message } = err as NodeJS.ErrnoException;
+  if (code === 'ENOSPC') return 'the disk is full.';
+  if (isMountError(err)) return `part of the data folder is a disk or folder of its own. ${OWN_DISK_STEPS}`;
+  return message.slice(0, 200);
 }
 
 /**
- * Before the database opens: put things right after a restore that stopped part-way, then carry out a requested
- * restore. Returns what was restored (for `finishRestore` once migrations have run), or null. Never throws for a
- * restore that cannot be done: it is recorded as failed and Homewick starts on the data it had.
+ * The very first thing at start, on every server and whatever its settings: after a restore that stopped part-way
+ * (a power cut, or the restored copy would not start), put the household's previous data back. Until that is done
+ * the data folder can look empty. Throws, changing nothing, when it can't be sure where the household's data is.
+ */
+export function undoInterruptedRestore(dataDir: string, dbFile: string, log: Log): void {
+  const root = restoreRoot(dataDir);
+  const note = path.join(root, 'applying.json');
+  if (dbFile === ':memory:' || !present(note)) return;
+  const interrupted = readJson<Applying>(note);
+  const folder = path.basename(String(interrupted?.rollback ?? ''));
+  if (!interrupted || !/^rollback-[\w-]+$/.test(folder)) {
+    throw new RestoreStuck(
+      `A restore stopped part-way and its record, ${note}, can't be read. Homewick has changed nothing and won't start. ` +
+        `The household's own data is in ${dataDir} or in a rollback folder in ${root}. See "If a restore stops part-way" in docs/BACKUP.md.`,
+    );
+  }
+  log.warn(`A restore of ${interrupted.backupName} didn't finish; putting the household's previous data back.`);
+  // By its name, not its full path: the data folder may have been moved since.
+  const rollback = path.join(root, folder);
+  putBack(dataDir, dbFile, rollback, interrupted.had);
+  closeRestore(dataDir, rollback);
+  finish(dataDir, interrupted, 'failed', "The restore didn't finish, so the household was put back as it was before. Nothing was lost.", log);
+}
+
+/** The previous data is back in place: the empty rollback folder and the note that a restore is under way go. */
+function closeRestore(dataDir: string, rollback: string): void {
+  settle(dataDir);
+  fs.rmSync(path.join(restoreRoot(dataDir), 'applying.json'), { force: true });
+  try {
+    fs.rmSync(rollback, { recursive: true, force: true });
+  } catch {
+    /* tidied up with the old ones later */
+  }
+}
+
+/**
+ * Before the database opens: carry out a requested restore. Returns what was restored (for `finishRestore` once
+ * migrations have run), or null. A restore that cannot be done is recorded as failed and Homewick starts on the data
+ * it had; it only throws when that data could not be put back, and then the next start tries again.
  */
 export async function applyPendingRestore(opts: ApplyOptions): Promise<AppliedRestore | null> {
   const { dataDir, dbFile, log } = opts;
   const root = restoreRoot(dataDir);
   if (dbFile === ':memory:') return null;
 
-  // A restore that stopped part-way (the server was killed, or the restored copy would not start): go back.
-  const interrupted = readJson<Applying>(path.join(root, 'applying.json'));
-  if (interrupted) {
-    log.warn(`A restore of ${interrupted.backupName} didn't finish; putting the household's previous data back.`);
-    await putBack(dataDir, dbFile, interrupted.rollback);
-    await fsp.rm(interrupted.rollback, { recursive: true, force: true }).catch(() => undefined);
-    fs.rmSync(path.join(root, 'applying.json'), { force: true });
-    finish(dataDir, interrupted, 'failed', "The restore didn't finish, so the household was put back as it was before. Nothing was lost.");
-  }
-
-  await clearOldRollbacks(dataDir).catch(() => undefined);
+  await clearOldRollbacks(dataDir, opts.cloud).catch(() => undefined);
 
   const pending = pendingRestore(dataDir);
-  if (!pending) return null;
+  if (!pending) {
+    // The request is taken away before the backup is checked, so that it can't keep Homewick from starting. If the
+    // power went during that check, or the request can't be read, nothing had been moved: say so.
+    for (const e of readHistory(dataDir).filter((r) => r.state === 'pending')) {
+      try {
+        saveHistory(dataDir, { ...e, state: 'failed', finishedAt: nowIso(), message: 'Homewick stopped before the restore began, so nothing was changed. You can try again.' });
+      } catch (err) {
+        log.error({ err }, "The outcome of a restore couldn't be recorded");
+      }
+    }
+    return null;
+  }
   fs.rmSync(path.join(root, 'pending.json'), { force: true });
 
+  if (!opts.enabled) {
+    finish(dataDir, pending, 'failed', "Restoring from Settings → Backups isn't switched on for this server.", log);
+    return null;
+  }
   if (!BACKUP_NAME.test(pending.backupName)) {
-    finish(dataDir, pending, 'failed', 'That is not a backup Homewick made.');
+    finish(dataDir, pending, 'failed', 'That is not a backup Homewick made.', log);
     return null;
   }
   const source = path.join(opts.backupDir, pending.backupName);
-  const check = await checkRestorable(source, opts.knownMigrations);
+  const check = await checkRestorable(source, opts.knownMigrations, dataDir);
   if (!check.ok || !check.manifest) {
     log.warn(`Restore of ${pending.backupName} refused: ${check.message}`);
-    finish(dataDir, pending, 'failed', check.message);
+    finish(dataDir, pending, 'failed', check.message, log);
     return null;
   }
 
   // Move the current data aside (kept as the rollback), then copy the backup in.
   const rollback = path.join(root, `rollback-${pending.id}`);
-  const applying: Applying = { ...pending, rollback, startedAt: nowIso() };
-  writeJson(path.join(root, 'applying.json'), applying);
+  const paths = dataPaths(dataDir, dbFile).filter((p) => present(p.live));
+  const had = paths.map((p) => p.name);
+  const applying: Applying = { ...pending, rollback, startedAt: nowIso(), had };
+  writeNote(path.join(root, 'applying.json'), applying);
   try {
-    await fsp.mkdir(rollback, { recursive: true });
-    for (const p of dataPaths(dataDir, dbFile)) if (exists(p.live)) await move(p.live, path.join(rollback, p.saved));
+    // Renames only: each item is always whole, in one place or the other.
+    fs.mkdirSync(rollback, { recursive: true, mode: 0o700 });
+    for (const p of paths) fs.renameSync(p.live, path.join(rollback, p.name));
     await fsp.copyFile(path.join(source, backupDbFile(check.manifest)), dbFile);
     for (const f of check.manifest.files) {
-      const [top] = f.path.split('/');
-      if (!(FILE_DIRS as readonly string[]).includes(top ?? '') || f.path.split('/').includes('..')) throw new Error(`unexpected file in the backup: ${f.path}`);
       const dest = path.join(dataDir, ...f.path.split('/'));
       await fsp.mkdir(path.dirname(dest), { recursive: true });
       await fsp.copyFile(path.join(source, ...f.path.split('/')), dest);
@@ -309,24 +400,23 @@ export async function applyPendingRestore(opts: ApplyOptions): Promise<AppliedRe
     } finally {
       copy.close();
     }
+    settle(dataDir);
   } catch (err) {
     log.error({ err }, `Restore of ${pending.backupName} failed; putting the previous data back`);
-    await putBack(dataDir, dbFile, rollback);
-    await fsp.rm(rollback, { recursive: true, force: true }).catch(() => undefined);
-    fs.rmSync(path.join(root, 'applying.json'), { force: true });
-    finish(dataDir, pending, 'failed', `The restore couldn't be completed, so the household was put back as it was: ${(err as Error).message.slice(0, 200)}`);
+    putBack(dataDir, dbFile, rollback, had);
+    closeRestore(dataDir, rollback);
+    finish(dataDir, pending, 'failed', `The restore couldn't be completed, so the household was put back as it was: ${why(err)}`, log);
     return null;
   }
   log.info(`Restoring ${pending.backupName}; the previous data is kept in ${rollback}`);
-  return { id: pending.id, backupName: pending.backupName, requestedAt: pending.requestedAt, requestedBy: pending.requestedBy, rollback, dataDir, dbFile };
+  return { id: pending.id, backupName: pending.backupName, requestedAt: pending.requestedAt, requestedBy: pending.requestedBy, rollback, had, dataDir, dbFile, cloud: opts.cloud };
 }
 
 /** After a restore that could not be finished (the restored copy would not update or start): put the previous data back. */
-export async function revertRestore(applied: AppliedRestore, reason: string): Promise<void> {
-  await putBack(applied.dataDir, applied.dbFile, applied.rollback);
-  await fsp.rm(applied.rollback, { recursive: true, force: true }).catch(() => undefined);
-  fs.rmSync(path.join(restoreRoot(applied.dataDir), 'applying.json'), { force: true });
-  finish(applied.dataDir, { ...applied }, 'failed', `The restore couldn't be completed, so the household was put back as it was: ${reason.slice(0, 200)}`);
+export function revertRestore(applied: AppliedRestore, reason: string, log: Log): void {
+  putBack(applied.dataDir, applied.dbFile, applied.rollback, applied.had);
+  closeRestore(applied.dataDir, applied.rollback);
+  finish(applied.dataDir, applied, 'failed', `The restore couldn't be completed, so the household was put back as it was: ${reason.slice(0, 200)}`, log);
 }
 
 const columns = (db: Database.Database, schema: 'main' | 'prev', table: string): string[] =>
@@ -341,7 +431,7 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
  */
 export function finishRestore(db: Database.Database, applied: AppliedRestore): void {
   const prevDb = path.join(applied.rollback, rollbackDb(applied.rollback));
-  if (!exists(prevDb)) throw new Error('the previous database is missing from the rollback folder');
+  if (!present(prevDb)) throw new Error('the previous database is missing from the rollback folder');
   db.prepare('ATTACH DATABASE ? AS prev').run(prevDb);
   db.pragma('foreign_keys = OFF');
   /** People who are in the backup but had since been removed. */
@@ -401,7 +491,9 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
     db.pragma('foreign_keys = ON');
     db.prepare('DETACH DATABASE prev').run();
   }
-  fs.rmSync(path.join(restoreRoot(applied.dataDir), 'applying.json'), { force: true });
+  // On the disk before the note goes: after a power cut there is either a finished restore or one to undo, never the
+  // backup's own sign-ins, PINs and trusted devices.
+  db.pragma('wal_checkpoint(TRUNCATE)');
   saveHistory(applied.dataDir, {
     id: applied.id,
     backupName: applied.backupName,
@@ -410,7 +502,9 @@ export function finishRestore(db: Database.Database, applied: AppliedRestore): v
     requestedBy: applied.requestedBy.name,
     finishedAt: nowIso(),
     message:
-      'Restored. Everyone was signed out; PINs, trusted devices, displays, calendar feed addresses and the Homewick Cloud licence were kept as they were.' +
+      `Restored. Everyone was signed out; PINs, trusted devices, displays, calendar feed addresses and the ${applied.cloud ? 'Homewick Cloud ' : ''}licence were kept as they were.` +
+      (applied.cloud ? '' : ` The data it replaced is kept for ${ROLLBACK_KEEP_DAYS} days in ${applied.rollback}.`) +
       (returned.length ? ` ${returned.join(', ')} had been removed since this backup and ${returned.length === 1 ? 'is' : 'are'} back without a PIN: send a PIN reset link from Settings → Family, or remove them again.` : ''),
   });
+  fs.rmSync(path.join(restoreRoot(applied.dataDir), 'applying.json'), { force: true });
 }

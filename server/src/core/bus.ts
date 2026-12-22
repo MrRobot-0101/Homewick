@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ModuleKey, SessionRole, StreamMessage, Topic } from '@homewick/shared';
+import { withAreas } from './devices.js';
 import type { Bus } from './types.js';
 
 /** The switchable area behind each topic that belongs to one. */
@@ -17,6 +18,8 @@ interface Listener {
   role: SessionRole | null;
   /** A display's chosen areas (null: all of them). */
   areas: readonly ModuleKey[] | null;
+  /** Work them out again: a display's areas can follow the panels it shows, which the household can change. */
+  areasNow?: () => readonly ModuleKey[] | null;
 }
 
 /** May this stream hear that `topic` changed? The same people who could open the area. */
@@ -63,6 +66,15 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
     publish(topic: Topic) {
       const msg: StreamMessage = { topic };
       const frame = `data: ${JSON.stringify(msg)}\n\n`;
+      if (topic === 'settings') {
+        for (const who of clients.values()) {
+          try {
+            if (who.areasNow) who.areas = who.areasNow();
+          } catch {
+            /* the database is busy: it keeps the areas it had */
+          }
+        }
+      }
       for (const [c, who] of clients) if (mayHear(who, topic)) send(c, frame);
     },
     attach(app) {
@@ -82,7 +94,8 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
           const mine = [...clients].filter(([, w]) => w.sessionId === sessionId).map(([c]) => c);
           for (const old of mine.slice(0, Math.max(0, mine.length - (MAX_PER_SESSION - 1)))) drop(old);
         }
-        clients.set(reply, { sessionId, role: req.auth?.role ?? null, areas: req.homewickDisplay?.config.areas ?? null });
+        const display = req.homewickDisplay?.config;
+        clients.set(reply, { sessionId, role: req.auth?.role ?? null, areas: display?.areas ?? null, ...(display?.place && { areasNow: () => withAreas(app, display).areas }) });
         req.raw.on('close', () => clients.delete(reply));
       });
       const session = app.db.prepare('SELECT 1 FROM sessions WHERE id = ?');

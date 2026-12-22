@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { homewickNative } from '../../native';
 import { confirmDialog, Logo } from '../../ui';
+import { UpdateCheckSettings } from '../admin/UpdateCheckSettings';
 import { SettingsSection } from './SettingsSection';
 import { CopyLink, Notice, Panel, Pill } from './components';
 import { ROLE_LABEL } from './ProfileSection';
@@ -113,6 +114,8 @@ export function AboutSection() {
         </Panel>
       </SettingsSection>
 
+      {isAdmin && <UpdateCheckSettings />}
+
       <ThisApp />
 
       <SettingsSection title="On your phone">
@@ -180,6 +183,8 @@ const GUIDES: { platform: Platform; title: string; intro?: string; steps: string
   },
 ];
 
+const HTTPS_GUIDE = 'https://github.com/MrRobot-0101/Homewick/blob/main/docs/INSTALL.md#https-needed-for-phones';
+
 export function InstallHelp() {
   const { isAdmin } = useAuth();
   const platform = detectPlatform();
@@ -192,6 +197,21 @@ export function InstallHelp() {
     <>
       {installed && (
         <Notice tone="success" icon={<CircleCheck size={18} />} title="Already installed here" />
+      )}
+
+      {!secure && (
+        <Notice tone="warning" title="This address isn't secure (http)">
+          Over http, phones can't install Homewick and notifications won't work.
+          {isAdmin && (
+            <>
+              {' '}
+              Others on your network could also read PINs and sign-ins. Homewick keeps working here, but an https address is safer.{' '}
+              <a href={HTTPS_GUIDE} target="_blank" rel="noopener noreferrer">
+                How to set one up
+              </a>
+            </>
+          )}
+        </Notice>
       )}
 
       <SettingsSection title="Homewick's address" description="Open it in the phone's browser, on the home Wi-Fi.">
@@ -220,12 +240,6 @@ export function InstallHelp() {
           </Panel>
         </SettingsSection>
       ))}
-
-      {!secure && (
-        <Notice tone="warning" title="This address isn't secure (https)">
-          Over http, phones can't install Homewick and notifications won't work.
-        </Notice>
-      )}
     </>
   );
 }
