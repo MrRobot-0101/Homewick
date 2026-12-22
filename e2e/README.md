@@ -40,6 +40,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
+| `09-wall-display-time-and-layout` | A wall display on a device set to another time zone shows the household's time, date, event times and night hours; dates in "Coming up" keep clear of the coloured dots; list rows on a small touch screen are big enough for a finger; Ember's briefing on the wall follows a calendar change at once |
 
 ## What is not covered
 

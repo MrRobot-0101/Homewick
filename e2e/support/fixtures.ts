@@ -9,6 +9,10 @@ export interface Device {
 export interface DeviceOptions {
   /** A tall screen, as a wall display has. */
   portrait?: boolean;
+  /** The time zone the device itself is set to (London unless a test is about a device set wrongly). */
+  timezoneId?: string;
+  /** A touch screen. */
+  touch?: boolean;
 }
 
 interface Fixtures {
@@ -65,9 +69,10 @@ export const test = base.extend<Fixtures & Options>({
       const context = await browser.newContext({
         baseURL: server.url,
         locale: 'en-GB',
-        timezoneId: 'Europe/London',
+        timezoneId: options.timezoneId ?? 'Europe/London',
         // The service worker would cache and answer requests out of sight of the guard below.
         serviceWorkers: 'block',
+        hasTouch: options.touch ?? false,
         ...(options.portrait ? { viewport: { width: 1080, height: 1920 } } : {}),
       });
       opened.push(context);
