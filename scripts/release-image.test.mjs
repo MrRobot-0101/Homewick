@@ -16,6 +16,8 @@ class FakeRegistry {
   manifests = new Map(); // digest -> { type, bytes }
   blobs = new Map();
   tags = new Map();
+  behind = 0; // how many times a tag is answered as it was before it was moved
+  stale = new Map();
   puts = [];
   signIns = [];
 
@@ -59,11 +61,14 @@ class FakeRegistry {
       if (req.method === 'PUT') {
         const bytes = Buffer.concat(chunks);
         this.manifests.set(sha(bytes), { type: req.headers['content-type'], bytes });
+        if (this.behind) this.stale.set(ref, { digest: this.tags.get(ref), reads: this.behind });
         this.tags.set(ref, sha(bytes));
         this.puts.push(ref);
         return send(201);
       }
-      const found = this.manifests.get(this.tags.get(ref) ?? ref);
+      // Just after a tag was moved, ghcr.io can still answer what it pointed at before, or that there is no such tag.
+      const old = this.stale.get(ref);
+      const found = this.manifests.get(old && old.reads-- > 0 ? old.digest : (this.tags.get(ref) ?? ref));
       return found ? send(200, found.bytes, { 'content-type': found.type }) : send(404, '{"errors":[{"code":"MANIFEST_UNKNOWN"}]}');
     });
     await new Promise((r) => this.server.listen(0, '127.0.0.1', r));
@@ -79,13 +84,14 @@ before(async () => {
 });
 after(() => fake.server.close());
 beforeEach(() => {
-  for (const m of [fake.manifests, fake.blobs, fake.tags]) m.clear();
+  for (const m of [fake.manifests, fake.blobs, fake.tags, fake.stale]) m.clear();
+  fake.behind = 0;
   fake.puts.length = 0;
   fake.signIns.length = 0;
   fake.broken = false;
   fake.realm = undefined;
 });
-const signedIn = () => createRegistry({ image: fake.image, username: 'robin', password: 'secret' });
+const signedIn = () => createRegistry({ image: fake.image, username: 'robin', password: 'secret', pauses: [1, 1, 1, 1] });
 
 /** Both images of a version, uploaded without a name; `named` also gives them their version tags. */
 function upload(version, revision, { named = false, latest = false, salt = '' } = {}) {
@@ -163,6 +169,24 @@ describe('publish', () => {
     const digests = upload('1.0.0-rc.1', NEW);
     assert.deepEqual(await release('1.0.0-rc.1', NEW, digests, ['v1.0.0-rc.1']), { latest: false });
     assert.deepEqual(fake.puts, ['1.0.0-rc.1', '1.0.0-rc.1-council']);
+  });
+
+  it('waits for a registry that is slow to show a tag it has just accepted', async () => {
+    upload('0.9.9', OLD, { named: true, latest: true });
+    const digests = upload('0.9.10', NEW);
+    fake.behind = 3;
+    assert.deepEqual(await publish({ registry: signedIn(), listTags: () => ['v0.9.9', 'v0.9.10'], version: '0.9.10', revision: NEW, digests }), { latest: true });
+    assert.deepEqual(fake.puts, ['0.9.10', '0.9.10-council', 'latest', 'latest-council']);
+    for (const v of ['', '-council']) assert.equal(fake.tags.get(`latest${v}`), digests[v]);
+  });
+
+  it('stops, and leaves latest alone, when a tag never shows the image it was given', async () => {
+    const before = upload('0.9.9', OLD, { named: true, latest: true });
+    const digests = upload('0.9.10', NEW);
+    fake.behind = 100;
+    await assert.rejects(publish({ registry: signedIn(), listTags: () => ['v0.9.9', 'v0.9.10'], version: '0.9.10', revision: NEW, digests }), /0\.9\.10 does not point at/);
+    assert.deepEqual(fake.puts, ['0.9.10']);
+    assert.equal(fake.tags.get('latest'), before['']);
   });
 
   it('can be run again, and finishes a run that stopped half way', async () => {

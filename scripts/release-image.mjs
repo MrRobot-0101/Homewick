@@ -33,11 +33,14 @@ const MANIFEST_TYPES = ['application/vnd.oci.image.manifest.v1+json', 'applicati
 const REVISION = 'org.opencontainers.image.revision';
 const VERSION = 'org.opencontainers.image.version';
 
+/** How long to wait, in milliseconds, for the registry to show a tag it has accepted: a minute in all. */
+const TAG_PAUSES = [1000, 2000, 4000, 8000, 15_000, 30_000];
+
 /**
  * The few registry calls a release needs. Moving a tag stores the very same bytes under another name, so the digest
  * people download is the digest that was checked.
  */
-export function createRegistry({ image, username, password, fetchImpl = fetch }) {
+export function createRegistry({ image, username, password, fetchImpl = fetch, pauses = TAG_PAUSES }) {
   const slash = image.indexOf('/');
   const host = image.slice(0, slash);
   const repo = image.slice(slash + 1);
@@ -115,8 +118,12 @@ export function createRegistry({ image, username, password, fetchImpl = fetch })
       if (!m) throw new Error(`${image}@${digest} is not in the registry`);
       const res = await call(`manifests/${name}`, { method: 'PUT', headers: { 'content-type': m.type }, body: m.bytes });
       if (!res.ok) throw new Error(`Could not tag ${image}:${name} (${res.status})`);
-      const now = await manifest(name);
-      if (now?.digest !== digest) throw new Error(`${image}:${name} does not point at ${digest} after tagging it`);
+      // ghcr.io may go on answering what the tag held before, or that there is none, for a moment.
+      for (const pause of [...pauses, null]) {
+        if ((await manifest(name))?.digest === digest) return;
+        if (pause === null) throw new Error(`${image}:${name} does not point at ${digest} after tagging it, however long we waited`);
+        await new Promise((done) => setTimeout(done, pause));
+      }
     },
   };
 }
