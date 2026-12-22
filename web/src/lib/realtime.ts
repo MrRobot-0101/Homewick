@@ -1,9 +1,19 @@
 import { useEffect } from 'react';
-import type { StreamMessage } from '@homewick/shared';
+import type { QueryKey } from '@tanstack/react-query';
+import type { StreamMessage, Topic } from '@homewick/shared';
 import { queryClient } from './queryClient';
 import { accessHeadersActive } from '../native/accessHeaders';
 import { FetchEventSource } from '../native/eventStream';
 import { outbox } from './outbox';
+
+/**
+ * What a topic makes out of date besides its own queries. Ember's household briefing is rewritten when the calendar
+ * changes, but a wall display never hears the `assistant` topic (that would give away that someone is using Ember),
+ * so it asks again when it hears about the calendar change itself.
+ */
+const ALSO_STALE: Partial<Record<Topic, QueryKey[]>> = {
+  events: [['assistant', 'briefing', 'household']],
+};
 
 /**
  * Subscribes to the server's SSE stream while mounted and invalidates every
@@ -30,6 +40,7 @@ export function useRealtime(enabled: boolean): void {
         try {
           const msg = JSON.parse(e.data) as StreamMessage;
           queryClient.invalidateQueries({ queryKey: [msg.topic] });
+          for (const queryKey of ALSO_STALE[msg.topic] ?? []) queryClient.invalidateQueries({ queryKey });
         } catch {
           /* ignore malformed frames */
         }

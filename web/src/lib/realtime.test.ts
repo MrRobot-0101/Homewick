@@ -7,6 +7,7 @@ const native = vi.hoisted(() => ({ headers: false }));
 vi.mock('../native/accessHeaders', () => ({ accessHeadersActive: () => native.headers }));
 vi.mock('./outbox', () => ({ outbox: { retry: vi.fn() } }));
 
+import { assistantKeys } from '../features/assistant/data';
 import { queryClient } from './queryClient';
 import { liveStreamOpen, useRealtime } from './realtime';
 
@@ -18,6 +19,7 @@ class FakeEventSource {
   readyState = FakeEventSource.CONNECTING;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
   constructor() {
     FakeEventSource.last = this;
   }
@@ -59,5 +61,14 @@ describe('when the live stream ends', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
     useRealtime(true);
     await vi.waitFor(() => expect(refetch.mock.calls).toEqual([[{ queryKey: ['auth-status'] }]]));
+  });
+
+  it('refreshes the household briefing when the calendar changes, as a wall display is not told about Ember', () => {
+    useRealtime(true);
+    FakeEventSource.last.onmessage?.({ data: '{"topic":"events"}' });
+    expect(refetch.mock.calls).toEqual([[{ queryKey: ['events'] }], [{ queryKey: assistantKeys.briefing('household') }]]);
+    refetch.mockClear();
+    FakeEventSource.last.onmessage?.({ data: '{"topic":"lists"}' });
+    expect(refetch.mock.calls).toEqual([[{ queryKey: ['lists'] }]]);
   });
 });
