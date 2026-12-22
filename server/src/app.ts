@@ -2,9 +2,10 @@ import { cleanModuleKeys, jobModule, prefsMigrations, registerModules } from './
 import { layoutMigrations, registerLayouts } from './core/layouts.js';
 import { createRegistry, registerRegistry } from './core/registry.js';
 import { healthMigrations, registerHealth } from './core/health.js';
-import { appVersion, backupDirFor, backupMigrations, registerBackup } from './core/backup.js';
+import { appVersion, backupDirFor, backupMigrations, registerBackup, restoresInApp } from './core/backup.js';
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
-import { applyPendingRestore, finishRestore, revertRestore } from './core/restore.js';
+import { applyPendingRestore, finishRestore, revertRestore, undoInterruptedRestore } from './core/restore.js';
+import { undoInterruptedSwap } from './core/restore-files.js';
 import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
 import { createPlatform, platformMigrations, registerPlatform } from './core/platform/index.js';
@@ -142,6 +143,10 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // Every background job by name (recorded even when jobs are disabled), for the same audit.
   app.decorate('jobTable', jobTable as readonly string[]);
 
+  // First of all, whatever the settings: a restore that was cut short may have left the household's data moved aside.
+  undoInterruptedSwap(config.dataDir, app.log);
+  undoInterruptedRestore(config.dataDir, config.dbFile, app.log);
+
   // An install from before the rename has hearth.db: copy it to homewick.db (and check the copy) before anything
   // opens the database. Refuses, changing nothing, when it can't be sure which file is the household's (core/datafile.ts).
   if (config.dbFile === path.join(config.dataDir, DB_FILE_NAME)) {
@@ -158,14 +163,20 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   if (legacyEnv.length) app.log.info(`Using ${legacyEnv.join(', ')}: these older names still work; the HOMEWICK_ names are preferred (see .env.example).`);
 
   const migrations = [...settingsMigrations, ...authMigrations, ...appearanceMigrations, ...prefsMigrations, ...layoutMigrations, ...healthMigrations, ...backupMigrations, ...onboardingMigrations, ...platformMigrations, ...idempotencyMigrations, ...licensingMigrations, ...providerMigrations, ...modules.flatMap((m) => m.migrations ?? [])];
-  // Homewick Cloud: a restore an admin asked for is carried out now, before the database opens (core/restore.ts).
-  const restoring = config.cloud
-    ? await applyPendingRestore({ dataDir: config.dataDir, dbFile: config.dbFile, backupDir: backupDirFor(config.dataDir), knownMigrations: migrations.map((m) => m.id), log: app.log })
-    : null;
+  // A restore an admin asked for is carried out now, before the database opens (core/restore.ts).
+  const restoring = await applyPendingRestore({
+    dataDir: config.dataDir,
+    dbFile: config.dbFile,
+    backupDir: backupDirFor(config.dataDir),
+    knownMigrations: migrations.map((m) => m.id),
+    cloud: Boolean(config.cloud),
+    enabled: Boolean(config.cloud) || restoresInApp(config),
+    log: app.log,
+  });
   const giveUpRestore = async (err: unknown) => {
     if (!restoring) return;
     app.log.error({ err }, `The restored backup ${restoring.backupName} could not be opened; putting the previous data back`);
-    await revertRestore(restoring, (err as Error)?.message ?? String(err));
+    revertRestore(restoring, (err as Error)?.message ?? String(err), app.log);
   };
   const db = openDb(config);
   // Before any migration: back up first if an older version last ran on this data, and never open data a newer

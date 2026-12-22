@@ -245,10 +245,15 @@ once saved, other members see a blank and admins see a mask.
 - Backups made some other way (a NAS, a script) are shown as "not visible to
   Homewick" rather than as fine, because Homewick can't check them.
 
-**Restoring** is done on the server, not in the app (on Homewick Cloud see
-[BACKUP.md](BACKUP.md)): stop Homewick, run its restore command on a backup and
-start it again. The command checks the backup first, and keeps the data it
-replaces. The exact commands are in
+**Restoring** puts the household back to how it was when a backup was made. Each
+backup in the list has one of two buttons:
+
+- **Restore**, if the server is set up for it: confirm with your PIN. Homewick
+  checks the backup, restarts and restores it, and everyone signs in again.
+- **How to restore** shows the exact commands to run on the server instead.
+
+Either way the backup is checked first, and the data it replaces is kept. How to
+switch the **Restore** button on, and everything else, is in
 [BACKUP.md → Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
 
 ## Exporting the household's data

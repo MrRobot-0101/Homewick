@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
+import { RestoreStuck } from './core/restore-undo.js';
 import { UpgradeRefused } from './core/upgrade.js';
 
 // Files Homewick makes (the database, backups, photos, documents) are for its own user and group, not for every
@@ -16,6 +17,11 @@ try {
   if (err instanceof UpgradeRefused) {
     console.error(`\n${err.message}\n`);
     process.exit(err.exitCode);
+  }
+  // A restore that was cut short and can't be undone without help: never start as if the household were new.
+  if (err instanceof RestoreStuck) {
+    console.error(`\n${err.message}\n`);
+    process.exit(1);
   }
   throw err;
 }

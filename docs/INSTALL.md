@@ -510,8 +510,10 @@ Backups**, their choices win):
 | `BACKUP_TIME` | `02:30` | Household time after which the nightly backup runs. |
 | `BACKUP_KEEP_NIGHTLY` | `7` | Days of nightly backups to keep (1–60). |
 | `BACKUP_KEEP_WEEKLY` | `4` | Weekly backups to keep as well (up to 52). |
+| `HOMEWICK_RESTORE_IN_APP` | `1` in `compose.yaml` and `homewick.service` after 0.9.11, otherwise off | `1` = an admin can restore from **Settings → Backups**. See [Restoring from Settings](BACKUP.md#restoring-from-settings). |
 
-**Restoring.** A backup folder has the same layout as the data folder, so
+**Restoring.** Where it is switched on, an admin can do it from **Settings →
+Backups**. By hand: a backup folder has the same layout as the data folder, so
 restoring is: stop Homewick, run its restore command on the backup, give the
 files to the user Homewick runs as, and start Homewick. The command checks the
 backup before it changes anything and keeps the data it replaces. Homewick

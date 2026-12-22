@@ -30,6 +30,7 @@
 .adm-update__main .muted { font-size: var(--text-sm); overflow-wrap: anywhere; }
 .adm-update__main a { display: inline-flex; align-items: center; gap: 4px; }
 
-/* Homewick Cloud: the restore confirmation's explanation, one paragraph under another. */
+/* The restore confirmation's explanation, one paragraph under another, and the commands to restore by hand. */
 .adm-restore-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .adm-restore-body p { margin: 0; }
+.adm-command { margin: 0; padding: var(--space-3); overflow-x: auto; background: var(--surface-2); border-radius: var(--radius-sm); font-size: var(--text-xs); }

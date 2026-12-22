@@ -47,6 +47,10 @@ services:
       # below with a folder on another disk, e.g.
       #   - /mnt/usb/homewick-backups:/backups   (writable by uid 1000)
       BACKUP_DIR: /backups
+      # An admin can restore a backup from Settings → Backups. That stops Homewick
+      # and relies on "restart: unless-stopped" above to start it again, so if you
+      # change that line, put HOMEWICK_RESTORE_IN_APP=0 in .env.
+      HOMEWICK_RESTORE_IN_APP: "${HOMEWICK_RESTORE_IN_APP:-1}"
     # Plain http on this machine's port 4000, on every network interface. Behind
     # Caddy (below) remove this whole "ports:" section, so the only way in is
     # through Caddy. With "tailscale serve" or another proxy on this machine,

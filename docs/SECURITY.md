@@ -233,8 +233,15 @@ chat or email app that opens its own browser.
 Restoring a backup: the backup holds the household's trusted devices, so at the
 same address they carry on. At a new address browsers have no cookie for it,
 so make a recovery link for an admin there; they then approve everyone else's
-devices. Restoring is done on the server (docs/BACKUP.md), never through the
-web.
+devices.
+
+Restoring is done on the server (docs/BACKUP.md). It can also be done from
+**Settings → Backups** if whoever runs the server switches that on
+(`HOMEWICK_RESTORE_IN_APP=1`): a family admin, on a trusted device and never on a
+wall display, confirms with their PIN. It takes only the backups Homewick made
+itself, by name. Nothing can be uploaded. It allows three a day, and keeps
+everyone's PIN and role, the trusted devices and the wall displays as they are now.
+Someone removed from the household since the backup comes back without a PIN.
 
 When no admin has a trusted device (for example after the update below, if no
 admin was signed in anywhere), the server says so in its log every time it

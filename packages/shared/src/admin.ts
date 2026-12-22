@@ -74,9 +74,11 @@ export interface BackupOverview {
   included: { what: string; detail: string }[];
   /** Homewick Cloud: backups are run by Homewick Cloud and can be restored here. Null when self-hosted. */
   managed: ManagedBackups | null;
+  /** Self-hosted: restoring one of these backups. Null on Homewick Cloud and the demo; missing from an older server. */
+  homeRestore?: HomeRestore | null;
 }
 
-/** A restore of a household from one of its local backups (Homewick Cloud only). */
+/** A restore of a household from one of its local backups, from Settings → Backups. */
 export interface BackupRestore {
   id: ID;
   backupName: string;
@@ -108,7 +110,15 @@ export interface ManagedBackups {
   lastRestore: BackupRestore | null;
 }
 
-/** `POST /api/admin/backups/restore` (Homewick Cloud): the admin's PIN confirms it. */
+/** Restoring on a self-hosted server (HOMEWICK_RESTORE_IN_APP). */
+export interface HomeRestore extends Pick<ManagedBackups, 'restoreAvailable' | 'restoresPerDay' | 'restoresUsed' | 'pendingRestore' | 'lastRestore'> {
+  /** Days the data a restore replaces is kept. */
+  keepDays: number;
+  /** The commands that restore on the server instead, with `{backup}` where the backup's name goes. */
+  command: string;
+}
+
+/** `POST /api/admin/backups/restore` (where restoreAvailable): the admin's PIN confirms it. */
 export interface BackupRestoreInput {
   name: string;
   parentPin: string;

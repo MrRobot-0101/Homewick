@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, CircleAlert, CircleCheck, CircleMinus, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
-import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput } from '@homewick/shared';
+import { Archive, CircleAlert, CircleCheck, CircleMinus, Copy, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
+import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput, HomeRestore } from '@homewick/shared';
 import { api } from '../../lib/api';
-import { Button, Field, LoadingBlock, Select, Switch, TextInput, toast, toastError } from '../../ui';
+import { Button, Field, LoadingBlock, Modal, Select, Switch, TextInput, toast, toastError } from '../../ui';
 import { withParentPin } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
-import { ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
+import { copyText, ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
 import { ago, bytes, whenText } from './format';
 import './admin.css';
 
@@ -61,6 +61,7 @@ export function BackupsSection() {
   const o = q.data;
   const h = HEALTH[o.health];
   const m = o.managed;
+  const lastRestore = (m ?? o.homeRestore)?.lastRestore;
   const manualLeft = m ? Math.max(0, m.manualPerDay - m.manualUsed) : null;
 
   return (
@@ -133,7 +134,7 @@ export function BackupsSection() {
         </Panel>
       </SettingsSection>
 
-      {m?.lastRestore && <LastRestore r={m.lastRestore} />}
+      {lastRestore && <LastRestore r={lastRestore} />}
 
       {!m && o.sameDiskAsData && (
         <Notice tone="warning" icon={<HardDrive size={18} />} title="Backups are on the same disk as Homewick">
@@ -210,7 +211,12 @@ function KeptList({ o }: { o: BackupOverview }) {
                   </span>
                 </div>
               </div>
-              {m?.restoreAvailable && b.state === 'verified' && b.name && <RestoreButton b={b} o={o} />}
+              {b.state === 'verified' && b.name && (
+                <>
+                  {(m ?? o.homeRestore)?.restoreAvailable && <RestoreButton b={b} o={o} />}
+                  {o.homeRestore && !o.homeRestore.restoreAvailable && <RestoreByHand b={b} home={o.homeRestore} />}
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -219,11 +225,12 @@ function KeptList({ o }: { o: BackupOverview }) {
   );
 }
 
-/** Homewick Cloud: restore one of the backups above, confirmed with the admin's PIN. */
+/** Restore one of the backups above, confirmed with the admin's PIN. */
 function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
   const qc = useQueryClient();
-  const m = o.managed!;
-  const left = Math.max(0, m.restoresPerDay - m.restoresUsed);
+  const m = o.managed;
+  const { restoresPerDay, restoresUsed } = (m ?? o.homeRestore)!;
+  const left = Math.max(0, restoresPerDay - restoresUsed);
   const restore = useMutation({
     mutationFn: () =>
       withParentPin(
@@ -234,9 +241,9 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
           body: (
             <div className="adm-restore-body">
               <p>Anything added or changed since will be replaced, including photos and documents.</p>
-              <p>Everyone signs in again. PINs, trusted devices, wall displays and your subscription are unchanged.</p>
+              <p>Everyone signs in again. PINs, trusted devices, wall displays and your {m ? 'subscription' : 'licence'} are unchanged.</p>
               <p>
-                Support can undo it for 7 days. {left === 1 ? 'This is your last restore today.' : `${left} restores left today.`}
+                {m ? 'Support can undo it for 7 days.' : `Homewick is off while it restores. What it replaces is kept on the server for ${o.homeRestore?.keepDays} days.`} {left === 1 ? 'This is your last restore today.' : `${left} restores left today.`}
               </p>
             </div>
           ),
@@ -254,6 +261,40 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
     <Button size="sm" icon={<History size={16} />} disabled={Boolean(o.running) || left === 0} loading={restore.isPending} onClick={() => restore.mutate()}>
       Restore
     </Button>
+  );
+}
+
+/** Self-hosted, where restoring from here isn't switched on: the commands to restore this backup on the server. */
+function RestoreByHand({ b, home }: { b: BackupRun; home: HomeRestore }) {
+  const [open, setOpen] = useState(false);
+  const command = home.command.replace('{backup}', b.name!);
+  return (
+    <>
+      <Button size="sm" icon={<History size={16} />} onClick={() => setOpen(true)}>
+        How to restore
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Restore the backup from ${whenText(b.startedAt)}`}>
+        <div className="adm-restore-body">
+          <p>
+            {command.startsWith('docker')
+              ? 'Run these on the computer that runs Homewick, in the folder that holds compose.yaml.'
+              : 'Run these on the computer that runs Homewick.'}{' '}
+            The backup is checked before anything changes, and the data it replaces is kept.
+          </p>
+          <pre className="adm-command" tabIndex={0} aria-label="Commands">
+            {command}
+          </pre>
+          <div>
+            <Button size="sm" icon={<Copy size={16} />} onClick={() => void copyText(command).then((ok) => (ok ? toast('Commands copied', 'success') : toast('Select the text to copy it', 'error')))}>
+              Copy
+            </Button>
+          </div>
+          <p>
+            To restore from this page instead, set <code>HOMEWICK_RESTORE_IN_APP=1</code> on the server. Only do that if Docker or systemd starts Homewick again whenever it stops.
+          </p>
+        </div>
+      </Modal>
+    </>
   );
 }
 
@@ -278,8 +319,9 @@ function Restoring() {
     };
     // Give the server a moment to stop before the first check.
     const t = setTimeout(check, 2_000);
-    // If the restart was too quick to notice, reload anyway after a while.
-    const fallback = setTimeout(() => window.location.reload(), 90_000);
+    // If the restart was too quick to notice, reload anyway after a while. Not while it is still away: a large photo
+    // library on a small computer takes longer than this.
+    const fallback = setTimeout(() => !wentAway && window.location.reload(), 90_000);
     return () => {
       stopped = true;
       clearTimeout(t);
@@ -289,7 +331,7 @@ function Restoring() {
   return (
     <SettingsSection title="Restoring">
       <Notice tone="info" icon={<History size={18} />} title="Homewick is restarting to restore a backup">
-        A minute or two. Everyone signs in again afterwards.
+        A minute or two, longer with many photos. Everyone signs in again afterwards.
       </Notice>
     </SettingsSection>
   );

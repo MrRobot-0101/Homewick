@@ -39,7 +39,8 @@
  *     oldest backups are removed to make room, the newest verified one never; a household whose data alone
  *     is larger than the allowance gets a clear failure, not a full disk;
  *   - at most CLOUD_MANUAL_PER_DAY backups by hand in any 24 hours;
- *   - an admin can restore one of these local backups, confirmed with their PIN (core/restore.ts).
+ *   - an admin can restore one of these local backups, confirmed with their PIN (core/restore.ts). A self-hosted
+ *     household can too, once its owner has set HOMEWICK_RESTORE_IN_APP=1; otherwise the page shows the commands.
  * Copies kept off-site are the host's business, on its own schedule: nothing here uploads or downloads.
  */
 import crypto from 'node:crypto';
@@ -53,10 +54,11 @@ import { Worker } from 'node:worker_threads';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettings, ManagedBackups, RestoreTest } from '@homewick/shared';
+import type { BackupKind, BackupOverview, BackupRestore, BackupRun, BackupSettings, HomeRestore, ManagedBackups, RestoreTest } from '@homewick/shared';
+import type { Config } from './config.js';
 import type { Migration } from './types.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
-import { BACKUP_NAME, checkRestorable, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, stageRestore } from './restore.js';
+import { BACKUP_NAME, checkRestorable, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 
 export const backupMigrations: Migration[] = [
@@ -106,13 +108,28 @@ export function backupDbFile(manifest: Pick<Manifest, 'database'>): string {
 }
 
 export const isBackupManifest = (m: { format?: unknown } | null | undefined): boolean => BACKUP_FORMATS.includes(String(m?.format));
+
+const wholeNumber = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0;
+const isListed = (f: ManifestFile | null | undefined): boolean => typeof f?.path === 'string' && typeof f.sha256 === 'string' && wholeNumber(f.bytes);
+/** Everything the rest of this file relies on is there. A manifest that was damaged or edited may still be valid JSON. */
+const isWholeManifest = (m: Manifest | null): boolean =>
+  isBackupManifest(m) &&
+  typeof m!.createdAt === 'string' &&
+  typeof m!.appVersion === 'string' &&
+  Array.isArray(m!.migrations) &&
+  isListed(m!.database) &&
+  Array.isArray(m!.files) &&
+  m!.files.every(isListed) &&
+  Object.values(m!.tables ?? { missing: null }).every(wholeNumber) &&
+  wholeNumber(m!.totals?.files) &&
+  wholeNumber(m!.totals?.bytes);
 /** Backups made before an update that retention always keeps, newest first. */
 export const PRE_UPGRADE_KEEP = 2;
 /** Homewick Cloud: days of daily backups kept, and backups by hand allowed in any 24 hours. */
 export const CLOUD_KEEP_DAYS = 7;
 export const CLOUD_MANUAL_PER_DAY = 3;
 /** Free space to leave on the backup disk, on top of what the backup needs. */
-const SPACE_MARGIN = 256 * 1024 * 1024;
+export const SPACE_MARGIN = 256 * 1024 * 1024;
 
 export interface ManifestFile {
   path: string;
@@ -201,7 +218,7 @@ function tableCounts(db: Database.Database): Record<string, number> {
   return out;
 }
 
-function freeBytes(dir: string): number | null {
+export function freeBytes(dir: string): number | null {
   try {
     const s = fs.statfsSync(dir);
     return Number(s.bavail) * Number(s.bsize);
@@ -421,7 +438,7 @@ export async function verifyBackup(dir: string): Promise<VerifyResult> {
   let manifest: Manifest;
   try {
     manifest = JSON.parse(await fsp.readFile(path.join(dir, MANIFEST), 'utf8')) as Manifest;
-    if (!isBackupManifest(manifest)) throw new Error('not a Homewick backup');
+    if (!isWholeManifest(manifest)) throw new Error('not a Homewick backup');
   } catch {
     return { ok: false, problems: ['The manifest is missing or unreadable'], checked };
   }
@@ -430,7 +447,7 @@ export async function verifyBackup(dir: string): Promise<VerifyResult> {
   try {
     const dbPath = path.join(dir, backupDbFile(manifest));
     const sha = await sha256File(dbPath);
-    if (sha !== manifest.database.sha256) problems.push("The database copy doesn't match its checksum");
+    if (sha !== manifest.database.sha256 || fs.statSync(dbPath).size !== manifest.database.bytes) problems.push("The database copy doesn't match its checksum");
     const integrity = await integrityCheck(dbPath);
     if (integrity !== 'ok') problems.push(`The database copy failed its integrity check (${integrity.slice(0, 120)})`);
     const copy = new Database(dbPath, { readonly: true, fileMustExist: true });
@@ -523,7 +540,7 @@ export async function scanBackups(backupDir: string): Promise<OnDiskBackup[]> {
   for (const name of names) {
     try {
       const manifest = JSON.parse(await fsp.readFile(path.join(backupDir, name, MANIFEST), 'utf8')) as Manifest;
-      if (!isBackupManifest(manifest)) continue;
+      if (!isWholeManifest(manifest)) continue;
       let verifiedAt: string | null = null;
       try {
         const v = JSON.parse(await fsp.readFile(path.join(backupDir, name, VERIFIED), 'utf8')) as { verifiedAt?: string; sha256?: string };
@@ -741,7 +758,7 @@ export interface BackupControl {
   tick(now?: Date): Promise<void>;
   /** Where restoration tests unpack: null = the system's temporary folder. Tests give each household its own. */
   tempRoot: string | null;
-  /** Homewick Cloud: stop so the host starts Homewick again and the restore is carried out. Tests replace it. */
+  /** Stop, so that Homewick is started again and the restore is carried out. Tests replace it. */
   restart: () => void;
   /** Homewick Cloud: the backup allowance in bytes, or null. */
   quotaBytes: number | null;
@@ -751,6 +768,44 @@ export interface BackupControl {
 export function quotaFrom(v: string | undefined): number | null {
   const n = Number((v ?? '').trim());
   return (v ?? '').trim() && Number.isSafeInteger(n) && n >= 1024 * 1024 ? n : null;
+}
+
+/** Whether an admin can restore from Settings → Backups. Never on the demo, where everyone knows the PINs. */
+export function restoresInApp(config: Pick<Config, 'cloud' | 'demo' | 'restoreInApp'>): boolean {
+  return config.cloud ? Boolean(config.cloud.restore) : config.restoreInApp && !config.demo;
+}
+
+/** For `sh`: as it is when it is plain, otherwise in single quotes. */
+const sh = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
+
+const inAContainer = (): boolean => ['/.dockerenv', '/run/.containerenv'].some((f) => fs.existsSync(f));
+/** The account Homewick runs as. */
+function ownUser(): string {
+  try {
+    return os.userInfo().username;
+  } catch {
+    return 'homewick'; // an account without a name
+  }
+}
+
+/**
+ * The commands that restore a backup on this server, as in docs/BACKUP.md, with its own folders and `{backup}` where
+ * the backup's name goes. In a container they are for Docker Compose, run beside compose.yaml.
+ */
+export function restoreCommand(backupDir: string, dataDir: string, container = inAContainer(), user = ownUser()): string {
+  const restore = `src/cli.ts restore ${sh(backupDir)}/{backup}`;
+  if (container) {
+    const inside = `node --import tsx ${restore} && chown -R node:node ${sh(dataDir)}`;
+    return ['docker compose stop homewick', 'docker compose run --rm --no-deps --user root homewick \\', `  sh -c '${inside.replaceAll("'", `'\\''`)}'`, 'docker compose start homewick'].join('\n');
+  }
+  const service = user === 'hearth' ? 'hearth' : 'homewick'; // installed before the rename
+  return [
+    `sudo systemctl stop ${service}`,
+    `cd ${sh(path.resolve(here, '../..'))}`,
+    `sudo env DATA_DIR=${sh(dataDir)} node --import tsx ${restore}`,
+    `sudo chown -R ${sh(user)}: ${sh(dataDir)}`,
+    `sudo systemctl start ${service}`,
+  ].join('\n');
 }
 
 const controls = new WeakMap<FastifyInstance, BackupControl>();
@@ -763,8 +818,8 @@ export const backupControl = (app: FastifyInstance): BackupControl => {
 export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}): BackupControl {
   const dir = backupDirFor(app.config.dataDir, opts.dir);
   const cloud = !!app.config.cloud;
-  // Restoring from Settings restarts Homewick: only offered once the host has switched it on (HOMEWICK_CLOUD_RESTORE=1).
-  const restoreOn = Boolean(app.config.cloud?.restore);
+  // Restoring from Settings stops Homewick: only offered where whoever runs it has said it is started again.
+  const restoreOn = restoresInApp(app.config);
   const defaults = backupDefaults();
   // Homewick Cloud: a daily backup kept for a week, at the time the host chose. Not the admin's to change.
   const managedSettings: BackupSettings = { enabled: true, time: defaults.time, keepNightly: CLOUD_KEEP_DAYS, keepWeekly: 0 };
@@ -802,7 +857,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
 
   const tz = () => app.settings.get().timezone || 'Europe/London';
   let running: 'backup' | 'restore-test' | 'restore' | null = null;
-  const restorePending = () => cloud && pendingRestore(app.config.dataDir) !== null;
+  const restorePending = () => (cloud || restoreOn) && pendingRestore(app.config.dataDir) !== null;
   const busy = () => (running ?? (restorePending() ? 'restore' : null));
   const busyMessage = (what: string) => {
     const b = busy();
@@ -993,21 +1048,32 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     sizeCache = null;
   }
 
-  function managedInfo(): ManagedBackups | null {
-    if (!cloud) return null;
+  function restoreInfo(): Omit<HomeRestore, 'keepDays' | 'command'> {
     const history = readHistory(app.config.dataDir);
     const pending = pendingRestore(app.config.dataDir);
+    return {
+      restoreAvailable: restoreOn,
+      restoresPerDay: RESTORES_PER_DAY,
+      restoresUsed: restoresInLastDay(app.config.dataDir),
+      pendingRestore: pending ? (history.find((h) => h.id === pending.id) ?? null) : null,
+      lastRestore: history[0] ?? null,
+    };
+  }
+
+  function homeRestore(): HomeRestore | null {
+    if (cloud || app.config.demo) return null;
+    return { ...restoreInfo(), keepDays: ROLLBACK_KEEP_DAYS, command: restoreCommand(dir, app.config.dataDir) };
+  }
+
+  function managedInfo(): ManagedBackups | null {
+    if (!cloud) return null;
     const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
     return {
       quotaBytes: control.quotaBytes,
       keepDays: CLOUD_KEEP_DAYS,
       manualPerDay: CLOUD_MANUAL_PER_DAY,
       manualUsed: (q.manualSince.get(since) as { n: number }).n,
-      restoreAvailable: restoreOn,
-      restoresPerDay: RESTORES_PER_DAY,
-      restoresUsed: restoresInLastDay(app.config.dataDir),
-      pendingRestore: pending ? (history.find((h) => h.id === pending.id) ?? null) : null,
-      lastRestore: history[0] ?? null,
+      ...restoreInfo(),
     };
   }
 
@@ -1096,6 +1162,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
         { what: 'A manifest', detail: 'Size and checksum of every file' },
       ],
       managed: managedInfo(),
+      homeRestore: homeRestore(),
     };
   }
 
@@ -1127,10 +1194,13 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     overview,
     tick,
     tempRoot: null,
-    // The host's restart policy starts Homewick again; the restore is carried out before the database opens.
+    // The restart policy (Docker, systemd) starts Homewick again; the restore is carried out before the database opens.
     restart: () => {
       app.log.warn('Restarting to restore a backup');
-      void app.close().finally(() => process.exit(RESTART_EXIT_CODE));
+      const stop = () => process.exit(RESTART_EXIT_CODE);
+      // As in index.ts: a phone's open event stream or a slow download is not waited for for ever.
+      setTimeout(stop, 5_000);
+      void app.close().finally(stop);
     },
     quotaBytes: cloud ? quotaFrom(process.env.HOMEWICK_BACKUP_QUOTA_BYTES) : null,
   };
@@ -1180,7 +1250,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   }
 
   /**
-   * Homewick Cloud: restore one of this household's local backups. Admin only (never a wall display), confirmed
+   * Restore one of this household's local backups. Admin only (never a wall display), confirmed
    * with the admin's PIN; one at a time and RESTORES_PER_DAY in any 24 hours. Names a backup in the backup
    * folder, nothing else: no path, no upload, nothing off-site. Answers, then restarts to carry it out.
    */
@@ -1190,7 +1260,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       const input = parse(body, req.body ?? {});
       if (busy()) throw httpError(409, 'busy', busy() === 'restore' ? 'A restore is already under way' : busyMessage('try again when it finishes'));
       if (restoresInLastDay(app.config.dataDir) >= RESTORES_PER_DAY) {
-        throw httpError(429, 'rate_limited', `A household can restore ${RESTORES_PER_DAY} times in a day. Try again tomorrow, or contact Homewick Cloud support.`);
+        throw httpError(429, 'rate_limited', `A household can restore ${RESTORES_PER_DAY} times in a day. Try again tomorrow, or ${cloud ? 'contact Homewick Cloud support' : 'restore it on the server: see docs/BACKUP.md'}.`);
       }
       const who = app.homewickAuth.confirmParent(req, input.parentPin);
       if (!BACKUP_NAME.test(input.name)) throw badRequest('Choose one of the backups listed in Settings → Backups.');
@@ -1199,7 +1269,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       running = 'restore';
       try {
         const known = (q.applied.all() as { id: string }[]).map((r) => r.id);
-        const check = await checkRestorable(path.join(dir, input.name), known, who.id);
+        const check = await checkRestorable(path.join(dir, input.name), known, app.config.dataDir, who.id);
         if (!check.ok) throw httpError(409, 'not_restorable', check.message);
         if (restorePending()) throw httpError(409, 'busy', 'A restore is already under way');
         const restore = stageRestore(app.config.dataDir, input.name, who);

@@ -134,6 +134,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `GET /api/admin/backups` | admin | → `BackupOverview`. `core/backup.ts` |
 | `PUT /api/admin/backups/settings` | admin | `BackupSettingsInput` → `BackupOverview` |
 | `POST /api/admin/backups/run` · `POST /api/admin/backups/restore-test` | admin | Start a backup or a restoration test and answer straight away with `BackupOverview`; `409 busy` while one is running. |
+| `POST /api/admin/backups/restore` | admin, with their PIN | `BackupRestoreInput` → `{ restore: BackupRestore }`, then Homewick stops with exit code 75 and restores as it next starts. Only registered where restoring from Settings is switched on (`HOMEWICK_RESTORE_IN_APP=1`; on Homewick Cloud, the host's own setting). At most three a day. `core/restore.ts` |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
 | `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `homewick-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
 | `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState` (the "Finish setting up" guide). `core/onboarding.ts` |
@@ -188,12 +189,18 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 | `attachments/<id>.thumb.jpg` | Preview, pictures only. |
 | `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
 | `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.8.7 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
+| `restore/` | Restores from Settings → Backups: `history.json`, `pending.json` (asked for, waiting for the restart), `applying.json` (under way, with what was there before) and `rollback-<id>/`, the data a restore replaced, kept for 7 days. `core/restore.ts` |
+| `before-restore-<date>-<time>/`, `.restore-swap.json` | Restores by hand: the data one replaced, and the note of one under way. `core/restore-files.ts` |
+
+A restore under way is undone at the next start, before anything else looks at the
+data folder and whatever the settings (`core/restore-undo.ts`).
 
 Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
 `BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
 time), `BACKUP_KEEP_NIGHTLY` (7), `BACKUP_KEEP_WEEKLY` (4). All but the folder
 can be changed by an admin; those choices are kept in `backup_settings` and
-win over the environment.
+win over the environment. `HOMEWICK_RESTORE_IN_APP=1` lets an admin restore from
+Settings → Backups.
 
 ### Feature routes (the contract — types named are from `@homewick/shared`)
 
