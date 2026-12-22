@@ -368,8 +368,12 @@ screen:
 - **Lists** — tap an item on a pinned list to tick it off. It stays on
   screen, crossed out, for a few seconds in case you want to tap it again to
   undo, then slips away.
-- **Pets** — tap a feed or a walk to tick it off, and again to undo it. Tapping a
-  medicine asks who is giving it and for their PIN.
+- **Pets** — tap a feed or a walk to tick it off. Tap again to undo a tick made
+  on a wall display; one made on a phone has to be undone on a phone. To stop
+  ticks at the wall for one pet, open that pet, press **Edit** and switch off
+  **Children can mark meals as fed** or **Children can mark walks as done**. That
+  stops children ticking them on their phones too. Tapping a medicine asks who is
+  giving it and for their PIN.
 - **At home** — tap a light to switch it on or off. A scene asks for a family
   member's PIN. Only the lights and scenes a grown-up has chosen for that display
   are there, and none are to begin with.
