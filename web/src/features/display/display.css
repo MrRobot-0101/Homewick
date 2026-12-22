@@ -636,7 +636,8 @@
 .wd--compact .wd-bins__notes { grid-column: 1 / -1; }
 .wd-bins__after { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wd-bins.is-urgent { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.wd-bins.is-urgent .wd-bins__icon { background: var(--accent); color: var(--text-on-accent); animation: wd-breathe 5s ease-in-out infinite; }
+/* Three pulses when the bins become urgent, then still: a loop would keep the screen redrawing for most of a day. */
+.wd-bins.is-urgent .wd-bins__icon { background: var(--accent); color: var(--text-on-accent); animation: wd-breathe 5s ease-in-out 3; }
 .wd-bins.is-urgent .wd-bins__sub,
 .wd-bins.is-urgent .wd-bins__after { color: var(--text-2); }
 
@@ -1084,10 +1085,12 @@
 }
 .wd--night .wd-dim { opacity: 0.42; }
 .wd--night[data-idle='0'] .wd-dim { opacity: 0.12; transition-duration: 0.5s; }
-/* Night: slower, quieter motion. */
-.wd--night .wd-bins.is-urgent .wd-bins__icon { animation-duration: 10s; }
+/* Night: slower, quieter motion. (The photos' slower fade is set in Photos.tsx, which also times when the old photo goes.) */
+.wd--night .wd-bins.is-urgent .wd-bins__icon { animation: none; }
 .wd--night .wd-idea { animation-duration: 3s; }
-.wd--night .wd-photos { --fade: 3600ms !important; }
+/* The night clock: nothing but the time on black, under the dimming layer above. */
+.wd--resting { background: rgb(var(--scrim)); }
+.wd--resting::before { display: none; }
 
 .wd-preview {
   position: relative;
@@ -1137,34 +1140,33 @@
   animation: wd-fade 0.6s ease both;
 }
 .wd-pill svg { width: 1.1em; height: 1.1em; }
-.wd-offline {
-  position: absolute;
-  top: calc(var(--chrome) + var(--safe-top) + 4px);
-  right: calc(var(--safe-right) + 4px);
-  z-index: 86;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ef4444;
-  box-shadow: 0 0 0 1px var(--surface);
-  pointer-events: none;
-}
-/* A quiet tap target in the top corner (also reachable with Tab): shows when the board last updated. Invisible, so the clock stays clean. */
+/*
+ * The top-left corner: a tap target (also reachable with Tab) that shows when the board last updated. Nothing is drawn
+ * there, so the clock stays clean, except a small red dot while the board is offline. The full-screen button has the
+ * other corner: keep the two apart, or a tap for one lands on the other.
+ */
 .wd-update {
   position: absolute;
   top: calc(var(--chrome) + var(--safe-top));
-  right: calc(var(--safe-right));
+  left: var(--safe-left);
   z-index: 85;
-  width: calc(var(--u) * 6);
-  height: calc(var(--u) * 6);
+  width: max(44px, calc(var(--u) * 6));
+  height: max(44px, calc(var(--u) * 6));
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: transparent;
-  opacity: 0;
 }
-.wd-update:focus-visible { opacity: 1; outline: 2px solid var(--accent, currentColor); }
-.wd[data-idle='1'] .wd-update { pointer-events: none; }
+.wd-update:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.wd-offline {
+  position: absolute;
+  top: calc(var(--u) * 0.6);
+  left: calc(var(--u) * 0.6);
+  width: clamp(8px, calc(var(--u) * 1.2), 28px);
+  height: clamp(8px, calc(var(--u) * 1.2), 28px);
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 1px var(--surface);
+}
 /* Ticks made while the connection was down, waiting to send (shell/OutboxStatus.tsx). */
 .wd .outbox--display {
   position: absolute;

@@ -11,7 +11,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEntitled, useLicence } from '../../lib/licence';
 import { Cake, GraduationCap, Maximize, Minimize, MonitorSmartphone, PauseCircle, Star, X } from 'lucide-react';
 import clsx from 'clsx';
@@ -52,14 +52,16 @@ import {
   useDisplaySmartHome,
   useDisplaySuggestions,
   useDisplayWeather,
+  usePoll,
 } from './data';
 import {
   DisplayCtx,
+  useDisplay,
   PREVIEW_BAR_PX,
   useAutoReload,
   useDisplayTheme,
   useFullscreen,
-  lastUpdateText,
+  updateSummary,
   showNotice,
   useIdle,
   useCalendarDelay,
@@ -68,11 +70,14 @@ import {
   useOffline,
   usePixelShift,
   useViewport,
+  useWoken,
   useWakeLock,
   type DisplayContext,
   type DisplayMode,
 } from './kiosk';
 import { buildPlan, panelToDrop, sanitizePanels, type Cell, type Row } from './layout';
+import { nextBins } from './bins';
+import { calendarOverdue, panelsForNow } from './night';
 import { useTimeFormatter } from '../../lib/hooks';
 import { isNightAt, occursOn, useClock, useHour, useToday, useZone } from './time';
 import { AuxSlot } from './panels/AuxSlot';
@@ -141,6 +146,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
   const today = useToday();
   const hour = useHour();
   const zone = useZone();
+  const { quiet, resting } = useDisplay();
   const display = settings?.display;
 
   // Until settings arrive, show only the clock so panels the family switched off never flash up.
@@ -204,9 +210,10 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
   };
   // Panels left out because the board still overflowed with everything at its most compact (see below).
   const [dropped, setDropped] = useState<{ key: string; panels: DisplayPanel[] }>({ key: '', panels: [] });
-  const shownKey = `${mode}|${panels.filter((p) => has[p]).join(',')}|${hour}`;
+  const shownKey = `${mode}|${quiet}|${resting}|${panels.filter((p) => has[p]).join(',')}|${hour}`;
   const droppedNow = dropped.key === shownKey ? dropped.panels : [];
-  const visible = panels.filter((p) => has[p] && !droppedNow.includes(p));
+  const binsUrgent = nextBins(binList, today, hour)?.urgent ?? false;
+  const visible = panelsForNow(panels.filter((p) => has[p] && !droppedNow.includes(p)), { quiet, resting, binsUrgent });
   const visibleKey = visible.join(',');
   const plan = useMemo(
     () => buildPlan(mode, visibleKey ? (visibleKey.split(',') as DisplayPanel[]) : [], { listCount: lists.length, crowded: droppedNow.length > 0, sizes: JSON.parse(sizesKey) }),
@@ -259,6 +266,15 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
     id = window.setTimeout(tick, 1000);
     return () => window.clearTimeout(id);
   }, []);
+
+  // The checks were few overnight: when the night hours end, ask for everything again so the morning starts up to date.
+  const qc = useQueryClient();
+  const wasQuiet = useRef(quiet);
+  useEffect(() => {
+    if (wasQuiet.current && !quiet) void qc.invalidateQueries();
+    wasQuiet.current = quiet;
+  }, [qc, quiet]);
+  const auxChecks = usePoll()(5 * 60_000).refetchInterval;
 
   // What makes today special, for the line under the clock.
   const notes = useMemo<ClockNote[]>(() => {
@@ -327,7 +343,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
       case 'lists':
         return <ListsPanel key="lists" lists={lists} wide={wide} />;
       case 'photos':
-        return <PhotosPanel key="photos" photos={photos.data ?? []} seconds={display?.slideshowSeconds ?? 20} />;
+        return <PhotosPanel key="photos" photos={photos.data ?? []} seconds={display?.slideshowSeconds ?? 20} movement={display?.photoMovement === true} />;
       case 'suggestions':
         return <SuggestionsPanel key="suggestions" day={today} suggestions={suggestions.data ?? []} wide={wide || mode !== 'portrait'} />;
       case 'nearby':
@@ -351,6 +367,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
             const first = row.cells[0]!.id;
             // Owned by other features; they render nothing until they have something to say, and the row then collapses.
             if (first === 'briefing' || first === 'locations') {
+              if (resting) return null;
               return (
                 <AuxSlot
                   name={first}
@@ -358,7 +375,7 @@ const Board = memo(function Board({ settings, settled, mode, layout }: { setting
                   basis={first === 'briefing' ? 'vmin' : 'px'}
                   zoom={first === 'briefing' ? (mode === 'landscape' ? 0.64 : 0.75) : mode === 'landscape' ? 0.82 : 1}
                 >
-                  {first === 'briefing' ? <BriefingCard variant="display" /> : <FamilyLocations variant="display" />}
+                  {first === 'briefing' ? <BriefingCard variant="display" refetchInterval={auxChecks} /> : <FamilyLocations variant="display" refetchInterval={auxChecks} />}
                 </AuxSlot>
               );
             }
@@ -412,7 +429,7 @@ function PausedDisplay() {
 function DisplayShell() {
   const { isDisplay, status } = useAuth();
   const preview = !isDisplay;
-  const { settings, settled } = useDisplaySettings();
+  const { settings, settled } = useDisplaySettings(isDisplay);
   const display = settings?.display;
   const { mode, u } = useViewport(preview ? PREVIEW_BAR_PX : 0);
   const [params] = useSearchParams();
@@ -426,7 +443,12 @@ function DisplayShell() {
 
   // Night hours (household time) dim the display whatever the theme; "auto" also switches to the dark palette.
   const night = useClock((m) => isNightAt(m, display?.nightStart, display?.nightEnd, settings?.timezone));
-  const theme = !display ? null : display.theme === 'light' || display.theme === 'dark' ? display.theme : night ? 'dark' : 'light';
+  const quiet = night && isDisplay;
+  const nightClock = quiet && display?.nightView === 'clock';
+  const { woken, wake } = useWoken(nightClock);
+  const resting = nightClock && !woken;
+  // The night clock is light on black, whatever the theme.
+  const theme = !display ? null : resting ? 'dark' : display.theme === 'light' || display.theme === 'dark' ? display.theme : night ? 'dark' : 'light';
   // A display's own palette (Settings → Wall display); a preview shows the household's wall-display palette.
   const palette = !display ? null : isPaletteId(display.palette) ? display.palette : (settings?.appearance?.palette ?? DEFAULT_PALETTE);
 
@@ -437,11 +459,11 @@ function DisplayShell() {
   useAutoReload(isDisplay, rootRef);
   const offline = useOffline();
   const lastUpdate = useLastUpdate();
-  const delayed = useCalendarDelay();
+  const delayed = useCalendarDelay(offline);
   const fmtTime = useTimeFormatter(settings?.timezone);
+  useToday(); // an update from before midnight needs its day
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
-  const updateText = delayed === null ? lastUpdateText(lastUpdate, fmtTime)
-    : delayed ? `Calendar delayed · ${lastUpdateText(delayed, fmtTime)}` : 'Calendar unavailable · Waiting for the first update';
+  const updateText = updateSummary(delayed, lastUpdate, offline, fmtTime, settings?.timezone);
   const showUpdate = useCallback(() => showNotice(updateText, 6000), [updateText]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -450,16 +472,20 @@ function DisplayShell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [showUpdate]);
+  // The red dot also covers a calendar that has not been read for a while although the server answers.
+  const calendarOld = useClock((m) => delayed !== null && calendarOverdue(m - delayed, quiet));
+  const warning = offline ? `Offline, showing the last update. ${updateText}` : calendarOld ? updateText : '';
   const notice = useNotice();
   const fullscreen = useFullscreen();
 
-  const ctx = useMemo<DisplayContext>(() => ({ u, mode, night, host }), [u, mode, night, host]);
+  const ctx = useMemo<DisplayContext>(() => ({ u, mode, night, quiet, resting, host }), [u, mode, night, quiet, resting, host]);
 
   return (
     <DisplayCtx.Provider value={ctx}>
       <div
         ref={rootRef}
-        className={clsx('wd', `wd--${mode}`, night && 'wd--night', preview && 'wd--preview', settings?.timeFormat === '12h' && 'wd--12h')}
+        onClick={wake}
+        className={clsx('wd', `wd--${mode}`, night && 'wd--night', resting && 'wd--resting', preview && 'wd--preview', settings?.timeFormat === '12h' && 'wd--12h')}
       >
         {preview && (
           <header className="wd-preview">
@@ -484,12 +510,12 @@ function DisplayShell() {
           <Board settings={settings} settled={settled && (layout !== null || !display?.layout)} mode={mode} layout={layout} />
         </main>
         <div className="wd-dim" aria-hidden />
-        {offline && (
-          <div className="wd-offline" role="status" title="Offline — showing the last update">
-            <span className="sr-only">Offline — showing the last update</span>
-          </div>
-        )}
-        <button type="button" className="wd-update" onClick={showUpdate} aria-label="When did this last update?" title={updateText} />
+        <div className="sr-only" role="status">
+          {warning}
+        </div>
+        <button type="button" className="wd-update" onClick={showUpdate} aria-label={updateText} title={updateText}>
+          {warning && <span className="wd-offline" />}
+        </button>
         <OutboxStatus variant="display" />
         {notice && (
           <div className="wd-pill wd-notice" role="status">

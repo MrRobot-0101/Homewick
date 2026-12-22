@@ -62,14 +62,16 @@ display's name). Each display can differ from the others:
   ticked off without picking who you are. Switch it off for a screen in a
   hallway that visitors use.
 - Under **More options**:
-  - **Allow things that need a PIN.** See step-up, below.
+  - **Allow things that need a PIN.** A pet's medicine and light scenes. See
+    step-up, below.
   - **Every area.** Switch it off and choose under **Areas this screen may
     show**. Anything not chosen is hidden on that screen, and the screen
     can't ask for it.
 
 The rest of the page applies to every display: **Look and timing** (theme,
-night dimming, slideshow speed, and **Dinner panel looks ahead from**, which
-is 20:00 to begin with), **Panels** and **Pinned lists**.
+night dimming, the night clock, slideshow speed, photo movement, and **Dinner
+panel shows tomorrow from**, which is 20:00 to begin with), **Panels** and
+**Pinned lists**.
 
 A wall display never gets anything private: no money, no surprise presents,
 no adults-only areas, no vet notes, no exact locations. The home address is
@@ -79,12 +81,12 @@ just the street name, just the postcode, or the full address).
 
 ### Step-up: a PIN for one action
 
-Some things are too sensitive for anyone standing at a display: giving a pet
-a medicine, anything with money, and smart-home controls beyond ordinary
-lights. For those the display asks the person to pick themselves and enter
-their PIN. That PIN is good for that one action only, for two minutes. Only
+Two things need to know who is doing them at a display: giving a pet a
+medicine, and turning on a light scene. For those the display asks the person
+to pick themselves and enter their PIN. That PIN is good for that one action only, for two minutes. Only
 people who have a PIN can do it, and grown-up-only actions only offer
-grown-ups.
+grown-ups. A PIN never opens money, people's medicines, heating, plugs or
+locks on a display.
 
 If **Allow things that need a PIN** is off for a display, those actions can't
 be done there at all.

@@ -6,7 +6,7 @@
  *   app.registry.costs('vehicles', () => CostItem[])
  *   app.registry.agenda('pets', (from, to) => AgendaItem[])
  *
- * Providers are called lazily, on each read, and must be cheap and synchronous (a query or two).
+ * Providers are called lazily, on each read, and must be cheap and synchronous (a query or two, never one per record).
  * A provider that throws is logged and skipped; it never breaks the others.
  */
 import type { FastifyInstance } from 'fastify';

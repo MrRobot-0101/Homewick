@@ -1,8 +1,9 @@
 /**
  * The smart home runtime: owns the connection to Home Assistant and everything that happens
  * when a state changes — keeping the allow-list in step with what the house has, watching
- * appliance cycles, counting today's energy, raising alerts, and telling browsers (at most
- * once every two seconds) that there is something new to show.
+ * appliance cycles, counting today's energy, raising alerts, and telling browsers that there
+ * is something new to show: at most once every two seconds, and for readings (watts,
+ * temperatures) at most once a minute.
  *
  * Nothing here may throw into a request or a job: Home Assistant being off, slow or wrong
  * is an ordinary state of affairs.
@@ -13,8 +14,9 @@ import type { AuthContext } from '../../core/types.js';
 import { forbidden, httpError, localDate, localTime, zonedToUtc } from '../../core/util.js';
 import { subjectOf } from './access.js';
 import { evaluateAlerts } from './alerts.js';
+import { visibleChange, type ChangeContext } from './changes.js';
 import { createTracker, type SavedCommand, type Tracker } from './commands.js';
-import { finishedMessage, nudgeMessage, observeDoor, observePower, observeStateWord, tickCycle, type CycleEvent } from './appliances.js';
+import { finishedMessage, nudgeMessage, observeDoor, observePower, observeStateWord, shownState, tickCycle, type CycleEvent } from './appliances.js';
 import { classify, countsDaily, domainOf, iconFor, nameOf, proposeAppliances, proposeRoles, roomIcon, sceneContents } from './discover.js';
 import { meterStep, numberOf, toKwh, toPounds, toWatts, type MeterState } from './energy.js';
 import { haFetch } from './public-only.js';
@@ -72,6 +74,8 @@ export interface Seams {
   requestTimeoutMs?: number;
   /** Minimum gap between 'smarthome' publishes. */
   publishMs: number;
+  /** Minimum gap before a publish that is only about readings (watts, temperatures). */
+  readingMs: number;
   /** How long to wait for Home Assistant's room list before proposing a set-up without it. */
   registryGraceMs: number;
   /** How long a timed-out command is watched before it is called unsuccessful or unknown. */
@@ -153,7 +157,10 @@ export interface Runtime {
   keptHours(series: string): number;
   /** Drop readings older than their series is kept for. */
   pruneHistory(): void;
+  /** Tell browsers something changed, straight away unless they were told in the last `publishMs`. */
   publishSoon(): void;
+  /** The same for a reading that moved: it waits for `readingMs`, or goes along with whatever is published first. */
+  publishReading(): void;
   publishNow(): void;
   /** Resolves when notifications queued by state changes have been handed over (tests). */
   idle(): Promise<void>;
@@ -174,6 +181,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
   let closed = false;
   let lastPublish = 0;
   let publishTimer: NodeJS.Timeout | null = null;
+  let readingTimer: NodeJS.Timeout | null = null;
   let firstLoadedAt: number | null = null;
   let syncedOnce = false;
   let unknownSeen = false;
@@ -239,6 +247,12 @@ export function createRuntime(app: FastifyInstance): Runtime {
     return firstLoadedAt !== null && Date.now() - firstLoadedAt >= rt.seams.registryGraceMs;
   }
 
+  function clearTimers(): void {
+    if (publishTimer) clearTimeout(publishTimer);
+    if (readingTimer) clearTimeout(readingTimer);
+    publishTimer = readingTimer = null;
+  }
+
   function onStatus(): void {
     if (closed) return;
     try {
@@ -292,13 +306,15 @@ export function createRuntime(app: FastifyInstance): Runtime {
     }
   }
 
+  /** Returns whether what the family sees of the appliance changed (not just the bookkeeping of its cycle). */
   function feedAppliance(a: Appliance, fn: () => CycleEvent[] | void): boolean {
+    const seen = () => `${shownState(a.state)}|${a.state.startedAt}|${a.state.finishedAt}`;
     const before = JSON.stringify(a.state);
+    const seenBefore = seen();
     const events = fn() ?? [];
-    const changed = JSON.stringify(a.state) !== before;
-    if (changed) store.saveApplianceState(a);
+    if (JSON.stringify(a.state) !== before) store.saveApplianceState(a);
     applianceEvents(a, events);
-    return changed;
+    return seen() !== seenBefore;
   }
 
   function isOpenState(thing: Thing, s: HaState): boolean {
@@ -310,6 +326,14 @@ export function createRuntime(app: FastifyInstance): Runtime {
 
   /* ───────────── State changes ───────────── */
 
+  const changeContext: ChangeContext = {
+    get unit() {
+      return rt.client?.config?.temperatureUnit ?? '°C';
+    },
+    isStale: (s) => rt.isStale(s),
+    personShown: (t) => t.memberId !== null && store.presenceShown().has(t.memberId),
+  };
+
   function onChange(entityId: string, next: HaState | null, prev: HaState | null): void {
     if (closed) return;
     const thing = store.thingByEntity(entityId);
@@ -319,7 +343,8 @@ export function createRuntime(app: FastifyInstance): Runtime {
     }
     rt.commands.check();
     const now = rt.now().getTime();
-    let relevant = rt.allowed(thing);
+    const allowed = rt.allowed(thing);
+    let applianceChanged = false;
 
     if (next) {
       for (const a of store.appliances()) {
@@ -329,19 +354,19 @@ export function createRuntime(app: FastifyInstance): Runtime {
             const watts = toWatts(next);
             return watts === null ? [] : observePower(a.state, a.config, watts, now);
           });
-          relevant ||= changed;
+          applianceChanged ||= changed;
         }
-        if (a.config.doorId === thing.id) relevant = feedAppliance(a, () => observeDoor(a.state, isOpenState(thing, next))) || relevant;
+        if (a.config.doorId === thing.id) applianceChanged = feedAppliance(a, () => observeDoor(a.state, isOpenState(thing, next))) || applianceChanged;
       }
       stepMeters(thing.id);
     }
 
-    if (relevant) {
-      if (thing.kind === 'person' || thing.kind === 'door' || thing.kind === 'window' || thing.kind === 'garage' || thing.kind === 'lock') {
-        queue(() => evaluateAlerts(rt));
-      }
-      rt.publishSoon();
+    if (allowed && (thing.kind === 'person' || thing.kind === 'door' || thing.kind === 'window' || thing.kind === 'garage' || thing.kind === 'lock')) {
+      queue(() => evaluateAlerts(rt));
     }
+    const change = allowed ? visibleChange(thing, prev, next, changeContext) : null;
+    if (applianceChanged || change === 'now') rt.publishSoon();
+    else if (change === 'reading') rt.publishReading();
   }
 
   /** Update the day meters fed by a thing (or all of them when `thingId` is omitted). */
@@ -366,7 +391,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
   const rt: Runtime = {
     app,
     store,
-    seams: { publishMs: 2_000, registryGraceMs: 5_000, confirmWindowMs: 30_000, confirmRefreshMs: 3_000, retryDelayMs: 400 },
+    seams: { publishMs: 2_000, readingMs: 60_000, registryGraceMs: 5_000, confirmWindowMs: 30_000, confirmRefreshMs: 3_000, retryDelayMs: 400 },
     now: () => new Date(),
     client: null,
     published: 0,
@@ -855,15 +880,22 @@ export function createRuntime(app: FastifyInstance): Runtime {
       if (closed || publishTimer) return;
       const wait = rt.seams.publishMs - (Date.now() - lastPublish);
       if (wait <= 0) return rt.publishNow();
-      publishTimer = setTimeout(() => {
-        publishTimer = null;
-        rt.publishNow();
-      }, wait);
+      publishTimer = setTimeout(() => rt.publishNow(), wait);
       publishTimer.unref();
+    },
+
+    publishReading() {
+      if (closed || publishTimer || readingTimer) return;
+      const wait = rt.seams.readingMs - (Date.now() - lastPublish);
+      if (wait <= 0) return rt.publishNow();
+      readingTimer = setTimeout(() => rt.publishNow(), wait);
+      readingTimer.unref();
     },
 
     publishNow() {
       if (closed) return;
+      // Browsers read everything again, so whatever was waiting its turn is covered.
+      clearTimers();
       lastPublish = Date.now();
       rt.published++;
       app.bus.publish('smarthome');
@@ -874,8 +906,7 @@ export function createRuntime(app: FastifyInstance): Runtime {
     close() {
       closed = true;
       rt.commands.close();
-      if (publishTimer) clearTimeout(publishTimer);
-      publishTimer = null;
+      clearTimers();
       rt.disconnect();
     },
   };

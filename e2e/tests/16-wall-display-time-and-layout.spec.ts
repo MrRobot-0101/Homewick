@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures.ts';
-import { confirmWithPin, madeUpPerson, setUpHousehold, type Person } from '../support/steps.ts';
+import { confirmWithPin, londonToday, madeUpPerson, setUpHousehold, type Person } from '../support/steps.ts';
 
 /** Pair `screen` as a wall display, with the code it shows and the admin's PIN. */
 async function pairDisplay(screen: Page, admin: Page, person: Person) {
@@ -57,6 +57,46 @@ test('a screen left on another time zone shows the household’s time, day and n
     });
     expect(gap, `space between the date and the dot at ${width}x${height}`).toBeGreaterThan(2);
   }
+});
+
+test('a screen left on another time zone rests and wakes by the household’s night, without a reload', async ({ server, gateway, newDevice }) => {
+  test.setTimeout(150_000);
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await setUpHousehold(admin.page, server, person); // in London
+  const set = await admin.page.request.patch('/api/settings', { data: { display: { nightView: 'clock', nightStart: '21:30', nightEnd: '06:30' } } });
+  expect(set.ok(), await set.text()).toBe(true);
+
+  // 06:05 in London; 14:05 the same day on the screen's own clock.
+  const morning = new Date(`${londonToday()}T06:05:00Z`);
+  const summer = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hourCycle: 'h23' }).format(morning) === '07';
+  const { page } = await newDevice({ portrait: true, timezoneId: 'Asia/Singapore', through: gateway });
+  await page.clock.install({ time: summer ? morning.getTime() - 3_600_000 : morning });
+  await pairDisplay(page, admin.page, person);
+  const clock = page.locator('.wd-clock__time');
+  await expect(page.locator('.wd--resting')).toBeVisible();
+  await expect(clock).toHaveText(/^06:0\d$/);
+
+  // The server is away for a while in the night: said at once, in the household's time, and forgotten once it is back.
+  const corner = page.locator('.wd-update');
+  gateway.become('502');
+  await expect(async () => {
+    await page.clock.fastForward(15_000);
+    await expect(corner).toHaveAccessibleName(/^(Offline|Calendar delayed) · Last updated 06:0\d$/, { timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  gateway.become('open');
+  await expect(async () => {
+    await page.clock.fastForward(15_000);
+    await expect(page.locator('.wd-offline')).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 40_000 });
+  await expect(page.locator('.wd--resting')).toBeVisible();
+
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+  await page.clock.fastForward('25:00');
+  await expect(page.locator('.wd--night')).toHaveCount(0);
+  await expect(page.getByText(/Nothing (planned|in the diary)/).first()).toBeVisible();
+  await expect.poll(() => asked).toEqual(expect.arrayContaining(['/api/events', '/api/settings']));
 });
 
 test('Ember’s briefing on the wall follows a calendar change at once', async ({ server, newDevice }) => {

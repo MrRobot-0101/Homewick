@@ -1143,7 +1143,7 @@ export function registerAuth(app: FastifyInstance): void {
     }
     const row = memberRow(body.memberId);
     if (!row) throw notFound('No such family member');
-    if (!row.pin_hash) throw httpError(403, 'pin_not_set', `${row.name} needs to set a PIN first (on their phone, in Settings → Profile).`);
+    if (!row.pin_hash) throw httpError(403, 'pin_not_set', `${row.name} needs to set a PIN first (on their phone, in Settings → Me).`);
     checkPin(req, row, body.pin, 'confirming an action');
     const token = randomToken(24);
     const expiresAt = Date.now() + STEP_UP_MS;

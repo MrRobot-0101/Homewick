@@ -20,35 +20,46 @@ export function recencyWeight(at: string, now: number): number {
   return WEIGHT_FLOOR + (1 - WEIGHT_FLOOR) * 0.5 ** (ageDays / HALF_LIFE_DAYS);
 }
 
-function shuffle<T>(items: T[], rng: () => number): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
+/** How long the slideshow keeps the same photos in the same order before it draws again. */
+export const SLIDESHOW_BLOCK_MS = 6 * 60 * 60_000;
+
+/** A number from 0 up to 1 that looks random but is always the same for the same text (FNV-1a, then MurmurHash3's final mix). */
+export function seededDraw(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**
- * Pick up to `limit` photos for the wall slideshow: favourites first (shuffled,
- * so a long list of favourites rotates), then the remaining slots filled by a
- * weighted random draw without replacement that favours recent photos.
+ * Pick up to `limit` photos for the wall slideshow: favourites first (in a
+ * drawn order, so a long list of favourites rotates), then the remaining slots
+ * filled by a weighted random draw without replacement that favours recent
+ * photos. `draw` gives each photo its random number: when that depends only on
+ * the photo, adding or removing one leaves the order of the others alone.
  */
-export function pickSlideshow<T extends SlideCandidate>(photos: T[], limit: number, rng: () => number = Math.random, now: number = Date.now()): T[] {
+export function pickSlideshow<T extends SlideCandidate>(photos: T[], limit: number, draw: (photo: T) => number = Math.random, now: number = Date.now()): T[] {
   if (limit <= 0) return [];
-  const favourites = shuffle(
+  const best = (items: T[], n: number, key: (p: T) => number): T[] =>
+    items
+      .map((p) => ({ p, key: key(p) }))
+      .sort((a, b) => b.key - a.key)
+      .slice(0, n)
+      .map((x) => x.p);
+  const favourites = best(
     photos.filter((p) => p.favorite),
-    rng,
-  ).slice(0, limit);
+    limit,
+    draw,
+  );
   const room = limit - favourites.length;
   if (room <= 0) return favourites;
   // Efraimidis–Spirakis: key = u^(1/w); the k largest keys are a weighted sample, already in weighted-random order.
-  const rest = photos
-    .filter((p) => !p.favorite)
-    .map((p) => ({ p, key: Math.max(rng(), Number.MIN_VALUE) ** (1 / recencyWeight(p.at, now)) }))
-    .sort((a, b) => b.key - a.key)
-    .slice(0, room)
-    .map((x) => x.p);
+  const rest = best(
+    photos.filter((p) => !p.favorite),
+    room,
+    (p) => Math.max(draw(p), Number.MIN_VALUE) ** (1 / recencyWeight(p.at, now)),
+  );
   return [...favourites, ...rest];
 }
 

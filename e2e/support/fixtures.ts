@@ -1,4 +1,5 @@
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+import { startGateway, type Gateway } from './gateway.ts';
 import { startServer, type TestServer } from './server.ts';
 
 export interface Device {
@@ -13,11 +14,17 @@ export interface DeviceOptions {
   timezoneId?: string;
   /** A touch screen. */
   touch?: boolean;
+  /** Reach the server through this gateway rather than directly. */
+  through?: Gateway;
+  /** Let the app install its service worker, as it does in real use. Its own requests are then not seen by the guard below; the page's still are. */
+  serviceWorker?: boolean;
 }
 
 interface Fixtures {
   /** A fresh Homewick server with an empty data folder, stopped and deleted after the test. */
   server: TestServer;
+  /** A reverse proxy in front of the server that can be told to fail. */
+  gateway: Gateway;
   /** A new browser profile (cookies and storage of its own), like another phone or computer. */
   newDevice: (options?: DeviceOptions) => Promise<Device>;
   /** Addresses the browser asked for that are not the test server. Any at all fails the test. */
@@ -32,10 +39,10 @@ interface Options {
   expectedRefusals: string[];
 }
 
-const local = (url: string, server: TestServer) => {
+const local = (url: string, origins: string[]) => {
   if (url.startsWith('data:') || url.startsWith('blob:') || url === 'about:blank') return true;
   try {
-    return new URL(url).origin === server.url;
+    return origins.includes(new URL(url).origin);
   } catch {
     return false;
   }
@@ -57,6 +64,15 @@ export const test = base.extend<Fixtures & Options>({
     }
   },
 
+  gateway: async ({ server }, use) => {
+    const gateway = await startGateway(server);
+    try {
+      await use(gateway);
+    } finally {
+      await gateway.stop();
+    }
+  },
+
   strayRequests: async ({}, use) => {
     const seen: string[] = [];
     await use(seen);
@@ -67,22 +83,30 @@ export const test = base.extend<Fixtures & Options>({
     const opened: BrowserContext[] = [];
     await use(async (options = {}) => {
       const context = await browser.newContext({
-        baseURL: server.url,
+        baseURL: options.through?.url ?? server.url,
         locale: 'en-GB',
         timezoneId: options.timezoneId ?? 'Europe/London',
         // The service worker would cache and answer requests out of sight of the guard below.
-        serviceWorkers: 'block',
+        serviceWorkers: options.serviceWorker ? 'allow' : 'block',
         hasTouch: options.touch ?? false,
         ...(options.portrait ? { viewport: { width: 1080, height: 1920 } } : {}),
       });
       opened.push(context);
       // Only the test server may be reached. Anything else is recorded (the test then fails) and refused.
-      await context.route('**/*', (route) => {
-        const url = route.request().url();
-        if (local(url, server)) return route.continue();
-        strayRequests.push(url);
-        return route.abort('blockedbyclient');
-      });
+      const origins = [server.url, ...(options.through ? [options.through.url] : [])];
+      if (options.serviceWorker) {
+        // Intercepting requests would keep the service worker from answering them, so these are only recorded.
+        context.on('request', (request) => {
+          if (!local(request.url(), origins)) strayRequests.push(request.url());
+        });
+      } else {
+        await context.route('**/*', (route) => {
+          const url = route.request().url();
+          if (local(url, origins)) return route.continue();
+          strayRequests.push(url);
+          return route.abort('blockedbyclient');
+        });
+      }
       const page = await context.newPage();
       return { context, page };
     });
