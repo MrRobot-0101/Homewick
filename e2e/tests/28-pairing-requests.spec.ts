@@ -33,6 +33,10 @@ test('a waiting device does not keep asking, and moves on as soon as it is appro
   await setUpHousehold(admin.page, server, person);
 
   const { page } = await newDevice();
+  const refused: string[] = [];
+  page.on('response', (r) => {
+    if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
   const connected = page.waitForResponse((r) => r.url().endsWith('/api/stream/device'));
   await askWithPin(page, person);
   expect((await connected).status()).toBe(200);
@@ -40,6 +44,8 @@ test('a waiting device does not keep asking, and moves on as soon as it is appro
   // Long enough for the three checks an earlier version made in this time.
   await page.waitForTimeout(13_000);
   expect(checks).toHaveLength(0);
+  // Nor does it ask for anything it may not have.
+  expect(refused).toEqual([]);
 
   const approved = await approvedAt(admin.page, person.pin);
   await expect(todayGreeting(page)).toBeVisible();

@@ -55,8 +55,11 @@ test('a device turned down never gets in', async ({ server, newDevice }) => {
   await dialog.getByRole('button', { name: 'Turn down', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  // The server says so once, to the page itself.
-  await expect(phone.page.getByRole('heading', { name: 'A family admin did not approve this device' })).toBeVisible();
+  // The server says so once, to the page itself, which goes on showing it.
+  const turnedDown = phone.page.getByRole('heading', { name: 'A family admin did not approve this device' });
+  await expect(turnedDown).toBeVisible();
+  await phone.page.waitForTimeout(2_000);
+  await expect(turnedDown).toBeVisible();
   const status = await (await phone.page.request.get('/api/auth/status')).json();
   expect(status.session).toBeFalsy();
 });
