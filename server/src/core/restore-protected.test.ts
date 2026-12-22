@@ -179,6 +179,17 @@ describe('restoring a protected backup from Settings', () => {
     expect(fs.readFileSync(db(dataDir)).includes(Buffer.from(key.toString('base64')))).toBe(false);
   });
 
+  it('gives the files back to whoever could read them, from Settings and with the command', async () => {
+    const disk = copyOf(backups);
+    for (const f of [`${db('.')}.enc`, `${PHOTO}.enc`]) fs.chmodSync(path.join(disk, first.name, f), 0o640);
+    const modes = (dir: string) => [db(dir), path.join(dir, PHOTO)].map((f) => (fs.statSync(f).mode & 0o777).toString(8));
+    const opened = await openProtected(path.join(disk, first.name), copyOf(live), FIRST);
+    expect(modes((opened as { folder: string }).folder)).toEqual(['640', '640']);
+    const dataDir = copyOf(live);
+    await restoreFiles({ source: path.join(disk, first.name), dataDir, askPassphrase: async () => FIRST });
+    expect(modes(dataDir)).toEqual(['640', '640']);
+  });
+
   it('says so when backups are not protected any more', async () => {
     const [dataDir, backupDir] = [copyOf(live), copyOf(backups)];
     const { app } = await start(dataDir, backupDir);

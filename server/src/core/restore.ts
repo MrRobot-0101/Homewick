@@ -171,7 +171,7 @@ export async function openProtected(backupPath: string, dataDir: string, typed: 
       if (rel !== DB_FILE_NAME && rel !== 'manifest.json' && !isDataFile(rel)) continue; // not one of Homewick's
       const to = path.join(folder, ...rel.split('/'));
       await fsp.mkdir(path.dirname(to), { recursive: true });
-      await decryptTo(key, f.abs, to, rel);
+      await decryptTo(key, f.abs, to, rel, true); // the folder itself is private
     }
     return { ok: true, folder };
   } catch (err) {
