@@ -115,40 +115,27 @@ place of `homewick-backup-2026-12-07-023112`:
 
 ```sh
 docker compose stop homewick
-docker compose run --rm --no-deps --user root homewick sh -c '
-  set -e
-  B=/backups/homewick-backup-2026-12-07-023112
-  test -f "$B/verified.json"
-  find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
-  # homewick.db, or hearth.db in a backup made before 0.8.7
-  cp "$(ls "$B"/homewick.db "$B"/hearth.db 2>/dev/null | head -n 1)" /data/homewick.db
-  [ -d "$B/photos" ] && cp -a "$B/photos" /data/
-  [ -d "$B/attachments" ] && cp -a "$B/attachments" /data/
-  chown -R node:node /data'
+docker compose run --rm --no-deps --user root homewick \
+  sh -c 'node --import tsx src/cli.ts restore /backups/homewick-backup-2026-12-07-023112 && chown -R node:node /data'
 docker compose start homewick
 ```
 
-The long command checks the backup was verified, empties the data volume
-(leaving a `backups` folder alone, if your backups are kept there), copies the
-database, photos and attachments back, and gives the files to the user Homewick
-runs as. `manifest.json`, `verified.json` and `README.txt` are not needed in
-the data folder. Homewick applies any newer database updates as it starts.
+The long command checks the backup, puts it in place of the data that was
+there, and gives the files to the user Homewick runs as. See
+[What the restore command does](#what-the-restore-command-does). Homewick
+applies any newer database updates as it starts.
 
 ### Node.js and systemd
 
 ```sh
-B=/var/lib/homewick/data/backups/homewick-backup-2026-12-07-023112   # or your BACKUP_DIR
-test -f "$B/verified.json" && echo "verified backup"
 sudo systemctl stop homewick
-sudo mkdir -p /root/homewick-restore && sudo cp -a "$B" /root/homewick-restore/   # in case it is inside the data folder
-B=/root/homewick-restore/$(basename "$B")
-sudo find /var/lib/homewick/data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
-sudo cp "$(ls "$B"/homewick.db "$B"/hearth.db 2>/dev/null | head -n 1)" /var/lib/homewick/data/homewick.db
-[ -d "$B/photos" ] && sudo cp -a "$B/photos" /var/lib/homewick/data/
-[ -d "$B/attachments" ] && sudo cp -a "$B/attachments" /var/lib/homewick/data/
+cd /opt/homewick/server
+sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /var/lib/homewick/data/backups/homewick-backup-2026-12-07-023112
 sudo chown -R homewick:homewick /var/lib/homewick/data
 sudo systemctl start homewick
 ```
+
+If `BACKUP_DIR` is set in `.env`, the backup is in that folder instead.
 
 Then follow [Afterwards](#afterwards). To check a backup by hand on any
 computer with `sqlite3`: `sqlite3 homewick.db 'PRAGMA integrity_check'` should
@@ -162,6 +149,7 @@ print `ok`, and `sha256sum` of each file should match `manifest.json`.
 | `homewick.db-wal`, `homewick.db-shm` | Working files that sit beside the database once Homewick has run. They belong with `homewick.db` as it is at that moment (see below), so copy them along with it when Homewick is stopped — and never mix them with a `homewick.db` from another time |
 | `photos/` | One folder per album. Each photo is stored three times: the original as it was uploaded (`….original.jpg` and so on), a screen-sized copy (`….display.webp`) and a thumbnail (`….thumb.webp`) |
 | `backups/` | Homewick's own nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose does). Leave it out of the copies below: `tar … --exclude=./backups` |
+| `before-restore-…/` | Only after a restore: the data the restore replaced, kept until you delete it. See [Afterwards](#afterwards) |
 | `attachments/` | Files attached to things in Homewick: receipts, warranties, manuals, booking confirmations, vet letters, policy documents, recipe photos. Each file is stored as it was uploaded, with a small preview image for pictures |
 | `hearth.db`, `database-migration.json` | Only on installs from before 0.8.7: the original database, kept unchanged, and the record of it being copied to `homewick.db`. See [The database file](#the-database-file) |
 
@@ -390,15 +378,36 @@ For the Node.js route the script is the commands from
 
 ## Restoring
 
+This is for a `.tar.gz` or a folder you copied yourself. (For one of Homewick's
+own backups, see [Restoring a built-in backup](#restoring-a-built-in-backup).)
+
 Restoring replaces everything in the data folder with the contents of the
 backup. **Homewick must be stopped while you do it** — it keeps settings in
 memory while it runs, and would carry on writing to files you are trying to
 replace.
 
-A restored data folder must contain `homewick.db` and `photos/` (and
-`attachments/` if the backup has one), and must
-**not** contain a `homewick.db-wal` or `homewick.db-shm` left over from the data
-you are replacing. Emptying the folder before restoring takes care of that.
+### What the restore command does
+
+1. It unpacks the backup into a temporary folder beside your data.
+2. It checks that copy. The file must open and be complete. It must hold a
+   Homewick database that passes SQLite's integrity check and is not from a
+   newer Homewick than yours. One of Homewick's own backups must also match its
+   manifest.
+3. Only then does it move your current data into a folder called
+   `before-restore-<date>-<time>`, inside the data folder, and put the backup in
+   its place. Homewick's own `backups` folder stays where it is.
+
+**If the file name is wrong, or the backup is damaged or incomplete, it says so
+and your data stays exactly as it was.** Start Homewick again and it carries on
+as before.
+
+There must be room for the backup beside the data you have now.
+
+The command came after 0.9.9. If yours prints a list of other commands, or says
+there is no Homewick database, it is older. With Docker, put
+`HOMEWICK_TAG=latest` in front of two commands: `docker compose pull homewick`,
+then the `docker compose run` line. With Node.js,
+[update](INSTALL.md#nodejs-route) first.
 
 ### Docker
 
@@ -409,13 +418,12 @@ From the folder that holds `compose.yaml`, with the backup file in
 docker compose stop homewick
 docker compose run --rm --no-deps --user root \
   -v "$PWD/backups:/backup" \
-  homewick sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/homewick-2026-12-06.tar.gz -C /data && chown -R node:node /data'
+  homewick sh -c 'node --import tsx src/cli.ts restore /backup/homewick-2026-12-06.tar.gz && chown -R node:node /data'
 docker compose start homewick
 ```
 
-Change the file name to the backup you want. The long command empties the
-data volume, unpacks the backup into it, and makes sure Homewick is allowed to
-read and write the files.
+Change the file name to the backup you want. The `chown` at the end makes sure
+Homewick is allowed to read and write the files.
 
 If your backup is a `homewick.db` with `photos` and `attachments` folders rather than a
 `.tar.gz` (the "without stopping" method), put them in `backups/latest` and
@@ -424,21 +432,26 @@ use this as the middle command instead:
 ```sh
 docker compose run --rm --no-deps --user root \
   -v "$PWD/backups:/backup" \
-  homewick sh -c 'find /data -mindepth 1 -delete && cp -a /backup/latest/. /data/ && chown -R node:node /data'
+  homewick sh -c 'node --import tsx src/cli.ts restore /backup/latest && chown -R node:node /data'
 ```
 
 ### Node.js and systemd
 
+Give the full path of the backup file:
+
 ```sh
 sudo systemctl stop homewick
-sudo find /var/lib/homewick/data -mindepth 1 -delete
-sudo tar xzf homewick-2026-12-06.tar.gz -C /var/lib/homewick/data
+cd /opt/homewick/server
+sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /home/pi/homewick-2026-12-06.tar.gz
 sudo chown -R homewick:homewick /var/lib/homewick/data
 sudo systemctl start homewick
 ```
 
-For a backup made of `homewick.db` and the `photos` and `attachments` folders, replace the `tar` line with
-`sudo cp -a /var/backups/homewick/. /var/lib/homewick/data/`.
+For a backup made of `homewick.db` and the `photos` and `attachments` folders, give the folder instead:
+
+```sh
+sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /var/backups/homewick
+```
 
 ### Afterwards
 
@@ -448,6 +461,13 @@ For a backup made of `homewick.db` and the `photos` and `attachments` folders, r
 - Phones and wall displays that were signed in when the backup was taken are
   still signed in. Anyone added or invited after the backup needs inviting
   again.
+- The data you replaced is still in the `before-restore-…` folder inside the
+  data folder (the restore command printed its name). To go back to it, run the
+  restore again with that folder as the backup.
+- Once you are happy, delete that folder. It takes up room, and it holds your
+  family's information. With Docker:
+  `docker compose exec homewick sh -c 'rm -r /data/before-restore-*'`. With
+  Node.js: `sudo sh -c 'rm -r /var/lib/homewick/data/before-restore-*'`.
 
 ## Moving to a new machine
 
