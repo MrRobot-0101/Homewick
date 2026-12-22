@@ -40,7 +40,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
-| `09-wall-display-night` | At night a paired display takes its photos down and asks for no more, and brings them back when the night ends; photos keep still unless movement is switched on; the night clock keeps urgent bins up and a touch shows the board; a photo change finishes its fade |
+| `15-wall-display-night` | At night a paired display takes its photos down and asks for no more, and brings them back when the night ends; photos keep still unless movement is switched on; the night clock keeps urgent bins up and a touch shows the board; a photo change finishes its fade |
 
 ## What is not covered
 
