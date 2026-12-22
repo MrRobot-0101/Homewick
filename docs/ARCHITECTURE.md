@@ -144,7 +144,7 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `POST /api/admin/backups/restore` | admin, with their PIN | `BackupRestoreInput` → `{ restore: BackupRestore }` (a protected backup needs `passphrase`, which may be its recovery key: `400 passphrase_required`, `403 wrong_passphrase`), then Homewick stops with exit code 75 and restores as it next starts. Only registered where restoring from Settings is switched on (`HOMEWICK_RESTORE_IN_APP=1`; on Homewick Cloud, the host's own setting). At most three a day. `core/restore.ts` |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
 | `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `homewick-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
-| `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState` (the "Finish setting up" guide). `core/onboarding.ts` |
+| `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState`: the "Finish setting up" guide, and `checklist`, the short list on Today for a new household (null once it is settled or hidden, and for households set up before it existed). Items are worked out from the household's data on each request; only what was skipped, and which admins opened the installed app on a phone, is stored. `core/onboarding.ts` |
 | `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
 | `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
 | `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
@@ -402,15 +402,20 @@ A change of network or a restart of Homewick can lose a download. The page must 
   lost, which can only happen in a browser that does not have the file yet.
 - **Parts loaded when needed** (`lib/lazyPart.tsx`, rules in `lib/loadPart.ts`): use `lazyPart()` instead of
   `React.lazy`. It tries four times over about seven seconds, then shows a message with **Try again**. A
-  wall display never gives up and never shows the message.
-- **Browsers that remember a failure.** Safari and older versions of Firefox can fail the same import again
-  without asking the server. If the server answers and the part still will not load, the page is reloaded once
-  (at most once in five minutes, with the wall display's own limit in `features/display/recovery.ts`), unless
-  a dialog is open, somebody is typing or they have moved to another page.
+  wall display never gives up and never shows the message; it goes on to one try every half minute.
+- **Browsers that remember a failure.** Most browsers in use fail the same import again without asking the
+  server, until the page is reloaded: Safari, older versions of Firefox, and Chrome up to 153 at least (tested:
+  Chrome 89 and 153 do, Chrome 159 and Firefox 155 do not). So if the server answers and the second try fails too, the page is
+  reloaded, unless a dialog is open, somebody is typing or they have moved to another page. The reloads are
+  counted in `sessionStorage` (`nextReload()`): a person gets the message instead of a second one on the same page
+  within a minute, and on a wall display the pauses between them double from 5 seconds to 5 minutes. This is
+  separate from the display's limit for a board that crashes (`features/display/recovery.ts`). Test changes
+  here in both kinds of browser: the one Playwright installs and a new Chrome (`PLAYWRIGHT_CHROMIUM_PATH`).
 - **A part that went with an old version.** If the page's own script is gone from the server too, there is a
   new version, and `moveToNewVersion()` in `pwa/index.ts` goes to it through the usual update.
 - **A part inside a page** (`inside`, for the map): never reloads, because there may be a half-filled form
-  around it.
+  around it. In a browser that remembers the failure **Try again** cannot help, so the message also says to
+  reload the page afterwards.
 - **Stylesheets** (`lib/styles.ts`): asked for again without a reload.
 
 ## Offline saving (the outbox)

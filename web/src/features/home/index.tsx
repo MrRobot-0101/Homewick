@@ -129,10 +129,11 @@ export default function HomePage() {
         <AvailableUpdateCard />
       </Safe>
       <Safe>
-        <FinishSettingUpCard />
-      </Safe>
-      <Safe>
-        <AppNudge />
+        <FinishSettingUpCard>
+          <Safe>
+            <AppNudge />
+          </Safe>
+        </FinishSettingUpCard>
       </Safe>
       <Safe>
         <WeatherStrip now={now} />

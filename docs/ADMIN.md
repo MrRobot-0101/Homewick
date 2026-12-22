@@ -122,11 +122,12 @@ be done there at all.
 
 ### Adding someone
 
-**Settings → Family → Add person.**
+**Settings → Family → Add a grown-up**, or **Add person** for a child or another admin.
 
-- **Grown-ups** choose their own PIN. Once you've added them you get a link to
-  open on their phone. It works once, and asks them to choose a PIN. You then
-  approve the phone.
+- **Grown-ups** choose their own PIN. Type their name, and you get a QR code and
+  link to open on their phone. It works once, and asks them to choose a PIN. The
+  same screen shows when their phone is asking, lets you approve it with your
+  PIN, and says when they are in.
 - **Children's** PINs are optional. You can set one for them when you add
   them. To make every child have one, switch on **Children need a PIN too**
   under **Signing in** on the same page. Children without one will be asked to
@@ -134,7 +135,8 @@ be done there at all.
 - **Invite a phone → Create an invite** makes a link and QR code to open on
   someone's phone or tablet. Each one works once and lasts three days. A phone
   that is new to the household then waits for you to approve it in **Settings →
-  Trusted devices**, and signs in once you have.
+  Trusted devices** (or on the screen with the link, for someone already in the
+  list), and signs in once you have.
 
 Anyone shown with **No PIN yet** can't sign in on a new device. Open them
 (the pencil) and choose **Send a sign-in link**.

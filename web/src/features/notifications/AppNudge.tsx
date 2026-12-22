@@ -26,14 +26,23 @@ function snoozed(key: string): boolean {
 function useSnooze(key: string): [boolean, () => void] {
   const [hidden, setHidden] = useState(() => snoozed(key));
   const snooze = () => {
-    try {
-      localStorage.setItem(key, String(Date.now() + SNOOZE_MS));
-    } catch {
-      /* private browsing: hidden until the page reloads */
-    }
+    saveSnooze(key);
     setHidden(true);
   };
   return [hidden, snooze];
+}
+
+function saveSnooze(key: string): void {
+  try {
+    localStorage.setItem(key, String(Date.now() + SNOOZE_MS));
+  } catch {
+    /* private browsing: hidden until the page reloads */
+  }
+}
+
+/** Skipped on the set-up checklist: the card here about the same thing does not follow it straight away. */
+export function snoozeNudges(about: ('https' | 'install' | 'notifications')[]): void {
+  for (const a of about) saveSnooze(a === 'https' ? ADDRESS_KEY : a === 'install' ? INSTALL_KEY : NOTIFY_KEY);
 }
 
 const isAndroid = () => typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
