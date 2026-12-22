@@ -5,9 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DISPLAY_PANELS, type DisplayInfo, type DisplayLayout, type DisplayLink, type StartPairing } from '@homewick/shared';
+import { DISPLAY_PANELS, type Briefing, type DisplayInfo, type DisplayLayout, type DisplayLink, type StartPairing } from '@homewick/shared';
+import { assistantState } from '../modules/assistant/state.js';
 import { cookieFrom, createTestApp, pairWithCode, TEST_PIN, type TestApp } from '../test/helpers.js';
 import { cleanDisplayConfig } from './devices.js';
+import { localDate } from './util.js';
 import { DEFAULT_DISPLAY_PANELS } from './settings.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -69,6 +71,23 @@ describe('a newly paired wall display', () => {
     const [link] = await links();
     await t.api('PATCH', `/api/auth/display-links/${link!.id}`, { config: { panels: ['photos'] } });
     expect(await info(hall)).toMatchObject({ panels: ['photos'], areas: ['lists', 'photos'] });
+  });
+
+  it("shows the household's own briefing unless it may not see the chores or lists in it", async () => {
+    t = await createTestApp();
+    await t.api('PATCH', '/api/settings', { display: { panels: ['clock', 'today'] } });
+    const state = assistantState(t.app);
+    state.store.addBriefing({ kind: 'morning', memberId: null, headline: 'Written by AI', text: 'Hoover the stairs today.', generatedBy: 'ai', localDate: localDate(t.app.settings.get().timezone, state.now()) });
+    state.householdBriefingVersion = state.eventsVersion;
+    const briefing = async (cookie: string) => (await as(cookie, '/api/assistant/briefing?scope=household')).body as Briefing;
+    for (const place of ['kitchen', 'private']) expect(await briefing(await pair({ place })), place).toMatchObject({ generatedBy: 'ai', text: 'Hoover the stairs today.' });
+    const hall = await pair({ place: 'hallway' });
+    const limited = await briefing(hall);
+    expect(limited).toMatchObject({ id: 'display', generatedBy: 'rules' });
+    expect(limited.text).not.toContain('Hoover');
+    // With a chores panel it may see chores as well as lists, so nothing in the household's briefing is hidden from it.
+    await t.api('PATCH', '/api/settings', { display: { panels: ['clock', 'chores'] } });
+    expect((await briefing(hall)).generatedBy).toBe('ai');
   });
 
   it.each([

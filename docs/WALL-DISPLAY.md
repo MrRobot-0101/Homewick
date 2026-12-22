@@ -95,10 +95,14 @@ answer never makes a panel disappear. If you add a panel later, the screen can
 see that area from then on. If you take it off, it no longer can, unless the
 place allows it.
 
-"Coming up" and Ember's briefing leave out dates from areas the screen can't
-see. On a screen that can't see everything, the briefing is always the plain
-version, never one written by AI. To have trips there, choose **Private room**,
-or choose the areas yourself.
+"Coming up" leaves out dates from areas the screen can't see. To have trips
+there, choose **Private room**, or choose the areas yourself.
+
+Ember's briefing takes nothing from Trips, on any screen. It can mention chores
+and list items. If a screen can't see chores, or can't see lists, its briefing
+leaves them out and is the plain version, never one written by AI. That is so
+in a hallway with no chores panel. Every other screen gets the household's
+briefing.
 
 **Settings → Wall display** says in words what each display can see. To change
 it, tap the settings button next to the display. Displays paired before

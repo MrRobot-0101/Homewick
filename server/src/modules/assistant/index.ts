@@ -18,7 +18,7 @@ import { confirmPending } from './confirm.js';
 import type { FastifyRequest } from 'fastify';
 import type { HomewickModule } from '../../core/types.js';
 import { forbidden, httpError, localDate, notFound, parse } from '../../core/util.js';
-import { generateBriefing } from './briefing.js';
+import { BRIEFING_AREAS, generateBriefing } from './briefing.js';
 import { handleChat } from './chat.js';
 import { runTick } from './jobs.js';
 import { simulatedClientFactory } from './demo.js';
@@ -175,8 +175,9 @@ const mod: HomewickModule = {
       const now = state.now();
       const today = localDate(app.settings.get().timezone, now);
       const latest = store.latestBriefing(null);
-      // A display limited to some areas never gets the shared briefing: it is made without the areas it may not show.
-      const displayAreas = req.auth?.role === 'display' ? (req.homewickDisplay?.config.areas ?? null) : null;
+      // A display that may not see the chores or lists in the briefing never gets the shared one: its own is made without them.
+      const areas = req.auth?.role === 'display' ? (req.homewickDisplay?.config.areas ?? null) : null;
+      const displayAreas = areas && BRIEFING_AREAS.every((area) => areas.includes(area)) ? null : areas;
       if (!displayAreas && latest && latest.localDate === today && state.householdBriefingVersion >= state.eventsVersion) return stripLocalDate(latest);
       return generateBriefing(app, state, { kind: 'morning', memberId: null, now, allowAi: false, ...(displayAreas ? { displayAreas } : {}) });
     });
