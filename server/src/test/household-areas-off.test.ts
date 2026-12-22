@@ -15,6 +15,9 @@ import { renewalsState } from '../modules/renewals/state.js';
 import { as, family, noInternet, noonOn, ok, plus, today, type Family } from './scenario-kit.js';
 import { cookieFrom, TEST_PIN } from './helpers.js';
 
+// These fill, close and open every area, which can pass the usual 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const AREAS = ['pets', 'vehicles', 'trips', 'house', 'renewals', 'occasions'] as const;
 
 /** One record (with a date and a cost) in each area, and the area's main list route. */

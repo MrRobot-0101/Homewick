@@ -183,12 +183,20 @@ test('pairing and set-up say what a wall display can really do', async ({ server
   const dialog = admin.page.getByRole('dialog', { name: /^Pair a wall display/ });
   await dialog.getByLabel('Code').fill(code);
   await dialog.getByPlaceholder('Kitchen display').fill('Hall');
+  await expect(dialog.getByRole('radio', { name: /^Kitchen or living room/ })).toBeChecked();
   await dialog.getByRole('button', { name: 'Continue' }).click();
   const confirm = admin.page.getByRole('dialog', { name: /^Pair this wall display/ });
   await expect(confirm).toContainText('Anyone near it can see: Calendar, Lists, Chores');
   await expect(confirm).toContainText('It never shows money or people’s medicines.');
-  await expect(confirm).not.toContainText(/Money,|Vehicles|Renewals|Medicines,/);
+  await expect(confirm).toContainText('Photos');
+  await expect(confirm).not.toContainText(/Money,|Vehicles|Renewals|Medicines,|Trips|Our home/);
   await confirmWithPin(admin.page, /^Pair this wall display/, person.pin, 'Pair');
+
+  // The list says where it is and what it can see.
+  const row = admin.page.getByRole('listitem').filter({ hasText: 'Hall' });
+  await expect(row).toContainText('Kitchen or living room');
+  await expect(row).toContainText(/Can see: Calendar, Lists, Chores.*Photos/);
+  await expect(row).not.toContainText('Trips');
 
   await admin.page.getByRole('button', { name: 'Set up Hall' }).click();
   const setUp = admin.page.getByRole('dialog', { name: 'Set up Hall' });
@@ -196,7 +204,12 @@ test('pairing and set-up say what a wall display can really do', async ({ server
   await expect(setUp.getByText('A pet’s medicine and light scenes. Never money or people’s medicines.')).toBeVisible();
   await expect(setUp.getByText(/Medicines, money and restricted controls/)).toHaveCount(0);
   // Areas a display is always refused are not offered as something it may show.
-  await setUp.getByRole('switch', { name: 'Every area' }).click();
+  await setUp.getByRole('radio', { name: /^Private room/ }).click();
+  await expect(setUp).toContainText(/It can see: .*Trips.*Our home \(emergency page\)/);
+  await setUp.getByRole('radio', { name: 'Choose the areas myself' }).click();
   await expect(setUp.getByRole('button', { name: 'Lists', exact: true })).toBeVisible();
   for (const never of ['Money', 'Vehicles', 'Renewals', 'Medicines']) await expect(setUp.getByRole('button', { name: never, exact: true })).toHaveCount(0);
+  await setUp.getByRole('radio', { name: /^Hallway/ }).click();
+  await setUp.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Hallway');
 });

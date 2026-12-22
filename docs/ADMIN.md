@@ -60,7 +60,8 @@ and for a year at most. Everyone can see their own devices under
    a wall display**. It shows a code, which works once, for ten minutes.
 2. On your own phone or computer, open **Settings → Wall display** and choose
    **Pair a wall display**. Type the code, give the screen a name that says where
-   it lives, and confirm with your PIN. The screen then opens the display.
+   it lives, choose where the screen is, and confirm with your PIN. The screen
+   then opens the display.
 
 [WALL-DISPLAY.md](WALL-DISPLAY.md#pairing-a-display) has the details, including
 the short address to use on Homewick Cloud.
@@ -76,17 +77,22 @@ display's name). Each display can differ from the others:
 - **Layout.** **Household default** shows the panels everyone shares, and
   changes with the times of day. Or choose a layout you have saved, or **Its own
   panels** to pick and order panels just for this screen.
+- **Where is this screen?** Decides what it can see: **Hallway** (the calendar,
+  weather, bins and lists), **Kitchen or living room** (also chores, meals,
+  occasions, pets and photos) or **Private room** (everything a display may
+  show). It can always see what its own panels show. To pick for yourself,
+  choose **Choose the areas myself**: anything not chosen is hidden on that
+  screen, and the screen can't ask for it. The list of displays says what each
+  one can see. Displays paired before this question see every area until you
+  change them. Letting a screen see more than before needs your PIN, whether you
+  change the place, the areas or its own panels; letting it see less does not.
 - **Same look as the other displays.** Switch it off to give this screen its
   own colours, or keep it light or dark.
 - **Anyone can tick things off.** Chores, list items, pet feeds and walks can be
   ticked off with no PIN. Switch it off for a screen in a hallway that visitors
   use: it is then for looking at, apart from things done with a PIN.
-- Under **More options**:
-  - **Allow things that need a PIN.** A pet's medicine and light scenes. See
-    step-up, below.
-  - **Every area.** Switch it off and choose under **Areas this screen may
-    show**. Anything not chosen is hidden on that screen, and the screen
-    can't ask for it.
+- Under **More options**, **Allow things that need a PIN.** A pet's medicine
+  and light scenes. See step-up, below.
 
 The rest of the page is shared by every display that has no choice of its own:
 **Look and timing** (light or dark, colours, night dimming, the night clock,
@@ -238,7 +244,8 @@ once saved, other members see a blank and admins see a mask.
 - **Back up now** makes one straight away. Do this before updating.
 - Under **Nightly backups** you can switch **Back up every night** off and
   change **Start after**, **Nightly copies to keep** (7 to begin with) and
-  **Weekly copies to keep** (4).
+  **Weekly copies to keep** (4). Switching backups off needs your PIN, and the
+  other admins get a notification.
 - **Where they go** is set on the server (`BACKUP_DIR`), not in the app. The
   page warns you if the backups are on the same disk as Homewick. Moving them
   to another disk is in [INSTALL.md](INSTALL.md#backups).
@@ -300,7 +307,10 @@ keep deleted things** on the same page (1 week to 90 days).
 **Settings → Activity** (grown-ups) is a plain-words history: "Kate marked the
 boiler service done · 2 hours ago", with what changed. Filter by area or
 person. Each person only sees lines about things they're allowed to see.
-Sign-ins, failed PINs, device sign-outs and exports are for admins only.
+Sign-ins, failed PINs, device sign-outs and exports are for admins only. So
+are the lines for important admin changes: switching nightly backups off or on,
+changing which areas a wall display may show, disconnecting Home Assistant, and
+adding, changing or removing the AI service Ember uses.
 
 It never records PINs, keys, prices of surprise presents, medical or vet
 notes, or anyone's location.

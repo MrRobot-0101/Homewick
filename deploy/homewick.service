@@ -5,7 +5,7 @@
 #   - the code is in /opt/homewick (with `npm ci` and `npm run build` already run);
 #     not under /home, which this unit deliberately cannot see,
 #   - a dedicated user called "homewick" owns /opt/homewick,
-#   - Node.js 22+ is installed system-wide, so npm is /usr/bin/npm
+#   - Node.js 24 (or 22) is installed system-wide, so npm is /usr/bin/npm
 #     (check with `which npm` and change ExecStart if yours differs),
 #   - optional settings live in /opt/homewick/.env (see .env.example).
 #

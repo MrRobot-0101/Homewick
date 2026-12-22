@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
+import bootScript from './scripts/boot-script';
 import legacyCss from './scripts/legacy-css';
 
 // Dev: Vite serves the app and proxies the API to the Homewick server (HOMEWICK_API, or the older HEARTH_API).
@@ -26,6 +27,7 @@ const shortcutIcons = (name: 'event' | 'shopping' | 'ember') => [
 export default defineConfig({
   plugins: [
     react(),
+    bootScript(browsers),
     VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',

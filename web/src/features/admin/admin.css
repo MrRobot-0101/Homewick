@@ -30,6 +30,12 @@
 .adm-update__main .muted { font-size: var(--text-sm); overflow-wrap: anywhere; }
 .adm-update__main a { display: inline-flex; align-items: center; gap: 4px; }
 
+/* "Homewick 0.9.12 is available", and the question before it (AvailableUpdateCard.tsx): more to read, so aligned to the top. */
+.adm-update--tall { align-items: flex-start; }
+.adm-update--tall .adm-update__main { gap: var(--space-2); overflow-wrap: anywhere; }
+.adm-update__command { display: block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-2); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--text-sm); user-select: all; }
+.adm-update__links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-sm); }
+
 /* The restore confirmation's explanation, one paragraph under another, and the commands to restore by hand. */
 .adm-restore-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .adm-restore-body p { margin: 0; }

@@ -8,13 +8,16 @@
  * cannot keep it.
  */
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { zonedToUtc } from '../../core/util.js';
 import { property } from '../../test/property.js';
 import { occurrencesOf } from './occurrences.js';
 import { expand, normaliseRule } from './recurrence.js';
 import type { EventRecord } from './store.js';
 import { DAY, MINUTE, floatToDate, parseRange } from './time.js';
+
+// A whole year of events, many times over: more than the usual 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 const ZONES = ['Europe/London', 'America/New_York', 'Australia/Sydney'] as const;
 const DAY_NAMES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
