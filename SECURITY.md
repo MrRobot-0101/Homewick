@@ -20,4 +20,4 @@ Only the latest release gets security fixes. Update with
 - Use an `https://` address and give every adult a PIN.
 - Keep invite and wall-display links to yourselves.
 - Prefer a private network such as Tailscale to opening Homewick to the whole internet.
-- Keep backups somewhere other than the server (see [docs/BACKUP.md](docs/BACKUP.md)).
+- Keep backups somewhere other than the server, and set a backup passphrase if the disk could be lost (see [docs/BACKUP.md](docs/BACKUP.md)).

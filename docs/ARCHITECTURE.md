@@ -186,14 +186,17 @@ Docker). These paths are stable: backups, restores and the export rely on them.
 | `photos/<albumId>/<photoId>.display.webp`, `.thumb.webp` | Renditions (about 1920 px and 400 px). |
 | `attachments/<id>.file` | An attached document, byte for byte (no extension; the type is in the database). |
 | `attachments/<id>.thumb.jpg` | Preview, pictures only. |
+| `.backup-work-*/` | A readable copy of the database while a protected backup is made or checked. Removed straight after, and at start. |
 | `attachments/.tmp/` | Uploads in progress; cleared at start. Files with no row (and not waiting in Recently deleted) older than a day are removed by the `attachments-orphans` job. |
-| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.8.7 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. |
+| `backups/homewick-backup-YYYY-MM-DD-HHMMSS/` | Nightly backups, unless `BACKUP_DIR` puts them elsewhere (Docker Compose: `/backups`). Each holds `homewick.db`, `photos/`, `attachments/`, `manifest.json` (version, migrations, row counts, size and SHA-256 of every file), `verified.json` (only once checked) and `README.txt`. Unchanged photos are hard-linked to the previous backup. Backups from before 0.8.7 are `hearth-backup-…` folders holding `hearth.db`, and are listed, verified and restored the same way. With a backup passphrase set, every file is encrypted as `<name>.enc` and `protected.json` says what can be known without the key (`core/backup-protection.ts` has the format). |
 
 Backup configuration: `BACKUP_DIR` (default `${DATA_DIR}/backups`),
 `BACKUP_ENABLED` (default `1`), `BACKUP_TIME` (default `02:30` household
 time), `BACKUP_KEEP_NIGHTLY` (7), `BACKUP_KEEP_WEEKLY` (4). All but the folder
 can be changed by an admin; those choices are kept in `backup_settings` and
-win over the environment.
+win over the environment. The key to protected backups is kept there too (never
+the passphrase or recovery key), so that backups run unattended. Homewick Cloud
+ignores it.
 
 ### Feature routes (the contract — types named are from `@homewick/shared`)
 

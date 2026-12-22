@@ -483,6 +483,9 @@ Each backup is a folder named like `homewick-backup-2026-12-07-023112`, holding
 every file, and a `verified.json` that is only written once the copy has
 passed its checks.
 
+Anyone who has the folder can read it. If it goes to a disk that could be lost,
+see [Protecting backups with a passphrase](BACKUP.md#protecting-backups-with-a-passphrase).
+
 **A different disk is much better.** A backup on the same disk does not
 survive that disk failing, and the Backups page warns you when that is the
 case. For Docker Compose, replace `homewick-backups:/backups` in
@@ -628,7 +631,7 @@ which shows its folder name (`homewick-backup-<date>-<time>`, or `hearth-backup-
 start, list the backups made before an update from the server:
 
 ```sh
-docker compose run --rm --no-deps homewick sh -c 'grep -l "\"kind\": \"pre-upgrade\"" /backups/*-backup-*/manifest.json'
+docker compose run --rm --no-deps homewick sh -c 'grep -ls "\"kind\": \"pre-upgrade\"" /backups/*-backup-*/manifest.json /backups/*-backup-*/protected.json'
 ```
 
 **2. Restore the backup**, as in
@@ -642,7 +645,8 @@ docker compose run --rm --no-deps --user root homewick \
 ```
 
 This works even when the newer version will not start: the command does not start Homewick. It checks the backup
-first. If it says nothing was restored, stop here: your data has not changed. (On 0.9.9 or
+first, and asks for the passphrase or recovery key if the backup is protected. If it says nothing was restored,
+stop here: your data has not changed. (On 0.9.9 or
 earlier there is no such command: see [What the restore command does](BACKUP.md#what-the-restore-command-does).)
 
 **3. Pin the previous release** by adding a line to `.env` (keep `HOMEWICK_VARIANT=-council` if you have it), and

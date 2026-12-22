@@ -242,6 +242,12 @@ once saved, other members see a blank and admins see a mask.
 - **Where they go** is set on the server (`BACKUP_DIR`), not in the app. The
   page warns you if the backups are on the same disk as Homewick. Moving them
   to another disk is in [INSTALL.md](INSTALL.md#backups).
+- **Protect backups with a passphrase** (off to begin with) encrypts new
+  backups, so a lost backup disk can't be read. You get a recovery key to print.
+  Lose both and the backup can't be opened. It does not protect the server
+  itself. See [BACKUP.md](BACKUP.md#protecting-backups-with-a-passphrase).
+- **Lost a backup?** Work through
+  [the checklist](BACKUP.md#if-a-backup-is-lost-or-stolen).
 - Backups made some other way (a NAS, a script) are shown as "not visible to
   Homewick" rather than as fine, because Homewick can't check them.
 

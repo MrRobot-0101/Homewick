@@ -173,7 +173,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   let startup: PreparedStartup | null = null;
   if (config.upgradeCheck) {
     try {
-      startup = await prepareStartup({ db, dataDir: config.dataDir, backupDir: backupDirFor(config.dataDir), migrations, log: app.log, allowDowngrade: config.allowDowngrade });
+      startup = await prepareStartup({ db, dataDir: config.dataDir, backupDir: backupDirFor(config.dataDir), migrations, log: app.log, allowDowngrade: config.allowDowngrade, cloud: !!config.cloud });
     } catch (err) {
       db.close();
       await giveUpRestore(err);

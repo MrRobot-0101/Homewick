@@ -26,6 +26,7 @@ import type Database from 'better-sqlite3';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { UpdateNotice } from '@homewick/shared';
 import { appVersion, backupStamp, makeVerifiedBackup, type VerifiedBackup } from './backup.js';
+import { readProtection } from './backup-protection.js';
 import type { Migration } from './types.js';
 import { httpError, newId, nowIso } from './util.js';
 import { envValue } from './env.js';
@@ -207,6 +208,8 @@ export async function prepareStartup(opts: {
   log: Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
   current?: string;
   allowDowngrade?: boolean;
+  /** Homewick Cloud looks after its own backups: never protected with a passphrase. */
+  cloud?: boolean;
 }): Promise<PreparedStartup> {
   const { db, log } = opts;
   const plan = planStartup(db, opts.migrations, opts.current ?? appVersion());
@@ -245,6 +248,7 @@ export async function prepareStartup(opts: {
       kind: 'pre-upgrade',
       localStamp: backupStamp(householdTimezone(db)),
       label,
+      protection: opts.cloud ? null : readProtection(db),
     });
   } catch (err) {
     const reason = ((err as Error).message || 'the backup failed').slice(0, 300);

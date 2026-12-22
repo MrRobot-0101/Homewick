@@ -19,6 +19,8 @@
  *   restore <.tar.gz or folder> [--ignore-manifest]
  *                                           Checks the backup first and changes nothing if it isn't complete, then
  *                                           swaps it in and keeps the replaced data (core/restore-files.ts).
+ *                                           Asks for the passphrase or recovery key of a protected backup, or reads
+ *                                           it from standard input when that is not a terminal.
  *
  * For whoever hosts the household (Homewick Cloud runs these inside the household's container), two commands
  * with machine-readable output (one JSON object on stdout; exit code 0 when it worked, 2 when refused):
@@ -57,7 +59,8 @@ function usage(): never {
                        --keep-displays) and sign everyone out. An admin then needs a recovery link.
   restore <.tar.gz or folder> [--ignore-manifest]
                        Restore a backup. Stop Homewick first. The backup is checked before anything is
-                       changed, and the data it replaces is kept.
+                       changed, and the data it replaces is kept. A backup protected with a passphrase asks for
+                       it (or for the recovery key).
 `);
   process.exit(1);
 }
@@ -102,6 +105,53 @@ function refuse(json: boolean, err: unknown): never {
   throw err;
 }
 
+/** Read a line without showing it. From a terminal, or the first line of whatever is piped in. Null: nothing to read. */
+async function readSecret(prompt: string): Promise<string | null> {
+  const { stdin, stdout } = process;
+  stdin.setEncoding('utf8');
+  if (!stdin.isTTY) {
+    let all = '';
+    for await (const chunk of stdin) all += chunk as string;
+    return all.split(/\r?\n/)[0] || null;
+  }
+  stdout.write(prompt);
+  stdin.setRawMode(true);
+  stdin.resume();
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      let typed = '';
+      const onData = (chunk: string) => {
+        for (const c of chunk) {
+          if (c === '\r' || c === '\n' || c === '\u0004') {
+            stdin.off('data', onData);
+            resolve(typed);
+            return;
+          }
+          if (c === '\u0003') {
+            stdin.off('data', onData);
+            reject(new RestoreRefused('Stopped.')); // Ctrl+C: the temporary folder is still removed
+            return;
+          }
+          if (c === '\u007f' || c === '\b') typed = [...typed].slice(0, -1).join('');
+          else if (c >= ' ') typed += c;
+        }
+      };
+      stdin.on('data', onData);
+    });
+  } finally {
+    stdin.setRawMode(false);
+    stdin.pause();
+    stdout.write('\n');
+  }
+}
+
+async function askPassphrase(wrong: boolean): Promise<string | null> {
+  // Piped in, there is one answer and no second go.
+  if (wrong && !process.stdin.isTTY) return null;
+  if (wrong) console.log("That didn't open it. Nothing has been changed. Try again.");
+  return readSecret('This backup is protected. Type its passphrase or its recovery key (it is not shown): ');
+}
+
 /** Before anything opens the database: there may not be one yet, or not one that works. */
 async function restore(args: string[]): Promise<void> {
   const opts = options(args);
@@ -113,7 +163,7 @@ async function restore(args: string[]): Promise<void> {
   }
   console.log(`Checking ${opts.text} before restoring it into ${config.dataDir} ...`);
   try {
-    const done = await restoreFiles({ source: opts.text, dataDir: config.dataDir, ignoreManifest: opts.flags.has('ignore-manifest'), allowDowngrade: config.allowDowngrade });
+    const done = await restoreFiles({ source: opts.text, dataDir: config.dataDir, ignoreManifest: opts.flags.has('ignore-manifest'), allowDowngrade: config.allowDowngrade, askPassphrase });
     for (const w of done.warnings) console.log(`Note: ${w}`);
     console.log(`Restored. Family members: ${done.members}. Photos: ${done.photos}.`);
     if (done.kept) console.log(`The data it replaced is in ${done.kept}. Delete that folder once Homewick is running and looks right.`);

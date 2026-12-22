@@ -9,6 +9,9 @@
  *      SQLite's integrity check and is not from a newer Homewick, and the manifest if there is one.
  *   3. Move the current data into `before-restore-<date>-<time>` and the checked copy into its place.
  *
+ * A backup protected with a passphrase (core/backup-protection.ts) is decrypted in that temporary folder, between
+ * steps 1 and 2, with the passphrase or recovery key the person types. After that it is like any other.
+ *
  * Until step 3 the current data is not touched, and step 3 only renames. Nothing is ever deleted except the
  * temporary folder: the person removes `before-restore-…` once they are happy, or restores it to go back.
  * Homewick's own backups inside the data folder stay where they are.
@@ -20,7 +23,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { appVersion, FILE_DIRS, verifyBackup } from './backup.js';
+import { appVersion, FILE_DIRS, listFiles, verifyBackup } from './backup.js';
+import { DamagedFile, decryptTo, ENC, readProtectedHeader, readProtection, unlock, type BackupKey } from './backup-protection.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
 import { BACKUP_NAME } from './restore.js';
 import { compareVersions, readVersionRecord } from './upgrade.js';
@@ -49,7 +53,14 @@ export interface RestoreFilesOptions {
   ignoreManifest?: boolean;
   /** HOMEWICK_ALLOW_DOWNGRADE: accept a database a newer version has used. */
   allowDowngrade?: boolean;
+  /**
+   * Asks for a protected backup's passphrase or recovery key: up to MAX_TRIES times, `wrong` from the second time on.
+   * Null: there is nobody to ask.
+   */
+  askPassphrase?: (wrong: boolean) => Promise<string | null>;
 }
+
+const MAX_TRIES = 3;
 
 const firstLine = (s: string) => s.trim().split('\n')[0]!.slice(0, 200);
 const LINK = "That backup has a link or a special file in it, so it isn't safe to restore";
@@ -95,9 +106,73 @@ async function refuseLinks(dir: string, rel = ''): Promise<void> {
   }
 }
 
-async function check(staging: string, opts: RestoreFilesOptions): Promise<Pick<FilesRestored, 'members' | 'photos' | 'warnings'>> {
-  await refuseLinks(staging);
+/** The key to a protected backup in `dir`, from the person restoring it. Null when the backup is not protected. */
+async function keyFor(dir: string, opts: RestoreFilesOptions): Promise<BackupKey | null> {
+  let header;
+  try {
+    header = await readProtectedHeader(dir);
+  } catch (err) {
+    throw new RestoreRefused(`That backup is protected with a passphrase, but ${(err as Error).message}.`);
+  }
+  if (!header) return null;
+  for (let i = 0; i < MAX_TRIES; i++) {
+    const typed = (await opts.askPassphrase?.(i > 0)) ?? null;
+    if (typed === null) {
+      if (i > 0) break;
+      throw new RestoreRefused('That backup is protected. Its passphrase or its recovery key is needed to restore it.');
+    }
+    const key = typed.trim() ? await unlock(header, typed).catch((err: Error) => Promise.reject(new RestoreRefused(`${err.message}.`))) : null;
+    if (key) return key;
+  }
+  throw new RestoreRefused("That isn't this backup's passphrase or recovery key. An older backup needs the one that was in use when it was made.");
+}
 
+/**
+ * Turn a protected backup in `staging` into an ordinary one, a file at a time so it takes little more room than the
+ * backup itself. Anything in it that is not encrypted did not come from Homewick, so it goes.
+ */
+async function decryptAll(staging: string, key: BackupKey, ignoreDamaged: boolean): Promise<string[]> {
+  const warnings: string[] = [];
+  const files = await listFiles(staging);
+  for (const f of files) if (!f.rel.endsWith(ENC)) await fsp.rm(f.abs);
+  for (const f of files.filter((x) => x.rel.endsWith(ENC))) {
+    const rel = f.rel.slice(0, -ENC.length);
+    const to = f.abs.slice(0, -ENC.length);
+    try {
+      await decryptTo(key, f.abs, to, rel);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new RestoreRefused(NO_ROOM);
+      if (!(err instanceof DamagedFile)) throw err;
+      // With --ignore-manifest a damaged photo or document is left out, as a missing one is in an ordinary backup.
+      if (!ignoreDamaged || rel === DB_FILE_NAME) throw new RestoreRefused(`That backup is damaged: ${err.message}. Choose another backup.`);
+      await fsp.rm(to, { force: true });
+      warnings.push(`${err.message}, so it was left out.`);
+    }
+    await fsp.rm(f.abs);
+  }
+  // Without its manifest nobody can tell whether any files are missing.
+  if (!ignoreDamaged && !fs.existsSync(path.join(staging, 'manifest.json'))) throw new RestoreRefused('That backup is incomplete: its manifest is missing. Choose another backup.');
+  return warnings;
+}
+
+/** Was the data that has just been replaced set to protect its backups, when the restored data is not? */
+function stoppedProtecting(kept: string | null, dataDir: string): boolean {
+  const isProtected = (dir: string): boolean => {
+    try {
+      const db = new Database(path.join(dir, DB_FILE_NAME), { readonly: true, fileMustExist: true });
+      try {
+        return readProtection(db) !== null;
+      } finally {
+        db.close();
+      }
+    } catch {
+      return false; // no database there, or one that can't be opened: perhaps why there is a restore
+    }
+  };
+  return kept !== null && isProtected(kept) && !isProtected(dataDir);
+}
+
+async function check(staging: string, opts: RestoreFilesOptions): Promise<Pick<FilesRestored, 'members' | 'photos' | 'warnings'>> {
   const manifest = fs.existsSync(path.join(staging, 'manifest.json'));
   if (manifest && !opts.ignoreManifest) {
     const verified = await verifyBackup(staging);
@@ -202,9 +277,17 @@ export async function restoreFiles(opts: RestoreFilesOptions): Promise<FilesRest
 
   const staging = fs.mkdtempSync(path.join(dataDir, '.restore-'));
   try {
+    // A folder can be asked about before it is copied: a wrong passphrase is then known at once.
+    let key = st.isDirectory() ? await keyFor(source, opts) : null;
     await unpack(source, st.isDirectory(), staging);
+    await refuseLinks(staging);
+    if (!st.isDirectory()) key = await keyFor(staging, opts);
+    const damaged = key ? await decryptAll(staging, key, Boolean(opts.ignoreManifest)) : [];
     const found = await check(staging, opts);
-    return { kept: swap(dataDir, staging), ...found };
+    const kept = swap(dataDir, staging);
+    const warnings = [...damaged, ...found.warnings];
+    if (stoppedProtecting(kept, dataDir)) warnings.push('This backup is from before backups were protected with a passphrase, so new ones will not be. Set it again in Settings → Backups.');
+    return { ...found, kept, warnings };
   } finally {
     await fsp.rm(staging, { recursive: true, force: true });
   }

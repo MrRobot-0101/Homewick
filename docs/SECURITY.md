@@ -236,6 +236,12 @@ so make a recovery link for an admin there; they then approve everyone else's
 devices. Restoring is done on the server (docs/BACKUP.md), never through the
 web.
 
+Losing a backup: a backup holds everything, including keys and scrambled PINs
+that can be guessed offline, unless an admin has set a passphrase for backups
+([BACKUP.md](BACKUP.md#protecting-backups-with-a-passphrase)). What to change
+afterwards is in
+[If a backup is lost or stolen](BACKUP.md#if-a-backup-is-lost-or-stolen).
+
 When no admin has a trusted device (for example after the update below, if no
 admin was signed in anywhere), the server says so in its log every time it
 starts, with the command to run.

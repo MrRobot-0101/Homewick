@@ -29,6 +29,11 @@ export interface BackupRun {
   weekly: boolean;
   /** What it is for, in plain words, when it is not an ordinary backup: "Before updating to 0.5". */
   label?: string | null;
+  /**
+   * `yes`: protected with the passphrase in use now. `earlier`: protected with one that has since been changed or
+   * switched off, so only that passphrase or its recovery key opens it. `no` (or not there): an ordinary backup.
+   */
+  protection?: 'no' | 'yes' | 'earlier';
 }
 
 export interface RestoreTest {
@@ -74,6 +79,34 @@ export interface BackupOverview {
   included: { what: string; detail: string }[];
   /** Homewick Cloud: backups are run by Homewick Cloud and can be restored here. Null when self-hosted. */
   managed: ManagedBackups | null;
+  /** Self-hosted: whether new backups are protected with a passphrase, and since when. Null on Homewick Cloud. */
+  protection?: { on: boolean; since: IsoDateTime | null } | null;
+}
+
+/** The shortest passphrase that protects a backup, in characters. */
+export const BACKUP_PASSPHRASE_MIN = 12;
+export const BACKUP_PASSPHRASE_MAX = 200;
+
+/** Why this can't be a backup's passphrase, in plain words, or null when it can. */
+export function backupPassphraseProblem(passphrase: string): string | null {
+  const p = passphrase.trim();
+  if (p.length < BACKUP_PASSPHRASE_MIN) return `Use at least ${BACKUP_PASSPHRASE_MIN} characters. Four or five words nobody would guess work well.`;
+  if (p.length > BACKUP_PASSPHRASE_MAX) return `Use ${BACKUP_PASSPHRASE_MAX} characters or fewer.`;
+  // Whoever finds the disk can try as many guesses as they like: numbers alone, or a few letters over and over, fall quickly.
+  if (/^[\d\s]+$/.test(p)) return 'Use words as well as numbers.';
+  if (new Set(p.toLowerCase()).size < 5) return 'That is too easy to guess. Use four or five different words.';
+  return null;
+}
+
+/** `POST /api/admin/backups/protection`: protect new backups with this passphrase. Confirmed with the admin's PIN. */
+export interface BackupProtectionInput {
+  passphrase: string;
+  parentPin?: string;
+}
+/** The recovery key is in this answer only: Homewick does not keep it. */
+export interface BackupProtectionSet {
+  recoveryKey: string;
+  overview: BackupOverview;
 }
 
 /** A restore of a household from one of its local backups (Homewick Cloud only). */
