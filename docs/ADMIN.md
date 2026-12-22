@@ -262,7 +262,8 @@ once saved, other members see a blank and admins see a mask.
 backup in the list has one of two buttons:
 
 - **Restore**, if the server is set up for it: confirm with your PIN. Homewick
-  checks the backup, restarts and restores it, and everyone signs in again.
+  checks the backup, restarts and restores it, and everyone signs in again. For a
+  protected backup, type its passphrase or recovery key first.
 - **How to restore** shows the exact commands to run on the server instead.
 
 Either way the backup is checked first, and the data it replaces is kept. How to
@@ -315,6 +316,7 @@ boiler service done · 2 hours ago", with what changed. Filter by area or
 person. Each person only sees lines about things they're allowed to see.
 Sign-ins, failed PINs, device sign-outs and exports are for admins only. So
 are the lines for important admin changes: switching nightly backups off or on,
+restoring a backup, setting, changing or removing the backup passphrase,
 changing which areas a wall display may show, disconnecting Home Assistant, and
 adding, changing or removing the AI service Ember uses.
 

@@ -29,7 +29,7 @@ by the server on every request; the app only explains it.
 | Security settings (children's PINs required) | yes, with PIN | no | no | no |
 | See, copy, reset or switch off calendar feed addresses | yes (changes with PIN), every plan | no | no | no |
 | Download the household export | yes, with PIN | no | no | no |
-| Switch nightly backups off, or let a wall display show more areas | yes, with PIN | no | no | no |
+| Switch nightly backups off, restore a backup, set or remove the backup passphrase, or let a wall display show more areas | yes, with PIN | no | no | no |
 | Disconnect Home Assistant | yes; with PIN if its set-up is deleted too | no | no | no |
 | Add, change or remove the AI service Ember uses | yes | no | no | no |
 | Change or remove their own PIN | with current PIN | with current PIN | with current PIN | — |
@@ -42,7 +42,8 @@ cannot be used to let a new device in or add a person. Approving a device never
 creates a person, and adding a person never approves a device: they are
 separate decisions.
 
-Changes to nightly backups being on or off, the areas a wall display may show,
+Changes to nightly backups being on or off or protected with a passphrase, restoring a
+backup from Settings, the areas a wall display may show,
 the Home Assistant connection being removed and the AI service are recorded in
 the activity log (admins only), with who made them. Keys and tokens are never
 recorded. When nightly backups are switched off, the other admins also get a
@@ -303,7 +304,8 @@ Restoring is done on the server (docs/BACKUP.md). It can also be done from
 **Settings → Backups** if whoever runs the server switches that on
 (`HOMEWICK_RESTORE_IN_APP=1`): a family admin, on a trusted device and never on a
 wall display, confirms with their PIN. It takes only the backups Homewick made
-itself, by name. Nothing can be uploaded. It allows three a day, and keeps
+itself, by name. Nothing can be uploaded. A protected backup also needs its passphrase
+or recovery key, which is never stored. It allows three a day, and keeps
 everyone's PIN and role, the trusted devices and the wall displays as they are now.
 Someone removed from the household since the backup comes back without a PIN.
 

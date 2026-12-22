@@ -202,10 +202,14 @@ Homewick can no longer test them.
 **Switching it off** makes new backups readable again. The protected ones still
 need their passphrase or recovery key.
 
-**Restoring a backup brings back the setting it was made with.** New backups then
+**Restoring from Settings asks for the backup's passphrase or recovery key** and
+leaves this setting as it is now: new backups go on using the passphrase you use
+today.
+
+**The restore command brings back the setting the backup was made with.** New backups then
 use the passphrase and recovery key from that time, even if you have changed them
 or switched protection off since. Or they are not protected, if they were not
-then. The restore command says when this has changed. Put it right in **Settings →
+then. The command says when this has changed. Put it right in **Settings →
 Backups** straight away, above all if the old passphrase was lost or someone else
 knows it.
 
@@ -241,6 +245,10 @@ signs in again.
   name. To go back to it, use the commands below with that folder as the backup.
   Homewick deletes it after the 7 days. Every restore keeps its own, so several in a
   week take up more room.
+- If the backup is [protected](#protecting-backups-with-a-passphrase), the page asks
+  for its passphrase or its recovery key first. A wrong one changes nothing. Homewick
+  then puts a readable copy inside the data folder, never on the backup disk, and
+  removes it once the restore is done. It never writes down what you typed.
 - If the backup is damaged or incomplete, comes from a newer Homewick, or there is
   no room for it beside the data you have, nothing is changed and the page says why.
 - It can't be used if the photos or documents are on another disk than the rest of the
@@ -693,8 +701,9 @@ sudo env DATA_DIR=/var/lib/homewick/data node --import tsx src/cli.ts restore /v
 - Everything is as it was when the backup was taken. Anything added since then
   is gone.
 - If you [protect backups with a passphrase](#protecting-backups-with-a-passphrase),
-  new ones use the passphrase that was in use when this backup was made, not one
-  you set later. Change it in **Settings → Backups** if you need to.
+  and you used the restore command, new ones use the passphrase that was in use when
+  this backup was made, not one you set later. Change it in **Settings → Backups** if
+  you need to.
 - Phones and wall displays that were signed in when the backup was taken are
   still signed in. Anyone added or invited after the backup needs inviting
   again.

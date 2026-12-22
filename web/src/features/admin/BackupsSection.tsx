@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, CircleAlert, CircleCheck, CircleMinus, Copy, FolderOpen, HardDrive, History, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { BackupOverview, BackupRestore, BackupRun, BackupSettingsInput, HomeRestore } from '@homewick/shared';
-import { api } from '../../lib/api';
-import { Button, Field, LoadingBlock, Modal, Select, Switch, TextInput, toast, toastError } from '../../ui';
+import { api, ApiRequestError } from '../../lib/api';
+import { Button, Checkbox, Field, LoadingBlock, Modal, Select, Switch, TextInput, toast, toastError } from '../../ui';
 import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
 import { SettingsSection } from '../settings/SettingsSection';
 import { copyText, ErrorNote, Notice, Panel, Pill, type Tone } from '../settings/components';
@@ -237,8 +237,10 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
   const m = o.managed;
   const { restoresPerDay, restoresUsed } = (m ?? o.homeRestore)!;
   const left = Math.max(0, restoresPerDay - restoresUsed);
+  const locked = isProtected(b);
+  const [asking, setAsking] = useState(false);
   const restore = useMutation({
-    mutationFn: () =>
+    mutationFn: (passphrase?: string) =>
       withParentPin(
         {
           title: `Restore the backup from ${whenText(b.startedAt)}?`,
@@ -254,19 +256,53 @@ function RestoreButton({ b, o }: { b: BackupRun; o: BackupOverview }) {
             </div>
           ),
         },
-        (parentPin) => api.post<{ restore: BackupRestore }>('/api/admin/backups/restore', { name: b.name, parentPin }),
+        (parentPin) => api.post<{ restore: BackupRestore }>('/api/admin/backups/restore', { name: b.name, parentPin, ...(passphrase !== undefined && { passphrase }) }),
       ),
     onSuccess: (done) => {
       if (done === null) return;
+      setAsking(false);
       toast('Restoring. Homewick is restarting…', 'success');
       void qc.invalidateQueries({ queryKey: KEY });
     },
-    onError: toastError,
+    onError: (err) => (wrongPassphrase(err) ? undefined : toastError(err)),
   });
   return (
-    <Button size="sm" icon={<History size={16} />} disabled={Boolean(o.running) || left === 0} loading={restore.isPending} onClick={() => restore.mutate()}>
-      Restore
-    </Button>
+    <>
+      <Button size="sm" icon={<History size={16} />} disabled={Boolean(o.running) || left === 0} loading={restore.isPending} onClick={() => (locked ? setAsking(true) : restore.mutate(undefined))}>
+        Restore
+      </Button>
+      {asking && <OpenBackup b={b} busy={restore.isPending} error={wrongPassphrase(restore.error)} onOpen={(typed) => restore.mutate(typed)} onClose={() => setAsking(false)} />}
+    </>
+  );
+}
+
+const isProtected = (b: BackupRun): boolean => b.protection === 'yes' || b.protection === 'earlier';
+const wrongPassphrase = (err: unknown): string | null => (err instanceof ApiRequestError && (err.code === 'wrong_passphrase' || err.code === 'passphrase_required') ? err.message : null);
+
+/** A protected backup: its passphrase or recovery key, before the PIN. It stays up, with what went wrong, until it is the right one. */
+function OpenBackup({ b, busy, error, onOpen, onClose }: { b: BackupRun; busy: boolean; error: string | null; onOpen: (typed: string) => void; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [shown, setShown] = useState(false);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (typed.trim()) onOpen(typed);
+  };
+  return (
+    <Modal open onClose={onClose} title={`Restore the backup from ${whenText(b.startedAt)}`}>
+      <form className="set-form" onSubmit={submit}>
+        <p className="adm-msg">
+          This backup is protected. {b.protection === 'earlier' ? 'It needs the passphrase or recovery key that was in use when it was made, not today’s.' : 'It needs its passphrase or its recovery key.'}
+        </p>
+        <Field label="Passphrase or recovery key" error={busy ? null : error}>
+          <TextInput type={shown ? 'text' : 'password'} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </Field>
+        <Checkbox checked={shown} onChange={setShown} label="Show what I type" />
+        <p className="adm-help">New backups go on being protected as they are now. Opening a backup with many photos can take a few minutes.</p>
+        <Button type="submit" variant="primary" block disabled={!typed.trim()} loading={busy}>
+          Continue
+        </Button>
+      </form>
+    </Modal>
   );
 }
 
@@ -287,6 +323,11 @@ function RestoreByHand({ b, home }: { b: BackupRun; home: HomeRestore }) {
               : 'Run these on the computer that runs Homewick.'}{' '}
             The backup is checked before anything changes, and the data it replaces is kept.
           </p>
+          {isProtected(b) && (
+            <p>
+              This backup is protected, so the restore command asks for {b.protection === 'earlier' ? 'the passphrase or recovery key that was in use when it was made' : 'its passphrase or recovery key'}.{b.protection === 'earlier' && ' New backups then use that one again, until you change it here.'}
+            </p>
+          )}
           <pre className="adm-command" tabIndex={0} aria-label="Commands">
             {command}
           </pre>

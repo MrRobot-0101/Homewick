@@ -165,7 +165,7 @@ function RecoverySheet({ recoveryKey }: { recoveryKey: string }) {
       <h1>Homewick backup recovery key</h1>
       <p>Made {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. It opens backups made from then on, until the passphrase is next changed.</p>
       <p className="adm-print__key">{recoveryKey}</p>
-      <p>To restore a backup, run Homewick’s restore command on the server and type this key when it asks for the passphrase. The steps are in docs/BACKUP.md, which comes with Homewick.</p>
+      <p>To restore a backup, choose it in Settings → Backups, or run Homewick’s restore command on the server, and type this key when it asks for the passphrase. The steps are in docs/BACKUP.md, which comes with Homewick.</p>
       <p>The letters I, L, O and U are never used. Capitals and dashes don’t matter.</p>
       <p>Keep this page somewhere safe, away from the server and the backup disk. Anyone with this key and a backup can read everything in it.</p>
     </div>,
