@@ -67,6 +67,15 @@ If anything fails, stop and look. Until step 4 nobody can download the new versi
   Fix the problem and release a new version number.
 - **Do not publish from a one-off workflow or from your own computer.** It skips every check above.
 
+After a stable release, update the website's public `version.json`. Homes that chose to hear about new versions read it
+(`server/src/core/update-check.ts`), and are told nothing until it changes:
+
+- `applicationVersion`: the version just released, for example `0.9.12`. Never a pre-release.
+- `security`: `true` if that version fixes a security problem, otherwise `false`.
+- `securityVersion`: the newest version that fixed one. Keep it when a later release fixes none, so homes several
+  versions behind are still told.
+- `summary`: one or two plain sentences about what changed (up to 300 characters).
+
 You can check an image yourself, before a release or after a change to the `Dockerfile`:
 
 ```sh

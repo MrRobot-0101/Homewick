@@ -31,6 +31,7 @@ import { PHONE_QUERY, slotId, TodayGlance, useMediaQuery } from './TodayGlance';
 import { TripCard } from './TripCard';
 import { WeatherStrip } from './WeatherStrip';
 import { FinishSettingUpCard } from '../onboarding/FinishSettingUpCard';
+import { AvailableUpdateCard } from '../admin/AvailableUpdateCard';
 import { UpdateNoticeCard } from '../admin/UpdateNoticeCard';
 import { AppNudge } from '../notifications/AppNudge';
 import './home.css';
@@ -123,6 +124,9 @@ export default function HomePage() {
       </div>
       <Safe>
         <UpdateNoticeCard />
+      </Safe>
+      <Safe>
+        <AvailableUpdateCard />
       </Safe>
       <Safe>
         <FinishSettingUpCard />

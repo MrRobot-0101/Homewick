@@ -20,6 +20,12 @@ docs              This file + setup guides
 - No secrets, no telemetry, and no calls to third-party hosts other than the
   ones a feature documents. Make `fetch` injectable or mocked in tests, and
   never let a failed fetch crash a request.
+- A self-hosted server contacts Homewick's own website for one thing only, and
+  only after an admin has said yes: reading the public version file to see
+  whether a newer version is out (`server/src/core/update-check.ts`). At most
+  once a day, with nothing about the household or its version in the request.
+  Never on Homewick Cloud or in the demo. Do not add anything to that request,
+  and do not switch it on for people.
 - UK-first defaults (Europe/London, °C, bank holidays from gov.uk) but nothing
   hard-coded that settings already expose.
 

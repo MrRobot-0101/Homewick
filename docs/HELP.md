@@ -99,6 +99,9 @@ coming up from the other areas.
   below.
 - **Admins** may see a **Finish setting up** card. It goes once every step is
   done or skipped, or you can hide it; the guide stays in Settings.
+- **Admins** of a self-hosted Homewick are asked once whether they want to know
+  about new versions. If one says yes, admins see a card here when a new version
+  or a security fix is out. Closing the card hides it for you until the next one.
 
 ## No signal? Changes wait on your phone
 

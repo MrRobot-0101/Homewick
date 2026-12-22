@@ -20,6 +20,7 @@ does, how to set it up, and exactly what is sent.
 - [Looking up a car (DVLA)](#looking-up-a-car-dvla)
 - [Half-hourly charging prices (Octopus Agile)](#half-hourly-charging-prices-octopus-agile)
 - [Importing a recipe from a web page](#importing-a-recipe-from-a-web-page)
+- [Looking for new versions](#looking-for-new-versions)
 - [Passport and travel checks](#passport-and-travel-checks)
 - [Location and privacy](#location-and-privacy)
 - [Running with no outside connections at all](#running-with-no-outside-connections-at-all)
@@ -42,6 +43,7 @@ does, how to set it up, and exactly what is sent.
 | Filling in a car's details from its registration | Optional — a key from the DVLA | DVLA Vehicle Enquiry Service | Free |
 | Cheapest time to charge an electric car | Only if you choose a half-hourly tariff | Octopus Energy's public price list | Free |
 | Importing a recipe | No — only when someone pastes an address | The recipe website you paste | Free |
+| Looking for new versions of Homewick | Yes — an admin says yes (self-hosted only) | Homewick's website, homewick.app | Free |
 
 Events, deal feeds and Google Calendar are set up under
 **Settings → Integrations** (Ember's AI providers under **Settings → Ember AI**), which only family admins can open. Bin days from
@@ -1149,6 +1151,29 @@ network — and nothing about your family is sent. Some sites block automatic
 fetching; then type the recipe in or paste it as text.
 **Not yet tried against real recipe websites.**
 
+## Looking for new versions
+
+Homewick can tell admins when a new version, or a security fix, is out. **It is off until an admin says yes.** Admins
+are asked once, on Today. The first answer counts for the household, and nobody is asked again. Change it any time with
+**Settings → About Homewick → Tell admins about new versions**.
+
+While it is on:
+
+- **What is read:** one small public file, `https://homewick.app/version.json`. At most once a day, at a time that
+  moves by up to four hours each day. After a failed try, Homewick waits for the next day.
+- **What is sent:** an ordinary request for that file, which says it comes from Homewick and is the same from every
+  home. Nothing about your household, no ID, no cookie, and not the version you run. Your server compares the versions itself. The website sees your internet address and the
+  time of the request, as any website does.
+- **What comes back** is treated as plain text. Homewick only accepts a released version number, never offers a
+  pre-release, and does not follow a redirect. The links and the command on the card are Homewick's own.
+- **Who sees it:** family admins only, on Today and in Settings. Never children, other grown-ups or wall displays.
+- **It never updates anything.** You run the command when it suits you.
+
+The card says whether the update is a security fix. If the website does not say, the card says to look at what's new.
+The website can be a little behind a release, so finding nothing newer does not prove there is nothing newer.
+
+On Homewick Cloud, updates are done for you, so this does not exist there. The demo never looks either.
+
 ## Passport and travel checks
 
 Trips can check passport expiry against the destination's entry rule. The rules
@@ -1245,6 +1270,7 @@ the phone's own settings.
 ## Running with no outside connections at all
 
 Homewick is perfectly usable on a network with no internet access.
+It then cannot look for new versions of itself, if you had switched that on.
 An admin can also switch off any outside data provider individually under
 **Settings → Integrations → Data providers**. The calendar,
 lists, chores, photos, bins, renewals, the wall display and Ember's rule-based

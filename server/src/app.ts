@@ -4,6 +4,7 @@ import { createRegistry, registerRegistry } from './core/registry.js';
 import { healthMigrations, registerHealth } from './core/health.js';
 import { appVersion, backupDirFor, backupMigrations, registerBackup } from './core/backup.js';
 import { prepareStartup, recordStartup, registerUpdateNotice, type PreparedStartup } from './core/upgrade.js';
+import { registerUpdateCheck } from './core/update-check.js';
 import { applyPendingRestore, finishRestore, revertRestore } from './core/restore.js';
 import { registerExport } from './core/export.js';
 import { onboardingMigrations, registerOnboarding } from './core/onboarding.js';
@@ -303,6 +304,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   registerHealth(app);
   registerBackup(app);
   registerUpdateNotice(app);
+  registerUpdateCheck(app);
   registerExport(app);
   registerOnboarding(app);
   // Activity log, recently deleted and search exist before any module registers.

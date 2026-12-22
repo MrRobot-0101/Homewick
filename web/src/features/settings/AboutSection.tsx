@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { homewickNative } from '../../native';
 import { confirmDialog, Logo } from '../../ui';
+import { UpdateCheckSettings } from '../admin/UpdateCheckSettings';
 import { SettingsSection } from './SettingsSection';
 import { CopyLink, Notice, Panel, Pill } from './components';
 import { ROLE_LABEL } from './ProfileSection';
@@ -112,6 +113,8 @@ export function AboutSection() {
           </dl>
         </Panel>
       </SettingsSection>
+
+      {isAdmin && <UpdateCheckSettings />}
 
       <ThisApp />
 

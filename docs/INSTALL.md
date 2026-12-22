@@ -526,6 +526,15 @@ backups: keep your own copy of them.
 
 Read [CHANGELOG.md](../CHANGELOG.md) for what changes.
 
+**Hearing about new versions.** Only the newest version gets security fixes, so it helps to be told. Either or both:
+
+- **By email, from GitHub.** Sign in to GitHub, open the [Homewick page](https://github.com/MrRobot-0101/Homewick),
+  then **Watch → Custom → Releases → Apply**. GitHub emails you about each release. Homewick is not involved.
+- **In Homewick.** Switch on **Settings → About Homewick → Tell admins about new versions**. Admins are also asked
+  once, on Today. It is off until an admin says yes. Admins then see a card on Today when a new version is out, with
+  the command to run. What is sent is in
+  [Looking for new versions](INTEGRATIONS.md#looking-for-new-versions).
+
 **Installed before 0.8.7?** Nothing needs renaming. In a `compose.yaml` from before 0.8.7 the service is called
 `hearth` rather than `homewick`: use that name in the commands on this page. With the Node.js route, the
 older guide used `/opt/hearth`, `/var/lib/hearth`, the user `hearth` and the service `hearth`: use those. The

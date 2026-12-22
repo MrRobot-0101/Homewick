@@ -159,6 +159,9 @@ in Chrome, then menu → **Add to Home screen** → **Install**. On iPhone or iP
 docker compose pull && docker compose up -d
 ```
 
+Homewick can tell admins when there is a new version or a security fix. It asks once, on Today, and stays off unless
+you say yes (see [Privacy](#privacy)).
+
 `latest` always points at the newest stable release; test versions (pre-releases such as `1.0.0-beta.1`) are
 never installed unless you name them. Docker keeps the old versions; to free the space, see
 [Removing old versions](docs/INSTALL.md#removing-old-versions). To stay on one release, put `HOMEWICK_TAG=0.9.7` in `.env`. Before it changes the database, Homewick makes and verifies a backup, and if that fails it does not
@@ -195,9 +198,12 @@ Details, and exactly what each one sends, are in [docs/INTEGRATIONS.md](docs/INT
 ## Privacy
 
 When you host Homewick yourself, your calendar, lists, photos and locations are stored on your own server. There
-is no telemetry and no analytics. A Plus licence is checked on your own server, which never contacts Homewick. If
-you start a trial or buy Plus, your browser opens Homewick's licence site, and that site is given your
+is no telemetry and no analytics. A Plus licence is checked on your own server, which never contacts Homewick about
+it. If you start a trial or buy Plus, your browser opens Homewick's licence site, and that site is given your
 installation's ID.
+
+Your server contacts Homewick for one thing, and only if an admin says yes: looking for a new version. See the
+list below.
 
 Some things do leave your server:
 
@@ -205,6 +211,10 @@ Some things do leave your server:
   looking up a place by name, bank holidays, and notifications to phones, which travel through your browser
   maker's push service (Google, Mozilla, Apple or Microsoft). An admin can switch each data provider off in
   **Settings → Integrations → Data providers**.
+- **Looking for new versions, if you switch it on.** At most once a day, your server reads one small public file
+  from homewick.app. It sends nothing about your household, not even the version you run. The website sees your
+  internet address, as any website does. It is off until an admin says yes, and can be switched off in
+  **Settings → About Homewick**.
 - **Google Calendar sync, if you connect it.** The events you choose to sync are copied to Google: title, notes,
   location, times and repeats. Events are read from the Google calendars you tick.
 - **Ember with an AI provider, if you add one.** What you ask, and the household information needed to answer,
