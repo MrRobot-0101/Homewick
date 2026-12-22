@@ -62,7 +62,8 @@ your server, and adds a few things a browser can't do.
   is closed, the phone is offline, or the server is switched off. The copy is
   refreshed each time you open the app, every 15 minutes while it is open, and
   straight after anything changes.
-- **Buttons on reminders.** Some reminders (a chore, a feed, a dose) carry a
+- **Buttons on reminders.** The bin night reminder, and the chore reminder when
+  you have just one that day, carry a
   button such as **Done**. On Android a button always opens Homewick for a
   moment: pressing it starts the app, which then tells the server and does not
   take you to another page. If the server cannot be reached the press is kept

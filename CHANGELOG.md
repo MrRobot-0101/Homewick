@@ -10,7 +10,7 @@
 - **iPhones and iPads.** They cannot show buttons. Tap the notification and Homewick opens with a small bar holding the same button. A reminder dealt with elsewhere is cleared when you open Homewick or when the next notification arrives, because an iPhone cannot take one away quietly.
 - **Another phone with Homewick closed** may briefly keep a quiet "Done by Sam" note, in place of the reminder, when that reminder was the only Homewick notification showing. It goes when Homewick is opened or the next notification arrives.
 - **A switch for the buttons.** **Settings → Notifications → Buttons on notifications**. Anyone holding your phone can press a button, so you may want them off on a phone that is left lying about. Reminders still clear themselves, and the same buttons stay in the app.
-- **The Android app** shows the same buttons; pressing one opens Homewick for a moment. A press made with no connection is kept and sent the next time the app syncs that day. A reminder dealt with elsewhere is removed the next time the app is open and syncs.
+- **The Android app** has the button on its bin and single-chore reminders; pressing one opens Homewick for a moment. A press made with no connection is kept and sent the next time the app syncs that day. A reminder dealt with elsewhere is removed the next time the app is open and syncs.
 - **If a button cannot be pressed** (no connection, or someone got there first) the notification says so, and a plain tap opens the app at the right place.
 
 ## 0.9.9

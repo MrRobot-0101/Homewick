@@ -215,8 +215,10 @@ job. The full list and the rules are in [HELP.md](HELP.md#notifications-buttons-
   on notifications**. Anyone holding your phone can press a button, so you may
   want them off on a shared or unlocked device. Notifications still clear
   themselves.
-- **The Android app** (beta) shows the same buttons, but pressing one briefly
-  opens Homewick. See [ANDROID.md](ANDROID.md).
+- **The Android app** (beta) has the button on its bin and single-chore
+  reminders, and pressing one briefly opens Homewick. Medicine, pet and other
+  reminders do not reach it while it is closed; Homewick installed from Chrome
+  gets them all. See [ANDROID.md](ANDROID.md).
 
 ## Sharing photos from the gallery
 
