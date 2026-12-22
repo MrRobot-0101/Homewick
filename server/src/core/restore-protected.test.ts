@@ -3,6 +3,7 @@
  * recovery key, a wrong one changes nothing, nothing readable is ever left on the backup disk, what was typed is
  * never written down, and a power cut at any moment loses nothing.
  */
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +17,7 @@ import { cookieFrom, TEST_PIN } from '../test/helpers.js';
 import { backupControl, scanBackups } from './backup.js';
 import { PROTECTION_KEY, readProtectedHeader, readProtection, unlock } from './backup-protection.js';
 import { applyPendingRestore, openProtected, readHistory, restoreRoot, stageRestore, undoInterruptedRestore } from './restore.js';
+import { restoreFiles, RestoreRefused, undoInterruptedSwap } from './restore-files.js';
 import { VERSION_KEY } from './upgrade.js';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 120_000 });
@@ -293,6 +295,37 @@ describe('a protected backup that is damaged or tampered with', () => {
     expect((app.db.prepare('SELECT name FROM members').get() as { name: string }).name).toBe('Now');
   });
 
+  it('is refused by the restore command too, as a folder and as a .tar.gz: the data stays exactly as it was', async () => {
+    const dataDir = copyOf(live);
+    const before = snapshot(dataDir, /^$/);
+    const restore = (source: string) => restoreFiles({ source, dataDir, askPassphrase: async (wrong) => (wrong ? null : FIRST) });
+    const pack = (dir: string) => {
+      const file = path.join(folder(), 'backup.tar.gz');
+      expect(spawnSync('tar', ['-czf', file, '-C', dir, '.']).status).toBe(0);
+      return file;
+    };
+    for (const [what, damage] of Object.entries(DAMAGE)) {
+      const dir = copyOf(path.join(backups, first.name));
+      damage(dir);
+      for (const source of [dir, pack(dir)]) {
+        await expect(restore(source), what).rejects.toThrow(RestoreRefused);
+        expect(snapshot(dataDir, /^$/), what).toEqual(before);
+      }
+    }
+    // The archive itself: cut short, and with a few bytes changed.
+    const whole = pack(path.join(backups, first.name));
+    const short = path.join(folder(), 'short.tar.gz');
+    fs.writeFileSync(short, fs.readFileSync(whole).subarray(0, Math.floor(fs.statSync(whole).size * 0.6)));
+    const changed = path.join(folder(), 'changed.tar.gz');
+    fs.copyFileSync(whole, changed);
+    flip(changed, Math.floor(fs.statSync(whole).size / 2));
+    for (const source of [short, changed]) {
+      await expect(restore(source)).rejects.toThrow(RestoreRefused);
+      expect(snapshot(dataDir, /^$/)).toEqual(before);
+    }
+    expect((await restore(whole)).kept).not.toBeNull();
+  });
+
   it('is refused when there is no room, before anything is written', async () => {
     const dataDir = copyOf(live);
     vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 100, bsize: 4096 } as fs.StatsFs);
@@ -377,6 +410,25 @@ describe('when the power fails', () => {
       expect(snapshot(dataDir), String(at)).toEqual(before);
       if (fs.existsSync(restoreRoot(dataDir))) expect(fs.readdirSync(restoreRoot(dataDir)), String(at)).toEqual([]);
     }
+  });
+
+  it('at any moment of the restore command, the next start finds the old data or the new, never a mixture', async () => {
+    const goal = copyOf(live);
+    await restoreFiles({ source: path.join(backups, first.name), dataDir: goal, askPassphrase: async () => FIRST });
+    const mine = /^(\.restore-|before-restore-)/;
+    const [before, after] = [snapshot(live, mine), snapshot(goal, mine)];
+    const disk = snapshot(backups);
+    const ends = new Set<string>();
+    for (let at = 0, cut = true; cut; at++) {
+      const dataDir = copyOf(live);
+      cut = await cutPowerAt(at, () => restoreFiles({ source: path.join(backups, first.name), dataDir, askPassphrase: async () => FIRST }));
+      undoInterruptedSwap(dataDir, log);
+      const now = snapshot(dataDir, mine);
+      ends.add(now[PHOTO] === before[PHOTO] ? 'old' : 'new');
+      expect(now, `power cut at ${at}`).toEqual(now[PHOTO] === before[PHOTO] ? before : after);
+    }
+    expect([...ends].sort()).toEqual(['new', 'old']);
+    expect(snapshot(backups)).toEqual(disk);
   });
 
   it('at any moment of the restore, the household is put back and no decrypted copy stays', async () => {

@@ -72,6 +72,23 @@ describe('important admin changes', () => {
     });
   });
 
+  it('to the backup passphrase are recorded for admins, without the passphrase or the recovery key', async () => {
+    const PROTECTION = '/api/admin/backups/protection';
+    const words = ['copper kettle windy harbour', 'violet ladder morning ferry'];
+    const keys: string[] = [];
+    expect((await t.api('POST', PROTECTION, { passphrase: words[0], parentPin: WRONG })).status).toBe(401);
+    await t.api('POST', `${PROTECTION}/off`, { parentPin: TEST_PIN }); // nothing to switch off
+    for (const passphrase of words) keys.push((await t.api<{ recoveryKey: string }>('POST', PROTECTION, { passphrase, parentPin: TEST_PIN })).body.recoveryKey);
+    await t.api('POST', `${PROTECTION}/off`, { parentPin: TEST_PIN });
+    const lines = await log('backup-passphrase-on', 'backup-passphrase-changed', 'backup-passphrase-off');
+    expect(lines.map((e) => e.summary)).toEqual(['Stopped protecting backups with a passphrase', 'Changed the passphrase that protects backups', 'Started protecting backups with a passphrase']);
+    for (const e of lines) expect(e).toMatchObject({ memberId: t.admin.id, url: '/settings/backups' });
+    const kept = JSON.stringify(t.app.db.prepare('SELECT * FROM platform_activity').all());
+    for (const secret of [...words, ...keys, TEST_PIN]) expect(kept).not.toContain(secret);
+    const sam = await t.addMember({ name: 'Sam', role: 'adult' });
+    expect(JSON.stringify(await as(sam.cookie, '/api/activity?limit=100'))).not.toContain('passphrase');
+  });
+
   describe('a wall display’s areas', () => {
     let id: string;
     const patch = (body: unknown) => t.api<DisplayLink & { error?: string }>('PATCH', `/api/auth/display-links/${id}`, body);
