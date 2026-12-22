@@ -427,6 +427,9 @@ long as it:
   (these are long-lived live streams);
 - allows large uploads — photos can be up to 40 MB each.
 
+Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies
+such as Caddy and nginx see that and pass them on as they are.
+
 ## Setting PUBLIC_URL
 
 `PUBLIC_URL` is the address the family uses to reach Homewick, with no slash on
