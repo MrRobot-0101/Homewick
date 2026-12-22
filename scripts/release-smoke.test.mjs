@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { findPrevious, labelProblem, packageVersion } from './release-smoke.mjs';
+import { findPrevious, labelProblem, LIMITS, packageVersion } from './release-smoke.mjs';
 
 // What a household does with a running image needs Docker, so it is not tested here: the release workflow runs it.
 
@@ -43,6 +43,15 @@ describe('what the image says about itself', () => {
     assert.equal(packageVersion('1.0'), '1.0.0');
     assert.equal(packageVersion('1.0.1'), '1.0.1');
     assert.equal(packageVersion('1.0.0-rc.1'), '1.0.0-rc.1');
+  });
+});
+
+describe('the limits on the container', () => {
+  it('are the ones compose.yaml sets', () => {
+    const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+    const list = (key) => (new RegExp(`^    ${key}: \\[(.*)\\]$`, 'm').exec(compose)?.[1] ?? '').split(', ');
+    const pids = /^    pids_limit: (\d+)$/m.exec(compose)?.[1];
+    assert.deepEqual(LIMITS, [...list('cap_drop').flatMap((c) => ['--cap-drop', c]), ...list('cap_add').flatMap((c) => ['--cap-add', c]), '--pids-limit', pids]);
   });
 });
 
@@ -94,6 +103,8 @@ else console.log('ok');
         assert.equal(call[call.indexOf('--platform') + 1], 'linux/arm64', name);
         assert.ok(call.includes(image), name);
       }
+      const run = calls.find((c) => c[0] === 'run');
+      assert.deepEqual(run.slice(run.indexOf('--cap-drop')).slice(0, LIMITS.length), LIMITS);
     } finally {
       server.close();
       rmSync(dir, { recursive: true, force: true });

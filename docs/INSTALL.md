@@ -60,7 +60,8 @@ Docker installed in the last couple of years has it).
 
 Optional settings go in a file called `.env` next to `compose.yaml`; the
 defaults are fine to start with. [`.env.example`](../.env.example) lists them
-all.
+all. If you keep passwords or keys in it, stop other accounts on the machine
+reading it: `chmod 600 .env`.
 
 These are worth knowing about:
 
@@ -90,6 +91,10 @@ These are worth knowing about:
 
 `compose.yaml` also keeps Docker's own log of Homewick small, with up to three
 files of 10 MB each, so it cannot fill an SD card over the years.
+
+It also limits what the container may do, in case something in it ever goes wrong
+(see [Limits on the container](SECURITY.md#limits-on-the-container)). Each limit is
+one line in `compose.yaml`, and a `#` in front of that line switches it off.
 
 One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
@@ -188,7 +193,11 @@ cd /opt/homewick
 sudo -u homewick -H npm ci
 sudo -u homewick -H npm run build
 sudo -u homewick -H cp .env.example .env
+sudo -u homewick -H chmod 600 .env
 ```
+
+The last line stops other accounts on the machine reading your settings, which can
+include passwords and keys.
 
 `npm ci` downloads ready-made builds of the two native components Homewick
 uses (the database and the image resizer). If it stops with a compiler error
@@ -731,6 +740,21 @@ than `https://` on port 4000, and that the device is on the same network.
 **Docker: the container keeps restarting with a permissions error.** The data
 folder is not writable by Homewick, which runs as user 1000 inside the
 container. Run `sudo chown -R 1000:1000 data` on the folder you mapped.
+
+**Docker: "Operation not permitted" or "Permission denied" from a command run with
+`--user root`.** Look for `cap_drop: [ALL]` in your `compose.yaml`. The backup and restore
+commands also need this line under it (the newest `compose.yaml` has it):
+
+```yaml
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+```
+
+Or put a `#` in front of `cap_drop`. Then run the command again.
+
+**Docker: "exec …: operation not permitted" and Homewick never starts.** Your
+`compose.yaml` has `no-new-privileges` switched on, and your Docker is Ubuntu's "snap"
+version, which cannot start Homewick that way. Put a `#` in front of the
+`security_opt` line, then run `docker compose up -d`.
 
 **Docker: "env file .env not found".** Run `cp .env.example .env`.
 

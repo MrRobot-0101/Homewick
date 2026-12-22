@@ -42,8 +42,16 @@ describe('compose.yaml and the install guides agree', () => {
     for (const rel of guides) expect(read(rel), rel).not.toMatch(/docker-compose\.yml/);
   });
 
-  it('still has the hardening options spelled out for the homewick service', () => {
-    expect(compose).toMatch(/no-new-privileges:true/);
-    expect(compose).toMatch(/cap_drop: \[ALL\]/);
+  it('takes away the powers Homewick does not need, but keeps the four the backup and restore commands use', () => {
+    expect(compose).toMatch(/^    cap_drop: \[ALL\]$/m);
+    // docs/BACKUP.md runs tar, the restore command and chown as root on files that belong to the "node" user. Without
+    // these, root can neither open nor hand over those files, and a restore fails when it is needed most.
+    expect(compose).toMatch(/^    cap_add: \[CHOWN, DAC_OVERRIDE, FOWNER, FSETID\]$/m);
+    expect(compose).toMatch(/^    pids_limit: 512$/m);
+  });
+
+  it('leaves no-new-privileges off, because Homewick would not start with it on the snap version of Docker', () => {
+    expect(compose).toMatch(/^    # security_opt: \["no-new-privileges:true"\]$/m);
+    expect(compose).not.toMatch(/^\s*security_opt:/m);
   });
 });

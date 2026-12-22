@@ -403,6 +403,10 @@ as before.
 
 There must be room for the backup beside the data you have now.
 
+If it says "Operation not permitted" or "Permission denied" with Docker, your
+`compose.yaml` may have `cap_drop: [ALL]` without the `cap_add` line that belongs
+with it. See [Troubleshooting](INSTALL.md#troubleshooting).
+
 The command came after 0.9.9. If yours prints a list of other commands, or says
 there is no Homewick database, it is older. With Docker, put
 `HOMEWICK_TAG=latest` in front of two commands: `docker compose pull homewick`,
