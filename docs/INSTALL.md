@@ -99,7 +99,7 @@ off, put a `#` in front of the `cap_drop` line in `compose.yaml`.
 One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
 `HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
-image is about 300 MB bigger. See
+image is about 340 MB bigger. See
 [Bin days from your council](INTEGRATIONS.md#bin-days-from-your-council).
 
 ### 3. Open it

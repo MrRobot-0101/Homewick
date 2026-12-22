@@ -521,7 +521,7 @@ docker compose pull
 docker compose up -d
 ```
 
-That image is about 300 MB bigger than the standard one. Then go back to
+That image is about 340 MB bigger than the standard one. Then go back to
 **Settings → Bin days**; if the list still says the helper is needed, press
 **Check again**.
 
