@@ -271,7 +271,7 @@ async function main(argv) {
     if (problem) throw new Error(problem);
     await home.setUp();
     const backup = await home.checkVersion(o.version);
-    if (o.council) docker(['exec', home.id, '/opt/council-bins/bin/python', '-c', 'import uk_bin_collection']);
+    if (o.council) docker(['exec', home.id, '/opt/council-bins/bin/python', '-B', '/app/server/council-helper/check.py']);
     await home.restore(o.image, backup);
     await home.checkData();
     await home.restoreFromSettings(o.image, backup);
