@@ -1,5 +1,51 @@
 # What's new in Homewick
 
+## 0.9.12
+
+**If you run Homewick without Docker**
+
+- **Please move to Node.js 24 before 30 April 2027.** Node.js 22 stops getting security fixes then. It still works for now. The
+  steps are in [docs/INSTALL.md](docs/INSTALL.md). With Docker there is nothing to do: just update as usual.
+
+**Backups**
+
+- **Restore a backup from Settings → Backups**, with an admin's PIN, on a server you run yourself. New set-ups have it. If you
+  already run Homewick, switch it on first: see [docs/BACKUP.md](docs/BACKUP.md). If a restore is interrupted, Homewick puts
+  your data back the next time it starts.
+- **Protect your backups with a passphrase**, so nobody can read them on a lost disk. It is off until an admin switches it on,
+  and you get a recovery key to print. If you lose both the passphrase and the recovery key, those backups can't be opened.
+  Backups made before that stay readable.
+
+**Privacy and safety**
+
+- **New wall displays ask where the screen is**, and see only what suits that place, plus what their own panels show. What your
+  existing displays can see stays the same. Settings → Wall display now says what that is for each one.
+- **Some changes now ask for your PIN:** turning nightly backups off, and letting a wall display show more. Other admins are
+  told when backups are turned off, and admins can see these changes in the activity log.
+- **A reminder if your address isn't secure.** On a plain `http` address, others on your network could read PINs and sign-ins.
+  Admins now see a card about it, with a link to setting up `https`. Everything keeps working as before.
+- **Hide pictures from outside websites** on event and deal cards: Settings → Integrations → Event and deal pictures. They
+  still show unless you change it.
+
+**Updates**
+
+- **Homewick can tell admins when a new version or a security fix is out.** It is off until an admin says yes. It asks
+  homewick.app once a day at most, and sends nothing about your household.
+
+**Everyday use**
+
+- **No more empty pages.** If your connection drops while Homewick is loading, it tries again by itself. If a page still won't
+  open you get a Try again button, and wall displays keep trying on their own.
+- **Ember on Homewick Cloud** no longer sends a failed question again and again, so it uses less of your allowance. It says
+  whether the day's or the month's allowance has been used, and copes better with long chats.
+
+**Installing**
+
+- **New downloads of `compose.yaml` limit what the Homewick container can do** on your machine. Your own file keeps working,
+  so you don't need to change anything.
+- **Homewick now runs on Node.js 24** in Docker. A home device with an old certificate (a key shorter than 2048 bits) needs a
+  new one, and Homewick says so if that is why it can't connect.
+
 ## 0.9.11
 
 **Wall displays: check two things after updating**
