@@ -24,28 +24,37 @@ import type {
   PetWalkDue,
   Photo,
   SmartHomeSummary,
+  SmartHomeView,
   Suggestion,
   WeatherForecast,
 } from '@homewick/shared';
 import { api, qs } from '../../lib/api';
-import { liveStreamOpen } from '../../lib/realtime';
+import { useLiveStreamOpen } from '../../lib/realtime';
 import { outbox } from '../../lib/outbox';
 import { choreTickChange } from '../chores/api';
 import { useListItemToggle as useListItemToggleIn } from '../lists/data';
 import { fedChange, petsApi } from '../pets/api';
-import { addDaysIso } from './time';
+import { readFailed, useDisplay, type CalendarRead } from './kiosk';
+import { checkEvery, NIGHT_CHECK_MS } from './night';
+import { addDaysIso, isNightAt } from './time';
 
 const MIN = 60_000;
 
 /**
  * Poll every `ms`, even when the kiosk browser thinks the tab is in the background. While the live stream is
- * connected every change arrives through it, so the poll is only a safety net and runs every 5 minutes at most.
+ * connected every change arrives through it, so the poll is only a safety net: every 5 minutes at most, and every
+ * 30 minutes on a paired display at night. The connection is read as state, so losing it shortens the wait at once
+ * instead of after the long wait already running. A calendar read that went wrong is not left for that long either.
  */
-const poll = (ms: number) => ({
-  refetchInterval: () => (liveStreamOpen() ? Math.max(ms, 5 * MIN) : ms),
-  refetchIntervalInBackground: true,
-  staleTime: Math.min(ms / 2, 30_000),
-});
+export function usePoll() {
+  const { quiet } = useDisplay();
+  const live = useLiveStreamOpen();
+  return (ms: number, unseen = false) => ({
+    refetchInterval: (query?: CalendarRead) => checkEvery(ms, { live, night: quiet, unseen, retry: query?.meta?.path !== undefined && readFailed(query) }),
+    refetchIntervalInBackground: true,
+    staleTime: Math.min(ms / 2, 30_000),
+  });
+}
 
 /** Other modules may be half-built or return an error body; never trust the shape of a list. */
 function asList<T>(value: unknown): T[] {
@@ -55,12 +64,16 @@ function asList<T>(value: unknown): T[] {
 /* ───────── Settings ───────── */
 
 /** Same cache entry as `useSettings()`, but also says whether the first load has finished (so we don't flash panels). */
-export function useDisplaySettings(): { settings: HouseholdSettings | undefined; settled: boolean } {
+export function useDisplaySettings(paired: boolean): { settings: HouseholdSettings | undefined; settled: boolean } {
+  const live = useLiveStreamOpen();
   const q = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<HouseholdSettings>('/api/settings'),
     staleTime: 5 * MIN,
-    refetchInterval: 5 * MIN,
+    refetchInterval: (query) => {
+      const { display, timezone } = query.state.data ?? {};
+      return checkEvery(5 * MIN, { live, night: paired && isNightAt(Date.now(), display?.nightStart, display?.nightEnd, timezone) });
+    },
     refetchIntervalInBackground: true,
   });
   return { settings: q.data, settled: q.data !== undefined || q.isError };
@@ -70,11 +83,14 @@ export function useDisplaySettings(): { settings: HouseholdSettings | undefined;
 
 /** Today plus the following week, in one request shared by the clock line, Today and Upcoming. */
 export function useDisplayEvents(today: IsoDate, enabled: boolean) {
+  const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 8);
+  const path = `/api/events${qs({ from, to })}`;
   return useQuery({
     queryKey: ['events', 'display', from, to],
-    queryFn: async () => asList<EventOccurrence>(await api.get(`/api/events${qs({ from, to })}`)),
+    queryFn: async () => asList<EventOccurrence>(await api.get(path)),
+    meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(2 * MIN),
@@ -82,6 +98,7 @@ export function useDisplayEvents(today: IsoDate, enabled: boolean) {
 }
 
 export function useDisplayHolidays(today: IsoDate, enabled: boolean) {
+  const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 7);
   return useQuery({
@@ -99,11 +116,14 @@ export function useDisplayHolidays(today: IsoDate, enabled: boolean) {
  * what the calendar already says.
  */
 export function useDisplayAgenda(today: IsoDate, enabled: boolean) {
+  const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 7);
+  const path = `/api/agenda${qs({ from, to })}`;
   return useQuery({
     queryKey: ['agenda', 'display', from, to],
-    queryFn: async () => asList<AgendaItem>(await api.get(`/api/agenda${qs({ from, to })}`)),
+    queryFn: async () => asList<AgendaItem>(await api.get(path)),
+    meta: { path }, // for "Calendar delayed" (useCalendarDelay)
     enabled,
     placeholderData: keepPreviousData,
     ...poll(5 * MIN),
@@ -113,6 +133,7 @@ export function useDisplayAgenda(today: IsoDate, enabled: boolean) {
 /* ───────── Home ───────── */
 
 export function useDisplayWeather(enabled: boolean) {
+  const poll = usePoll();
   return useQuery({
     queryKey: ['weather', 'display'],
     queryFn: () => api.get<WeatherForecast>('/api/weather'),
@@ -122,6 +143,7 @@ export function useDisplayWeather(enabled: boolean) {
 }
 
 export function useDisplayBins(enabled: boolean) {
+  const poll = usePoll();
   return useQuery({
     queryKey: ['bins', 'display', 'upcoming'],
     queryFn: async () => asList<BinCollection>(await api.get(`/api/bins/upcoming${qs({ days: 14 })}`)),
@@ -132,6 +154,7 @@ export function useDisplayBins(enabled: boolean) {
 
 /** Tonight's meal. Null when the meals area has nothing to say (or is switched off). */
 export function useDisplayDinner(enabled: boolean) {
+  const poll = usePoll();
   return useQuery({
     queryKey: ['meals', 'display', 'today'],
     queryFn: async () => {
@@ -145,6 +168,7 @@ export function useDisplayDinner(enabled: boolean) {
 
 /** The smart home in a sentence or two. The server sends an empty headline until Home Assistant is connected and set up. */
 export function useDisplaySmartHome(enabled: boolean) {
+  const poll = usePoll();
   return useQuery({
     queryKey: ['smarthome', 'display', 'summary'],
     queryFn: async () => {
@@ -156,11 +180,22 @@ export function useDisplaySmartHome(enabled: boolean) {
   });
 }
 
+/** The lights and scenes this display may use, for the buttons on the smart home strip. */
+export function useDisplaySmartControls() {
+  const poll = usePoll();
+  return useQuery({
+    queryKey: ['smarthome', 'display', 'controls'],
+    queryFn: () => api.get<SmartHomeView>('/api/smarthome'),
+    ...poll(MIN),
+  });
+}
+
 /* ───────── Pets ───────── */
 
 const PETS_KEY = ['pets', 'display', 'today'] as const;
 
 export function useDisplayPets(enabled: boolean) {
+  const poll = usePoll();
   return useQuery({
     queryKey: PETS_KEY,
     queryFn: async () => {
@@ -229,6 +264,7 @@ export function usePetTick() {
 const choresKey = (day: IsoDate) => ['chores', 'display', day] as const;
 
 export function useDisplayChores(today: IsoDate, enabled: boolean) {
+  const poll = usePoll();
   return useQuery({
     queryKey: choresKey(today),
     queryFn: async () => asList<ChoreOccurrence>(await api.get(`/api/chores/schedule${qs({ from: today, to: today })}`)).filter((c) => c.date === today),
@@ -272,6 +308,7 @@ const listKey = (id: ID) => ['lists', 'display', id] as const;
 
 /** The pinned lists, or — when nothing is pinned — the first shopping list. Lists that fail to load are simply left out. */
 export function useDisplayLists(pinnedIds: ID[], enabled: boolean): { lists: ListWithItems[]; settled: boolean } {
+  const poll = usePoll();
   const needFallback = enabled && pinnedIds.length === 0;
   const all = useQuery({
     queryKey: ['lists', 'display', 'all'],
@@ -303,28 +340,42 @@ export const useListItemToggle = () => useListItemToggleIn(listKey);
 
 /* ───────── Photos ───────── */
 
+/** Enough for over an hour at the usual pace. The server keeps the same choice and order for some hours. */
+const SLIDESHOW_PHOTOS = 200;
+
+/**
+ * The slideshow's photos. The list is a long one, so it is asked for less often than the rest; a photo or album that
+ * changes still arrives at once through the live stream. The list is kept up to date at night too, when no photo is
+ * up, so the morning does not start with a photo that has since been deleted or made private.
+ */
 export function useDisplayPhotos(enabled: boolean) {
+  const { quiet } = useDisplay();
+  const live = useLiveStreamOpen();
   return useQuery({
     queryKey: ['albums', 'display', 'slideshow'],
-    queryFn: async () => asList<Photo>(await api.get(`/api/photos/slideshow${qs({ limit: 60 })}`)).filter((p) => Boolean(p?.displayUrl)),
+    queryFn: async () => asList<Photo>(await api.get(`/api/photos/slideshow${qs({ limit: SLIDESHOW_PHOTOS })}`)).filter((p) => Boolean(p?.displayUrl)),
     enabled,
     placeholderData: keepPreviousData,
-    ...poll(5 * MIN),
+    refetchInterval: quiet || live ? NIGHT_CHECK_MS : 5 * MIN,
+    refetchIntervalInBackground: true,
   });
 }
 
 /* ───────── Discover ───────── */
 
 export function useDisplaySuggestions(enabled: boolean) {
+  const { quiet } = useDisplay();
+  const poll = usePoll();
   return useQuery({
     queryKey: ['discover', 'display', 'suggestions'],
     queryFn: async () => asList<Suggestion>(await api.get('/api/discover/suggestions')),
     enabled,
-    ...poll(5 * MIN),
+    ...poll(5 * MIN, quiet),
   });
 }
 
 export function useDisplayNearby(today: IsoDate, enabled: boolean) {
+  const poll = usePoll();
   const from = today;
   const to = addDaysIso(today, 14);
   return useQuery({

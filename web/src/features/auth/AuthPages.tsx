@@ -815,7 +815,7 @@ export function PinUpdatePage() {
       subtitle={
         keptDevice
           ? 'Type your PIN once to keep this device signed in.'
-          : 'Parent features now need a stronger PIN.'
+          : 'Grown-ups now need a stronger PIN.'
       }
     >
       <form className="auth__form" onSubmit={submit}>

@@ -35,21 +35,27 @@ Everything here is under **Settings → Family**, and needs a family admin.
 
 ### Someone who will use their own phone
 
-The quickest way is an invite, which adds the person and signs their phone in
-at the same time:
+The quickest way is an invite, which adds the person and sets up their phone in
+one go:
 
 1. Under **Invite a phone**, choose **Create an invite**.
 2. Choose who it is for:
-   - **Someone new** — they type their own name and pick an avatar, a colour
-     and an optional PIN on their own phone. They can join as a grown-up or a
-     child (never as an admin — an existing admin can promote them afterwards
-     by editing them in the People list).
-   - **Someone already in the list** — to sign in a person you have already
-     added, or to set up a new phone for them. You can also get here by
-     tapping the phone icon next to their name.
-3. Homewick shows a **QR code and a link**. Point the phone's camera at the
-   code, or send the link by message.
-4. The phone opens Homewick, already signed in as that person.
+   - **Someone new** — say whether they join as a grown-up or a child (never as
+     an admin — an existing admin can promote them afterwards by editing them in
+     the People list). They type their own name and pick an avatar, a colour and
+     a PIN on their own phone. Grown-ups must have a PIN; a child's is optional
+     unless your household asks for one.
+   - A person already in the list — to sign in someone you have already added,
+     or to set up a new phone for them. Tapping the phone icon next to their
+     name makes the same invite.
+3. Press **Create invite** and confirm with your PIN. Homewick shows a QR code
+   and a link. Point the phone's camera at the code, or send the link by
+   message.
+4. On the phone, they fill in what it asks for and tap **Join the family**. If
+   the phone is new to the household it then says **Waiting for approval**.
+5. On your own phone or computer, open **Settings → Trusted devices**. The phone
+   is under **Waiting for you**. Choose **Approve** and confirm with your PIN.
+   Their phone then opens Homewick, signed in as them.
 
 Each invite **works once** and **lasts three days**. If it expires, just make
 another.
@@ -57,7 +63,7 @@ another.
 ### Someone without a phone
 
 Young children can be part of the family without a device of their own.
-Under **People**, add a person, choose **Child**, pick their avatar and colour
+Under **People**, choose **Add person**, then **Child**, pick their avatar and colour
 and, if you like, enter their birthday (it then appears on the calendar every
 year). They will show up everywhere — on events, chores and the wall display
 — and can be chosen on the "Who's this?" screen of a shared tablet.
@@ -73,7 +79,7 @@ year). They will show up everywhere — on events, chores and the wall display
 
 ### PINs
 
-A new phone only reaches the "Who's this?" screen once a parent has approved
+A new phone only reaches the "Who's this?" screen once a family admin has approved
 it (see [SECURITY.md](SECURITY.md#trusted-devices)). On an approved device, a
 **PIN** (6 to 12 digits for grown-ups) stops other people — the children, or a
 visitor — signing in as you. Change yours under **Settings → Me → PIN**. A
@@ -94,7 +100,7 @@ Use **Chrome**.
 
 There is also an **Install Homewick on this phone** button under
 **Settings → Notifications** whenever Chrome is able to offer it, and step-by-
-step help under **Settings → About → How to install it on a phone**.
+step help under **Settings → About Homewick → How to install it on a phone**.
 
 If Chrome only offers a plain shortcut with no "Install", the address is not
 `https://` — see [Before you start](#before-you-start).
@@ -170,6 +176,9 @@ Below that, **What to tell me about** lets each person choose:
 | Places | Reminders when you arrive at or leave a saved place |
 | Briefings from Ember | Morning, evening and week-ahead updates |
 | Renewal reminders | Insurance, MOT and other renewals coming up, and when a better energy deal appears (grown-ups only) |
+
+There are more for the areas your family uses, such as Pets, Trips and
+Medicines.
 
 These choices follow the person, not the phone: they apply on every device
 that person has switched notifications on for. Everything also collects under
@@ -271,8 +280,8 @@ The other direction: bring calendars from elsewhere *into* Homewick, so a school
 term calendar, a club's fixtures or someone's own Google Calendar appear on
 the family calendar and the wall display.
 
-Go to **Settings → Calendars → Show other calendars in Homewick** and choose
-**Add a calendar** (grown-ups and admins only). Give it:
+Go to **Settings → Calendars → Subscribe to a calendar link** and choose
+**Add calendar** (grown-ups and admins only). Give it:
 
 - a **name**;
 - the **calendar link** — an address ending in `.ics`, or one starting with
@@ -293,7 +302,7 @@ beside a calendar checks it straight away. Events from these calendars are
 **read-only** in Homewick — change them at the source and Homewick follows along.
 
 For a one-off file (an exported calendar, a fixture list, an invitation), use
-**Import a file** on the same page instead. Imported events become ordinary
+**Import a calendar file (.ics)** on the same page instead. Imported events become ordinary
 Homewick events you can edit, but they will not update if the original changes.
 
 ## iPhone and iPad
@@ -340,13 +349,14 @@ where they are. The full picture is in
 ## Changing phones, and keeping things private
 
 - **New phone:** make an invite for that person (**Settings → Family**, the
-  phone icon beside their name) and open it on the new phone.
+  phone icon beside their name), open it on the new phone, then approve the
+  phone in **Settings → Trusted devices**.
 - **Handing a phone on, or selling it:** sign out first (**Settings → Me →
   Sign out**). Signing out only affects that device, and stops its
   notifications.
 - **Someone leaves the household:** an admin can remove them from the People
   list, which signs all their devices out.
-- **Sign-ins last a little over a year.** After that the phone asks who you
-  are again.
+- **Phones stay signed in** while they are used at least every 60 days, and for
+  a year at most. After that the phone asks who you are again.
 - Set a screen lock on every phone that is signed in to Homewick, and give
   adults a PIN.

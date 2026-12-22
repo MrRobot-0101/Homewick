@@ -39,9 +39,10 @@ export interface AgendaDay {
 /**
  * The agenda items worth adding to the days `first`…`last`, by day.
  * A thing that spans days (a trip) is listed once: on its first day, or on `first` when already under way.
- * `events` is undefined while the calendar has not loaded (nothing is then assumed to be on it).
+ * `events` is undefined while the calendar has not loaded (nothing is then assumed to be on it). `timeZone` is the
+ * household's, which decides the day an event is on.
  */
-export function agendaExtras(items: AgendaItem[], events: EventOccurrence[] | undefined, holidays: Holiday[], first: IsoDate, last: IsoDate): Map<IsoDate, AgendaItem[]> {
+export function agendaExtras(items: AgendaItem[], events: EventOccurrence[] | undefined, holidays: Holiday[], first: IsoDate, last: IsoDate, timeZone?: string): Map<IsoDate, AgendaItem[]> {
   const out = new Map<IsoDate, AgendaItem[]>();
   const seen = new Set<string>();
   const eventIds = new Set((events ?? []).map((e) => e.id));
@@ -66,7 +67,7 @@ export function agendaExtras(items: AgendaItem[], events: EventOccurrence[] | un
 
     const title = words(item.title);
     const typedIn =
-      (events ?? []).some((e) => occursOn(e, day) && sameThing(title, words(e.title))) ||
+      (events ?? []).some((e) => occursOn(e, day, timeZone) && sameThing(title, words(e.title))) ||
       holidays.some((h) => h.date <= day && day <= (h.endDate || h.date) && sameThing(title, words(h.name)));
     if (typedIn) continue;
 

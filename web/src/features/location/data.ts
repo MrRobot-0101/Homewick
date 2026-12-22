@@ -116,11 +116,11 @@ export function hoursText(h: number): string {
 
 /* ───────── Positions ───────── */
 
-export function useFamilyLocations() {
+export function useFamilyLocations(refetchInterval: number | (() => number) = 5 * 60_000) {
   return useQuery({
     queryKey: keys.family,
     queryFn: () => api.get<MemberLocation[]>('/api/location/family'),
-    refetchInterval: 5 * 60_000,
+    refetchInterval,
   });
 }
 
