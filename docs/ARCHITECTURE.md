@@ -110,7 +110,9 @@ Mock `globalThis.fetch` with `vi.stubGlobal` for external APIs.
 `GET /api/health`.
 
 Trusted devices and parent PINs (see [SECURITY.md](SECURITY.md)): `POST|DELETE /api/auth/device/request` (public:
-a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `POST /api/auth/pin-upgrade`
+a device asks with `{ via: 'code', kind }` or `{ via: 'sign-in', name, pin }`) · `GET /api/stream/device` (public, SSE: while
+that request waits, `{ status }` at once, every 25 seconds, and last when it is answered; needs the request's cookie; the device then
+collects its credential with `GET /api/auth/status`) · `POST /api/auth/pin-upgrade`
 `{ currentPin, newPin? }` · admin, each needing `parentPin` in the body: `POST /api/security/devices/:id/approve|reject|revoke`,
 `POST /api/security/devices/pair` `{ code, kind, name?, displayLinkId?, place? }`, `POST /api/security/devices/revoke-others`;
 admin without PIN: `GET /api/security/devices` → `TrustedDevicesView`, `PATCH /api/security/devices/:id` `{ name }`.
@@ -144,13 +146,13 @@ providers in `register()`; call them with `?.`. Types are from `@homewick/shared
 | `POST /api/admin/backups/restore` | admin, with their PIN | `BackupRestoreInput` → `{ restore: BackupRestore }` (a protected backup needs `passphrase`, which may be its recovery key: `400 passphrase_required`, `403 wrong_passphrase`), then Homewick stops with exit code 75 and restores as it next starts. Only registered where restoring from Settings is switched on (`HOMEWICK_RESTORE_IN_APP=1`; on Homewick Cloud, the host's own setting). At most three a day. `core/restore.ts` |
 | `GET /api/admin/export/summary` | admin | → `ExportSummary` (tables, photo and document counts and sizes). `core/export.ts` |
 | `GET /api/admin/export?photos=none\|display\|original&documents=0\|1&keepLocation=0\|1` | admin | Streams `homewick-export-YYYY-MM-DD.tar.gz`: `README.txt`, `household.json`, `csv/<table>.csv`, optional `photos/` and `documents/`. Never credentials. |
-| `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState` (the "Finish setting up" guide). `core/onboarding.ts` |
+| `GET /api/onboarding` · `PUT` | admin | `OnboardingUpdate` → `OnboardingState`: the "Finish setting up" guide, and `checklist`, the short list on Today for a new household (null once it is settled or hidden, and for households set up before it existed). Items are worked out from the household's data on each request; only what was skipped, and which admins opened the installed app on a phone, is stored. `core/onboarding.ts` |
 | `GET /api/storage` · `PUT /api/storage/quota` | admin | → `StorageUsage` (by area and person) · `StorageQuotaInput`. `modules/attachments/quota.ts` |
 | `GET /api/auth/devices` | signed-in | → `DeviceSession[]` (admins: everyone's; others: their own) |
 | `DELETE /api/auth/devices/:id` · `POST /api/auth/devices/sign-out-others` | members (admins: any session; not displays) | Sign out one session, or all of your own but this one. |
 | `PATCH /api/auth/display-links/:id` | admin | `{ name?, config?: DisplayDeviceConfig, parentPin? }` → `DisplayLink` (per-display layout, panels, areas, ticks, step-up: see below). `parentPin` is needed only when the display could then read more areas (by `areas`, `place` or its panels), or when `place` replaces areas chosen by hand. |
 | `GET /api/display/layouts` | members (not displays: 403) | → `DisplayLayout[]`, the saved wall layouts. `core/layouts.ts` |
-| `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day. |
+| `POST /api/display/layouts` · `PATCH /:id` · `DELETE /:id` | admin | `DisplayLayoutInput` → `DisplayLayout`. Deleting one sends the displays that used it back to the household default and drops its times of day and kinds of day. |
 
 Realtime topics: activity publishes `activity`, Recently deleted `trash`;
 backups, onboarding and retention publish `settings`.
@@ -404,15 +406,20 @@ A change of network or a restart of Homewick can lose a download. The page must 
   lost, which can only happen in a browser that does not have the file yet.
 - **Parts loaded when needed** (`lib/lazyPart.tsx`, rules in `lib/loadPart.ts`): use `lazyPart()` instead of
   `React.lazy`. It tries four times over about seven seconds, then shows a message with **Try again**. A
-  wall display never gives up and never shows the message.
-- **Browsers that remember a failure.** Safari and older versions of Firefox can fail the same import again
-  without asking the server. If the server answers and the part still will not load, the page is reloaded once
-  (at most once in five minutes, with the wall display's own limit in `features/display/recovery.ts`), unless
-  a dialog is open, somebody is typing or they have moved to another page.
+  wall display never gives up and never shows the message; it goes on to one try every half minute.
+- **Browsers that remember a failure.** Most browsers in use fail the same import again without asking the
+  server, until the page is reloaded: Safari, older versions of Firefox, and Chrome up to 153 at least (tested:
+  Chrome 89 and 153 do, Chrome 159 and Firefox 155 do not). So if the server answers and the second try fails too, the page is
+  reloaded, unless a dialog is open, somebody is typing or they have moved to another page. The reloads are
+  counted in `sessionStorage` (`nextReload()`): a person gets the message instead of a second one on the same page
+  within a minute, and on a wall display the pauses between them double from 5 seconds to 5 minutes. This is
+  separate from the display's limit for a board that crashes (`features/display/recovery.ts`). Test changes
+  here in both kinds of browser: the one Playwright installs and a new Chrome (`PLAYWRIGHT_CHROMIUM_PATH`).
 - **A part that went with an old version.** If the page's own script is gone from the server too, there is a
   new version, and `moveToNewVersion()` in `pwa/index.ts` goes to it through the usual update.
 - **A part inside a page** (`inside`, for the map): never reloads, because there may be a half-filled form
-  around it.
+  around it. In a browser that remembers the failure **Try again** cannot help, so the message also says to
+  reload the page afterwards.
 - **Stylesheets** (`lib/styles.ts`): asked for again without a reload.
 
 ## Offline saving (the outbox)
@@ -659,7 +666,9 @@ return <>{…}{stepUp.dialog}</>;                   // render the dialog somewhe
    On a phone `run` calls straight through with the ordinary `api`. On a wall
    display it opens `StepUpDialog` (pick a person, enter PIN; `adultsOnly` and
    `memberIds` narrow who is offered), then calls with the header, and if the
-   server still answers `step_up_required` asks once more.
+   server still answers `step_up_required` asks once more. On a touch screen the
+   dialog has its own number pad (`features/auth/PinPad.tsx`), which fills the same
+   PIN box as a real keyboard. The request and the rate limits are the same.
 
 **Per-display configuration.** Every display link (`DisplayLink.config`,
 `DisplayDeviceConfig`) can override the household defaults:
@@ -717,14 +726,28 @@ looks as before. Resetting sends the four fields empty.
 `schedule` (`{ from, to, layoutId }[]`, household time, may cross midnight;
 missing = none). Saved layouts are rows in `display_layouts`. `layoutPlan()`
 works out what a viewer shows over the day: a display's pinned layout, else its
-own legacy `panels`, else the household default plus the schedule; panels of
-areas the viewer may not use are dropped. `GET /api/settings` carries it as
+own legacy `panels`, else the household default plus the schedule and the layouts
+for kinds of day; panels of areas the viewer may not use are dropped. `GET /api/settings` carries it as
 `display.layout` (`DisplayLayoutPlan`, read-only) and, for a display,
 `display.panels`/`panelSizes` as they are right now, so older screens keep
 working; the display switches layouts by its own clock. `/display?layout=<id>`
 previews one layout for members. The layout engine (`features/display/layout.ts`)
 gives a large panel a row of its own in portrait and more height; a small one
 less height and width; medium is exactly the old layout.
+
+**Kinds of day**: `settings.display.dayLayouts` (`{ school?, weekend?, holiday? }`
+→ a saved layout's id; missing = none, and sending `{}` clears it) replaces the
+household default on those days. `dayKind()` in `packages/shared/src/widgets.ts`
+is the one place that decides what a date is, from the weekday, the saved bank
+holidays and `settings.schoolHolidays`; it answers null when it cannot know, and
+the household default shows. The plan carries the dates (`days[].dates`,
+yesterday to two weeks ahead), so a display changes at the household's midnight
+by itself; a screen from before this ignores them. Only the layout is known ahead,
+not what its panels show: a panel's data is fetched once the panel is on, so
+without the server a panel that was not already showing may be missing until it is
+back (times of day work the same way). Every chosen layout is in the plan whatever
+the date, so the areas that follow from a display's place do not come and go. An
+entry of the schedule wins over the kind of day.
 
 ## Ember
 
@@ -752,7 +775,14 @@ All of it is in `server/src/modules/assistant/`. Admin guidance is in [EMBER.md]
   - `TOOL_POLICY` lists every tool's group, sensitivity, children flag, hourly limit and whether it needs confirming;
   - confirmed actions run only from `POST /api/assistant/pending/:id/confirm`, claimed atomically.
 - **Safeguarding** (`safety/`): normalisation (confusables, leetspeak, spacing), core rules, admin rules, and checks on input, tool data and output.
-  - Child replies are released only after the whole reply passes.
+  - Child replies are released only after the whole reply passes, every model call of the turn included (`SafeOutput`).
+  - A child's action chips and confirmation cards wait for the reply too, because their words are partly the model's. Each is
+    checked: a label that fails becomes a plain one, and a card that fails is not saved or shown.
+- **Streaming** (`chat.ts`):
+  - only a member whose role is `admin` or `adult` is streamed to; any other role gets a child's rules (`isGrownUp`);
+  - every event passes one gate that looks up the session, role and Ember access again (`sameAudience`). When they have changed, the reply ends with an `error` event marked `discard`, the model call is stopped and the text is not stored. The same check runs when a reply ends early, even if the person has left;
+  - a comment line goes out every 5 seconds, so a proxy does not close a quiet connection, and the same check runs then;
+  - a provider that refuses to stream is asked again without it; one that answers a streamed request in one piece is read as one piece. Which it is comes from how the body starts, not its label.
 - **Memory and personal settings** (`memory.ts`, `tools-memory.ts`, `ember-member.ts`); retention in `jobs.ts` (`pruneEmber`).
 - **Admin API** (`ember-admin.ts`, `usage.ts`) and the web pages in `web/src/features/ember-admin/`.
 - **Upgrade** (`upgrade.ts`): an existing 0.5 Anthropic key becomes a provider without being copied, and children start off.

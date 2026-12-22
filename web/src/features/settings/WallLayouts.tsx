@@ -10,10 +10,12 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, ExternalLink, LayoutGrid, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  DAY_KINDS,
   HOUSEHOLD_LAYOUT_ID,
   isHHmm,
   widgetForPanel,
   widgetSizes,
+  type DayKind,
   type DisplayLayout,
   type DisplayLayoutInput,
   type DisplayLink,
@@ -49,6 +51,9 @@ export const LAYOUTS_KEY = ['settings', 'display-layouts'] as const;
 export function useDisplayLayouts() {
   return useQuery({ queryKey: LAYOUTS_KEY, queryFn: () => api.get<DisplayLayout[]>('/api/display/layouts') });
 }
+
+/** The kinds of day a layout is shown on, in words that follow "Shown". */
+const DAY_WORDS: Record<DayKind, string> = { school: 'on school days', weekend: 'at weekends', holiday: 'on holidays' };
 
 /** Somewhere to start a new layout from. */
 const STARTERS: { id: string; label: string; panels: DisplayPanel[]; sizes?: PanelSizes; name?: string }[] = [
@@ -95,12 +100,13 @@ export function LayoutsPanel({ display }: { display: DisplaySettings }) {
 
   const usedBy = (id: string | null) => (links.data ?? []).filter((d) => (id === null ? !d.config?.layoutId && !d.config?.panels : d.config?.layoutId === id)).map((d) => d.name);
   const times = (id: string) => (display.schedule ?? []).filter((e) => e.layoutId === id).map((e) => `${e.from}–${e.to}`);
+  const days = (id: string) => DAY_KINDS.filter((k) => display.dayLayouts?.[k] === id).map((k) => DAY_WORDS[k]);
 
   async function askRemove(l: DisplayLayout) {
     const users = usedBy(l.id);
     const ok = await confirmDialog({
       title: `Remove "${l.name}"?`,
-      body: `${users.length ? `${users.join(', ')} will go back to the household default. ` : ''}${times(l.id).length ? 'Its times of day are removed too. ' : ''}This can't be undone.`,
+      body: `${users.length ? `${users.join(', ')} will go back to the household default. ` : ''}${times(l.id).length ? 'Its times of day are removed too. ' : ''}${days(l.id).length ? `The household default takes its place ${days(l.id).join(' and ')}. ` : ''}This can't be undone.`,
       confirmLabel: 'Remove',
       danger: true,
     });
@@ -154,7 +160,7 @@ export function LayoutsPanel({ display }: { display: DisplaySettings }) {
                 <Thumb panels={l.panels} sizes={l.panelSizes} />
                 <div className="dash-layout__main">
                   <span className="dash-layout__name">{l.name}</span>
-                  <span className="dash-layout__meta">{meta(l, usedBy(l.id), times(l.id))}</span>
+                  <span className="dash-layout__meta">{meta(l, usedBy(l.id), [...times(l.id), ...days(l.id)])}</span>
                 </div>
                 <div className="dash-layout__actions">
                   <Link to={`/display?layout=${encodeURIComponent(l.id)}`} className="h-iconbtn h-iconbtn--ghost h-iconbtn--md" aria-label={`Preview ${l.name}`} title={`Preview ${l.name}`}>
@@ -455,7 +461,7 @@ export function SchedulePanel({ display }: { display: DisplaySettings }) {
 export function LayoutChoice({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const layouts = useDisplayLayouts();
   return (
-    <Field label="Layout" hint={value === '' ? 'Changes with the times of day.' : value === 'own' ? 'Panels just for this screen.' : 'Shows this layout all day.'}>
+    <Field label="Layout" hint={value === '' ? 'Changes with the times of day and the kind of day.' : value === 'own' ? 'Panels just for this screen.' : 'Shows this layout all day.'}>
       <Select value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Household default</option>
         {(layouts.data ?? []).map((l) => (

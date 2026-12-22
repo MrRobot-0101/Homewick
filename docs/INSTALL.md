@@ -436,8 +436,8 @@ router.
 These details come from Pangolin's documentation at the time of writing and
 have not been tested against a live Pangolin; menu names may differ between
 versions. Two things to check on your own setup: that live updates keep
-flowing (Homewick holds `/api/stream` and `/api/assistant/chat` open), and that
-photo uploads of up to 40 MB get through.
+flowing (Homewick holds `/api/stream`, `/api/stream/device` and
+`/api/assistant/chat` open), and that photo uploads of up to 40 MB get through.
 
 ### Other ways
 
@@ -454,8 +454,12 @@ long as it:
   **Settings → Integrations → Remote access** names the address when one is
   needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
   common set-ups;
-- does not buffer responses from `/api/stream` and `/api/assistant/chat`
-  (these are long-lived live streams);
+- does not buffer responses from `/api/stream`, `/api/stream/device` and
+  `/api/assistant/chat` (these are long-lived live streams). If it does, Ember's
+  replies still arrive, but all at once, and new devices can still be approved,
+  but take longer to notice: a few seconds at first, and up to about a minute
+  if they have been waiting for a long time;
+- does not close a connection that has been quiet for less than 30 seconds;
 - allows large uploads — photos can be up to 40 MB each.
 
 Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies

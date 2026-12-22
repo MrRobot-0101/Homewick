@@ -349,6 +349,7 @@
     "GET /api/smarthome/summary": "Plus: integrations.homeAssistant",
     "GET /api/storage": "Free",
     "GET /api/stream": "Free",
+    "GET /api/stream/device": "Free",
     "GET /api/trash": "Free",
     "GET /api/trips": "Free to read: trips.manage records",
     "GET /api/trips/:id": "Free to read: trips.manage records",

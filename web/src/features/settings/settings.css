@@ -232,6 +232,14 @@
 .set-steps > li { counter-increment: set-step; position: relative; padding-left: calc(28px + var(--space-3)); min-height: 28px; display: flex; align-items: center; }
 .set-steps > li::before { content: counter(set-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 78%, var(--text)); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
 
+.set-join__status { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); font-weight: 600; min-width: 0; outline-offset: 2px; }
+.set-join__status > :first-child { flex: none; display: grid; }
+.set-join__status > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.set-join__next { display: flex; flex-direction: column; gap: var(--space-3); }
+.set-join__next h3 { font-size: var(--text-md); }
+.set-join__small { font-size: var(--text-sm); }
+.set-join__already { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+
 /* ───────── Household ───────── */
 .set-facts { display: flex; flex-direction: column; margin: calc(-1 * var(--space-2)) 0; }
 .set-facts__row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; min-width: 0; }

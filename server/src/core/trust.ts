@@ -22,6 +22,7 @@ import { DEFAULT_DISPLAY_PLACE, type DeviceRequestResult, type DeviceRequestVia,
 import type { Migration } from './types.js';
 import { HttpError, badRequest, forbidden, httpError, newId, notFound, nowIso, parse, secureCookie } from './util.js';
 import { cleanDisplayConfig, describeDevice } from './devices.js';
+import { registerDeviceWait } from './device-wait.js';
 import { verifyNothing, verifyPin } from './pins.js';
 
 export const DEVICE_COOKIE = 'homewick_device';
@@ -304,6 +305,11 @@ export function clientKey(ip: string): string {
 export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
   const db = app.db;
   const { store } = deps;
+  /** The live connections of devices waiting for an answer (GET /api/stream/device). */
+  const deviceWait = registerDeviceWait(app, (cookies) => {
+    const token = cookies[REQUEST_COOKIE] ?? cookies[LEGACY_REQUEST_COOKIE];
+    return token && token.length <= 100 ? sha256(token) : null;
+  });
 
   const memberName = (id: string | null) => (id ? (deps.memberRows().find((m) => m.id === id)?.name ?? null) : null);
   const memberRole = (id: string | null) => (id ? (deps.memberRows().find((m) => m.id === id)?.role ?? null) : null);
@@ -340,12 +346,20 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   const label = (r: DeviceRow) => r.name || (r.kind === 'display' ? 'Wall display' : describeDevice(r.user_agent).device);
 
+  /** The device took its own request back, or asks in another way now. */
+  const withdraw = (token: string): void => {
+    const r = db.prepare(`SELECT id, requested_via FROM devices WHERE request_hash = ? AND status = 'pending'`).get(sha256(token)) as Pick<DeviceRow, 'id' | 'requested_via'> | undefined;
+    if (!r) return;
+    db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE id = ?`).run(r.id);
+    deviceWait.look();
+    // Off the admins' list at once (a code was never on it).
+    if (r.requested_via !== 'code') app.bus.publish('members');
+  };
+
   const insertPending = (req: FastifyRequest, reply: FastifyReply, opts: { via: DeviceRequestVia; kind: 'member' | 'display'; requestedBy: ID | null; displayLinkId?: ID | null; minutes: number; pairCode?: string; joinedMember?: boolean }): DeviceRow => {
     // A browser has one request at a time: a new one replaces the last.
     const old = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
-    if (old && old.length <= 100) {
-      db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(old));
-    }
+    if (old && old.length <= 100) withdraw(old);
     const token = randomToken();
     const now = Date.now();
     const row: DeviceRow = {
@@ -577,9 +591,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
 
   app.delete('/api/auth/device/request', { config: { public: true } }, async (req, reply) => {
     const token = req.cookies[REQUEST_COOKIE] ?? req.cookies[LEGACY_REQUEST_COOKIE];
-    if (token && token.length <= 100) {
-      db.prepare(`UPDATE devices SET status = 'expired', request_hash = NULL, pair_code_hash = NULL WHERE request_hash = ? AND status = 'pending'`).run(sha256(token));
-    }
+    if (token && token.length <= 100) withdraw(token);
     reply.clearCookie(REQUEST_COOKIE, { path: '/' });
     reply.clearCookie(LEGACY_REQUEST_COOKIE, { path: '/' });
     return { ok: true };
@@ -649,6 +661,7 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       )
       .run(status, by, now, status === 'approved' ? now : null, set.name ?? null, set.kind ?? null, set.displayLinkId ?? null, r.id, now);
     if (res.changes !== 1) throw httpError(409, 'not_pending', 'That request has already been answered or has expired.');
+    deviceWait.look();
   };
 
   const nameSchema = z.string().trim().min(1).max(40);
@@ -839,6 +852,8 @@ export function registerTrust(app: FastifyInstance, deps: TrustDeps): Trust {
       // They already proved who they are when asking (their link, or name and PIN): no second sign-in.
       else if (row.requested_by && (row.requested_via === 'invite' || row.requested_via === 'sign-in')) deps.startMemberSession(req, reply, row);
       deps.activity(req, { action: 'device-joined', recordType: 'device', recordId: row.id, summary: `${label(row)} is now a trusted device`, memberId: null });
+      // Only now does it show in the admins' list.
+      app.bus.publish('members');
       return { status: 'approved', kind: row.kind, via: row.requested_via, expiresAt: null };
     }
     if (r.status !== 'pending') {

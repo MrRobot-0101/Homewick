@@ -82,7 +82,7 @@ This overview includes Free and Plus features. New installations start on Free; 
 
 - **Wall display:** a calm, always-on board for a tablet or monitor: clock, weather, today's plans, bins,
   chores, lists and a photo slideshow, plus Ember's briefing. Each display can have its own layout, switched by
-  time of day, and a tap on the top-left corner shows when it last updated.
+  time of day or on school days, weekends and holidays, and a tap on the top-left corner shows when it last updated.
 - **Smart home:** a friendly front for your own Home Assistant: rooms, lights, heating, who is home and a
   few chosen scenes.
 

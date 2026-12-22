@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ModuleKey, SessionRole, StreamMessage, Topic } from '@homewick/shared';
 import { withAreas } from './devices.js';
 import type { Bus } from './types.js';
@@ -34,13 +34,40 @@ export function mayHear(who: Pick<Listener, 'role' | 'areas'>, topic: Topic): bo
   return true;
 }
 
+/** A stream whose reader has fallen this far behind (a tablet gone off the wifi) is closed; the app reconnects. */
+const MAX_BUFFERED = 64 * 1024;
+
+/** Take over the answer to `req` as a stream of server-sent events. */
+export function startEventStream(req: FastifyRequest, reply: FastifyReply): void {
+  reply.hijack();
+  reply.raw.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  reply.raw.write('retry: 3000\n\n');
+  // Notice a peer that vanished without closing (no FIN): the operating system probes the idle connection.
+  req.raw.socket?.setKeepAlive(true, 30_000);
+}
+
+/** Write to one stream. False when it is gone or not reading, and should be dropped. */
+export function writeFrame(c: FastifyReply, frame: string): boolean {
+  const raw = c.raw;
+  if (raw.destroyed || raw.writableEnded || raw.writableLength > MAX_BUFFERED) return false;
+  try {
+    raw.write(frame);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Server-sent events fan-out. Clients just learn "topic X changed" and refetch. */
 export function createBus(): Bus & { attach(app: FastifyInstance): void; close(): void } {
   // Each open stream and the session it belongs to, so a revoked device's streams can be closed at once.
   const clients = new Map<FastifyReply, Listener>();
   let heartbeat: NodeJS.Timeout | null = null;
-  /** A stream whose reader has fallen this far behind (a tablet gone off the wifi) is closed; the app reconnects. */
-  const MAX_BUFFERED = 64 * 1024;
   /** Streams one session may hold open at once (tabs on one device); the oldest is closed beyond this. */
   const MAX_PER_SESSION = 6;
   const drop = (c: FastifyReply) => {
@@ -53,13 +80,7 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
   };
   /** Write to one stream; a stream that is gone or not reading is dropped, and never stops the others. */
   const send = (c: FastifyReply, frame: string) => {
-    const raw = c.raw;
-    if (raw.destroyed || raw.writableEnded || raw.writableLength > MAX_BUFFERED) return drop(c);
-    try {
-      raw.write(frame);
-    } catch {
-      drop(c);
-    }
+    if (!writeFrame(c, frame)) drop(c);
   };
 
   return {
@@ -79,16 +100,7 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
     },
     attach(app) {
       app.get('/api/stream', (req, reply) => {
-        reply.hijack();
-        reply.raw.writeHead(200, {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'X-Accel-Buffering': 'no',
-        });
-        reply.raw.write('retry: 3000\n\n');
-        // Notice a peer that vanished without closing (no FIN): the operating system probes the idle connection.
-        req.raw.socket?.setKeepAlive(true, 30_000);
+        startEventStream(req, reply);
         const sessionId = req.auth?.sessionId ?? null;
         if (sessionId) {
           const mine = [...clients].filter(([, w]) => w.sessionId === sessionId).map(([c]) => c);

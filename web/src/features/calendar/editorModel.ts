@@ -186,36 +186,64 @@ export function withAllDay(d: Draft, allDay: boolean, now: Date): Draft {
   return { ...d, allDay, reminders, startTime, endDate: sameDay ? end.date : d.endDate, endTime: sameDay ? end.time : isTimeString(d.endTime) ? d.endTime : end.time };
 }
 
+export interface QuickAddOptions {
+  /** What the line said before this change. People and places are only touched when the line says something new about them. */
+  previous?: QuickAddResult | null;
+  /** Turns a time at home into this device's time, which is what the form holds. Without it the two are the same. */
+  toDevice?: (wall: { day: string; time: string }) => { day: string; time: string };
+}
+
 /** Apply what quick add understood; anything it did not mention falls back to `fallback` (the form before typing). */
-export function withQuickAdd(d: Draft, parsed: QuickAddResult, fallback: Draft): Draft {
+export function withQuickAdd(d: Draft, parsed: QuickAddResult, fallback: Draft, { previous, toDevice = (wall) => wall }: QuickAddOptions = {}): Draft {
   let next: Draft = { ...d, title: parsed.title };
   const date = parsed.date ?? fallback.startDate;
   const span = Math.max(0, differenceInCalendarDays(parseDay(fallback.endDate), parseDay(fallback.startDate)));
   if (parsed.allDay || (!parsed.time && fallback.allDay)) {
-    next = { ...next, allDay: true, startDate: date, endDate: dayKey(addDays(parseDay(date), fallback.allDay ? span : 0)) };
-  } else {
-    const startTime = parsed.time ?? fallback.startTime;
-    let end = plusMinutes(date, startTime, 60);
-    if (parsed.time && parsed.endTime) {
-      const sameDay = parsed.endTime > parsed.time;
-      end = { date: sameDay ? date : dayKey(addDays(parseDay(date), 1)), time: parsed.endTime };
-    } else if (!parsed.time && !fallback.allDay) {
-      const length = differenceInMinutes(atTime(fallback.endDate, fallback.endTime), atTime(fallback.startDate, fallback.startTime));
-      end = plusMinutes(date, startTime, length > 0 ? length : 60);
+    next = { ...next, allDay: true, startDate: date, endDate: parsed.endDate ?? dayKey(addDays(parseDay(date), fallback.allDay ? span : 0)) };
+  } else if (parsed.time) {
+    const start = toDevice({ day: date, time: parsed.time });
+    let end = plusMinutes(start.day, start.time, 60);
+    if (parsed.endTime) {
+      const endDay = parsed.endDate ?? (parsed.endTime > parsed.time ? date : dayKey(addDays(parseDay(date), 1)));
+      const wall = toDevice({ day: endDay, time: parsed.endTime });
+      end = { date: wall.day, time: wall.time };
     }
-    next = { ...next, allDay: false, startDate: date, startTime, endDate: end.date, endTime: end.time };
+    next = { ...next, allDay: false, startDate: start.day, startTime: start.time, endDate: end.date, endTime: end.time };
+  } else {
+    const length = differenceInMinutes(atTime(fallback.endDate, fallback.endTime), atTime(fallback.startDate, fallback.startTime));
+    const end = plusMinutes(date, fallback.startTime, length > 0 ? length : 60);
+    next = { ...next, allDay: false, startDate: date, startTime: fallback.startTime, endDate: end.date, endTime: end.time };
   }
   if (next.allDay !== d.allDay && d.reminders.length) next.reminders = next.allDay ? [...DEFAULT_ALLDAY_REMINDERS] : [...DEFAULT_TIMED_REMINDERS];
-  next.repeat = parsed.repeat ? quickRepeat(parsed.repeat, next.startDate, fallback.repeat, parsed.until) : fallback.repeat;
+  next.repeat = parsed.repeat ? quickRepeat(parsed.repeat, date, fallback.repeat, parsed.until, parsed.count) : fallback.repeat;
+  if (!same([parsed.memberIds, parsed.everyone], [previous?.memberIds ?? [], previous?.everyone ?? false])) {
+    next.memberIds = parsed.memberIds.length || parsed.everyone ? [...parsed.memberIds] : [...fallback.memberIds];
+  }
+  if (parsed.location !== (previous?.location ?? '')) {
+    next.location = parsed.location || fallback.location;
+    // A spot picked on the map belongs to the place that was there before.
+    next.place = parsed.location ? null : fallback.place;
+  }
   return next;
 }
 
-/** The editor's repeat for what quick add understood ("every Monday" → weekly on Monday). */
-function quickRepeat(r: QuickRepeat, startDate: string, base: RepeatState, until: string | null): RepeatState {
-  const day = r.weekday ?? (isDayString(startDate) ? rruleWeekday(parseDay(startDate)) : 0);
-  const weekdays = r.freq === 'weekdays' ? [0, 1, 2, 3, 4] : r.freq === 'weekly' || r.freq === 'fortnightly' ? [day] : [];
+/**
+ * The time zone at home became known after a line was put into the form: move the times that came from the line.
+ * Times changed by hand since then are left alone, and so is everything else in the form.
+ */
+export function withZoneChange(d: Draft, parsed: QuickAddResult, fallback: Draft, before: QuickAddOptions['toDevice'], after: QuickAddOptions['toDevice']): Draft {
+  const when = ({ allDay, startDate, startTime, endDate, endTime }: Draft) => ({ allDay, startDate, startTime, endDate, endTime });
+  const filled = (toDevice: QuickAddOptions['toDevice']) => when(withQuickAdd(d, parsed, fallback, { previous: parsed, toDevice }));
+  return parsed.time && same(when(d), filled(before)) ? { ...d, ...filled(after) } : d;
+}
+
+/** The editor's repeat for what quick add understood ("every Monday" → weekly on Monday). `date` is the first day, at home. */
+function quickRepeat(r: QuickRepeat, date: string, base: RepeatState, until: string | null, count: number | null): RepeatState {
+  const day = r.weekday ?? (isDayString(date) ? rruleWeekday(parseDay(date)) : 0);
+  const weekdays = r.freq === 'weekdays' ? [0, 1, 2, 3, 4] : r.freq === 'weekly' || r.freq === 'fortnightly' ? (r.weekdays ?? [day]) : [];
   // An end that was typed beats whatever the form had; otherwise the form's own choice stays.
   if (until) return { ...noRepeat(), ends: 'until', until, count: base.count, freq: r.freq, weekdays };
+  if (count) return { ...noRepeat(), ends: 'count', until: base.until, count: String(count), freq: r.freq, weekdays };
   return { ...noRepeat(), ends: base.ends, until: base.until, count: base.count, freq: r.freq, weekdays };
 }
 

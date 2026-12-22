@@ -1,6 +1,7 @@
 /**
  * Wall display layouts: saved arrangements of panels ("Morning", "Evening", "Guests"), and working out what a
- * display shows (its own choice, or the household default with its time-of-day changes).
+ * display shows (its own choice, or the household default with its time-of-day changes and its layouts for
+ * school days, weekends and holidays).
  *
  * - The household default is not a row: it is `settings.display.panels` and `panelSizes`, exactly as before
  *   layouts existed, so a household that never opens the layout editor looks the same.
@@ -15,8 +16,11 @@ import { z } from 'zod';
 import {
   activeLayout,
   cleanPanelSizes,
+  DAY_KINDS,
+  dayKind,
   HOUSEHOLD_LAYOUT_ID,
   widgetForPanel,
+  type DayKind,
   type DisplayDeviceConfig,
   type DisplayLayout,
   type DisplayLayoutPlan,
@@ -24,14 +28,15 @@ import {
   type DisplayPanel,
   type HouseholdSettings,
   type ID,
+  type IsoDate,
   type ModuleKey,
   type PanelSizes,
 } from '@homewick/shared';
 import { watchDisplayAreas } from './devices.js';
 import type { Migration } from './types.js';
-import { cleanDisplayPanels, cleanSchedule } from './settings.js';
+import { cleanDayLayouts, cleanDisplayPanels, cleanSchedule } from './settings.js';
 export { cleanSchedule, MAX_SCHEDULE } from './settings.js';
-import { forbidden, localTime, newId, notFound, nowIso, parse } from './util.js';
+import { addDays, forbidden, localDate, localTime, newId, notFound, nowIso, parse } from './util.js';
 
 export const layoutMigrations: Migration[] = [
   {
@@ -91,11 +96,35 @@ function view(layoutId: ID, name: string, panels: readonly DisplayPanel[], sizes
   return { layoutId, name, panels: kept, panelSizes: onlyFor(kept, cleanPanelSizes(sizes ?? {})) };
 }
 
+/** The dates of each kind of day, as far as a display is told them. A date whose kind is not known is on no list. */
+export type DayDates = Partial<Record<DayKind, IsoDate[]>>;
+/** How far ahead a display is told what kind of day each date is: it can lose the server for this long and still change at midnight. */
+const DAYS_AHEAD = 14;
+
+/** Yesterday (for a screen whose clock is a little slow) and the days ahead, by kind. Empty while no kind of day has a layout. */
+export function dayDates(app: FastifyInstance, s: HouseholdSettings, at: Date = new Date()): DayDates {
+  const out: DayDates = {};
+  if (!Object.keys(s.display.dayLayouts ?? {}).length) return out;
+  const from = addDays(localDate(s.timezone, at), -1);
+  const to = addDays(from, DAYS_AHEAD + 1);
+  // Saved dates only: settings are read far too often to wait for another website.
+  const holidays = app.services.holidays;
+  const known = holidays?.bankHolidaysKnownTo?.() ?? null;
+  const bank = new Set((holidays?.bankHolidaysSaved?.(from, to) ?? []).map((h) => h.date));
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const kind = dayKind(date, s.schoolHolidays, bank.has(date) || (known !== null && date <= known ? false : null));
+    if (kind) (out[kind] ??= []).push(date);
+  }
+  return out;
+}
+
 /**
  * What a display (or, with `config` null, the household preview) shows over the day.
  * `areas`: the areas the viewer may use (household areas that are on, narrowed by the display's own choice).
+ * `dates`: from `dayDates`. Every layout for a kind of day is in the plan even with no dates, so what a display may
+ * see does not depend on today's date.
  */
-export function layoutPlan(config: DisplayDeviceConfig | null, s: HouseholdSettings, layouts: readonly DisplayLayout[], areas: readonly ModuleKey[]): DisplayLayoutPlan {
+export function layoutPlan(config: DisplayDeviceConfig | null, s: HouseholdSettings, layouts: readonly DisplayLayout[], areas: readonly ModuleKey[], dates: DayDates = {}): DisplayLayoutPlan {
   const allowed = new Set(areas);
   const household = view(HOUSEHOLD_LAYOUT_ID, HOUSEHOLD_LAYOUT_NAME, s.display.panels, s.display.panelSizes, allowed);
   const byId = (id: ID): DisplayLayoutView | null => {
@@ -110,11 +139,16 @@ export function layoutPlan(config: DisplayDeviceConfig | null, s: HouseholdSetti
     const v = byId(e.layoutId);
     return v ? [{ ...v, from: e.from, to: e.to }] : [];
   });
-  return { base: household, schedule };
+  const chosen = cleanDayLayouts(s.display.dayLayouts);
+  const days = DAY_KINDS.flatMap((kind) => {
+    const v = chosen[kind] ? byId(chosen[kind]) : null;
+    return v ? [{ ...v, dates: dates[kind] ?? [] }] : [];
+  });
+  return { base: household, schedule, ...(days.length ? { days } : {}) };
 }
 
 /** The layout showing now, in household time. */
-export const layoutNow = (plan: DisplayLayoutPlan, s: HouseholdSettings, at: Date = new Date()): DisplayLayoutView => activeLayout(plan, localTime(s.timezone, at));
+export const layoutNow = (plan: DisplayLayoutPlan, s: HouseholdSettings, at: Date = new Date()): DisplayLayoutView => activeLayout(plan, localTime(s.timezone, at), localDate(s.timezone, at));
 
 const layoutInput = z
   .object({
@@ -186,6 +220,8 @@ export function registerLayouts(app: FastifyInstance): void {
     })();
     const schedule = cleanSchedule(app.settings.get().display.schedule);
     if (schedule.some((e) => e.layoutId === row.id)) app.settings.patch({ display: { schedule: schedule.filter((e) => e.layoutId !== row.id) } });
+    const dayLayouts = cleanDayLayouts(app.settings.get().display.dayLayouts);
+    if (Object.values(dayLayouts).includes(row.id)) app.settings.patch({ display: { dayLayouts: Object.fromEntries(Object.entries(dayLayouts).filter(([, id]) => id !== row.id)) } });
     recordAreas();
     app.services.activity?.record({ module: 'settings', action: 'display-layout-removed', recordType: 'display-layout', recordId: row.id, summary: `The wall layout "${row.name}" was removed`, url: '/settings/display', actor: req, adminOnly: true });
     app.bus.publish('settings');

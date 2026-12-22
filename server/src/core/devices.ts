@@ -9,7 +9,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { areasForPlace, DEFAULT_PALETTE, DISPLAY_PLACES, isPaletteId, planPanels, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@homewick/shared';
-import { layoutNow, layoutPlan, readLayouts } from './layouts.js';
+import { dayDates, layoutNow, layoutPlan, readLayouts, type DayDates } from './layouts.js';
 import { cleanModuleKeys, MODULE_KEYS } from './modules.js';
 import { cleanDisplayPanels, sanitiseSettings } from './settings.js';
 import { entitled } from './licensing/index.js';
@@ -195,16 +195,16 @@ export function displayLook(config: DisplayDeviceConfig, s: HouseholdSettings): 
  * its layout (a saved one, its own list, or the household default with its time-of-day changes), with every
  * widget of an area it may not use left out (see `core/layouts.ts`).
  */
-/** The household settings a display follows: the saved time-of-day schedule is kept, and followed only with Plus. */
+/** The household settings a display follows: saved changes by time of day and kind of day are kept, and followed only with Plus. */
 export function scheduleIfEntitled(app: FastifyInstance, s: HouseholdSettings): HouseholdSettings {
-  if (!s.display.schedule?.length || entitled(app, 'displays.scheduledLayouts')) return s;
-  return { ...s, display: { ...s.display, schedule: [] } };
+  if ((!s.display.schedule?.length && !s.display.dayLayouts) || entitled(app, 'displays.scheduledLayouts')) return s;
+  return { ...s, display: { ...s.display, schedule: [], dayLayouts: undefined } };
 }
 
-export function effectiveDisplay(d: DisplayAccess, s: HouseholdSettings, layouts: readonly DisplayLayout[] = [], at: Date = new Date()): DisplayInfo {
+export function effectiveDisplay(d: DisplayAccess, s: HouseholdSettings, layouts: readonly DisplayLayout[] = [], at: Date = new Date(), dates: DayDates = {}): DisplayInfo {
   const off = new Set(s.disabledModules);
   const areas = MODULE_KEYS.filter((k) => !off.has(k) && (d.config.areas === null || d.config.areas.includes(k)));
-  const layout = layoutPlan(d.config, s, layouts, areas);
+  const layout = layoutPlan(d.config, s, layouts, areas, dates);
   const now = layoutNow(layout, s, at);
   return {
     id: d.id,
@@ -230,12 +230,15 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
   const safe = sanitiseSettings(s, role === 'admin');
   const d = displayAccess(req);
   const layouts = readLayouts(req.server.db);
+  const followed = scheduleIfEntitled(req.server, s);
+  const at = new Date();
+  const dates = dayDates(req.server, followed, at);
   if (role !== 'display') {
     // Members (the preview, and the settings screens) get the household default's plan, without switched-off areas.
     const areas = MODULE_KEYS.filter((k) => !s.disabledModules.includes(k));
-    return { ...safe, display: { ...safe.display, layout: layoutPlan(null, scheduleIfEntitled(req.server, s), layouts, areas) } };
+    return { ...safe, display: { ...safe.display, layout: layoutPlan(null, followed, layouts, areas, dates) } };
   }
-  const eff = d ? effectiveDisplay(d, scheduleIfEntitled(req.server, s), layouts) : null;
+  const eff = d ? effectiveDisplay(d, followed, layouts, at, dates) : null;
   return {
     ...safe,
     locationName: '',
@@ -250,8 +253,9 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
       ...safe.display,
       panels: eff ? eff.panels : ['clock'],
       panelSizes: eff ? (eff.panelSizes ?? {}) : {},
-      // The display's own plan for the day; the household's saved schedule itself is not its business.
+      // The display's own plan; the household's saved changes themselves are not its business.
       schedule: [],
+      dayLayouts: undefined,
       layout: eff?.layout ?? { base: { layoutId: 'household', name: 'Household default', panels: ['clock'], panelSizes: {} }, schedule: [] },
       pinnedListIds: eff ? eff.pinnedListIds : [],
       // The display's own look, resolved, so the display only has to read `display.palette` and `display.theme`.
