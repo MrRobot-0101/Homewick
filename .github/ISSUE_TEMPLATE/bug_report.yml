@@ -31,7 +31,7 @@ body:
     attributes:
       label: Where
       multiple: true
-      options: [Phone browser, Installed app (PWA), Android app, Desktop browser, Wall display, Server or Docker]
+      options: [Phone browser, Installed app (PWA), Desktop browser, Wall display, Server or Docker]
   - type: textarea
     id: logs
     attributes:

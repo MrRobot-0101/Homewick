@@ -122,7 +122,7 @@ export interface SharePlugin {
   share(options: { title?: string; text?: string; url?: string; dialogTitle?: string }): Promise<unknown>;
 }
 
-/** The Homewick app's own tiny plugin (android-app/…/HomewickShellPlugin.java). */
+/** The Homewick app's own tiny plugin. */
 export interface HomewickShellPlugin {
   /** Restart the app's activity so it re-reads the saved server address. */
   restart(options?: { startPath?: string }): Promise<void>;
@@ -172,7 +172,7 @@ export function plugins(): Partial<NativePlugins> {
 
 /* ───────── Small shared helpers ───────── */
 
-/** Preferences keys shared with the app's connect screen (android-app/www/connect.js) and MainActivity. */
+/** Preferences keys shared with the app's connect screen and its MainActivity. */
 export const PREF = {
   serverUrl: 'homewick.serverUrl',
   pendingConnect: 'homewick.pendingConnect',

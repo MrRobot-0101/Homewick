@@ -23,9 +23,8 @@ an app, show notifications, share location or accept photos from the share
 sheet. If you are still on `http://…:4000`, do the
 [HTTPS section of INSTALL.md](INSTALL.md#https-needed-for-phones) first, and
 set `PUBLIC_URL` so that the links and QR codes Homewick makes use the secure
-address. (If HTTPS really is not possible, the beta Android app described in
-[ANDROID.md](ANDROID.md) works over plain `http://`, but it is not published:
-you would build it yourself.)
+address. Without `https://` you can still use Homewick in the phone's browser on
+your home network, but not those features.
 
 If you use Tailscale for HTTPS, install the Tailscale app on each phone and
 sign it in before going any further.
@@ -103,45 +102,35 @@ If Chrome only offers a plain shortcut with no "Install", the address is not
 Homewick updates itself: when a new version is installed on the server, phones
 pick it up within the hour or the next time the app is opened.
 
-Installing from Chrome is the supported way on a phone. There is also a small
-beta Android app, for phones that cannot use the Chrome route. It is not
-published, so there is nothing to download; people who want it can build it
-themselves with the steps in [ANDROID.md](ANDROID.md).
+Homewick needs **Chrome 89 or newer** (March 2021). Chrome updates itself through
+the Play Store, so the ones to check are old tablets and phones that have not
+been updated for years: open `chrome://version` to see the version.
+
+**If you built the old Android app yourself:** it has been retired, and is no
+longer developed or tested. It was never published. A copy already on a phone
+carries on for now, but please move to the Chrome route above: install Homewick
+from Chrome, sign in, turn on notifications, then uninstall the old app. Your
+family's information is kept on your server, so none of it is lost.
 
 ## Behind a reverse proxy that needs a header (Pangolin, Cloudflare Access service tokens, etc.)
 
 Some families put Homewick behind a proxy that asks every visitor to prove who
-they are before Homewick is even reached. That changes how each kind of phone
-gets in:
+they are before Homewick is even reached.
 
-- **The installed web app and ordinary browsers** (Chrome on Android, Safari
-  on iPhone and iPad, a computer, the wall display) cannot send a custom
-  header. They get in the way any website behind that proxy does: sign in on
-  the proxy's own login page first, then Homewick appears and you sign in to
-  Homewick as usual. The browser remembers the proxy sign-in for as long as the
-  proxy allows. When it lapses Homewick may look stuck or empty rather than
-  showing the login page: open the address in the browser, sign in at the
-  proxy again, and it comes back. For a wall display, a rule
-  in the proxy that lets that one device through (for example by your home's
-  fixed IP address) is usually less trouble than signing it in again and
-  again.
-- **The native Android app** can send the header itself. On its connect
-  screen open **Advanced: my server needs an extra header**, type the header's
-  name and value (or use the Pangolin or username-and-password shortcuts) and
-  press **Connect**. From then on the app sends it with every request to your
-  Homewick address. To change it later: **Settings → About → Change server or
-  access header**. Full details are in
-  [ANDROID.md](ANDROID.md#behind-a-reverse-proxy-that-needs-a-header-pangolin-cloudflare-access-service-tokens-etc).
+The installed web app and ordinary browsers (Chrome on Android, Safari on iPhone
+and iPad, a computer, the wall display) cannot send a custom header. They get in
+the way any website behind that proxy does: sign in on the proxy's own login page
+first, then Homewick appears and you sign in to Homewick as usual. The browser
+remembers the proxy sign-in for as long as the proxy allows. When it lapses
+Homewick may look stuck or empty rather than showing the login page: open the
+address in the browser, sign in at the proxy again, and it comes back. For a wall
+display, a rule in the proxy that lets that one device through (for example by
+your home's fixed IP address) is usually less trouble than signing it in again
+and again.
 
 Things to know:
 
-- **The header is kept only on that phone**, in the app's private settings
-  storage. It is not encrypted beyond Android's normal protection of one app's
-  data from another, it is left out of Android's backups, and it is only ever
-  sent to your Homewick address. Each phone needs it typed in once — an invite
-  link does not carry it. Treat it like a password: if a phone is lost,
-  delete that token at the proxy and make a new one.
-- **Outside services cannot send the header either**, so two addresses must be
+- **Outside services cannot send a header either**, so two addresses must be
   let through the proxy without it if you use these features (everything else
   can stay protected):
   - `/ical/<long secret>.ics` — the family calendar link that Google Calendar
@@ -155,8 +144,7 @@ Things to know:
   **Rules** tab, written `ical/*` and `api/gcal/callback` (per Pangolin's
   documentation at the time of writing).
 - **Invite links and display links** open in a browser, so the person opening
-  one meets the proxy's login page first — unless they paste the invite link
-  into the Android app, which sends the header.
+  one meets the proxy's login page first.
 - The proxy decides who can reach Homewick; Homewick's own sign-in and PINs still
   decide who is who. Keep both.
 

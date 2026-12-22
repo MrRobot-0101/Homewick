@@ -7,11 +7,6 @@ data/
 .env
 .env.local
 web/dev-dist/
-android-app/android/app/build/
-android-app/android/build/
-android-app/android/.gradle/
-android-app/android/local.properties
-android-app/node_modules/
 *.apk
 *.aab
 *.keystore

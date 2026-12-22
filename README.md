@@ -147,13 +147,11 @@ Phones need an `https://` address to install the app and receive notifications. 
 ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
 boxes, running without Docker, and running from source with Node.js 22.
 
-## Android app
+## Install on a phone
 
-Installing from Chrome is the supported way on an Android phone. The Android app is a beta shell that is not
-published, and no release carries an APK; people who want it can build it themselves (see
-[docs/ANDROID.md](docs/ANDROID.md)). To install Homewick from the browser: open your Homewick address in
-Chrome, then menu → **Add to Home screen** → **Install**. On iPhone or iPad, use Safari → **Share** → **Add
-to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
+Homewick installs from the phone's browser; there is no app store app. On Android, open your Homewick address
+in Chrome, then menu → **Add to Home screen** → **Install**. On iPhone or iPad, use Safari → **Share** →
+**Add to Home Screen**. See [docs/PHONES.md](docs/PHONES.md).
 
 ## Updating
 
@@ -271,7 +269,6 @@ soon as Ember or the provider is switched off or removed. Homewick's core functi
 | [BACKUP](docs/BACKUP.md) | Backing up, restoring and moving |
 | [ADMIN](docs/ADMIN.md) | Running the household as an admin |
 | [EMBER](docs/EMBER.md) | Ember AI: providers, costs, access and safeguarding |
-| [ANDROID](docs/ANDROID.md) | The Android app |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | How the code is organised |
 
 ## Links

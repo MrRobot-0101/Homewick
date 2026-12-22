@@ -1,6 +1,6 @@
 /**
  * Build-time CSS fallbacks for older browsers and Android WebViews (the floor is Chrome / Android System
- * WebView 89; see docs/ANDROID.md). Vite runs this as a PostCSS plugin on every stylesheet.
+ * WebView 89; see docs/PHONES.md). Vite runs this as a PostCSS plugin on every stylesheet.
  *
  * Two things the stylesheets use are newer than that floor, and neither degrades on its own: a
  * declaration that holds var() is accepted when the sheet is read and only fails when it is computed,
