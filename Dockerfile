@@ -98,18 +98,22 @@ ENV NODE_ENV=production \
 # to the "node" user, who only needs to read and run it. Homewick looks for it at
 # /opt/council-bins/bin/python by itself - nothing else to configure.
 #
-# Councils change their websites often and the helper is updated to match. This
-# layer is cached, so to pick up a newer helper rebuild without the cache:
-#   docker build --pull --no-cache --build-arg COUNCIL_BINS=1 -t homewick .
+# Exactly what is installed is listed in server/council-helper/requirements.txt: every
+# package, its version and the checksum of every file allowed for it. pip stops the
+# build if anything differs, takes ready-made files only (so no package's own code
+# runs during the build) and adds nothing that is not on the list. To move to newer
+# versions, see "Updating the helper's packages" in docs/INTEGRATIONS.md.
 #
 # The last line checks that the helper really can be found (it does not run it).
 ARG COUNCIL_BINS
-RUN if [ "${COUNCIL_BINS}" = "1" ]; then \
+RUN --mount=type=bind,source=server/council-helper,target=/mnt/council-helper \
+    if [ "${COUNCIL_BINS}" = "1" ]; then \
       apt-get update \
       && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates tzdata \
       && rm -rf /var/lib/apt/lists/* \
       && python3 -m venv /opt/council-bins \
-      && /opt/council-bins/bin/pip install --no-cache-dir uk-bin-collection==0.173.9 \
+      && /opt/council-bins/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary :all: \
+           -r /mnt/council-helper/requirements.txt \
       && chmod -R a+rX /opt/council-bins \
       && /opt/council-bins/bin/python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('uk_bin_collection') else 1)"; \
     fi

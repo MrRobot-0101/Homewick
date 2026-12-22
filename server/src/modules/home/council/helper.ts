@@ -29,9 +29,16 @@
  *    (collect_data.py passes it straight to `importlib.import_module`), the
  *    URL must be http(s), and every other value travels as `--name=value`, so
  *    one that starts with "-" cannot be read as a switch;
- *  - the child gets PATH, HOME, LANG and TZ and nothing else — none of
- *    Homewick's keys — and an empty temporary folder as both its working
- *    directory and its HOME;
+ *  - the child gets PATH, HOME, TMPDIR, LANG and TZ and nothing else — none of
+ *    Homewick's keys — and an empty temporary folder as its working directory,
+ *    its HOME and its temporary folder;
+ *  - on Linux it is started by `server/council-helper/launch.py`, which first
+ *    gives up access to everything but Python, the helper's packages and that
+ *    temporary folder (Landlock). The helper runs as the same user as Homewick,
+ *    so without this it could read the database, and Homewick's own environment
+ *    through /proc. Where the kernel has no Landlock, or one too old to stop
+ *    files being emptied (before Linux 6.2), the helper still runs and the log
+ *    says so, unless COUNCIL_BINS_REQUIRE_ISOLATION=1;
  *  - it is stopped after `COUNCIL_BINS_TIMEOUT_MS`, and if it prints more than
  *    a few megabytes.
  */
@@ -39,6 +46,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import type { CouncilFailureReason } from '@homewick/shared';
 import { COUNCIL_ID, helperUrl, type CouncilEntry } from './list.js';
 import { LookupFailure, safeErrorSummary, type LookupDetails, type RawCollection } from './types.js';
@@ -49,6 +58,12 @@ export const HELPER_MODULE = 'uk_bin_collection.uk_bin_collection.collect_data';
 
 /** Where the Docker image puts the helper (see the Dockerfile's COUNCIL_BINS build argument). */
 export const DOCKER_HELPER_PYTHON = '/opt/council-bins/bin/python';
+
+/** Shuts the helper away from the household's data, then becomes it. */
+export const LAUNCHER = fileURLToPath(new URL('../../../../council-helper/launch.py', import.meta.url));
+
+/** The launcher's exit status when it was told to insist on isolation and could not have it. */
+const EXIT_NOT_ISOLATED = 77;
 
 /**
  * Is the package there? `find_spec` on a top-level name only searches the
@@ -69,6 +84,10 @@ export interface HelperSettings {
   /** COUNCIL_BINS_WEBDRIVER; '' = no browser helper. */
   webdriver: string;
   timeoutMs: number;
+  /** Files and folders the helper must never reach, wherever its Python is installed (the data and backup folders). */
+  hide?: string[];
+  /** COUNCIL_BINS_REQUIRE_ISOLATION: do not run the helper at all where it cannot be fully shut away. */
+  requireIsolation?: boolean;
 }
 
 export interface HelperProbe {
@@ -119,7 +138,7 @@ export function buildHelperArgs(council: CouncilEntry, details: LookupDetails, w
 }
 
 /**
- * PATH, HOME, LANG, TZ — and nothing else of the server's environment, except the data relay when one is set
+ * PATH, HOME, TMPDIR, LANG, TZ — and nothing else of the server's environment, except the data relay when one is set
  * (HOMEWICK_DATA_PROXY, Homewick Cloud): then `HTTPS_PROXY`/`https_proxy`, which Python `requests` honours, with
  * `NO_PROXY` keeping the browser helper (`webdriver`) and loopback direct.
  */
@@ -133,6 +152,7 @@ export function helperEnv(home: string, timezone: string, webdriver: string | nu
   return {
     PATH: process.env.PATH || '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     HOME: home,
+    TMPDIR: home,
     LANG: 'C.UTF-8',
     TZ: timezone || 'Europe/London',
     ...dataProxyEnv([browserHost]),
@@ -235,7 +255,19 @@ interface RunResult {
   spawnError: NodeJS.ErrnoException | null;
   timedOut: boolean;
   overflowed: boolean;
+  /** What the launcher said: "isolated (…)", "partly (…)", "open (why)", or null when it said nothing or was not used. */
+  isolation: string | null;
 }
+
+const notStarted = (spawnError: NodeJS.ErrnoException): RunResult => ({
+  code: null,
+  stdout: '',
+  stderr: '',
+  spawnError,
+  timedOut: false,
+  overflowed: false,
+  isolation: null,
+});
 
 /** Stop a child and everything it started. */
 function killTree(child: ChildProcess): void {
@@ -252,28 +284,51 @@ function killTree(child: ChildProcess): void {
   }
 }
 
-export function createHelper(settings: HelperSettings, log: (message: string, detail?: string) => void = () => {}): Helper {
+export function createHelper(settings: HelperSettings, log: (message: string, detail?: string, level?: 'info' | 'warn') => void = () => {}): Helper {
   const running = new Set<ChildProcess>();
   let probed: HelperProbe | null = null;
   let probing: Promise<HelperProbe> | null = null;
+  let saidIsolation = '';
 
-  function runProcess(file: string, args: string[], timeoutMs: number, timezone: string): Promise<RunResult> {
+  /** Landlock is a Linux feature; elsewhere (a developer's Mac or PC) the helper is started directly. */
+  function launchArgs(workDir: string, python: string, args: string[]): string[] {
+    if (process.platform !== 'linux') return args;
+    const hide = (settings.hide ?? []).flatMap((p) => ['--hide', p]);
+    return ['-I', '-S', LAUNCHER, '--work', workDir, ...hide, ...(settings.requireIsolation ? ['--require'] : []), '--', python, ...args];
+  }
+
+  /** False when the helper may not be used because it could not be fully shut away. Says so once, and again if it changes. */
+  function acceptIsolation(isolation: string | null): boolean {
+    const isolated = isolation?.startsWith('isolated') ?? false;
+    const allowed = isolated || !settings.requireIsolation;
+    const detail = isolation ?? (process.platform === 'linux' ? 'open (the launcher did not answer)' : 'open (only Linux can do this)');
+    if (detail !== saidIsolation) {
+      saidIsolation = detail;
+      if (isolated) log("council helper is shut away from the household's data", detail, 'info');
+      else if (allowed && detail.startsWith('partly')) log("council helper runs, but this system can only partly shut it away from the household's data (see docs/SECURITY.md)", detail);
+      else if (allowed) log("council helper runs, but this system cannot shut it away from the household's data (see docs/SECURITY.md)", detail);
+      else log('council helper not used: this system cannot fully shut it away and COUNCIL_BINS_REQUIRE_ISOLATION is on', detail);
+    }
+    return allowed;
+  }
+
+  function runProcess(python: string, args: string[], timeoutMs: number, timezone: string): Promise<RunResult> {
     return new Promise((resolve) => {
       // A demo server never starts the helper: it would go online by itself, out of reach of the demo's
       // network guard (core/demo.ts). To the caller it looks exactly like a helper that is not installed.
       if (networkGuardActive()) {
         const spawnError = Object.assign(new Error('Not available in the demo household'), { code: 'ENOENT' }) as NodeJS.ErrnoException;
-        resolve({ code: null, stdout: '', stderr: '', spawnError, timedOut: false, overflowed: false });
+        resolve(notStarted(spawnError));
         return;
       }
       let workDir: string;
       try {
         workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homewick-council-'));
       } catch (err) {
-        resolve({ code: null, stdout: '', stderr: '', spawnError: err as NodeJS.ErrnoException, timedOut: false, overflowed: false });
+        resolve(notStarted(err as NodeJS.ErrnoException));
         return;
       }
-      const result: RunResult = { code: null, stdout: '', stderr: '', spawnError: null, timedOut: false, overflowed: false };
+      const result: RunResult = { code: null, stdout: '', stderr: '', spawnError: null, timedOut: false, overflowed: false, isolation: null };
       const out: Buffer[] = [];
       let outBytes = 0;
       let errText = '';
@@ -288,17 +343,18 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
         if (child) running.delete(child);
         result.stdout = Buffer.concat(out).toString('utf8');
         result.stderr = errText;
+        result.isolation = result.isolation?.trim() || null;
         fs.rm(workDir, { recursive: true, force: true }, () => resolve(result));
       };
 
       try {
-        child = spawn(file, args, {
+        child = spawn(python, launchArgs(workDir, python, args), {
           cwd: workDir,
           env: helperEnv(workDir, timezone, webdriver()),
           shell: false,
           detached: process.platform !== 'win32',
           windowsHide: true,
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdio: ['ignore', 'pipe', 'pipe', 'pipe'], // the fourth is the launcher's one line about isolation
         });
       } catch (err) {
         // e.g. an argument Node refuses outright
@@ -327,6 +383,11 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
       started.stderr?.on('data', (chunk: Buffer) => {
         errText = (errText + chunk.toString('utf8')).slice(-KEEP_STDERR_BYTES);
       });
+      const said = started.stdio[3] as Readable | null;
+      said?.on('data', (chunk: Buffer) => {
+        result.isolation = ((result.isolation ?? '') + chunk.toString('utf8')).slice(0, 200);
+      });
+      said?.on('error', () => {});
       started.on('error', (err: NodeJS.ErrnoException) => {
         result.spawnError = err;
         finish();
@@ -373,7 +434,9 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
       // An absolute path that is not there is not worth starting a process for.
       if (path.isAbsolute(python) && !fs.existsSync(python)) continue;
       const res = await runProcess(python, ['-c', PROBE_SCRIPT], PROBE_TIMEOUT_MS, 'UTC');
-      if (res.spawnError || res.timedOut || res.code !== 0) continue;
+      if (res.spawnError || res.timedOut) continue;
+      if (res.code !== 0 && res.code !== EXIT_NOT_ISOLATED) continue; // this Python does not have the package
+      if (!acceptIsolation(res.isolation)) continue;
       const packageDir = res.stdout.trim().split(/\r?\n/).pop() ?? '';
       return { available: true, python, ...describeInstall(packageDir), checkedAt: Date.now() };
     }
@@ -404,6 +467,10 @@ export function createHelper(settings: HelperSettings, log: (message: string, de
     if (res.spawnError) {
       probed = null; // it was there a moment ago: look again next time
       throw new LookupFailure('not_installed', `could not start (${res.spawnError.code ?? 'error'})`);
+    }
+    if (!acceptIsolation(res.isolation)) {
+      probed = null;
+      throw new LookupFailure('not_installed', 'could not be fully shut away from the household data');
     }
     if (res.timedOut) throw new LookupFailure('timeout', `stopped after ${Math.round(settings.timeoutMs / 1000)}s`);
     if (res.overflowed) throw new LookupFailure('changed', 'printed far more than a list of collections');
