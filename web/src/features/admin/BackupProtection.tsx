@@ -57,7 +57,7 @@ export function BackupProtection({ o, queryKey }: { o: BackupOverview; queryKey:
             )}
             {open > 0 && (
               <p className="adm-help">
-                {open === 1 ? '1 backup below was' : `${open} backups below were`} made without a passphrase. Homewick removes older backups as new ones replace them.
+                {open === 1 ? '1 backup below was' : `${open} backups below were`} made without a passphrase, so anyone with the disk can read {open === 1 ? 'it' : 'them'}. Homewick removes older backups as new ones replace them, but one made before an update can stay for months. To be rid of readable copies, use a new or fully erased disk.
               </p>
             )}
             {earlier > 0 && <p className="adm-help">{earlier === 1 ? '1 backup below needs' : `${earlier} backups below need`} an earlier passphrase or recovery key.</p>}

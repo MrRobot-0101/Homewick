@@ -25,7 +25,8 @@ describe('Settings → Backups → Passphrase', () => {
   });
   it('says when backups can still be read, or need an earlier passphrase', () => {
     const html = show({ protection: on, kept: kept('yes', 'earlier', 'no', undefined) });
-    expect(html).toContain('2 backups below were made without a passphrase');
+    expect(html).toContain('2 backups below were made without a passphrase, so anyone with the disk can read them');
+    expect(html).toContain('one made before an update can stay for months');
     expect(html).toContain('1 backup below needs an earlier passphrase or recovery key');
     expect(show({ protection: { on: false, since: null }, kept: kept('earlier') })).toContain('1 backup below still needs its passphrase or recovery key');
   });

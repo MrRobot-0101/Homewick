@@ -58,7 +58,7 @@ export function BackupsSection() {
   // Restoring: the server goes away and comes back with everyone signed out, so this stays up whatever the list query says.
   if (running === 'restore') return <Restoring />;
   if (q.isLoading) return <LoadingBlock />;
-  if (q.isError || !q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
+  if (!q.data) return <ErrorNote message={q.error?.message} onRetry={() => q.refetch()} />;
   const o = q.data;
   const h = HEALTH[o.health];
   const m = o.managed;
@@ -66,6 +66,8 @@ export function BackupsSection() {
 
   return (
     <>
+      {/* A later check that fails must not take the page away: the recovery key may be on it, and is shown only once. */}
+      {q.isError && <ErrorNote message={q.error.message} onRetry={() => q.refetch()} />}
       <SettingsSection title="Status" actions={o.health === 'ok' ? undefined : <Pill tone={h.tone}>{h.label}</Pill>}>
         <Notice tone={h.tone === 'neutral' ? 'info' : h.tone} icon={o.health === 'ok' ? <CircleCheck size={18} /> : o.health === 'off' ? <CircleMinus size={18} /> : <CircleAlert size={18} />}>
           {o.healthMessage}
