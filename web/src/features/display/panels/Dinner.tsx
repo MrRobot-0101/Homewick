@@ -1,18 +1,16 @@
 import { ChefHat, Hourglass, ShieldAlert, Snowflake } from 'lucide-react';
 import type { MealsToday, PlannedMeal } from '@homewick/shared';
-import { parseHm, useClock } from '../time';
+import { minutesAt, parseHm, useClock, useZone } from '../time';
 import { lowerFirst } from '../../home/nextUp';
 
 /** Until the household chooses otherwise, from 20:00 tonight's meal is done with and the strip looks ahead to tomorrow's. */
 const DEFAULT_ROLLOVER = '20:00';
 
-/** Is it past the household's dinner rollover time ("HH:mm", Settings → Wall display)? */
+/** Is it past the household's dinner rollover time ("HH:mm" household time, Settings → Wall display)? */
 export function useDinnerRolledOver(rollover: string | undefined): boolean {
   const at = parseHm(rollover) ?? parseHm(DEFAULT_ROLLOVER)!;
-  return useClock((m) => {
-    const d = new Date(m);
-    return d.getHours() * 60 + d.getMinutes() >= at;
-  });
+  const zone = useZone();
+  return useClock((m) => minutesAt(m, zone) >= at);
 }
 
 function minutes(n: number): string {

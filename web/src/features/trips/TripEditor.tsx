@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ID, TripCountry, TripDetail, TripInput, TripStatus, TripSummary } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, ColorPicker, EmojiPicker, Field, MemberPicker, Modal, SegmentedControl, Select, TextArea, TextInput, toast, toastError } from '../../ui';
 import { useCountries, useCreateTrip, useUpdateTrip } from './api';
 import { isDate, STATUS_LABEL, TRIP_EMOJI, TRIP_TIME_ZONES } from './format';
@@ -160,9 +161,9 @@ export function TripEditor({ open, trip, onClose }: { open: boolean; trip?: Trip
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-trip-form" loading={saving}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-trip-form" loading={saving}>
             {trip ? 'Save' : 'Add trip'}
-          </Button>
+          </PlusButton>
         </>
       }
     >

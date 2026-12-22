@@ -6,7 +6,7 @@ import type { ID, Member, TravelDocumentInput, TravelDocumentType, TravelDocumen
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, Card, confirmDialog, Field, LoadingBlock, Modal, Page, SectionTitle, Select, TextArea, TextInput, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useCountries, useCreateDocument, useDeleteDocument, useSetTraveller, useTravelDocuments, useTravellers, useTrips, useUpdateDocument } from './api';
 import { dateLabel, DOCUMENT_TYPES, documentName, isDate, timeLeft, useToday } from './format';
 import { DocumentCheckRow, LoadError, Pill, type Tone } from './parts';
@@ -93,9 +93,9 @@ function DocEditor({ target, members, onClose }: { target: Target | null; member
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-doc-form" loading={create.isPending || update.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-doc-form" loading={create.isPending || update.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -296,9 +296,9 @@ export function DocumentsPage() {
                     <div className="trips-person__empty">
                       <p className="muted">No passport saved yet.</p>
                       {isAdult && (
-                        <Button onClick={() => setTarget({ memberId: member.id, type: 'passport' })}>
+                        <PlusButton feature="trips.manage" onClick={() => setTarget({ memberId: member.id, type: 'passport' })}>
                           Add {member.id === me?.id ? 'my' : `${member.name}’s`} passport
-                        </Button>
+                        </PlusButton>
                       )}
                     </div>
                   ) : (

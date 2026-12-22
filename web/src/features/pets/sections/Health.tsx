@@ -3,7 +3,7 @@ import { Minus, Pencil, Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-re
 import type { ID, PetHealthNote, PetHealthNoteInput, PetHealthType, PetProfile } from '@homewick/shared';
 import { useAuth } from '../../../lib/auth';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, Select, TextArea, TextInput, confirmDialog, toast } from '../../../ui';
-import { PlusBadge, PlusLock } from '../../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../../lib/licence';
 import { petsApi, usePetsAction } from '../api';
 import { HEALTH_TYPES, dayLabel, healthMeta, kilos, numberFrom, shortDate, todayIso } from '../format';
 import { WeightChart } from '../WeightChart';
@@ -183,9 +183,9 @@ function WeightSheet({ petId, petName, onClose }: { petId: ID; petName: string; 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="pets-weight-form" loading={act.isPending}>
+          <PlusButton feature="pets.advanced" variant="primary" type="submit" form="pets-weight-form" loading={act.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

@@ -515,6 +515,10 @@ sample. A real household keeps its call links.
   to other sites. The app's pages carry a content security policy that runs
   Homewick's own scripts only. Where `PUBLIC_URL` is `https://`, browsers are
   told to use https only.
+- **Private answers are not compressed.** Homewick compresses only the app's own files, which are the same for
+  every household. The size of a compressed private answer can give away some of what is in it, so answers with
+  household data, live streams and uploaded files are sent as they are. A proxy in front may still compress
+  them; the example Caddy file does, apart from the two live streams.
 - **Settings are checked before they are stored.** The household's settings
   keep only what Homewick knows, each with the right type and size.
 - **Private outings in family challenges.** A private or surprise outing counts

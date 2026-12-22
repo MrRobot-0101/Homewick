@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ExternalLink, Pencil, Plus } from 'lucide-react';
 import type { VehicleCandidate, VehicleCandidateInput, VehicleDetail, VehicleFuel, VehicleRunningCosts } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, Modal, SectionTitle, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { FINANCE_LABEL, FUELS, fuelLabel, isDate, longDate, miles, money, num, parseNum, plugsIn, pounds, str } from './format';
@@ -52,9 +53,9 @@ function PlanEditor({ v, open, onClose }: { v: VehicleDetail; open: boolean; onC
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-replace" loading={save.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-replace" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -196,9 +197,9 @@ function CandidateEditor({ v, target, onClose }: { v: VehicleDetail; target: Can
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-candidate" loading={add.isPending || update.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-candidate" loading={add.isPending || update.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -323,9 +324,10 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
         <Card>
           <div className="veh-cardhead">
             <h2>The plan</h2>
-            <Button size="sm" icon={<Pencil size={16} />} onClick={() => setEditing(true)}>
+            {/* A saved plan can still be opened on Free; starting one needs Plus. */}
+            <PlusButton feature={hasPlan ? null : 'vehicles.manage'} size="sm" icon={<Pencil size={16} />} onClick={() => setEditing(true)}>
               {hasPlan ? 'Edit' : 'Set a plan'}
-            </Button>
+            </PlusButton>
           </div>
           {!hasPlan ? (
             <p className="veh-quiet">
@@ -379,9 +381,9 @@ export function ReplaceTab({ v, goTo }: { v: VehicleDetail; goTo: (tab: 'finance
         <section className="veh-section" aria-label="Shortlist">
           <SectionTitle
             action={
-              <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
+              <PlusButton feature="vehicles.manage" size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
                 Add a car
-              </Button>
+              </PlusButton>
             }
           >
             Shortlist

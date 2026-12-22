@@ -1,31 +1,21 @@
 import type { CSSProperties } from 'react';
-import { differenceInCalendarDays, format, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { CalendarClock, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { BinCollection, IsoDate } from '@homewick/shared';
+import { COLLECTED_BY_HOUR, nextBins } from '../bins';
 import { useHour } from '../time';
 import { CollectionNotes } from '../../home/CollectionNotes';
-
-/** Lorries have usually been by lunchtime; after that, look ahead to the next collection. */
-const COLLECTED_BY_HOUR = 12;
-/** From mid-afternoon the day before, "tomorrow" becomes "put them out tonight". */
-const PUT_OUT_FROM_HOUR = 16;
 
 /** The next bin collection as a slim strip, loud only when someone needs to do something about it. */
 export function BinsPanel({ day, collections }: { day: IsoDate; collections: BinCollection[] }) {
   const hour = useHour();
-  const upcoming = collections.filter((c) => c.date >= day && c.bins?.length).sort((a, b) => a.date.localeCompare(b.date));
-  let index = 0;
-  if (upcoming[0]?.date === day && hour >= COLLECTED_BY_HOUR && upcoming.length > 1) index = 1;
-  const next = upcoming[index];
-  if (!next) return null;
-  const after = upcoming[index + 1];
+  const found = nextBins(collections, day, hour);
+  if (!found) return null;
+  const { next, after, inDays, tonight, urgent } = found;
 
   const date = parseISO(next.date);
-  const inDays = differenceInCalendarDays(date, parseISO(day));
   const today = inDays === 0;
-  const tonight = inDays === 1 && hour >= PUT_OUT_FROM_HOUR;
-  const urgent = tonight || (today && hour < COLLECTED_BY_HOUR);
 
   let title: string;
   let sub: string;

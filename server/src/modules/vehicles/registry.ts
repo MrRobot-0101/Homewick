@@ -3,7 +3,7 @@ import type { AgendaItem, CostItem, IsoDate } from '@homewick/shared';
 import { addDays } from '../../core/util.js';
 import { addMonths } from './dates.js';
 import { pcpReminderDetail } from './finance.js';
-import { isPlugIn, KIND_META, remindsItself, type ChargeRow, type DateRow, type FuelRow, type Store } from './store.js';
+import { isPlugIn, KIND_META, remindsItself, type DateRow, type FuelRow, type Store } from './store.js';
 
 const gbp = (n: number): string => `£${Number.isInteger(n) ? n.toLocaleString('en-GB') : n.toFixed(2)}`;
 const TYPE_NAME: Record<string, string> = { pcp: 'PCP', hp: 'HP', lease: 'lease', loan: 'loan' };
@@ -12,9 +12,11 @@ export function agendaItems(store: Store, from: IsoDate, to: IsoDate): AgendaIte
   const on = store.today();
   const out: AgendaItem[] = [];
   const base = { endDate: null, time: null, memberIds: [], adultOnly: true, hiddenFrom: [], notifyKind: 'vehicle' as const, module: 'vehicles' };
-  for (const v of store.rows(false)) {
-    const readings = store.readingsOf(v.id);
-    for (const d of store.keyDatesOf(v.id, readings, on)) {
+  const vehicles = store.rows(false);
+  const records = store.recordsOf(vehicles);
+  for (const v of vehicles) {
+    const readings = records.readings(v.id);
+    for (const d of store.keyDatesOf(v.id, readings, on, records.dates(v.id))) {
       if (!d.effectiveDate || d.effectiveDate < from || d.effectiveDate > to) continue;
       const meta = KIND_META[d.kind];
       const detail: string[] = [];
@@ -38,7 +40,7 @@ export function agendaItems(store: Store, from: IsoDate, to: IsoDate): AgendaIte
       });
     }
 
-    const f = store.financeView(v, readings, on);
+    const f = store.financeView(v, readings, on, records.finance(v.id));
     // Still shown (and reminded about) on the day it ends, even though the last payment has gone by then.
     if (!f || f.endDate < on) continue;
     const url = `/vehicles/${v.id}?tab=finance`;
@@ -115,13 +117,18 @@ export function costItems(store: Store): CostItem[] {
   const on = store.today();
   const out: CostItem[] = [];
   const tariff = store.tariff();
-  for (const v of store.rows(false)) {
-    const readings = store.readingsOf(v.id);
-    for (const d of store.q.dates.all(v.id) as DateRow[]) {
+  const setup = store.storedSetup();
+  const vehicles = store.rows(false);
+  const records = store.recordsOf(vehicles);
+  const logs = store.logsOf(vehicles);
+  for (const v of vehicles) {
+    const readings = records.readings(v.id);
+    const finance = records.finance(v.id);
+    for (const d of records.dates(v.id)) {
       const cost = dateCost(v, d, on);
       if (cost) out.push(cost);
     }
-    const f = store.financeView(v, readings, on);
+    const f = store.financeView(v, readings, on, finance);
     if (f && f.paymentsRemaining > 0 && f.monthlyPayment > 0) {
       out.push({
         id: `finance:${v.id}`,
@@ -156,7 +163,7 @@ export function costItems(store: Store): CostItem[] {
       });
     }
     if (isPlugIn(v.fuel)) {
-      const stats = store.chargingStats(v, store.q.charges.all(v.id) as ChargeRow[], readings, store.financeRow(v.id), tariff, on);
+      const stats = store.chargingStats(v, logs.charges(v.id), readings, finance, tariff, on, setup);
       if (stats?.averageMonthlyHomeCost) {
         out.push({
           id: `charging:${v.id}`,
@@ -177,8 +184,8 @@ export function costItems(store: Store): CostItem[] {
     }
     // A car that runs on petrol or diesel is not free to run either. With a few months of fill-ups
     // logged, what was actually spent is the guide; otherwise a rough figure from its mileage.
-    const fromLog = fuelFromFillUps(store.q.fuel.all(v.id) as FuelRow[], on);
-    const fuel = fromLog ?? store.fuelPerYear(v, readings, store.financeRow(v.id), on);
+    const fromLog = fuelFromFillUps(logs.fuel(v.id), on);
+    const fuel = fromLog ?? store.fuelPerYear(v, readings, finance, on, setup);
     if (fuel !== null && fuel > 0) {
       out.push({
         id: `fuel:${v.id}`,

@@ -156,9 +156,10 @@
 
 .veh-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
-.veh-dvla__head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.veh-dvla__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+.veh-dvla__head > .h-btn { margin-left: auto; }
 .veh-dvla__icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); color: var(--text-2); }
-.veh-dvla__titles { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.35; }
+.veh-dvla__titles { flex: 1 1 110px; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.35; }
 .veh-dvla__titles strong { font-weight: 650; }
 .veh-dvla__titles span { font-size: var(--text-sm); color: var(--text-2); }
 .veh-dvla__titles svg { vertical-align: -2px; color: var(--success); }
@@ -239,6 +240,10 @@
 .veh-row__text span { font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere; }
 .veh-row--plain { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); min-height: 60px; }
 .veh-row > .h-btn { flex: none; }
+/* On the narrowest phones the button goes under the date, not over it. */
+.veh-row--date { flex-wrap: wrap; row-gap: 0; }
+.veh-row--date > .veh-row__main { flex: 1 1 220px; }
+.veh-row--date > .h-btn { margin: var(--space-2) 0 var(--space-2) auto; }
 
 .veh-dvlaline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--space-3); row-gap: var(--space-1); font-size: var(--text-sm); line-height: 1.45; }
 .veh-dvlaline p { flex: 1; min-width: 200px; }

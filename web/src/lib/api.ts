@@ -1,4 +1,5 @@
 import type { ApiError } from '@homewick/shared';
+import { noteAnswer, savedAtOf } from './freshness';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -63,6 +64,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     if (res.status === 401 && err?.error === 'unauthenticated') window.dispatchEvent(new Event('homewick:unauthenticated'));
     throw new ApiRequestError(res.status, err?.error ?? 'error', err?.message ?? `Request failed (${res.status})`, data);
   }
+  if (method === 'GET' && data !== undefined) noteAnswer(path, savedAtOf(res.headers));
   if (method === 'GET' && responseOverlay) return responseOverlay(path, data) as T;
   return data as T;
 }

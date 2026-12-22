@@ -19,6 +19,8 @@ export const SHARE_LANDING_PATH = '/photos?shared=1';
 
 /** Last-known API responses, so the app opens offline. */
 export const API_CACHE = 'homewick-api';
+/** On an answer from API_CACHE: when that copy was saved (epoch ms). An answer straight from the server never has it. */
+export const SAVED_AT_HEADER = 'X-Homewick-Saved-At';
 /** Photo renditions. */
 export const MEDIA_CACHE = 'homewick-media';
 /** The caches' names before 0.8.7. They may hold a signed-in person's answers and photos, so they are deleted. */

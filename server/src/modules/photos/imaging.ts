@@ -7,6 +7,8 @@ import { overPixelLimit, SHARP_INPUT, TOO_LARGE_REASON } from './limits.js';
 
 /** Longest edge of the display rendition. */
 export const DISPLAY_MAX = 1920;
+/** Longest edge of the medium copy, made from the display rendition when a smaller screen asks for it. */
+export const MEDIUM_MAX = 1280;
 /** Shortest edge of the thumbnail (so square grid cells stay sharp)… */
 export const THUMB_SHORT_EDGE = 400;
 /** …unless that would make the long edge exceed this (panoramas). */
@@ -200,6 +202,11 @@ export async function importImage(src: string, dest: { thumb: string; display: s
     originalExt: format.ext,
     originalMime: format.mime,
   };
+}
+
+/** A smaller copy of a display rendition (already upright and without metadata). Never enlarged. */
+export function mediumCopy(displayFile: string): Promise<Buffer> {
+  return sharp(displayFile, SHARP_INPUT).resize({ width: MEDIUM_MAX, height: MEDIUM_MAX, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 2 }).toBuffer();
 }
 
 /** ISO-BMFF `ftyp` brands used by HEIC/HEIF stills and bursts. */

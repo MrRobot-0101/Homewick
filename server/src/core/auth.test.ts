@@ -769,7 +769,9 @@ describe('step-up on a wall display', () => {
     expect(refused.body.error).toBe('forbidden');
     const g2 = await stepUp(hall.cookie, kid.body.id, '1111');
     expect((await call(app, hall.cookie, 'POST', '/api/test/anyone', undefined, { 'x-homewick-step-up': g2.body.token })).body.name).toBe('Kit');
-    expect((await stepUp(hall.cookie, pinless.body.id, '1234')).body.error).toBe('pin_not_set');
+    const noPin = (await stepUp(hall.cookie, pinless.body.id, '1234')).body;
+    expect(noPin.error).toBe('pin_not_set');
+    expect(noPin).toHaveProperty('message', expect.stringContaining('Settings → Me)')); // the page's name in the menu
   });
 
   it('on a phone it is simply the signed-in member, and children are refused grown-up actions', async () => {

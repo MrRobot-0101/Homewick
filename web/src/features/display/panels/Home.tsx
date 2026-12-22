@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { DoorOpen, House, Lightbulb, LightbulbOff, WashingMachine } from 'lucide-react';
 import clsx from 'clsx';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SmartCommandResult, SmartHomeView, SmartLight, SmartScene } from '@homewick/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import type { SmartCommandResult, SmartLight, SmartScene } from '@homewick/shared';
 import type { SmartHomeSummary } from '@homewick/shared';
 import { api } from '../../../lib/api';
 import { toast, toastError } from '../../../ui';
 import { useStepUp } from '../../auth/StepUpDialog';
 import { followCommand } from '../../smarthome/api';
+import { useDisplaySmartControls } from '../data';
 import '../../smarthome/display.css';
 
 function listOf(names: string[]): string {
@@ -30,12 +31,7 @@ function HomeControls() {
   const qc = useQueryClient();
   const stepUp = useStepUp();
   const [busy, setBusy] = useState<string | null>(null);
-  const q = useQuery({
-    queryKey: ['smarthome', 'display', 'controls'],
-    queryFn: () => api.get<SmartHomeView>('/api/smarthome'),
-    refetchInterval: 60_000,
-    staleTime: 5_000,
-  });
+  const q = useDisplaySmartControls();
   const view = q.data;
   const lights = (view?.lights ?? []).filter((l) => l.canControl === true).slice(0, MAX_CONTROLS);
   const scenes = (view?.scenes ?? []).filter((s) => s.canControl === true).slice(0, MAX_CONTROLS - lights.length);
@@ -141,7 +137,8 @@ export function HomePanel({ summary }: { summary: SmartHomeSummary }) {
           </p>
         ))}
       </div>
-      <HomeControls />
+      {/* Nothing was chosen for this display: do not ask for buttons. (A server from before `controls` does not say.) */}
+      {summary.controls !== false && <HomeControls />}
     </section>
   );
 }

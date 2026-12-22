@@ -21,7 +21,10 @@ const TITLES: Record<BriefingKind, string> = {
 /** A wall display stays on for days; don't leave yesterday's "today" up there. */
 const DISPLAY_MAX_AGE_MS = 18 * 60 * 60 * 1000;
 
-function useBriefing(scope: 'me' | 'household', refetchInterval?: number) {
+/** How often to check: a number of milliseconds, or worked out before each wait. */
+type Checks = number | (() => number);
+
+function useBriefing(scope: 'me' | 'household', refetchInterval?: Checks) {
   return useQuery({
     queryKey: assistantKeys.briefing(scope),
     queryFn: () => api.get<Briefing | null>(`/api/assistant/briefing?scope=${scope}`),
@@ -191,9 +194,9 @@ function useWholeLines(card: RefObject<HTMLElement>, text: RefObject<HTMLElement
   }, [card, text, key]);
 }
 
-function BriefingDisplay() {
+function BriefingDisplay({ refetchInterval = 5 * 60_000 }: { refetchInterval?: Checks }) {
   const now = useNow();
-  const briefing = useBriefing('household', 5 * 60_000);
+  const briefing = useBriefing('household', refetchInterval);
   const emberSize = useVmin(0.14);
   const card = useRef<HTMLElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -222,6 +225,6 @@ function BriefingDisplay() {
  * "Ask Ember" and a refresh; `display` (wall panel) is the household's, large and
  * button-free. Renders nothing when there is no briefing or it can't be fetched.
  */
-export function BriefingCard({ variant = 'card' }: { variant?: 'card' | 'display' }) {
-  return variant === 'display' ? <BriefingDisplay /> : <BriefingPanel />;
+export function BriefingCard({ variant = 'card', refetchInterval }: { variant?: 'card' | 'display'; refetchInterval?: Checks }) {
+  return variant === 'display' ? <BriefingDisplay refetchInterval={refetchInterval} /> : <BriefingPanel />;
 }

@@ -5,7 +5,7 @@ import { ExternalLink, Plus } from 'lucide-react';
 import type { IsoDate, TripDay, TripDetail, TripPlanItem, TripPlanItemInput } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, confirmDialog, EmptyState, Field, Modal, Select, TextArea, TextInput, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useCreatePlanItem, useDeletePlanItem, useUpdatePlanItem } from './api';
 import { dayLabel, dayLabelLong, isDate, linkHost, useToday } from './format';
 import { DayEntry } from './parts';
@@ -80,9 +80,9 @@ export function PlanItemEditor({ trip, target, onClose }: { trip: TripDetail; ta
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-plan-form" loading={create.isPending || update.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-plan-form" loading={create.isPending || update.isPending}>
             {item ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >

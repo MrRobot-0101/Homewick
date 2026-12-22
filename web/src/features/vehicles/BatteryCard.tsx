@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { VehicleChargingState, VehicleDetail } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Modal, SegmentedControl, toast, toastError } from '../../ui';
 import { calls, useAct } from './api';
 import { ago, duration, parseNum, pence2 } from './format';
@@ -56,9 +57,9 @@ export function BatterySheet({ v, open, onClose }: { v: VehicleDetail; open: boo
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-battery" loading={save.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-battery" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -93,9 +94,9 @@ export function BatteryCard({ v, onOpenCharging }: { v: VehicleDetail; onOpenCha
       <div className="veh-cardhead">
         <h2>Battery</h2>
         {!live && (
-          <Button size="sm" onClick={() => setEditing(true)}>
+          <PlusButton feature="vehicles.manage" size="sm" onClick={() => setEditing(true)}>
             {noLevel ? 'Enter level' : 'Update'}
-          </Button>
+          </PlusButton>
         )}
       </div>
 

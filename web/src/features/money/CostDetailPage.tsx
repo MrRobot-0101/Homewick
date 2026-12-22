@@ -5,13 +5,14 @@ import { ChevronLeft, ChevronRight, ExternalLink, Pencil, ThumbsUp, Trash2, Tren
 import type { MoneyCommitmentDetail, MoneyCommitmentPrefsInput, MoneyPriceChange } from '@homewick/shared';
 import { ApiRequestError } from '../../lib/api';
 import { useMemberMap } from '../../lib/hooks';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, SectionTitle, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { Attachments } from '../attachments/Attachments';
 import { useCategories, useCommitment, useDeletePayment, useDeletePriceChange, useMarkReviewed, usePayment, useSavePayment, useSavePrefs } from './api';
 import { costPath, dayLabel, dueLabel, frequencyEach, gbp, longDate, priceEach } from './format';
 import { PaymentEditor, paymentKindLabel, type PaymentTarget } from './PaymentEditor';
 import { PriceChangeSheet, type PriceChangeTarget } from './PriceChangeSheet';
-import { KindPill, LoadError, MoneyPage, PersonName, Pill, Stat, Tile } from './parts';
+import { KindPill, LoadError, MoneyPage, PersonName, Pill, Stat, Tile, ChangeButton } from './parts';
 import { safeHref } from '../../lib/safeLink';
 
 const Back = () => (
@@ -98,9 +99,9 @@ function PrefsCard({ c }: { c: MoneyCommitmentDetail }) {
           {error && <p className="money-error">{error}</p>}
           {dirty && (
             <div className="money-actions">
-              <Button variant="primary" size="sm" onClick={saveExtras} loading={save.isPending}>
+              <PlusButton feature="money.budget" variant="primary" size="sm" onClick={saveExtras} loading={save.isPending}>
                 Save
-              </Button>
+              </PlusButton>
             </div>
           )}
         </div>
@@ -290,9 +291,9 @@ export function CostDetailPage() {
             </Link>
           )}
           {c.trackable && (
-            <Button icon={<TrendingUp size={18} />} onClick={() => setPrice({ ref: c.ref, label: c.label, price: c.price, unit: c.priceUnit, frequency: c.frequency })}>
+            <ChangeButton icon={<TrendingUp size={18} />} onClick={() => setPrice({ ref: c.ref, label: c.label, price: c.price, unit: c.priceUnit, frequency: c.frequency })}>
               Price is changing
-            </Button>
+            </ChangeButton>
           )}
           {c.subscription && (
             <Button icon={<ThumbsUp size={18} />} loading={reviewed.isPending} onClick={() => reviewed.mutate(c.ref, { onSuccess: () => toast('Noted. Asking again in a year', 'success'), onError: toastError })}>

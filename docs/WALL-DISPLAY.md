@@ -36,8 +36,8 @@ precaution.
 
 ## Pairing a display
 
-A display does not sign in as a person. A parent pairs it with a short code,
-and from then on it shows the family dashboard and nothing else: nobody can
+A display does not sign in as a person. A family admin pairs it with a short
+code, and from then on it shows the family dashboard and nothing else: nobody can
 sign in on it, and it cannot change settings or approve anything.
 
 1. On the screen itself, open your Homewick address in its web browser. It
@@ -46,7 +46,7 @@ sign in on it, and it cannot change settings or approve anything.
    `DDSZ-HXQN`. It works once, for ten minutes.
 3. On your own phone or computer, go to **Settings → Trusted devices** and
    choose **Pair a wall display** (or **Settings → Wall display → Pair a
-   display**). Type the code, give the display a name ("Kitchen tablet") and
+   wall display**). Type the code, give the display a name ("Kitchen tablet") and
    confirm with your PIN.
 4. The screen moves on by itself and shows the display. Its everyday address is
    your Homewick address followed by `/display`.
@@ -75,17 +75,35 @@ start.homewick.app keeps nothing about your household. Only someone with
 your PIN can pair a screen, and a paired screen only shows the family
 dashboard. Self-hosted Homewick pairs with its own code, as above.
 
-To give a second screen the same set-up, use the link icon next to that
-display in **Settings → Wall display** and pair the new screen to it.
+To give a second screen the same set-up, choose **Pair new screen** next to
+that display in **Settings → Wall display** and type the code the new screen
+shows.
+
+### Replacing a screen
+
+A broken or old tablet can be replaced on Free: you don't need Plus. In
+**Settings → Wall display**, choose **Pair new screen** next to the display
+and type the code the new screen shows. It takes on the same name and set-up.
+If you still have the old screen, remove it in **Settings → Trusted
+devices**.
+
+Free includes one wall display, and a display keeps its place after its
+screen is removed in Trusted devices. So if you choose **Pair a wall
+display**, Homewick names the display you already have and offers **Pair a
+replacement**. To start afresh instead, remove the display in **Settings →
+Wall display** first.
+
+### Removing a screen
 
 To stop a screen showing Homewick, remove it in **Settings → Trusted
-devices** (or remove its settings in **Settings → Wall display**). It goes
+devices** (this keeps its name and set-up, ready for a new screen), or remove
+the display in **Settings → Wall display** (this removes them too). It goes
 blank straight away and has to be paired again. A paired screen stays paired as
 long as it is used at least once every 400 days.
 
 Screens paired with an old pairing link before this version keep working.
 An old pairing link opened again no longer signs anything in: it only asks a
-parent to approve that screen.
+family admin to approve that screen.
 
 **Preview display** on the same settings page shows the display on the device
 in your hand, which is handy while you arrange the panels.
@@ -159,7 +177,7 @@ done
 
 exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
   --disable-session-crashed-bubble --disable-features=Translate \
-  --check-for-update-interval=31536000 \
+  --check-for-update-interval=31536000 --force-prefers-reduced-motion \
   "$URL/display"
 ```
 
@@ -177,13 +195,20 @@ done
 
 exec chromium --kiosk --noerrdialogs --disable-infobars --no-first-run \
   --disable-session-crashed-bubble --disable-features=Translate \
-  --check-for-update-interval=31536000 \
+  --check-for-update-interval=31536000 --force-prefers-reduced-motion \
   "$URL"
 ```
 
 ```sh
 chmod +x /home/pi/homewick-kiosk.sh
 ```
+
+`--force-prefers-reduced-motion` tells Homewick to keep photos and icons still,
+which leaves the Pi idle most of the time. Photos still fade from one to the
+next. If your display already runs with an older copy of this script, add it to
+the line that starts Chromium. Leave it out if you want **Gentle photo movement**
+(see [Choosing what it shows](#choosing-what-it-shows)): with it, that setting
+does nothing.
 
 On older Raspberry Pi OS releases the browser's command is `chromium-browser`
 rather than `chromium`.
@@ -226,8 +251,8 @@ does. To get out of kiosk mode, plug in a keyboard and press **Alt+F4**.
 
 ### 5. Restart it every night (optional but sensible)
 
-Homewick's display already refreshes itself in the small hours and whenever a
-new version arrives, but a computer that is never switched off benefits from
+Homewick's display already refreshes itself in the small hours and picks up new
+versions by itself, but a computer that is never switched off benefits from
 a regular restart:
 
 ```sh
@@ -247,7 +272,7 @@ service sees to that), and the kiosk script waits for it.
 ### 6. Switch the screen off overnight (optional)
 
 Homewick dims the picture at night (see below) but does not turn the monitor's
-backlight off. If you would like it completely dark, add these to your own
+backlight off, even with a black screen. If you would like it completely dark, add these to your own
 crontab (`crontab -e`, without `sudo`) — the screen's name is whatever
 `wlr-randr` lists:
 
@@ -301,19 +326,31 @@ when it wakes.
 
 ## Choosing what it shows
 
-Everything is under **Settings → Wall display**, and applies to every paired
-display. Changes appear on the wall within a moment.
+Everything is under **Settings → Wall display**. Changes appear on the wall
+within a moment.
 
-**Panels.** Switch panels on or off and put them in order, top to bottom:
+**Layouts.** A layout is a set of panels. Every display shows the **Household
+default** unless you give it a layout of its own. Tap the pencil next to a layout
+to switch panels on or off, put them in order, top to bottom, and choose their
+size. **New layout** saves another, such as Morning or Guests.
+
+**Times of day** (part of Homewick Plus) switches to a saved layout at the times
+you choose. **One screen only:** tap the settings button next to a display and
+choose its **Layout**.
+
+The panels are:
 
 | Panel | Shows |
 | --- | --- |
 | Clock and date | The time, big enough to read across the room, with a line for birthdays, bank holidays and school holidays |
 | Weather | Now, later today and the days ahead |
+| Dinner tonight | Tonight's meal, who is cooking, what to take out of the freezer and food to use up soon |
 | Today's plans | Everyone's events for today |
 | Coming up | The next few days at a glance |
 | Bin day | Which bins go out next |
+| At home | Who is in, the heating, anything left open and when the washing has finished |
 | Chores | Today's jobs, to tick off on a touch screen |
+| Pets | Who has been fed and walked today, to tick off on a touch screen |
 | Lists | The lists you pin, such as the shopping list |
 | Photo slideshow | Family photos, one after another — favourites first |
 | Ideas | Things to do, picked for the weather and your free days |
@@ -326,32 +363,52 @@ The slideshow shows your favourites first and, if there is room, mixes in
 other photos, leaning towards recent ones. To make a photo a favourite, open
 it in its album and tap the heart, **Show on the wall display**.
 
+Each display gets up to 200 photos at a time and shows them all before any
+comes round again. It gets a new choice about every six hours. With 200
+favourites or more, only favourites are shown. A photo you add, delete or make
+private is taken into account straight away.
+
 **Pinned lists.** Choose which lists stay up on the display. The shopping
 list is the usual one.
 
 **Look and timing.**
 
-- **Theme** — Light, Dark, or Auto (light in the daytime, dark during the
+- **Light or dark** — Light, Dark, or Auto (light in the daytime, dark during the
   night hours below).
 - **Night dimming** — the two times between which the display dims.
-- **Photo slideshow** — how long each photo stays up, from 5 seconds to 10
+- **Show only the clock at night** — a dim clock on black during those hours,
+  instead of the dimmed board. Off unless you switch it on.
+- **Slideshow speed** — how long each photo stays up, from 5 seconds to 10
   minutes.
+- **Gentle photo movement** — photos slowly drift and zoom while they are up.
+  Off unless you switch it on, because it keeps the screen working all day. A
+  device set to reduce motion keeps its photos still whatever you choose here.
 
 ## Night dimming
 
 Between the **From** and **Until** times (21:30 and 06:30 unless you change
-them) the display dims right down so it is not glaring in a dark house, and
-the slideshow and animations slow to a gentle pace. Touch the screen and it
-brightens for a few seconds so you can read it, then settles again.
+them, in your household's time zone) the display dims right down so it is not
+glaring in a dark house. The photo slideshow and the ideas come down until
+morning, nothing moves, and the rest of the board has the room. Touch the screen
+and it brightens for a few seconds so you can read it, then settles again.
+
+For a darker screen, switch on **Show only the clock at night** in **Settings →
+Wall display**. The display then shows a dim clock on black. The bins appear
+under it while they need putting out. Touch the screen, or press a key, to see
+the whole board for a minute.
+
+When the night hours end, the display gets everything afresh and the photos
+come back. **Preview display** always shows the whole board, photos included.
 
 The dimming is done by Homewick darkening the picture; it cannot change the
-screen's own backlight. For a completely dark screen overnight use the
+screen's own backlight. On most screens a black picture saves work for the
+device but little electricity. For a completely dark screen overnight use the
 device's own schedule — see step 6 of the Raspberry Pi section, or a
 tablet's bedtime / Do Not Disturb settings.
 
 ## Using it by touch
 
-The display is for looking at, with two exceptions that are handy on a touch
+The display is mostly for looking at. These things can be done on a touch
 screen:
 
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
@@ -360,13 +417,24 @@ screen:
 - **Lists** — tap an item on a pinned list to tick it off. It stays on
   screen, crossed out, for a few seconds in case you want to tap it again to
   undo, then slips away.
+- **Pets** — tap a feed or a walk to tick it off. Tap again to undo a tick made
+  on a wall display; one made on a phone has to be undone on a phone. To stop
+  ticks at the wall for one pet, open that pet, press **Edit** and switch off
+  **Children can mark meals as fed** or **Children can mark walks as done**. That
+  stops children ticking them on their phones too. Tapping a medicine asks who is
+  giving it and for their PIN.
+- **At home** — tap a light to switch it on or off. A scene asks for a family
+  member's PIN. Only the lights and scenes a grown-up has chosen for that display
+  are there, and none are to begin with.
 
 Touching the screen also brings up a small **full screen** button in the
-corner, which is useful on a tablet's ordinary browser.
+top-right corner, which is useful on a tablet's ordinary browser.
 
 Nothing else can be changed from the wall: a paired display cannot add or
-edit events, open albums or reach Settings, so it is safe to leave where
-visitors can touch it.
+edit events, open albums or reach Settings. Visitors can tick things off and
+switch those lights too. For a screen they pass, switch off **Anyone can tick
+things off** in that display's settings: it is then for looking at, apart from
+things done with a PIN.
 
 ## Good to know
 
@@ -376,27 +444,46 @@ visitors can touch it.
 - **In the evening** the panel leads with tomorrow's first appointment. A "Get
   ready" line lists anything on your lists that is due tomorrow. Long shopping
   names wrap instead of being cut off.
-- **When did it last update?** Tap the top corner of the screen, or press **i** on
-  a keyboard, to see "Last updated 14:32". If Homewick cannot read the calendar it
-  says so ("Calendar delayed" or "Calendar unavailable") and the display keeps
-  showing what it last knew.
+- **When did it last update?** Tap the **top-left** corner of the screen, or press
+  **i** on a keyboard, to see "Last updated 14:32" (with the day, if it was not
+  today). If Homewick cannot read the calendar it says so there ("Calendar
+  delayed" or "Calendar unavailable", with the time) and the display keeps showing
+  what it last knew. The time is when Homewick itself last answered, even if the display is
+  showing a saved copy. Screen readers can read it from the same corner.
 - **Ember is still on the display.** Its briefing sits just under the clock.
-  Ember's flame stays still there, because its animation kept the screen
-  redrawing all day.
+  When the calendar changes, the briefing changes with it. Ember's flame stays
+  still there, because its animation kept the screen redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
-  once and only checks for them every 5 minutes as a safety net. Without the live
-  connection it checks as often as each panel needs (as often as every minute).
+  once and only checks for them every 5 minutes as a safety net, or every 30
+  minutes at night. As soon as the live connection drops, it goes back to checking
+  what is on screen as often as each panel needs (as often as every minute). If
+  the live connection is refused, for example because a proxy or tunnel answers
+  while Homewick restarts, the display asks for it again by itself. Day and night,
+  it also makes a very small check every 30 seconds that Homewick still answers.
+  On the **At home** panel, lights, doors, windows and appliances change at
+  once. Readings such as watts and temperatures refresh at most once a minute
+  while nothing else is changing, so a busy electricity meter does not keep the
+  display working all day.
+- **Photo sizes.** The display loads a smaller copy of each photo when that is
+  sharp enough for the panel, and the full-screen copy when it is not.
 
 - **It looks after itself.** The display keeps itself up to date as things
-  change, reloads itself quietly in the small hours and when a new version of
-  Homewick arrives, and hides the mouse pointer when nobody is using it.
+  change, reloads itself quietly in the small hours, and hides the mouse pointer
+  when nobody is using it. Over `https://` (or `localhost`) it also switches to a
+  new version of Homewick soon after it arrives, but waits while someone is
+  touching the screen. Over a plain `http://` address it takes the new version at
+  its next refresh, which is at most about six hours away.
 - **Burn-in protection.** The whole picture shifts by a few pixels every few
   minutes, so nothing sits on exactly the same pixels all day.
-- **If the network drops,** a small "offline" marker appears and the display
-  carries on showing what it last knew. It reconnects by itself.
-- **Wrong time on the clock?** The display uses the clock and time zone of the
-  device it is running on. Set the device's time zone to match your
-  household's.
+- **If the network drops,** or Homewick stops answering, a small red dot appears
+  in the top-left corner within about a minute and the display carries on showing
+  what it last knew. Tap the dot to see when it last updated. The dot also appears
+  if the calendar could not be read for ten minutes, or for 40 minutes at night,
+  when it is read less often. It goes, and the display catches up, by itself.
+- **Wrong time on the clock?** The display shows your household's time zone,
+  whatever zone the device is set to. Check it under **Settings → Household**.
+  If the time is wrong by some minutes, it is the device's own clock that is
+  out: turn on automatic date and time on the device.
 - **Text too small or too large?** The display sizes everything from the
   screen's shape. Make sure the browser's zoom is at 100% and, on a Pi, that
   the screen resolution is set to the monitor's own.

@@ -45,7 +45,7 @@ import type {
   VehicleSummary,
 } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
-import { addDays, localDate, notFound, zonedToUtc } from '../../core/util.js';
+import { addDays, byOwner, localDate, notFound, zonedToUtc } from '../../core/util.js';
 import { buildSegments, CHARGE_EFFICIENCY, costPerMile, efficiencyFromLoss, energyNeeded, planCharge, toSlots, typicalHomeRate, type AgileRate, type Tariff } from './charging.js';
 import { addMonths, daysBetween, monthOf, monthsUntil, round1, round2 } from './dates.js';
 import { allowance, equity, pcpOptions, schedule } from './finance.js';
@@ -533,6 +533,12 @@ export function createStore(app: FastifyInstance) {
     charges: db.prepare('SELECT * FROM vehicles_charges WHERE vehicle_id = ? ORDER BY date DESC, created_at DESC, rowid DESC'),
     charge: db.prepare('SELECT * FROM vehicles_charges WHERE id = ? AND vehicle_id = ?'),
     fuel: db.prepare('SELECT * FROM vehicles_fuel WHERE vehicle_id = ? ORDER BY date DESC, created_at DESC, rowid DESC'),
+    // The same lists as for one vehicle, for several at once (their ids as a JSON list).
+    datesOf: db.prepare('SELECT * FROM vehicles_dates WHERE vehicle_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid'),
+    odometerOf: db.prepare('SELECT * FROM vehicles_odometer WHERE vehicle_id IN (SELECT value FROM json_each(?)) ORDER BY date DESC, miles DESC, rowid DESC'),
+    financeOf: db.prepare('SELECT * FROM vehicles_finance WHERE vehicle_id IN (SELECT value FROM json_each(?))'),
+    chargesOf: db.prepare('SELECT * FROM vehicles_charges WHERE vehicle_id IN (SELECT value FROM json_each(?)) ORDER BY date DESC, created_at DESC, rowid DESC'),
+    fuelOf: db.prepare('SELECT * FROM vehicles_fuel WHERE vehicle_id IN (SELECT value FROM json_each(?)) ORDER BY date DESC, created_at DESC, rowid DESC'),
     fuelEntry: db.prepare('SELECT * FROM vehicles_fuel WHERE id = ? AND vehicle_id = ?'),
   };
 
@@ -749,7 +755,31 @@ export function createStore(app: FastifyInstance) {
     };
   }
 
-  const readingsOf = (vehicleId: string): Reading[] => tidy((q.odometer.all(vehicleId) as OdometerRow[]).map((r) => ({ date: r.date, miles: r.miles })));
+  const toReadings = (rows: OdometerRow[]): Reading[] => tidy(rows.map((r) => ({ date: r.date, miles: r.miles })));
+  const readingsOf = (vehicleId: string): Reading[] => toReadings(q.odometer.all(vehicleId) as OdometerRow[]);
+
+  /**
+   * What hangs off several vehicles, each list read in one go and in the same order as for one vehicle. For the
+   * registry, which works through all of them each time a screen asks what is coming up.
+   */
+  function recordsOf(vehicles: VehicleRow[]) {
+    const ids = JSON.stringify(vehicles.map((v) => v.id));
+    const odometer = byOwner(q.odometerOf.all(ids) as OdometerRow[], (r) => r.vehicle_id);
+    const finance = byOwner(q.financeOf.all(ids) as FinanceRow[], (r) => r.vehicle_id);
+    return {
+      readings: (id: string): Reading[] => toReadings(odometer(id)),
+      dates: byOwner(q.datesOf.all(ids) as DateRow[], (r) => r.vehicle_id),
+      finance: (id: string): FinanceRow | null => finance(id)[0] ?? null,
+    };
+  }
+  /** Their logs of charging and fuel, the same way. */
+  function logsOf(vehicles: VehicleRow[]) {
+    const ids = JSON.stringify(vehicles.map((v) => v.id));
+    return {
+      charges: byOwner(q.chargesOf.all(ids) as ChargeRow[], (r) => r.vehicle_id),
+      fuel: byOwner(q.fuelOf.all(ids) as FuelRow[], (r) => r.vehicle_id),
+    };
+  }
 
   /* ────────────────────────────────── Key dates ───────────────────────────────── */
 
@@ -789,8 +819,8 @@ export function createStore(app: FastifyInstance) {
   }
 
   /** A vehicle's key dates: dated ones soonest first, then the rest. */
-  function keyDatesOf(vehicleId: string, readings: Reading[], on: IsoDate): VehicleKeyDate[] {
-    return (q.dates.all(vehicleId) as DateRow[])
+  function keyDatesOf(vehicleId: string, readings: Reading[], on: IsoDate, rows = q.dates.all(vehicleId) as DateRow[]): VehicleKeyDate[] {
+    return rows
       .map((d) => toKeyDate(d, readings, on))
       .sort((a, b) => (a.effectiveDate ?? '9999').localeCompare(b.effectiveDate ?? '9999') || a.title.localeCompare(b.title));
   }
@@ -816,8 +846,7 @@ export function createStore(app: FastifyInstance) {
     notes: f.notes,
   });
 
-  function financeView(v: VehicleRow, readings: Reading[], on: IsoDate): VehicleFinanceView | null {
-    const f = financeRow(v.id);
+  function financeView(v: VehicleRow, readings: Reading[], on: IsoDate, f: FinanceRow | null = financeRow(v.id)): VehicleFinanceView | null {
     if (!f) return null;
     const finance = toFinance(f);
     const s = schedule(finance, on);
@@ -996,10 +1025,10 @@ export function createStore(app: FastifyInstance) {
     return { miles: DEFAULT_ANNUAL_MILES, known: false, source: 'default' };
   }
 
-  function chargingStats(v: VehicleRow, charges: ChargeRow[], readings: Reading[], finance: FinanceRow | null, t: Tariff, on: IsoDate): ChargingStats | null {
+  function chargingStats(v: VehicleRow, charges: ChargeRow[], readings: Reading[], finance: FinanceRow | null, t: Tariff, on: IsoDate, setup?: StoredSetup): ChargingStats | null {
     if (!isPlugIn(v.fuel)) return null;
     const homeRate = typicalHomeRate(t);
-    const perMile = homeRate === null ? null : costPerMile(homeRate, v.miles_per_kwh ?? DEFAULT_MILES_PER_KWH, efficiencyOf(v));
+    const perMile = homeRate === null ? null : costPerMile(homeRate, v.miles_per_kwh ?? DEFAULT_MILES_PER_KWH, efficiencyOf(v, setup));
     const yearly = annualMiles(readings, finance, on, v.annual_miles);
     const weeklyMiles = Math.round(yearly.miles / 52);
 
@@ -1056,10 +1085,10 @@ export function createStore(app: FastifyInstance) {
   }
 
   /** A rough yearly fuel bill for a car that does not plug in, from its mileage and miles per gallon (its own, or a typical figure). */
-  function fuelPerYear(v: VehicleRow, readings: Reading[], finance: FinanceRow | null, on: IsoDate): number | null {
+  function fuelPerYear(v: VehicleRow, readings: Reading[], finance: FinanceRow | null, on: IsoDate, setup: StoredSetup = storedSetup()): number | null {
     const typical = DEFAULT_MPG[v.fuel];
     if (!typical) return null;
-    return energyPerYear(v.fuel, annualMiles(readings, finance, on, v.annual_miles).miles, null, v.mpg && v.mpg > 0 ? v.mpg : typical, null, storedSetup());
+    return energyPerYear(v.fuel, annualMiles(readings, finance, on, v.annual_miles).miles, null, v.mpg && v.mpg > 0 ? v.mpg : typical, null, setup);
   }
 
   const total = (...parts: (number | null)[]): number => round2(parts.reduce<number>((sum, p) => sum + (p ?? 0), 0));
@@ -1316,6 +1345,8 @@ export function createStore(app: FastifyInstance) {
     rows,
     row,
     readingsOf,
+    recordsOf,
+    logsOf,
     keyDatesOf,
     toKeyDate,
     financeRow,

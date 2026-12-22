@@ -174,6 +174,18 @@ export function weekday(date: string): number {
 
 export const isIsoDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
+/** Rows sorted into piles by whose they are, each pile in the order the rows came. Asking for one that is not there gives an empty list. */
+export function byOwner<T>(rows: T[], ownerOf: (row: T) => string): (owner: string) => T[] {
+  const piles = new Map<string, T[]>();
+  for (const row of rows) {
+    const owner = ownerOf(row);
+    const pile = piles.get(owner);
+    if (pile) pile.push(row);
+    else piles.set(owner, [row]);
+  }
+  return (owner) => piles.get(owner) ?? [];
+}
+
 /**
  * Work on the same key takes turns, in the order it arrived (one failing does not stop the next).
  * Use it around anything that reads a record, waits on another route, then writes the record back —

@@ -18,14 +18,14 @@ export interface DayCounts {
   remaining: number;
 }
 
-/** Count what the display shows for `day`. `isDone` says whether a timed event has finished. */
-export function countDay(events: EventOccurrence[], day: IsoDate, isDone: (ev: EventOccurrence) => boolean): DayCounts {
+/** Count what the display shows for `day` in the household's zone. `isDone` says whether a timed event has finished. */
+export function countDay(events: EventOccurrence[], day: IsoDate, isDone: (ev: EventOccurrence) => boolean, timeZone?: string): DayCounts {
   let timed = 0;
   let allDay = 0;
   let remaining = 0;
   for (const ev of events) {
-    if (ev.source === 'birthday' || !occursOn(ev, day)) continue;
-    if (coversWholeDay(ev, day)) {
+    if (ev.source === 'birthday' || !occursOn(ev, day, timeZone)) continue;
+    if (coversWholeDay(ev, day, timeZone)) {
       allDay += 1;
       continue;
     }
@@ -72,10 +72,10 @@ export function todayMeta({ timed, allDay, remaining }: DayCounts, folded: numbe
  * Tomorrow's events for the evening layout: the first appointment leads (ahead of all-day reminders), so a long
  * list never pushes it off the screen, then the all-day things, then the rest in time order.
  */
-export function tomorrowOrder(events: EventOccurrence[], tomorrow: IsoDate): EventOccurrence[] {
-  const sorted = events.filter((e) => occursOn(e, tomorrow)).sort(sortForDay(tomorrow));
-  const timed = sorted.filter((e) => !coversWholeDay(e, tomorrow)).sort((a, b) => occStart(a).getTime() - occStart(b).getTime());
-  const whole = sorted.filter((e) => coversWholeDay(e, tomorrow));
+export function tomorrowOrder(events: EventOccurrence[], tomorrow: IsoDate, timeZone?: string): EventOccurrence[] {
+  const sorted = events.filter((e) => occursOn(e, tomorrow, timeZone)).sort(sortForDay(tomorrow, timeZone));
+  const timed = sorted.filter((e) => !coversWholeDay(e, tomorrow, timeZone)).sort((a, b) => occStart(a).getTime() - occStart(b).getTime());
+  const whole = sorted.filter((e) => coversWholeDay(e, tomorrow, timeZone));
   const [first, ...rest] = timed;
   return first ? [first, ...whole, ...rest] : whole;
 }

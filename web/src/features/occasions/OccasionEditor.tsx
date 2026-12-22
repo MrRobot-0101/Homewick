@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { Trash2 } from 'lucide-react';
 import type { ID, OccasionDateRule, OccasionInput, OccasionPatch, OccasionView } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, EmojiPicker, Field, MemberPicker, Modal, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { useDeleteOccasion, usePeople, useSaveOccasion } from './api';
 import { REMINDER_CHOICES, isDate, reminderLabel } from './format';
@@ -194,9 +195,9 @@ export function OccasionEditor({ target, onClose, onDeleted }: { target: Occasio
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" form="occ-occasion-form" loading={save.isPending}>
+            <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-occasion-form" loading={save.isPending}>
               {editing ? 'Save' : 'Add'}
-            </Button>
+            </PlusButton>
           </>
         ) : undefined
       }
