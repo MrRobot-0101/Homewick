@@ -164,13 +164,16 @@ helper).
 Use this if you would rather not run Docker. The steps are for Raspberry Pi
 OS, Debian or Ubuntu.
 
-### 1. Install Node.js 22
+### 1. Install Node.js 24
 
 ```sh
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt-get install -y nodejs git
-node --version    # should print v22 or newer
+node --version    # should print v24
 ```
+
+Already on Node.js 22? Homewick still runs on it. See
+[Moving from Node.js 22 to 24](#moving-from-nodejs-22-to-24) for when and how to move.
 
 ### 2. Create a user and fetch the code
 
@@ -197,6 +200,9 @@ instead, install the build tools and run it again:
 ```sh
 sudo apt-get install -y build-essential python3
 ```
+
+With Node.js 24, `npm ci` may also say that some packages have install scripts "not yet covered". That is only a
+notice: nothing needs doing.
 
 Edit `/opt/homewick/.env` if you want to change anything (`sudoedit
 /opt/homewick/.env`). With this route the data lives in `/var/lib/homewick/data`
@@ -707,6 +713,45 @@ copy of it.
 
 Homewick upgrades its own database when it starts; there is nothing to run by hand. Phones and wall displays
 pick up the new version of the app by themselves, usually within the hour or the next time they are opened.
+
+### Moving from Node.js 22 to 24
+
+**With Docker there is nothing to do.** Node.js is inside the image, and the image moves to Node.js 24 with an
+ordinary update. Your data stays as it is.
+
+**Without Docker you update Node.js yourself.** Homewick works on both versions, so choose a quiet moment. The
+dates are when the Node.js project stops fixing security problems:
+
+| Node.js | Security fixes until |
+| --- | --- |
+| 22 | 30 April 2027 |
+| 24 | 30 April 2028 |
+
+Please move before 30 April 2027. First [update Homewick](#nodejs-route) and check that it starts: older releases
+have no ready-made database component for Node.js 24. Then make a backup (**Settings → Backups → Back up now**)
+and run:
+
+```sh
+sudo systemctl stop homewick
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node --version    # should print v24
+cd /opt/homewick
+sudo -u homewick -H npm ci
+sudo systemctl start homewick
+```
+
+Do not skip `npm ci`. It fetches the database component made for the new Node.js. Without it Homewick does not
+start, and `journalctl -u homewick` mentions `NODE_MODULE_VERSION`. Running `npm ci` and starting Homewick again
+puts that right. Your data is not touched.
+
+To go back to Node.js 22, follow the same steps with `setup_22.x`, and run `sudo apt-get remove -y nodejs` just
+before the `apt-get install` line. If you later go back to an older Homewick release, go back to Node.js 22 first.
+
+**One thing that is stricter in Node.js 24,** with or without Docker: it refuses an `https://` address whose
+certificate uses an old, short key (RSA below 2048 bits). A certificate from Tailscale, Caddy or Let's Encrypt is
+fine. If a home device or calendar with its own old certificate stops connecting, give it a new certificate with
+a 2048-bit key.
 
 ## Checking it is healthy
 

@@ -99,7 +99,7 @@ registry (`server/src/core/providers/registry.ts`, see docs/INTEGRATIONS.md).
 | axios | 1.7.7 | MIT | server / web |
 | balanced-match | 4.0.4 | MIT | server / web |
 | base64-js | 1.5.1 | MIT | server / web |
-| better-sqlite3 | 11.10.0 | MIT | server / web |
+| better-sqlite3 | 12.11.1 | MIT | server / web |
 | bindings | 1.5.0 | MIT | server / web |
 | bl | 4.1.0 | MIT | server / web |
 | bn.js | 4.12.5 | MIT | server / web |
@@ -2141,7 +2141,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### better-sqlite3 11.10.0
+### better-sqlite3 12.11.1
 
 ```text
 The MIT License (MIT)

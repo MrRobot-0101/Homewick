@@ -145,7 +145,7 @@ file next to `compose.yaml`; [.env.example](.env.example) lists them.
 
 Phones need an `https://` address to install the app and receive notifications. Tailscale, Caddy and other
 ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
-boxes, running without Docker, and running from source with Node.js 22.
+boxes, running without Docker, and running from source with Node.js 24 (22 works too).
 
 ## Install on a phone
 

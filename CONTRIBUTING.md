@@ -19,7 +19,7 @@ fine.
 ## Working on your own copy
 
 ```sh
-npm ci              # install (Node.js 22 or newer)
+npm ci              # install (Node.js 24, or 22)
 npm run dev         # server on :4000, web app on Vite's dev server
 npm test            # server tests
 npm run typecheck   # TypeScript checks
@@ -87,8 +87,8 @@ The workflow cannot set these itself. The repository owner does, in GitHub's set
 - **An environment named `release`**, with the owner as required reviewer and only `v*` tags allowed. The two steps
   that write to the registry wait for it, so a release asks for approval twice: before the images are uploaded
   (step 2), and before they get their names (step 4). Without the environment's rules, both go ahead unasked.
-- **Rules for `main`** (a pull request and a passing "Typecheck, test and build" check) **and for `v*` tags** (no
-  moving or deleting).
+- **Rules for `main`** (a pull request, and passing "Typecheck, test and build" and "Server tests on Node.js 22"
+  checks) **and for `v*` tags** (no moving or deleting).
 - **Optional, and the strongest:** let this repository's workflows only read the package, so a workflow on some other
   branch cannot publish an image at all. In this order:
   1. Save a token that can write packages as the secret `RELEASE_PACKAGES_TOKEN` in the `release` environment.
