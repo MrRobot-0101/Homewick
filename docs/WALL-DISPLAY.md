@@ -382,6 +382,10 @@ visitors can touch it.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net. Without the live
   connection it checks as often as each panel needs (as often as every minute).
+  On the **At home** panel, lights, doors, windows and appliances change at
+  once. Readings such as watts and temperatures refresh at most once a minute
+  while nothing else is changing, so a busy electricity meter does not keep the
+  display working all day.
 
 - **It looks after itself.** The display keeps itself up to date as things
   change, reloads itself quietly in the small hours and when a new version of
