@@ -109,6 +109,21 @@ describe('the address a request goes to', () => {
     expect(await readJson(await ask({ baseUrl: `http://localhost:${port}/v1` }), [])).toEqual({ on: 'v4' });
   });
 
+  it('is told who is asking: some firewalls refuse a request with no user agent', async () => {
+    const seen: (string | undefined)[] = [];
+    const port = await serve((req, res) => {
+      seen.push(req.headers['user-agent']);
+      res.end('{}');
+    });
+    await ask({ baseUrl: `http://127.0.0.1:${port}/v1` });
+    setOutboundTransport(async (_url, init) => {
+      seen.push(init.headers?.['user-agent']);
+      return new Response('{}');
+    });
+    await ask({ location: 'cloud', baseUrl: 'https://api.example.test/v1', resolve: async () => ['93.184.216.34'] });
+    expect(seen).toEqual(['Homewick (+https://homewick.app/)', 'Homewick (+https://homewick.app/)']);
+  });
+
   it('knows the metadata addresses however they are written', () => {
     for (const ip of ['100.100.100.200', '::ffff:100.100.100.200', 'FD00:EC2::254', 'fd00:ec2::254%eth0', '169.254.169.254', '::ffff:169.254.169.254']) expect(isHouseholdAddress(ip), ip).toBe(false);
     for (const ip of ['100.100.100.201', 'fd00:ec2::253']) expect(isHouseholdAddress(ip), ip).toBe(true);

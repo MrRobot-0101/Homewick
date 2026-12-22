@@ -180,6 +180,8 @@ export async function providerFetch(req: ProviderRequest): Promise<Response> {
       const local = req.check.location === 'local';
       res = await outboundRequest(new URL(url), {
         ...init,
+        // fetch adds one by itself; this path does not, and some firewalls refuse a request without one.
+        headers: { 'user-agent': 'Homewick (+https://homewick.app/)', ...init.headers },
         resolver: async () => checked,
         ...(local ? { allowAddress: isHouseholdAddress } : {}),
         // A cloud service may only be reachable through the server's own proxy setting, which then does the connecting.
