@@ -399,15 +399,20 @@ A change of network or a restart of Homewick can lose a download. The page must 
   lost, which can only happen in a browser that does not have the file yet.
 - **Parts loaded when needed** (`lib/lazyPart.tsx`, rules in `lib/loadPart.ts`): use `lazyPart()` instead of
   `React.lazy`. It tries four times over about seven seconds, then shows a message with **Try again**. A
-  wall display never gives up and never shows the message.
-- **Browsers that remember a failure.** Safari and older versions of Firefox can fail the same import again
-  without asking the server. If the server answers and the part still will not load, the page is reloaded once
-  (at most once in five minutes, with the wall display's own limit in `features/display/recovery.ts`), unless
-  a dialog is open, somebody is typing or they have moved to another page.
+  wall display never gives up and never shows the message; it goes on to one try every half minute.
+- **Browsers that remember a failure.** Most browsers in use fail the same import again without asking the
+  server, until the page is reloaded: Safari, older versions of Firefox, and Chrome up to 153 at least (tested:
+  Chrome 89 and 153 do, Chrome 159 and Firefox 155 do not). So if the server answers and the second try fails too, the page is
+  reloaded, unless a dialog is open, somebody is typing or they have moved to another page. The reloads are
+  counted in `sessionStorage` (`nextReload()`): a person gets the message instead of a second one on the same page
+  within a minute, and on a wall display the pauses between them double from 5 seconds to 5 minutes. This is
+  separate from the display's limit for a board that crashes (`features/display/recovery.ts`). Test changes
+  here in both kinds of browser: the one Playwright installs and a new Chrome (`PLAYWRIGHT_CHROMIUM_PATH`).
 - **A part that went with an old version.** If the page's own script is gone from the server too, there is a
   new version, and `moveToNewVersion()` in `pwa/index.ts` goes to it through the usual update.
 - **A part inside a page** (`inside`, for the map): never reloads, because there may be a half-filled form
-  around it.
+  around it. In a browser that remembers the failure **Try again** cannot help, so the message also says to
+  reload the page afterwards.
 - **Stylesheets** (`lib/styles.ts`): asked for again without a reload.
 
 ## Offline saving (the outbox)
