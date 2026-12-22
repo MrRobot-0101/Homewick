@@ -99,6 +99,9 @@ coming up from the other areas.
   below.
 - **Admins** may see a **Finish setting up** card. It goes once every step is
   done or skipped, or you can hide it; the guide stays in Settings.
+- **Admins** of a self-hosted Homewick are asked once whether they want to know
+  about new versions. If one says yes, admins see a card here when a new version
+  or a security fix is out. Closing the card hides it for you until the next one.
 
 ## No signal? Changes wait on your phone
 
@@ -132,6 +135,12 @@ simply ticked.
 
 **Signing out** with changes still waiting tells you first: they belong to
 you, so they go if you sign out.
+
+## "This page did not load"
+
+Your phone lost its connection while it was fetching that page, and trying a few
+times did not help. Check that you are online, then press **Try again**. If it
+says **Homewick has been updated**, **Try again** opens the new version.
 
 ## Wall display layouts
 
@@ -388,6 +397,10 @@ your pharmacist or doctor.
   Homewick Cloud are checked when you open the list; an admin can choose
   **Refresh now**. Homewick Cloud's listings cover about the next two weeks.
 - **Children** don't see events their listing says are for adults only.
+- **Pictures** on some event and deal cards come straight from another website,
+  which can see your internet address. An admin can hide them in **Settings →
+  Integrations → Event and deal pictures**
+  ([more about this](INTEGRATIONS.md#event-and-deal-pictures)).
 - **Search and filters.** Search, **Today**, **This weekend** and **Pick dates**
   are always on show. Everything else (dates, category, distance from home,
   budget and **Free events only**) is under **All filters**, with a count of

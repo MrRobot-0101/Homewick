@@ -29,6 +29,25 @@ export function recoveryAllowed(last: number, now: number): boolean {
   return !Number.isFinite(last) || last <= 0 || last > now || now - last >= 5 * 60_000;
 }
 
+const RECOVERY_KEY = 'homewick:display-recovery';
+
+/**
+ * Reload the page to recover from a failure, but never in a loop: only while the server answers, and not within five
+ * minutes of the last time. False when it may not reload (yet). `wanted` is asked last, just before it does.
+ */
+export async function reloadToRecover(wanted: () => boolean = () => true, reload: () => void = () => window.location.reload()): Promise<boolean> {
+  try {
+    const last = Number(sessionStorage.getItem(RECOVERY_KEY) || 0);
+    if (!recoveryAllowed(last, Date.now()) || !(await displayServerHealthy()) || !wanted()) return false;
+    // Saved before reloading, so a failure that lasts cannot spin.
+    sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
+  } catch {
+    return false; // Storage blocked: leave it to the button rather than loop.
+  }
+  reload();
+  return true;
+}
+
 export interface AutoReloadParts {
   /** Nobody is touching the screen, and nothing is open on it. */
   idle(): boolean;

@@ -136,16 +136,19 @@ curl -fsSLO https://raw.githubusercontent.com/MrRobot-0101/homewick/main/compose
 docker compose up -d
 ```
 
-Open `http://<the-server's-address>:4000` in a browser on the same network and set up your household. The
-first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
+**Set up an `https://` address first if you can**, before you choose PINs. Over plain `http://`, others on your
+network could read PINs and sign-ins, and phones cannot install the app or receive notifications. Tailscale, Caddy
+and other ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones).
+
+Then open that address in a browser, or `http://<the-server's-address>:4000` on the same network, and set up your
+household. The first person becomes the admin. The page asks for a setup code, which Homewick prints in its log:
 `docker compose logs homewick | grep "Setup code"`.
 
 Your data is kept in the Docker volumes `homewick-data` and `homewick-backups`. Settings go in an optional `.env`
 file next to `compose.yaml`; [.env.example](.env.example) lists them.
 
-Phones need an `https://` address to install the app and receive notifications. Tailscale, Caddy and other
-ways to get one are in [docs/INSTALL.md](docs/INSTALL.md#https-needed-for-phones). The same guide covers NAS
-boxes, running without Docker, and running from source with Node.js 22.
+The [install guide](docs/INSTALL.md) also covers NAS boxes, running without Docker, and running from source with
+Node.js 24 (22 works too).
 
 ## Install on a phone
 
@@ -158,6 +161,9 @@ in Chrome, then menu → **Add to Home screen** → **Install**. On iPhone or iP
 ```sh
 docker compose pull && docker compose up -d
 ```
+
+Homewick can tell admins when there is a new version or a security fix. It asks once, on Today, and stays off unless
+you say yes (see [Privacy](#privacy)).
 
 `latest` always points at the newest stable release; test versions (pre-releases such as `1.0.0-beta.1`) are
 never installed unless you name them. Docker keeps the old versions; to free the space, see
@@ -195,9 +201,12 @@ Details, and exactly what each one sends, are in [docs/INTEGRATIONS.md](docs/INT
 ## Privacy
 
 When you host Homewick yourself, your calendar, lists, photos and locations are stored on your own server. There
-is no telemetry and no analytics. A Plus licence is checked on your own server, which never contacts Homewick. If
-you start a trial or buy Plus, your browser opens Homewick's licence site, and that site is given your
+is no telemetry and no analytics. A Plus licence is checked on your own server, which never contacts Homewick about
+it. If you start a trial or buy Plus, your browser opens Homewick's licence site, and that site is given your
 installation's ID.
+
+Your server contacts Homewick for one thing, and only if an admin says yes: looking for a new version. See the
+list below.
 
 Some things do leave your server:
 
@@ -205,12 +214,18 @@ Some things do leave your server:
   looking up a place by name, bank holidays, and notifications to phones, which travel through your browser
   maker's push service (Google, Mozilla, Apple or Microsoft). An admin can switch each data provider off in
   **Settings → Integrations → Data providers**.
+- **Looking for new versions, if you switch it on.** At most once a day, your server reads one small public file
+  from homewick.app. It sends nothing about your household, not even the version you run. The website sees your
+  internet address, as any website does. It is off until an admin says yes, and can be switched off in
+  **Settings → About Homewick**.
 - **Google Calendar sync, if you connect it.** The events you choose to sync are copied to Google: title, notes,
   location, times and repeats. Events are read from the Google calendars you tick.
 - **Ember with an AI provider, if you add one.** What you ask, and the household information needed to answer,
   goes to that provider. See the [AI disclaimer](#ai-disclaimer).
 - **Other integrations you switch on.** Event listings, deal feeds, energy prices, council bin days, the DVLA,
   subscribed calendars and recipe import each ask an outside service for something.
+- **Event and deal pictures, if you use Ticketmaster or deal feeds.** Your phone loads them straight from the
+  website that hosts them, which can see your internet address. An admin can hide them in **Settings → Integrations**.
 
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one and exactly what it sends.
 

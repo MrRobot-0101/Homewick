@@ -15,7 +15,10 @@
 #   docker build --build-arg COUNCIL_BINS=1 -t homewick .
 # With Docker Compose, use the ready-made image instead: HOMEWICK_VARIANT=-council in .env.
 
-ARG NODE_IMAGE=node:22-bookworm-slim
+# The two Node images below are always the same major version, and so is the Node that
+# .github/workflows use (scripts/node-versions.test.mjs checks). Node 24 gets security
+# fixes until 30 April 2028. Without Docker, Node 22 works too: see package.json "engines".
+ARG NODE_IMAGE=node:24-bookworm-slim
 
 # COUNCIL_BINS must be exactly 0 or 1 (it picks one of the two "runtime-base"
 # stages below, so any other value stops the build with "stage not found").
@@ -27,7 +30,7 @@ ARG COUNCIL_BINS=0
 # The helper needs Python 3.12 or newer. Debian 12 ("bookworm", the usual base
 # above) only has 3.11, so an image built with COUNCIL_BINS=1 runs on the
 # Debian 13 ("trixie") build of the same Node instead, whose Python is 3.13.
-ARG COUNCIL_BINS_NODE_IMAGE=node:22-trixie-slim
+ARG COUNCIL_BINS_NODE_IMAGE=node:24-trixie-slim
 
 # ── base: just the package manifests, so dependency layers cache well ────────
 FROM ${NODE_IMAGE} AS base

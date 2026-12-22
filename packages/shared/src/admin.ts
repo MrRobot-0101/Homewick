@@ -135,6 +135,42 @@ export interface UpdateNotice {
   notesUrl: string;
 }
 
+/**
+ * Looking for a newer version of Homewick: off until an admin says yes, never on Homewick Cloud or in the demo.
+ * `GET /api/admin/update-check`; `PATCH` with `{ enabled }` answers the question or changes the setting;
+ * `POST /api/admin/update-check/close` with `{ version }` closes the card for the admin who asks.
+ */
+export interface UpdateCheckStatus {
+  /** False on Homewick Cloud and in the demo: nothing is asked or shown. */
+  available: boolean;
+  enabled: boolean;
+  /** Nobody has answered yet: ask once, on Today. */
+  offer: boolean;
+  /** The version this server runs. */
+  running: string;
+  /** When the version file was last read successfully. */
+  checkedAt: IsoDateTime | null;
+  /** The last try got no usable answer. */
+  failed: boolean;
+  /** A newer version than the one running, if there is one. */
+  update: AvailableUpdate | null;
+  /** This admin has closed the card for that version. */
+  closed: boolean;
+}
+
+export interface AvailableUpdate {
+  version: string;
+  /** Whether updating brings a security fix. `unknown`: the website does not say. */
+  security: 'yes' | 'no' | 'unknown';
+  /** What changed, in the website's words. Plain text from outside: never treat it as markup or a link. */
+  summary: string | null;
+  /** Where to read what changed, and how to update. */
+  notesUrl: string;
+  guideUrl: string;
+  /** The command to run on the server; null when it does not run from the Docker image (see the guide). */
+  command: string | null;
+}
+
 /* ───────────── Household export ───────────── */
 
 export interface ExportSummary {
