@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const native = vi.hoisted(() => ({ headers: false }));
 vi.mock('../../native/accessHeaders', () => ({ accessHeadersActive: () => native.headers }));
 
-import { FIRST_WORD_MS, HIDDEN_DISPLAY_MS, nextCheck, QUIET_MS, waitForAnswer } from './waiting';
+import { FIRST_WORD_MS, nextCheck, QUIET_MS, waitForAnswer } from './waiting';
 
 const MIN = 60_000;
 
@@ -206,11 +206,25 @@ describe('a page nobody is looking at', () => {
     expect(FakeEventSource.made).toBe(0);
   });
 
-  it('a wall display still checks once a minute: some kiosk browsers always say the page is hidden', async () => {
+  it('a wall display listens all the same: some kiosk browsers always say the page is hidden', async () => {
     visible = 'hidden';
     start(true);
-    await pass(10 * MIN);
-    expect(check).toHaveBeenCalledTimes((10 * MIN) / HIDDEN_DISPLAY_MS);
-    expect(FakeEventSource.made).toBe(0);
+    for (let ms = 0; ms < 10 * MIN; ms += 25_000) {
+      FakeEventSource.last.says('pending');
+      await pass(25_000);
+    }
+    expect(check).not.toHaveBeenCalled();
+    expect(FakeEventSource.made).toBe(1);
+    FakeEventSource.last.says('approved');
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hidden wall display without a live connection asks as often as one on show', async () => {
+    refuseAll();
+    visible = 'hidden';
+    start(true);
+    await pass(MIN);
+    expect(check.mock.calls.length).toBeGreaterThanOrEqual(13);
+    expect(check.mock.calls.length).toBeLessThanOrEqual(15);
   });
 });

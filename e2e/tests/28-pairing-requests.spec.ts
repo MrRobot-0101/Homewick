@@ -75,6 +75,23 @@ test('a waiting page nobody is looking at sends nothing, and catches up when it 
   await expect(todayGreeting(page)).toBeVisible();
 });
 
+test('a wall display whose browser always says the page is hidden moves on as soon as it is paired', async ({ server, newDevice }) => {
+  const person = madeUpPerson();
+  const admin = await newDevice();
+  await setUpHousehold(admin.page, server, person);
+
+  const screen = await newDevice({ portrait: true });
+  // As some kiosk browsers do.
+  await screen.page.addInitScript(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+  const paired = admin.page.waitForResponse((r) => r.url().endsWith('/api/security/devices/pair') && r.ok()).then(() => Date.now());
+  const checks = statusChecks(screen.page);
+  await pairWallDisplay(admin.page, screen.page, person.pin);
+  const at = await paired;
+  // The last checks before the pairing belong to the screen opening and asking for its code.
+  const noticed = checks.find((t) => t >= at - 500);
+  expect(noticed! - at).toBeLessThan(2_000);
+});
+
 test('with a server from before the live connection, a wall display still pairs by asking now and then', async ({ server, newDevice }) => {
   const person = madeUpPerson();
   const admin = await newDevice();

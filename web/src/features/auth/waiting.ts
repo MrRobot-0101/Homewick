@@ -20,8 +20,6 @@ const MIN = 60 * SECOND;
 export const FIRST_WORD_MS = 5 * SECOND;
 /** The server repeats itself every 25 seconds. A connection quiet for this long has died without a word. */
 export const QUIET_MS = MIN;
-/** A wall display whose browser says the page is hidden: some kiosk browsers always say so. */
-export const HIDDEN_DISPLAY_MS = MIN;
 
 /** A check with no answer by now is given up, and the next one starts afresh. */
 export const CHECK_MS = 15 * SECOND;
@@ -33,8 +31,9 @@ export function nextCheck(asking: number, random = Math.random()): number {
 }
 
 /**
- * Wait for the answer; `check` asks for this device's status. Nothing is sent while the page is hidden, except by a
- * wall display (`display`), which then checks once a minute. Returns what stops it.
+ * Wait for the answer; `check` asks for this device's status. A hidden page closes its connection and sends nothing.
+ * A wall display (`display`) goes on waiting as if it were on show: some kiosk browsers always say the page is hidden.
+ * Returns what stops it.
  */
 export function waitForAnswer(check: () => Promise<unknown>, display: boolean): () => void {
   let stopped = false;
@@ -48,7 +47,7 @@ export function waitForAnswer(check: () => Promise<unknown>, display: boolean): 
   /** The connection open now has said something: it works. */
   let heard = false;
 
-  const hidden = () => document.visibilityState === 'hidden';
+  const hidden = () => !display && document.visibilityState === 'hidden';
   const hangUp = () => {
     clearTimeout(timer);
     stream?.close();
@@ -62,10 +61,7 @@ export function waitForAnswer(check: () => Promise<unknown>, display: boolean): 
   const ask = async (again?: number) => {
     await check().catch(() => undefined);
     if (stopped || stream) return;
-    if (hidden()) {
-      if (display) askIn(HIDDEN_DISPLAY_MS);
-      return;
-    }
+    if (hidden()) return;
     if (again === undefined && Date.now() >= listenAgainAt) return listen();
     askIn(again ?? nextCheck(Date.now() - since));
   };
@@ -113,10 +109,7 @@ export function waitForAnswer(check: () => Promise<unknown>, display: boolean): 
 
   const onVisibility = () => {
     hangUp();
-    if (hidden()) {
-      if (display) askIn(HIDDEN_DISPLAY_MS);
-      return;
-    }
+    if (hidden()) return;
     // Back on the screen: it may have been answered in the meantime.
     since = Date.now();
     failures = 0;
@@ -125,7 +118,6 @@ export function waitForAnswer(check: () => Promise<unknown>, display: boolean): 
   };
   document.addEventListener('visibilitychange', onVisibility);
   if (!hidden()) listen();
-  else if (display) askIn(HIDDEN_DISPLAY_MS);
 
   return () => {
     stopped = true;

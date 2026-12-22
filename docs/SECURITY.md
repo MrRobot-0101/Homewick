@@ -155,10 +155,10 @@ browser can hold three, and a household's server 300 in all.
 If the connection cannot be made, the device asks for its status instead: about
 every 4 seconds for the first minute, every 10 seconds up to ten minutes, every
 30 seconds up to an hour, then once a minute. A page nobody is looking at stops
-asking and checks once when it is opened again. (A wall display checks once a
-minute instead, because some kiosk browsers always say the page is hidden.) How
-many devices may ask, and how long a code or request lasts, are the same either
-way.
+asking, closes its connection and checks once when it is opened again. (A wall
+display goes on waiting, because some kiosk browsers always say the page is
+hidden.) How many devices may ask, and how long a code or request lasts, are the
+same either way.
 
 ### What the device holds
 
