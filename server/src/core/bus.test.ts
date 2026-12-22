@@ -157,6 +157,19 @@ describe('a live stream when someone is signed out, or may see less', () => {
     expect((await here.after()).closed).toBe(false);
   });
 
+  it('closes everywhere else, and signs them out there, when they replace a PIN from before the present rules', async () => {
+    const jo = await t.addMember({ name: 'Jo', role: 'admin' });
+    const other = await signIn(jo.member.id);
+    t.app.db.prepare(`UPDATE members SET pin_status = 'weak' WHERE id = ?`).run(jo.member.id);
+    const elsewhere = await open(other);
+    const here = await open(jo.cookie);
+    await send(jo.cookie, 'POST', '/api/auth/pin-upgrade', { currentPin: TEST_PIN, newPin: '719352' });
+    expect(await elsewhere.after()).toEqual(gone);
+    expect((await t.app.inject({ method: 'GET', url: '/api/auth/display-links', headers: { cookie: other } })).statusCode).toBe(401);
+    expect((await here.after()).closed).toBe(false);
+    await send(jo.cookie, 'GET', '/api/auth/display-links');
+  });
+
   it('closes when an admin sets a child’s PIN', async () => {
     const sam = await t.addMember({ name: 'Sam', role: 'child' });
     const stream = await open(sam.cookie);

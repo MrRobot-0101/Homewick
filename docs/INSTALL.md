@@ -813,9 +813,10 @@ link. Admins can see failed attempts in **Settings → Activity**.
 
 **After updating, a parent is asked to "Please update your PIN".** Parent
 PINs must now be at least 6 digits and not easy to guess. They type their
-current PIN; if it is too short or too easy they choose a new one. Nobody is
-signed out and nothing else changes. Browsers that were signed in before the
-update become trusted devices automatically.
+current PIN; if it is too short or too easy they choose a new one. Updating
+signs nobody out, but choosing a new PIN signs that person out on their other
+devices. Nothing else changes. Browsers that were signed in before the update
+become trusted devices automatically.
 
 **After updating, a grown-up is asked to "Set your PIN".** Homewick now needs a
 PIN for every adult. They stay signed in, but must choose one before they can

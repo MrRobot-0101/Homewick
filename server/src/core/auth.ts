@@ -1125,6 +1125,8 @@ export function registerAuth(app: FastifyInstance): void {
       checkPinStrength(app, body.newPin, row.role);
       if (body.newPin === body.currentPin) throw httpError(400, 'same_pin', 'Choose a different PIN from the one you have now.');
       q.setPin.run(hashPin(body.newPin), 'ok', row.id);
+      // As with any changed PIN: whoever got in elsewhere with the old, easier one is signed out.
+      endSessions('member_id = ? AND id != ?', row.id, auth.sessionId);
       activity(req, { action: 'pin-changed', recordType: 'member', recordId: row.id, summary: `${row.name} chose a new PIN that meets the new rules` });
       app.bus.publish('members');
       return { ok: true, changed: true };
