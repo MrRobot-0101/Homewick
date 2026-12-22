@@ -25,6 +25,11 @@
   for full protection). The log says how well your system protects it. The helper is now installed only from a fixed, checked
   list of packages. There is nothing you need to change. See [docs/SECURITY.md](docs/SECURITY.md).
 
+**Using the keyboard**
+
+- **Closing a pop-up puts the keyboard back where it was straight away.** On a slow device there was a short moment when a key
+  press was lost.
+
 **The Android app**
 
 - **The Android app has been retired.** It was a beta that was never published. Install Homewick from Chrome instead, as
