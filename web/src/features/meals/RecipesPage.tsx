@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Globe, Heart, PenLine, Plus, Search, Sparkles } from 'lucide-react';
 import type { RecipeImportResult } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
+import { PlusBadge, PlusLock } from '../../lib/licence';
 import { Button, Card, Checkbox, Chip, EmptyState, Field, LoadingBlock, Modal, Page, TextInput, toast, toastError } from '../../ui';
 import { importRecipe, useAddStarters, useRecipes, useStarterRecipes, useSuggestions, useSuitability } from './api';
 import { minutesText } from './format';
@@ -145,12 +146,17 @@ export function RecipesPage() {
               <strong>Write one in</strong>
             </span>
           </button>
-          <button type="button" onClick={() => { setMenu(false); setImporting(true); }}>
-            <Globe size={20} aria-hidden />
-            <span>
-              <strong>Bring one in from a website</strong>
-            </span>
-          </button>
+          <PlusLock feature="meals.recipeImport">
+            {(locked) => (
+              <button type="button" disabled={locked} onClick={() => { setMenu(false); setImporting(true); }}>
+                <Globe size={20} aria-hidden />
+                <span>
+                  <strong>Bring one in from a website</strong>
+                </span>
+                {locked && <PlusBadge />}
+              </button>
+            )}
+          </PlusLock>
           <button type="button" onClick={() => { setMenu(false); setStarters(true); }}>
             <Sparkles size={20} aria-hidden />
             <span>

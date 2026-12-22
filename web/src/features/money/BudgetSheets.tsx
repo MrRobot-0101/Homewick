@@ -4,6 +4,7 @@ import { ChevronDown, Trash2 } from 'lucide-react';
 import type { MoneyCategory, MoneyIncome, MoneySpend, RegularCostFrequency } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { useModuleEnabled } from '../../shell/areas';
+import { PlusButton } from '../../lib/licence';
 import { Button, Field, Modal, Select, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { useCategories, useDeleteCategory, useDeleteIncome, useDeleteSpend, useSaveCategory, useSaveIncome, useSaveSpend } from './api';
 import { FREQUENCIES, isDate, parseAmount, todayIso } from './format';
@@ -96,9 +97,9 @@ export function SpendSheet({ target, onClose }: { target: SpendTarget | null; on
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-spend-form" loading={save.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-spend-form" loading={save.isPending}>
             {editing ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -237,9 +238,9 @@ export function IncomeSheet({ target, onClose }: { target: { income?: MoneyIncom
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-income-form" loading={save.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-income-form" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -340,9 +341,9 @@ export function CategorySheet({ target, onClose }: { target: CategoryTarget | nu
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="money-category-form" loading={save.isPending}>
+          <PlusButton feature="money.budget" variant="primary" type="submit" form="money-category-form" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >

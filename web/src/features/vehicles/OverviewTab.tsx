@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { VehicleDetail, VehicleServiceEntry } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, IconButton, Modal, SectionTitle, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct, useRemoveVehicle } from './api';
 import { BatteryCard } from './BatteryCard';
@@ -75,9 +76,9 @@ function ServiceEditor({ v, target, onClose }: { v: VehicleDetail; target: Servi
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-service" loading={add.isPending || update.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-service" loading={add.isPending || update.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -109,9 +110,9 @@ function ServiceHistory({ v }: { v: VehicleDetail }) {
     <section className="veh-section" aria-label="Service history">
       <SectionTitle
         action={
-          <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
+          <PlusButton feature="vehicles.manage" size="sm" icon={<Plus size={16} />} onClick={() => setTarget({})}>
             Add
-          </Button>
+          </PlusButton>
         }
       >
         Service history
@@ -167,9 +168,9 @@ function Notes({ v }: { v: VehicleDetail }) {
             <Button variant="ghost" onClick={() => setEditing(false)}>
               Cancel
             </Button>
-            <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ id: v.id, patch: { notes: text } }, { onSuccess: () => setEditing(false), onError: toastError })}>
+            <PlusButton feature="vehicles.manage" variant="primary" loading={save.isPending} onClick={() => save.mutate({ id: v.id, patch: { notes: text } }, { onSuccess: () => setEditing(false), onError: toastError })}>
               Save
-            </Button>
+            </PlusButton>
           </div>
         </div>
       ) : (

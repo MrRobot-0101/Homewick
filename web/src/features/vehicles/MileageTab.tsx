@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { VehicleDetail } from '@homewick/shared';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, IconButton, SectionTitle, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { ApiRequestError } from '../../lib/api';
 import { calls, useAct } from './api';
@@ -61,9 +62,9 @@ function QuickAdd({ v }: { v: VehicleDetail }) {
             placeholder={v.mileage.estimatedNow !== null ? `about ${num(v.mileage.estimatedNow)}` : '12345'}
             error={error}
           />
-          <Button variant="primary" type="submit" icon={<Plus size={18} />} loading={add.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" icon={<Plus size={18} />} loading={add.isPending}>
             Add
-          </Button>
+          </PlusButton>
         </div>
         <button type="button" className="veh-toggle" aria-expanded={more} onClick={() => setMore((m) => !m)}>
           <ChevronRight size={18} aria-hidden className={clsx(more && 'is-open')} /> A different day, or a note

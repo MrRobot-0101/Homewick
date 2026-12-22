@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Plus, RefreshCw } from 'lucide-react';
 import type { VehicleDetail, VehicleKeyDate, VehicleKeyDateInput, VehicleKeyDateKind } from '@homewick/shared';
+import { PlusButton, usePlusLocked } from '../../lib/licence';
 import { Button, Card, Field, Modal, SectionTitle, SegmentedControl, Select, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { ApiRequestError } from '../../lib/api';
 import { calls, useAct, useDvlaStatus } from './api';
@@ -153,9 +154,9 @@ export function KeyDateEditor({ v, target, onClose }: { v: VehicleDetail; target
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-date" loading={add.isPending || update.isPending}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-date" loading={add.isPending || update.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -312,9 +313,9 @@ export function DoneSheet({ v, date, onClose }: { v: VehicleDetail; date: Vehicl
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="veh-done" loading={done.isPending} icon={<Check size={18} />}>
+          <PlusButton feature="vehicles.manage" variant="primary" type="submit" form="veh-done" loading={done.isPending} icon={<Check size={18} />}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -380,6 +381,7 @@ function MotRule({ v }: { v: VehicleDetail }) {
 
 /** The key dates of one vehicle, soonest first. */
 export function KeyDates({ v }: { v: VehicleDetail }) {
+  const locked = usePlusLocked('vehicles.manage');
   const dvlaReady = useDvlaStatus().data?.configured ?? false;
   const { isAdmin } = useAuth();
   const refresh = useAct(calls.dvlaRefresh);
@@ -397,9 +399,9 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
     <section className="veh-section" aria-label="Key dates">
       <SectionTitle
         action={
-          <Button size="sm" icon={<Plus size={16} />} onClick={() => setTarget({ kind: null })}>
+          <PlusButton feature="vehicles.manage" size="sm" icon={<Plus size={16} />} onClick={() => setTarget({ kind: null })}>
             Add a date
-          </Button>
+          </PlusButton>
         }
       >
         Key dates
@@ -434,9 +436,9 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
                     <DuePill date={d} />
                   </button>
                   {info.doneLabel && (d.status === 'overdue' || d.status === 'due-soon') && (
-                    <Button size="sm" icon={<Check size={16} />} onClick={() => setDoing(d)}>
+                    <PlusButton feature="vehicles.manage" size="sm" icon={<Check size={16} />} onClick={() => setDoing(d)}>
                       {info.doneLabel}
-                    </Button>
+                    </PlusButton>
                   )}
                 </li>
               );
@@ -448,7 +450,7 @@ export function KeyDates({ v }: { v: VehicleDetail }) {
       {starters.length > 0 && (
         <div className="veh-chips">
           {starters.map((k) => (
-            <button key={k.kind} type="button" className="h-chip h-chip--clickable" onClick={() => setTarget({ kind: k.kind })}>
+            <button key={k.kind} type="button" className="h-chip h-chip--clickable" disabled={locked} onClick={() => setTarget({ kind: k.kind })}>
               <Plus size={14} aria-hidden /> {k.label}
             </button>
           ))}

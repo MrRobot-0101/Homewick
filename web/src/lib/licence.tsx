@@ -3,13 +3,14 @@
  * screens: every Plus capability is checked again by the server on each request, so changing anything here
  * unlocks nothing. The server's `licence` topic refreshes it on every device when a licence changes.
  */
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Lock, Sparkles } from 'lucide-react';
 import { FEATURE_INFO, type FeatureAccess, type FeatureId, type LicenceSummary } from '@homewick/shared';
 import { api, ApiRequestError } from './api';
 import { useAuth } from './auth';
+import { Button } from '../ui';
 import './licence.css';
 
 export const LICENCE_KEY = ['licence'] as const;
@@ -35,15 +36,29 @@ export function useEntitled(feature: FeatureId): boolean {
 
 /**
  * True when adding to or changing a Plus area is locked (the free edition): disable its "Add" buttons and put a
- * <PlusBadge /> on them, so nobody fills in a form only to be told on Save.
+ * <PlusBadge /> on them, so nobody fills in a form only to be told on Save. `null` is an area of Homewick Free: never locked.
  */
-export function usePlusLocked(feature: FeatureId): boolean {
-  return useFeature(feature).access !== 'full';
+export function usePlusLocked(feature: FeatureId | null): boolean {
+  const q = useLicence();
+  return feature !== null && (q.data?.features[feature] ?? 'full') !== 'full';
 }
 
 /** For a button in a Plus area: `<PlusLock feature="trips.manage">{(locked) => <Button disabled={locked}>Add {locked && <PlusBadge />}</Button>}</PlusLock>`. */
 export function PlusLock({ feature, children }: { feature: FeatureId; children: (locked: boolean) => ReactNode }) {
   return <>{children(usePlusLocked(feature))}</>;
+}
+
+/**
+ * A button that starts or saves a change in a Plus area: greyed out and marked Plus while the area is locked. Use it to
+ * open an empty form, and as Save in a form that can also be opened to look at a saved record (which stays readable).
+ */
+export function PlusButton({ feature, disabled, children, ...rest }: ComponentProps<typeof Button> & { feature: FeatureId | null }) {
+  const locked = usePlusLocked(feature);
+  return (
+    <Button {...rest} disabled={disabled || locked}>
+      {children} {locked && <PlusBadge />}
+    </Button>
+  );
 }
 
 /** Did the server refuse this because it needs Plus? */

@@ -104,6 +104,7 @@
 .h-chip { --chip-color: var(--text-3); display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--border); background: var(--surface); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; color: var(--text); }
 .h-chip--clickable { cursor: pointer; min-height: 36px; }
 .h-chip--clickable:hover { background: var(--surface-2); }
+.h-chip--clickable:disabled { opacity: 0.5; cursor: not-allowed; }
 .h-chip.is-selected { background: color-mix(in srgb, var(--chip-color) 16%, var(--surface)); border-color: var(--chip-color); }
 .h-chip__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--chip-color); flex: none; }
 

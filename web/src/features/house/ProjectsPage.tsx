@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { Check, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { HouseContact, HouseProject, HouseProjectInput, HouseProjectQuote, HouseProjectStatus } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SectionTitle, SegmentedControl, Switch, TextArea, TextInput, confirmDialog } from '../../ui';
 import { houseApi, useAct, useContacts, useHouseSettings, useProject, useProjects } from './api';
 import { PROJECT_STATUSES, daysUntil, fromNumber, inDays, money, orNull, perPeriod, pounds, quoteJobMeta, shortDate, statusMeta, termText, toNumber, useToday } from './format';
@@ -142,9 +143,9 @@ export function ProjectsPage() {
     <HousePage
       title="Projects"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+        <PlusButton feature="house.projects" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
           New project
-        </Button>
+        </PlusButton>
       }
     >
       {query.isPending ? (
@@ -156,9 +157,9 @@ export function ProjectsPage() {
           icon="🛠️"
           title="No projects yet"
           action={
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+            <PlusButton feature="house.projects" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Start a project
-            </Button>
+            </PlusButton>
           }
         />
       ) : (
@@ -445,9 +446,9 @@ function Tasks({ project }: { project: HouseProject }) {
       )}
       <form className="house-inline-add" onSubmit={add}>
         <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder={project.tasks.length ? 'Add another…' : 'Add a task…'} aria-label="Add a task" maxLength={200} />
-        <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
+        <PlusButton feature="house.projects" type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
           Add
-        </Button>
+        </PlusButton>
       </form>
     </section>
   );
@@ -529,9 +530,9 @@ export function ProjectPage() {
       <section className="house-section" aria-label="Quotes">
         <SectionTitle
           action={
-            <Button size="sm" icon={<Plus size={16} />} onClick={() => setQuoteSheet({})}>
+            <PlusButton feature="house.quotes" size="sm" icon={<Plus size={16} />} onClick={() => setQuoteSheet({})}>
               Add a quote
-            </Button>
+            </PlusButton>
           }
         >
           Quotes
@@ -564,9 +565,9 @@ export function ProjectPage() {
       <section className="house-section" aria-label="Spending">
         <SectionTitle
           action={
-            <Button size="sm" icon={<Plus size={16} />} onClick={() => setSpendOpen(true)}>
+            <PlusButton feature="house.projects" size="sm" icon={<Plus size={16} />} onClick={() => setSpendOpen(true)}>
               Add spending
-            </Button>
+            </PlusButton>
           }
         >
           Spending

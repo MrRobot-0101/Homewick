@@ -4,7 +4,7 @@ import { Archive, ChevronRight, Pencil, Plus, Trash2, UserPlus } from 'lucide-re
 import type { GiftIdea, OccasionPerson } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
 import { Button, Card, EmptyState, Field, IconButton, LoadingBlock, Modal, Page, SectionTitle, Switch, TextArea, TextInput, confirmDialog, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useAnyTimeGifts, useDeletePerson, useOccasions, useOccasionsSettings, usePeople, useSaveOccasionsSettings, useSavePerson } from './api';
 import { giftLine } from './ComingUpPage';
 import { countdown, dayMonth, fullDate, isDate, mediumDate, useOccasionTitle, onlyAboutMe, pounds, recipientKey, useRecipientNames } from './format';
@@ -67,9 +67,9 @@ function PersonEditor({ target, onClose }: { target: PersonTarget; onClose: () =
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-person-form" loading={save.isPending}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-person-form" loading={save.isPending}>
             {editing ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -120,9 +120,9 @@ function ChildLimitSheet({ open, current, onClose }: { open: boolean; current: n
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="occ-limit-form" loading={save.isPending} disabled={invalid}>
+          <PlusButton feature="occasions.manage" variant="primary" type="submit" form="occ-limit-form" loading={save.isPending} disabled={invalid}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -155,9 +155,9 @@ function MoreOptions() {
               {settings.isPending ? 'Loading…' : settings.isError ? 'Couldn’t load it just now' : `Children can add ideas up to ${pounds(limit ?? 0)}.`}
             </span>
           </span>
-          <Button size="sm" onClick={() => setOpen(true)} disabled={limit === undefined}>
+          <PlusButton feature="occasions.manage" size="sm" onClick={() => setOpen(true)} disabled={limit === undefined}>
             Change
-          </Button>
+          </PlusButton>
         </li>
         <li>
           <Link to="/occasions/former" className="occ-row">
@@ -287,9 +287,9 @@ export function GiftsPage() {
         <SectionTitle
           action={
             isAdult ? (
-              <Button size="sm" icon={<UserPlus size={16} />} onClick={() => setPerson({})}>
+              <PlusButton feature="occasions.manage" size="sm" icon={<UserPlus size={16} />} onClick={() => setPerson({})}>
                 Add someone
-              </Button>
+              </PlusButton>
             ) : undefined
           }
         >
@@ -304,9 +304,9 @@ export function GiftsPage() {
             body="Add anyone outside the house you buy for."
             action={
               isAdult ? (
-                <Button variant="primary" icon={<UserPlus size={18} />} onClick={() => setPerson({})}>
+                <PlusButton feature="occasions.manage" variant="primary" icon={<UserPlus size={18} />} onClick={() => setPerson({})}>
                   Add someone
-                </Button>
+                </PlusButton>
               ) : undefined
             }
           />
@@ -323,9 +323,9 @@ export function GiftsPage() {
                     {[p.relationship, p.birthday ? `Birthday ${p.birthYearKnown ? fullDate(p.birthday) : dayMonth(p.birthday)}` : null].filter(Boolean).join(' · ') || 'No birthday yet'}
                   </span>
                 </span>
-                <Button size="sm" onClick={() => setGift({ recipient: { type: 'person', id: p.id } })}>
+                <PlusButton feature="occasions.manage" size="sm" onClick={() => setGift({ recipient: { type: 'person', id: p.id } })}>
                   Idea
-                </Button>
+                </PlusButton>
                 {isAdult && (
                   <IconButton label={`Edit ${p.name}`} onClick={() => setPerson({ person: p })}>
                     <Pencil size={18} />

@@ -355,6 +355,7 @@
 .house-step__meta .muted { overflow-wrap: anywhere; }
 .house-step__link { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-2); margin: calc((var(--tap) - 24px) / -2) 0; border: 0; border-radius: var(--radius-full); background: none; color: var(--accent-hover); font: inherit; font-weight: 650; cursor: pointer; }
 .house-step__link:hover { background: var(--accent-soft); text-decoration: none; }
+.house-step__link:disabled { opacity: 0.5; cursor: not-allowed; }
 .house-check > .h-btn { flex: none; margin-top: 2px; }
 .house-check > .h-iconbtn { margin-top: 2px; }
 .house-family { display: flex; align-items: center; gap: var(--space-3); }

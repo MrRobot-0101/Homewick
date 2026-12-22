@@ -45,7 +45,8 @@ test('the first-run form says what is wrong beside the box, and never over the b
     await expect(under(page, 'Setup code')).toHaveText(/^That setup code isn’t right/);
     await expect(page.getByLabel('Setup code')).toBeFocused();
   }
-  await expect(page.locator('.h-toast')).toHaveCount(0);
+  // Counted at once: waiting for none would also pass when a message was there and faded.
+  expect(await page.locator('.h-toast').count()).toBe(0);
   expect(await setUp()).toBe(false);
 
   // A PIN the server will not have is explained under the PIN.
@@ -61,7 +62,7 @@ test('the first-run form says what is wrong beside the box, and never over the b
   await page.getByLabel('Type it again').fill(person.pin);
   await create.click();
   await expect(todayGreeting(page)).toBeVisible();
-  await expect(page.locator('.h-toast')).toHaveCount(0);
+  expect(await page.locator('.h-toast').count()).toBe(0);
 });
 
 test('a first-run problem that belongs to no box is said above the button, not over it', async ({ server, newDevice }) => {
@@ -82,5 +83,5 @@ test('a first-run problem that belongs to no box is said above the button, not o
   const said = (await problem.boundingBox())!;
   const button = (await create.boundingBox())!;
   expect(said.y + said.height).toBeLessThanOrEqual(button.y);
-  await expect(page.locator('.h-toast')).toHaveCount(0);
+  expect(await page.locator('.h-toast').count()).toBe(0);
 });

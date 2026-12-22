@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check, KeyRound } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
+import { PlusButton } from '../../lib/licence';
 import { Button, Card, Field, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { calls, useAct, useDvlaStatus } from './api';
 
@@ -61,9 +62,9 @@ export function DvlaCard() {
               </Button>
             )
           : !open && (
-              <Button size="sm" onClick={() => setOpen(true)}>
+              <PlusButton feature="vehicles.manage" size="sm" onClick={() => setOpen(true)}>
                 Set up
-              </Button>
+              </PlusButton>
             )}
       </div>
 

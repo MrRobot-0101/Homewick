@@ -15,7 +15,7 @@ import {
   useUpdatePlaceReminder,
 } from './data';
 import { LoadProblem } from './parts';
-import { PlusNotice } from '../../lib/licence';
+import { PlusButton, PlusNotice } from '../../lib/licence';
 
 /** Value used in the "who" picker for "whoever gets there first". */
 const ANYONE = '__anyone__';
@@ -60,9 +60,9 @@ export function PlaceRemindersManager() {
           <h2>Place reminders</h2>
         </div>
         {hasPlaces && (
-          <Button size="sm" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
+          <PlusButton feature="location.reminders" size="sm" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
             Add reminder
-          </Button>
+          </PlusButton>
         )}
       </header>
 
@@ -77,9 +77,9 @@ export function PlaceRemindersManager() {
           body={hasPlaces ? 'Only for people sharing their location.' : 'Add a saved place first.'}
           action={
             hasPlaces ? (
-              <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
+              <PlusButton feature="location.reminders" variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>
                 Add a reminder
-              </Button>
+              </PlusButton>
             ) : undefined
           }
         />
@@ -185,9 +185,9 @@ function ReminderEditor({ reminder, places, onClose }: { reminder: PlaceReminder
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} loading={saving}>
+          <PlusButton feature="location.reminders" variant="primary" onClick={submit} loading={saving}>
             {reminder ? 'Save' : 'Add reminder'}
-          </Button>
+          </PlusButton>
         </>
       }
     >

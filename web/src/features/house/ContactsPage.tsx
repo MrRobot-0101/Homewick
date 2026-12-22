@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronRight, Globe, Mail, Phone, Plus, Siren, Star, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { HouseContact, HouseContactInput } from '@homewick/shared';
+import { PlusBadge, PlusButton, usePlusLocked } from '../../lib/licence';
 import { Button, EmptyState, Field, LoadingBlock, Modal, SegmentedControl, TextInput, confirmDialog } from '../../ui';
 import { PhoneLink } from '../demo';
 import { houseApi, useAct, useContacts } from './api';
@@ -170,6 +171,7 @@ function ContactCard({ c, onOpen }: { c: HouseContact; onOpen: () => void }) {
 
 /** /house/contacts — the tradespeople the family would ring again. */
 export function ContactsPage() {
+  const locked = usePlusLocked('house.property');
   const query = useContacts();
   const [sheet, setSheet] = useState<{ contact?: HouseContact; trade?: string } | null>(null);
   const contacts = query.data;
@@ -190,9 +192,9 @@ export function ContactsPage() {
     <HousePage
       title="Contacts"
       actions={
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+        <PlusButton feature="house.property" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
           Add
-        </Button>
+        </PlusButton>
       }
     >
       <Link to="/house/emergency" className="house-linkcard house-linkcard--alert">
@@ -229,10 +231,10 @@ export function ContactsPage() {
           ))}
           {suggestions.length > 0 && (
             <section className="house-section" aria-label="Add a tradesperson">
-              <p className="house-help">Quick add:</p>
+              <p className="house-help">Quick add: {locked && <PlusBadge />}</p>
               <div className="house-quickadd">
                 {suggestions.map((t) => (
-                  <Button key={t} onClick={() => setSheet({ trade: t })}>
+                  <Button key={t} disabled={locked} onClick={() => setSheet({ trade: t })}>
                     {t}
                   </Button>
                 ))}
