@@ -4,7 +4,7 @@
  *    events with exclusive DTEND, multi-day runs, stable UIDs, SEQUENCE, STATUS:CANCELLED;
  *  - permissions: signed out, child, wall display, and revoked or rotated feed links.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { displayCookie, noInternet } from '../../../test/scenario-kit.js';
 import { addDays, localDate } from '../../../core/util.js';
@@ -111,6 +111,9 @@ describe('ICS output', () => {
 describe('local events routes', () => {
   let t: TestApp;
   beforeEach(async () => {
+    // The made-up events have fixed dates, the first on 30 December 2026: all of them are still to come here.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'));
     noInternet();
     t = await createTestApp();
     // Measure from home, as the family would.
@@ -125,6 +128,7 @@ describe('local events routes', () => {
   });
   afterEach(async () => {
     await t.close();
+    vi.useRealTimers();
   });
 
   const get = (url: string, cookie?: string) => t.app.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} });

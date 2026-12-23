@@ -1755,7 +1755,8 @@ describe('money with the other areas', () => {
     const first = addMonths(today, 3);
     const p = await ok<RegularPayment>('POST', '/api/money/payments', { name: 'New car finance', amount: 300, nextDate: first });
     expect(p).toMatchObject({ nextDate: first, startsOn: first });
-    const up = await ok<MoneyUpcomingPayments>('GET', '/api/money/upcoming?days=120');
+    // Three months are 92 days at most, and four are at least 120: only the first payment is in reach, whatever the day.
+    const up = await ok<MoneyUpcomingPayments>('GET', '/api/money/upcoming?days=100');
     expect(up.items.map((i) => i.date)).toEqual([first]);
     const f = await ok<MoneyForecast>('GET', '/api/money/forecast?months=5');
     expect(f.months.map((m) => m.costs)).toEqual(f.months.map((m) => (m.month === first.slice(0, 7) || m.month > first.slice(0, 7) ? 300 : 0)));

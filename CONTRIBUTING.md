@@ -107,7 +107,7 @@ If anything fails, stop and look. Until step 4 nobody can download the new versi
 After a stable release, update the website's public `version.json`. Homes that chose to hear about new versions read it
 (`server/src/core/update-check.ts`), and are told nothing until it changes:
 
-- `applicationVersion`: the version just released, for example `0.9.12`. Never a pre-release.
+- `applicationVersion`: the version just released, for example `0.9.14`. Never a pre-release.
 - `security`: `true` if that version fixes a security problem, otherwise `false`. Set it every time: if it is missing,
   homes are told to look at what's new.
 - `securityVersion`: the newest version that fixed one. Keep it when a later release fixes none, so homes several

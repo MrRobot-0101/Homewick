@@ -81,7 +81,12 @@ function open(): Database.Database {
 
 type Row = { id: string; name: string; role: string; pin_hash: string | null };
 
-/** Pulls `--flag` and `--flag value` out of the arguments; what is left is the positional text. */
+const FLAGS = new Set(['--json', '--keep-displays', '--ignore-manifest']);
+
+/**
+ * Pulls `--flag` and `--flag value` out of the arguments; what is left is the positional text. Only the flags there are:
+ * a person's id is random, and can start with two dashes.
+ */
 function options(args: string[]): { flags: Set<string>; values: Map<string, string>; text: string } {
   const flags = new Set<string>();
   const values = new Map<string, string>();
@@ -90,7 +95,7 @@ function options(args: string[]): { flags: Set<string>; values: Map<string, stri
     const a = args[i]!;
     if (a === '--origin' || a === '--by') {
       values.set(a.slice(2), args[++i] ?? '');
-    } else if (a.startsWith('--')) flags.add(a.slice(2));
+    } else if (FLAGS.has(a)) flags.add(a.slice(2));
     else rest.push(a);
   }
   return { flags, values, text: rest.join(' ').trim() };

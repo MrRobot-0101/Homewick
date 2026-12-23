@@ -22,6 +22,11 @@ async function post({ page }: Device, path: string, data: object) {
   return res.json();
 }
 
+/** Only the test's own events on the board, whatever the day: near Christmas, bank holidays and occasions are there as well. */
+async function onlyOwnEvents(page: Page) {
+  for (const list of [/\/api\/holidays\?/, /\/api\/agenda\?/]) await page.route(list, (route) => route.fulfill({ json: [] }));
+}
+
 const size = async (l: Locator) => (await l.boundingBox())!;
 
 /** The shorter side of what a finger has to hit: the row, or its whole list where the board is too full for tall rows. */
@@ -52,6 +57,7 @@ test('tapping an event on the wall opens it in place, without its notes, and it 
   const admin = await newDevice();
   await setUpHousehold(admin.page, server, person);
   const { page } = await newDevice({ portrait: true, touch: true });
+  await onlyOwnEvents(page);
   await page.clock.install({ time: new Date(londonAt('13:00')) });
   await pairWallDisplay(admin.page, page, person.pin);
 
@@ -166,6 +172,7 @@ test('a full board shows the same events with touch as without, and a tapped one
   // The same display in two browsers: only one has touch.
   const plain = await newDevice({ portrait: true });
   const touch = await newDevice({ portrait: true, touch: true });
+  for (const screen of [plain, touch]) await onlyOwnEvents(screen.page);
   for (const { page } of [plain, touch]) await page.clock.install({ time: new Date(londonAt('07:30')) });
   await pairWallDisplay(admin.page, touch.page, person.pin);
   await plain.context.addCookies(await touch.context.cookies());
@@ -250,6 +257,7 @@ test('a PIN can be typed on a large number pad at a touch wall display, or on a 
   expect((await admin.page.request.patch('/api/settings', { data: { display: { panels: ['clock', 'today', 'pets'] } } })).ok()).toBe(true);
 
   const { page } = await newDevice({ portrait: true, touch: true });
+  await onlyOwnEvents(page);
   await pairWallDisplay(admin.page, page, person.pin);
   const given = async () => (await (await admin.page.request.get(`/api/pets/${pet.id}`)).json()).dosesToday.filter((d: { state: string }) => d.state === 'given').length;
   const ask = async (medicine: string, who: string) => {
@@ -360,6 +368,7 @@ test('when the kind of day changes the layout at midnight, an open event and an 
 
   // The test household is on Free, where the server leaves layouts for kinds of day out: add what it sends with Plus.
   const { page } = await newDevice({ portrait: true, touch: true });
+  await onlyOwnEvents(page);
   const tomorrow = new Date(Date.parse(`${londonToday()}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   await page.route('**/api/settings', async (route) => {
     const answer = await route.fetch();

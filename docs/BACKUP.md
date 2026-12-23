@@ -259,7 +259,7 @@ signs in again.
 
 **Switching it on.** Restoring stops Homewick, so something must start it again:
 `restart: unless-stopped` in `compose.yaml`, or `Restart=on-failure` in the systemd
-service. The `compose.yaml` and `homewick.service` that come with 0.9.12 and newer
+service. The `compose.yaml` and `homewick.service` that come with 0.9.14 and newer
 have that and switch the button on. If yours is older, nothing changes until
 you add this line to `.env`:
 

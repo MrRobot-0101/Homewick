@@ -1,5 +1,13 @@
 # What's new in Homewick
 
+## 0.9.14
+
+**This version brings everything in 0.9.11, 0.9.12 and 0.9.13 below.** Those three were not published by themselves, so an
+update from 0.9.10 brings all of it at once.
+
+- **Recovery links from the command line** now work for everyone. For about one person in 4,000, the command showed its help
+  instead of a link.
+
 ## 0.9.13
 
 **Getting started**

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CostItem, DeletedItem, FormerMemberArchive, GiftIdea, Member, MoneyBudgetMonth, OccasionNote, OccasionsSettings, OccasionView, SearchHit } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN, withoutIdsOrTimes } from '../../test/helpers.js';
 import { allRoutes, fillPath } from '../../test/scenario-kit.js';
+import { moneyState } from '../money/store.js';
 import { occasionCostLines } from './index.js';
 import { migrations, occasionsState } from './state.js';
 
@@ -51,6 +52,7 @@ let wall: string;
 beforeEach(async () => {
   t = await createTestApp();
   occasionsState(t.app).now = () => new Date(NOW);
+  moneyState(t.app).now = () => new Date(NOW); // it shares out the same month's presents
   alex = { member: t.admin, cookie: t.cookie };
   jo = await t.addMember({ name: 'Jo', role: 'adult' });
   sam = await t.addMember({ name: 'Sam', role: 'child' });

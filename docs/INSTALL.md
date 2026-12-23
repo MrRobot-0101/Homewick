@@ -549,7 +549,7 @@ Backups**, their choices win):
 | `BACKUP_TIME` | `02:30` | Household time after which the nightly backup runs. |
 | `BACKUP_KEEP_NIGHTLY` | `7` | Days of nightly backups to keep (1–60). |
 | `BACKUP_KEEP_WEEKLY` | `4` | Weekly backups to keep as well (up to 52). |
-| `HOMEWICK_RESTORE_IN_APP` | `1` in `compose.yaml` and `homewick.service` from 0.9.12 on, otherwise off | `1` = an admin can restore from **Settings → Backups**. See [Restoring from Settings](BACKUP.md#restoring-from-settings). |
+| `HOMEWICK_RESTORE_IN_APP` | `1` in `compose.yaml` and `homewick.service` from 0.9.14 on, otherwise off | `1` = an admin can restore from **Settings → Backups**. See [Restoring from Settings](BACKUP.md#restoring-from-settings). |
 
 **Restoring.** Where it is switched on, an admin can do it from **Settings →
 Backups**. By hand: a backup folder has the same layout as the data folder, so
@@ -644,7 +644,7 @@ pre-release on data you cannot afford to lose.
 
 Docker keeps the version you had before each update. Nothing removes it for you, so on a small SD card the old
 versions add up. An ordinary update adds roughly 20 MB. One that also brings a newer Node.js or newer building
-blocks adds more: up to about 460 MB, or 910 MB with the council helper. Versions up to 0.9.12 added at least 150 MB
+blocks adds more: up to about 460 MB, or 910 MB with the council helper. Versions up to 0.9.10 added at least 150 MB
 each, or 500 MB with the council helper. If the card fills up, Homewick can no longer make its nightly backup, and it
 does not start a new version without one.
 
@@ -814,8 +814,8 @@ this release has a database component ready for Node.js 24:
 grep '"version"' /opt/homewick/node_modules/better-sqlite3/package.json
 ```
 
-The number must start with 12 or higher, which Homewick 0.9.12 and newer have. **If it starts with 11, stop here and
-stay on Node.js 22,** even if you have the newest release. Homewick 0.9.11 and older are not ready for Node.js 24, and
+The number must start with 12 or higher, which Homewick 0.9.14 and newer have. **If it starts with 11, stop here and
+stay on Node.js 22,** even if you have the newest release. Homewick 0.9.10 and older are not ready for Node.js 24, and
 Homewick might not start again. Try again after the next release.
 
 If it is 12 or higher, make a backup (**Settings → Backups → Back up now**) and run:
