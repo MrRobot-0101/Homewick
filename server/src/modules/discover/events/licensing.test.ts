@@ -3,7 +3,7 @@
  * Made-up events and offers at fictional venues; source ids are the real registry ids so the registry's rules apply.
  * Stored rows are never deleted: they are hidden while the provider is not allowed.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Role } from '@homewick/shared';
 import { providerConfig } from '../../../core/config.js';
 import { addDays, localDate } from '../../../core/util.js';
@@ -113,6 +113,9 @@ const titles = (rows: { title: string }[]) => rows.map((r) => r.title);
 
 describe('licensing at read time', () => {
   beforeEach(async () => {
+    // The made-up listings have fixed dates, the first on 15 January 2027: all of them are still to come here.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'));
     noInternet();
     const providers = providerConfig(
       {
@@ -128,6 +131,7 @@ describe('licensing at read time', () => {
   });
   afterEach(async () => {
     await t.close();
+    vi.useRealTimers();
   });
 
   it('hides events from a withdrawn provider but keeps them stored, and shows household ICS events', async () => {

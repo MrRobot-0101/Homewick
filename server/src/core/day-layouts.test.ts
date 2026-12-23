@@ -46,6 +46,8 @@ describe('what kind of day a date is', () => {
 describe('layouts for kinds of day', () => {
   let t: TestApp;
   beforeEach(async () => {
+    // The days below are in June 2027. Set up before them, so that no clock here ever goes back.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-06-01T11:00:00Z') });
     noInternet();
     t = await createTestApp();
   });

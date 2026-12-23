@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppNotification, AssistantStreamEvent, Conversation, SafeguardingChild, SafeguardingTranscript } from '@homewick/shared';
+import { localDate } from '../../core/util.js';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
 import { getRuntime } from '../notifications/index.js';
 import { pruneEmber } from './jobs.js';
@@ -115,7 +116,10 @@ describe('Safeguarding: children’s chats', () => {
     // The household's retention period still removes it.
     const c = state.ember.config();
     state.ember.saveConfig({ ...c, privacy: { ...c.privacy, retentionDays: 30 } });
-    pruneEmber(state, '2027-02-01', new Date('2027-02-01T12:00:00Z'));
+    const later = (days: number) => new Date(Date.now() + days * 86_400_000);
+    pruneEmber(state, localDate('Europe/London', later(28)), later(28));
+    expect((await req('GET', t.cookie, `/api/admin/ember/children/conversations/${id}`)).statusCode).toBe(200);
+    pruneEmber(state, localDate('Europe/London', later(32)), later(32));
     expect((await req('GET', t.cookie, `/api/admin/ember/children/conversations/${id}`)).statusCode).toBe(404);
   });
 

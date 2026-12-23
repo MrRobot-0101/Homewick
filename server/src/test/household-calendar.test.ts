@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgendaItem, CalendarEvent, DateIdea, EventOccurrence, PetAppointment, TripDetail } from '@homewick/shared';
+import { zonedToUtc } from '../core/util.js';
 import { as, family, ok, plus, today, type Family } from './scenario-kit.js';
 
 let f: Family;
@@ -75,7 +76,7 @@ describe('scenario 4: calendar links', () => {
 
     await ok(t, alex.cookie, 'PATCH', `/api/pets/appointments/${visit.id}`, { date: plus(12), time: '14:00' });
     const moved = await ok<CalendarEvent>(t, alex.cookie, 'GET', `/api/events/${eventId}`);
-    expect(moved.start).toBe(`${plus(12)}T14:00:00.000Z`);
+    expect(moved.start).toBe(zonedToUtc('Europe/London', plus(12), '14:00').toISOString());
 
     await ok(t, alex.cookie, 'DELETE', `/api/events/${eventId}`);
     const visits = await ok<PetAppointment[]>(t, alex.cookie, 'GET', '/api/pets/appointments');
