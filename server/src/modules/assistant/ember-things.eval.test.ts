@@ -33,6 +33,8 @@ import './tools-planner.js';
 
 const TZ = 'Europe/London';
 const TOKEN = 'test-regional-token-0123456789abcdefghijklmnop';
+// The fixture is a winter one: its times are written in UTC, and the model village is closed until March.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-16T10:00:00.000Z') });
 const today = localDate(TZ);
 const tomorrow = addDays(today, 1);
 const { friday, saturday } = evalDays(today);
@@ -393,6 +395,7 @@ describe('Ember things-to-do evaluation (fixture household and catalogue, script
   afterAll(async () => {
     vi.unstubAllGlobals();
     await t.close();
+    vi.useRealTimers();
   });
 
   async function ask(c: Case, style: 'same' | 'separate' = 'same') {
