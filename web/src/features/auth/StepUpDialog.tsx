@@ -20,6 +20,7 @@ import { api, ApiRequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useMembers } from '../../lib/hooks';
 import { Avatar, Button, EmptyState, Field, Modal, TextInput } from '../../ui';
+import { PinPad, hasTouch } from './PinPad';
 import './auth.css';
 
 export const STEP_UP_HEADER = 'X-Homewick-Step-Up';
@@ -135,6 +136,8 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pad] = useState(hasTouch);
+  const pinBox = useRef<HTMLInputElement>(null);
 
   const allowed = members.filter((m) => (!adultsOnly || m.role !== 'child') && (!memberIds || memberIds.includes(m.id)));
   const choosable = allowed.filter((m) => m.hasPin);
@@ -150,13 +153,15 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
     } catch (err) {
       setPin('');
       setError(err instanceof Error ? err.message : 'That did not work');
+      // Pressing Confirm took the keyboard out of the box: put it back for the next try.
+      pinBox.current?.focus();
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Modal open onClose={() => onDone(null)} title={title} size="sm">
+    <Modal open onClose={() => onDone(null)} title={title} size={pad && who ? 'md' : 'sm'}>
       {!who ? (
         <div className="stepup">
           <p className="muted">{adultsOnly ? 'A grown-up needs to do this. Who are you?' : 'Who is doing this?'}</p>
@@ -179,15 +184,17 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
           {allowed.length > choosable.length && choosable.length > 0 && <p className="muted stepup__note">Only people with a PIN are shown.</p>}
         </div>
       ) : (
-        <form className="stepup" onSubmit={submit}>
+        <form className={pad ? 'stepup stepup--pad' : 'stepup'} onSubmit={submit}>
           <div className="auth__who">
             <Avatar member={who} size={64} />
           </div>
           <Field label={`${who.name}, enter your PIN`} error={error}>
             <TextInput
+              ref={pinBox}
               className="auth__pin"
               type="password"
-              inputMode="numeric"
+              // With the pad up, the screen's own keyboard stays down. A real one still types here.
+              inputMode={pad ? 'none' : 'numeric'}
               autoComplete="off"
               maxLength={PIN_RULES.max}
               placeholder="• • • •"
@@ -196,6 +203,7 @@ export function StepUpDialog({ title, adultsOnly, memberIds, onDone }: StepUpOpt
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
             />
           </Field>
+          {pad && <PinPad entered={pin.length} change={setPin} />}
           <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={pin.length < 4}>
             Confirm
           </Button>

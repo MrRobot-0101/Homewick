@@ -18,6 +18,20 @@
 .stepup { display: flex; flex-direction: column; gap: var(--space-4); }
 .stepup__members { margin-top: 0; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 .stepup__note { font-size: var(--text-sm); }
+/* The number pad for a PIN on a touch wall display (PinPad.tsx). A pressed key looks the same whichever it is, and only while it is held. */
+.pinpad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.pinpad__key { display: grid; place-items: center; min-width: 48px; min-height: clamp(52px, 9vh, 88px); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); font-size: var(--text-2xl); font-weight: 600; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+.pinpad__key--word { font-size: var(--text-lg); background: var(--surface); }
+.pinpad__key:active { background: var(--surface-3); }
+/* A short, wide screen: the pad goes beside the box, so nothing has to be scrolled. */
+@media (min-width: 640px) and (max-height: 860px) {
+  .stepup--pad { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); grid-template-rows: auto auto auto 1fr; column-gap: var(--space-5); }
+  .stepup--pad > * { grid-column: 1; }
+  .stepup--pad > .pinpad { grid-column: 2; grid-row: 1 / -1; align-content: start; }
+  .stepup--pad > .h-btn--ghost { align-self: start; }
+  /* All twelve dots fit in the narrower box. */
+  .stepup--pad .auth__pin { font-size: var(--text-xl); letter-spacing: 0.1em; }
+}
 .auth__member:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
 .auth__member small { font-weight: 400; font-size: var(--text-xs); color: var(--text-2); }
 .auth__notice { width: 100%; text-align: left; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border); font-size: var(--text-sm); }

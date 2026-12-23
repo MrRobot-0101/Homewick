@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { MapPin, Repeat, Sparkles } from 'lucide-react';
 import type { EventPlace, ID } from '@homewick/shared';
 import { useAuth } from '../../lib/auth';
-import { useCategories, useMembers } from '../../lib/hooks';
+import { useCategories, useMembers, useSettings } from '../../lib/hooks';
 import { Button, Field, MemberPicker, Modal, Select, Switch, TextArea, TextInput } from '../../ui';
 import type { Scope } from './data';
 import { atTime, isDayString, isTimeString, parseDay, type TimeFormatter, type WeekStart } from './dates';
@@ -15,10 +15,11 @@ import { useGuestMap } from '../guests/data';
 import { locationFor } from '../places/links';
 import { PlaceCard } from '../places/PlaceCard';
 import { PlacePicker } from '../places/PlacePicker';
-import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, type Draft, type DraftErrors } from './editorModel';
+import { reminderChoices, reminderLabel, validateDraft, withAllDay, withQuickAdd, withStart, withZoneChange, type Draft, type DraftErrors } from './editorModel';
+import { homeNow, homeToDevice } from './homeTime';
 import { useModalFocus } from './hooks';
-import { parseQuickAdd, type QuickUnrecognised } from './quickAdd';
-import { readQuickAdd } from './quickAddSummary';
+import { parseQuickAdd, QUICK_ADD_MAX, type QuickAddResult, type QuickUnrecognised } from './quickAdd';
+import { FIX_LABELS, readQuickAdd } from './quickAddSummary';
 import { buildRRule, describeRRule, rruleWeekday, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatEnds, type RepeatFreq, type RepeatState } from './recurrence';
 
 interface EventEditorProps {
@@ -89,12 +90,18 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
   const categories = useCategories();
   const members = useMembers();
   const guestMap = useGuestMap();
-  const { isAdult } = useAuth();
+  const { isAdult, me } = useAuth();
+  const zone = useSettings()?.timezone || undefined;
   const [findingPlace, setFindingPlace] = useState(false);
   const [draft, setDraft] = useState<Draft>(initial);
   const [quick, setQuick] = useState('');
+  /** What the quick add line was understood as when it was last put into the form. */
+  const [quickParsed, setQuickParsed] = useState<QuickAddResult | null>(null);
+  /** The time zone at home when the line was last put into the form. */
+  const quickZone = useRef(zone);
   const [submitted, setSubmitted] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const readingRef = useRef<HTMLDivElement>(null);
   // Errors appear once Save has been tried, then update as the form is corrected.
   const errors: DraftErrors = useMemo(() => (submitted ? validateDraft(draft) : {}), [submitted, draft]);
 
@@ -103,6 +110,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
     if (!open) return;
     setDraft(initial);
     setQuick('');
+    setQuickParsed(null);
     setSubmitted(false);
     setFindingPlace(false);
     // The Modal focuses itself when it opens; move on to the title once it has.
@@ -121,20 +129,50 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
   const startValid = isDayString(draft.startDate) && (draft.allDay || isTimeString(draft.startTime));
   const summary = repeating && startValid ? describeRRule(buildRRule(draft.repeat, draft.startDate), draft.allDay ? parseDay(draft.startDate) : atTime(draft.startDate, draft.startTime)) : '';
 
+  const quickPeople = useMemo(() => members.map((m) => ({ id: m.id, name: m.name, child: m.role === 'child' })), [members]);
+  // Worked out here on the device, against the clock at home. Nothing is sent, and nothing is saved until "Add event".
+  const parseLine = (text: string) => (text.trim() ? parseQuickAdd(text, homeNow(Date.now(), zone), weekStartsOn, { people: quickPeople, me: me?.id }) : null);
+  const applyLine = (text: string) => {
+    const next = parseLine(text);
+    const before = quickZone.current;
+    quickZone.current = zone;
+    const inZone = (z: string | undefined) => (wall: Parameters<typeof homeToDevice>[0]) => homeToDevice(wall, z);
+    // A change that means nothing new leaves the form, and anything corrected in it by hand, alone.
+    if (JSON.stringify(next) === JSON.stringify(quickParsed)) {
+      // The same words are another time on this device when the zone at home is another one.
+      if (next && before !== zone) update((d) => withZoneChange(d, next, initial, inZone(before), inZone(zone)));
+      return;
+    }
+    update((d) => withQuickAdd(d, next ?? parseQuickAdd(''), initial, { previous: quickParsed, toDevice: inZone(zone) }));
+    setQuickParsed(next);
+  };
   const onQuick = (text: string) => {
     setQuick(text);
-    update((d) => withQuickAdd(d, parseQuickAdd(text, new Date(), weekStartsOn), initial));
+    applyLine(text);
   };
-  const quickParsed = quick.trim() ? parseQuickAdd(quick, new Date(), weekStartsOn) : null;
-  const reading = quickParsed ? readQuickAdd(quickParsed, draft, fmt) : null;
+  // On a slow connection the family's names, or the time at home, can arrive after the line was typed: read it again.
+  useEffect(() => {
+    if (quick.trim()) applyLine(quick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickPeople, zone]);
+  const reading = quickParsed ? readQuickAdd(quickParsed, draft, fmt, { people: quickPeople, zone, settled: /\S\s+\S/.test(quick) }) : null;
+  const showReading = reading !== null && (reading.rows.length > 0 || reading.problems.length > 0 || reading.notes.length > 0);
+  const focusField = (selector: string) => window.setTimeout(() => formRef.current?.querySelector<HTMLElement>(selector)?.focus(), 30);
+  // Enter shows what was understood instead of saving it: the line has to be checked first.
+  const reviewQuick = () => (showReading ? readingRef.current?.focus() : focusField('[data-field="title"]'));
   // Open the field a problem is about, so the next step is obvious: the end date, or the notes with the phrase added.
   const fixProblem = (item: QuickUnrecognised) => {
     if (item.field === 'end') {
       if (draft.repeat.freq !== 'none' && draft.repeat.ends !== 'until') changeEnds('until');
-      window.setTimeout(() => formRef.current?.querySelector<HTMLElement>(draft.repeat.freq !== 'none' ? '[data-field="until"]' : '[data-field="repeat"]')?.focus(), 30);
-    } else {
+      focusField(draft.repeat.freq !== 'none' ? '[data-field="until"]' : '[data-field="repeat"]');
+    } else if (item.field === 'notes') {
       update((d) => (d.description.includes(item.text) ? d : { ...d, description: d.description ? `${d.description}\n${item.text}` : item.text }));
-      window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[data-field="notes"]')?.focus(), 30);
+      focusField('[data-field="notes"]');
+    } else if (item.field === 'time') {
+      if (draft.allDay) update((d) => withAllDay(d, false, new Date()));
+      focusField(item.reason === 'duration' ? '[data-field="end-time"]' : '[data-field="start-time"]');
+    } else {
+      focusField({ repeat: '[data-field="repeat"]', start: '[data-field="start"]', 'last-day': '[data-field="end"]', people: '[data-field="people"] button' }[item.field]);
     }
   };
   // A new event that has already happened is almost always a slip ("Saturday" typed on Saturday evening).
@@ -219,10 +257,14 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
             <label className="cal-quick__box">
               <Sparkles size={18} aria-hidden="true" />
               <span className="sr-only">Quick add: type the event in one line</span>
-              <input type="text" value={quick} onChange={(e) => onQuick(e.target.value)} placeholder="Quick add — “Dentist Tue 3pm”" autoComplete="off" enterKeyHint="done" />
+              <input type="text" value={quick} maxLength={QUICK_ADD_MAX} onChange={(e) => onQuick(e.target.value)} onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                reviewQuick();
+              }} placeholder="Quick add — “Dentist Tue 3pm”" autoComplete="off" enterKeyHint="done" />
             </label>
-            {reading && (reading.rows.length > 0 || reading.problems.length > 0) && (
-              <div className="cal-quick__read" aria-live="polite">
+            {reading && showReading && (
+              <div className="cal-quick__read" ref={readingRef} tabIndex={-1} role="group" aria-label="What was understood" aria-live="polite">
                 {reading.rows.length > 0 && (
                   <dl>
                     {reading.rows.map((row) => (
@@ -232,6 +274,13 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
                       </div>
                     ))}
                   </dl>
+                )}
+                {reading.notes.length > 0 && (
+                  <ul className="cal-quick__notes">
+                    {reading.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
                 )}
                 {reading.problems.length > 0 && (
                   <div className="cal-quick__problems" role="alert">
@@ -246,7 +295,7 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
                             <strong>“{item.text}”</strong> was not understood. {message}
                           </span>
                           <Button variant="ghost" type="button" onClick={() => fixProblem(item)}>
-                            {item.field === 'end' ? 'Set the end' : 'Add to notes'}
+                            {FIX_LABELS[item.field]}
                           </Button>
                         </li>
                       ))}
@@ -269,13 +318,13 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
           <Group label="Starts" error={errors.start}>
             <div className={clsx('cal-form__datetime', draft.allDay && 'is-allday')}>
               <TextInput type="date" data-field="start" aria-label="Start date" value={draft.startDate} onChange={(e) => update((d) => withStart(d, e.target.value, d.startTime))} required />
-              {!draft.allDay && <TextInput type="time" aria-label="Start time" value={draft.startTime} onChange={(e) => update((d) => withStart(d, d.startDate, e.target.value))} required />}
+              {!draft.allDay && <TextInput type="time" data-field="start-time" aria-label="Start time" value={draft.startTime} onChange={(e) => update((d) => withStart(d, d.startDate, e.target.value))} required />}
             </div>
           </Group>
           <Group label="Ends" error={errors.end}>
             <div className={clsx('cal-form__datetime', draft.allDay && 'is-allday')}>
               <TextInput type="date" data-field="end" aria-label="End date" value={draft.endDate} min={isDayString(draft.startDate) ? draft.startDate : undefined} onChange={(e) => set({ endDate: e.target.value })} aria-invalid={Boolean(errors.end)} required />
-              {!draft.allDay && <TextInput type="time" aria-label="End time" value={draft.endTime} onChange={(e) => set({ endTime: e.target.value })} aria-invalid={Boolean(errors.end)} required />}
+              {!draft.allDay && <TextInput type="time" data-field="end-time" aria-label="End time" value={draft.endTime} onChange={(e) => set({ endTime: e.target.value })} aria-invalid={Boolean(errors.end)} required />}
             </div>
           </Group>
         </div>
@@ -362,7 +411,9 @@ export function EventEditor({ open, mode, scope, recurring, initial, weekStartsO
 
         {members.length > 0 && (
           <Group label="Who’s going" hint={draft.memberIds.length ? undefined : 'None picked = everyone.'}>
-            <MemberPicker multiple value={draft.memberIds} onChange={toggleMembers} />
+            <div data-field="people">
+              <MemberPicker multiple value={draft.memberIds} onChange={toggleMembers} />
+            </div>
           </Group>
         )}
 

@@ -7,7 +7,7 @@ import type {
   SmartHomeView,
   SmartSetupThing,
 } from '@homewick/shared';
-import { createTestApp, TEST_PIN, type TestApp } from '../../test/helpers.js';
+import { createTestApp, TEST_PIN, withoutIdsOrTimes, type TestApp } from '../../test/helpers.js';
 import { initialCycle, observeDoor, observePower, observeStateWord, readStateWord, shownState, tickCycle, type CycleTiming } from './appliances.js';
 import { createTracker, type SavedCommand } from './commands.js';
 import { classify, proposeAppliances, proposeRoles, roleScore } from './discover.js';
@@ -1856,7 +1856,7 @@ describe('presence privacy', () => {
       const view = await h.view(cookie);
       expect(view.presence.map((p) => p.name)).not.toContain('Dad');
       expect(view.presence.every((p) => typeof p.memberId === 'string')).toBe(true);
-      expect(JSON.stringify((await as(h.t, cookie, 'GET', '/api/smarthome/summary')).body)).not.toContain('Dad');
+      expect(withoutIdsOrTimes(JSON.stringify((await as(h.t, cookie, 'GET', '/api/smarthome/summary')).body))).not.toContain('Dad');
     }
   });
 

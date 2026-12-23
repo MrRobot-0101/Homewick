@@ -1,5 +1,47 @@
 # What's new in Homewick
 
+## 0.9.13
+
+**Getting started**
+
+- **New households get a short checklist on Today:** weather, bins, inviting the family, the phone app, notifications and a
+  wall display. It ticks itself off, and you can skip anything. Households that are already set up won't see it.
+- **Add a grown-up from one screen.** Type their name, let them scan the code or send them the link, and approve their phone
+  right there when it asks. The screen tells you when they are in.
+- **A new phone, tablet or wall display** notices almost at once when you approve it, and no longer keeps asking your server
+  while it waits.
+
+**Calendar and settings**
+
+- **Type a whole event in one line**, such as "Dentist for Sam Tuesday 3:30" or "Half term 15 Feb to 19 Feb". Quick Add fills
+  in the form for you to check, and points out anything it guessed or could not understand. It uses no AI. Pressing Enter now
+  shows what was understood instead of saving straight away.
+- **Settings has a search box.** Type an everyday word such as "dark", "bins" or "PIN" to jump to the setting.
+
+**Wall displays**
+
+- **Tap an event** on a touch screen to see its time, place, who it is for and how long until it starts. It closes by itself.
+- **Type PINs on a large number pad** on a touch screen.
+- **With Homewick Plus, show a different layout** on school days, at weekends and on holidays: Settings → Wall display. Keep
+  your list of school holidays up to date, so Homewick knows which weekdays are school days.
+
+**Ember**
+
+- **A child's whole reply is checked before any of it is shown**, including what Ember did for them.
+- **A reply stops part-way** if the person's role changes or they are signed out. Until now Ember finished the reply it had
+  started. This is a security fix, so please update soon.
+- **AI services that can't send an answer bit by bit** now work too.
+
+**Bin days**
+
+- **Birmingham:** the optional council helper was missing a part it needs for Birmingham, so look-ups there always failed. It
+  has it now. If you live there, please tell us whether your bin days come through.
+
+**Updates**
+
+- **Updates are much smaller.** After this one, an ordinary update downloads about 6 MB instead of over 40 MB, or over 170 MB
+  with the council helper. This first one is still bigger.
+
 ## 0.9.12
 
 **If you run Homewick without Docker**

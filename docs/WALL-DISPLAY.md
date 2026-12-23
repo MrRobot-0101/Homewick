@@ -370,6 +370,28 @@ size. **New layout** saves another, such as Morning or Guests.
 you choose. **One screen only:** tap the settings button next to a display and
 choose its **Layout**.
 
+**School days, weekends and holidays** (part of Homewick Plus) shows a saved
+layout in place of the household default on some kinds of day. Nothing changes
+until you choose one. The display changes over at midnight, in your household's
+time zone. If it has lost the server it still changes over, for up to two weeks,
+but panels that were not already showing may be missing until the server is back.
+
+| Kind of day | Which days |
+| --- | --- |
+| **School days** | Weekdays that are not a holiday |
+| **Weekends** | Every Saturday and Sunday, in the school holidays too |
+| **Holidays** | Weekdays that are a bank holiday, or in a holiday on your **Settings → School holidays** page. Inset days go on that page as well |
+
+- **When Homewick can't tell, it shows the household default.** A weekday only
+  counts as a school day while a school holiday on that date or later is on the
+  list. So keep the list going at least one holiday ahead. The same happens
+  while the bank holiday dates have not been fetched.
+- **Outside the UK** Homewick has no public holiday dates. Add them to the
+  school holidays page.
+- **Times of day come first.** During a time of day you set, its layout shows on
+  every kind of day.
+- A display with a layout or panels of its own does not change.
+
 The panels are:
 
 | Panel | Shows |
@@ -443,6 +465,14 @@ tablet's bedtime / Do Not Disturb settings.
 The display is mostly for looking at. These things can be done on a touch
 screen:
 
+- **Events** — tap an event in **Today's plans** to open it where it is: when it
+  is, where, who it is for and how long until it starts. In **Coming up**, this
+  also lists everything else on that day, to tap in turn. Tap the event again to
+  close it, or leave it: it closes by itself a minute after the last touch. On a
+  small screen the events around it may make room until it closes. The board
+  never shows an event's notes, guests or costs. On a full board the rows stay
+  as small as without touch, so that nothing is left out. If you open the one
+  next to it by mistake, close it and tap again.
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
   display asks **Who did it?** with everyone's face to choose from. Tap a
   ticked chore again to undo it.
@@ -459,6 +489,11 @@ screen:
   member's PIN. Only the lights and scenes a grown-up has chosen for that display
   are there, and none are to begin with.
 
+When something asks for a PIN, a touch screen shows a large number pad. The PIN
+appears only as dots, and a real keyboard still works. The rules are the same as
+everywhere else: 6 to 12 digits for grown-ups, 4 to 12 for children, and a pause
+after several wrong tries.
+
 Touching the screen also brings up a small **full screen** button in the
 top-right corner, which is useful on a tablet's ordinary browser.
 
@@ -466,7 +501,7 @@ Nothing else can be changed from the wall: a paired display cannot add or
 edit events, open albums or reach Settings. Visitors can tick things off and
 switch those lights too. For a screen they pass, switch off **Anyone can tick
 things off** in that display's settings: it is then for looking at, apart from
-things done with a PIN.
+things done with a PIN. Events can still be opened.
 
 ## Good to know
 

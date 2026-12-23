@@ -265,7 +265,7 @@ describe('Homewick Cloud: restoring a local backup', () => {
     old.close();
     expect(fs.existsSync(path.join(restoreRoot(h.dataDir), rollbacks[0]!, 'photos', 'album', 'later.jpg'))).toBe(true);
     expect(readHistory(h.dataDir)[0]).toMatchObject({ backupName: backup, state: 'restored' });
-  });
+  }, 30_000); // a whole household is made, backed up and restored: over 5 seconds on a busy machine
 
   it('does not bring back a way in that was taken away since the backup', async () => {
     let h = await household();

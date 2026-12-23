@@ -21,7 +21,8 @@ fine.
 ```sh
 npm ci              # install (Node.js 24, or 22)
 npm run dev         # server on :4000, web app on Vite's dev server
-npm test            # server tests
+npm test            # server tests, and the tests of scripts/
+npm test -w web     # web app tests
 npm run typecheck   # TypeScript checks
 npm run build       # build the web app
 npm run test:e2e    # browser tests, after a build (see e2e/README.md)
@@ -52,6 +53,21 @@ Homewick is source-available under the [Elastic License 2.0](LICENSE), not open 
      again on the same file does not repair it.
   5. Look through the changes to `package-lock.json`. The server uses `glob` too, so it may move to a newer version.
 - Update the versions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### The checks on GitHub
+
+`.github/workflows/ci.yml` runs once for each change: on a pull request, and on `main` after a merge. A branch without a
+pull request is not checked by itself. To check one, choose **Run workflow** on the Actions page. A pull request that
+conflicts with its base branch is not checked until the conflict is solved.
+
+- The server tests are split over three machines and the browser tests over two. New test files are shared out by
+  themselves.
+- Two jobs at the end, "Typecheck, test and build" and "Server tests on Node.js 22", pass only if every part before them
+  passed. Keep both names: the rules for `main` require the first, and should require the second too.
+- A new commit on a pull request stops the run of the commit before it, which then shows as failed or cancelled. A run
+  on `main` is never stopped.
+- `scripts/ci-checks.test.mjs` fails if a job counts towards neither of the two, or if any test file would run twice or
+  not at all. A test file in a new place needs a command that runs it.
 
 ## Releases and image tags
 
@@ -107,6 +123,12 @@ node scripts/release-smoke.mjs --image homewick-check --version $(cat VERSION)
 
 That also starts the image with the limits `compose.yaml` puts on the container, and restores a backup under them. If you
 change those limits, change `LIMITS` in the script too (`npm test` checks that they match).
+
+**Keep updates small.** An ordinary release should change only the last layers of the image, the ones with Homewick's
+own files: about 6 MB to download. Docker downloads a layer again when its files, or their dates, differ in any way, so
+everything below those layers must come out the same each time it is built: no version number, no date of the day, no
+logs. The start of the `Dockerfile` explains how, and `scripts/image-layers.test.mjs` checks it. A new Node.js image, or
+a change to the server's packages or the council helper's, does change the lower layers, and that update is bigger.
 
 **Base images are named by tag, not by digest.** Every release build takes the newest image behind the tag, with its
 latest security fixes. A digest would stay the same until somebody changed it, and nothing here does that yet, so

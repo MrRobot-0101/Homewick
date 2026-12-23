@@ -1,7 +1,8 @@
 # Browser tests
 
 End-to-end tests that drive the built web app in a real browser against a real Homewick server. They are separate
-from `npm test`. CI runs them on every push and pull request, and a release runs them before it builds anything.
+from `npm test`. CI runs them on every pull request and on `main`, split over two machines, and a release runs them
+before it builds anything.
 
 ## Running them
 
@@ -26,8 +27,8 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
   fails the test if one is attempted) and answers the bank holiday list with an empty one. A test of what people
   see when an outside service is down names that service with `expectedRefusals`; the attempt is still refused. Weather and place search
   are not used because the tests skip the weather location in setup.
-- Service workers are blocked so every request passes the guard. Two wall display tests and one of an interrupted download allow the app's
-  own, because they are about it; there the page's requests are still checked, but not the worker's.
+- Service workers are blocked so every request passes the guard. Two wall display tests, one of an interrupted download and one of the search
+  in Settings allow the app's own, because they are about it; there the page's requests are still checked, but not the worker's.
 - `support/gateway.ts` is a small reverse proxy some tests put in front of the server, to answer 502, go silent, cut
   connections or offer a newer version of the app.
 
@@ -53,12 +54,20 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `17-interrupted-loading` | The app's script, its stylesheet, or a page's own files fail to download: the app opens by itself, reloads only after pauses and once the server answers, moves to the new version when a file went with the old one, and offers **Try again** when it gives up; nothing reloads while somebody is typing, and a map leaves the form around it alone; a wall display keeps trying, less and less often, and shows no error |
 | `18-pin-for-important-changes` | Turning nightly backups off, and letting a wall display show more areas, ask for the admin's PIN; Cancel changes nothing; turning backups on and showing fewer areas ask for nothing |
 | `19-backup-passphrase` | An admin protects backups with a passphrase and must say they have kept the recovery key, which is the only thing on the printed page and stays up while the server can't be reached; the next backup is encrypted; changing the passphrase marks older backups; switching it off makes readable backups again; the page fits a phone. Restoring a protected backup from Settings asks for its passphrase or recovery key, a wrong one changes nothing, and Homewick comes back by itself with the restored data and the same passphrase setting |
+| `20-settings-search` | The search box in Settings: with the keyboard alone and on a phone, an everyday word finds a setting, opens its page there, moves focus to it and marks it; an accessibility scan of the results finds nothing; a grown-up is not offered admin settings; it works with the server out of reach; every setting in the list is on the page it names |
+| `21-first-run-checklist` | A new household's checklist on Today: skipping is remembered, an invitation and a paired display tick themselves off, it goes when nothing is left, hiding it is for good but leaves the warning about a plain http address, and the installed app on a phone ticks its own line |
+| `22-wall-display-day-layouts` | A wall display that has lost the server still changes to its weekend layout at the household's midnight, on a device set to another time zone; on Free the settings for school days, weekends and holidays are greyed out, and with Plus a choice is sent and says when school days are not known |
+| `23-touch-wall-display` | On a touch wall display, tapping an event opens it in place with its time, place, people and countdown, never its notes; it fits at each screen size, also a long one on a full day; a full board shows the same events as without touch; works from the keyboard, passes the accessibility scan and closes by itself; a layout that changes at midnight closes an open event and an open PIN box; the number pad takes a child's 4-digit and a grown-up's 12-digit PIN beside a real keyboard, and the pause after wrong PINs is unchanged; without touch the PIN box is as before |
+| `24-add-a-grown-up` | From one screen an admin adds a grown-up, sees their phone ask, approves it with the PIN and sees them signed in; a wrong PIN lets nothing in; typing the same name again offers their link; after a phone is turned down, the new link has the person choose a new PIN, also when the admin's page gets no live updates or the screen was closed |
+| `25-quick-add` | A line typed into Quick Add fills in the event form; Enter shows what was understood and saves nothing; a part it can't use goes to the notes; only **Add event** saves. On a phone set to another time zone, the time typed is the time at home |
+| `26-ember-replies` | A reply from Ember appears as it arrives, and **Stop** keeps what is there; a reply the server takes back leaves the screen (the test plays the server's part of the chat, so no AI is asked) |
+| `28-pairing-requests` | A device waiting to be approved asks for nothing until it is answered, then moves on within two seconds; a page nobody is looking at sends nothing and catches up when opened; a wall display whose browser always says it is hidden still moves on within two seconds; with a server that has no live connection for it, a wall display still pairs; a phone approved or turned down on the screen it was invited from hears at once, and goes on saying it was turned down |
 
 ## What is not covered
 
 - Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the pages in `11-pins-and-approvals`, the meal plan, first-run setup and the records with a button beside them on the Plus pages.
 - The installed web app, push notifications, and offline use, other than what the wall display does with its service worker.
-- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, Ember, sign-in with an existing PIN on a trusted device,
+- Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, what Ember answers, sign-in with an existing PIN on a trusted device,
   restoring a backup that is not protected, and upgrading from an older version.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.
 - Colours, layout and screenshots. The accessibility scan is automated and finds only part of what a person would.

@@ -66,6 +66,7 @@ others**.
 
 **On the wall display**, some things ask you to pick yourself and enter your
 PIN, such as giving a pet a medicine. That PIN only counts for that one thing.
+On a touch screen a number pad appears for it.
 
 ## Search
 
@@ -73,6 +74,12 @@ Tap the magnifying glass at the top of any screen (or press `/` or Ctrl+K on
 a keyboard) and type. Results are grouped by area: tap one to open it. You
 only ever find things you're allowed to see, so a present someone is keeping
 secret from you won't turn up. There's no search on the wall display.
+
+**Looking for a setting?** Settings has its own box, **Find a setting**, above
+the menu. Type its name or an everyday word, such as "dark", "bins", "screen"
+or "PIN", and choose a result: it opens the right page at that setting and
+marks it for a moment. It lists only settings you can use, and works without a
+connection.
 
 ## Today
 
@@ -97,8 +104,14 @@ coming up from the other areas.
 - **Chores:** unfinished chores come first. When you tick one, it stays for a
   few seconds with an **Undo** button, then moves into a small **Done** group
   below.
-- **Admins** may see a **Finish setting up** card. It goes once every step is
-  done or skipped, or you can hide it; the guide stays in Settings.
+- **Admins** of a new household see a **Finish setting up** checklist: home and
+  weather, bin days, inviting the family, Homewick on your phone, notifications
+  and a wall display. Homewick ticks each one off when it sees it is done. Skip
+  what you don't want, or hide the list. It goes for good once everything is
+  done or skipped. On an `http://` address it asks for an `https://` one
+  instead of the phone and notifications, because they need it. The longer
+  guide stays in **Settings → Finish setting up**. A household set up before
+  this checklist existed doesn't get it.
 - **Admins** of a self-hosted Homewick are asked once whether they want to know
   about new versions. If one says yes, admins see a card here when a new version
   or a security fix is out. Closing the card hides it for you until the next one.
@@ -155,6 +168,10 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   its own order and size. The preview button shows one as it will look.
 - **Times of day:** displays that follow the household default can switch to
   a saved layout at certain times, for example Morning from 06:30 to 09:00.
+- **School days, weekends and holidays:** they can also show a different saved
+  layout on each of these. Put your school holidays and inset days in
+  Settings → **School holidays**, so Homewick knows which weekdays are school
+  days. When it can't tell, the display shows the household default.
 - **One screen, its own layout:** in a display's set-up, choose **Layout**.
 - A display never shows anything grown-ups-only, and nothing from an area
   your household has switched off.
@@ -166,14 +183,36 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 
 - **Add an event** with the **+** button, or tap a day and choose **Add
   event**.
-- **Quick Add:** type the whole event in one line, such as "School run every
-  weekday at 8:30am until 12 February". Homewick understands times like
-  "quarter to 8am" and "half past 6pm", and a repeat with an end date. Before
-  you save, it shows the first date and time (**First on**), how it **Repeats**
-  and when it **Stops**. A repeat that starts on a weekday begins on the next
-  one, and "until" ends it on that date. If part of the line can't be acted on
-  (such as "except school holidays"), Homewick highlights it and offers a button:
-  **Add to notes**, or **Set the end** for an end date it could not read.
+- **Quick Add:** type the whole event in one line at the top of the new event
+  form. Homewick fills in the form below as you type. For example:
+  - "Dentist for Sam Tuesday 3:30pm at the health centre"
+  - "Swimming every Thursday 4pm to 5"
+  - "Half term 15 Feb to 19 Feb"
+  - "School run every weekday at 8:30am until 12 February"
+- **Check it before you save.** Homewick lists what it understood: when, how it
+  **Repeats**, when it **Stops**, who and where. Nothing is saved until you
+  press **Add event**. Enter in the Quick Add box takes you to this list.
+  - Where words can mean two things, it picks one and says so. "3:30" is read as
+    the afternoon, "3/4" as 3 April, and "next Friday" as the Friday of next
+    week.
+  - If part of the line can't be used (such as "except school holidays", or
+    "every 3 weeks"), Homewick highlights it and offers a button to the right
+    field.
+- **What Quick Add knows:**
+  - **Days:** dates, weekdays, "tomorrow", "in 2 weeks", "Tuesday week",
+    "Tuesday next week", and first and last days such as "Friday to Sunday".
+  - **Times:** "3pm", "15:30", "quarter to 8am", "noon", "7pm to 9", "for 45
+    minutes". A day with no time is an all-day event.
+  - **Repeats:** every day, weekday, week, two weeks, month or year, on one or
+    more weekdays, "until" a date, or "10 times".
+  - **People:** "for Sam and Mia" picks them under **Who's going**. So does "for
+    me" or "for the kids". If two people share a name, you choose.
+  - **Places:** "at" and a place fills in **Where**.
+- **Quick Add is private.** Plain rules on your own device read the line. No AI
+  is used, and nothing is sent anywhere until you add the event. Times are the
+  time at home, from the time zone in **Settings → Household**, even if your
+  phone is set to another one. The form then shows this device's time as well,
+  and says so.
 - **Filters:** the busiest categories sit in a row above the calendar. The rest
   are behind **Filters**, which shows how many are on, for example **Filters
   (2)**. **Reset** clears them all.

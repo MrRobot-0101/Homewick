@@ -15,10 +15,10 @@
 #        sudo systemctl reload caddy
 
 homewick.example.com {
-	# Compress pages and API answers, but leave the two live streams alone so
+	# Compress pages and API answers, but leave the live streams alone so
 	# updates and Ember's replies arrive the moment they are sent. The app's own
 	# scripts and styles arrive compressed already, and Caddy leaves them as they are.
-	@compressible not path /api/stream /api/assistant/chat
+	@compressible not path /api/stream /api/stream/device /api/assistant/chat
 	encode @compressible zstd gzip
 
 	# "homewick" is the Compose service name (in a compose.yaml from before 0.8.7: "hearth"). Outside Docker use 127.0.0.1:4000.

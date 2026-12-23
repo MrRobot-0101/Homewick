@@ -269,7 +269,8 @@ interface PrefRow {
   adultOnly?: boolean;
 }
 
-const PREF_GROUPS: { title: string; rows: PrefRow[] }[] = [
+/** Also read by the search box in Settings. */
+export const PREF_GROUPS: { title: string; rows: PrefRow[] }[] = [
   {
     title: 'Reminders',
     rows: [

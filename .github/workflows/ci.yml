@@ -1,24 +1,35 @@
 name: CI
 
-# Typecheck, test and build on every push and pull request.
+# Typecheck, test and build. Runs once for each change: on a pull request (whatever branch it is for, tested as merged
+# into that branch) and on main. A branch without a pull request is not checked by itself: use "Run workflow".
+#
+# The work is split over several machines. Two jobs at the end, "Typecheck, test and build" and "Server tests on
+# Node.js 22", pass only if all their parts did. Main's rules require the first, and should require the second too, so
+# keep both names.
+# scripts/ci-checks.test.mjs checks that every job counts towards one of them and that every test runs exactly once.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # Read-only: this workflow never needs to write to the repository.
 permissions:
   contents: read
 
-# A newer run for the same branch or pull request cancels the one in progress.
+# A newer run for the same pull request cancels the one in progress. Every other run has a group of its own, so each
+# commit on main is checked to the end: in a shared group GitHub would also drop a run that is still waiting.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The only thing kept between runs is npm's download cache, which `npm ci` checks against package-lock.json. Installed
+# packages, built files and test results are always made afresh.
 jobs:
-  check:
-    name: Typecheck, test and build
+  basics:
+    name: Types, web app and scripts
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -43,11 +54,66 @@ jobs:
       - name: Typecheck the web app
         run: npm run typecheck -w web
 
+      - name: Typecheck the browser tests
+        run: npx tsc -p e2e/tsconfig.json
+
       - name: Test the web app
         run: npm test -w web
 
-      - name: Run the tests
-        run: npm test
+      - name: Test the scripts
+        run: npm run test:scripts
+
+      - name: Build the web app
+        run: npm run build
+
+  server:
+    name: Server tests, part ${{ matrix.shard }} of 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # show every failure, not just the first part to fail
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test the server
+        run: npm test -w server -- --shard=${{ matrix.shard }}/3
+
+  browser:
+    name: Browser tests, part ${{ matrix.shard }} of 2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # show every failure, not just the first part to fail
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Build the web app
         run: npm run build
@@ -56,14 +122,34 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
 
       - name: Browser tests
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
+
+  # "always()" matters: a job that is skipped because a part failed counts as passed in GitHub's rules.
+  check:
+    name: Typecheck, test and build
+    if: always()
+    needs: [basics, server, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          PARTS: ${{ toJSON(needs) }}
+        shell: node {0}
+        run: |
+          const parts = Object.entries(JSON.parse(process.env.PARTS));
+          for (const [part, { result }] of parts) console.log(`${part}: ${result}`);
+          if (!parts.length || parts.some(([, { result }]) => result !== 'success')) {
+            console.log('::error::Not every part passed. The parts named above say why.');
+            process.exit(1);
+          }
 
   # The image runs on Node.js 24 (above). Homes without Docker may still be on Node.js 22, the oldest version
   # package.json allows, so what they do (install, build, run the server) is tested on that too.
-  node-22:
-    name: Server tests on Node.js 22
+  node-22-basics:
+    name: Scripts and build on Node.js 22
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -79,8 +165,53 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run the tests
-        run: npm test
+      - name: Test the scripts
+        run: npm run test:scripts
 
       - name: Build the web app
         run: npm run build
+
+  node-22-server:
+    name: Node.js 22 server tests, part ${{ matrix.shard }} of 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # show every failure, not just the first part to fail
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test the server
+        run: npm test -w server -- --shard=${{ matrix.shard }}/3
+
+  node-22:
+    name: Server tests on Node.js 22
+    if: always()
+    needs: [node-22-basics, node-22-server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          PARTS: ${{ toJSON(needs) }}
+        shell: node {0}
+        run: |
+          const parts = Object.entries(JSON.parse(process.env.PARTS));
+          for (const [part, { result }] of parts) console.log(`${part}: ${result}`);
+          if (!parts.length || parts.some(([, { result }]) => result !== 'success')) {
+            console.log('::error::Not every part passed. The parts named above say why.');
+            process.exit(1);
+          }

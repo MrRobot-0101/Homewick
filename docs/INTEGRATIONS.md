@@ -521,7 +521,7 @@ docker compose pull
 docker compose up -d
 ```
 
-That image is about 300 MB bigger than the standard one. Then go back to
+That image is about 340 MB bigger than the standard one. Then go back to
 **Settings → Bin days**; if the list still says the helper is needed, press
 **Check again**.
 
@@ -755,6 +755,9 @@ the image, and nothing changes until this file does.
    (`server/scripts/build-councils.ts`) and check Homewick's reviewed rules against it.
 4. Run `npm test -w server`, then build the image for both platforms:
    `docker buildx build --platform linux/amd64,linux/arm64 --build-arg COUNCIL_BINS=1 .`
+   The release check stops if any council's file cannot be loaded. To see it sooner, run
+   `server/council-helper/check.py` with the helper's own Python. It asks no council anything.
+   If a package is missing, add its name to `requirements.in`.
 5. Update the browser image in `compose.yaml` at the same time. Find a dated tag of
    `selenium/standalone-chromium`, and get its checksum with
    `docker buildx imagetools inspect selenium/standalone-chromium:<tag>`.

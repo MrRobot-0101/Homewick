@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
@@ -39,6 +39,8 @@ import { ExportSection } from '../admin/ExportSection';
 import { SetupGuide } from '../onboarding/SetupGuide';
 import { StorageSection } from '../attachments/StorageSection';
 import { LicenceSection } from './LicenceSection';
+import { SettingsSearch } from './SettingsSearch';
+import { useJumpToSetting } from './jumpToSetting';
 import './settings.css';
 
 /** Settings: a grouped menu at /settings, one page per section at /settings/<slug>. */
@@ -52,6 +54,7 @@ export default function SettingsFeature() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+  useJumpToSetting();
 
   // On wide screens the menu sits beside the content, so there is no menu-only page.
   if (atMenu && wide) return <Navigate to="/settings/profile" replace />;
@@ -123,13 +126,15 @@ function SettingsMenu({ atMenu }: { atMenu: boolean }) {
   const groups = SECTION_GROUPS.map((g) => ({ ...g, sections: (role === 'child' ? g.sections.filter((s) => inChildMenu(s, { isAdmin, isAdult })) : g.sections).filter((s) => sectionOn(s, enabled)) })).filter(
     (g) => g.sections.length > 0,
   );
+  const [search, setSearch] = useState('');
   return (
     <nav className="set-menu" aria-label="Settings">
       <header className="set-menu__head">
         <Title className="set-menu__heading">Settings</Title>
         <p className="muted">{status.householdName}</p>
       </header>
-      {groups.map((group) => (
+      <SettingsSearch text={search} onText={setSearch} />
+      {!search.trim() && groups.map((group) => (
         <div className="set-menu__group" key={group.title}>
           <Label className="set-menu__label">{group.title}</Label>
           <ul className="set-menu__list">

@@ -11,3 +11,5 @@
 #      Add --upgrade to move the packages the helper depends on as well.
 #   3. Read the difference. Then follow "Updating the helper's packages" in docs/INTEGRATIONS.md.
 uk-bin-collection==0.173.9
+# Its Birmingham module needs this one, but the helper's own list leaves it out.
+yarl

@@ -99,7 +99,7 @@ off, put a `#` in front of the `cap_drop` line in `compose.yaml`.
 One more setting is worth knowing about from the start: Homewick can fetch
 your bin days from your council through an optional helper. To use it, put
 `HOMEWICK_VARIANT=-council` in `.env` and run `docker compose up -d` again; that
-image is about 300 MB bigger. See
+image is about 340 MB bigger. See
 [Bin days from your council](INTEGRATIONS.md#bin-days-from-your-council).
 
 ### 3. Open it
@@ -436,8 +436,8 @@ router.
 These details come from Pangolin's documentation at the time of writing and
 have not been tested against a live Pangolin; menu names may differ between
 versions. Two things to check on your own setup: that live updates keep
-flowing (Homewick holds `/api/stream` and `/api/assistant/chat` open), and that
-photo uploads of up to 40 MB get through.
+flowing (Homewick holds `/api/stream`, `/api/stream/device` and
+`/api/assistant/chat` open), and that photo uploads of up to 40 MB get through.
 
 ### Other ways
 
@@ -454,8 +454,12 @@ long as it:
   **Settings → Integrations → Remote access** names the address when one is
   needed. See "Reverse proxies" in [SECURITY.md](SECURITY.md) for a table of
   common set-ups;
-- does not buffer responses from `/api/stream` and `/api/assistant/chat`
-  (these are long-lived live streams);
+- does not buffer responses from `/api/stream`, `/api/stream/device` and
+  `/api/assistant/chat` (these are long-lived live streams). If it does, Ember's
+  replies still arrive, but all at once, and new devices can still be approved,
+  but take longer to notice: a few seconds at first, and up to about a minute
+  if they have been waiting for a long time;
+- does not close a connection that has been quiet for less than 30 seconds;
 - allows large uploads — photos can be up to 40 MB each.
 
 Homewick already sends the app's own files compressed, so the proxy does not need to compress them. Proxies
@@ -639,8 +643,10 @@ pre-release on data you cannot afford to lose.
 ### Removing old versions
 
 Docker keeps the version you had before each update. Nothing removes it for you, so on a small SD card the old
-versions add up: roughly 150 MB for each update, or 500 MB with the council helper. If the card fills up,
-Homewick can no longer make its nightly backup, and it does not start a new version without one.
+versions add up. An ordinary update adds roughly 20 MB. One that also brings a newer Node.js or newer building
+blocks adds more: up to about 460 MB, or 910 MB with the council helper. Versions up to 0.9.12 added at least 150 MB
+each, or 500 MB with the council helper. If the card fills up, Homewick can no longer make its nightly backup, and it
+does not start a new version without one.
 
 Every few updates, once you have seen that the new version works (**Settings → About Homewick**), run:
 
