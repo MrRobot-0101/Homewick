@@ -1,5 +1,10 @@
 # What's new in Homewick
 
+## 0.9.11-rc.1
+
+A test version, to try 0.9.11 on real wall displays before everyone gets it. The changes are those of 0.9.11, listed
+below.
+
 ## 0.9.11
 
 **Wall displays: check two things after updating**
