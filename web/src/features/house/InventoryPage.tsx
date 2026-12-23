@@ -5,6 +5,7 @@ import { addYears, parseISO } from 'date-fns';
 import { ChevronRight, Pencil, Plus, Search, Settings2, Trash2 } from 'lucide-react';
 import type { HouseInventory, HouseItem, HouseItemCategory, HouseItemInput } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
+import { PlusButton } from '../../lib/licence';
 import { Button, Chip, EmptyState, IconButton, LoadingBlock, Modal, Select, TextInput, confirmDialog, toast } from '../../ui';
 import { houseApi, useAct, useHouseSettings, useInventory } from './api';
 import { ITEM_CATEGORIES, categoryMeta, fromNumber, inDays, iso, money, orNull, pounds, shortMonth, toNumber } from './format';
@@ -109,9 +110,9 @@ export function ItemSheet({ open, item, room, rooms, onClose }: { open: boolean;
           onDelete={item ? () => void remove() : undefined}
           extra={
             !item && (
-              <Button type="submit" form="house-item-form" data-again="1" disabled={busy}>
+              <PlusButton feature="house.projects" type="submit" form="house-item-form" data-again="1" disabled={busy}>
                 Add another
-              </Button>
+              </PlusButton>
             )
           }
         />
@@ -198,9 +199,9 @@ function RoomsSheet({ open, rooms, inUse, onClose }: { open: boolean; rooms: str
             <li key={room}>
               <form className="house-inline-add" onSubmit={(e) => void rename(e)}>
                 <TextInput autoFocus value={editing.to} onChange={(e) => setEditing({ from: room, to: e.target.value })} aria-label={`New name for ${room}`} maxLength={40} />
-                <Button type="submit" variant="primary">
+                <PlusButton feature="house.property" type="submit" variant="primary">
                   Save
-                </Button>
+                </PlusButton>
               </form>
             </li>
           ) : (
@@ -219,9 +220,9 @@ function RoomsSheet({ open, rooms, inUse, onClose }: { open: boolean; rooms: str
       </ul>
       <form className="house-inline-add" onSubmit={add}>
         <TextInput value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add a room…" aria-label="Add a room" maxLength={40} />
-        <Button type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
+        <PlusButton feature="house.property" type="submit" icon={<Plus size={18} />} disabled={!adding.trim()}>
           Add
-        </Button>
+        </PlusButton>
       </form>
     </Modal>
   );
@@ -347,9 +348,9 @@ export function InventoryPage() {
           <IconButton label="Edit rooms" onClick={() => setRoomsOpen(true)}>
             <Settings2 size={20} />
           </IconButton>
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({ room })}>
+          <PlusButton feature="house.projects" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({ room })}>
             Add
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -362,9 +363,9 @@ export function InventoryPage() {
           icon="📦"
           title="Nothing in the inventory yet"
           action={
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+            <PlusButton feature="house.projects" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
               Add the first thing
-            </Button>
+            </PlusButton>
           }
         />
       ) : (

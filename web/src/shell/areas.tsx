@@ -71,6 +71,9 @@ export const AREAS: Area[] = [
 /** The areas a household can switch off, in menu order. */
 export const SWITCHABLE_AREAS: (Area & { module: ModuleKey })[] = AREAS.filter((a): a is Area & { module: ModuleKey } => Boolean(a.module));
 
+/** The ones a wall display may ever show. The server refuses it the rest, whatever it is set to show. */
+export const DISPLAY_AREAS = SWITCHABLE_AREAS.filter((a) => !a.adultOnly && !a.neverOnDisplay);
+
 export const DEFAULT_PREFS: MemberPrefs = { favourites: ['lists', 'chores'], todayHidden: [], todayShown: [], todayOrder: [], todaySizes: {}, appearance: { palette: null, scheme: null } };
 
 /** This member's layout choices (favourites, Today cards). Defaults until loaded. */

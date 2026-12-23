@@ -407,6 +407,10 @@ export interface DisplaySettings {
   nightStart: string;
   nightEnd: string;
   slideshowSeconds: number;
+  /** Photos drift slowly while they are up. Off unless switched on: it keeps the screen redrawing all day. */
+  photoMovement?: boolean;
+  /** A paired display during the night hours: "board" = the dimmed board, "clock" = a dim clock on black (a touch shows the board). Missing: "board". */
+  nightView?: 'board' | 'clock';
   /** Panels shown, in order top to bottom: the household default layout. */
   panels: DisplayPanel[];
   /** Sizes for the household default layout's panels (medium where not listed). Missing in older settings: all medium. */
@@ -1069,6 +1073,8 @@ export interface Photo {
   createdAt: IsoDateTime;
   /** Same-origin URLs (cookie-authenticated). */
   thumbUrl: string; // ~400px
+  /** ~1280px, for a screen or panel that does not need the full 1920. Missing from an older server. */
+  mediumUrl?: string;
   displayUrl: string; // ~1920px
   originalUrl: string;
 }

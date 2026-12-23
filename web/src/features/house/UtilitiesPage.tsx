@@ -5,6 +5,7 @@ import { ChevronRight, Globe, Pencil, Phone, Plus } from 'lucide-react';
 import { PLACEHOLDERS } from '@homewick/shared';
 import type { HouseMeter, HouseMeterInput, HouseMeterKind, HouseReading, HouseReadingKind, HouseReadingSource, HouseUtility, HouseUtilityInput, HouseUtilityKind } from '@homewick/shared';
 import { AttachmentCount, Attachments } from '../attachments/Attachments';
+import { PlusBadge, PlusButton, usePlusLocked } from '../../lib/licence';
 import { Button, Card, EmptyState, Field, LoadingBlock, Modal, SegmentedControl, Select, Switch, confirmDialog, toast } from '../../ui';
 import { useMembers } from '../../lib/hooks';
 import { AREAS } from '../../shell/areas';
@@ -203,6 +204,7 @@ function ProviderCard({ u, onOpen }: { u: HouseUtility; onOpen: () => void }) {
 }
 
 function Providers({ onAdd, onOpen }: { onAdd: (kind?: HouseUtilityKind) => void; onOpen: (u: HouseUtility) => void }) {
+  const locked = usePlusLocked('house.property');
   const query = useUtilities();
   const renewals = useRenewals();
   const list = query.data;
@@ -236,10 +238,10 @@ function Providers({ onAdd, onOpen }: { onAdd: (kind?: HouseUtilityKind) => void
       )}
       {missing.length > 0 && (
         <section className="house-section" aria-label="Add a provider">
-          <p className="house-help">Quick add:</p>
+          <p className="house-help">Quick add: {locked && <PlusBadge />}</p>
           <div className="house-quickadd">
             {missing.map((k) => (
-              <Button key={k.value} onClick={() => onAdd(k.value)}>
+              <Button key={k.value} disabled={locked} onClick={() => onAdd(k.value)}>
                 <span aria-hidden>{k.icon}</span> {k.label}
               </Button>
             ))}
@@ -518,9 +520,9 @@ function ReadingSheet({ target, onClose }: { target: { meter: HouseMeter; readin
               </Button>
             )}
             {!isCorrected && (
-              <Button variant="secondary" icon={<Pencil size={16} />} onClick={() => setFixing(true)}>
+              <PlusButton feature="house.property" variant="secondary" icon={<Pencil size={16} />} onClick={() => setFixing(true)}>
                 Correct it
-              </Button>
+              </PlusButton>
             )}
             <Button variant="primary" onClick={onClose}>
               Done
@@ -609,9 +611,9 @@ function MeterCard({ meter, onRead, onEdit, onReading }: { meter: HouseMeter; on
 
       <UsageChart readings={meter.readings} unit={meter.unit} />
 
-      <Button variant={stale || !meter.latest ? 'primary' : 'secondary'} icon={<Plus size={18} />} onClick={onRead}>
+      <PlusButton feature="house.property" variant={stale || !meter.latest ? 'primary' : 'secondary'} icon={<Plus size={18} />} onClick={onRead}>
         Add a reading
-      </Button>
+      </PlusButton>
 
       {meter.readings.length > 0 && (
         <>
@@ -672,6 +674,7 @@ function MeterCard({ meter, onRead, onEdit, onReading }: { meter: HouseMeter; on
 }
 
 function Meters() {
+  const locked = usePlusLocked('house.property');
   const query = useMeters();
   const settings = useHouseSettings();
   const { run } = useAct();
@@ -694,9 +697,9 @@ function Meters() {
       ) : (
         <>
           {meters.length > 1 && (
-            <Button variant="primary" icon={<Plus size={18} />} onClick={() => setReading({ open: true, only: null })} className="house-readall">
+            <PlusButton feature="house.property" variant="primary" icon={<Plus size={18} />} onClick={() => setReading({ open: true, only: null })} className="house-readall">
               Take all the readings
-            </Button>
+            </PlusButton>
           )}
           <div className="house-meters">
             {meters.map((m) => (
@@ -708,10 +711,10 @@ function Meters() {
 
       {missing.length > 0 && (
         <section className="house-section" aria-label="Add a meter">
-          <p className="house-help">Quick add:</p>
+          <p className="house-help">Quick add: {locked && <PlusBadge />}</p>
           <div className="house-quickadd">
             {missing.map((k) => (
-              <Button key={k.value} onClick={() => setSheet({ kind: k.value })}>
+              <Button key={k.value} disabled={locked} onClick={() => setSheet({ kind: k.value })}>
                 <span aria-hidden>{k.icon}</span> {k.label}
               </Button>
             ))}
@@ -719,9 +722,9 @@ function Meters() {
         </section>
       )}
       {missing.length === 0 && (
-        <Button icon={<Plus size={18} />} onClick={() => setSheet({})} className="house-readall">
+        <PlusButton feature="house.property" icon={<Plus size={18} />} onClick={() => setSheet({})} className="house-readall">
           Add another meter
-        </Button>
+        </PlusButton>
       )}
 
       {s && meters.length > 0 && (
@@ -775,9 +778,9 @@ export function UtilitiesPage() {
       title="Bills and meters"
       actions={
         tab === 'providers' ? (
-          <Button variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
+          <PlusButton feature="house.property" variant="primary" icon={<Plus size={18} />} onClick={() => setSheet({})}>
             Add
-          </Button>
+          </PlusButton>
         ) : undefined
       }
     >

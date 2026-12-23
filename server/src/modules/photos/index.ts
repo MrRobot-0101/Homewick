@@ -9,8 +9,8 @@ import type { Actor, HomewickModule } from '../../core/types.js';
 import { addDays, badRequest, forbidden, httpError, isIsoDate, localDate, newId, notFound, nowIso, parse, zonedToUtc } from '../../core/util.js';
 import { withoutLocation } from '../attachments/location.js';
 import { storageQuota } from '../attachments/quota.js';
-import { importImage, SUPPORTED_FORMATS_LABEL, UnsupportedImageError, type ImportedImage } from './imaging.js';
-import { dayDistance, MEMORY_LIMIT, memoryWindows, pickSlideshow } from './selection.js';
+import { importImage, MEDIUM_MAX, mediumCopy, SUPPORTED_FORMATS_LABEL, UnsupportedImageError, type ImportedImage } from './imaging.js';
+import { dayDistance, MEMORY_LIMIT, memoryWindows, pickSlideshow, seededDraw, SLIDESHOW_BLOCK_MS } from './selection.js';
 import { isVariant, PhotoStorage, RENDITION_EXT, RENDITION_MIME, sweepPhotoOrphans, VARIANTS, type StoredPhoto } from './storage.js';
 
 /**
@@ -111,7 +111,7 @@ const ALBUM_SELECT = `
     ) AS cover_id
   FROM albums a`;
 
-const mediaUrl = (photoId: string, variant: 'thumb' | 'display' | 'original') => `/media/photos/${photoId}/${variant}`;
+const mediaUrl = (photoId: string, variant: 'thumb' | 'medium' | 'display' | 'original') => `/media/photos/${photoId}/${variant}`;
 
 const toAlbum = (r: AlbumRow): Album => ({
   id: r.id,
@@ -139,6 +139,7 @@ const toPhoto = (r: PhotoRow): Photo => ({
   uploadedBy: r.uploaded_by,
   createdAt: r.created_at,
   thumbUrl: mediaUrl(r.id, 'thumb'),
+  mediumUrl: mediaUrl(r.id, 'medium'),
   displayUrl: mediaUrl(r.id, 'display'),
   originalUrl: mediaUrl(r.id, 'original'),
 });
@@ -298,6 +299,8 @@ const mod: HomewickModule = {
     const storage = new PhotoStorage(app.config.dataDir);
     storage.clearTmpSync();
     const limit = createLimiter(PROCESS_CONCURRENCY);
+    /** Medium copies are made one at a time, so a screen filling up never crowds out everything else. */
+    const mediumLimit = createLimiter(1);
     const timezone = () => app.settings.get().timezone;
     const quota = storageQuota(app);
     /** Visitors may be near a wall display: it is not sent what the family wrote about an album. */
@@ -784,12 +787,20 @@ const mod: HomewickModule = {
       const asked = req.query.limit ? Number(req.query.limit) : NaN;
       const max = Number.isFinite(asked) ? Math.min(SLIDESHOW_MAX, Math.max(1, Math.floor(asked))) : SLIDESHOW_DEFAULT;
       // The slideshow is the family's (it runs on the wall display): private albums never join it.
-      const rows = db.prepare('SELECT p.* FROM photos p JOIN albums a ON a.id = p.album_id WHERE a.private = 0').all() as PhotoRow[];
+      const rows = db
+        .prepare('SELECT p.id, p.favorite, COALESCE(p.taken_at, p.created_at) AS at FROM photos p JOIN albums a ON a.id = p.album_id WHERE a.private = 0')
+        .all() as { id: string; favorite: number; at: string }[];
+      // Asked again within the same few hours, a screen gets the same photos in the same order, so it can show them all
+      // before any comes round again and finds them already saved. Each screen has an order of its own.
+      const block = Math.floor(Date.now() / SLIDESHOW_BLOCK_MS);
+      const seed = `${req.homewickDisplay?.id ?? ''}|${block}|`;
       const picked = pickSlideshow(
-        rows.map((row) => ({ row, favorite: row.favorite === 1, at: row.taken_at ?? row.created_at })),
+        rows.map((r) => ({ id: r.id, favorite: r.favorite === 1, at: r.at })),
         max,
+        (p) => seededDraw(seed + p.id),
+        block * SLIDESHOW_BLOCK_MS,
       );
-      return picked.map((p) => toPhoto(p.row));
+      return picked.map((p) => toPhoto(photoRow(p.id)!));
     });
 
     app.get('/api/photos/memories', async (req): Promise<Photo[]> => {
@@ -835,13 +846,15 @@ const mod: HomewickModule = {
 
     app.get<{ Params: { id: string; variant: string }; Querystring: { download?: string } }>('/media/photos/:id/:variant', async (req, reply) => {
       const { id, variant } = req.params;
-      if (!isVariant(variant)) throw notFound('No such photo');
+      const medium = variant === 'medium';
+      if (!medium && !isVariant(variant)) throw notFound('No such photo');
       // The file addresses follow the same switches as the photo lists: Photos switched off, or a wall display not set up to show it.
       if (!app.moduleEnabled('photos')) throw httpError(404, 'module_off', 'This part of Homewick is switched off');
       const shown = req.auth!.role === 'display' ? req.homewickDisplay?.config.areas : null;
       if (shown && !shown.includes('photos')) throw httpError(403, 'display_area_off', 'This display isn’t set up to show that');
       const { photo, album } = mustPhoto(req, id);
-      const file = storage.file(stored(photo), variant);
+      // The medium copy is made from the display rendition each time (browsers keep it), so there is no extra file to store, back up or delete.
+      const file = storage.file(stored(photo), medium ? 'display' : variant);
       let size: number;
       try {
         const stat = await fsp.stat(file);
@@ -880,7 +893,9 @@ const mod: HomewickModule = {
           throw httpError(500, 'location', 'This photo could not be made safe to share. Try the full-size copy instead.');
         }
       } else {
-        body = fs.createReadStream(file);
+        const smaller = medium && Math.max(photo.width, photo.height) > MEDIUM_MAX ? await mediumLimit(() => mediumCopy(file)).catch(() => null) : null;
+        if (smaller) size = smaller.length;
+        body = smaller ?? fs.createReadStream(file);
       }
       const disposition = req.query.download !== undefined && req.query.download !== '0' ? 'attachment' : 'inline';
       reply.header('Content-Disposition', `${disposition}; filename="photo-${photo.id}.${ext}"`);

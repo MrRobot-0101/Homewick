@@ -1,6 +1,7 @@
 /**
  * What the service worker may keep for offline use. Kept free of worker globals so it can be tested on its own.
  */
+import { SAVED_AT_HEADER } from './shared';
 
 /**
  * Never kept: live streams, anything about who is signed in, attached files (large, and often private
@@ -60,4 +61,19 @@ export function responseIsCacheable(status: number, headers: { get(name: string)
   if (/(^|[\s,])(no-store)([\s,=]|$)/.test(cacheControl)) return false;
   if (/attachment/i.test(headers.get('content-disposition') ?? '')) return false;
   return true;
+}
+
+const withSavedAt = (response: Response, at: string): Response => {
+  const headers = new Headers(response.headers);
+  headers.set(SAVED_AT_HEADER, at);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
+
+/** The copy of an answer to keep: the same answer, marked with when it was saved. */
+export const copyToKeep = (response: Response, now: number): Response => withSavedAt(response, String(now));
+
+/** A kept copy, ready to hand to the page. One saved before copies were marked goes by the server's own date. */
+export function copyToServe(copy: Response): Response {
+  if (copy.headers.has(SAVED_AT_HEADER)) return copy;
+  return withSavedAt(copy, String(Date.parse(copy.headers.get('date') ?? '') || 0));
 }

@@ -3,7 +3,7 @@ import { format } from 'date-fns';
 import clsx from 'clsx';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { Logo } from '../../../ui';
-import { useHour, useMinute } from '../time';
+import { minutesAt, useHour, useMinute, useZone } from '../time';
 
 export interface ClockNote {
   key: string;
@@ -19,16 +19,18 @@ function greeting(hour: number): string {
   return 'Good night';
 }
 
-/** The time itself: the only part of the display that re-renders every minute. */
+/** The time itself, in the household's zone: the only part of the display that re-renders every minute. */
 const Time = memo(function Time() {
   const minute = useMinute();
-  const fmt = useTimeFormatter();
+  const zone = useZone();
+  const fmt = useTimeFormatter(zone);
+  const mins = minutesAt(minute, zone);
   const text = fmt(new Date(minute)).trim();
   const m = /^(.*?)\s*(am|pm)?$/i.exec(text);
   const digits = m?.[1] ?? text;
   const suffix = m?.[2]?.toLowerCase();
   return (
-    <time className="wd-clock__time" dateTime={format(new Date(minute), 'HH:mm')}>
+    <time className="wd-clock__time" dateTime={`${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`}>
       {digits}
       {suffix && <span className="wd-clock__ampm">{suffix}</span>}
     </time>

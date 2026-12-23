@@ -5,7 +5,7 @@ import type { ID, TripBudgetCategory, TripBudgetView, TripDetail, TripSpend, Tri
 import { useAuth } from '../../lib/auth';
 import { useMemberMap } from '../../lib/hooks';
 import { Avatar, Button, Card, Chip, confirmDialog, EmptyState, Field, LoadingBlock, MemberPicker, Modal, SectionTitle, SegmentedControl, TextInput, toast, toastError } from '../../ui';
-import { PlusBadge, PlusLock } from '../../lib/licence';
+import { PlusBadge, PlusButton, PlusLock } from '../../lib/licence';
 import { useAddSpend, useDeleteSpend, useSaveBudget, useTripBudget, useUpdateSpend } from './api';
 import { BUDGET_CATEGORIES, budgetMeta, dayLabel, foreignMoney, isDate, money, parseAmount, useToday } from './format';
 import { Group, LoadError } from './parts';
@@ -68,9 +68,9 @@ function BudgetEditor({ trip, budget, open, onClose }: { trip: TripDetail; budge
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-budget-form" loading={save.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-budget-form" loading={save.isPending}>
             Save
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -204,9 +204,9 @@ function SpendEditor({ trip, budget, target, onClose }: { trip: TripDetail; budg
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="trips-spend-form" loading={add.isPending || update.isPending}>
+          <PlusButton feature="trips.manage" variant="primary" type="submit" form="trips-spend-form" loading={add.isPending || update.isPending}>
             {spend ? 'Save' : 'Add'}
-          </Button>
+          </PlusButton>
         </>
       }
     >
@@ -297,9 +297,9 @@ export function BudgetTab({ trip }: { trip: TripDetail }) {
           title="Set a holiday budget"
           action={
             <div className="trips-empty-actions">
-              <Button variant="primary" onClick={() => setEditing(true)}>
+              <PlusButton feature="trips.manage" variant="primary" onClick={() => setEditing(true)}>
                 Set a budget
-              </Button>
+              </PlusButton>
               <PlusLock feature="trips.manage">
                 {(locked) => (
                   <Button icon={<Plus size={18} />} onClick={() => setSpendTarget({})} disabled={locked}>
@@ -318,9 +318,9 @@ export function BudgetTab({ trip }: { trip: TripDetail }) {
                 <strong className={clsx('trips-budget__big', over && hasBudget && 'is-over')}>{hasBudget ? (over ? `${money(-totals.remaining)} over` : `${money(totals.remaining)} left`) : money(totals.committed + totals.spent)}</strong>
                 <span className="muted">{hasBudget ? `of a ${money(totals.planned)} budget` : 'booked and spent so far — no budget set'}</span>
               </div>
-              <Button size="sm" onClick={() => setEditing(true)}>
+              <PlusButton feature="trips.manage" size="sm" onClick={() => setEditing(true)}>
                 {hasBudget ? 'Change budget' : 'Set a budget'}
-              </Button>
+              </PlusButton>
             </div>
             {hasBudget && <UsedBar planned={totals.planned} committed={totals.committed} spent={totals.spent} />}
             <dl className="trips-budget__stats">

@@ -32,6 +32,7 @@ import { createSettingsStore, sanitiseSettings, settingsMigrations, appearanceMi
 import { authMigrations, registerAuth } from './core/auth.js';
 import { settingsForViewer } from './core/devices.js';
 import { HttpError, httpError } from './core/util.js';
+import { webFileCacheControl, webFileOptions } from './core/web-files.js';
 import type { Scheduler } from './core/types.js';
 import './core/types.js';
 import { modules } from './modules/index.js';
@@ -312,7 +313,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   // Serve the built web app (production / Docker). In dev, Vite serves it and proxies /api here.
   let pagePolicy = pageSecurityPolicy('', { cloud: Boolean(config.cloud) });
   if (fs.existsSync(path.join(config.webDist, 'index.html'))) {
-    await app.register(fastifyStatic, { root: config.webDist, wildcard: false });
+    await app.register(fastifyStatic, webFileOptions(config.webDist));
     const index = fs.readFileSync(path.join(config.webDist, 'index.html'));
     pagePolicy = pageSecurityPolicy(index.toString('utf8'), { cloud: Boolean(config.cloud) });
     app.setNotFoundHandler((req, reply) => {
@@ -320,7 +321,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
       if (req.method !== 'GET' || p.startsWith('/api/') || p.startsWith('/media/') || p.startsWith('/ical/') || /\.[a-z0-9]+$/i.test(p)) {
         return reply.status(404).send({ error: 'not_found', message: 'Not found' } satisfies ApiError);
       }
-      return reply.type('text/html').send(index);
+      return reply.type('text/html').header('cache-control', webFileCacheControl('index.html')).send(index);
     });
   } else {
     app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: 'not_found', message: 'Not found' } satisfies ApiError));
@@ -341,6 +342,8 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     const p = req.url.split('?')[0] ?? '';
     // The most private reads are never kept by a browser, a proxy or the app's offline cache (web/src/pwa/cachePolicy.ts).
     if (req.method === 'GET' && neverStored(p) && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    // "Not changed" has no contents, so nothing about how they are packed: a cache would copy that onto what it holds.
+    if (reply.statusCode === 304) reply.removeHeader('content-encoding');
     if (reply.hasHeader('content-security-policy')) return;
     if (p.startsWith('/api/') || p.startsWith('/ical/')) reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
     // Uploaded files are answered by their own modules; the page, its scripts and the service worker get the page policy.

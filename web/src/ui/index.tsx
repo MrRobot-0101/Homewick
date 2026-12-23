@@ -479,7 +479,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
 
   pushToast = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = nextId.current++;
-    setToasts((t) => [...t.slice(-2), { id, message, kind }]);
+    // The same message again takes the place of the one on screen instead of piling up beside it.
+    setToasts((t) => [...t.filter((x) => x.message !== message || x.kind !== kind).slice(-2), { id, message, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3200);
   }, []);
   askConfirm = useCallback((o: ConfirmOptions) => new Promise<boolean>((resolve) => setConfirm({ ...o, resolve })), []);

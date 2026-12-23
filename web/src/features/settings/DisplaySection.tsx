@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, ExternalLink, Link2, ListChecks, Monitor, Moon, Plu
 import { PALETTES, type DisplayDeviceConfig, type DisplayLink, type DisplayPanel, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
-import { SWITCHABLE_AREAS, useModuleEnabled } from '../../shell/areas';
+import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
 import { Button, Checkbox, Chip, EmptyState, Field, IconButton, LoadingBlock, Modal, SegmentedControl, Switch, TextInput, confirmDialog, toast, toastError } from '../../ui';
 import { formatDistanceToNowStrict } from 'date-fns';
 import './devices.css';
@@ -104,7 +104,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
         ) : (
           <ul className="set-rows">
             {links.data.map((link) => (
-              <li key={link.id} className="set-row">
+              <li key={link.id} className="set-row set-row--stack">
                 <span className="set-row__icon">
                   <Tv size={20} />
                 </span>
@@ -114,7 +114,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                   </div>
                   <div className="set-row__meta">
                     <span className="set-meta">
-                      {link.lastSeenAt ? `Last seen ${formatDistanceToNowStrict(new Date(link.lastSeenAt))} ago` : link.sessions ? 'Paired' : 'Not opened on a screen yet'}
+                      {link.lastSeenAt ? `Last seen ${formatDistanceToNowStrict(new Date(link.lastSeenAt))} ago` : link.sessions ? 'Paired' : 'No screen is using this'}
                     </span>
                     <span className="set-meta">Added {format(new Date(link.createdAt), 'd MMMM yyyy')}</span>
                     {layoutName(link.config?.layoutId) ? (
@@ -126,9 +126,9 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                   </div>
                 </div>
                 <div className="set-row__actions">
-                  <IconButton label={`Pair a screen as ${link.name}`} onClick={() => setPairingTo(link)}>
-                    <Link2 size={18} />
-                  </IconButton>
+                  <Button size="sm" icon={<Link2 size={16} />} aria-label={`Pair new screen as ${link.name}`} onClick={() => setPairingTo(link)}>
+                    Pair new screen
+                  </Button>
                   <IconButton label={`Set up ${link.name}`} onClick={() => setConfiguring(link)}>
                     <Settings2 size={18} />
                   </IconButton>
@@ -185,9 +185,11 @@ interface LookDraft {
   nightStart: string;
   nightEnd: string;
   slideshowSeconds: string;
+  photoMovement: boolean;
+  nightView: 'board' | 'clock';
   dinnerRollover: string;
 }
-const toLook = (d: DisplaySettings): LookDraft => ({ theme: d.theme, palette: d.palette ?? null, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: String(d.slideshowSeconds), dinnerRollover: d.dinnerRollover ?? '20:00' });
+const toLook = (d: DisplaySettings): LookDraft => ({ theme: d.theme, palette: d.palette ?? null, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: String(d.slideshowSeconds), photoMovement: d.photoMovement === true, nightView: d.nightView ?? 'board', dinnerRollover: d.dinnerRollover ?? '20:00' });
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Light, dark, or dark during the night hours: a display's own scheme choices. */
@@ -213,7 +215,7 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
     e.preventDefault();
     if (invalid) return;
     update.mutate(
-      { display: { theme: d.theme, palette: d.palette, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: seconds, dinnerRollover: d.dinnerRollover } },
+      { display: { theme: d.theme, palette: d.palette, nightStart: d.nightStart, nightEnd: d.nightEnd, slideshowSeconds: seconds, photoMovement: d.photoMovement, nightView: d.nightView, dinnerRollover: d.dinnerRollover } },
       {
         onSuccess: (saved) => {
           draft.replace(toLook(saved.display));
@@ -254,12 +256,24 @@ function LookForm({ display, householdPalette }: { display: DisplaySettings; hou
               </label>
             </div>
           </FormGroup>
+          <Switch
+            checked={d.nightView === 'clock'}
+            onChange={(v) => draft.set({ nightView: v ? 'clock' : 'board' })}
+            label="Show only the clock at night"
+            description="A dim clock on a black screen, and the bins when they need putting out. Touch the screen to see the board for a minute."
+          />
           <Field label="Slideshow speed" error={secondsError}>
             <span className="set-inline">
               <TextInput className="set-short" type="number" inputMode="numeric" min={5} max={600} step={1} value={d.slideshowSeconds} onChange={(e) => draft.set({ slideshowSeconds: e.target.value })} />
               <span className="muted">seconds per photo</span>
             </span>
           </Field>
+          <Switch
+            checked={d.photoMovement}
+            onChange={(photoMovement) => draft.set({ photoMovement })}
+            label="Gentle photo movement"
+            description="Photos slowly drift and zoom. This keeps the screen working all day, so leave it off for a Raspberry Pi or a tablet."
+          />
           <Field label="Dinner panel shows tomorrow from" error={dinnerError}>
             <TextInput className="set-short" type="time" value={d.dinnerRollover} onChange={(e) => draft.set({ dinnerRollover: e.target.value })} />
           </Field>
@@ -288,7 +302,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   const [allowTicks, setAllowTicks] = useState(start.allowTicks);
   const [allowStepUp, setAllowStepUp] = useState(start.allowStepUp);
   const [more, setMore] = useState(Boolean(start.areas) || !start.allowStepUp);
-  const onAreas = SWITCHABLE_AREAS.filter((a) => enabled(a.module) && !a.neverOnDisplay);
+  const onAreas = DISPLAY_AREAS.filter((a) => enabled(a.module));
 
   const save = useMutation({
     mutationFn: () =>
@@ -372,7 +386,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
               checked={allowStepUp}
               onChange={setAllowStepUp}
               label="Allow things that need a PIN"
-              description="Medicines, money and restricted controls, with a PIN."
+              description="A pet’s medicine and light scenes. Never money or people’s medicines."
             />
             <Switch
               checked={areas === null}
