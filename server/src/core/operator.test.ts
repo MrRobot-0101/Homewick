@@ -182,6 +182,10 @@ describe('src/cli.ts', () => {
     expect(body.url.startsWith(`${ORIGIN}/join?code=`)).toBe(true);
     const viaOrigin = JSON.parse(cli(dataDir, ['recovery-link', body.member.id, '--json', '--origin', 'https://other.example']).out);
     expect(viaOrigin.url.startsWith('https://other.example/join?code=')).toBe(true);
+    // Ids are random, and one can look like an option. It must be looked up, not taken for one.
+    const dashes = cli(dataDir, ['recovery-link', '--Kq3zV9_xT4wa', '--json', '--origin', 'https://other.example']);
+    expect(dashes.code).toBe(2);
+    expect(JSON.parse(dashes.out)).toMatchObject({ ok: false, error: 'unknown_member' });
 
     const reset = cli(dataDir, ['reset-devices', '--keep-displays', '--json', '--by', 'cloud-support']);
     expect(reset.code).toBe(0);
