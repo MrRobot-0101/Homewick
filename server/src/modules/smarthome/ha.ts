@@ -89,11 +89,15 @@ const TLS_CODES = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID',
 ]);
 
+/** A certificate that is too old or weak to accept has no name of its own in Node (the code is "UNSPECIFIED"), only OpenSSL's words. */
+const WEAK_CERTIFICATE = /\b(certificate key|signature digest algorithm) too weak\b/i;
+
 /** Whether a failed fetch failed because of the server's certificate (looks through `cause`). */
 export function isCertificateError(err: unknown): boolean {
   for (let e = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
-    const code = (e as { code?: unknown }).code;
+    const { code, message } = e as { code?: unknown; message?: unknown };
     if (typeof code === 'string' && TLS_CODES.has(code)) return true;
+    if (code === 'UNSPECIFIED' && typeof message === 'string' && WEAK_CERTIFICATE.test(message)) return true;
   }
   return false;
 }

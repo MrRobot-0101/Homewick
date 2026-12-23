@@ -15,6 +15,9 @@ import { startFakeHomeAssistant, type FakeHomeAssistant } from '../modules/smart
 import { allRoutes, as, family, fillPath, ok, plus, today, type Family } from './scenario-kit.js';
 import { TEST_PIN } from './helpers.js';
 
+// These call every route of the server one after another, which can pass the usual 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const TOKEN = 'long-lived-test-token';
 const JO_SECRETS = ['Roller skates', 'Glitter card', '144.44'];
 

@@ -4,7 +4,7 @@ import { displayServerHealthy, recoveryAllowed } from './recovery';
 
 const RECOVERY_KEY = 'homewick:display-recovery';
 
-/** A failed lazy import or panel render must not unmount the whole application. */
+/** A failed panel render must not unmount the whole application. */
 export class DisplayRecoveryBoundary extends Component<{ children: ReactNode; kiosk: boolean }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {

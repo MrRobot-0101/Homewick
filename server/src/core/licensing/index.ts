@@ -63,6 +63,7 @@ export const FREE_JOBS: Readonly<Record<string, string>> = {
   'location-prune': 'deletes old location history (privacy)',
   'backup-nightly': 'backups (essential)',
   'licence-tick': 'licence and trial state',
+  'update-check': 'looks for a new version of Homewick, once an admin has said yes',
   'auth-tidy': 'housekeeping',
   'notifications-prune': 'housekeeping',
   'attachments-orphans': 'housekeeping',

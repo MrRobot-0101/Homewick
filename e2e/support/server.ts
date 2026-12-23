@@ -29,19 +29,24 @@ function freePort(): Promise<number> {
   });
 }
 
+export interface ServerOptions {
+  /** Restoring from Settings is switched on, and Homewick is started again when it stops for that, as Docker or systemd would. */
+  restoreInApp?: boolean;
+}
+
 /**
  * A real Homewick server on a free port with its own empty, temporary data folder. It serves the built web app
  * (web/dist). Nothing here ever uses an existing data folder: the folder is made fresh and removed on stop.
  */
-export async function startServer(): Promise<TestServer> {
+export async function startServer(options: ServerOptions = {}): Promise<TestServer> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'homewick-e2e-'));
   const port = await freePort();
   const setupCode = 'e2e-setup-code-0000';
   let output = '';
-  const child: ChildProcess = spawn(
-    process.execPath,
-    ['--import', 'tsx', '--import', path.join(import.meta.dirname, 'no-outbound.mjs'), 'src/index.ts'],
-    {
+  let child!: ChildProcess;
+  let exited = false;
+  const run = () => {
+    child = spawn(process.execPath, ['--import', 'tsx', '--import', path.join(import.meta.dirname, 'no-outbound.mjs'), 'src/index.ts'], {
       cwd: path.join(root, 'server'),
       env: {
         PATH: process.env.PATH,
@@ -53,15 +58,19 @@ export async function startServer(): Promise<TestServer> {
         WEB_DIST: path.join(root, 'web/dist'),
         HOMEWICK_SETUP_TOKEN: setupCode,
         HOMEWICK_DISABLE_JOBS: '1',
+        ...(options.restoreInApp ? { HOMEWICK_RESTORE_IN_APP: '1' } : {}),
         TZ: 'Europe/London',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  child.stdout?.on('data', (d) => (output += d));
-  child.stderr?.on('data', (d) => (output += d));
-  let exited = false;
-  child.once('exit', () => (exited = true));
+    });
+    child.stdout?.on('data', (d) => (output += d));
+    child.stderr?.on('data', (d) => (output += d));
+    child.once('exit', (code) => {
+      if (options.restoreInApp && code === 75) run();
+      else exited = true;
+    });
+  };
+  run();
 
   const url = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 60_000;

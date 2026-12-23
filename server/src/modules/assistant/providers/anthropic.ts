@@ -32,7 +32,7 @@ export interface AnthropicOptions {
   reportHealth?: boolean;
   /** Classify a failure before the usual mapping (the gateway's allowance and credential errors). */
   classifyError?: (err: unknown) => ProviderError | null;
-  /** Send only text and client-defined tools: no prompt caching, betas or newer fields (the Homewick Cloud gateway). */
+  /** Send only text, client-defined tools and, where the model takes it, effort: no prompt caching or betas (the Homewick Cloud gateway). */
   plain?: boolean;
 }
 

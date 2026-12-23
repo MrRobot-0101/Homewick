@@ -12,20 +12,26 @@
  * - The token only ever goes to the gateway, in the x-api-key header: never to a redirect, never into a
  *   response, the database, an export, an error or the log.
  * - The gateway names the model (GET /v1/models, the first one); Ember sends that one and no other.
- * - Requests carry only text and client-defined tools: no prompt caching, betas or fallbacks.
+ * - Requests carry only text, client-defined tools and the effort setting (for models that take it): no
+ *   prompt caching, betas or fallbacks.
  * - Every 429 means an allowance is used up; it becomes a plain sentence for the person chatting.
- * - The allowance (GET /v1/allowance) is optional: a gateway without it is fine.
+ * - A failed chat request may have been charged, so it is asked again only when it never reached the gateway.
+ * - The allowance (GET /v1/allowance) is optional: a gateway without it is fine. When it also reports how
+ *   much one request may hold, long chats (and look-ups, when little room is left) are shortened to fit.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { EmberCloudAllowance, EmberCloudStatus, EmberConfig, EmberModelRef } from '@homewick/shared';
 import type { AiGatewayConfig } from '../../../core/config.js';
-import { httpError } from '../../../core/util.js';
+import { httpError, localTime } from '../../../core/util.js';
+import { estimateRequestTokens } from '../budget.js';
 import type { EmberStore, ProviderRow } from '../ember-store.js';
+import { fmtTime } from '../format.js';
 import { BRIEFING_EFFORT, type LlmClientFactory, type LlmEndpoint } from '../model.js';
-import { AnthropicAdapter } from './anthropic.js';
-import { ProviderError, type ProviderAdapter, type UsageLimit } from './types.js';
+import { MAX_RESULT_CHARS } from '../tools.js';
+import { AnthropicAdapter, toAnthropicMessages } from './anthropic.js';
+import { ProviderError, type ChatRequest, type ProviderAdapter, type UsageLimit } from './types.js';
 
 export const CLOUD_PROVIDER_ID = 'homewick-cloud';
 export const CLOUD_LABEL = 'Homewick Cloud';
@@ -43,6 +49,26 @@ const MODEL_PENDING = 'homewick-cloud';
 const MAX_LOOKUP_CHARS = 256 * 1024;
 /** How long members are told the allowance is used up after a 429 that gave no reset time. */
 const LIMIT_REMEMBERED_MS = 60 * 60_000;
+/** An allowance period this short is the daily one. */
+const DAY_PERIOD_MS = 36 * 60 * 60_000;
+/** Characters in one token as Homewick estimates them (budget.ts). */
+const CHARS_PER_ESTIMATE = 3.5;
+/** Kept free in a long chat, in estimated tokens: one look-up of the greatest length, and what the answer step adds to it. */
+const ROOM_FOR_LOOKUPS = Math.ceil(MAX_RESULT_CHARS / CHARS_PER_ESTIMATE) + 500;
+/** What goes with the results of one step besides the results: the data markers and Homewick's notes to the model. */
+const ROOM_AROUND_RESULTS = 150;
+/** However little is left, a result is not cut shorter than this. */
+const MIN_RESULT_CHARS = 500;
+/** Household data (ids, dates) takes more real tokens for each estimated one than the rest of a request. */
+const DATA_DENSITY = 1.2;
+/** Bytes allowed for each estimated token of data: characters that need escaping or more than one byte. */
+const BYTES_PER_ESTIMATE = 2 * CHARS_PER_ESTIMATE;
+/**
+ * Real tokens for each one Homewick estimates (budget.ts), until an answer has shown the real figure; and the
+ * range a real figure is believed in.
+ */
+const TOKENS_PER_ESTIMATE = 1.15;
+const TOKENS_PER_ESTIMATE_RANGE = [0.8, 1.6] as const;
 
 export const MANAGED_MESSAGE = 'Ember is provided by Homewick Cloud here, so its AI provider, model and spending limits are set by Homewick Cloud.';
 export const ALLOWANCE_UNAVAILABLE = 'Allowance unavailable right now.';
@@ -50,9 +76,17 @@ export const ALLOWANCE_NOT_OFFERED = "Your household's AI allowance is managed b
 const ADMIN_REFUSED = "Homewick Cloud didn't accept this household's Ember credential. Check the household's Homewick Cloud account.";
 /** For the person chatting. */
 export const LIMIT_MESSAGE = "This month's Ember allowance has been used.";
+export const DAY_LIMIT_MESSAGE = "Today's Ember allowance has been used.";
+/** The gateway says a limit is reached, but not which one. */
+export const SOME_LIMIT_MESSAGE = "Ember's allowance has been used for now.";
+export const LONG_CHAT_MESSAGE = 'This chat has got too long for Ember to read in one go. Start a new chat and ask again there.';
+export const LONG_REQUEST_MESSAGE =
+  "That needs more reading than Ember can do in one go. Try asking for something smaller. If it keeps happening, an admin can switch off tools you don't use in Settings → Ember AI.";
 export const CLOUD_BUSY_MESSAGE = 'Ember is busy across Homewick Cloud right now. Try again later.';
 export const CLOUD_REFUSED_MESSAGE = "Ember can't use Homewick Cloud's AI for this household right now. An admin can check the household's Homewick Cloud account.";
 const NO_MODEL_MESSAGE = "Homewick Cloud didn't say which AI model Ember may use.";
+
+type Sized = Pick<ChatRequest, 'system' | 'messages' | 'tools'>;
 
 /** What an admin route answers when asked to change something Homewick Cloud sets. */
 export const managedByCloud = () => httpError(409, 'managed_by_cloud', MANAGED_MESSAGE);
@@ -88,7 +122,25 @@ export function limitOf(body: unknown, secrets: string[] = []): UsageLimit {
   const e = body && typeof body === 'object' ? (body as { error?: unknown }).error : null;
   const err = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
   const at = typeof err.resets_at === 'string' && iso.safeParse(err.resets_at).success ? new Date(err.resets_at).toISOString() : null;
-  return { scope: err.scope === 'global' ? 'global' : 'household', resetsAt: at, message: plainSentence(err.message, secrets) };
+  // Newer gateways name the limit ("daily_requests"); older ones only say it in the message.
+  const named = `${typeof err.limit === 'string' ? err.limit.replace(/_/g, ' ') : ''} ${typeof err.message === 'string' ? err.message : ''}`;
+  const period = /\bdaily\b/i.test(named) ? 'day' : /\bmonthly\b/i.test(named) ? 'month' : null;
+  return { scope: err.scope === 'global' ? 'global' : 'household', resetsAt: at, message: plainSentence(err.message, secrets), period };
+}
+
+/** The gateway will not let a model read this much. It says so before anything is charged. */
+function isTooLong(err: InstanceType<typeof Anthropic.APIError>): boolean {
+  const message = (err.error as { error?: { message?: unknown } } | undefined)?.error?.message;
+  return err.status === 413 || (err.status === 400 && typeof message === 'string' && /^(input limit|request size) exceeded/i.test(message.trim()));
+}
+
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+/** True when no connection to the gateway was made, so it cannot have charged for the request. */
+function neverSent(err: unknown): boolean {
+  for (let e = err as { code?: unknown; cause?: unknown } | undefined, depth = 0; e && typeof e === 'object' && depth < 5; e = e.cause as typeof e, depth++) {
+    if (typeof e.code === 'string') return NEVER_SENT.has(e.code);
+  }
+  return false;
 }
 
 /** A whole Messages API reply as the server-sent events of a streamed one, for a gateway that answers a stream with JSON. */
@@ -162,6 +214,7 @@ const modelId = z
 /** GET /v1/models, in the Anthropic models-list shape. Only the first id is used. */
 const modelsSchema = z.object({ data: z.array(z.object({ id: modelId })).min(1) });
 /** GET /v1/allowance, when the gateway has it. Fields Homewick does not know are ignored. */
+const size = z.number().int().positive().nullish().catch(null);
 const allowanceSchema = z.object({
   model: modelId.optional(),
   status: z.enum(['ok', 'limited', 'suspended']),
@@ -172,6 +225,8 @@ const allowanceSchema = z.object({
     used: z.number().min(0),
     remaining: z.number(),
   }),
+  /** How much one request may hold, from gateways that say. */
+  request: z.object({ max_input_tokens: size, max_output_tokens: size, max_bytes: size }).nullish().catch(null),
 });
 
 /** "1 January", in the household's time zone. */
@@ -232,6 +287,9 @@ export class CloudAi {
   private lastModel: string | null = null;
   private readonly models: Lookup<string | null>;
   private readonly allowances: Lookup<Omit<EmberCloudAllowance, 'model'>>;
+  /** How much one request may hold, as the gateway last reported it. Null when it does not say. */
+  private sizes: z.infer<typeof allowanceSchema>['request'] = null;
+  private tokensPerEstimate: number = TOKENS_PER_ESTIMATE;
   /** The last "household allowance used up" the gateway answered a chat with. */
   private lastLimit: (UsageLimit & { at: number; text: string }) | null = null;
   private healthState: { status: ProviderRow['healthStatus']; message: string; checkedAt: string | null } = { status: 'unknown', message: '', checkedAt: null };
@@ -303,8 +361,9 @@ export class CloudAi {
   private allowanceOnly(force = false): Promise<Omit<EmberCloudAllowance, 'model'>> {
     const startedAt = this.clock();
     return this.allowances.get(force).then((a) => {
-      // The allowance is the gateway's word on it: an answer asked for after a limit replaces it.
-      if (a.available && this.lastLimit && startedAt >= this.lastLimit.at) this.lastLimit = null;
+      // The allowance is the gateway's word on it: an answer asked for after a limit replaces it. While that
+      // answer still says "limited", the refusal is kept, because it may know better which limit it was.
+      if (a.available && a.status !== 'limited' && this.lastLimit && startedAt >= this.lastLimit.at) this.lastLimit = null;
       return a;
     });
   }
@@ -317,12 +376,70 @@ export class CloudAi {
     }
   }
 
-  /** "This month's Ember allowance has been used. It resets on 1 January." */
-  limitMessage(limit: Pick<UsageLimit, 'resetsAt' | 'message'> | null): string {
-    const resets = limit?.resetsAt ?? this.allowances.cached?.value.periodEnd ?? null;
+  /**
+   * "This month's Ember allowance has been used. It resets on 1 January.", or for the daily one
+   * "Today's Ember allowance has been used. It resets at 00:00 on 23 December." With no limit given, from the allowance.
+   */
+  limitMessage(limit: Pick<UsageLimit, 'resetsAt' | 'message' | 'period'> | null): string {
+    const shown = this.allowances.cached?.value ?? null;
+    // A refusal that does not say which allowance is taken as the month's.
+    const period = limit ? (limit.period ?? 'month') : (shown?.limitPeriod ?? null);
+    if (!period) return SOME_LIMIT_MESSAGE;
+    const day = period === 'day';
+    const resets = limit?.resetsAt ?? ((shown?.limitPeriod === 'day') === day ? shown?.periodEnd : null) ?? null;
     const when = resets ? dayMonth(resets, this.timezone()) : null;
-    if (when) return `${LIMIT_MESSAGE} It resets on ${when}.`;
-    return limit?.message ?? LIMIT_MESSAGE;
+    // The day's allowance starts again at one moment everywhere, which is not midnight in every home: so say the time.
+    if (resets && when) return day ? `${DAY_LIMIT_MESSAGE} It resets at ${this.time(resets)} on ${when}.` : `${LIMIT_MESSAGE} It resets on ${when}.`;
+    return limit?.message ?? (day ? DAY_LIMIT_MESSAGE : LIMIT_MESSAGE);
+  }
+
+  private time(when: string): string {
+    return fmtTime(localTime(this.timezone(), new Date(when)), this.app.settings.get().timeFormat);
+  }
+
+  /**
+   * What is left of one request, in Homewick's estimated tokens (budget.ts), going by the sizes the gateway reports
+   * and the household's own limit (`maxEstimate`). Null when the gateway reports no sizes. Below 0: already too long.
+   */
+  private left(request: Sized, maxEstimate: number): number | null {
+    const { max_input_tokens: maxTokens, max_bytes: maxBytes } = this.sizes ?? {};
+    if (!maxTokens && !maxBytes) return null;
+    const used = estimateRequestTokens(request);
+    const tokens = maxTokens ? (maxTokens / this.tokensPerEstimate - used) / DATA_DENSITY : Infinity;
+    const bytes = maxBytes ? (maxBytes * 0.9 - Buffer.byteLength(JSON.stringify([request.system, request.tools, toAnthropicMessages(request.messages)]))) / BYTES_PER_ESTIMATE : Infinity;
+    return Math.min(maxEstimate - used, tokens, bytes);
+  }
+
+  /**
+   * How many of the oldest messages to leave out so that a long chat fits in one request, with room for what Ember
+   * looks up. 0 when the gateway reports no sizes. The question being asked, and everything after it, always stays.
+   */
+  async surplus(request: Sized, maxEstimate: number): Promise<number> {
+    const { messages } = request;
+    const question = messages.findLastIndex((m) => m.role === 'user');
+    if (question < 1) return 0;
+    await this.allowanceOnly();
+    const leftFrom = (from: number) => this.left({ ...request, messages: messages.slice(from) }, maxEstimate);
+    const free = leftFrom(question);
+    if (free === null) return 0;
+    const previous = messages.slice(0, question).findLastIndex((m) => m.role === 'user');
+    for (let from = 0; from < question; from++) {
+      // A conversation starts with something the person said.
+      if (messages[from].role !== 'user') continue;
+      // Earlier messages never use the room for a look-up. Where even a new chat has less than that room, they get a
+      // quarter of it, or half for the last question and its answer, so that "and on Tuesday?" still makes sense.
+      const share = Math.max(free - ROOM_FOR_LOOKUPS, free / (from === previous ? 2 : 4));
+      if (free - (leftFrom(from) ?? 0) <= share) return from;
+    }
+    return question;
+  }
+
+  /** The longest result, in characters, the next of `calls` look-ups may give and still leave the request small enough to send. */
+  async resultRoom(request: Sized, maxEstimate: number, calls: number): Promise<number> {
+    await this.allowanceOnly();
+    const left = this.left(request, maxEstimate);
+    if (left === null) return MAX_RESULT_CHARS;
+    return Math.max(MIN_RESULT_CHARS, Math.min(MAX_RESULT_CHARS, Math.floor(((left - ROOM_AROUND_RESULTS) / calls) * CHARS_PER_ESTIMATE)));
   }
 
   private currentLimit(): (UsageLimit & { at: number; text: string }) | null {
@@ -345,6 +462,11 @@ export class CloudAi {
 
   /** The gateway's own refusals, as sentences for the person chatting. Anything else is classified as usual. */
   classify(err: unknown): ProviderError | null {
+    if (neverSent(err)) {
+      const e = new ProviderError('unreachable', 'Could not reach the provider.');
+      e.retry = true;
+      return e;
+    }
     if (!(err instanceof Anthropic.APIError) || !err.status) return null;
     if (err.status === 429) {
       const limit = limitOf(err.error, this.secrets());
@@ -359,6 +481,7 @@ export class CloudAi {
       this.models.invalidate();
       return new ProviderError('cloud_refused', CLOUD_REFUSED_MESSAGE, err.status);
     }
+    if (isTooLong(err)) return new ProviderError('too_long', LONG_REQUEST_MESSAGE, err.status);
     return null;
   }
 
@@ -384,9 +507,23 @@ export class CloudAi {
         // Only ever the gateway's model, whatever the request asked for.
         const model = await this.currentModel();
         if (!model) throw new ProviderError('server', NO_MODEL_MESSAGE);
-        const result = await inner.chat({ ...request, model }, onText);
-        this.lastLimit = null; // the gateway answered, so the allowance is not used up
-        return result;
+        const maxOutputTokens = Math.min(request.maxOutputTokens, this.sizes?.max_output_tokens ?? Infinity);
+        try {
+          const result = await inner.chat({ ...request, model, maxOutputTokens }, onText);
+          this.lastLimit = null; // the gateway answered, so the allowance is not used up
+          if (result.usage?.inputTokens && request.tools?.length) {
+            const [low, high] = TOKENS_PER_ESTIMATE_RANGE;
+            this.tokensPerEstimate = Math.min(high, Math.max(low, result.usage.inputTokens / estimateRequestTokens(request)));
+          }
+          return result;
+        } catch (err) {
+          if (!(err instanceof ProviderError)) throw err;
+          // Earlier questions went with this one: a new chat leaves them out.
+          if (err.code === 'too_long' && request.messages.filter((m) => m.role === 'user').length > 1) throw new ProviderError('too_long', LONG_CHAT_MESSAGE, err.status);
+          // The gateway may have charged for this one, so asking again could be charged again.
+          err.retry ??= false;
+          throw err;
+        }
       },
     };
   }
@@ -435,7 +572,7 @@ export class CloudAi {
   private async fetchAllowance(): Promise<{ value: Omit<EmberCloudAllowance, 'model'>; settled: boolean }> {
     const checkedAt = new Date(this.clock()).toISOString();
     const none = (message: string, settled = false) => ({
-      value: { available: false, message, status: null, periodStart: null, periodEnd: null, unit: null, limit: null, used: null, remaining: null, checkedAt },
+      value: { available: false, message, status: null, periodStart: null, periodEnd: null, limitPeriod: null, unit: null, limit: null, used: null, remaining: null, checkedAt },
       settled,
     });
     const res = await this.lookup('/v1/allowance');
@@ -452,6 +589,8 @@ export class CloudAi {
       return none(ALLOWANCE_UNAVAILABLE);
     }
     const a = parsed.data;
+    this.sizes = a.request ?? null;
+    const daily = Date.parse(a.period.end) - Date.parse(a.period.start) <= DAY_PERIOD_MS;
     return {
       value: {
         available: true,
@@ -459,6 +598,8 @@ export class CloudAi {
         status: a.status,
         periodStart: new Date(a.period.start).toISOString(),
         periodEnd: new Date(a.period.end).toISOString(),
+        // Stopped with some of these figures left: another limit was reached, and an older gateway does not say which.
+        limitPeriod: daily ? 'day' : a.status === 'limited' && a.household.remaining > 0 ? null : 'month',
         unit: a.household.unit,
         limit: a.household.limit,
         used: a.household.used,

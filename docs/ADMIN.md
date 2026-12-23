@@ -60,7 +60,8 @@ and for a year at most. Everyone can see their own devices under
    a wall display**. It shows a code, which works once, for ten minutes.
 2. On your own phone or computer, open **Settings → Wall display** and choose
    **Pair a wall display**. Type the code, give the screen a name that says where
-   it lives, and confirm with your PIN. The screen then opens the display.
+   it lives, choose where the screen is, and confirm with your PIN. The screen
+   then opens the display.
 
 [WALL-DISPLAY.md](WALL-DISPLAY.md#pairing-a-display) has the details, including
 the short address to use on Homewick Cloud.
@@ -76,17 +77,22 @@ display's name). Each display can differ from the others:
 - **Layout.** **Household default** shows the panels everyone shares, and
   changes with the times of day. Or choose a layout you have saved, or **Its own
   panels** to pick and order panels just for this screen.
+- **Where is this screen?** Decides what it can see: **Hallway** (the calendar,
+  weather, bins and lists), **Kitchen or living room** (also chores, meals,
+  occasions, pets and photos) or **Private room** (everything a display may
+  show). It can always see what its own panels show. To pick for yourself,
+  choose **Choose the areas myself**: anything not chosen is hidden on that
+  screen, and the screen can't ask for it. The list of displays says what each
+  one can see. Displays paired before this question see every area until you
+  change them. Letting a screen see more than before needs your PIN, whether you
+  change the place, the areas or its own panels; letting it see less does not.
 - **Same look as the other displays.** Switch it off to give this screen its
   own colours, or keep it light or dark.
 - **Anyone can tick things off.** Chores, list items, pet feeds and walks can be
   ticked off with no PIN. Switch it off for a screen in a hallway that visitors
   use: it is then for looking at, apart from things done with a PIN.
-- Under **More options**:
-  - **Allow things that need a PIN.** A pet's medicine and light scenes. See
-    step-up, below.
-  - **Every area.** Switch it off and choose under **Areas this screen may
-    show**. Anything not chosen is hidden on that screen, and the screen
-    can't ask for it.
+- Under **More options**, **Allow things that need a PIN.** A pet's medicine
+  and light scenes. See step-up, below.
 
 The rest of the page is shared by every display that has no choice of its own:
 **Look and timing** (light or dark, colours, night dimming, the night clock,
@@ -238,17 +244,30 @@ once saved, other members see a blank and admins see a mask.
 - **Back up now** makes one straight away. Do this before updating.
 - Under **Nightly backups** you can switch **Back up every night** off and
   change **Start after**, **Nightly copies to keep** (7 to begin with) and
-  **Weekly copies to keep** (4).
+  **Weekly copies to keep** (4). Switching backups off needs your PIN, and the
+  other admins get a notification.
 - **Where they go** is set on the server (`BACKUP_DIR`), not in the app. The
   page warns you if the backups are on the same disk as Homewick. Moving them
   to another disk is in [INSTALL.md](INSTALL.md#backups).
+- **Protect backups with a passphrase** (off to begin with) encrypts new
+  backups, so a lost backup disk can't be read. You get a recovery key to print.
+  Lose both and the backup can't be opened. It does not protect the server
+  itself. See [BACKUP.md](BACKUP.md#protecting-backups-with-a-passphrase).
+- **Lost a backup?** Work through
+  [the checklist](BACKUP.md#if-a-backup-is-lost-or-stolen).
 - Backups made some other way (a NAS, a script) are shown as "not visible to
   Homewick" rather than as fine, because Homewick can't check them.
 
-**Restoring** is done on the server, not in the app (on Homewick Cloud see
-[BACKUP.md](BACKUP.md)): stop Homewick, run its restore command on a backup and
-start it again. The command checks the backup first, and keeps the data it
-replaces. The exact commands are in
+**Restoring** puts the household back to how it was when a backup was made. Each
+backup in the list has one of two buttons:
+
+- **Restore**, if the server is set up for it: confirm with your PIN. Homewick
+  checks the backup, restarts and restores it, and everyone signs in again. For a
+  protected backup, type its passphrase or recovery key first.
+- **How to restore** shows the exact commands to run on the server instead.
+
+Either way the backup is checked first, and the data it replaces is kept. How to
+switch the **Restore** button on, and everything else, is in
 [BACKUP.md → Restoring a built-in backup](BACKUP.md#restoring-a-built-in-backup).
 
 ## Exporting the household's data
@@ -295,7 +314,11 @@ keep deleted things** on the same page (1 week to 90 days).
 **Settings → Activity** (grown-ups) is a plain-words history: "Kate marked the
 boiler service done · 2 hours ago", with what changed. Filter by area or
 person. Each person only sees lines about things they're allowed to see.
-Sign-ins, failed PINs, device sign-outs and exports are for admins only.
+Sign-ins, failed PINs, device sign-outs and exports are for admins only. So
+are the lines for important admin changes: switching nightly backups off or on,
+restoring a backup, setting, changing or removing the backup passphrase,
+changing which areas a wall display may show, disconnecting Home Assistant, and
+adding, changing or removing the AI service Ember uses.
 
 It never records PINs, keys, prices of surprise presents, medical or vet
 notes, or anyone's location.

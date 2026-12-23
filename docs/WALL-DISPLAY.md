@@ -46,8 +46,8 @@ sign in on it, and it cannot change settings or approve anything.
    `DDSZ-HXQN`. It works once, for ten minutes.
 3. On your own phone or computer, go to **Settings → Trusted devices** and
    choose **Pair a wall display** (or **Settings → Wall display → Pair a
-   wall display**). Type the code, give the display a name ("Kitchen tablet") and
-   confirm with your PIN.
+   wall display**). Type the code, give the display a name ("Kitchen tablet"),
+   say [where the screen is](#where-is-this-screen) and confirm with your PIN.
 4. The screen moves on by itself and shows the display. Its everyday address is
    your Homewick address followed by `/display`.
 
@@ -58,8 +58,8 @@ A Homewick Cloud household's address is long, so a display can skip typing it:
 1. On the screen, open **start.homewick.app**. It shows a code such as
    `KX7P-3MRD`, and a new one every ten minutes until it is used.
 2. On your own phone or computer, go to **Settings → Trusted devices → Pair a
-   wall display**, type the code, give the display a name and confirm with
-   your PIN.
+   wall display**, type the code, give the display a name, say where the
+   screen is and confirm with your PIN.
 3. Within a couple of seconds the screen says **Connecting to** your
    household and opens your display.
 
@@ -78,6 +78,38 @@ dashboard. Self-hosted Homewick pairs with its own code, as above.
 To give a second screen the same set-up, choose **Pair new screen** next to
 that display in **Settings → Wall display** and type the code the new screen
 shows.
+
+### Where is this screen?
+
+Visitors and tradespeople may walk past a screen in the hall. So Homewick asks
+where a new display is, and lets it see only what suits that place:
+
+| Choice | What the screen can see |
+| --- | --- |
+| **Hallway** | The calendar, weather, bins and lists |
+| **Kitchen or living room** (already chosen for you) | The same, and chores, meals, occasions, pets and photos |
+| **Private room** | Everything a display may show, such as trips and the emergency page too |
+
+A screen can always see what its own panels show, wherever it is, so your
+answer never makes a panel disappear. If you add a panel later, the screen can
+see that area from then on. If you take it off, it no longer can, unless the
+place allows it. Letting one screen see more than before asks for your PIN.
+Changing a layout that several screens share does not, but the activity log
+says which screens can see more. To keep a screen to a fixed list whatever the
+layouts show, choose **Choose the areas myself**.
+
+"Coming up" leaves out dates from areas the screen can't see. To have trips
+there, choose **Private room**, or choose the areas yourself.
+
+Ember's briefing takes nothing from Trips, on any screen. It can mention chores
+and list items. If a screen can't see chores, or can't see lists, its briefing
+leaves them out and is the plain version, never one written by AI. That is so
+in a hallway with no chores panel. Every other screen gets the household's
+briefing.
+
+**Settings → Wall display** says in words what each display can see. To change
+it, tap the settings button next to the display. Displays paired before
+Homewick asked this question still see every area until you change them.
 
 ### Replacing a screen
 
@@ -116,6 +148,10 @@ browser. If your `https://` address only works through Tailscale, say, a
 display at home can use Homewick's local address instead
 (`http://raspberrypi.local:4000`). If the display runs on the very computer
 that runs Homewick, use `http://localhost:4000`.
+
+Use the `https://` address if the display can reach it. Over plain `http://`
+between two devices, others on your network could read what the display shows
+and any PIN typed on it.
 
 One difference: over `https://` (or `localhost`) Homewick can ask the device to
 keep its screen awake. Over a plain `http://` address it cannot, so make sure
@@ -476,6 +512,12 @@ things done with a PIN.
   what it last knew. Tap the dot to see when it last updated. The dot also appears
   if the calendar could not be read for ten minutes, or for 40 minutes at night,
   when it is read less often. It goes, and the display catches up, by itself.
+- **If the network drops while Homewick is opening,** the display keeps trying by
+  itself until it has loaded, at first every few seconds and then less often. The
+  page may reload a few times. This can take up to five minutes after the network
+  is back. You can press **Try again** if you do not want to wait. If the device has
+  never opened Homewick before, or its browser data was cleared, it may not have
+  received the part that keeps trying. If nothing happens, press **Try again** once.
 - **Wrong time on the clock?** The display shows your household's time zone,
   whatever zone the device is set to. Check it under **Settings → Household**.
   If the time is wrong by some minutes, it is the device's own clock that is

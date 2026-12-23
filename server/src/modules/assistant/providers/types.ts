@@ -105,15 +105,17 @@ export interface UsageLimit {
   resetsAt: string | null;
   /** The gateway's own sentence, only when it is a short, plain one. */
   message: string | null;
+  /** Which allowance: the day's or the month's. Null when the gateway did not say. */
+  period: 'day' | 'month' | null;
 }
 
 /** A failure talking to a provider, already classified. Never carries the API key. */
 export class ProviderError extends Error {
   constructor(
     /**
-     * `limit_reached` and `cloud_refused` come only from the Homewick Cloud AI gateway (providers/cloud.ts):
-     * an allowance is used up, or the gateway turned down this household's credential. Their message is
-     * already written for the person chatting.
+     * `limit_reached`, `cloud_refused` and `too_long` come only from the Homewick Cloud AI gateway
+     * (providers/cloud.ts): an allowance is used up, the gateway turned down this household's credential, or
+     * the request is more than the gateway lets a model read. Their message is already written for the person chatting.
      */
     readonly code:
       | 'auth'
@@ -127,7 +129,8 @@ export class ProviderError extends Error {
       | 'unsupported'
       | 'aborted'
       | 'limit_reached'
-      | 'cloud_refused',
+      | 'cloud_refused'
+      | 'too_long',
     message: string,
     readonly status: number | null = null,
     readonly limit: UsageLimit | null = null,
@@ -136,8 +139,12 @@ export class ProviderError extends Error {
     this.name = 'ProviderError';
   }
 
+  /** Set by providers/cloud.ts, which knows whether another try could be charged for. Null: the code decides. */
+  retry: boolean | null = null;
+
   /** Worth one more try: the provider was busy, briefly unreachable or had a server error. */
   get retryable(): boolean {
+    if (this.retry !== null) return this.retry;
     return this.code === 'rate_limited' || this.code === 'unreachable' || this.code === 'server' || this.code === 'timeout';
   }
 }

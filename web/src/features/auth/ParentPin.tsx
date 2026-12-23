@@ -39,6 +39,16 @@ export function withParentPin<T>(opts: ParentPinOptions, run: (parentPin: string
   });
 }
 
+/** For a change that only sometimes needs the PIN: send it, and ask only when the server says it needs one. */
+export async function withParentPinIfAsked<T>(opts: ParentPinOptions, run: (parentPin?: string) => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof ApiRequestError && err.code === 'parent_pin_required') return withParentPin(opts, run);
+    throw err;
+  }
+}
+
 /** Mounted once near the top of the app. */
 export function ParentPinHost() {
   const [pending, setPending] = useState<Pending | null>(null);

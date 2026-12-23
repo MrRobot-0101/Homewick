@@ -593,7 +593,7 @@ describe('wall displays: their own set-up, and nothing private', () => {
     const kitchen = await displayCookie(t, 'Kitchen');
     const links = (await t.api<DisplayLink[]>('GET', '/api/auth/display-links')).body;
     const kitchenId = links.find((l) => l.name === 'Kitchen')!.id;
-    expect(links[0]!.config).toEqual({ panels: null, layoutId: null, pinnedListIds: null, areas: null, allowTicks: true, allowStepUp: true, palette: null, theme: null });
+    expect(links[0]!.config).toEqual({ panels: null, layoutId: null, pinnedListIds: null, areas: null, place: null, allowTicks: true, allowStepUp: true, palette: null, theme: null });
     expect(links.every((l) => l.url === '')).toBe(true);
 
     const patched = await t.api<DisplayLink>('PATCH', `/api/auth/display-links/${kitchenId}`, { config: { panels: ['clock', 'dinner', 'lists', 'chores', 'made-up'], areas: ['meals', 'chores'], pinnedListIds: ['abc'] } });
@@ -635,7 +635,7 @@ describe('wall displays: their own set-up, and nothing private', () => {
     expect((await call(t.app, sam.cookie, 'GET', '/api/auth/display-links')).status).toBe(403);
     expect((await call(t.app, kitchen, 'PATCH', `/api/auth/display-links/${kitchenId}`, { config: { areas: null } })).status).toBe(403);
     // Back to the household's choice.
-    await t.api('PATCH', `/api/auth/display-links/${kitchenId}`, { config: { panels: null, areas: null } });
+    await t.api('PATCH', `/api/auth/display-links/${kitchenId}`, { parentPin: TEST_PIN, config: { panels: null, areas: null } });
     expect((await call<HouseholdSettings>(t.app, kitchen, 'GET', '/api/settings')).body.display.panels).toEqual(household.display.panels);
   });
 

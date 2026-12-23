@@ -157,6 +157,9 @@ async function runTurn(input: TurnInput): Promise<void> {
   // Worked out once per turn, for this person: switched-off areas and tool groups, money and smart home
   // unless an admin allowed them, and children's limits. Fixed for the whole loop so a cached prompt prefix never shifts.
   const tools: NeutralTool[] = toolsFor(toolContext).map((t) => ({ name: t.name, description: t.description ?? '', schema: t.input_schema as Record<string, unknown> }));
+  // Homewick Cloud: leave out the oldest messages of a chat too long for the gateway. Only here, before the first
+  // call: the model's thinking is tied to the conversation it was given, so the start must not change during a turn.
+  if (state.cloud) messages.splice(0, await state.cloud.surplus({ system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages, tools }, config.limits.maxInputTokens));
 
   for (let round = 0; round <= maxRounds; round++) {
     let streamedThisRound = false;
@@ -208,9 +211,15 @@ async function runTurn(input: TurnInput): Promise<void> {
 
     messages.push({ role: 'assistant', text: result.text, toolCalls: result.toolCalls, raw: result.raw });
     const results: ToolResult[] = [];
-    for (const use of result.toolCalls) {
+    for (const [i, use] of result.toolCalls.entries()) {
       if (signal.aborted) throw new DOMException('Client went away', 'AbortError');
-      results.push(await useTool(input, use.id, use.name, use.input));
+      // Homewick Cloud: a result longer than what is left of the request is cut short, so the paid-for answer still comes.
+      const maxChars = await state.cloud?.resultRoom(
+        { system: { stable: EMBER_SYSTEM, context: input.contextSystem }, messages: [...messages, { role: 'tool', results }], tools },
+        config.limits.maxInputTokens,
+        result.toolCalls.length - i,
+      );
+      results.push(await useTool(input, use.id, use.name, use.input, maxChars));
     }
     const note = round === maxRounds - 1 ? WRAP_UP_NOTE : result.toolCalls.some((c) => ANSWERING_TOOLS.has(c.name)) && results.some((r) => !r.isError) ? ANSWER_NOW_NOTE : null;
     messages.push({ role: 'tool', results, ...(note ? { note } : {}) });
@@ -218,7 +227,7 @@ async function runTurn(input: TurnInput): Promise<void> {
 }
 
 /** One tool call from the model: checked against the policy, proposed for confirmation, or run as the person. */
-async function useTool(input: TurnInput, id: string, name: string, args: unknown): Promise<ToolResult> {
+async function useTool(input: TurnInput, id: string, name: string, args: unknown, maxChars?: number): Promise<ToolResult> {
   const { state, toolContext, emit, progress } = input;
   const policy = toolContext.policy!;
   const refusal = policyRefusal(name, policy);
@@ -242,7 +251,7 @@ async function useTool(input: TurnInput, id: string, name: string, args: unknown
     };
   }
   emit({ type: 'tool', label: toolLabel(name) });
-  const outcome = await runTool(name, args, toolContext);
+  const outcome = await runTool(name, args, toolContext, maxChars);
   for (const action of outcome.actions) {
     // A pick card's "why" is the model's own words, shown outside the reply: the same output check applies.
     if (action.pick?.why && !input.output.allows(action.pick.why)) action.pick.why = null;
@@ -283,8 +292,8 @@ const isAborted = (err: unknown, signal: AbortSignal): boolean =>
 function friendlyError(err: unknown): string {
   if (err instanceof TurnStopped) return err.message;
   if (err instanceof ProviderError) {
-    // Homewick Cloud's allowance and credential refusals: already written for the person (providers/cloud.ts).
-    if (err.code === 'limit_reached' || err.code === 'cloud_refused') return err.message;
+    // Homewick Cloud's refusals (allowance, credential, size): already written for the person (providers/cloud.ts).
+    if (err.code === 'limit_reached' || err.code === 'cloud_refused' || err.code === 'too_long') return err.message;
     if (err.code === 'auth') return "Ember's AI provider turned down its key. An admin can check it in Settings → Ember.";
     if (err.code === 'rate_limited') return 'The AI provider is busy right now. Try again in a minute.';
     if (err.code === 'timeout') return 'The AI provider took too long to answer. Try again in a moment.';

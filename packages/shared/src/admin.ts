@@ -29,6 +29,11 @@ export interface BackupRun {
   weekly: boolean;
   /** What it is for, in plain words, when it is not an ordinary backup: "Before updating to 0.5". */
   label?: string | null;
+  /**
+   * `yes`: protected with the passphrase in use now. `earlier`: protected with one that has since been changed or
+   * switched off, so only that passphrase or its recovery key opens it. `no` (or not there): an ordinary backup.
+   */
+  protection?: 'no' | 'yes' | 'earlier';
 }
 
 export interface RestoreTest {
@@ -74,9 +79,39 @@ export interface BackupOverview {
   included: { what: string; detail: string }[];
   /** Homewick Cloud: backups are run by Homewick Cloud and can be restored here. Null when self-hosted. */
   managed: ManagedBackups | null;
+  /** Self-hosted: whether new backups are protected with a passphrase, and since when. Null on Homewick Cloud. */
+  protection?: { on: boolean; since: IsoDateTime | null } | null;
+  /** Self-hosted: restoring one of these backups. Null on Homewick Cloud and the demo; missing from an older server. */
+  homeRestore?: HomeRestore | null;
 }
 
-/** A restore of a household from one of its local backups (Homewick Cloud only). */
+/** The shortest passphrase that protects a backup, in characters. */
+export const BACKUP_PASSPHRASE_MIN = 12;
+export const BACKUP_PASSPHRASE_MAX = 200;
+
+/** Why this can't be a backup's passphrase, in plain words, or null when it can. */
+export function backupPassphraseProblem(passphrase: string): string | null {
+  const p = passphrase.trim();
+  if (p.length < BACKUP_PASSPHRASE_MIN) return `Use at least ${BACKUP_PASSPHRASE_MIN} characters. Four or five words nobody would guess work well.`;
+  if (p.length > BACKUP_PASSPHRASE_MAX) return `Use ${BACKUP_PASSPHRASE_MAX} characters or fewer.`;
+  // Whoever finds the disk can try as many guesses as they like: numbers alone, or a few letters over and over, fall quickly.
+  if (/^[\d\s]+$/.test(p)) return 'Use words as well as numbers.';
+  if (new Set(p.toLowerCase()).size < 5) return 'That is too easy to guess. Use four or five different words.';
+  return null;
+}
+
+/** `POST /api/admin/backups/protection`: protect new backups with this passphrase. Confirmed with the admin's PIN. */
+export interface BackupProtectionInput {
+  passphrase: string;
+  parentPin?: string;
+}
+/** The recovery key is in this answer only: Homewick does not keep it. */
+export interface BackupProtectionSet {
+  recoveryKey: string;
+  overview: BackupOverview;
+}
+
+/** A restore of a household from one of its local backups, from Settings → Backups. */
 export interface BackupRestore {
   id: ID;
   backupName: string;
@@ -108,13 +143,24 @@ export interface ManagedBackups {
   lastRestore: BackupRestore | null;
 }
 
-/** `POST /api/admin/backups/restore` (Homewick Cloud): the admin's PIN confirms it. */
+/** Restoring on a self-hosted server (HOMEWICK_RESTORE_IN_APP). */
+export interface HomeRestore extends Pick<ManagedBackups, 'restoreAvailable' | 'restoresPerDay' | 'restoresUsed' | 'pendingRestore' | 'lastRestore'> {
+  /** Days the data a restore replaces is kept. */
+  keepDays: number;
+  /** The commands that restore on the server instead, with `{backup}` where the backup's name goes. */
+  command: string;
+}
+
+/** `POST /api/admin/backups/restore` (where restoreAvailable): the admin's PIN confirms it. */
 export interface BackupRestoreInput {
   name: string;
   parentPin: string;
+  /** Needed for a protected backup: its passphrase or its recovery key. `400 passphrase_required` without one, `403 wrong_passphrase` with another. */
+  passphrase?: string;
 }
 
-export type BackupSettingsInput = Partial<BackupSettings>;
+/** `parentPin`: the admin's own PIN, needed when `enabled` turns nightly backups off. */
+export type BackupSettingsInput = Partial<BackupSettings> & { parentPin?: string };
 
 /* ───────────── Updates ───────────── */
 
@@ -133,6 +179,42 @@ export interface UpdateNotice {
   backupName: string | null;
   /** Where to read what changed. */
   notesUrl: string;
+}
+
+/**
+ * Looking for a newer version of Homewick: off until an admin says yes, never on Homewick Cloud or in the demo.
+ * `GET /api/admin/update-check`; `PATCH` with `{ enabled }` answers the question or changes the setting;
+ * `POST /api/admin/update-check/close` with `{ version }` closes the card for the admin who asks.
+ */
+export interface UpdateCheckStatus {
+  /** False on Homewick Cloud and in the demo: nothing is asked or shown. */
+  available: boolean;
+  enabled: boolean;
+  /** Nobody has answered yet: ask once, on Today. */
+  offer: boolean;
+  /** The version this server runs. */
+  running: string;
+  /** When the version file was last read successfully. */
+  checkedAt: IsoDateTime | null;
+  /** The last try got no usable answer. */
+  failed: boolean;
+  /** A newer version than the one running, if there is one. */
+  update: AvailableUpdate | null;
+  /** This admin has closed the card for that version. */
+  closed: boolean;
+}
+
+export interface AvailableUpdate {
+  version: string;
+  /** Whether updating brings a security fix. `unknown`: the website does not say. */
+  security: 'yes' | 'no' | 'unknown';
+  /** What changed, in the website's words. Plain text from outside: never treat it as markup or a link. */
+  summary: string | null;
+  /** Where to read what changed, and how to update. */
+  notesUrl: string;
+  guideUrl: string;
+  /** The command to run on the server; null when it does not run from the Docker image (see the guide). */
+  command: string | null;
 }
 
 /* ───────────── Household export ───────────── */

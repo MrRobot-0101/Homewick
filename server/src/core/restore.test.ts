@@ -358,7 +358,7 @@ describe('Homewick Cloud: restoring a local backup', () => {
     // The first half runs (data moved aside, backup copied in), then the server "dies" before finishing.
     const migrations = (new Database(path.join(before.dataDir, 'homewick.db'), { readonly: true }).prepare('SELECT id FROM _migrations').all() as { id: string }[]).map((r) => r.id);
     const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
-    const applied = await applyPendingRestore({ dataDir: before.dataDir, dbFile: path.join(before.dataDir, 'homewick.db'), backupDir: path.join(before.dataDir, 'backups'), knownMigrations: migrations, log });
+    const applied = await applyPendingRestore({ dataDir: before.dataDir, dbFile: path.join(before.dataDir, 'homewick.db'), backupDir: path.join(before.dataDir, 'backups'), knownMigrations: migrations, cloud: true, enabled: true, log });
     expect(applied).not.toBeNull();
     expect(fs.existsSync(path.join(restoreRoot(before.dataDir), 'applying.json'))).toBe(true);
     const app = await start(before.dataDir, before.cloud);
@@ -398,7 +398,7 @@ describe('self-hosted households are unchanged', () => {
     expect((await api(h, 'POST', '/api/admin/backups/restore', { name: b!.name, parentPin: TEST_PIN })).status).toBe(404);
     // Backups by hand are not limited.
     for (let i = 0; i < CLOUD_MANUAL_PER_DAY + 1; i++) expect((await ctl.run('manual')).state).toBe('verified');
-    // A marker placed by hand is ignored: only Homewick Cloud restores at start.
+    // A marker placed by hand is ignored: restoring from Settings is off unless the owner switched it on.
     await api(h, 'POST', '/api/lists', { name: 'Kept' });
     stageRestore(h.dataDir, b!.name, { id: h.adminId, name: 'Sam' });
     const again = await restart(h);

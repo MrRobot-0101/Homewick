@@ -2,7 +2,7 @@
   "name": "homewick",
   "private": true,
   "license": "Elastic-2.0",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "description": "Hearth — a self-hosted family calendar, lists, chores, photos and wall display",
   "workspaces": [
     "packages/shared",
@@ -29,5 +29,10 @@
     "@playwright/test": "1.63.0",
     "axe-core": "^4.14.1",
     "fast-check": "5.0.1"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^14.0.8"
+    }
   }
 }

@@ -93,7 +93,7 @@ describe('household registry', () => {
     expect(await ids(kitchen.cookie)).toEqual(['bins', 'other']);
     expect((await t.app.inject({ method: 'GET', url: '/api/pets', headers: { cookie: kitchen.cookie } })).statusCode).toBe(403);
     // Back to the household's areas.
-    await t.api('PATCH', `/api/auth/display-links/${kitchen.id}`, { config: { areas: null } });
+    await t.api('PATCH', `/api/auth/display-links/${kitchen.id}`, { parentPin: TEST_PIN, config: { areas: null } });
     expect(await ids(kitchen.cookie)).toEqual(['bins', 'mot', 'other', 'vet']);
   });
 

@@ -1639,7 +1639,8 @@ export function toolLabel(name: string): string {
   return TOOLS_BY_NAME.get(name)?.label ?? 'Having a look…';
 }
 
-const MAX_RESULT_CHARS = 14_000;
+/** The longest result of one tool call. */
+export const MAX_RESULT_CHARS = 14_000;
 
 /** Why a model-supplied input is not acceptable for a tool, or null. */
 export function checkToolInput(name: string, input: unknown): string | null {
@@ -1666,7 +1667,7 @@ export function allTerminal(names: string[]): boolean {
   return names.length > 0 && names.every((n) => TOOLS_BY_NAME.get(n)?.terminal === true);
 }
 
-export async function runTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
+export async function runTool(name: string, input: unknown, ctx: ToolContext, maxChars = MAX_RESULT_CHARS): Promise<ToolOutcome> {
   const fail = (message: string): ToolOutcome => ({ content: JSON.stringify({ error: message }), isError: true, actions: [] });
   const tool = TOOLS_BY_NAME.get(name);
   if (!tool) return fail(`There is no tool called "${name}".`);
@@ -1681,7 +1682,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
   try {
     const { data, actions = [] } = await tool.run(input ?? {}, ctx);
     let content = JSON.stringify(data);
-    if (content.length > MAX_RESULT_CHARS) content = `${content.slice(0, MAX_RESULT_CHARS)}… [result cut short — ask for a narrower range]`;
+    if (content.length > maxChars) content = `${content.slice(0, maxChars)}… [result cut short — ask for a narrower range]`;
     return { content, isError: false, actions };
   } catch (err) {
     if (err instanceof ToolError) return fail(err.message);

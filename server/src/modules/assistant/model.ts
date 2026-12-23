@@ -55,6 +55,18 @@ export const BRIEFING_EFFORT = 'low' as const;
 export const CHAT_MAX_TOKENS = 16_000;
 export const BRIEFING_MAX_TOKENS = 8_000;
 
+/** The first version of each Claude family that accepts `output_config.effort`. Older models answer it with an error. */
+const EFFORT_SINCE: Record<string, [number, number]> = { fable: [5, 0], mythos: [5, 0], opus: [4, 6], sonnet: [4, 6], haiku: [5, 0] };
+
+/** Is this model known to accept the effort setting? False for any name Homewick does not recognise. */
+export function takesEffort(model: string): boolean {
+  const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-.*)?$/.exec(model);
+  const since = m && Object.hasOwn(EFFORT_SINCE, m[1]) ? EFFORT_SINCE[m[1]] : null;
+  if (!m || !since) return false;
+  const [major, minor] = [Number(m[2]), Number(m[3] ?? 0)];
+  return major > since[0] || (major === since[0] && minor >= since[1]);
+}
+
 /** Lets the API re-run a turn on a substitute model if a safety classifier declines it by mistake. */
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
@@ -75,7 +87,8 @@ export const defaultClientFactory: LlmClientFactory = (apiKey, endpoint) => {
   if (!client) {
     const sdk = endpoint
       ? // Nothing from the environment (ANTHROPIC_BASE_URL, ANTHROPIC_LOG…) changes where this goes or what it logs.
-        new Anthropic({ apiKey, baseURL: endpoint.baseURL, fetch: endpoint.fetch as never, defaultHeaders: endpoint.headers, logLevel: 'off' })
+        // No retries here: the gateway may charge for each one. providers/cloud.ts decides when asking again is safe.
+        new Anthropic({ apiKey, baseURL: endpoint.baseURL, fetch: endpoint.fetch as never, defaultHeaders: endpoint.headers, logLevel: 'off', maxRetries: 0 })
       : new Anthropic({ apiKey });
     client = {
       stream(request, options) {
@@ -114,7 +127,8 @@ export interface RequestInput {
   serverFallback?: boolean;
   /**
    * The plainest request: lean, and no prompt caching at all. For the Homewick Cloud AI gateway, which
-   * takes only text and client-defined tools (no caching, betas or fallbacks).
+   * takes only text and client-defined tools (no caching, betas or fallbacks). The effort setting is the one
+   * newer field it carries, and only for models known to accept it.
    */
   plain?: boolean;
 }
@@ -141,6 +155,8 @@ export function buildRequest(input: RequestInput): LlmRequest {
       request.betas = [FALLBACK_BETA];
       request.fallbacks = 'default';
     }
+  } else if (input.plain && takesEffort(input.model)) {
+    request.output_config = { effort: input.effort };
   }
   return request;
 }
