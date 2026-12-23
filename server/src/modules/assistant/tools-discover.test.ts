@@ -2,7 +2,7 @@
  * Ember's local-events tool with made-up events from a fictional venue.
  * Suggestions only: the tool reads, never adds or books.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Role } from '@homewick/shared';
 import { addDays, localDate } from '../../core/util.js';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
@@ -41,6 +41,9 @@ async function use(ctx: ToolContext, input: Record<string, unknown>) {
 
 describe('Ember: find_local_events', () => {
   beforeEach(async () => {
+    // The made-up events have fixed dates, the first on 30 December 2026: all of them are still to come here.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'));
     noInternet();
     t = await createTestApp();
     await t.api('PUT', '/api/discover/prefs', { home: { label: 'Larkmoor', latitude: 52.2, longitude: -1.2 } });
@@ -58,6 +61,7 @@ describe('Ember: find_local_events', () => {
   });
   afterEach(async () => {
     await t.close();
+    vi.useRealTimers();
   });
 
   it('keeps at-home ideas separate from nearby searches for the same household', async () => {
