@@ -456,6 +456,7 @@ describe('Homewick Cloud: limits reached', () => {
 
   it('says when the household allowance is used up and when it resets, without asking again', async () => {
     const { t, gw } = await cloudHousehold();
+    assistantState(t.app).now = () => new Date('2026-12-09T12:00:00Z'); // before the reset: after it, the limit is over
     gw.messages = [limit('household')];
     const { events } = await chat(t, 'Write a short poem about our cat');
     expect(errorOf(events)).toBe("This month's Ember allowance has been used. It resets on 1 January.");
