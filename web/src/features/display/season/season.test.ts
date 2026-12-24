@@ -70,6 +70,11 @@ function colours(theme: string, scheme: 'light' | 'dark'): Record<string, string
 }
 
 describe('text straight on the board stays readable', () => {
+  it('with the strengths of the tint worked out below', () => {
+    expect(css).toMatch(/\.wd-season::before \{ top: 0;[^}]*opacity: 0\.3; \}/);
+    expect(css).toMatch(/\.wd-season::after \{ bottom: 0;[^}]*opacity: 0\.4; \}/);
+  });
+
   it.each(SEASON_THEMES.flatMap((t) => (['light', 'dark'] as const).map((s) => [t, s] as const)))('%s, %s, with every palette', (theme, scheme) => {
     const c = colours(theme, scheme);
     const poor: string[] = [];

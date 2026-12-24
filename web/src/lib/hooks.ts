@@ -19,9 +19,11 @@ export function useSettings({ enabled = true } = {}): HouseholdSettings | undefi
   return useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/api/settings'), staleTime: 5 * 60_000, enabled }).data;
 }
 
-export function useUpdateSettings() {
+/** With a `queue`, saves of that name go one at a time, in order. */
+export function useUpdateSettings(queue?: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...(queue ? { scope: { id: queue } } : {}),
     mutationFn: (patch: SettingsPatch) => api.patch<HouseholdSettings>('/api/settings', patch),
     onSuccess: (data) => qc.setQueryData(['settings'], data),
   });

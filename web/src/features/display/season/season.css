@@ -15,14 +15,18 @@
   overflow: hidden;
   pointer-events: none;
   contain: strict;
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--sn-wash) 30%, transparent), transparent 40%, transparent 60%, color-mix(in srgb, var(--sn-wash) 40%, transparent));
 }
-.wd--compact .wd-season { inset: 0; }
+/* The tint, from the top and from the bottom. By opacity and not color-mix(), which older wall tablets lack. */
+.wd-season::before, .wd-season::after { content: ''; position: absolute; left: 0; right: 0; z-index: -1; height: 40%; }
+.wd-season::before { top: 0; background: linear-gradient(to bottom, var(--sn-wash), transparent); opacity: 0.3; }
+.wd-season::after { bottom: 0; background: linear-gradient(to top, var(--sn-wash), transparent); opacity: 0.4; }
+/* There the board scrolls in the stage, so the artwork is outside it and stays where it is. */
+.wd--compact .wd-season { inset: var(--chrome) 0 0; }
 /* The night clock is a clock on black, and nothing else. */
 .wd--resting .wd-season { display: none; }
 
-/* The height of the board's own margin, to scale from the middle: 44 of the drawing's units are --pad. */
-.wd-season__garland { position: absolute; top: 8px; left: 50%; width: calc(var(--pad) * 3840 / 44); height: var(--pad); transform: translateX(-50%); }
+/* The height of the board's own margin, to scale: 44 of the drawing's units are --pad. It repeats to both sides from the middle. */
+.wd-season__garland { position: absolute; top: 8px; left: 50%; width: calc(var(--pad) * 640 / 44); height: var(--pad); overflow: visible; transform: translateX(-50%); }
 .wd-season__ground { position: absolute; bottom: 0; left: 0; display: block; width: 100%; height: calc(var(--u) * 22 + 8px); }
 .wd--compact .wd-season__garland { top: 0; }
 
@@ -89,8 +93,9 @@
 .wd-drift--leaf { --sn-drift: var(--sn-1); }
 .wd-drift--leaf > i { border-radius: 85% 0; }
 .wd-drift--leaf > i:nth-child(odd) { background: var(--sn-3); }
-/* Still while somebody is using the screen, and under anything open on top of the board (whose blur would be redrawn). */
-.wd[data-idle='0']:not(.wd--preview) .wd-drift > i,
+/* Still while somebody is using the screen, and under anything open on top of the board (whose blur would be redrawn).
+   Two rules, as a browser without :has() drops the whole of the one that uses it. */
+.wd[data-idle='0']:not(.wd--preview) .wd-drift > i { animation-play-state: paused; }
 .wd:has(> .wd-overlays:not(:empty)) .wd-drift > i { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .wd-drift { display: none; } }
 

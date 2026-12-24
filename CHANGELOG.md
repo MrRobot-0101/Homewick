@@ -1,11 +1,13 @@
 # What's new in Homewick
 
-## 0.9.15
+## Unreleased
 
 **Wall display**
 
 - **Seasonal appearance.** The wall display can look a little festive at the right times of year: Christmas, New Year, Easter, Halloween, Bonfire Night and the four seasons, each with a garland along the top and a gentle tint behind the panels. Off unless you switch it on in **Settings → Wall display → Seasonal appearance**. Choose **Automatic** to follow the dates where you live, untick anything your family doesn't keep, or pick one theme yourself. Each screen can have its own choice.
 - **Gentle movement**, also off to begin with, lets a little snow, or a few petals or leaves, drift by every few minutes. It stops at night, when the display is offline and on devices set to reduce motion.
+
+## 0.9.15
 
 **Notifications**
 

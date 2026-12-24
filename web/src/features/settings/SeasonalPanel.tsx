@@ -2,6 +2,7 @@
  * Settings → Wall display → Seasonal appearance: artwork behind the panels at certain times of year.
  * Off until a household chooses it. The dates come from `seasons.ts`, which the display itself uses.
  */
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { defaultSeasonal, isSeasonMode, isSeasonTheme, nextSeasonDates, SEASON_INFO, SEASON_THEMES, seasonToShow, type DisplaySettings, type HouseholdSettings, type SeasonalAppearance, type SeasonGroup, type SeasonMode, type SeasonPlace, type SeasonTheme } from '@homewick/shared';
 import { Checkbox, Field, Select, Switch } from '../../ui';
@@ -56,13 +57,28 @@ export function SeasonMovementSwitch({ checked, onChange }: { checked: boolean; 
   );
 }
 
-export function SeasonalPanel({ settings, save, state }: { settings: HouseholdSettings; save: (display: Partial<DisplaySettings>) => void; state: 'idle' | 'saving' | 'saved' }) {
-  const seasonal = settings.display.seasonal ?? defaultSeasonal();
+interface SeasonalPanelProps {
+  settings: HouseholdSettings;
+  save: (display: Partial<DisplaySettings>) => void;
+  state: 'idle' | 'saving' | 'saved';
+  /** A display with its own set-up goes by date, so the list below matters even where the household's choice does not. */
+  displayByDate: boolean;
+}
+
+export function SeasonalPanel({ settings, save, state, displayByDate }: SeasonalPanelProps) {
+  // Several boxes ticked quickly are several saves. Until the last is back, the answer to an earlier one is out of date.
+  const latest = useRef<SeasonalAppearance | null>(null);
+  const seasonal = (state === 'saving' && latest.current) || settings.display.seasonal || defaultSeasonal();
   const today = useClock((m) => dayAt(m, settings.timezone));
   const place: SeasonPlace = { region: settings.bankHolidayRegion, country: settings.country };
-  const set = (patch: Partial<SeasonalAppearance>) => save({ seasonal: { ...seasonal, ...patch } });
+  const set = (patch: Partial<SeasonalAppearance>) => {
+    latest.current = { ...seasonal, ...patch };
+    save({ seasonal: latest.current });
+  };
   const toggle = (theme: SeasonTheme, on: boolean) => set({ themes: SEASON_THEMES.filter((t) => (t === theme ? on : seasonal.themes.includes(t))) });
   const showing = seasonToShow(seasonal, today, place);
+  const byDate = seasonal.mode === 'automatic';
+  const previews = isSeasonTheme(seasonal.mode) ? [seasonal.mode] : seasonal.themes.filter((t) => nextSeasonDates(t, today, place));
 
   return (
     <SettingsSection title="Seasonal appearance" actions={<AutosaveStatus state={state} />}>
@@ -71,7 +87,8 @@ export function SeasonalPanel({ settings, save, state }: { settings: HouseholdSe
           <Field label="Seasonal artwork" hint="Behind the panels, never over them. The panels, the layout and the photos stay as they are.">
             <SeasonModeSelect value={seasonal.mode} onChange={(mode) => set({ mode })} />
           </Field>
-          {seasonal.mode === 'automatic' &&
+          {!byDate && displayByDate && <p className="dash-row__note">A display with its own set-up goes by date. It shows the ones ticked here.</p>}
+          {(byDate || displayByDate) &&
             GROUPS.map(({ group, label, hint }) => (
               <FormGroup key={group} label={label} hint={hint}>
                 <ul className="set-checks set-checks--seasons">
@@ -101,8 +118,9 @@ export function SeasonalPanel({ settings, save, state }: { settings: HouseholdSe
             <>
               <SeasonMovementSwitch checked={seasonal.movement} onChange={(movement) => set({ movement })} />
               <p className="dash-row__note">
-                {showing ? `Showing now: ${SEASON_INFO[showing].name}.` : 'Nothing is in season today, so displays have their ordinary look.'} See one in the preview:{' '}
-                {(isSeasonTheme(seasonal.mode) ? [seasonal.mode] : seasonal.themes.filter((t) => nextSeasonDates(t, today, place))).map((t, i) => (
+                {showing ? `Showing now: ${SEASON_INFO[showing].name}.` : 'Nothing is in season today, so displays have their ordinary look.'}
+                {previews.length > 0 && ' See one in the preview: '}
+                {previews.map((t, i) => (
                   <span key={t}>
                     {i > 0 && ', '}
                     <Link to={`/display?season=${t}`}>{SEASON_INFO[t].name}</Link>

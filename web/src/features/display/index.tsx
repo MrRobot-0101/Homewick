@@ -482,6 +482,7 @@ function DisplayShell() {
   // The red dot also covers a calendar that has not been read for a while although the server answers.
   const calendarOld = useClock((m) => delayed !== null && calendarOverdue(m - delayed, quiet));
   const warning = offline ? `Offline, showing the last update. ${updateText}` : calendarOld ? updateText : '';
+  const artwork = season && !resting ? <SeasonLayer theme={season} movement={display?.seasonal?.movement === true} night={night} stale={warning !== ''} preview={preview} /> : null;
   const notice = useNotice();
   const fullscreen = useFullscreen();
 
@@ -506,6 +507,7 @@ function DisplayShell() {
             </Link>
           </header>
         )}
+        {mode === 'compact' && artwork}
         {/* Compact (a phone): the board is one scrolling column, so keyboard users need to be able to focus it to scroll. */}
         <main
           className="wd-stage"
@@ -514,7 +516,7 @@ function DisplayShell() {
           aria-label={mode === 'compact' ? (preview ? 'Wall display preview' : 'Wall display') : undefined}
         >
           <h1 className="sr-only">{status.householdName}: wall display</h1>
-          {season && !resting && <SeasonLayer theme={season} movement={display?.seasonal?.movement === true} night={night} stale={warning !== ''} preview={preview} />}
+          {mode !== 'compact' && artwork}
           <Board settings={settings} settled={settled && (layout !== null || !display?.layout)} mode={mode} layout={layout} />
         </main>
         <div className="wd-dim" aria-hidden />

@@ -1,6 +1,7 @@
 /** Seasonal artwork on the wall display: behind everything, gone when it should be, and still unless asked. */
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
+import sharp from 'sharp';
 import { fakeWeather, fillHousehold, londonAt, setDisplay } from '../support/season-home.ts';
 import { test, expect } from '../support/fixtures.ts';
 import { londonToday, madeUpPerson, pairWallDisplay, setUpHousehold } from '../support/steps.ts';
@@ -11,6 +12,13 @@ const pieces = (page: Page) => page.locator('.wd-drift > i');
 const moving = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && /^wd-drift/.test((a as CSSAnimation).animationName ?? '')).length);
 /** To the start of a minute that has movement (one in five), whatever the time now. */
 const toDrift = async (page: Page) => page.clock.runFor(await page.evaluate(() => (5 - (Math.floor(Date.now() / 60_000) % 5)) * 60_000 - (Date.now() % 60_000) + 1_500));
+
+/** The biggest difference in any colour of any pixel, 0 to 255. A repaint can round a few pixels the other way, by one. */
+async function furthestApart(a: Buffer, b: Buffer): Promise<number> {
+  const [x, y] = await Promise.all([a, b].map((png) => sharp(png).removeAlpha().raw().toBuffer()));
+  expect(x!.length).toBe(y!.length);
+  return x!.reduce((most, v, i) => Math.max(most, Math.abs(v - y![i]!)), 0);
+}
 
 test('off, the board is exactly as it was, and a theme changes nothing on or inside a panel', async ({ server, newDevice }) => {
   test.setTimeout(150_000);
@@ -29,7 +37,7 @@ test('off, the board is exactly as it was, and a theme changes nothing on or ins
   await page.emulateMedia({ reducedMotion: 'reduce' }); // so that no fade is caught half way
   await page.clock.pauseAt(londonAt('10:50'));
   await expect(page.locator('.wd-clock__time')).toHaveText('10:50');
-  const boxes = () => page.evaluate(() => [...document.querySelectorAll('.wd-panel, .wd-clock, .wd-update')].map((el) => JSON.stringify(el.getBoundingClientRect())));
+  const boxes = () => page.evaluate(() => Array.from(document.querySelectorAll('.wd-panel, .wd-clock, .wd-update')).map((el) => JSON.stringify(el.getBoundingClientRect())));
   // The clock stands still for the pictures, so a change needs a moment of it to arrive.
   const arrives = (what: Locator, count: number) =>
     expect(async () => {
@@ -58,7 +66,7 @@ test('off, the board is exactly as it was, and a theme changes nothing on or ins
   }
   await setDisplay(admin.page, { seasonal: { mode: 'off' } });
   await arrives(season(page), 0);
-  expect((await page.screenshot()).equals(board)).toBe(true);
+  expect(await furthestApart(await page.screenshot(), board)).toBeLessThanOrEqual(1);
 });
 
 test('automatic changes at the household’s midnight, also with the server away, and goes when the season is over', async ({ server, gateway, newDevice }) => {
@@ -218,19 +226,56 @@ test('an admin chooses it in Settings, for the household and for one screen', as
   const axe = await new AxeBuilder({ page: page as unknown as AxePage }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
 
+  // Boxes ticked one after another, with the first answer back before the second.
+  const box = (name: RegExp) => page.getByRole('checkbox', { name });
+  const tick = (name: RegExp) => page.locator('label', { has: box(name) }).click();
+  let saves = 0;
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() === 'PATCH' && ++saves === 2) await held;
+    await route.continue();
+  });
+  const first = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/settings'));
+  await tick(/^Spring/);
+  await tick(/^Summer/);
+  await first;
+  await expect(box(/^Spring/)).not.toBeChecked();
+  await expect(box(/^Summer/)).not.toBeChecked();
+  await tick(/^Easter/);
+  release();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await page.unroute('**/api/settings');
+  await page.reload();
+  for (const name of [/^Spring/, /^Summer/, /^Easter/, /^Halloween/]) await expect(box(name)).not.toBeChecked();
+  await expect(box(/^Autumn/)).toBeChecked();
+
+  // One screen by date while the household has it off: the list of what to show is still there.
+  await page.getByRole('button', { name: 'Set up Hall display' }).click();
+  await page.getByRole('dialog').getByText('Same seasonal appearance as the other displays').click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Seasonal artwork' })).toHaveValue('automatic');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await artwork.selectOption('off');
+  await expect(box(/^Autumn/)).toBeChecked();
+  await expect(screen.page.locator('[data-season="autumn"]')).toBeVisible();
+
   // One screen without it.
   await page.getByRole('button', { name: 'Set up Hall display' }).click();
   const dialog = page.getByRole('dialog', { name: 'Set up Hall display' });
-  await dialog.getByText('Same seasonal appearance as the other displays').click();
   await dialog.getByRole('combobox', { name: 'Seasonal artwork' }).selectOption('off');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   await expect(season(screen.page)).toHaveCount(0);
 
   // The preview shows any theme, whatever the date and the setting.
-  await artwork.selectOption('off');
   await page.goto('/display?season=bonfire');
   await expect(page.locator('[data-season="bonfire"]')).toBeVisible();
+  // On a phone the board scrolls and the artwork stays.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.wd--compact > .wd-season')).toHaveCount(1);
+  await expect(season(page)).toHaveCount(1);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/display?season=nonsense');
   await expect(page.locator('.wd-clock').first()).toBeVisible();
   await expect(season(page)).toHaveCount(0);

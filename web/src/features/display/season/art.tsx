@@ -114,15 +114,16 @@ const PIECES: Record<SeasonTheme, (() => JSX.Element)[]> = {
   'st-andrews': [Thistle],
 };
 
-const SWAGS = 24;
+const SWAGS = 4;
 const SWAG = 160;
+/** One repeat of the garland: long enough for every colour to have come round. */
 const WIDTH = SWAGS * SWAG;
 /** Depth of the string at a point along one swag (0 to 1). */
 const sag = (t: number) => 4 * 11 * t * (1 - t);
 
 /**
  * A string across the top edge with a few pieces on it. It is as tall as the margin around the board, so it never
- * reaches the clock or a panel, and wide enough for a very wide screen; the ends are simply out of sight on others.
+ * reaches the clock or a panel. It is one short stretch, repeated, so it fits any width with few elements.
  */
 export function Garland({ theme }: { theme: SeasonTheme }) {
   const pieces = PIECES[theme];
@@ -136,12 +137,15 @@ export function Garland({ theme }: { theme: SeasonTheme }) {
             <Piece />
           </g>
         ))}
+        <pattern id="sn-garland" width={WIDTH} height="44" patternUnits="userSpaceOnUse">
+          <path d={`M0 0${range(SWAGS).map(() => `q${SWAG / 2} 22 ${SWAG} 0`).join('')}`} fill="none" stroke="var(--sn-line)" strokeWidth="2" />
+          {range(SWAGS * per).map((i) => {
+            const t = ((i % per) + 0.5) / per;
+            return <use key={i} href={`#sn-piece-${i % pieces.length}`} className={`wd-season__c${i % 4}`} x={Math.floor(i / per) * SWAG + t * SWAG} y={sag(t)} />;
+          })}
+        </pattern>
       </defs>
-      <path d={`M0 0${range(SWAGS).map(() => `q${SWAG / 2} 22 ${SWAG} 0`).join('')}`} fill="none" stroke="var(--sn-line)" strokeWidth="2" />
-      {range(SWAGS * per).map((i) => {
-        const t = ((i % per) + 0.5) / per;
-        return <use key={i} href={`#sn-piece-${i % pieces.length}`} className={`wd-season__c${i % 4}`} x={Math.floor(i / per) * SWAG + t * SWAG} y={sag(t)} />;
-      })}
+      <rect x={-10 * WIDTH} width={21 * WIDTH} height="44" fill="url(#sn-garland)" />
     </svg>
   );
 }

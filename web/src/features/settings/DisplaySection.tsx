@@ -25,7 +25,8 @@ import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDi
 export function DisplaySection() {
   const settings = useSettingsQuery();
   const dayLayouts = useDisplayAutosave();
-  const seasonal = useDisplayAutosave();
+  const seasonal = useDisplayAutosave('seasonal');
+  const links = useDisplayLinks().data;
   return (
     <>
       <div className="set-preview">
@@ -48,7 +49,7 @@ export function DisplaySection() {
       ) : (
         <>
           <LookForm display={settings.data.display} householdPalette={settings.data.appearance?.palette ?? 'woodland'} />
-          <SeasonalPanel settings={settings.data} {...seasonal} />
+          <SeasonalPanel settings={settings.data} {...seasonal} displayByDate={links?.some((l) => l.config?.seasonal?.mode === 'automatic') === true} />
           <LayoutsPanel display={settings.data.display} />
           <SchedulePanel display={settings.data.display} />
           <DayLayoutsPanel settings={settings.data} {...dayLayouts} />
@@ -61,9 +62,11 @@ export function DisplaySection() {
 
 /* ───────── Paired displays ───────── */
 
+const useDisplayLinks = () => useQuery({ queryKey: ['settings', 'display-links'], queryFn: () => api.get<DisplayLink[]>('/api/auth/display-links') });
+
 function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   const qc = useQueryClient();
-  const links = useQuery({ queryKey: ['settings', 'display-links'], queryFn: () => api.get<DisplayLink[]>('/api/auth/display-links') });
+  const links = useDisplayLinks();
   const layouts = useDisplayLayouts();
   const enabled = useModuleEnabled();
   const layoutName = (id: string | null | undefined) => (id ? layouts.data?.find((l) => l.id === id)?.name : undefined);
@@ -160,9 +163,9 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
 
 /* ───────── Saving display settings as you go ───────── */
 
-function useDisplayAutosave() {
+function useDisplayAutosave(queue?: string) {
   const qc = useQueryClient();
-  const update = useUpdateSettings();
+  const update = useUpdateSettings(queue);
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const timer = useRef<number>();
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -395,7 +398,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
         />
         {seasonal !== null && (
           <div className="set-display-look">
-            <Field label="Seasonal artwork">
+            <Field label="Seasonal artwork" hint={seasonal.mode === 'automatic' ? 'Shows the ones ticked under Seasonal appearance.' : undefined}>
               <SeasonModeSelect value={seasonal.mode} onChange={(mode) => setSeasonal({ ...seasonal, mode })} />
             </Field>
             {seasonal.mode !== 'off' && <SeasonMovementSwitch checked={seasonal.movement} onChange={(movement) => setSeasonal({ ...seasonal, movement })} />}
