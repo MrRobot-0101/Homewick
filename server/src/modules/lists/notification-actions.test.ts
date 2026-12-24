@@ -126,6 +126,9 @@ describe('the reminder for a dated job', () => {
     expect(after).toMatchObject({ done: true, doneBy: sam.member.id });
     // The "gave you a job" notification for the same item has gone too.
     await flush();
-    expect((await feed(sam.cookie)).every((n) => n.outcome === 'done')).toBe(true);
+    // Other agenda reminders (such as Christmas) can be sent on the same day.
+    const jobNotices = (await feed(sam.cookie)).filter((n) => n.title.includes('Paint the shed'));
+    expect(jobNotices).toHaveLength(2);
+    expect(jobNotices.map((n) => n.outcome)).toEqual(['done', 'done']);
   });
 });
