@@ -17,7 +17,7 @@ not changed here.
 | Free | Default | Forever, no account, offline, unlimited members, one wall display |
 | Plus trial | A signed trial licence from the portal, for this installation | 30 days, no card, ends on its own, one per customer and installation (the portal decides) |
 | Plus | A signed Plus licence from the portal (£39.99 once) | Permanent, offline, recoverable from the portal, movable to a new server |
-| Cloud | Not available | Planned. The edition ID exists in the code; there is no way to activate it |
+| Cloud | Managed household provisioning; public purchases closed | Hosted by RalphTech for UK households. A managed household receives its subscription state from the Cloud engine; it is not unlocked with a self-hosted Plus licence. |
 | Transition | Existing households when they update (see migration.md) | Every feature, until the transition end date is approved and set |
 | Demo | `HOMEWICK_DEMO=1` on an empty demo data folder | Every feature with sample data. Cannot hold a licence, cannot run on real data |
 
@@ -41,7 +41,7 @@ not changed here.
 * **Enforcement** is on the server: an API gate before every route, checks inside background jobs, integrations,
   Ember and wall displays. The web app only shows the state; editing it unlocks nothing. Licensing is separate from
   roles and permissions: Plus never lets a child or adult do anything their role does not allow.
-* **No network use.** Homewick never contacts the licensing service. Buying, starting a trial and recovering happen on
+* **Self-hosted licensing uses no network calls from the server.** Homewick's self-hosted licence verification never contacts the licensing service. Managed Cloud households receive their state from the Cloud infrastructure. Buying, starting a trial and recovering happen on
   the portal in the browser; the result comes back as a file or text.
 
 ## Configuration

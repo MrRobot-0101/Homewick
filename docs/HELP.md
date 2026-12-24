@@ -4,8 +4,7 @@ Short answers to everyday questions, area by area. Grown-ups who look after
 Homewick will find more in [ADMIN.md](ADMIN.md).
 
 Some areas are for grown-ups only (Money, Vehicles and Renewals), and an admin
-may have switched off areas your family doesn't use. If you can't see
-something mentioned here, that's probably why.
+may have switched off areas your family doesn't use. Some features require Plus, including Money, Vehicles, trips, Google Calendar sync, Home Assistant, AI chat and scheduled wall layouts. Free includes calendars, lists, chores, meals, basic Ember and one display. If you can't see something mentioned here, first check your role, area settings and [edition](https://homewick.app/pricing/).
 
 - [Signing in and PINs](#signing-in-and-pins)
 - [Search](#search)
@@ -166,9 +165,9 @@ Admins choose what the wall display shows in Settings → **Wall display**.
 - **Layouts:** the household default is what every display shows. You can
   save others, such as Morning, Evening or Guests, each with its own panels in
   its own order and size. The preview button shows one as it will look.
-- **Times of day:** displays that follow the household default can switch to
+- **Times of day (Plus):** displays that follow the household default can switch to
   a saved layout at certain times, for example Morning from 06:30 to 09:00.
-- **School days, weekends and holidays:** they can also show a different saved
+- **School days, weekends and holidays (Plus):** they can also show a different saved
   layout on each of these. Put your school holidays and inset days in
   Settings → **School holidays**, so Homewick knows which weekdays are school
   days. When it can't tell, the display shows the household default.

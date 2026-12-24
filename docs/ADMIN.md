@@ -3,7 +3,7 @@
 This guide is for the family's admins: the people who set Homewick up and look
 after it. Everything here is done in the app, mostly under **Settings**.
 Installing and updating the server is in [INSTALL.md](INSTALL.md); backups in
-detail are in [BACKUP.md](BACKUP.md).
+detail are in [BACKUP.md](BACKUP.md). Settings has a search box for finding a setting by ordinary words. Free and Plus have the same household safety controls; extra features such as Google Calendar sync, Home Assistant, multiple displays and scheduled layouts need Plus. See the [edition comparison](https://homewick.app/pricing/).
 
 Who can do what, in short:
 
@@ -97,8 +97,8 @@ display's name). Each display can differ from the others:
 The rest of the page is shared by every display that has no choice of its own:
 **Look and timing** (light or dark, colours, night dimming, the night clock,
 slideshow speed, photo movement, and **Dinner panel shows tomorrow from**, which
-is 20:00 to begin with), **Layouts**, **Times of day**, **School days, weekends
-and holidays** and **Pinned lists**.
+is 20:00 to begin with), **Layouts**, **Times of day** (Plus), **School days, weekends
+and holidays** (Plus) and **Pinned lists**.
 
 A wall display never gets anything private: no money, no surprise presents,
 no adults-only areas, no vet notes, no exact locations. The home address is
