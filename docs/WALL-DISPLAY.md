@@ -9,6 +9,8 @@ works in landscape and on small screens.
 It is simply a special view of Homewick (`/display`) shown in a web browser, so
 almost any screen with a browser will do.
 
+**Editions:** Free includes one paired display, with its layout, themes and touch controls. Plus adds unlimited paired displays and automatic layout schedules (times of day, school days, weekends and holidays). Some panels and integrations also require Plus. The managed Cloud option is not open to new households yet.
+
 - [Choosing hardware](#choosing-hardware)
 - [Pairing a display](#pairing-a-display)
 - [Raspberry Pi kiosk](#raspberry-pi-kiosk)
