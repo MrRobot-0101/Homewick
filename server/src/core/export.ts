@@ -140,6 +140,7 @@ const EXCLUDED_TABLES = new Set([
   'invites',
   'display_links',
   'push_subscriptions',
+  'notification_deliveries',
   'push_vapid',
   'gcal_oauth_states',
   'settings', // exported, without its secrets, as household.json → household

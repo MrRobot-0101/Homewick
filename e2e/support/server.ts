@@ -15,6 +15,8 @@ export interface TestServer {
   /** Hosts the server tried to reach and was refused. */
   blockedOutbound(): string[];
   log(): string;
+  /** Only with `reminders: true`: makes the server send the 16:00 chore reminders for today, with its own code. */
+  sendChoreReminders(): Promise<number>;
   stop(): Promise<void>;
 }
 
@@ -32,6 +34,7 @@ function freePort(): Promise<number> {
 export interface ServerOptions {
   /** Restoring from Settings is switched on, and Homewick is started again when it stops for that, as Docker or systemd would. */
   restoreInApp?: boolean;
+  reminders?: boolean;
 }
 
 /**
@@ -46,7 +49,7 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
   let child!: ChildProcess;
   let exited = false;
   const run = () => {
-    child = spawn(process.execPath, ['--import', 'tsx', '--import', path.join(import.meta.dirname, 'no-outbound.mjs'), 'src/index.ts'], {
+    child = spawn(process.execPath, ['--import', 'tsx', '--import', path.join(import.meta.dirname, 'no-outbound.mjs'), options.reminders ? path.join(import.meta.dirname, 'serve.ts') : 'src/index.ts'], {
       cwd: path.join(root, 'server'),
       env: {
         PATH: process.env.PATH,
@@ -61,7 +64,7 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
         ...(options.restoreInApp ? { HOMEWICK_RESTORE_IN_APP: '1' } : {}),
         TZ: 'Europe/London',
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.reminders ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     child.stdout?.on('data', (d) => (output += d));
     child.stderr?.on('data', (d) => (output += d));
@@ -97,6 +100,22 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
     setupCode,
     blockedOutbound: () => [...output.matchAll(/E2E_BLOCKED_OUTBOUND (\S+)/g)].map((m) => m[1]!),
     log: () => output,
+    async sendChoreReminders() {
+      if (!options.reminders) throw new Error('Start the server with reminders: true to use this');
+      const before = [...output.matchAll(/E2E_REMINDERS_(?:DONE|FAILED)/g)].length;
+      child.stdin!.write('chore-reminders\n');
+      const until = Date.now() + 30_000;
+      for (;;) {
+        const seen = [...output.matchAll(/E2E_REMINDERS_(DONE (\d+)|FAILED .*)/g)];
+        if (seen.length > before) {
+          const last = seen[seen.length - 1]!;
+          if (last[2] === undefined) throw new Error(`The reminder run failed: ${last[0]}`);
+          return Number(last[2]);
+        }
+        if (exited || Date.now() > until) throw new Error(`The reminder run did not finish:\n${output}`);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    },
     async stop() {
       if (!exited) {
         child.kill('SIGTERM');

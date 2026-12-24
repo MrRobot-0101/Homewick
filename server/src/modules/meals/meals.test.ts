@@ -1907,7 +1907,7 @@ describe('today and the nudges', () => {
     expect(await runMealNudges(t.app)).toEqual({ defrost: false, tonight: false });
     setClock(t, '2026-12-07T07:35:00.000Z');
     expect(await runMealNudges(t.app)).toEqual({ defrost: true, tonight: false });
-    expect(send.mock.calls[0][0]).toEqual({ kind: 'meal', title: 'Take the beef mince out of the freezer', body: 'Tonight is Spaghetti bolognese.', url: '/meals/inventory', memberIds: [priya.member.id], dedupeKey: `meals:defrost:${MON}` });
+    expect(send.mock.calls[0][0]).toEqual({ kind: 'meal', title: 'Take the beef mince out of the freezer', body: 'Tonight is Spaghetti bolognese.', url: '/meals/inventory', memberIds: [priya.member.id], dedupeKey: `meals:defrost:${MON}`, about: { type: 'defrost', id: MON }, expiresAt: '2026-12-08T00:00:00.000Z' });
     expect(await runMealNudges(t.app)).toEqual({ defrost: false, tonight: false });
 
     setClock(t, '2026-12-07T16:05:00.000Z');

@@ -5,13 +5,14 @@ import { pipeline } from 'node:stream/promises';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Attachment, SearchHit, SessionRole, StorageUsage, Visibility } from '@homewick/shared';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { whoDid } from '../../core/platform/names.js';
 import type { Actor, HomewickModule } from '../../core/types.js';
 import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { ALLOWED_LABEL, convertToJpeg, inspectUpload, kindForMime, UnsupportedFileError, type FileKind } from './inspect.js';
 import { withoutLocation } from './location.js';
 import { contentDisposition, nameForMessage, sanitiseName, withExtension } from './names.js';
-import { formatBytes, storageQuota } from './quota.js';
+import { formatBytes, storageQuota, WARN_AT } from './quota.js';
 import { AttachmentStorage, sweepOrphans } from './storage.js';
 
 /**
@@ -210,6 +211,20 @@ const mod: HomewickModule = {
     const storage = new AttachmentStorage(app.config.dataDir);
     storage.clearTmpSync();
     const quota = storageQuota(app);
+
+    /**
+     * "Storage nearly full" ends once files or photos are deleted, or the limit is raised or removed, so that the house
+     * is under the warning level again. No button: freeing room means choosing what to delete.
+     */
+    handleSubject(app, 'storage', {
+      topics: ['attachments', 'albums'],
+      state(_about, memberId) {
+        if (app.listMembers().find((m) => m.id === memberId)?.role !== 'admin') return { open: false, how: 'gone' };
+        const limit = quota.quotaBytes();
+        if (limit === null) return { open: false, how: 'gone' };
+        return quota.usedBytes() < limit * WARN_AT ? { open: false, how: 'done' } : { open: true };
+      },
+    });
 
     /* ─────────────── Who may see what ─────────────── */
 

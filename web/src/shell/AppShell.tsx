@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { useAuth } from '../lib/auth';
 import { Avatar, Logo, Modal } from '../ui';
 import { NotificationBell } from '../features/notifications/NotificationBell';
+import { NotificationItemBar } from '../features/notifications/NotificationItemBar';
 import { OutboxStatus } from './OutboxStatus';
 import { PlusPageNote } from './PlusPageNote';
 import { SearchButton } from '../features/search/SearchButton';
@@ -109,6 +110,7 @@ export function AppShell() {
       </header>
 
       <main className="shell__main" id="main" tabIndex={-1}>
+        <NotificationItemBar />
         <OutboxStatus />
         <PlusPageNote />
         <Outlet />

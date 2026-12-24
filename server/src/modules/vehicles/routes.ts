@@ -17,9 +17,11 @@ import type {
   VehicleServiceEntry,
   VehicleSummary,
 } from '@homewick/shared';
-import { badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { pickSameBill } from '../../core/same-bill.js';
 import { SUBJECT } from './registry.js';
+import { roundOf } from './jobs.js';
 import { addMonths, dayOfMonth, isClockTime, isRealDate, round2 } from './dates.js';
 import { normaliseRegistration } from './dvla.js';
 import { safeFeedUrl, SUGGESTED_FEEDS } from './fuelprices.js';
@@ -857,11 +859,9 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
   });
 
   /** "Done": note what it cost, log a service or MOT in the history, and move on to the next date. */
-  app.post('/api/vehicles/:id/dates/:dateId/done', ADULT, async (req): Promise<VehicleKeyDate> => {
-    const { id, dateId } = params(req);
+  function markDateDone(req: FastifyRequest, id: string, dateId: string, input: z.infer<typeof dateDone>): VehicleKeyDate {
     const current = store.q.date.get(dateId, id) as DateRow | undefined;
     if (!current) throw notFound('No such date');
-    const input = parse(dateDone, req.body ?? {});
     // Two people with the same screen open must not roll the date on twice.
     if (input.dueDate !== undefined && input.dueDate !== current.due_date) {
       throw httpError(409, 'already_done', 'This has changed since you opened it — someone may already have marked it as done. Have another look before trying again.');
@@ -918,7 +918,61 @@ export function registerRoutes(app: FastifyInstance, store: Store, jobs: Jobs, p
     }
     changed(true);
     return view;
+  }
+
+  app.post('/api/vehicles/:id/dates/:dateId/done', ADULT, async (req): Promise<VehicleKeyDate> => {
+    const { id, dateId } = params(req);
+    return markDateDone(req, id, dateId, parse(dateDone, req.body ?? {}));
   });
+
+  /**
+   * A button on a reminder for a key date: "Done" for a plain renewal date that is close (the MOT, tax, insurance, a warranty
+   * that repeats). Never for a service, which counts from the day the work was done and, with no mileage given, would switch
+   * the mileage reminder off, nor for anything that also falls due by miles, where a tap would leave it still due.
+   */
+  const dateOwner = db.prepare('SELECT vehicle_id FROM vehicles_dates WHERE id = ?');
+  const NEAR_DAYS = 30;
+  const tapDone = (d: DateRow | undefined, date: string): d is DateRow & { due_date: string } =>
+    !!d && d.kind !== 'service' && d.due_date === date && d.repeat_months !== null && d.interval_miles === null && date <= addDays(store.today(), NEAR_DAYS);
+  const dateRowOf = (item: { id: string }): { row: DateRow | undefined; vehicleId: string | undefined } => {
+    const dateId = item.id.startsWith('date:') ? item.id.slice(5) : '';
+    const vehicleId = (dateOwner.get(dateId) as { vehicle_id: string } | undefined)?.vehicle_id;
+    return { row: vehicleId ? (store.q.date.get(dateId, vehicleId) as DateRow | undefined) : undefined, vehicleId };
+  };
+  app.registry.agendaActions('vehicles', {
+    route: () => '/api/vehicles/x/dates/x/done',
+    actions(item, memberId) {
+      const role = app.listMembers().find((m) => m.id === memberId)?.role;
+      if (role !== 'admin' && role !== 'adult') return [];
+      return tapDone(dateRowOf(item).row, item.date) ? ['done'] : [];
+    },
+    act(req, item, action) {
+      if (action !== 'done') throw badRequest('That cannot be done from here');
+      if (req.auth?.role !== 'admin' && req.auth?.role !== 'adult') throw forbidden('Only a grown-up can do that');
+      const { row, vehicleId } = dateRowOf(item);
+      if (!vehicleId || !tapDone(row, item.date)) throw notFound('That is no longer waiting');
+      // The date the reminder was about, so a second tap or one for an old date is turned away rather than rolling the next one.
+      return markDateDone(req, vehicleId, row.id, { dueDate: item.date });
+    },
+  });
+
+  /**
+   * Notices for mileage-driven dates are about one round of the work: they end when it is done, its date is changed, or it
+   * is removed. The round is told apart by the date and when it was last done, as the reminder job does.
+   */
+  handleSubject(app, 'vehicle-date', {
+    topics: ['vehicles'],
+    state(about, memberId) {
+      const role = app.listMembers().find((m) => m.id === memberId)?.role;
+      if (role !== 'admin' && role !== 'adult') return { open: false, how: 'gone' };
+      const owner = dateOwner.get(about.id) as { vehicle_id: string } | undefined;
+      const row = owner ? (store.q.date.get(about.id, owner.vehicle_id) as DateRow | undefined) : undefined;
+      if (!owner || !row || (store.q.vehicles.all() as { id: string; archived: number }[]).some((v) => v.id === owner.vehicle_id && v.archived === 1)) return { open: false, how: 'gone' };
+      if (roundOf(row) !== about.date) return { open: false, how: (row.last_done_date ?? '-') !== (about.date ?? '').split('|')[1] ? 'done' : 'gone' };
+      return { open: true };
+    },
+  });
+
 
   // A renewal of the same bill marked in Renewals moves the car's date on too (the other way round from above).
   app.services.vehicles = {

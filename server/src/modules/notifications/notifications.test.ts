@@ -244,7 +244,7 @@ describe('notify.send', () => {
     const alexId = (await feed(t.cookie))[0].id;
     const samId = (await feed(sam.cookie))[0].id;
     for (const p of pushes()) {
-      expect(Object.keys(p.payload).sort()).toEqual(['body', 'id', 'kind', 'title', 'url']);
+      expect(Object.keys(p.payload).sort()).toEqual(['body', 'id', 'kind', 'title', 'unread', 'url']);
       expect(p.payload).toMatchObject({ title: 'Boiler service booked', body: 'Thursday morning', url: '/calendar?date=2026-12-10', kind: 'system' });
       expect(p.payload.id).toBe(p.endpoint.endsWith('sam-phone') ? samId : alexId);
     }
@@ -486,6 +486,7 @@ describe('preferences', () => {
     vehicleReminders: true,
     mealReminders: true,
     smartHomeAlerts: true,
+      notificationActions: true,
   };
 
   it('starts from sensible defaults and saves per member', async () => {

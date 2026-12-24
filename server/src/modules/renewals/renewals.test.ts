@@ -965,6 +965,7 @@ describe('renewals module', () => {
         url: `/renewals/${car.id}`,
         memberIds: adults,
         dedupeKey: `renewal:${car.id}:${car.renewalDate}:t28`,
+        about: { type: 'renewal', id: car.id, date: car.renewalDate },
       });
 
       // The rest of the day's ticks do nothing.

@@ -1239,6 +1239,8 @@ export interface BinCollection {
    * `council_unclear` (the council has published changes Homewick cannot apply with confidence).
    */
   notes?: CollectionNote[];
+  /** Set once someone has put these bins out (today or tomorrow's collection only): who, and when. Left out until then. */
+  putOut?: { by: ID | null; at: string } | null;
 }
 
 export interface CollectionNote {
@@ -1390,7 +1392,34 @@ export interface NotificationPrefs {
   mealReminders: boolean;
   /** Alerts from the smart home (washing finished, a door left open). */
   smartHomeAlerts: boolean;
+  /** Show buttons such as "Done" on notifications, where the phone or browser can. The same buttons are always in the app. */
+  notificationActions: boolean;
 }
+
+/**
+ * What a button on a notification does. The server decides which ones a notification offers, and works out for itself
+ * what the notification is about: a button only ever sends the notification's id and one of these words.
+ */
+export type NotificationActionId = 'done' | 'fed' | 'given' | 'taken' | 'renewed' | 'used';
+
+/** The words on each button. Kept short, and never naming the thing: a lock screen is seen by other people. */
+export const NOTIFICATION_ACTION_LABELS: Record<NotificationActionId, string> = {
+  done: 'Done',
+  fed: 'Fed',
+  given: 'Given',
+  taken: 'Taken',
+  renewed: 'Renewed',
+  used: 'Used it',
+};
+
+/**
+ * How a notification stopped mattering:
+ *  - done: somebody did it.
+ *  - gone: it was deleted, moved, given to someone else or switched off.
+ *  - replaced: a newer notification about the same thing took its place.
+ *  - expired: its time passed. It stays unread, since nobody dealt with it.
+ */
+export type NotificationOutcome = 'done' | 'gone' | 'replaced' | 'expired';
 
 /** Stored in-app notification (also what gets pushed). */
 export interface AppNotification {
@@ -1419,6 +1448,36 @@ export interface AppNotification {
   url: string;
   createdAt: IsoDateTime;
   read: boolean;
+  /** What this person can do about it from here, right now. Absent or empty: nothing but open it. */
+  actions?: NotificationActionId[];
+  /** Set once it no longer needs anyone. */
+  outcome?: NotificationOutcome;
+  /** Who did it, when that is known (`outcome` is `done`). */
+  doneBy?: ID | null;
+}
+
+/** POST /api/notifications/act. */
+export interface NotificationActInput {
+  id: ID;
+  action: NotificationActionId;
+}
+
+export interface NotificationActResult {
+  ok: true;
+  /** `done`: this did it. `already`: it had been dealt with before this; nothing was changed. */
+  result: 'done' | 'already';
+  notification: AppNotification;
+}
+
+/**
+ * POST /api/notifications/showing: the notifications a device still has on its screen. The answer is the ones it
+ * should take down: dealt with, read, out of date, or meant for someone else who used this browser.
+ */
+export interface NotificationsShowingInput {
+  ids: ID[];
+}
+export interface NotificationsShowingResult {
+  close: string[];
 }
 
 /** A reminder due in the future; native apps schedule these as local notifications. */

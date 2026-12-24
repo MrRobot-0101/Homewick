@@ -28,6 +28,7 @@ import type {
 import { addDays, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, nowIso, parse, weekday, zonedToUtc } from '../../core/util.js';
 import { SPECIES, SPECIES_EMOJI, TIME_RE, isRealDate, limitProblem, money, nextAllowedAt, quantityText, shortDay, stepBack, stepDate, waitText, walksByDefault } from './logic.js';
 import { requireStepUp } from '../../core/auth.js';
+import { endOfDay, stockAbout, walkAbout } from './subjects.js';
 import { TRASH, recordActivity, whoIs, type PetsPlatform } from './platform.js';
 import {
   doseCounts,
@@ -246,7 +247,19 @@ const CLOCK_SKEW_MS = 2 * 60_000;
 /** A timed vet visit fills this much of the calendar. */
 const APPOINTMENT_MINUTES = 30;
 
-export function registerRoutes(app: FastifyInstance, store: PetStore, platform: PetsPlatform): void {
+/** The app's own ways of doing these things, for a notification's button to use too (so every rule applies to both). */
+export interface PetActions {
+  /** "Fed", for the meal on `body.date`. */
+  markFed(req: FastifyRequest, mealId: ID, body: unknown): PetFeed;
+  /** "Given" (see the route). A timed dose needs `body.time` and `body.date` named. */
+  giveDose(req: FastifyRequest, medId: ID, body: unknown): PetMedication;
+  /** Change a vet visit (the route's PATCH). */
+  editAppointment(req: FastifyRequest, apptId: ID, body: unknown): Promise<PetAppointment>;
+  /** A vet visit's changes take turns, as they do from the app. */
+  oneAtATime: ReturnType<typeof keyedQueue>;
+}
+
+export function registerRoutes(app: FastifyInstance, store: PetStore, platform: PetsPlatform): PetActions {
   const db = app.db;
 
   /** Column names come from this file only — never from a request. */
@@ -466,9 +479,9 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
   });
 
   /** "Fed". Safe to tap twice or from two phones at once: the first tick wins and everyone is shown who it was. */
-  app.post('/api/pets/meals/:mealId/fed', { config: { displayWritable: true } }, async (req): Promise<PetFeed> => {
-    const meal = store.mealRow(idOf(req, 'mealId'));
-    const input = parse(markSchema, req.body ?? {});
+  function markFed(req: FastifyRequest, mealId: ID, body: unknown): PetFeed {
+    const meal = store.mealRow(mealId);
+    const input = parse(markSchema, body ?? {});
     const date = tickDate(input.date, viewerOf(req));
     const who = actor(req, store.petRow(meal.pet_id), 'feed', input.memberId);
     const done = db
@@ -476,7 +489,8 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       .run(newId(), meal.id, meal.pet_id, date, who.memberId, store.clock.now().toISOString(), who.viaDisplay ? 1 : 0);
     if (done.changes) changed();
     return store.feedOf(meal.id, date, viewerOf(req));
-  });
+  }
+  app.post('/api/pets/meals/:mealId/fed', { config: { displayWritable: true } }, async (req): Promise<PetFeed> => markFed(req, idOf(req, 'mealId'), req.body));
 
   app.delete('/api/pets/meals/:mealId/fed', { config: { displayWritable: true } }, async (req): Promise<PetFeed> => {
     const meal = store.mealRow(idOf(req, 'mealId'));
@@ -714,14 +728,13 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
    * this pet. On a wall display the person must say who they are with their PIN (step-up): the dose is then
    * theirs, with exactly the rights they have on their own phone.
    */
-  app.post('/api/pets/medications/:medId/given', { config: { displayWritable: true } }, async (req): Promise<PetMedication> => {
+  function giveDose(req: FastifyRequest, medId: ID, body: unknown): PetMedication {
     let viewer = viewerOf(req);
     // A wall display says who is giving the dose (PIN) before it learns anything, even whether the medicine exists.
     const person = viewer.role === 'display' ? requireStepUp(req) : null; // uses the one-time PIN token up
-    const medId = idOf(req, 'medId');
     const first = store.medRow(medId);
     const pet = store.petRow(first.pet_id);
-    const input = parse(doseSchema, req.body ?? {});
+    const input = parse(doseSchema, body ?? {});
     let who: { memberId: ID | null; viaDisplay: boolean };
     let stepName: string | null = null;
     if (person) {
@@ -817,6 +830,8 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
           url: `/pets/${pet.id}/medication`,
           memberIds: store.adultIds(),
           dedupeKey: `pets:low-stock:${done.med.id}:${date}`,
+          // Goes once the stock is back above the line, or the medicine stops or is deleted. No button: a reorder needs a number.
+          about: stockAbout(done.med.id),
         })
         .catch(() => undefined);
     }
@@ -833,7 +848,8 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
       url: `/pets/${pet.id}/medication`,
     });
     return store.medication(done.med.id, viewer);
-  });
+  }
+  app.post('/api/pets/medications/:medId/given', { config: { displayWritable: true } }, async (req): Promise<PetMedication> => giveDose(req, idOf(req, 'medId'), req.body));
 
   /** Mark a dose that counts as voided or corrected (it stays on the log) and free its scheduled slot. */
   function strikeOff(dose: DoseRow, status: 'voided' | 'corrected', by: ID | null, why: string, replacedBy: ID | null): void {
@@ -1008,11 +1024,11 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
   // so each sees the one before's event (an add and a move at once leave one event, on the new date).
   const oneAtATime = keyedQueue();
 
-  app.patch('/api/pets/appointments/:apptId', { config: { adult: true } }, (req) => oneAtATime(idOf(req, 'apptId'), () => editAppointment(req)));
+  app.patch('/api/pets/appointments/:apptId', { config: { adult: true } }, (req) => oneAtATime(idOf(req, 'apptId'), () => editAppointment(req, idOf(req, 'apptId'), req.body)));
 
-  async function editAppointment(req: FastifyRequest): Promise<PetAppointment> {
-    const row = store.appointmentRow(idOf(req, 'apptId'));
-    const p = parse(appointmentPatch, req.body);
+  async function editAppointment(req: FastifyRequest, apptId: ID, body: unknown): Promise<PetAppointment> {
+    const row = store.appointmentRow(apptId);
+    const p = parse(appointmentPatch, body);
     update(
       'pets_appointments',
       row.id,
@@ -1454,6 +1470,9 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
           memberIds: [input.memberId],
           exceptMemberId: viewer.memberId,
           dedupeKey: `pets:swap:${pet.id}:${input.date}:${input.slotId}:${input.memberId}`,
+          // Being put down for a walk is about that walk, so it goes when the walk is done or is no longer theirs.
+          about: walkAbout(input.slotId, input.date, input.memberId),
+          expiresAt: endOfDay(store, input.date),
         })
         .catch(() => undefined);
     }
@@ -1493,4 +1512,6 @@ export function registerRoutes(app: FastifyInstance, store: PetStore, platform: 
     changed();
     return { ok: true };
   });
+
+  return { markFed, giveDose, editAppointment, oneAtATime };
 }

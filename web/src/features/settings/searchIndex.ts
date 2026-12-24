@@ -311,6 +311,7 @@ export const AREA_WORDS: Record<string, string> = {
 
 /** Other words for the switches in "What to tell me about", by their key. */
 export const NOTIFICATION_WORDS: Record<string, string> = {
+  notificationActions: 'quick actions done taken fed renewed lock screen buttons',
   eventReminders: 'calendar appointments',
   binReminders: 'bins rubbish recycling put out evening',
   choreReminders: 'jobs housework',

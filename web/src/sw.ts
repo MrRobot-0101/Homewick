@@ -19,6 +19,7 @@ import {
   LEGACY_CACHES,
   MSG_CLEAR_PRIVATE,
   MSG_NAVIGATE,
+  MSG_OWN_CLOSE,
   MSG_SKIP_WAITING,
   SHARE_CACHE,
   SHARE_LANDING_PATH,
@@ -28,9 +29,28 @@ import {
   SHARE_TARGET_PATH,
   urlBase64ToUint8Array,
   type NavigateMessage,
-  type PushPayload,
 } from './pwa/shared';
 import { apiRequestIsCacheable, copyToKeep, copyToServe, responseIsCacheable } from './pwa/cachePolicy';
+
+import {
+  ACT_TIMEOUT_MS,
+  ActionGuard,
+  CLOSED_PATH,
+  OwnClosures,
+  READ_PATH,
+  closeEverything,
+  closedByHand,
+  handleClick,
+  handlePush,
+  isNoticeId,
+  maxActionsFrom,
+  noticeIdOf,
+  resolveTarget,
+  withNotificationParam,
+  type ClickPorts,
+  type PushPorts,
+  type ShownNotice,
+} from './pwa/notices';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
@@ -43,6 +63,11 @@ self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | null)?.type;
   if (type === MSG_SKIP_WAITING) void self.skipWaiting();
   if (type === MSG_CLEAR_PRIVATE) event.waitUntil(clearPrivateCaches());
+  // The page is about to take these down itself: do not report them as swept away by hand.
+  if (type === MSG_OWN_CLOSE) {
+    const ids = (event.data as { ids?: unknown }).ids;
+    if (Array.isArray(ids)) for (const id of ids) if (isNoticeId(id)) ownClosures.mark(id);
+  }
 });
 // Caches made under their names from before 0.8.7 are not used any more: delete them, with what they hold.
 self.addEventListener('activate', (event) => {
@@ -102,7 +127,11 @@ registerRoute(
   ({ url, sameOrigin }) => sameOrigin && /^\/api\/auth\/(login|logout|join|setup)$/.test(url.pathname),
   async ({ request }) => {
     const response = await fetch(request);
-    if (response.ok) await clearPrivateCaches().catch(() => undefined);
+    if (response.ok) {
+      await clearPrivateCaches().catch(() => undefined);
+      // What is on the lock screen was meant for whoever used this browser before.
+      await closeEverything(pushPorts).catch(() => undefined);
+    }
     return response;
   },
   'POST',
@@ -110,55 +139,85 @@ registerRoute(
 
 /* ───────────────────────────── Push notifications ───────────────────────────── */
 
-interface NotificationData {
-  url: string;
-  id: string | null;
-  kind: string;
+const ownClosures = new OwnClosures();
+
+/** A notification the browser holds, as the logic in pwa/notices.ts sees it. Closing it is remembered as ours. */
+function wrap(n: Notification): ShownNotice {
+  return {
+    tag: n.tag,
+    data: n.data,
+    close: () => {
+      ownClosures.mark(noticeIdOf(n));
+      n.close();
+    },
+  };
 }
 
+const supportsNotifications = typeof Notification !== 'undefined';
+const maxActions = (): number => maxActionsFrom(supportsNotifications ? (Notification as unknown as { maxActions?: number }).maxActions : undefined, supportsNotifications);
+
+const pushPorts: PushPorts = {
+  get maxActions() {
+    return maxActions();
+  },
+  show: (title, options) => self.registration.showNotification(title, options as NotificationOptions),
+  list: async () => (await self.registration.getNotifications()).map(wrap),
+  windowVisible: async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some((c) => c.visibilityState === 'visible'),
+  setBadge: async (count) => {
+    const nav = self.navigator as WorkerNavigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (count > 0) await nav.setAppBadge?.(count);
+    else await nav.clearAppBadge?.();
+  },
+};
+
 self.addEventListener('push', (event) => {
-  let payload: Partial<PushPayload> = {};
+  let raw: unknown = {};
   if (event.data) {
     try {
-      payload = event.data.json() as Partial<PushPayload>;
+      raw = event.data.json();
     } catch {
-      payload = { body: event.data.text() };
+      raw = { body: event.data.text() };
     }
   }
-  const data: NotificationData = { url: payload.url || '/', id: payload.id ?? null, kind: payload.kind ?? 'system' };
+  event.waitUntil(handlePush(raw, pushPorts));
+});
+
+const actionGuard = new ActionGuard();
+
+self.addEventListener('notificationclick', (event) => {
+  const note = event.notification;
+  const ports: ClickPorts = {
+    maxActions: maxActions(),
+    post: async (path, body) => {
+      const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ACT_TIMEOUT_MS) });
+      const answer = (await res.json().catch(() => null)) as { error?: unknown; notification?: { outcome?: unknown } } | null;
+      const word = (v: unknown) => (typeof v === 'string' ? v : null);
+      return { status: res.status, code: word(answer?.error), outcome: word(answer?.notification?.outcome) };
+    },
+    close: () => {
+      ownClosures.mark(noticeIdOf(note));
+      note.close();
+    },
+    show: (title, options) => self.registration.showNotification(title, options as NotificationOptions),
+    open: openFromNotification,
+  };
+  event.waitUntil(handleClick({ action: event.action, title: note.title, data: note.data }, ports, actionGuard));
+});
+
+// Swept away by hand: tell the server, so it does not chase it on this device. Best effort.
+self.addEventListener('notificationclose', (event) => {
+  const id = closedByHand(event.notification.data, ownClosures);
+  if (!id) return;
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'Homewick', {
-      body: payload.body ?? '',
-      // Full-bleed tile: Android crops the large icon to a circle, which the rounded home-screen tile does not survive well.
-      icon: '/icons/notification-192.png',
-      badge: '/icons/badge-96.png',
-      // One system notification per Homewick notification: a re-delivery replaces rather than stacks.
-      tag: data.id ? `homewick-${data.id}` : undefined,
-      lang: 'en-GB',
-      data,
-    }),
+    fetch(CLOSED_PATH, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }) }).catch(() => undefined),
   );
 });
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const data = (event.notification.data ?? {}) as Partial<NotificationData>;
-  event.waitUntil(openFromNotification(data.url ?? '/', data.id ?? null));
-});
-
 async function openFromNotification(rawUrl: string, notificationId: string | null): Promise<void> {
-  // Only ever open our own pages, whatever the payload says.
-  let target = new URL('/', self.location.origin);
-  try {
-    const candidate = new URL(rawUrl, self.location.origin);
-    if (candidate.origin === self.location.origin) target = candidate;
-  } catch {
-    /* keep the home page */
-  }
-  const path = target.pathname + target.search + target.hash;
+  const { path, href } = resolveTarget(rawUrl, self.location.origin);
 
   const markRead = notificationId
-    ? fetch('/api/notifications/read', {
+    ? fetch(READ_PATH, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -175,11 +234,12 @@ async function openFromNotification(rawUrl: string, notificationId: string | nul
     } catch {
       /* focusing can be refused; still tell the page where to go */
     }
-    // The page routes in place (no reload, nothing half-typed is lost).
+    // The page routes in place (no reload, nothing half-typed is lost). The id lets it show the notification's buttons.
     const message: NavigateMessage = { type: MSG_NAVIGATE, url: path, notificationId };
     client.postMessage(message);
   } else {
-    await self.clients.openWindow(target.href);
+    // A new window has no one to message: the id travels in the address, and the page takes it out again.
+    await self.clients.openWindow(withNotificationParam(href, notificationId));
   }
   await markRead;
 }

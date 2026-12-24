@@ -1,4 +1,5 @@
 import type { HomewickModule } from '../../core/types.js';
+import { notFound } from '../../core/util.js';
 import { commonMigrations, createCtx } from './common.js';
 import { contactsMigrations, registerContacts } from './contacts.js';
 import { inventoryMigrations, registerInventory } from './inventory.js';
@@ -77,6 +78,18 @@ const mod: HomewickModule = {
       ...projects.agenda(from, to),
       ...moving.agenda(from, to),
     ]);
+    // Buttons on reminders: "Done" for an upkeep job and a moving step that are close. Nothing for warranties, contracts,
+    // the mortgage, projects or readings, which are settled by something other than one tap.
+    const tapped = (item: { id: string }) => (item.id.startsWith('job:') ? maintenance.agendaActions : item.id.startsWith('move-step:') ? moving.agendaActions : null);
+    app.registry.agendaActions('house', {
+      actions: (item, memberId) => tapped(item)?.actions(item, memberId) ?? [],
+      route: (item) => tapped(item)?.route(item) ?? '/api/house',
+      act(req, item, action) {
+        const handler = tapped(item);
+        if (!handler) throw notFound('That is no longer waiting');
+        return handler.act(req, item, action);
+      },
+    });
     app.registry.costs('house', () => [...mortgage.costs(), ...utilities.costs(), ...maintenance.costs(), ...projects.costs()]);
   },
 };

@@ -5,6 +5,9 @@ import clsx from 'clsx';
 import type { BinCollection, IsoDate } from '@homewick/shared';
 import { COLLECTED_BY_HOUR, nextBins } from '../bins';
 import { useHour } from '../time';
+import { showNotice } from '../kiosk';
+import { PutOutControl } from '../../home/PutOutControl';
+import type { Collection } from '../../home/binsOut';
 import { CollectionNotes } from '../../home/CollectionNotes';
 
 /** The next bin collection as a slim strip, loud only when someone needs to do something about it. */
@@ -57,6 +60,7 @@ export function BinsPanel({ day, collections }: { day: IsoDate; collections: Bin
             </li>
           ))}
         </ul>
+        <PutOutControl collection={next as Collection} now={new Date(`${day}T12:00:00`)} by={null} variant="wall" onError={(_err, out) => showNotice(out ? 'Couldn’t mark the bins as put out — try again in a moment' : 'Couldn’t undo that — try again in a moment')} />
         {after && (
           <p className="wd-bins__after">
             Then {format(parseISO(after.date), 'EEE d MMM')}: {after.bins.map((b) => b.name).join(', ')}

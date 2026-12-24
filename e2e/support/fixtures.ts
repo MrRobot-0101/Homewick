@@ -18,6 +18,13 @@ export interface DeviceOptions {
   through?: Gateway;
   /** Let the app install its service worker, as it does in real use. Its own requests are then not seen by the guard below; the page's still are. */
   serviceWorker?: boolean;
+  /**
+   * Let the app's service worker run (it is blocked by default, because it answers requests out of sight of the guard
+   * below). The guard still covers it: see the note in the README.
+   */
+  serviceWorkers?: boolean;
+  /** Allow this device to show notifications (the browser's permission, as if the person had tapped Allow). */
+  notifications?: boolean;
 }
 
 interface Fixtures {
@@ -39,6 +46,8 @@ interface Options {
   expectedRefusals: string[];
   /** Let an admin restore a backup from Settings (see ServerOptions). */
   restoreInApp: boolean;
+  /** The server can be told to send today's chore reminders (support/serve.ts). Off for almost every test. */
+  reminders: boolean;
 }
 
 const local = (url: string, origins: string[]) => {
@@ -52,10 +61,11 @@ const local = (url: string, origins: string[]) => {
 
 export const test = base.extend<Fixtures & Options>({
   expectedRefusals: [[], { option: true }],
+  reminders: [false, { option: true }],
   restoreInApp: [false, { option: true }],
 
-  server: async ({ expectedRefusals, restoreInApp }, use) => {
-    const server = await startServer({ restoreInApp });
+  server: async ({ expectedRefusals, restoreInApp, reminders }, use) => {
+    const server = await startServer({ restoreInApp, reminders });
     try {
       await use(server);
       // The server must not have tried to reach the internet either (support/no-outbound.mjs refuses it and logs it),
@@ -90,11 +100,12 @@ export const test = base.extend<Fixtures & Options>({
         locale: 'en-GB',
         timezoneId: options.timezoneId ?? 'Europe/London',
         // The service worker would cache and answer requests out of sight of the guard below.
-        serviceWorkers: options.serviceWorker ? 'allow' : 'block',
+        serviceWorkers: (options.serviceWorker || options.serviceWorkers) ? 'allow' : 'block',
         hasTouch: options.touch ?? false,
         ...(options.portrait ? { viewport: { width: 1080, height: 1920 } } : {}),
       });
       opened.push(context);
+      if (options.notifications) await context.grantPermissions(['notifications'], { origin: server.url });
       // Only the test server may be reached. Anything else is recorded (the test then fails) and refused.
       const origins = [server.url, ...(options.through ? [options.through.url] : [])];
       if (options.serviceWorker) {

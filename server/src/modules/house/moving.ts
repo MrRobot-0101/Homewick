@@ -32,8 +32,10 @@ import type {
   SearchHit,
 } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
-import { badRequest, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
-import { ADULT, agendaItem, daysBetween, idParam, inRange, insertRow, jsonNumbers, tidyReminders, updateRow, zDate, zName, zReminders, zText, type HouseCtx } from './common.js';
+import type { FastifyRequest } from 'fastify';
+import type { AgendaActions } from '../../core/registry.js';
+import { addDays, badRequest, forbidden, httpError, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { ADULT, agendaItem, daysBetween, idParam, inRange, insertRow, isGrownUp, jsonNumbers, NEAR_DAYS, tidyReminders, updateRow, zDate, zName, zReminders, zText, type HouseCtx } from './common.js';
 import { keepDeleted, logActivity, removeFiles, removeFilesLater } from './platform.js';
 import type { ProjectsStore } from './projects.js';
 import type { SettingsStore } from './settings.js';
@@ -532,6 +534,8 @@ export interface MovingStore {
   /** The move under way (on or off), if any. */
   current(): MoveView | null;
   agenda(from: IsoDate, to: IsoDate): AgendaItem[];
+  /** The "Done" button on a reminder for a step that is due soon. */
+  agendaActions: AgendaActions;
   search(term: string): SearchHit[];
 }
 
@@ -887,11 +891,10 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
     return one(row.id);
   });
 
-  app.patch('/api/house/moving/:id/steps/:stepId', ADULT, async (req): Promise<MoveView> => {
-    const row = openRow(idParam(req));
-    const step = q.step.get(idParam(req, 'stepId'), row.id) as StepRow | undefined;
+  function patchStep(moveId: string, stepId: string, patch: z.infer<typeof stepPatch>): MoveView {
+    const row = openRow(moveId);
+    const step = q.step.get(stepId, row.id) as StepRow | undefined;
     if (!step) throw notFound('No such step');
-    const patch = parse(stepPatch, req.body);
     const cols: Record<string, string | number | null> = {};
     if (patch.title !== undefined) cols.title = patch.title;
     if (patch.notes !== undefined) cols.notes = patch.notes;
@@ -921,7 +924,32 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
     })();
     changed();
     return one(row.id);
-  });
+  }
+
+  app.patch('/api/house/moving/:id/steps/:stepId', ADULT, async (req): Promise<MoveView> => patchStep(idParam(req), idParam(req, 'stepId'), parse(stepPatch, req.body)));
+
+  /** A step that is not done, is due within a month, and still has the date the reminder was about. */
+  const tapStep = (item: AgendaItem): StepRow | null => {
+    if (!item.id.startsWith('move-step:')) return null;
+    const step = db.prepare('SELECT * FROM house_move_steps WHERE id = ?').get(item.id.slice('move-step:'.length)) as StepRow | undefined;
+    const move = step && (q.get.get(step.move_id) as MoveRow | undefined);
+    if (!step || !move || move.status !== 'active' || item.date > addDays(ctx.today(), NEAR_DAYS)) return null;
+    // Its date as the plan works it out now (some follow the move's own dates), which must still be the one the reminder named.
+    return stepsOf(toMove(move)).some((s) => s.id === step.id && !s.done && s.dueDate === item.date) ? step : null;
+  };
+  const agendaActions: AgendaActions = {
+    actions: (item, memberId) => (isGrownUp(ctx, memberId) && tapStep(item) ? ['done'] : []),
+    route: () => '/api/house/moving/x/steps/x',
+    act(req: FastifyRequest, item, action) {
+      if (action !== 'done') throw badRequest('That cannot be done from here');
+      if (req.auth?.role !== 'admin' && req.auth?.role !== 'adult') throw forbidden('Only a grown-up can do that');
+      const step = tapStep(item);
+      if (!step) throw notFound('That is no longer waiting');
+      // The same code as ticking it in the app. Ticking twice leaves it ticked, and a date that has since moved is not this one.
+      return patchStep(step.move_id, step.id, { done: true });
+    },
+  };
+
 
   app.delete('/api/house/moving/:id/steps/:stepId', ADULT, async (req): Promise<MoveView> => {
     const row = openRow(idParam(req));
@@ -1030,5 +1058,5 @@ export function registerMoving(ctx: HouseCtx, d: { settings: SettingsStore; proj
     return out;
   }
 
-  return { current: () => (currentRow() ? view(currentRow()!) : null), agenda, search };
+  return { current: () => (currentRow() ? view(currentRow()!) : null), agenda, agendaActions, search };
 }

@@ -21,6 +21,8 @@ export const API_NEVER_CACHED: RegExp[] = [
   /^\/api\/auth\//,
   /^\/api\/assistant\/(?!(status|prefs)$)/,
   /^\/api\/push\//,
+  // One notification, for the bar shown when it is tapped: it says whether it has been dealt with, so it is never out of date.
+  /^\/api\/notifications\/item\//,
   /^\/api\/health$/,
   /^\/api\/attachments\/[^/]+\/(file|thumb)$/,
   /^\/api\/medicines(\/|$)/,

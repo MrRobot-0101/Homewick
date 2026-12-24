@@ -1140,7 +1140,8 @@ export function createLocationEngine(app: FastifyInstance) {
     for (const nudge of nudges) {
       q.putLeaveSent.run(nudge.key, now.toISOString());
       try {
-        await notify.send({ kind: 'event', ...leaveMessage(nudge), memberIds: [nudge.memberId], pref: 'leaveNowReminders', dedupeKey: nudge.key });
+        // Once the event has started there is nothing left to leave for.
+        await notify.send({ kind: 'event', ...leaveMessage(nudge), memberIds: [nudge.memberId], pref: 'leaveNowReminders', dedupeKey: nudge.key, expiresAt: nudge.start });
       } catch (err) {
         app.log.warn({ err, key: nudge.key }, 'time-to-leave nudge could not be sent');
       }

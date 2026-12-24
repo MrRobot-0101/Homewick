@@ -116,6 +116,58 @@ coming up from the other areas.
   about new versions. If one says yes, admins see a card here when a new version
   or a security fix is out. Closing the card hides it for you until the next one.
 
+## Notifications: buttons, and tidying up after themselves
+
+**They go away when the thing is done.** If you tick the chore, put the bins
+out, log the dose or feed the pet in the app (or someone else does, or it is
+done on the wall display), the reminder for it goes. It does not matter how it
+was done: you never have to tap the notification to get rid of it. A reminder
+also goes when what it was about is deleted, moved, handed to someone else, or
+the day has passed. Everything also stays in the **bell**; a reminder that has
+been dealt with is shown there quietly as "Done by Sam" or "No longer needed".
+
+**Some have a button.** Only where one tap can only mean one thing:
+
+- **Chores:** the 4pm nudge when you have exactly one chore that day has **Done**.
+  When you have several there is no button; it goes once all of yours are done.
+- **Bins:** the evening reminder has **Done** (the bins are out). It is also in
+  the app: a **Put out** button on the Today bins card and on the wall display.
+  Anyone, children included, can press it, for today's or tomorrow's collection.
+- **Jobs on a list:** "Kate gave you a job" and the reminder for a job with a
+  date have **Done**, for the person the job is for.
+- **Medicines:** **Taken** appears only when exactly one medicine is waiting at
+  that time, only on the day, and only if you may log it. If several are waiting
+  there is no button, because one tap could not say which. Open Homewick instead.
+- **Pets:** **Fed** for a meal, **Given** for a dose that has a time or is due
+  today, for anyone who may tick it (children only where the pet allows it).
+  There is no button when the dose needs a quantity, and never one on a wall display.
+- **Grown-ups only:** **Renewed** on a renewal that is within 30 days or
+  overdue, and **Done** on a vehicle date, a house upkeep job or a moving step
+  that is due.
+
+Everything else (events, meals, wishlists, trips, money, smart home, device
+requests, backups and so on) has no button: tapping it opens the right page.
+Pressing a button does exactly what the same button in the app does, with the
+same checks, as the person who pressed it. A button on an old notification does
+nothing to a different day: it says so and opens Homewick.
+
+**Switching buttons off.** **Settings → Notifications → Buttons on
+notifications.** Anyone holding your phone can press a button, so you may
+prefer not to have them on a phone that is left lying about, or you may just
+want notifications that only open the app. Reminders still tidy themselves up,
+and the same buttons are always available in the app.
+
+**iPhone and iPad** do not show buttons on notifications. Tap the notification
+instead: Homewick opens with a small bar at the top with the same button (or
+"Already done by Sam" if someone got there first). An iPhone also cannot have a
+notification taken away quietly from afar, so one that was dealt with elsewhere
+is cleared when you next open Homewick, or when the next notification arrives.
+
+**Another phone with Homewick closed** takes a moment to clear a reminder dealt
+with elsewhere. If it was the only Homewick notification showing, it may be
+replaced by a quiet note, "Done by Sam", rather than disappearing, and that note
+goes the next time Homewick is opened or another notification arrives.
+
 ## No signal? Changes wait on your phone
 
 The installed app (and the wall display) keeps working without a
@@ -360,8 +412,10 @@ your pharmacist or doctor.
   **can log their own doses** on the child's Medicines page.
 - **Reminders** go to the person and the grown-ups who look after them when a
   dose is due, and once more if it hasn't been logged after 30 minutes (you
-  can change this). Then Homewick stops asking. They say "Time for Sam's
-  medicine" unless **Show medicine names in notifications** is on. Switch
+  can change this). Then Homewick stops asking. A reminder goes once the dose
+  is logged, whoever logs it. With exactly one medicine waiting it has a
+  **Taken** button (see [Notifications](#notifications-buttons-and-tidying-up-after-themselves)).
+  They say "Time for Sam's medicine" unless **Show medicine names in notifications** is on. Switch
   them off under **Settings → Notifications → Medicines**.
 - **Stock:** enter how many doses are left and when to say it's running low.
   You're told once; **Refill** adds what you picked up.

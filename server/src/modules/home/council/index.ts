@@ -50,6 +50,7 @@ import type {
 import { backupDirFor } from '../../../core/backup.js';
 import { repoRoot } from '../../../core/config.js';
 import { dataFetch } from '../../../core/data-proxy.js';
+import { handleSubject } from '../../../core/notification-subjects.js';
 import type { Migration } from '../../../core/types.js';
 import { addDays, badRequest, httpError, localDate, notFound, parse, zonedToUtc } from '../../../core/util.js';
 import type { BinsInternals } from '../bins.js';
@@ -516,6 +517,20 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
     if (alert) alertAdmins(r, day);
   }
 
+  /**
+   * "Bin days haven't updated" ends at the next fetch that works, or when the council is disconnected. No button: what
+   * is wrong needs a look in Settings. A success clears `alerted`; a failure never does.
+   */
+  handleSubject(app, 'council', {
+    topics: ['bins'],
+    state(_about, memberId) {
+      if (app.listMembers().find((m) => m.id === memberId)?.role !== 'admin') return { open: false, how: 'gone' };
+      const r = row();
+      if (!r) return { open: false, how: 'gone' };
+      return r.alerted === 1 ? { open: true } : { open: false, how: 'done' };
+    },
+  });
+
   /** One nudge to the people who can do something about it. Never throws. */
   function alertAdmins(r: Row, day: IsoDate): void {
     try {
@@ -531,6 +546,7 @@ export function registerCouncil(app: FastifyInstance, bins: BinsInternals): Coun
         url: '/settings/bins',
         memberIds: admins,
         dedupeKey: `council-bins-failing:${r.council_id}:${day}`,
+        about: { type: 'council', id: 'council' },
       });
       Promise.resolve(sent).catch((err) => app.log.warn({ err }, 'council bins notification failed'));
     } catch (err) {

@@ -200,6 +200,8 @@ export function storageQuota(app: FastifyInstance): StorageQuota {
           memberIds: admins,
           // Once for each limit: raising it (or setting it again) can warn again later.
           dedupeKey: `storage-warning-${quota}`,
+          // Ends once the house is below the warning level again (see the handler in index.ts).
+          about: { type: 'storage', id: 'quota' },
         })
         .catch((err: unknown) => app.log.error({ err }, 'storage: could not send the warning'));
     },
