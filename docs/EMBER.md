@@ -4,6 +4,8 @@ Ember is Homewick's household helper. It answers routine questions straight from
 use an AI provider you choose for everything else. This guide is for the household admin; everything
 here is in **Settings → Ember AI**.
 
+**Free:** built-in answers and basic briefings, with no AI provider needed. **Self-hosted Plus:** AI chat, advanced actions and your choice of cloud or local model; any provider usage costs are separate. **Homewick Cloud:** managed Ember with an allowance, no personal API keys; new Cloud purchases are not open. The provider setup below is for self-hosted Plus, not Free or Cloud.
+
 - [Switching Ember on: the privacy note](#switching-ember-on-the-privacy-note)
 - [Quick setup](#quick-setup)
 - [AI providers](#ai-providers)
@@ -54,7 +56,7 @@ new one. A typo fix does not need a new version.
 ## Quick setup
 
 0. **Switch Ember on** and agree to the privacy note (above).
-1. **Settings → Ember AI → AI providers → Add a provider.** Pick one, paste its API key (or the
+1. **With self-hosted Plus:** go to **Settings → Ember AI → AI providers → Add a provider.** Pick one, paste its API key (or the
    address of a model on your network), and add the models you want with their prices.
 2. **Models and routing:** choose an *everyday model* (small and inexpensive) and, if you like, an
    *advanced model* for planning and longer requests.
@@ -66,6 +68,8 @@ tomorrow or this week, what's on the shopping and to-do lists, bin days and the 
 evening briefings work too.
 
 ## AI providers
+
+This section requires self-hosted Plus. On Cloud, see [managed Ember](#homewick-cloud-managed-ember); on Free the built-in answers and basic briefings work without a provider.
 
 | Provider | Where it runs | Needs | Notes |
 |---|---|---|---|
