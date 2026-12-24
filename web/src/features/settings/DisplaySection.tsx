@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { ArrowDown, ArrowUp, ExternalLink, Link2, ListChecks, Monitor, Moon, Plus, Settings2, Sun, Trash2, Tv } from 'lucide-react';
-import { areasForPlace, PALETTES, planPanels, type DisplayDeviceConfig, type DisplayLink, type DisplayPanel, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
+import { areasForPlace, PALETTES, planPanels, type DisplayDeviceConfig, type DisplayLink, type DisplaySeasonal, type DisplayPanel, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type List, type ModuleKey, type PaletteId, type SettingsPatch } from '@homewick/shared';
 import { api, apiRequest } from '../../lib/api';
 import { useUpdateSettings } from '../../lib/hooks';
 import { DISPLAY_AREAS, useModuleEnabled } from '../../shell/areas';
@@ -18,12 +18,15 @@ import { PLACE_NAMES, PlaceChoice, seenOnDisplay } from './DisplayPlace';
 import { PairDialog } from './TrustedDevicesSection';
 import { withParentPin, withParentPinIfAsked } from '../auth/ParentPin';
 import { DayLayoutsPanel } from './DayLayouts';
+import { SeasonModeSelect, SeasonMovementSwitch, SeasonalPanel } from './SeasonalPanel';
 import { ALL_PANELS, LayoutChoice, LayoutsPanel, panelInfo, SchedulePanel, useDisplayLayouts } from './WallLayouts';
 
 /** Wall display: pairing screens, and what they show. */
 export function DisplaySection() {
   const settings = useSettingsQuery();
   const dayLayouts = useDisplayAutosave();
+  const seasonal = useDisplayAutosave('seasonal');
+  const links = useDisplayLinks().data;
   return (
     <>
       <div className="set-preview">
@@ -46,6 +49,7 @@ export function DisplaySection() {
       ) : (
         <>
           <LookForm display={settings.data.display} householdPalette={settings.data.appearance?.palette ?? 'woodland'} />
+          <SeasonalPanel settings={settings.data} {...seasonal} displayByDate={links?.some((l) => l.config?.seasonal?.mode === 'automatic') === true} />
           <LayoutsPanel display={settings.data.display} />
           <SchedulePanel display={settings.data.display} />
           <DayLayoutsPanel settings={settings.data} {...dayLayouts} />
@@ -58,9 +62,11 @@ export function DisplaySection() {
 
 /* ───────── Paired displays ───────── */
 
+const useDisplayLinks = () => useQuery({ queryKey: ['settings', 'display-links'], queryFn: () => api.get<DisplayLink[]>('/api/auth/display-links') });
+
 function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
   const qc = useQueryClient();
-  const links = useQuery({ queryKey: ['settings', 'display-links'], queryFn: () => api.get<DisplayLink[]>('/api/auth/display-links') });
+  const links = useDisplayLinks();
   const layouts = useDisplayLayouts();
   const enabled = useModuleEnabled();
   const layoutName = (id: string | null | undefined) => (id ? layouts.data?.find((l) => l.id === id)?.name : undefined);
@@ -128,7 +134,7 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
                     ) : (
                       link.config?.panels && <span className="set-meta">Its own panels</span>
                     )}
-                    {link.config && (link.config.panels || link.config.layoutId || link.config.areas || !link.config.allowTicks || !link.config.allowStepUp || link.config.palette || link.config.theme) && <span className="set-meta">Own set-up</span>}
+                    {link.config && (link.config.panels || link.config.layoutId || link.config.areas || !link.config.allowTicks || !link.config.allowStepUp || link.config.palette || link.config.theme || link.config.seasonal) && <span className="set-meta">Own set-up</span>}
                   </div>
                   {link.areas && <p className="set-row__sees">Can see: {seenOnDisplay(link.areas, enabled)}.</p>}
                 </div>
@@ -157,9 +163,9 @@ function DisplayLinks({ household }: { household: DisplayPanel[] | null }) {
 
 /* ───────── Saving display settings as you go ───────── */
 
-function useDisplayAutosave() {
+function useDisplayAutosave(queue?: string) {
   const qc = useQueryClient();
-  const update = useUpdateSettings();
+  const update = useUpdateSettings(queue);
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const timer = useRef<number>();
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -301,6 +307,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
   const householdLook = { palette: settings?.display.palette ?? settings?.appearance?.palette ?? 'woodland', theme: settings?.display.theme ?? 'auto' };
   const [palette, setPalette] = useState<PaletteId | null>(start.palette);
   const [theme, setTheme] = useState<DisplaySettings['theme'] | null>(start.theme);
+  const [seasonal, setSeasonal] = useState<DisplaySeasonal | null>(start.seasonal ?? null);
   const [name, setName] = useState(link.name);
   const [panels, setPanels] = useState<DisplayPanel[] | null>(start.panels);
   // '' = the household default (with its times of day), 'own' = this screen's own panel list, else a saved layout.
@@ -322,7 +329,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
       withParentPinIfAsked({ title: `Show more on ${name.trim()}?`, body: 'Anyone near this screen can see the areas you added, and whatever its panels show.', confirmLabel: 'Save' }, (parentPin) =>
         api.patch<DisplayLink>(`/api/auth/display-links/${link.id}`, {
           name: name.trim(),
-          config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, place: areas ? null : place, allowTicks, allowStepUp, palette, theme },
+          config: { panels: layout === 'own' ? (panels ?? [...household]) : null, layoutId: layout === '' || layout === 'own' ? null : layout, areas, place: areas ? null : place, allowTicks, allowStepUp, palette, theme, seasonal },
           ...(parentPin ? { parentPin } : {}),
         }),
       ),
@@ -382,6 +389,19 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
             <FormGroup label="Colours">
               <PalettePicker compact label={`Colours for ${link.name}`} value={palette ?? householdLook.palette} onChange={setPalette} />
             </FormGroup>
+          </div>
+        )}
+        <Switch
+          checked={seasonal === null}
+          onChange={(v) => setSeasonal(v ? null : { mode: settings?.display.seasonal?.mode ?? 'off', movement: settings?.display.seasonal?.movement === true })}
+          label="Same seasonal appearance as the other displays"
+        />
+        {seasonal !== null && (
+          <div className="set-display-look">
+            <Field label="Seasonal artwork" hint={seasonal.mode === 'automatic' ? 'Shows the ones ticked under Seasonal appearance.' : undefined}>
+              <SeasonModeSelect value={seasonal.mode} onChange={(mode) => setSeasonal({ ...seasonal, mode })} />
+            </Field>
+            {seasonal.mode !== 'off' && <SeasonMovementSwitch checked={seasonal.movement} onChange={(movement) => setSeasonal({ ...seasonal, movement })} />}
           </div>
         )}
         <FormGroup label="Where is this screen?" hint={`It can see: ${seenOnDisplay(sees, enabled)}.`}>

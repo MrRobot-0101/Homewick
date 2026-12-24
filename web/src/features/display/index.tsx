@@ -21,7 +21,9 @@ import {
   DEFAULT_PALETTE,
   HOUSEHOLD_LAYOUT_ID,
   isPaletteId,
+  isSeasonTheme,
   planLayouts,
+  seasonToShow,
   widgetAllowed,
   widgetForPanel,
   type AgendaItem,
@@ -95,6 +97,7 @@ import { SuggestionsPanel } from './panels/Suggestions';
 import { TodayPanel } from './panels/Today';
 import { UpcomingPanel } from './panels/Upcoming';
 import { WeatherDays, WeatherNow, WeatherPanel } from './panels/Weather';
+import { SeasonLayer } from './season/SeasonLayer';
 import { displayableForecast } from '../home/weatherAge';
 import './display.css';
 
@@ -462,7 +465,10 @@ function DisplayShell() {
   const lastUpdate = useLastUpdate();
   const delayed = useCalendarDelay(offline);
   const fmtTime = useTimeFormatter(settings?.timezone);
-  useToday(); // an update from before midnight needs its day
+  const today = useToday(); // an update from before midnight needs its day, and a season starts at midnight
+  // Artwork behind the panels, worked out here from the date. Settings shows one with `/display?season=<theme>`.
+  const seasonTried = preview ? params.get('season') : null;
+  const season = isSeasonTheme(seasonTried) ? seasonTried : seasonToShow(display?.seasonal, today, { region: settings?.bankHolidayRegion, country: settings?.country });
   // The last successful update is on a tap (a quiet corner target) and on the "i" key, for a screen without touch.
   const updateText = updateSummary(delayed, lastUpdate, offline, fmtTime, settings?.timezone);
   const showUpdate = useCallback(() => showNotice(updateText, 6000), [updateText]);
@@ -476,6 +482,7 @@ function DisplayShell() {
   // The red dot also covers a calendar that has not been read for a while although the server answers.
   const calendarOld = useClock((m) => delayed !== null && calendarOverdue(m - delayed, quiet));
   const warning = offline ? `Offline, showing the last update. ${updateText}` : calendarOld ? updateText : '';
+  const artwork = season && !resting ? <SeasonLayer theme={season} movement={display?.seasonal?.movement === true} night={night} stale={warning !== ''} preview={preview} /> : null;
   const notice = useNotice();
   const fullscreen = useFullscreen();
 
@@ -500,6 +507,7 @@ function DisplayShell() {
             </Link>
           </header>
         )}
+        {mode === 'compact' && artwork}
         {/* Compact (a phone): the board is one scrolling column, so keyboard users need to be able to focus it to scroll. */}
         <main
           className="wd-stage"
@@ -508,6 +516,7 @@ function DisplayShell() {
           aria-label={mode === 'compact' ? (preview ? 'Wall display preview' : 'Wall display') : undefined}
         >
           <h1 className="sr-only">{status.householdName}: wall display</h1>
+          {mode !== 'compact' && artwork}
           <Board settings={settings} settled={settled && (layout !== null || !display?.layout)} mode={mode} layout={layout} />
         </main>
         <div className="wd-dim" aria-hidden />

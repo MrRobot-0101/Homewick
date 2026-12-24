@@ -16,6 +16,7 @@ import type { EmberPendingAction, EmberStatus } from './ember.js';
  */
 
 import type { AppearanceChoice, HouseholdAppearance, PaletteId } from './palettes.js';
+import type { DisplaySeasonal, SeasonalAppearance } from './seasons.js';
 import type { DayLayouts, DisplayLayoutPlan, DisplayPlace, DisplayScheduleEntry, PanelSizes, WidgetSize } from './widgets.js';
 
 export type ID = string;
@@ -322,6 +323,8 @@ export interface DisplayDeviceConfig {
   palette: PaletteId | null;
   /** Light, dark, or "auto" (dark at night). Null = the household's wall-display setting. */
   theme: DisplaySettings['theme'] | null;
+  /** This display's own seasonal appearance. Null or missing = the household's. */
+  seasonal?: DisplaySeasonal | null;
 }
 
 /** GET /api/auth/display (display sessions): which display this is and what it may do. */
@@ -423,6 +426,8 @@ export interface DisplaySettings {
   photoMovement?: boolean;
   /** A paired display during the night hours: "board" = the dimmed board, "clock" = a dim clock on black (a touch shows the board). Missing: "board". */
   nightView?: 'board' | 'clock';
+  /** Artwork behind the panels at certain times of year. For a wall display's own session: what it uses. Missing: off. */
+  seasonal?: SeasonalAppearance;
   /** Panels shown, in order top to bottom: the household default layout. */
   panels: DisplayPanel[];
   /** Sizes for the household default layout's panels (medium where not listed). Missing in older settings: all medium. */
@@ -2239,6 +2244,7 @@ export * from './palettes.js';
 export * from './a11y.js';
 export * from './offline.js';
 export * from './widgets.js';
+export * from './seasons.js';
 export * from './ember.js';
 export * from './ember-disclaimer.js';
 export * from './licence.js';

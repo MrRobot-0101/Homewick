@@ -1364,6 +1364,8 @@ export function registerAuth(app: FastifyInstance): void {
       // Unknown values are cleaned to null ("follow the household") by cleanDisplayConfig.
       palette: z.string().max(40).nullable(),
       theme: z.string().max(10).nullable(),
+      // Checked by cleanDisplayConfig, which reads anything unknown as "follow the household".
+      seasonal: z.object({ mode: z.string().max(40), movement: z.boolean() }).nullable(),
     })
     .partial();
 

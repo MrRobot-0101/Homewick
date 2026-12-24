@@ -62,7 +62,7 @@ Free requires no account or subscription. Plus is a one-off licence for UK custo
 - **Household:** photo albums and memories, weather, manual bin schedules, basic renewal reminders, saved places and optional family location sharing, manual offers and memberships.
 - **Discover and Plan my day:** basic suggestions and plans using places, calendars and the weather. Automated events, deal and price feeds are Plus features.
 - **Medicines:** personal dose tracking, stock and reminders, with privacy controls. Not medical advice.
-- **Display and Ember:** one paired wall display, themes, custom dashboard layouts, rule-based daily briefings and built-in answers without an AI provider.
+- **Display and Ember:** one paired wall display, themes, seasonal appearance, custom dashboard layouts, rule-based daily briefings and built-in answers without an AI provider.
 - **Privacy and control:** family roles, parental safeguards, supported offline actions, essential notifications, backups, restoration and data export.
 
 ### Unlocked with self-hosted Plus

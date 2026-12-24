@@ -1,0 +1,106 @@
+/*
+ * Seasonal appearance (Settings → Wall display). Artwork behind the panels; see SeasonLayer.tsx.
+ *
+ * Every theme has a small set of its own colours, for the light and the dark board:
+ *   --sn-0 to --sn-3  the pieces, in turn       --sn-hill, --sn-hill-2  the ground, near and far
+ *   --sn-line         strings, stems, outlines  --sn-wash               a tint over the board's own background
+ *   --sn-light, --sn-centre, --sn-leaf  details
+ * The board's palette stays as it is, and so do the panels.
+ */
+.wd-season {
+  /* Behind everything in the stage, which is what this is stacked in, and a little larger, as the stage shifts. */
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+/* The tint, from the top and from the bottom. By opacity and not color-mix(), which older wall tablets lack. */
+.wd-season::before, .wd-season::after { content: ''; position: absolute; left: 0; right: 0; z-index: -1; height: 40%; }
+.wd-season::before { top: 0; background: linear-gradient(to bottom, var(--sn-wash), transparent); opacity: 0.3; }
+.wd-season::after { bottom: 0; background: linear-gradient(to top, var(--sn-wash), transparent); opacity: 0.4; }
+/* There the board scrolls in the stage, so the artwork is outside it and stays where it is. */
+.wd--compact .wd-season { inset: var(--chrome) 0 0; }
+/* The night clock is a clock on black, and nothing else. */
+.wd--resting .wd-season { display: none; }
+
+/* The height of the board's own margin, to scale: 44 of the drawing's units are --pad. It repeats to both sides from the middle. */
+.wd-season__garland { position: absolute; top: 8px; left: 50%; width: calc(var(--pad) * 640 / 44); height: var(--pad); overflow: visible; transform: translateX(-50%); }
+.wd-season__ground { position: absolute; bottom: 0; left: 0; display: block; width: 100%; height: calc(var(--u) * 22 + 8px); }
+.wd--compact .wd-season__garland { top: 0; }
+
+.wd-season__c0 { color: var(--sn-0); }
+.wd-season__c1 { color: var(--sn-1); }
+.wd-season__c2 { color: var(--sn-2); }
+.wd-season__c3 { color: var(--sn-3); }
+
+/* ───────── Colours ───────── */
+
+.wd-season { --sn-line: #6b6257; --sn-light: #fffaf0; --sn-centre: #e8b23a; --sn-leaf: #6f9a5b; }
+:root[data-theme='dark'] .wd-season { --sn-line: #8d857a; --sn-light: #efe6d6; --sn-centre: #d9a43a; --sn-leaf: #66875a; }
+
+.wd-season--christmas { --sn-0: #c0392f; --sn-1: #e0a72e; --sn-2: #3f8a5b; --sn-3: #3c76ab; --sn-hill: #eaf2f6; --sn-hill-2: #d2e2eb; --sn-wash: #bed6e4; }
+:root[data-theme='dark'] .wd-season--christmas { --sn-0: #d9594d; --sn-1: #e3b248; --sn-2: #57a274; --sn-3: #5b95c9; --sn-hill: #374650; --sn-hill-2: #2a3741; --sn-wash: #35566b; }
+.wd-season--winter { --sn-0: #6ea6c8; --sn-1: #8fb9d3; --sn-2: #6ea6c8; --sn-3: #8fb9d3; --sn-hill: #eaf2f6; --sn-hill-2: #d2e2eb; --sn-wash: #bed6e4; }
+:root[data-theme='dark'] .wd-season--winter { --sn-0: #8fbbd6; --sn-1: #6f9cb8; --sn-2: #8fbbd6; --sn-3: #6f9cb8; --sn-hill: #374650; --sn-hill-2: #2a3741; --sn-wash: #35566b; }
+.wd-season--new-year { --sn-0: #d39a26; --sn-1: #7a6bb0; --sn-2: #c9a24c; --sn-3: #4c86b8; --sn-hill: #dedcea; --sn-hill-2: #ebe9f3; --sn-wash: #d2cde9; }
+:root[data-theme='dark'] .wd-season--new-year { --sn-0: #e3b248; --sn-1: #9d8fd0; --sn-2: #d9bd78; --sn-3: #6fa5d3; --sn-hill: #2d2b3d; --sn-hill-2: #24222f; --sn-wash: #4a4178; }
+.wd-season--spring { --sn-0: #e3a0b4; --sn-1: #7fae62; --sn-2: #ecc257; --sn-3: #a792cf; --sn-hill: #d1e3c0; --sn-hill-2: #e2eed7; --sn-wash: #cfe3b4; }
+:root[data-theme='dark'] .wd-season--spring { --sn-0: #c98a9d; --sn-1: #7da166; --sn-2: #cfae5a; --sn-3: #9485b8; --sn-hill: #33472c; --sn-hill-2: #283822; --sn-wash: #46643a; }
+.wd-season--easter { --sn-0: #8fb7dc; --sn-1: #ecc257; --sn-2: #e3a0b4; --sn-3: #a792cf; --sn-hill: #d1e3c0; --sn-hill-2: #e2eed7; --sn-wash: #f0dfa0; }
+:root[data-theme='dark'] .wd-season--easter { --sn-0: #7499ba; --sn-1: #cfae5a; --sn-2: #c98a9d; --sn-3: #9485b8; --sn-hill: #33472c; --sn-hill-2: #283822; --sn-wash: #6a5c2c; }
+.wd-season--summer { --sn-0: #dd6b4d; --sn-1: #eab53f; --sn-2: #4a9fb5; --sn-3: #f3e3c2; --sn-hill: #c5e3ea; --sn-hill-2: #dceff3; --sn-wash: #a8dbe6; }
+:root[data-theme='dark'] .wd-season--summer { --sn-0: #c9684e; --sn-1: #cfa348; --sn-2: #4f93a5; --sn-3: #cdbd9c; --sn-hill: #204852; --sn-hill-2: #1d3f49; --sn-wash: #235766; }
+.wd-season--autumn { --sn-0: #c8622d; --sn-1: #dda032; --sn-2: #a9462f; --sn-3: #b98a3c; --sn-hill: #ebdbc2; --sn-hill-2: #f4e9d8; --sn-wash: #eecc9a; }
+:root[data-theme='dark'] .wd-season--autumn { --sn-0: #c4713f; --sn-1: #cf9c42; --sn-2: #a5563f; --sn-3: #a9854a; --sn-hill: #46361f; --sn-hill-2: #372b1a; --sn-wash: #6b4722; }
+.wd-season--halloween { --sn-0: #584a72; --sn-1: #df7a26; --sn-2: #584a72; --sn-3: #df7a26; --sn-hill: #e2dae8; --sn-hill-2: #eee9f2; --sn-wash: #efcba7; }
+:root[data-theme='dark'] .wd-season--halloween { --sn-0: #9582b8; --sn-1: #d9812f; --sn-2: #9582b8; --sn-3: #d9812f; --sn-hill: #2e2639; --sn-hill-2: #241e2d; --sn-wash: #5a3a66; }
+.wd-season--bonfire { --sn-0: #d9542b; --sn-1: #e58a2c; --sn-2: #5c79b5; --sn-3: #b0508a; --sn-hill: #e0dce5; --sn-hill-2: #ece9ef; --sn-wash: #f3caa6; }
+:root[data-theme='dark'] .wd-season--bonfire { --sn-0: #e0704a; --sn-1: #e59a48; --sn-2: #7f9bd1; --sn-3: #c56fa3; --sn-hill: #2c2733; --sn-hill-2: #221e28; --sn-wash: #6b3a22; }
+.wd-season--valentines { --sn-0: #cf5a70; --sn-1: #e59aaa; --sn-2: #b8405a; --sn-3: #e59aaa; --sn-wash: #f2c7cf; }
+:root[data-theme='dark'] .wd-season--valentines { --sn-0: #cf6a7e; --sn-1: #b98290; --sn-2: #c25a70; --sn-3: #b98290; --sn-wash: #6b2f3d; }
+.wd-season--st-davids { --sn-0: #ecc02f; --sn-1: #f0d060; --sn-2: #ecc02f; --sn-3: #f0d060; --sn-centre: #e08a24; --sn-wash: #f0df9a; }
+:root[data-theme='dark'] .wd-season--st-davids { --sn-0: #d9b440; --sn-1: #c9ab54; --sn-2: #d9b440; --sn-3: #c9ab54; --sn-centre: #c97f2c; --sn-wash: #5e5120; }
+.wd-season--st-patricks { --sn-0: #3f8f58; --sn-1: #69a86f; --sn-2: #3f8f58; --sn-3: #69a86f; --sn-wash: #b6dab6; }
+:root[data-theme='dark'] .wd-season--st-patricks { --sn-0: #5da873; --sn-1: #4b8a5e; --sn-2: #5da873; --sn-3: #4b8a5e; --sn-wash: #28502f; }
+.wd-season--st-georges { --sn-0: #bf3a3a; --sn-1: #d46a62; --sn-2: #bf3a3a; --sn-3: #d46a62; --sn-wash: #f0c6c0; }
+:root[data-theme='dark'] .wd-season--st-georges { --sn-0: #cc5c56; --sn-1: #b0605a; --sn-2: #cc5c56; --sn-3: #b0605a; --sn-wash: #5e2b2b; }
+.wd-season--st-andrews { --sn-0: #7e5fae; --sn-1: #9a7fc2; --sn-2: #7e5fae; --sn-3: #9a7fc2; --sn-wash: #c6d0eb; }
+:root[data-theme='dark'] .wd-season--st-andrews { --sn-0: #9d83c9; --sn-1: #8570ab; --sn-2: #9d83c9; --sn-3: #8570ab; --sn-wash: #2c3d66; }
+
+/* ───────── Movement ───────── */
+
+/* At most ten pieces, once, by transform alone; SeasonLayer takes them off the page again. */
+.wd-drift { position: absolute; inset: 0; }
+.wd-drift > i {
+  position: absolute;
+  top: 0;
+  width: 1em;
+  height: 1em;
+  background: var(--sn-drift);
+  opacity: 0.8;
+  /* Out of sight above the board until its turn, and below it afterwards. */
+  animation-name: wd-drift-fall;
+  animation-fill-mode: both;
+}
+.wd-drift--snow { --sn-drift: #a9c4d4; }
+:root[data-theme='dark'] .wd-drift--snow { --sn-drift: #c9d6de; }
+.wd-drift--snow > i { border-radius: 50%; }
+.wd-drift--petal { --sn-drift: var(--sn-2); }
+.wd-season--spring .wd-drift--petal { --sn-drift: var(--sn-0); }
+.wd-drift--petal > i { border-radius: 90% 10%; }
+.wd-drift--leaf { --sn-drift: var(--sn-1); }
+.wd-drift--leaf > i { border-radius: 85% 0; }
+.wd-drift--leaf > i:nth-child(odd) { background: var(--sn-3); }
+/* Still while somebody is using the screen, and under anything open on top of the board (whose blur would be redrawn).
+   Two rules, as a browser without :has() drops the whole of the one that uses it. */
+.wd[data-idle='0']:not(.wd--preview) .wd-drift > i { animation-play-state: paused; }
+.wd:has(> .wd-overlays:not(:empty)) .wd-drift > i { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .wd-drift { display: none; } }
+
+@keyframes wd-drift-fall {
+  from { transform: translate3d(0, -4vh, 0) rotate(0deg); }
+  50% { transform: translate3d(3vw, 50vh, 0) rotate(140deg); }
+  to { transform: translate3d(-1vw, 104vh, 0) rotate(300deg); }
+}

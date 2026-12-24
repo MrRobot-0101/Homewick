@@ -14,6 +14,11 @@
   reminders that were sent to whoever used it before.
 - **If there is no answer from Homewick** when you press a button, the notification stays and asks you to press again, which is safe. If someone got there first it simply goes. If something was done and then undone, an old button does nothing and opens Homewick instead.
 
+**Wall display**
+
+- **Seasonal appearance.** The wall display can look a little festive at the right times of year: Christmas, New Year, Easter, Halloween, Bonfire Night and the four seasons, each with a garland along the top and a gentle tint behind the panels. Off unless you switch it on in **Settings → Wall display → Seasonal appearance**. Choose **Automatic** to follow the dates where you live, untick anything your family doesn't keep, or pick one theme yourself. Each screen can have its own choice.
+- **Gentle movement**, also off to begin with, lets a little snow, or a few petals or leaves, drift by every few minutes. It stops at night, when the display is offline and on devices set to reduce motion.
+
 **Updates**
 
 - **Moving to a new version** no longer depends on one request getting through. If a page needs the new version and the first

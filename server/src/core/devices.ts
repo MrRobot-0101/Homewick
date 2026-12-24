@@ -8,7 +8,7 @@
  *   lists, the areas it may not use listed as switched off, and nothing private (location, keys).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { areasForPlace, DEFAULT_PALETTE, DISPLAY_PLACES, isPaletteId, planPanels, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@homewick/shared';
+import { areasForPlace, cleanDisplaySeasonal, cleanSeasonal, DEFAULT_PALETTE, DISPLAY_PLACES, isPaletteId, planPanels, type DeviceSession, type DisplayDeviceConfig, type DisplayInfo, type DisplayLayout, type DisplayPlace, type DisplaySettings, type HouseholdSettings, type ID, type ModuleKey, type PaletteId } from '@homewick/shared';
 import { dayDates, layoutNow, layoutPlan, readLayouts, type DayDates } from './layouts.js';
 import { cleanModuleKeys, MODULE_KEYS } from './modules.js';
 import { cleanDisplayPanels, sanitiseSettings } from './settings.js';
@@ -70,6 +70,7 @@ export function cleanDisplayConfig(value: unknown, base: DisplayDeviceConfig = D
   const pick = <K extends keyof DisplayDeviceConfig>(k: K): boolean => Object.prototype.hasOwnProperty.call(v, k);
   // A list of areas chosen by hand and a place are two answers to one question: the one just given replaces the other.
   const chosen = pick('areas') && v.areas !== null;
+  const seasonal = pick('seasonal') ? cleanDisplaySeasonal(v.seasonal) : (base.seasonal ?? null);
   const place = chosen ? null : pick('place') ? cleanPlace(v.place) : (base.place ?? null);
   return {
     panels: pick('panels') ? (v.panels === null ? null : cleanDisplayPanels(v.panels)) : base.panels,
@@ -89,6 +90,8 @@ export function cleanDisplayConfig(value: unknown, base: DisplayDeviceConfig = D
     // An unknown palette or theme (from a newer version, say) means "follow the household", not an error.
     palette: pick('palette') ? (isPaletteId(v.palette) ? v.palette : null) : (base.palette ?? null),
     theme: pick('theme') ? (isDisplayTheme(v.theme) ? v.theme : null) : (base.theme ?? null),
+    // Left out while the display follows the household.
+    ...(seasonal ? { seasonal } : {}),
   };
 }
 
@@ -260,6 +263,7 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
       pinnedListIds: eff ? eff.pinnedListIds : [],
       // The display's own look, resolved, so the display only has to read `display.palette` and `display.theme`.
       ...(eff ? { palette: eff.palette, theme: eff.theme } : { palette: displayLook(DEFAULT_DISPLAY_CONFIG, s).palette }),
+      seasonal: { ...cleanSeasonal(s.display.seasonal), ...d?.config.seasonal },
     },
     disabledModules: eff ? MODULE_KEYS.filter((k) => !eff.areas.includes(k)) : [...MODULE_KEYS],
   };

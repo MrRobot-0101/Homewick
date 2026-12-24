@@ -182,6 +182,7 @@ export const SEARCH_INDEX: Record<string, SectionEntry> = {
       { title: 'Slideshow speed', words: 'photos pictures seconds frame screensaver' },
       { title: 'Gentle photo movement', words: 'pictures animation pan zoom slideshow ken burns slow' },
       { title: 'Dinner panel shows tomorrow from', words: 'meals tea time evening screen' },
+      { title: 'Seasonal appearance', words: 'christmas winter snow new year hogmanay easter spring summer autumn halloween bonfire night fireworks festive decorations theme background holidays valentine st david patrick george andrew seasons' },
       { title: 'Layouts', words: 'panels arrange screen widgets order size what it shows weather' },
       { title: 'Times of day', words: 'schedule scheduled layout morning evening change automatically screen', feature: 'displays.scheduledLayouts' },
       { title: 'School days, weekends and holidays', words: 'schedule scheduled layout half term inset bank holiday saturday sunday change automatically screen', feature: 'displays.scheduledLayouts' },
