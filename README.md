@@ -5,116 +5,89 @@
   </picture>
 </p>
 
-<h3 align="center">Homewick by RalphTech</h3>
-<p align="center"><em>Your home. Your life. Your way.</em></p>
-<p align="center"><a href="https://homewick.app">homewick.app</a></p>
+<h1 align="center">Your home. Your life. Your way.</h1>
+<p align="center">A shared digital home for the whole family, from the phones in your pockets to the screen on your kitchen wall.</p>
+<p align="center">
+  <a href="https://homewick.app/">Website</a> ·
+  <a href="https://preview.homewick.app/">Try the demo</a> ·
+  <a href="https://homewick.app/pricing/">Compare editions</a> ·
+  <a href="#install-with-docker">Install</a> ·
+  <a href="https://github.com/MrRobot-0101/Homewick/releases/latest">Latest release: 0.9.14</a>
+</p>
 
-Homewick is a private, self-hosted household app. It keeps the family calendar, lists, chores, meals, bills,
-pets, trips and the house itself in one place, on a small computer in your own home. Everyone sees it on their
-phone, and on a screen on the kitchen wall.
+## See Homewick in action
 
-- **See tomorrow's school kit tonight.**
-- **Add milk once and everyone sees it.**
-- **Find a Saturday outing that fits the family budget.**
+<p align="center">
+  <a href="https://homewick.app/#homewick-tour">
+    <img src="https://homewick.app/assets/video/Homewick-52s-Desktop-Poster.webp" alt="Watch Homewick's 52-second product film" width="800">
+  </a>
+</p>
+<p align="center"><a href="https://homewick.app/#homewick-tour">Watch the 52-second tour</a> · <a href="https://homewick.app/assets/video/Homewick-52s-Desktop-Web.mp4">Open the MP4</a> · <a href="https://preview.homewick.app/">Explore the interactive demo</a></p>
 
-Self-hosted Free requires no account or subscription. Plus is an optional £39.99 one-off licence for UK customers. There is no telemetry in the self-hosted app. Your household data stays on your own server. Prefer not to run a server? Homewick Cloud, hosted for you from £6.99 a month, is not open to new households yet.
+Homewick brings calendars, chores, shopping, meals and the rest of family life together. Add a swimming lesson on your phone and see it on the kitchen display. Check the shopping list while you're out. Ask Ember what's coming up today.
 
-> [!WARNING]
-> **Early release.** Homewick is in active development. It runs a real household every day, but things are
-> likely to break between releases. Keep backups, read the [changelog](CHANGELOG.md) before updating, and
-> pin a release (`HOMEWICK_TAG=0.9.14`) if you would rather update when you choose.
+Run Homewick on your own server with Docker, without a subscription. The self-hosted app has no telemetry; your household records are stored on your own hardware. Optional integrations may send information to the services you choose, as explained below.
+
+> [!NOTE]
+> Homewick is in active development (pre-1.0). Before updating, keep a backup and read the [changelog](CHANGELOG.md). Pin a release (`HOMEWICK_TAG=0.9.14`) if you prefer to update manually.
 
 <p align="center">
   <img src="docs/images/today-desktop.webp" alt="The Today page on a laptop" width="68%">
   <img src="docs/images/today-phone.webp" alt="The Today page on a phone" width="24%">
 </p>
 
-The screenshots show a made-up demo household.
+Screenshots use a fictional demonstration household.
+
+## Choose your edition
+
+| | Self-hosted Free | Self-hosted Plus | Homewick Cloud |
+| --- | --- | --- | --- |
+| Price per household | **Free forever** | **£39.99 once** | **£6.99/month or £69.99/year** |
+| Availability | Available | Available; optional 30-day trial | **Not open to new households** |
+| Hosting | Your server | Your server | Managed UK hosting |
+| Family members | Unlimited | Unlimited | Unlimited |
+| Wall displays | One | Unlimited | Unlimited |
+| Advanced features | Not included | Included | Included, where supported |
+| Ember | Built-in answers and briefings | Your own AI provider or local model | Managed AI allowance; no personal AI keys |
+| Backups | On your server | On your server | Managed encrypted off-site backups |
+
+Free requires no account or subscription. Plus is a one-off licence for UK customers, not a hosting subscription. Cloud is a separate managed service; its integrations depend on provider availability, region and service terms. See the [complete edition comparison](https://homewick.app/pricing/) and [licensing feature matrix](docs/licensing/feature-matrix.json).
 
 ## Features
 
-This overview includes Free and Plus features. New installations start on Free; see the [edition comparison](https://homewick.app/#pricing) before purchasing.
+### Included in self-hosted Free
 
-### Everyday organisation
+- **Everyday:** shared and personal calendars, recurring events, ICS imports and subscriptions, Quick Add, shared shopping and to-do lists, chores and rewards.
+- **Meals and pets:** manual meal plans, recipe library, shopping from meal plans, allergy checks, basic pet profiles, feeding and walking, existing pet medication information.
+- **Household:** photo albums and memories, weather, manual bin schedules, basic renewal reminders, saved places and optional family location sharing, manual offers and memberships.
+- **Discover and Plan my day:** basic suggestions and plans using places, calendars and the weather. Automated events, deal and price feeds are Plus features.
+- **Medicines:** personal dose tracking, stock and reminders, with privacy controls. Not medical advice.
+- **Display and Ember:** one paired wall display, themes, custom dashboard layouts, rule-based daily briefings and built-in answers without an AI provider.
+- **Privacy and control:** family roles, parental safeguards, supported offline actions, essential notifications, backups, restoration and data export.
 
-- **Calendar:** month, week and agenda views, repeating events (type "School run every weekday at 8:30am until
-  12 February" and Quick Add reads it), categories, reminders and birthdays. Subscribe
-  to school or club calendars, import `.ics` files and publish a private calendar link for your phone's
-  calendar app.
-- **Lists:** a shared shopping list sorted into aisles, to-dos with owners and due dates, and any other lists
-  you like. Changes appear on every device straight away.
-- **Chores:** rotating or first-come jobs, with points and a leaderboard. Children tick off their own.
-- **Bin days:** which bins go out and when, with a reminder the evening before. Optionally fetched from your
-  council every night.
-- **Search** across everything, **Recently deleted** for 30 days, and an **Activity** history.
-- **Offline saving:** ticking and adding list items, chores and pet feeds work with no signal and are sent
-  when the connection is back.
+### Unlocked with self-hosted Plus
 
-### Family life
+- **Advanced family planning:** occasions, gifts, date nights, trips and holidays; website recipe import, pantry and freezer stock, advanced pet care and costs.
+- **Home and money:** home inventory, bills, meter readings, projects, moving, quote comparisons, vehicles, EV charging prices, budgets and twelve-month forecasts.
+- **Integrations:** Google Calendar two-way sync, Home Assistant, supported automatic council collections, tariff checks and optional local-event and deal feeds, subject to the relevant setup and provider permissions.
+- **Wall displays:** unlimited paired screens and scheduled layouts for different times and types of day.
+- **Ember AI:** conversation and advanced actions using your chosen external AI provider or local model. Provider charges may apply; the Plus licence does not pay for API usage.
 
-- **Occasions:** birthdays, anniversaries and Christmas, with present ideas kept secret from the person they
-  are for, wishlists and budgets.
-- **Meals:** a weekly meal plan, recipes (import one from a web page), what is in the cupboards, and each
-  person's allergies and dislikes checked against every meal. The allergy check is an aid, not a guarantee.
-- **Trips:** bookings, a day-by-day plan, packing lists, a budget, ideas to vote on and passport checks.
-- **Pets:** feeding and walk rotas, medicines, vet visits, vaccinations and costs.
-- **Medicines:** doses due today with a one-tap "Taken", reminders, "when needed" limits from the label, stock
-  running low and a log of who gave what. Private to each grown-up and the carers they choose; never on the wall
-  display or sent to Ember. Homewick keeps track; it doesn't give medical advice.
-- **Photos:** family albums, favourites on the wall display and "on this day".
-- **Discover:** ideas for things to do from the weather, your free days and your interests, one card per film or
-  show with every showing under it, and offers and memberships you add yourself. Local event listings, deal feeds and price feeds are part of Plus.
-- **Plan my day:** say what you want ("Saturday, four of us, £60, home by five") and get up to three plans with
-  times, travel, opening hours and an itemised cost, from local places, your calendar and the weather. Family
-  challenges keep private outings private. Plan my day is part of Free.
+### Wall display
 
-### Home and money
+<p align="center"><img src="docs/images/wall-display.webp" alt="Homewick family wall display" width="72%"></p>
 
-- **Our home:** what is in the house, with receipts and guarantees, upkeep jobs, the mortgage, bills and meter
-  readings, tradespeople, quotes, moving house, and an emergency page anyone can open.
-- **Vehicles:** tax, MOT, insurance and service dates, mileage and, for an electric car, the cheapest time to
-  charge.
-- **Money:** a monthly budget and a twelve-month forecast built from every area, regular payments, shared
-  expenses and savings goals. Homewick does not connect to your bank.
-- **Renewals:** insurance, broadband, passports and the rest, with reminders in time to shop around.
-
-### Smart home and wall displays
-
-- **Wall display:** a calm, always-on board for a tablet or monitor: clock, weather, today's plans, bins,
-  chores, lists and a photo slideshow, plus Ember's briefing. Each display can have its own layout, switched by
-  time of day or on school days, weekends and holidays, and a tap on the top-left corner shows when it last updated.
-- **Smart home:** a friendly front for your own Home Assistant: rooms, lights, heating, who is home and a
-  few chosen scenes.
-
-<p align="center">
-  <img src="docs/images/wall-display.webp" alt="The wall display" width="60%">
-</p>
+Use an existing tablet or a monitor with a small computer, in portrait or landscape. See the clock, weather, calendar, bins, lists, chores, photos and Ember's briefing. Touch screens support the actions available to paired displays, including viewing event details. Free includes one paired display; Plus adds multiple displays and scheduled layouts. See the [wall display guide](docs/WALL-DISPLAY.md).
 
 ### Ember
 
-Ember is the household helper, and it is optional: it is off until an admin switches it on and agrees to a
-short privacy note. It writes a short briefing for the day, and answers everyday questions from
-Homewick itself at no cost. Add an AI provider in **Settings → Ember AI** and it can also chat: "what's on
-this weekend?", "add milk to the shopping list". It works with OpenAI, Anthropic, Google Gemini, DeepSeek,
-Groq, OpenRouter, any OpenAI-compatible service, or a model on your own network (Ollama, LM Studio). Admins set
-spending limits, choose who can use it (children only once approved, with extra safeguards) and see usage and
-costs. It asks before it changes anything. It sees a grown-up's allergies and diets only if they agreed themselves,
-and never a child's. See [docs/EMBER.md](docs/EMBER.md) and the
-[AI disclaimer](#ai-disclaimer).
+Ember is optional. Free includes built-in answers and daily briefings. Plus lets you connect your own supported AI provider (OpenAI, Anthropic, Google Gemini, DeepSeek, Groq, OpenRouter or an OpenAI-compatible service) or a local model such as Ollama or LM Studio. Advanced changes require confirmation; admins manage access, safeguards and spending limits. Cloud uses managed AI with an allowance when available, not your own API keys.
 
-### Privacy and customisation
-
-- Each person chooses their own Today cards and shortcuts.
-- Admins can switch off any area the family does not need. Its data is kept.
-- Children, adults, admins and wall displays each see only what they should. Displays never show money,
-  presents or anything marked for grown-ups.
-- Children are not shown offers or deals. Nothing is learned about a child's interests, and a child's location is
-  not shared, unless an admin turns that on for them. The child can always turn it off.
-- PINs for grown-ups, nightly verified backups and a full export.
+Ember does not need to be enabled for Homewick's core functionality. Read [the Ember guide](docs/EMBER.md) and [AI disclaimer](#ai-disclaimer).
 
 <p align="center">
   <img src="docs/images/calendar-desktop.webp" alt="The calendar" width="48%">
-  <img src="docs/images/our-home-desktop.webp" alt="Our home" width="48%">
+  <img src="docs/images/our-home-desktop.webp" alt="The Plus Our home area" width="48%">
 </p>
 
 ## Supported devices
@@ -179,24 +152,35 @@ Keep a copy somewhere other than the server too. Restoring, and moving to a new 
 
 ## Integrations
 
-All integrations are optional and off until you set them up. They have been tested against simulated
-services; they have not yet been verified against every real service.
+Free includes the everyday services below. The advanced integrations in the second table require Plus on a self-hosted installation. Availability also depends on third-party terms, a supported region, your own credentials or optional server components. A free third-party API key does **not** unlock a Homewick Plus feature.
 
-| Integration | Needs | Notes |
-| --- | --- | --- |
-| Weather (MET Norway) | Nothing | Your home coordinates, rounded, are sent. Shown as "Weather data from MET Norway" |
-| Bank holidays (gov.uk) | Nothing | Public list, nothing about you is sent |
-| Subscribed calendars | Calendar addresses | Any `.ics` calendar |
-| Google Calendar two-way sync | **Google client ID and secret**, `https://` | Each adult connects their own account |
-| Events near you | **Ticketmaster API key** | Free key |
-| Deal feeds | Feed addresses you add | RSS or Atom |
-| Bin days from your council | The optional council helper | About 350 UK councils, via [uk-bin-collection](https://github.com/robbrad/UKBinCollectionData) |
-| Ember chat | **An AI provider**: a cloud API key, or a model on your own network | Cloud providers charge for what you use; local models are free |
-| Home Assistant | **Your Home Assistant address and token** | Stays inside your home |
-| Car details | **DVLA API key** | UK registrations |
-| Energy prices | Your tariff | Octopus Energy's public prices |
+### Free
 
-Details, and exactly what each one sends, are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+| Integration | Requirements and limitations |
+| --- | --- |
+| Weather (MET Norway by default) | Household location; weather provider can be disabled |
+| Bank holidays (GOV.UK) | Built-in public holiday data |
+| ICS calendar imports and subscriptions | Calendar file or private subscription URL |
+| Place lookup and basic Discover / Plan my day | Supported place data and optional location access; some providers have regional or non-commercial restrictions |
+| Manual bins and renewal reminders | Enter dates yourself; automatic council lookup and advanced tariff checks are Plus |
+| Ember built-in answers and briefings | No external AI provider required |
+
+### Plus (self-hosted)
+
+| Integration | Requirements and limitations |
+| --- | --- |
+| Google Calendar two-way sync | Google client ID and secret, HTTPS, each adult connects their own account |
+| Automatic council bin dates | Supported UK council; some need the optional council helper |
+| Home Assistant | Address and token for your own Home Assistant |
+| Recipe import | A supported recipe website |
+| Ember AI chat and advanced actions | Your own cloud API key or compatible local model; provider charges may apply |
+| Local events and deals | Only permitted feeds and provider licences; Ticketmaster is personal non-commercial self-hosting with your own key, not Cloud |
+| Deal feeds, affiliate offers | User-supplied feeds or authorised operator feeds; availability and agreement conditions apply |
+| Vehicle information and EV charging prices | Optional DVLA API key and supported tariffs; advanced vehicle and tariff features require Plus |
+
+On Homewick Cloud, managed integrations and regional listings are available only where configured and permitted; some self-hosted integrations, keys and personal-use-only services are not supported. Cloud is not open for new households.
+
+See [the integrations guide](docs/INTEGRATIONS.md) for exact setup requirements, what is sent to providers and current availability.
 
 ## Privacy
 
@@ -300,7 +284,7 @@ soon as Ember or the provider is switched off or removed. Homewick's core functi
 Homewick is free to self-host and source-available under the [Elastic License 2.0](LICENSE). It is not open
 source.
 
-Homewick has two editions. **Free** has the everyday essentials, needs no account and stays free. **Plus** adds
+Homewick has two self-hosted editions. **Free** has the everyday essentials, needs no account and stays free. **Plus** adds
 the advanced features and is unlocked by adding a licence file in **Settings → Licence**. [Buy Plus for £39.99](https://licence.homewick.app/activate?intent=plus) or try the optional 30-day trial. Eligible existing households retain their features and can request a permanent Plus licence from support@homewick.app. The split is in
 [docs/licensing](docs/licensing/README.md).
 
