@@ -132,6 +132,7 @@ been dealt with is shown there quietly as "Done by Sam" or "No longer needed".
 - **Bins:** the evening reminder has **Done** (the bins are out). It is also in
   the app: a **Put out** button on the Today bins card and on the wall display.
   Anyone, children included, can press it, for today's or tomorrow's collection.
+  On a display where **Anyone can tick things off** is switched off, use a phone.
 - **Jobs on a list:** "Kate gave you a job" and the reminder for a job with a
   date have **Done**, for the person the job is for.
 - **Medicines:** **Taken** appears only when exactly one medicine is waiting at
@@ -140,9 +141,11 @@ been dealt with is shown there quietly as "Done by Sam" or "No longer needed".
 - **Pets:** **Fed** for a meal, **Given** for a dose that has a time or is due
   today, for anyone who may tick it (children only where the pet allows it).
   There is no button when the dose needs a quantity, and never one on a wall display.
+  Grown-ups also have **Done** for a vet visit, once it has been.
 - **Grown-ups only:** **Renewed** on a renewal that is within 30 days or
-  overdue, and **Done** on a vehicle date, a house upkeep job or a moving step
-  that is due.
+  overdue, and **Done** on a house upkeep job, a moving step or a vehicle date
+  that repeats, in the same way. A vehicle service, or anything that also falls
+  due by miles, has no button.
 
 Everything else (events, meals, wishlists, trips, money, smart home, device
 requests, backups and so on) has no button: tapping it opens the right page.

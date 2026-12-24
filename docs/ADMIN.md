@@ -88,8 +88,10 @@ display's name). Each display can differ from the others:
   change the place, the areas or its own panels; letting it see less does not.
 - **Same look as the other displays.** Switch it off to give this screen its
   own colours, or keep it light or dark.
+- **Same seasonal appearance as the other displays.** Switch it off to give this
+  screen its own [seasonal artwork](WALL-DISPLAY.md#seasonal-appearance), or none.
 - **Anyone can tick things off.** Chores, list items, pet feeds and walks can be
-  ticked off with no PIN. Switch it off for a screen in a hallway that visitors
+  ticked off, and the bins marked as put out, with no PIN. Switch it off for a screen in a hallway that visitors
   use: it is then for looking at, apart from things done with a PIN.
 - Under **More options**, **Allow things that need a PIN.** A pet's medicine
   and light scenes. See step-up, below.
@@ -97,7 +99,7 @@ display's name). Each display can differ from the others:
 The rest of the page is shared by every display that has no choice of its own:
 **Look and timing** (light or dark, colours, night dimming, the night clock,
 slideshow speed, photo movement, and **Dinner panel shows tomorrow from**, which
-is 20:00 to begin with), **Layouts**, **Times of day** (Plus), **School days, weekends
+is 20:00 to begin with), **Seasonal appearance**, **Layouts**, **Times of day** (Plus), **School days, weekends
 and holidays** (Plus) and **Pinned lists**.
 
 A wall display never gets anything private: no money, no surprise presents,

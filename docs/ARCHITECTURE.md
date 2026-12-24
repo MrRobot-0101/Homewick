@@ -267,6 +267,7 @@ Cloud ignores it.
 - `GET /api/admin/providers` → `ProvidersOverview` · `PATCH /api/admin/providers/:id` `{ enabled }` (admin; 409 when the licence or deployment does not allow it). The provider registry is `core/providers`: every outbound data request asks `app.providers.permits(id)` first.
 - `GET /api/bins` → `Bin[]` · `POST` (adult, `BinInput`) · `PATCH /api/bins/:id` · `DELETE /api/bins/:id`
 - `GET /api/bins/upcoming?days=` → `BinCollection[]` · `GET /api/bins/overrides` → `BinOverride[]` · `POST /api/bins/overrides` `{ binId, originalDate, newDate }` · `DELETE /api/bins/overrides/:id`
+- `POST /api/bins/out` `{ date }` · `DELETE /api/bins/out?date=` (anyone, and a display with `allowTicks`): the bins are out for today's or tomorrow's collection. Kept in `home_bins_out`, one row per date; `BinCollection.putOut` says who and when.
 - `GET /api/holidays?from=&to=` → `Holiday[]` (bank holidays from `https://www.gov.uk/bank-holidays.json` for the configured region, cached in DB, plus `settings.schoolHolidays`)
 - Services: `weather`, `geocode`, `bins`, `holidays`.
 - A `Bin` may carry `fromCouncil`, `datesUntil` and `knownDates`, and a `BinCollection` may carry `estimated` — all optional, present only when they apply (see "Bin days from the council" below). `Bin.rrule` may be `''` for a bin that gets its dates from the council.
@@ -630,7 +631,8 @@ as long as their display link. `GET /api/auth/devices` lists sessions (admins:
 everyone's; others: their own) and `DELETE /api/auth/devices/:id` signs one out.
 
 **Step-up: identified actions on the wall display.** A wall display may tick
-off ordinary chores and list items anonymously. Anything sensitive needs to know
+off ordinary chores, list items, pet feeds and walks, and mark the bins as put
+out, anonymously. Anything sensitive needs to know
 *who* is doing it: today, giving a pet a medicine and running a light scene.
 (Money and people's medicines are refused to a display, PIN or not.) The person
 picks themselves on the display and types their PIN for that one action:
@@ -699,8 +701,11 @@ over the day to the place's own; `private` = every area; null = paired before
 the question, also every area. `withAreas` in `core/devices.ts` works this out
 on every request, so `req.homewickDisplay.config.areas` is always the answer in
 force. Pairing a new display without a `place` stores `kitchen`),
-`allowTicks` (anonymous ticking of chores and list items, default on) and
-`allowStepUp` (default on). A display's `GET /api/settings` already carries its
+`allowTicks` (anonymous ticking of chores, list items, pet feeds and walks, and
+bins put out, default on), `allowStepUp` (default on) and `seasonal` (its own
+seasonal appearance; null = `settings.display.seasonal`: `mode` is `off`,
+`automatic` or one theme, `themes` are those the automatic mode may use, and
+`movement` is off by default. The dates are in `packages/shared/src/seasons.ts`). A display's `GET /api/settings` already carries its
 own panels and pinned lists, and lists the areas it may not use in
 `disabledModules`, so the display screen needs nothing extra. A module that wants
 to know which display is asking uses `displayAccess(req)` from
