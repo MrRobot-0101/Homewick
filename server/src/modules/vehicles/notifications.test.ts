@@ -24,7 +24,8 @@ const as = async <T = any>(cookie: string, method: 'GET' | 'POST', url: string, 
   const res = await t.app.inject({ method, url, headers: { cookie }, ...(body !== undefined ? { payload: body as object } : {}) });
   return { status: res.statusCode, body: res.json() as T };
 };
-const feed = async (cookie: string) => (await as<AppNotification[]>(cookie, 'GET', '/api/notifications')).body;
+// This fixture tests car reminders and any linked renewal, not unrelated seasonal household reminders.
+const feed = async (cookie: string) => (await as<AppNotification[]>(cookie, 'GET', '/api/notifications')).body.filter((n) => n.kind === 'vehicle' || n.kind === 'renewal');
 const flush = async () => {
   getRuntime(t.app).flush();
   await getRuntime(t.app).idle();
