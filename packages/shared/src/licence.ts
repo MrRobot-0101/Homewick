@@ -187,6 +187,7 @@ export const FEATURE_MATRIX: readonly MatrixRow[] = [
   row('Home and money', 'forecasting', 'Financial forecasting', 'money.forecast'),
   row('Wall displays', 'wall-displays', 'Wall displays', 'displays.multiple', '1', 'Unlimited'),
   row('Wall displays', 'scheduled-layouts', 'Scheduled wall display layouts', 'displays.scheduledLayouts'),
+  row('Wall displays', 'seasonal-appearance', 'Seasonal wall display appearance'),
   row('Appearance', 'themes', 'All six themes'),
   row('Appearance', 'appearance', 'Light, dark and system appearance'),
   row('Ember', 'ember-briefings', 'Basic Ember briefings'),

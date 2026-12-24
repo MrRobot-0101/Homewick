@@ -600,6 +600,13 @@
       "feature": "displays.scheduledLayouts"
     },
     {
+      "id": "seasonal-appearance",
+      "group": "Wall displays",
+      "label": "Seasonal wall display appearance",
+      "free": true,
+      "plus": true
+    },
+    {
       "id": "themes",
       "group": "Appearance",
       "label": "All six themes",
