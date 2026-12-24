@@ -240,7 +240,7 @@ export function createRuntime(app: FastifyInstance): NotificationsRuntime {
           bookkeeping('delivery', () => {
             const now = nowIso();
             if (!payload.clearOnly) {
-              store.recordDelivery(payload.id, sub.id, now);
+              store.recordDelivery(payload.id, sub, now);
               // Settled while this was on its way: the clearing push went round without this device, so it goes again.
               const row = store.anyById(payload.id);
               if (row?.ended_at && (row.outcome === 'done' || row.outcome === 'gone')) clearSoon(row.id);

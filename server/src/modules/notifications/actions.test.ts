@@ -385,6 +385,57 @@ describe('taking it down on other devices', () => {
     expect(push.sendNotification).not.toHaveBeenCalled();
   });
 
+  describe('when somebody else signs in on the same browser', () => {
+    const title = 'Job private';
+    const mine = () => ({ title, memberIds: [sam.member.id] });
+    beforeEach(() => void jobs.set('private', { open: true }));
+
+    it('never sends them what the person before was reminded of', async () => {
+      await subscribe(sam.cookie, 'shared');
+      await sendJob('private', mine());
+      expect(pushes()).toHaveLength(1);
+      // The same browser keeps its address and its keys: only the person changes.
+      expect((await subscribe(kit.cookie, 'shared')).status).toBe(200);
+      push.sendNotification.mockClear();
+      finish('private', sam.member.id);
+      await flush();
+      expect(pushes()).toEqual([]);
+      // Nor along with the new person's own next notification.
+      jobs.set('own', { open: true });
+      await sendJob('own', { memberIds: [kit.member.id] });
+      expect(pushes()).toHaveLength(1);
+      expect(pushes()[0]!.payload.clear).toBeUndefined();
+      expect(JSON.stringify(pushes())).not.toContain(title);
+    });
+
+    it('nor when the change happens while the reminder is on its way', async () => {
+      await subscribe(sam.cookie, 'shared');
+      let arrive!: () => void;
+      push.sendNotification.mockImplementationOnce(() => new Promise((ok) => (arrive = () => ok({ statusCode: 201, body: '', headers: {} }))));
+      const sending = t.app.services.notify!.send({ kind: 'system', title, body: 'Please', url: '/lists', memberIds: [sam.member.id], about: { type: 'test-job', id: 'private' } });
+      await vi.waitFor(() => expect(push.sendNotification).toHaveBeenCalledTimes(1));
+      await subscribe(kit.cookie, 'shared');
+      arrive();
+      await sending;
+      await settle();
+      push.sendNotification.mockClear();
+      finish('private', sam.member.id);
+      await flush();
+      expect(pushes()).toEqual([]);
+    });
+
+    it('but the same person signing in again still has theirs taken down', async () => {
+      await subscribe(sam.cookie, 'shared');
+      await sendJob('private', mine());
+      await subscribe(sam.cookie, 'shared');
+      push.sendNotification.mockClear();
+      finish('private', kit.member.id);
+      await flush();
+      expect(pushes()).toHaveLength(1);
+      expect(pushes()[0]!.payload).toMatchObject({ clearOnly: true, body: title });
+    });
+  });
+
   it('knows which push services may be asked', () => {
     expect(mayClearRemotely(`${HOSTS.chrome}/x`)).toBe(true);
     expect(mayClearRemotely(`${HOSTS.firefox}/x`)).toBe(true);

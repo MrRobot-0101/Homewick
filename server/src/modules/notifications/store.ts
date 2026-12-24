@@ -270,11 +270,13 @@ export function createStore(db: Database.Database) {
     `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id FROM push_subscriptions s WHERE s.member_id IS NULL AND ${liveSession}`,
   );
   const deliveries = {
-    // A wall display can be sent a notification with no stored row behind it: there is nothing to follow then.
+    // A wall display can be sent a notification with no stored row behind it: there is nothing to follow then. Nor is
+    // there if somebody else has signed in on that browser since it was sent.
     add: db.prepare(
       `INSERT INTO notification_deliveries (notification_id, subscription_id, sent_at)
        SELECT @notification_id, @subscription_id, @now
-        WHERE EXISTS (SELECT 1 FROM notifications WHERE id = @notification_id) AND EXISTS (SELECT 1 FROM push_subscriptions WHERE id = @subscription_id)
+        WHERE EXISTS (SELECT 1 FROM notifications WHERE id = @notification_id)
+          AND EXISTS (SELECT 1 FROM push_subscriptions WHERE id = @subscription_id AND member_id IS @member_id)
        ON CONFLICT (notification_id, subscription_id) DO UPDATE SET sent_at = excluded.sent_at, closed_at = NULL`,
     ),
     // Dealt with, but still on this device's screen as far as is known.
@@ -290,6 +292,11 @@ export function createStore(db: Database.Database) {
       `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.member_id, s.session_id, d.notification_id
          FROM notification_deliveries d JOIN push_subscriptions s ON s.id = d.subscription_id
         WHERE d.notification_id = @notification_id AND d.closed_at IS NULL AND d.sent_at > @since AND ${liveSession}`,
+    ),
+    // What a browser was sent belongs to whoever was using it then. Whoever signs in next must not be told about it.
+    forgetOther: db.prepare(
+      `DELETE FROM notification_deliveries
+        WHERE subscription_id IN (SELECT id FROM push_subscriptions WHERE endpoint = @endpoint AND member_id IS NOT @member_id)`,
     ),
     close: db.prepare('UPDATE notification_deliveries SET closed_at = ? WHERE notification_id = ? AND subscription_id = ? AND closed_at IS NULL'),
     closeForSession: db.prepare(
@@ -379,8 +386,9 @@ export function createStore(db: Database.Database) {
     },
 
     /* what each device shows */
-    recordDelivery(notificationId: ID, subscriptionId: string, now: string): void {
-      deliveries.add.run({ notification_id: notificationId, subscription_id: subscriptionId, now });
+    /** `sub` as it was when the push was sent: it may belong to somebody else by the time the push is accepted. */
+    recordDelivery(notificationId: ID, sub: { id: string; member_id: ID | null }, now: string): void {
+      deliveries.add.run({ notification_id: notificationId, subscription_id: sub.id, member_id: sub.member_id, now });
     },
     leftOn(subscriptionId: string, since: string): ID[] {
       return (deliveries.leftOn.all(subscriptionId, since) as { id: ID }[]).map((r) => r.id);
@@ -433,16 +441,19 @@ export function createStore(db: Database.Database) {
       userAgent: string;
       now: string;
     }): void {
-      q.upsertSub.run({
-        id: newId(),
-        endpoint: input.endpoint,
-        p256dh: input.p256dh,
-        auth: input.auth,
-        member_id: input.memberId,
-        session_id: input.sessionId,
-        user_agent: input.userAgent,
-        now: input.now,
-      });
+      db.transaction(() => {
+        deliveries.forgetOther.run({ endpoint: input.endpoint, member_id: input.memberId });
+        q.upsertSub.run({
+          id: newId(),
+          endpoint: input.endpoint,
+          p256dh: input.p256dh,
+          auth: input.auth,
+          member_id: input.memberId,
+          session_id: input.sessionId,
+          user_agent: input.userAgent,
+          now: input.now,
+        });
+      })();
     },
     deleteSubscriptionByEndpoint(endpoint: string): number {
       return q.deleteSubByEndpoint.run(endpoint).changes;
