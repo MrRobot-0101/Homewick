@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { cleanPanelSizes, DAY_KINDS, DEFAULT_PALETTE, DISPLAY_PANELS as WIDGET_PANELS, HOUSEHOLD_LAYOUT_ID, isHHmm, isPaletteId, isSchemeChoice, type DayLayouts, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
+import { cleanPanelSizes, cleanSeasonal, DAY_KINDS, DEFAULT_PALETTE, defaultSeasonal, DISPLAY_PANELS as WIDGET_PANELS, HOUSEHOLD_LAYOUT_ID, isHHmm, isPaletteId, isSchemeChoice, isSeasonMode, isSeasonTheme, type DayLayouts, type DisplayPanel, type DisplayScheduleEntry, type HouseholdAppearance, type HouseholdSettings, type SettingsPatch } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration, SettingsStore } from './types.js';
 import { badRequest, isTimeZone, parse, TIME_ZONE_MESSAGE } from './util.js';
@@ -80,6 +80,7 @@ export function defaultSettings(): Omit<HouseholdSettings, 'integrationStatus'> 
       slideshowSeconds: 20,
       photoMovement: false,
       nightView: 'board',
+      seasonal: defaultSeasonal(),
       panels: [...DEFAULT_DISPLAY_PANELS],
       pinnedListIds: [],
       dinnerRollover: DEFAULT_DINNER_ROLLOVER,
@@ -191,7 +192,7 @@ const settingsPatchSchema = z
     disabledModules: z.array(line(40)).max(60),
     appearance: z.unknown(),
     security: z.unknown(),
-    display: z.object({ ...DISPLAY_FIELDS, theme: z.unknown(), palette: z.unknown(), panels: z.unknown(), panelSizes: z.unknown(), schedule: z.unknown(), dayLayouts: z.unknown(), dinnerRollover: z.unknown(), layout: z.unknown() }).partial(),
+    display: z.object({ ...DISPLAY_FIELDS, theme: z.unknown(), palette: z.unknown(), panels: z.unknown(), panelSizes: z.unknown(), schedule: z.unknown(), dayLayouts: z.unknown(), seasonal: z.unknown(), dinnerRollover: z.unknown(), layout: z.unknown() }).partial(),
     integrations: z.object(INTEGRATION_FIELDS).partial(),
   })
   .partial();
@@ -242,6 +243,7 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
     if (Object.keys(dayLayouts).length) merged.display.dayLayouts = dayLayouts;
     else delete merged.display.dayLayouts;
     delete merged.display.layout;
+    merged.display.seasonal = cleanSeasonal(merged.display.seasonal);
     if (typeof merged.display.dinnerRollover !== 'string' || !HHMM.test(merged.display.dinnerRollover)) merged.display.dinnerRollover = DEFAULT_DINNER_ROLLOVER;
     merged.security = { childPinsRequired: merged.security.childPinsRequired === true };
     // A zone saved before zones were checked (or restored from such a backup) that this server does not know:
@@ -323,6 +325,16 @@ export function createSettingsStore(db: Database.Database, config: Config, warn:
             if (id !== null && (typeof id !== 'string' || !id || id.length > 40)) throw badRequest('display.dayLayouts: each kind of day needs a layout');
           }
           (next.display as { dayLayouts: unknown }).dayLayouts = cleanDayLayouts(given);
+        }
+        if ('seasonal' in display) {
+          const given = display.seasonal as unknown;
+          if (!given || typeof given !== 'object' || Array.isArray(given)) throw badRequest('display.seasonal: expected mode, themes and movement');
+          const v = given as Record<string, unknown>;
+          if ('mode' in v && !isSeasonMode(v.mode)) throw badRequest('display.seasonal.mode: expected off, automatic or a theme this version knows');
+          if ('themes' in v && !(Array.isArray(v.themes) && v.themes.every(isSeasonTheme))) throw badRequest('display.seasonal.themes: expected a list of themes this version knows');
+          if ('movement' in v && typeof v.movement !== 'boolean') throw badRequest('display.seasonal.movement: expected true or false');
+          // Only what was sent changes.
+          (next.display as { seasonal: unknown }).seasonal = cleanSeasonal({ ...cleanSeasonal((stored.display as { seasonal?: unknown } | undefined)?.seasonal), ...v });
         }
         // Filled in for each viewer when settings are read; never stored.
         delete (next.display as { layout?: unknown }).layout;

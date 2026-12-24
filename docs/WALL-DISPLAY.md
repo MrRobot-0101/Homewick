@@ -241,8 +241,8 @@ chmod +x /home/pi/homewick-kiosk.sh
 which leaves the Pi idle most of the time. Photos still fade from one to the
 next. If your display already runs with an older copy of this script, add it to
 the line that starts Chromium. Leave it out if you want **Gentle photo movement**
-(see [Choosing what it shows](#choosing-what-it-shows)): with it, that setting
-does nothing.
+(see [Choosing what it shows](#choosing-what-it-shows)) or the **Gentle movement**
+of [seasonal artwork](#seasonal-appearance): with it, those settings do nothing.
 
 On older Raspberry Pi OS releases the browser's command is `chromium-browser`
 rather than `chromium`.
@@ -440,12 +440,59 @@ list is the usual one.
   Off unless you switch it on, because it keeps the screen working all day. A
   device set to reduce motion keeps its photos still whatever you choose here.
 
+### Seasonal appearance
+
+The display can look a little festive at the right times of year: a garland along
+the top edge, a tint, and low hills (the sea in summer) along the bottom. It all
+sits behind the panels, so the clock, calendar, photos and warnings look and work
+as they always do. It is off until you choose it in **Settings → Wall display →
+Seasonal appearance**.
+
+- **Off** — the ordinary look.
+- **Automatic, by date** — each theme appears and goes by itself, at midnight in
+  your household's time zone. Untick any your family does not keep.
+- **One theme**, kept up until you change it.
+
+| Theme | Dates |
+| --- | --- |
+| Winter | 1 December to 31 January |
+| Christmas | 1 December to 5 January |
+| New Year | 31 December and 1 January (and 2 January in Scotland) |
+| Spring | 20 March to 30 April |
+| Easter | Palm Sunday to Easter Monday |
+| Summer | 21 June to 31 August |
+| Autumn | 22 September to 14 November |
+| Halloween | 25 to 31 October |
+| Bonfire Night | 3 to 5 November (England, Wales and Scotland) |
+
+Christmas, New Year, Easter, Halloween and Bonfire Night show in place of the
+season they fall in. Untick Christmas and you have winter instead. Valentine's
+Day and the days of St David, St Patrick, St George and St Andrew are there to
+add; each is only a garland, for the day. Scotland and Northern Ireland go by the
+bank holiday region in **Settings → Household**. To see a theme before its time,
+use the links under the setting to open it in the preview.
+
+**Gentle movement** lets a little snow, or a few petals or leaves, drift down
+behind the panels for less than a minute, every five minutes. Summer, New Year,
+Bonfire Night and the single days stay still. It is off unless you switch it on.
+Nothing moves at night, while the display is offline or its calendar is out of
+date, or on a device set to reduce motion, which includes a Raspberry Pi set up as
+above. Leave it off on a Raspberry Pi or an older tablet; the artwork is there
+either way.
+
+To give one screen its own choice, press the settings button beside it under
+**Displays** and switch off **Same seasonal appearance as the other displays**.
+
+This does not change which panels a display shows. For that, see the layouts
+above.
+
 ## Night dimming
 
 Between the **From** and **Until** times (21:30 and 06:30 unless you change
 them, in your household's time zone) the display dims right down so it is not
 glaring in a dark house. The photo slideshow and the ideas come down until
-morning, nothing moves, and the rest of the board has the room. Touch the screen
+morning, nothing moves, and the rest of the board has the room. Seasonal artwork
+stays, dimmed, and is not shown behind the night clock. Touch the screen
 and it brightens for a few seconds so you can read it, then settles again.
 
 For a darker screen, switch on **Show only the clock at night** in **Settings →

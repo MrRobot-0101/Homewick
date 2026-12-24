@@ -2,6 +2,11 @@
 
 ## 0.9.15
 
+**Wall display**
+
+- **Seasonal appearance.** The wall display can look a little festive at the right times of year: Christmas, New Year, Easter, Halloween, Bonfire Night and the four seasons, each with a garland along the top and a gentle tint behind the panels. Off unless you switch it on in **Settings → Wall display → Seasonal appearance**. Choose **Automatic** to follow the dates where you live, untick anything your family doesn't keep, or pick one theme yourself. Each screen can have its own choice.
+- **Gentle movement**, also off to begin with, lets a little snow, or a few petals or leaves, drift by every few minutes. It stops at night, when the display is offline and on devices set to reduce motion.
+
 **Notifications**
 
 - **Buttons on notifications.** Some reminders now have a button, so you can deal with them without opening Homewick: **Done** on the 4pm chore nudge when you have exactly one chore that day, on the evening bin reminder and on a job someone gave you; **Taken** on a medicine reminder only when exactly one medicine is due at that time and only on the day; **Fed** and **Given** on pet meals and doses; **Renewed** on a renewal within 30 days; and **Done** on a due vehicle date, house upkeep job or moving step (grown-ups only for those). Where one tap could mean more than one thing (several chores, several medicines, a dose that needs a quantity, events, meals, money) there is no button and tapping opens the app. A button does exactly what the same button in the app does, and an old notification never acts on a different day.

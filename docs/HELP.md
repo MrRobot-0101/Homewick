@@ -224,6 +224,10 @@ Admins choose what the wall display shows in Settings → **Wall display**.
   Settings → **School holidays**, so Homewick knows which weekdays are school
   days. When it can't tell, the display shows the household default.
 - **One screen, its own layout:** in a display's set-up, choose **Layout**.
+- **Seasonal appearance:** a little decoration behind the panels at certain times
+  of year, such as Christmas, Easter and Halloween. It is off until you choose
+  **Automatic, by date** or one theme, and you can untick anything your family
+  does not keep. See [The wall display](WALL-DISPLAY.md#seasonal-appearance).
 - A display never shows anything grown-ups-only, and nothing from an area
   your household has switched off.
 - **What a screen can see** depends on where it is: hallway, kitchen or living
