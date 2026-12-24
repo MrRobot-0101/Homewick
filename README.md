@@ -22,7 +22,7 @@
     <img src="https://homewick.app/assets/video/Homewick-52s-Desktop-Poster.webp" alt="Watch Homewick's 52-second product film" width="800">
   </a>
 </p>
-<p align="center"><a href="https://homewick.app/#homewick-tour">Watch the 52-second tour</a> · <a href="https://homewick.app/assets/video/Homewick-52s-Desktop-Web.mp4">Open the MP4</a> · <a href="https://preview.homewick.app/">Explore the interactive demo</a></p>
+<p align="center"><a href="https://homewick.app/#homewick-tour">Watch the 52-second tour</a> · <a href="https://preview.homewick.app/">Explore the interactive demo</a></p>
 
 Homewick brings calendars, chores, shopping, meals and the rest of family life together. Add a swimming lesson on your phone and see it on the kitchen display. Check the shopping list while you're out. Ask Ember what's coming up today.
 
