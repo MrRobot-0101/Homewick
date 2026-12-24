@@ -37,6 +37,12 @@ export function mayHear(who: Pick<Listener, 'role' | 'areas'>, topic: Topic): bo
 /** A stream whose reader has fallen this far behind (a tablet gone off the wifi) is closed; the app reconnects. */
 const MAX_BUFFERED = 64 * 1024;
 
+/**
+ * A page reads its data and opens its stream at about the same time. What changed between the two would reach it
+ * neither way, so a new stream is first told what changed this recently.
+ */
+const JUST_CHANGED_MS = 60_000;
+
 /** Take over the answer to `req` as a stream of server-sent events. */
 export function startEventStream(req: FastifyRequest, reply: FastifyReply): void {
   reply.hijack();
@@ -63,11 +69,15 @@ export function writeFrame(c: FastifyReply, frame: string): boolean {
   }
 }
 
+const changed = (topic: Topic): string => `data: ${JSON.stringify({ topic } satisfies StreamMessage)}\n\n`;
+
 /** Server-sent events fan-out. Clients just learn "topic X changed" and refetch. */
 export function createBus(): Bus & { attach(app: FastifyInstance): void; close(): void } {
   // Each open stream and the session it belongs to, so a revoked device's streams can be closed at once.
   const clients = new Map<FastifyReply, Listener>();
   const watchers = new Set<(topic: Topic) => void>();
+  /** When each topic last changed, on a clock that is never put right. */
+  const changedAt = new Map<Topic, number>();
   let heartbeat: NodeJS.Timeout | null = null;
   /** Streams one session may hold open at once (tabs on one device); the oldest is closed beyond this. */
   const MAX_PER_SESSION = 6;
@@ -86,8 +96,8 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
 
   return {
     publish(topic: Topic) {
-      const msg: StreamMessage = { topic };
-      const frame = `data: ${JSON.stringify(msg)}\n\n`;
+      const frame = changed(topic);
+      changedAt.set(topic, performance.now());
       if (topic === 'settings') {
         for (const who of clients.values()) {
           try {
@@ -119,7 +129,9 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
           for (const old of mine.slice(0, Math.max(0, mine.length - (MAX_PER_SESSION - 1)))) drop(old);
         }
         const display = req.homewickDisplay?.config;
-        clients.set(reply, { sessionId, role: req.auth?.role ?? null, areas: display?.areas ?? null, ...(display?.place && { areasNow: () => withAreas(app, display).areas }) });
+        const who: Listener = { sessionId, role: req.auth?.role ?? null, areas: display?.areas ?? null, ...(display?.place && { areasNow: () => withAreas(app, display).areas }) };
+        clients.set(reply, who);
+        for (const [topic, at] of changedAt) if (performance.now() - at < JUST_CHANGED_MS && mayHear(who, topic)) send(reply, changed(topic));
         req.raw.on('close', () => clients.delete(reply));
       });
       const session = app.db.prepare('SELECT 1 FROM sessions WHERE id = ?');
