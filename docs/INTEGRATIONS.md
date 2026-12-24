@@ -28,23 +28,28 @@ does, how to set it up, and exactly what is sent.
 
 ## At a glance
 
-| Feature | Needs setting up? | Service | Cost |
-| --- | --- | --- | --- |
-| Weather | No | MET Norway (or Open-Meteo's commercial API, if the operator has a subscription) | Free |
-| Looking up a place by name | No | Open-Meteo place search (self-hosted, non-commercial); postcodes.io postcodes and place names (Great Britain) | Free |
-| Bank holidays | No | gov.uk | Free |
-| Events near you | Yes — a key (self-hosted, non-commercial use only) | Ticketmaster | Free |
-| Skiddle event feeds, Awin offers | Server operator only, with a signed agreement | Skiddle, Awin | Free to the household |
-| Deal feeds | Yes — add feed addresses | The sites you choose | Free |
-| Energy price check | Only once you enter your tariff | Octopus Energy's public price list | Free |
-| Bin days from your council | Yes — choose your council and address in the app; also needs the extra council helper on the server | Your council's website | Free |
-| Chatting with Ember, AI-written briefings | Yes — a provider (Settings → Ember AI) | The AI provider you choose, or a model on your own network | Cloud providers charge for what you use; local models are free |
-| Two-way sync with Google Calendar (and so Samsung Calendar) | Yes — two values from Google, once | Google Calendar | Free |
-| Smart home | Yes — your Home Assistant address and a token | Your own Home Assistant, inside your home | Free |
-| Filling in a car's details from its registration | Optional — a key from the DVLA | DVLA Vehicle Enquiry Service | Free |
-| Cheapest time to charge an electric car | Only if you choose a half-hourly tariff | Octopus Energy's public price list | Free |
-| Importing a recipe | No — only when someone pastes an address | The recipe website you paste | Free |
-| Looking for new versions of Homewick | Yes — an admin says yes (self-hosted only) | Homewick's website, homewick.app | Free |
+A third-party service having no separate charge does not mean that the Homewick feature is part of Free. The edition column below refers to self-hosted Homewick; Cloud uses only integrations supported and configured for the managed service. Cloud purchases are not open to new households.
+
+| Feature | Homewick edition | Needs setting up? | Service | Third-party cost |
+| --- | --- | --- | --- | --- |
+| Weather | Free and Plus | No | MET Norway (or Open-Meteo's commercial API, if the operator has a subscription) | Default free; paid Open-Meteo subscription optional |
+| Looking up a place by name | Free and Plus | No | Open-Meteo place search (self-hosted, non-commercial); postcodes.io postcodes and place names (Great Britain) | Free |
+| Bank holidays | Free and Plus | No | gov.uk | Free |
+| ICS calendar imports and subscriptions | Free and Plus | Calendar file or address | Your chosen calendar source | Depends on source |
+| Events near you | Plus | Yes — a key (self-hosted, non-commercial use only) | Ticketmaster | Free key |
+| Skiddle event feeds, Awin offers | Plus | Server operator only, with a signed agreement | Skiddle, Awin | Subject to agreement |
+| Deal feeds | Plus | Yes — add feed addresses | The sites you choose | Depends on source |
+| Energy price check | Plus | Enter your tariff | Octopus Energy's public price list | Free |
+| Bin days from your council | Plus | Choose supported council and address; some require the extra council helper | Your council's website | Free; manual dates available in Free |
+| Chatting with Ember, AI-written briefings | Plus | Yes — a provider (Settings → Ember AI) | The AI provider you choose, or a model on your own network | Cloud providers charge for usage; local models use your hardware |
+| Two-way sync with Google Calendar (and so Samsung Calendar) | Plus | Yes — two values from Google, once | Google Calendar | Free |
+| Smart home | Plus | Yes — your Home Assistant address and a token | Your own Home Assistant, inside your home | Your own installation |
+| Filling in a car's details from its registration | Plus | Optional — a key from the DVLA | DVLA Vehicle Enquiry Service | Free |
+| Cheapest time to charge an electric car | Plus | Choose a supported half-hourly tariff | Octopus Energy's public price list | Free |
+| Importing a recipe | Plus | Paste a recipe address | The recipe website you paste | Depends on source |
+| Looking for new versions of Homewick | Free and Plus | An admin says yes (self-hosted only) | Homewick's website, homewick.app | Free |
+
+Basic Ember answers and briefings work in Free without an AI provider. See the [edition comparison](https://homewick.app/pricing/) for all features.
 
 Events, deal feeds and Google Calendar are set up under
 **Settings → Integrations** (Ember's AI providers under **Settings → Ember AI**), which only family admins can open. Bin days from
@@ -120,11 +125,7 @@ never in anything sent to a browser:
 
 ### On Homewick Cloud: fetched centrally
 
-Ticketmaster, the Skiddle affiliate feeds and Awin are fetched once by Homewick Cloud for every household, under
-Homewick's own keys, feeds and agreements. On a Cloud household (`HOMEWICK_CLOUD=1`) these three never make a request
-from the household itself, whatever is set above, and show as "Provided by Homewick Cloud". Settings leaves out
-their switches, the Ticketmaster key box and the Anthropic key box (Ember on Cloud uses Homewick's own AI gateway).
-Discover never asks a Cloud household for a key. A self-hosted server is unchanged.
+Supported event and deal feeds are fetched centrally by Homewick Cloud where it has the necessary provider permissions and has enabled them. Ticketmaster is **not available on Cloud or commercial self-hosted servers** while commercial approval is pending. The Skiddle affiliate and Awin feeds require their own operator agreements. A managed household does not configure these feeds or its own Ticketmaster key; Ember on Cloud uses the managed AI gateway rather than a household API key. Discover never asks a Cloud household for a key. A self-hosted Plus household can use the integrations that its own setup and the provider terms permit.
 
 ### On Homewick Cloud: no OpenStreetMap places
 
