@@ -85,7 +85,7 @@ jobs:
       - run: npm test -w web
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
   image:

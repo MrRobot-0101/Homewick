@@ -22,6 +22,7 @@ import {
   urlBase64ToUint8Array,
   type NavigateMessage,
 } from './shared';
+import { setOpenedNotification } from './opened';
 
 const hasServiceWorker = (): boolean => typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
 
@@ -186,7 +187,11 @@ export function registerServiceWorker(): void {
 
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     const data = event.data as Partial<NavigateMessage> | null;
-    if ((data?.type === MSG_NAVIGATE || (data?.type as string | undefined) === LEGACY_MSG_NAVIGATE) && typeof data?.url === 'string') navigateInApp(data.url);
+    if ((data?.type === MSG_NAVIGATE || (data?.type as string | undefined) === LEGACY_MSG_NAVIGATE) && typeof data?.url === 'string') {
+      navigateInApp(data.url);
+      // A worker from before notification buttons sends an id too (and nothing else new); either way an unknown id is ignored.
+      setOpenedNotification(data.notificationId);
+    }
   });
 
   const register = async () => {

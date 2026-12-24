@@ -26,3 +26,16 @@ export function isPushEndpoint(raw: string): boolean {
   if (net.isIP(host)) return false;
   return EXACT_HOSTS.has(host) || HOST_SUFFIXES.some((s) => host.endsWith(s) && host.length > s.length);
 }
+
+/**
+ * May this device be sent a push whose only job is to take down a notification?
+ *
+ * Never Apple's: iPhones, iPads and Safari cancel a website's subscription after a few pushes that show nothing, and may
+ * stack a replacement instead of swapping it. Those devices catch up when Homewick is next opened, or with the
+ * next real notification. The others allow it as long as something of ours stays in view (see web/src/pwa/notices.ts).
+ */
+export function mayClearRemotely(endpoint: string): boolean {
+  if (!isPushEndpoint(endpoint)) return false;
+  const host = new URL(endpoint).hostname.replace(/\.$/, '').toLowerCase();
+  return host !== 'push.apple.com' && !host.endsWith('.push.apple.com');
+}

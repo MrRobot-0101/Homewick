@@ -6,6 +6,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { EnergyComparison, ID, IsoDate, RenewalView } from '@homewick/shared';
+import type { NotificationAbout } from '../../core/notification-subjects.js';
 import { localDate, localTime } from '../../core/util.js';
 import { reminderText } from './advice.js';
 import { SUBJECT_BY_KIND } from './costs.js';
@@ -75,11 +76,11 @@ export function createDailyJob(app: FastifyInstance, renewals: RenewalsStore, en
   let running = false;
 
   /** Send once: true when this call was the one that sent it. */
-  async function sendOnce(key: string, input: { title: string; body: string; url: string; memberIds: ID[] }, at: Date): Promise<boolean> {
+  async function sendOnce(key: string, input: { title: string; body: string; url: string; memberIds: ID[]; about?: NotificationAbout }, at: Date): Promise<boolean> {
     if (q.logged.get(key)) return false;
     const notify = app.services.notify;
     if (!notify || input.memberIds.length === 0) return false;
-    await notify.send({ kind: 'renewal', pref: 'renewalReminders', title: input.title, body: input.body, url: input.url, memberIds: input.memberIds, dedupeKey: key });
+    await notify.send({ kind: 'renewal', pref: 'renewalReminders', title: input.title, body: input.body, url: input.url, memberIds: input.memberIds, dedupeKey: key, ...(input.about ? { about: input.about } : {}) });
     q.log.run(key, at.toISOString());
     return true;
   }
@@ -102,7 +103,7 @@ export function createDailyJob(app: FastifyInstance, renewals: RenewalsStore, en
       const text = reminderText(r, due.daysLeft);
       // Keyed by the date being reminded about, so next year's cycle starts afresh.
       const key = `renewal:${r.id}:${r.renewalDate}:${due.slot}`;
-      if (await sendOnce(key, { ...text, url: `/renewals/${r.id}`, memberIds: keepers.length ? keepers : adults }, now)) sent++;
+      if (await sendOnce(key, { ...text, url: `/renewals/${r.id}`, memberIds: keepers.length ? keepers : adults, about: { type: 'renewal', id: r.id, date: r.renewalDate } }, now)) sent++;
     }
     return sent;
   }

@@ -8,6 +8,7 @@ import { AppShell } from './shell/AppShell';
 import { JoinPage, LoginPage, NewDevicePage, PinUpdatePage, SetPinPage, SetupPage } from './features/auth/AuthPages';
 import { ParentPinHost } from './features/auth/ParentPin';
 import { LoadingBlock } from './ui';
+import { takeLandingNotification } from './pwa/opened';
 
 import { AreaGate } from './shell/areas';
 const Home = lazyPart(() => import('./features/home'));
@@ -36,6 +37,9 @@ import { cameFromStart } from './lib/startSite';
 import { BackToStart, StartJoinPage } from './features/auth/StartJoinPage';
 import { DisplayRecoveryBoundary } from './features/display/DisplayRecoveryBoundary';
 const Display = lazyPart(() => import('./features/display'));
+
+// Opened by tapping a notification: take its id out of the address before the router reads it.
+takeLandingNotification();
 
 export function App() {
   const { status, isDisplay } = useAuth();

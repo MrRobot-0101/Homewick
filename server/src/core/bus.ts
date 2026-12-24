@@ -67,6 +67,7 @@ export function writeFrame(c: FastifyReply, frame: string): boolean {
 export function createBus(): Bus & { attach(app: FastifyInstance): void; close(): void } {
   // Each open stream and the session it belongs to, so a revoked device's streams can be closed at once.
   const clients = new Map<FastifyReply, Listener>();
+  const watchers = new Set<(topic: Topic) => void>();
   let heartbeat: NodeJS.Timeout | null = null;
   /** Streams one session may hold open at once (tabs on one device); the oldest is closed beyond this. */
   const MAX_PER_SESSION = 6;
@@ -97,6 +98,17 @@ export function createBus(): Bus & { attach(app: FastifyInstance): void; close()
         }
       }
       for (const [c, who] of clients) if (mayHear(who, topic)) send(c, frame);
+      for (const watch of watchers) {
+        try {
+          watch(topic);
+        } catch {
+          /* a watcher's trouble must never stop the change that was being announced */
+        }
+      }
+    },
+    watch(fn) {
+      watchers.add(fn);
+      return () => void watchers.delete(fn);
     },
     attach(app) {
       app.get('/api/stream', (req, reply) => {

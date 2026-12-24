@@ -32,6 +32,25 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 - `support/gateway.ts` is a small reverse proxy some tests put in front of the server, to answer 502, go silent, cut
   connections or offer a newer version of the app.
 
+- Notification tests allow the app worker with
+  `newDevice({ serviceWorkers: true })`. For these tests the guard still holds: Playwright routes a
+  service worker's requests through the same rule as the page's (checked: a route answers a request the worker makes), so
+  an address that is not the test server is refused and fails the test, and the page's own security policy refuses it too.
+  What the browser itself does outside any page (for example a push service) is not seen; the tests never subscribe to push.
+- `test.use({ reminders: true })` starts the server through `support/serve.ts`, which starts the app exactly as
+  `server/src/index.ts` does (jobs still off) and lets the test say "send today's 16:00 chore reminders". The server then
+  runs its own reminder code, as if it were 16:00:30, so the notification is the real one it would have sent, with a real id.
+- Push without a push service (`support/push.ts`): the page registers the real service worker, a message is handed to it with
+  the DevTools protocol (`ServiceWorker.deliverPushMessage`), and what it put on screen is read back inside the worker with
+  `registration.getNotifications()`. `pushManager.subscribe` is never called (it needs the browser maker's server), so the
+  server never pushes anything itself; the tests build each message from the notification the server stored.
+  A button press is a real `NotificationEvent('notificationclick')` dispatched to the worker's own listener. The browser
+  refuses `waitUntil` on an event it did not start, which shows only as an error inside the worker; the handler has already
+  begun its work, which the tests check by what happens (the chore is ticked, the notification goes).
+- The notification tests use Playwright's full Chromium in its new headless mode (`channel: 'chromium'`). The headless shell it
+  uses otherwise answers "denied" to notifications whatever is granted. If `PLAYWRIGHT_CHROMIUM_PATH` is set it is used instead,
+  and must be a Chromium or Chrome that honours granted notification permission.
+
 ## What is covered
 
 | File | Journey |
@@ -44,6 +63,7 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 | `06-keyboard-and-accessibility` | Keyboard-only use of the navigation and an event dialog; an automated accessibility scan (axe) of Today, Calendar and Lists, which must find nothing |
 | `07-map-unavailable` | With the map service refused, an event with a place says "Map unavailable" and keeps its address and directions links |
 | `08-invite-on-signed-in-device` | An invite opened on a device that is already signed in asks first; Cancel sends nothing; the server turns a join away unless the person agreed; Continue goes on to the join form |
+| `09-notification-buttons` | Real push messages to the real service worker: a chore reminder arrives with a Done button and pressing it ticks the chore; a chore ticked in the app, or on another device, takes its notification down by itself; a clearing push with the app closed (it just goes, or as the only notification it becomes one quiet note that goes when the app is opened); a tap on a notification opens the app with the bar and its Done button. The bell keeps the keyboard's place after Done, and settled notifications pass the accessibility scan in both themes. |
 | `10-web-files` | The built app's scripts and styles are sent compressed; files with a hash in their name may be kept for a year; the page, service worker and manifest are always checked |
 | `11-pins-and-approvals` | A 12-digit PIN works at the wall display; a join request is readable and answerable on a phone; on Free a new screen takes over a removed one's place; pairing and set-up ask where a display is and say what it can see and do |
 | `12-meal-allergy-reminder` | At phone, tablet and computer widths, the "Check labels" reminder on the meal plan covers neither the meal nor the cook, and still opens |
@@ -66,9 +86,10 @@ Needs Chromium. If Playwright has not installed one for you, run `npx playwright
 ## What is not covered
 
 - Other browsers (Firefox, Safari) and most pages on phone-sized screens, other than the portrait wall display, the pages in `11-pins-and-approvals`, the meal plan, first-run setup and the records with a button beside them on the Plus pages.
-- The installed web app, push notifications, and offline use, other than what the wall display does with its service worker.
+- The installed web app, offline use, and real push service delivery to a physical phone. The service worker notification tests inject simulated push messages.
 - Photos (apart from the slideshow on a wall display), lists, chores, meals and the other areas, what Ember answers, sign-in with an existing PIN on a trusted device,
   restoring a backup that is not protected, and upgrading from an older version.
+- Tapping a notification with the app fully closed is not simulated: tests use the open app.
 - Anything that needs an outside service to answer: weather, place and postcode search, map tiles that load, council look-ups. One test covers what people see when the map service cannot be reached.
 - Colours, layout and screenshots. The accessibility scan is automated and finds only part of what a person would.
 - The Docker image: these tests run the server from the source code. `scripts/release-smoke.mjs` checks the image.

@@ -272,7 +272,7 @@ describe('household export: what belongs to one person stays with them', () => {
     db.prepare("INSERT INTO platform_activity (id, at, member_id, via_display, module, action, record_type, record_id, summary, changes, url, admin_only, adult_only, hidden_from, member_ids, former_member) VALUES ('act-list', ?, ?, 0, 'lists', 'created', 'lists.item', 'i1', 'added milk to Shopping', '[]', NULL, 0, 0, '[]', '[]', 0)").run(now, sam.member.id);
 
     const { json, text } = await doc();
-    for (const table of ['planner_taste', 'planner_taste_topics', 'planner_signals', 'planner_votes', 'planner_feedback', 'planner_places', 'notifications', 'devices']) expect(json.tables[table], table).toBeUndefined();
+    for (const table of ['planner_taste', 'planner_taste_topics', 'planner_signals', 'planner_votes', 'planner_feedback', 'planner_places', 'notifications', 'notification_deliveries', 'devices']) expect(json.tables[table], table).toBeUndefined();
     expect(json.tables.planner_plans!.map((p) => p.id).sort()).toEqual(['plan-mine', 'plan-sam-shared']);
     expect(json.tables.platform_activity!.map((a) => a.id)).toContain('act-list');
     expect(json.tables.platform_activity!.map((a) => a.id)).not.toContain('act-med');

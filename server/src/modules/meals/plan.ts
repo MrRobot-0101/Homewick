@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApplyPlanResult, DietWarning, ID, IsoDate, MealNotice, MealRequest, MealSlot, MealWeek, PlannedMeal, Recipe, WeekCost } from '@homewick/shared';
 import type { Migration } from '../../core/types.js';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { addDays, badRequest, forbidden, isIsoDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { allergyInfoOf, CHECK_BEFORE_SERVING, clashes, inspectTitle, needsAllergyCheck, recipeDish, unsuitable, type Dish } from './flags.js';
 import { mealsActivity, mealsTrashPut, shortDay } from './platform.js';
@@ -530,10 +531,26 @@ export function registerPlan(app: FastifyInstance, state: MealsState, prefs: Pre
       .map((m) => m.id);
     if (asker && !isAdult(req) && adults.length) {
       void app.services.notify
-        ?.send({ kind: 'meal', title: `${asker.name} would like ${title}`, body: row.note || 'Tap to drop it into the meal plan.', url: '/meals', memberIds: adults, exceptMemberId: asker.id, dedupeKey: `meals:request:${row.id}` })
+        ?.send({ kind: 'meal', title: `${asker.name} would like ${title}`, body: row.note || 'Tap to drop it into the meal plan.', url: '/meals', memberIds: adults, exceptMemberId: asker.id, dedupeKey: `meals:request:${row.id}`, about: { type: 'meal-request', id: row.id } })
         .catch((err: unknown) => app.log.warn({ err }, 'meals: request notification failed'));
     }
     return toRequest(row);
+  });
+
+  /**
+   * "Sam would like Spaghetti" is waiting for a grown-up until the request is planned, turned down, taken back or removed
+   * with the person who made it; every one of those deletes the request. No button: planning needs a day, and it replaces
+   * whatever is in that slot, so it is not a one-tap thing.
+   */
+  handleSubject(app, 'meal-request', {
+    topics: ['meals'],
+    state(about, memberId) {
+      if (!q.request.get(about.id)) return { open: false, how: 'gone' };
+      // Only grown-ups are told, and only they can deal with it.
+      const me = app.listMembers().find((m) => m.id === memberId);
+      if (!me || (me.role !== 'admin' && me.role !== 'adult')) return { open: false, how: 'gone' };
+      return { open: true };
+    },
   });
 
   app.delete('/api/meals/requests/:id', async (req) => {

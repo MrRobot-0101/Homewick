@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, EventOccurrence, GoogleCalendarInfo, GoogleSendPreview, GoogleSyncStatus, HouseholdSettings } from '@homewick/shared';
 import { createTestApp, type TestApp, TEST_PIN } from '../../test/helpers.js';
 import { calendarHooks } from '../calendar/hooks.js';
+import { getRuntime } from '../notifications/service.js';
 import type { EventRecord } from '../calendar/store.js';
 import { AUTH_URL, type GoogleEvent } from './google.js';
 import { fromGoogle, plainText, toGoogle } from './mapping.js';
@@ -669,6 +670,44 @@ describe('access tokens', () => {
     expect(after).toMatchObject({ needsReconnect: false, pendingChanges: 0 });
     expect(after.links).toHaveLength(1);
     expect(g.live(CAL).map((e) => e.summary)).toEqual(['Dentist']);
+  });
+
+  describe('the "needs connecting again" notification', () => {
+    const TITLE = 'Google Calendar needs connecting again';
+    const mine = async () => (await t.api<{ id: string; title: string; outcome?: string; actions?: string[] }[]>('GET', '/api/notifications')).body.filter((n) => n.title === TITLE);
+    const look = async () => {
+      getRuntime(t.app).flush();
+      await getRuntime(t.app).idle();
+    };
+    const withdraw = async () => {
+      await ready();
+      g.refresh.clear();
+      g.access.clear();
+      await sync();
+      await look();
+    };
+
+    it('stays while the connection is broken, has no button, and ends when it is connected again', async () => {
+      await withdraw();
+      const [note] = await mine();
+      expect(note).toBeDefined();
+      expect(note!.outcome).toBeUndefined();
+      expect(note!.actions).toBeUndefined();
+      await look();
+      expect((await mine())[0]!.outcome).toBeUndefined();
+
+      await connect();
+      await look();
+      expect(await mine()).toMatchObject([{ id: note!.id, outcome: 'done' }]);
+    });
+
+    it('ends when the account is disconnected', async () => {
+      await withdraw();
+      expect((await mine())[0]!.outcome).toBeUndefined();
+      expect((await t.api('DELETE', '/api/gcal/connection?keepEvents=true')).status).toBe(200);
+      await look();
+      expect((await mine())[0]!.outcome).toBe('gone');
+    });
   });
 });
 

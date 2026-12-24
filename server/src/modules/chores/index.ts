@@ -24,10 +24,11 @@
  * in that week's schedule, even if Sunday's chore was ticked on Monday.
  */
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Chore, ChoreOccurrence, ID, IsoDate, LeaderboardEntry, Member } from '@homewick/shared';
 import type { AuthContext, HomewickModule } from '../../core/types.js';
-import { addDays, badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { addDays, badRequest, forbidden, httpError, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
+import { handleSubject, type SubjectState } from '../../core/notification-subjects.js';
 import { daysBetween, dueDates, dueOn, isRealDate, normaliseRRule, type DueDate } from './recurrence.js';
 import { choresPlatform } from './platform.js';
 
@@ -105,6 +106,7 @@ const completeSchema = z.object({
   /** Which per-assignee occurrence is being ticked (only meaningful for multi-assignee `fixed` chores). */
   assigneeId: z.string().min(1).nullish(),
 });
+type CompleteInput = z.infer<typeof completeSchema>;
 const undoQuery = z.object({ date: isoDate, assigneeId: z.string().min(1).optional() });
 const rangeQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });
 
@@ -306,6 +308,71 @@ function register(app: FastifyInstance): void {
       .catch((err: unknown) => app.log.warn({ err }, 'chore completion notification failed'));
   }
 
+  /**
+   * Tick off one turn of a chore. The route and a notification's button both come through here, so every rule (who may tick
+   * what, how far back, whose turn) is the same. `body.date` and `body.assigneeId` are always explicit for the button.
+   */
+  function completeChore(req: FastifyRequest, id: string, body: CompleteInput): ChoreOccurrence {
+    const auth = req.auth as AuthContext;
+    const chore = getChore(id);
+
+    if (auth.role === 'child' && body.memberId && body.memberId !== auth.memberId) {
+      throw forbidden('You can only tick off chores as yourself');
+    }
+    const members = app.listMembers();
+    if (body.memberId && !members.some((m) => m.id === body.memberId)) throw badRequest('memberId: no such family member');
+    if (!chore.active) throw badRequest(`"${chore.title}" is paused at the moment`);
+
+    const todayDate = today();
+    if (body.date > todayDate) throw badRequest('date: that day has not happened yet');
+    const grownUp = auth.role === 'admin' || auth.role === 'adult';
+    if (body.date < addDays(todayDate, -(grownUp ? ADULT_LOOKBACK_DAYS : CHILD_LOOKBACK_DAYS))) {
+      throw badRequest(grownUp ? 'date: that is too long ago to change' : 'date: that is too long ago to tick off here. Ask a grown-up');
+    }
+    const due = requireDue(chore, body.date);
+    const slots = slotsFor(chore, due.index);
+    const rows = completionsOn(chore.id, body.date);
+    const actor = body.memberId ?? auth.memberId;
+
+    let slot: Slot | undefined;
+    if (slots.length === 1) {
+      slot = slots[0];
+    } else if (body.assigneeId) {
+      slot = slots.find((s) => s.assigneeId === body.assigneeId);
+      if (!slot) throw badRequest('assigneeId: that person is not assigned to this chore');
+    } else {
+      slot = slots.find((s) => s.assigneeId === actor);
+      if (!slot) {
+        const open = slots.filter((s) => !matchCompletion(rows, s));
+        if (open.length === 0) slot = slots[0];
+        else if (open.length === 1) slot = open[0];
+        else throw badRequest('Say whose turn you are ticking off (assigneeId)');
+      }
+    }
+
+    const existing = matchCompletion(rows, slot);
+    if (existing) return toOccurrence(chore, body.date, slot, existing);
+
+    // A wall display that doesn't say who did it credits the person it was assigned to.
+    const doneBy = actor ?? slot.assigneeId;
+    const inserted = q.insertCompletion.run({
+      chore_id: chore.id,
+      date: body.date,
+      slot: slot.key,
+      done_by: doneBy,
+      done_at: nowIso(),
+      points: chore.points,
+      title: chore.title,
+    });
+    app.bus.publish('chores');
+    if (inserted.changes) platform.completed(req, chore, doneBy, body.date, chore.points);
+
+    const doer = doneBy ? members.find((m) => m.id === doneBy) : undefined;
+    if (doer?.role === 'child') notifyAdults(chore, body.date, slot, doer, chore.points);
+
+    return toOccurrence(chore, body.date, slot, matchCompletion(completionsOn(chore.id, body.date), slot));
+  }
+
   /* ─────────────────────────────── Routes ─────────────────────────────── */
 
   app.get('/api/chores', async (): Promise<Chore[]> => {
@@ -399,65 +466,8 @@ function register(app: FastifyInstance): void {
     '/api/chores/:id/complete',
     { config: { displayWritable: true } },
     async (req): Promise<ChoreOccurrence> => {
-      const auth = req.auth as AuthContext;
-      const chore = getChore(req.params.id);
-      const body = parse(completeSchema, req.body);
-
-      if (auth.role === 'child' && body.memberId && body.memberId !== auth.memberId) {
-        throw forbidden('You can only tick off chores as yourself');
-      }
-      const members = app.listMembers();
-      if (body.memberId && !members.some((m) => m.id === body.memberId)) throw badRequest('memberId: no such family member');
-      if (!chore.active) throw badRequest(`"${chore.title}" is paused at the moment`);
-
-      const todayDate = today();
-      if (body.date > todayDate) throw badRequest('date: that day has not happened yet');
-      const grownUp = auth.role === 'admin' || auth.role === 'adult';
-      if (body.date < addDays(todayDate, -(grownUp ? ADULT_LOOKBACK_DAYS : CHILD_LOOKBACK_DAYS))) {
-        throw badRequest(grownUp ? 'date: that is too long ago to change' : 'date: that is too long ago to tick off here. Ask a grown-up');
-      }
-      const due = requireDue(chore, body.date);
-      const slots = slotsFor(chore, due.index);
-      const rows = completionsOn(chore.id, body.date);
-      const actor = body.memberId ?? auth.memberId;
-
-      let slot: Slot | undefined;
-      if (slots.length === 1) {
-        slot = slots[0];
-      } else if (body.assigneeId) {
-        slot = slots.find((s) => s.assigneeId === body.assigneeId);
-        if (!slot) throw badRequest('assigneeId: that person is not assigned to this chore');
-      } else {
-        slot = slots.find((s) => s.assigneeId === actor);
-        if (!slot) {
-          const open = slots.filter((s) => !matchCompletion(rows, s));
-          if (open.length === 0) slot = slots[0];
-          else if (open.length === 1) slot = open[0];
-          else throw badRequest('Say whose turn you are ticking off (assigneeId)');
-        }
-      }
-
-      const existing = matchCompletion(rows, slot);
-      if (existing) return toOccurrence(chore, body.date, slot, existing);
-
-      // A wall display that doesn't say who did it credits the person it was assigned to.
-      const doneBy = actor ?? slot.assigneeId;
-      const inserted = q.insertCompletion.run({
-        chore_id: chore.id,
-        date: body.date,
-        slot: slot.key,
-        done_by: doneBy,
-        done_at: nowIso(),
-        points: chore.points,
-        title: chore.title,
-      });
-      app.bus.publish('chores');
-      if (inserted.changes) platform.completed(req, chore, doneBy, body.date, chore.points);
-
-      const doer = doneBy ? members.find((m) => m.id === doneBy) : undefined;
-      if (doer?.role === 'child') notifyAdults(chore, body.date, slot, doer, chore.points);
-
-      return toOccurrence(chore, body.date, slot, matchCompletion(completionsOn(chore.id, body.date), slot));
+      getChore(req.params.id); // no such chore is reported before anything about the body
+      return completeChore(req, req.params.id, parse(completeSchema, req.body));
     },
   );
 
@@ -501,6 +511,62 @@ function register(app: FastifyInstance): void {
       return toOccurrence(chore, query.date, slot, undefined);
     },
   );
+
+  /* ─────────────────────── Notifications about chores ─────────────────────── */
+
+  /**
+   * One person's turn at a chore on a day, as things are now: the slot (or why there is none) and its tick. Only reads.
+   * `slot` is the member whose turn it was when the reminder was written, so a chore handed to someone else, made
+   * "anyone", paused, deleted or no longer due that day all come out as `gone`.
+   */
+  function turnOf(choreId: string, date: IsoDate, assigneeId: string): { chore: Chore; slot: Slot; done: CompletionRow | undefined } | null {
+    const row = q.one.get(choreId) as ChoreRow | undefined;
+    if (!row || !isRealDate(date)) return null;
+    const chore = toChore(row, memberIdSet());
+    if (!chore.active) return null;
+    const due = dueOn(chore.rrule, chore.startDate, date);
+    if (!due) return null;
+    const slot = slotsFor(chore, due.index).find((s) => s.assigneeId === assigneeId);
+    if (!slot) return null;
+    return { chore, slot, done: matchCompletion(completionsOn(chore.id, date), slot) };
+  }
+
+  /** A notification is only ever about the day it was written: afterwards it has run out, whatever happened to the chore. */
+  const dayState = (date: string | undefined): 'today' | 'past' | 'other' => (!date ? 'other' : date === today() ? 'today' : date < today() ? 'past' : 'other');
+
+  // "Your turn: Hoover" at four o'clock. One button, and only for the one person whose turn it is.
+  handleSubject(app, 'chore', {
+    topics: ['chores'],
+    state(about, memberId): SubjectState {
+      const day = dayState(about.date);
+      if (day === 'past') return { open: false, how: 'expired' };
+      if (day === 'other' || !about.slot || about.slot !== memberId || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
+      const turn = turnOf(about.id, about.date!, about.slot);
+      if (!turn) return { open: false, how: 'gone' };
+      if (turn.done) return { open: false, how: 'done', by: turn.done.done_by };
+      return { open: true, actions: ['done'] };
+    },
+    act(req, about) {
+      // The day and the person come from what the server wrote down, never from the request, and never from "now".
+      if (dayState(about.date) !== 'today' || !about.slot) throw httpError(409, 'out_of_date', 'That reminder is out of date. Open Homewick to see where things are');
+      // A chore that has been handed on since is not ticked for somebody else: the route would take its only turn whoever it is.
+      if (!turnOf(about.id, about.date!, about.slot)) throw httpError(409, 'out_of_date', 'That chore is no longer yours today. Open Homewick to see where things are');
+      completeChore(req, about.id, { date: about.date!, assigneeId: about.slot });
+    },
+  });
+
+  // "3 chores still to do today": nothing to press, it simply goes once all of that person's own turns are done.
+  handleSubject(app, 'chores-day', {
+    topics: ['chores'],
+    state(about, memberId): SubjectState {
+      const day = dayState(about.date);
+      if (day === 'past') return { open: false, how: 'expired' };
+      if (day === 'other' || about.id !== memberId || !app.listMembers().some((m) => m.id === memberId)) return { open: false, how: 'gone' };
+      const mine = schedule(about.date!, about.date!).filter((c) => c.assigneeId === memberId);
+      if (mine.some((c) => !c.done)) return { open: true };
+      return mine.length ? { open: false, how: 'done', by: mine[mine.length - 1]!.doneBy } : { open: false, how: 'gone' };
+    },
+  });
 
   app.services.chores = { schedule };
 }

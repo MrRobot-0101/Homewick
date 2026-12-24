@@ -5,6 +5,7 @@ import { createPetJobs } from './jobs.js';
 import { createPetsPlatform } from './platform.js';
 import { registerRoutes } from './routes.js';
 import { petMigrations } from './schema.js';
+import { registerSubjects } from './subjects.js';
 import { createPetStore, type PetStore } from './store.js';
 
 interface PetsRuntime {
@@ -36,7 +37,8 @@ const mod: HomewickModule = {
     guardRecordsExist(app, 'pets.', { 'pets.pet': 'pets', 'pets.appointment': 'pets_appointments', 'pets.insurance': 'pets_insurance', 'pets.record': 'pets_records' });
     const store = createPetStore(app);
     const platform = createPetsPlatform(app, store);
-    registerRoutes(app, store, platform);
+    const actions = registerRoutes(app, store, platform);
+    registerSubjects(app, store, actions);
     const runJobs = createPetJobs(app, store);
     runtimes.set(app, { store, runJobs });
 

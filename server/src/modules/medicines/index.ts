@@ -4,6 +4,7 @@ import { createMedicineJobs } from './jobs.js';
 import { createMedicinesPlatform } from './platform.js';
 import { registerRoutes } from './routes.js';
 import { medicineMigrations } from './schema.js';
+import { registerSubjects } from './subjects.js';
 import { createMedicineStore, type MedicineStore } from './store.js';
 
 interface MedicinesRuntime {
@@ -33,7 +34,8 @@ const mod: HomewickModule = {
   register(app) {
     const store = createMedicineStore(app);
     const platform = createMedicinesPlatform(app, store);
-    registerRoutes(app, store, platform);
+    const logging = registerRoutes(app, store, platform);
+    registerSubjects(app, store, logging);
     const runJobs = createMedicineJobs(app, store);
     runtimes.set(app, { store, runJobs });
 

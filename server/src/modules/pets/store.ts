@@ -330,7 +330,7 @@ const HEALTH_TYPES: readonly PetHealthType[] = ['illness', 'injury', 'check-up',
 const FREQUENCIES: readonly CostFrequency[] = ['weekly', 'fortnightly', 'four-weekly', 'monthly', 'quarterly', 'yearly', 'one-off'];
 const SEXES: readonly PetSex[] = ['male', 'female', 'unknown'];
 
-function parseTimes(text: string): string[] {
+export function parseTimes(text: string): string[] {
   try {
     const v: unknown = JSON.parse(text);
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').sort() : [];

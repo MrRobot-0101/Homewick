@@ -813,6 +813,8 @@ describe('time to leave', () => {
       memberIds: [t.admin.id],
       pref: 'leaveNowReminders',
       dedupeKey: leaveKey(t.admin.id, `ev1:${start.toISOString()}`),
+      // Nothing left to leave for once it has begun, so the notice goes by itself then.
+      expiresAt: start.toISOString(),
     });
     expect(searches).toEqual(['Somewhere secret']); // the unknown place was looked up once, not every minute
   });

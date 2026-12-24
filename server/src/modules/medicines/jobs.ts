@@ -10,8 +10,10 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID, Member, MedicineSettings } from '@homewick/shared';
+import type { NotificationAbout } from '../../core/notification-subjects.js';
 import { CATCH_UP_MINUTES, listText, minutesOf, possessive } from './logic.js';
 import { isGrownUp, type MedicineRow, type MedicineStore } from './store.js';
+import { doseAbout, endOfDay, slotAbout, stockAbout } from './subjects.js';
 
 export interface Notice {
   title: string;
@@ -19,6 +21,10 @@ export interface Notice {
   url: string;
   memberIds: ID[];
   dedupeKey: string;
+  /** What it is about, so it can go once the thing is dealt with (and offer a button where one tap is safe). */
+  about: NotificationAbout;
+  /** The end of that local day, if it is for one day. */
+  expiresAt?: string;
 }
 
 const URL = '/medicines';
@@ -31,7 +37,15 @@ const named = (settings: MedicineSettings, rows: Pick<MedicineRow, 'name'>[]): s
 /** "your" when the reminder goes to the person alone (as the settings promise), else "Sam's". */
 const whose = (member: Member, to: ID[]): string => (to.length === 1 && to[0] === member.id ? 'your' : possessive(member.name));
 
-export function dueNotice(member: Member, settings: MedicineSettings, rows: MedicineRow[], time: string, date: string, to: ID[]): Notice {
+/**
+ * What a reminder for this person and time is about. One medicine waiting: that dose, which can carry a "Taken" button.
+ * Several: the time as a whole, which has none. The later reminder for the same time replaces the earlier one when they
+ * are about the same thing; when the set changed in between, each still ends by its own rule.
+ */
+export const aboutSlot = (member: Member, rows: Pick<MedicineRow, 'id'>[], time: string, date: string): NotificationAbout =>
+  rows.length === 1 ? doseAbout(rows[0]!.id, date, time) : slotAbout(member.id, date, time);
+
+export function dueNotice(member: Member, settings: MedicineSettings, rows: MedicineRow[], time: string, date: string, to: ID[], expiresAt?: string): Notice {
   const names = named(settings, rows);
   return {
     title: `Time for ${whose(member, to)} medicine`,
@@ -39,10 +53,12 @@ export function dueNotice(member: Member, settings: MedicineSettings, rows: Medi
     url: URL,
     memberIds: to,
     dedupeKey: `medicines:due:${member.id}:${date}:${time}`,
+    about: aboutSlot(member, rows, time, date),
+    expiresAt,
   };
 }
 
-export function followUpNotice(member: Member, settings: MedicineSettings, rows: MedicineRow[], time: string, date: string, to: ID[]): Notice {
+export function followUpNotice(member: Member, settings: MedicineSettings, rows: MedicineRow[], time: string, date: string, to: ID[], expiresAt?: string): Notice {
   const names = named(settings, rows);
   return {
     title: `A medicine hasn't been logged yet`,
@@ -50,6 +66,8 @@ export function followUpNotice(member: Member, settings: MedicineSettings, rows:
     url: URL,
     memberIds: to,
     dedupeKey: `medicines:late:${member.id}:${date}:${time}`,
+    about: aboutSlot(member, rows, time, date),
+    expiresAt,
   };
 }
 
@@ -62,6 +80,8 @@ export function lowStockNotice(member: Member, settings: MedicineSettings, row: 
     url: URL,
     memberIds: to,
     dedupeKey: `medicines:low-stock:${doseId}`,
+    // Goes once the stock is back above the line, or the medicine is paused or deleted. No button: a refill needs a number.
+    about: stockAbout(row.id),
   };
 }
 
@@ -95,7 +115,7 @@ export function createMedicineJobs(app: FastifyInstance, store: MedicineStore) {
       const send = async (n: Notice): Promise<void> => {
         if (sent.has(n.dedupeKey) || !n.memberIds.length) return;
         sent.add(n.dedupeKey);
-        await notify.send({ kind: 'medicine', title: n.title, body: n.body, url: n.url, memberIds: n.memberIds, dedupeKey: n.dedupeKey });
+        await notify.send({ kind: 'medicine', title: n.title, body: n.body, url: n.url, memberIds: n.memberIds, dedupeKey: n.dedupeKey, about: n.about, expiresAt: n.expiresAt });
         count++;
       };
 
@@ -113,9 +133,9 @@ export function createMedicineJobs(app: FastifyInstance, store: MedicineStore) {
         const late = now - minutesOf(g.time);
         const to = store.audience(g.member);
         if (late >= 0 && late < g.settings.followUpMinutes && late <= CATCH_UP_MINUTES) {
-          await send(dueNotice(g.member, g.settings, g.open, g.time, today, to));
+          await send(dueNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today)));
         } else if (late >= g.settings.followUpMinutes && late <= g.settings.followUpMinutes + CATCH_UP_MINUTES) {
-          await send(followUpNotice(g.member, g.settings, g.open, g.time, today, to));
+          await send(followUpNotice(g.member, g.settings, g.open, g.time, today, to, endOfDay(store, today)));
         }
       }
     } catch (err) {

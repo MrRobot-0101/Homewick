@@ -114,7 +114,7 @@ test('splitting the work left no check out', () => {
     'npm run typecheck -w web',
     'npm test -w server',
     'npm test -w web',
-    'npx playwright install --with-deps --only-shell chromium',
+    'npx playwright install --with-deps chromium',
     'npx tsc -p e2e/tsconfig.json',
   ]);
 });

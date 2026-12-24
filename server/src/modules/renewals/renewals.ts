@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ID, IsoDate, Renewal, RenewalHistoryEntry, RenewalView } from '@homewick/shared';
 import type { Migration, RenewedElsewhere } from '../../core/types.js';
 import { pickSameBill } from '../../core/same-bill.js';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { badRequest, forbidden, localDate, newId, notFound, nowIso, parse } from '../../core/util.js';
 import { dayOfMonth, daysBetween, defaultReminders, isRealDate, rollForward, stageFor, tidyReminders, tipFor } from './advice.js';
 import { SUBJECT_BY_KIND, renewalsChanged, renewalsHooks } from './costs.js';
@@ -420,9 +421,8 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
   });
 
   /** "Done it": keep what was paid, then move on to the next date (or archive a one-off). */
-  app.post('/api/renewals/:id/renewed', { config: { adult: true } }, async (req): Promise<RenewalView> => {
-    const current = getRow((req.params as { id: string }).id);
-    const input = parse(renewedSchema, req.body ?? {});
+  function markRenewed(req: FastifyRequest, id: string, input: z.infer<typeof renewedSchema>): RenewalView {
+    const current = getRow(id);
     // A second "renewed" for a term that has already been rolled on (a double tap, two adults at once, a retry)
     // changes nothing. Opt-in: only a caller that says which term it meant can be told apart from a deliberate
     // second renewal.
@@ -477,7 +477,38 @@ export function registerRenewals(app: FastifyInstance): RenewalsStore {
       app.services.house?.followRenewal(e);
     }
     return viewOf(current.id);
+  }
+
+  app.post('/api/renewals/:id/renewed', { config: { adult: true } }, async (req): Promise<RenewalView> =>
+    markRenewed(req, (req.params as { id: string }).id, parse(renewedSchema, req.body ?? {})),
+  );
+
+  /**
+   * Countdown notices ("Car insurance renews in 28 days") are about a renewal on one date. They end when that date is
+   * rolled on (here, in Vehicles or Our home), the renewal is archived or deleted, and the button is offered from 30 days
+   * out to the grown-ups who were told. It names the exact date, so a second tap can never roll the next one.
+   */
+  handleSubject(app, 'renewal', {
+    topics: ['renewals'],
+    state(about, memberId) {
+      const row = q.get.get(about.id) as RenewalRow | undefined;
+      if (!row || row.archived === 1) return { open: false, how: 'gone' };
+      if (!about.date) return { open: true };
+      if (row.renewal_date !== about.date) return { open: false, how: 'gone' };
+      // The same people the daily job told: those named on it who are grown-ups, else every grown-up.
+      const adults = adultIds();
+      const named = jsonArray(row.member_ids, isString).filter((m) => adults.includes(m));
+      if (!(named.length ? named : adults).includes(memberId)) return { open: false, how: 'gone' };
+      return { open: true, actions: daysBetween(today(), row.renewal_date) <= 30 ? ['renewed'] : [] };
+    },
+    act(req, about, action) {
+      if (action !== 'renewed' || !about.date) throw badRequest('That cannot be done from here');
+      if (!isAdult(req)) throw forbidden('Only a grown-up can do that');
+      return markRenewed(req, about.id, { renewing: about.date });
+    },
   });
+
+
 
   function followRenewal(e: RenewedElsewhere): boolean {
     const kinds = Object.entries(SUBJECT_BY_KIND)

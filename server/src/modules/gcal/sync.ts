@@ -73,6 +73,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ID, IntegrationStatus } from '@homewick/shared';
+import { handleSubject } from '../../core/notification-subjects.js';
 import { nowIso, newId, zonedToUtc, addDays } from '../../core/util.js';
 import type { LocalEventChange } from '../calendar/hooks.js';
 import { occurrencesOf, startFloatOf } from '../calendar/occurrences.js';
@@ -362,6 +363,19 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
 
   const refreshing = new Map<ID, Promise<string>>();
 
+  /**
+   * "Google Calendar needs connecting again" ends when the person connects again (the same account is kept and its flag
+   * cleared) or disconnects. No button: connecting means going through Google's own sign-in in a browser.
+   */
+  handleSubject(app, 'gcal-account', {
+    topics: ['feeds'],
+    state(about, memberId) {
+      const account = gs.account(about.id);
+      if (!account || account.memberId !== memberId) return { open: false, how: 'gone' };
+      return account.needsReconnect ? { open: true } : { open: false, how: 'done', by: memberId };
+    },
+  });
+
   function markNeedsReconnect(account: Account): void {
     gs.setNeedsReconnect(account.id, RECONNECT_MESSAGE);
     app.bus.publish('feeds');
@@ -374,6 +388,7 @@ export function createEngine(app: FastifyInstance, gs: GcalStore, cal: CalendarS
         url: '/settings/calendars',
         memberIds: [account.memberId],
         dedupeKey: `gcal-reconnect:${account.id}:${now()}`,
+        about: { type: 'gcal-account', id: account.id },
       });
       Promise.resolve(sent).catch((err) => app.log.warn({ err }, 'gcal reconnect notification failed'));
     } catch (err) {

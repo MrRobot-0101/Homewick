@@ -66,6 +66,7 @@ export const FREE_JOBS: Readonly<Record<string, string>> = {
   'update-check': 'looks for a new version of Homewick, once an admin has said yes',
   'auth-tidy': 'housekeeping',
   'notifications-prune': 'housekeeping',
+  'notifications-sweep': 'takes down reminders that no longer matter (essential)',
   'attachments-orphans': 'housekeeping',
   'photos-orphans': 'housekeeping',
   'platform-tidy': 'housekeeping',

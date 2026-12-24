@@ -252,3 +252,11 @@ export function parseQuery<K extends string>(query: unknown, names: readonly K[]
 export const memberOf = (req: FastifyRequest): string | null => req.auth?.memberId ?? null;
 
 export const idParam = (req: { params: unknown }, name = 'id'): string => String((req.params as Record<string, string>)[name] ?? '');
+
+/** Whether this member is a grown-up, for the buttons on notifications (the routes check the request's own role). */
+export const isGrownUp = (ctx: Pick<HouseCtx, 'app'>, memberId: string): boolean => {
+  const role = ctx.app.listMembers().find((m) => m.id === memberId)?.role;
+  return role === 'admin' || role === 'adult';
+};
+/** How close a date has to be before a notification offers to mark it done. */
+export const NEAR_DAYS = 30;

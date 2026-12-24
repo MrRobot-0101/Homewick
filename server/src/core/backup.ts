@@ -62,6 +62,7 @@ import { z } from 'zod';
 import { backupPassphraseProblem, type BackupKind, type BackupOverview, type BackupProtectionSet, type BackupRestore, type BackupRun, type BackupSettings, type HomeRestore, type ManagedBackups, type RestoreTest } from '@homewick/shared';
 import type { Config } from './config.js';
 import type { Migration } from './types.js';
+import { handleSubject } from './notification-subjects.js';
 import { addDays, badRequest, httpError, localDate, localTime, newId, nowIso, parse } from './util.js';
 import { BACKUP_NAME, checkRestorable, clearOldRollbacks, openProtected, pendingRestore, readHistory, RESTART_EXIT_CODE, RESTORES_PER_DAY, restoresInLastDay, ROLLBACK_KEEP_DAYS, stageRestore } from './restore.js';
 import { DB_FILE_NAME, LEGACY_DB_FILE_NAME } from './datafile.js';
@@ -1023,6 +1024,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     insertTest: db.prepare('INSERT INTO backup_restore_tests (id, backup_name, state, started_at) VALUES (?, ?, ?, ?)'),
     finishTest: db.prepare('UPDATE backup_restore_tests SET state = ?, finished_at = ?, message = ? WHERE id = ?'),
     lastTest: db.prepare('SELECT * FROM backup_restore_tests ORDER BY started_at DESC LIMIT 1'),
+    lastRunDone: db.prepare(`SELECT state FROM backup_runs WHERE state != 'running' ORDER BY started_at DESC LIMIT 1`),
+    lastTestDone: db.prepare(`SELECT state FROM backup_restore_tests WHERE state != 'running' ORDER BY started_at DESC LIMIT 1`),
     lastPassedTest: db.prepare(`SELECT * FROM backup_restore_tests WHERE state = 'passed' ORDER BY started_at DESC LIMIT 1`),
     manualSince: db.prepare(`SELECT COUNT(*) AS n FROM backup_runs WHERE kind = 'manual' AND started_at >= ?`),
     applied: db.prepare('SELECT id FROM _migrations'),
@@ -1086,14 +1089,29 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
   });
   const toTest = (r: TestRow): RestoreTest => ({ id: r.id, backupName: r.backup_name, state: r.state, startedAt: r.started_at, finishedAt: r.finished_at, message: r.message });
 
-  function alertAdmins(title: string, body: string, key: string, exceptMemberId: string | null = null): void {
+  /**
+   * The two "didn't work" notices end by themselves: the backup one at the next backup that verified, the restoration one
+   * at the next test that passed. There is no button; fixing it means looking at Settings > Backups.
+   */
+  handleSubject(app, 'backup', {
+    topics: ['settings'],
+    state(about, memberId) {
+      if (app.listMembers().find((m) => m.id === memberId)?.role !== 'admin') return { open: false, how: 'gone' };
+      if (about.id !== 'nightly' && about.id !== 'restore-test') return { open: true };
+      const last = (about.id === 'nightly' ? q.lastRunDone.get() : q.lastTestDone.get()) as { state: string } | undefined;
+      // Nothing finished yet (or a failure is the latest word) means it is still wrong.
+      return last && (last.state === 'verified' || last.state === 'passed') ? { open: false, how: 'done' } : { open: true };
+    },
+  });
+
+  function alertAdmins(title: string, body: string, key: string, about?: 'nightly' | 'restore-test', exceptMemberId: string | null = null): void {
     try {
       const admins = app
         .listMembers()
         .filter((m) => m.role === 'admin')
         .map((m) => m.id);
       if (!admins.length) return;
-      void Promise.resolve(app.services.notify?.send({ kind: 'system', title, body, url: '/settings/backups', memberIds: admins, exceptMemberId, dedupeKey: key })).catch(() => undefined);
+      void Promise.resolve(app.services.notify?.send({ kind: 'system', title, body, url: '/settings/backups', memberIds: admins, exceptMemberId, dedupeKey: key, ...(about ? { about: { type: 'backup', id: about } } : {}) })).catch(() => undefined);
     } catch {
       /* never let a notification break a backup */
     }
@@ -1167,8 +1185,10 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     if (state === 'verified') {
       await prune().catch((err) => app.log.warn({ err }, 'backup retention failed'));
       if (control.quotaBytes !== null) await fitQuota(control.quotaBytes).catch((err) => app.log.warn({ err }, 'backup allowance check failed'));
+      // The nightly run has no route to announce it; this lets a "didn't work" notice end now, not at the five-minute check.
+      app.bus.publish('settings');
     } else {
-      alertAdmins(kind === 'nightly' ? "Last night's backup didn't work" : "A backup didn't work", `${message} Open Settings → Backups to see what's wrong.`, `backup-failed:${localDate(tz())}`);
+      alertAdmins(kind === 'nightly' ? "Last night's backup didn't work" : "A backup didn't work", `${message} Open Settings → Backups to see what's wrong.`, `backup-failed:${localDate(tz())}`, 'nightly');
     }
     return toRun(q.runById.get(id) as RunRow, state === 'verified', false);
   }
@@ -1189,7 +1209,8 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
       running = null;
     }
     q.finishTest.run(result.ok ? 'passed' : 'failed', nowIso(), result.message, id);
-    if (!result.ok) alertAdmins("A backup couldn't be restored", `${result.message} Open Settings → Backups.`, `restore-test-failed:${localDate(tz())}`);
+    if (result.ok) app.bus.publish('settings');
+    else alertAdmins("A backup couldn't be restored", `${result.message} Open Settings → Backups.`, `restore-test-failed:${localDate(tz())}`, 'restore-test');
     return toTest(q.lastTest.get() as TestRow);
   }
 
@@ -1445,7 +1466,7 @@ export function registerBackup(app: FastifyInstance, opts: { dir?: string } = {}
     q.setSetting.run('settings', JSON.stringify(next));
     app.bus.publish('settings');
     if (before.enabled !== next.enabled) recordChange(req, next.enabled ? 'backups-on' : 'backups-off', next.enabled ? 'Turned nightly backups on' : 'Turned nightly backups off');
-    if (who) alertAdmins('Nightly backups were turned off', `${who.name} turned them off. Homewick makes no new nightly backups until an admin turns them on again.`, `backups-off-${newId()}`, who.id);
+    if (who) alertAdmins('Nightly backups were turned off', `${who.name} turned them off. Homewick makes no new nightly backups until an admin turns them on again.`, `backups-off-${newId()}`, undefined, who.id);
     return overview();
   });
 

@@ -281,6 +281,10 @@ export const PREF_GROUPS: { title: string; rows: PrefRow[] }[] = [
     ],
   },
   {
+    title: 'Buttons',
+    rows: [{ key: 'notificationActions', label: 'Buttons on notifications', description: 'Such as Done. Anyone holding the phone can press them. iPhones do not show them; the same buttons are always in the app.' }],
+  },
+  {
     title: 'Family activity',
     rows: [{ key: 'listChanges', label: 'List changes', module: 'lists' }],
   },

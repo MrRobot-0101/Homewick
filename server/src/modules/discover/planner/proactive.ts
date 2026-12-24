@@ -11,6 +11,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { ID, IsoDate, PlanRequest, ProactiveKind, ProactiveSettings, ProactiveSuggestion } from '@homewick/shared';
+import { handleSubject } from '../../../core/notification-subjects.js';
 import { addDays, localDate, localTime, newId, nowIso, weekday } from '../../../core/util.js';
 import type { EventService } from '../events/service.js';
 import { minutesOf } from './hours.js';
@@ -18,6 +19,8 @@ import type { Planner } from './service.js';
 import { categoriesFor } from './taste.js';
 
 const COOLDOWN_DAYS = 21;
+/** How long a suggestion stays on offer. */
+const SUGGESTION_DAYS = 7;
 const KINDS: ProactiveKind[] = ['weekend', 'dry-spell', 'favourite-announced', 'saved-expiring', 'weather-backup'];
 
 interface Row {
@@ -66,6 +69,20 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     q.putPrefs.run({ member_id: member, frequency: next.frequency, quiet_start: next.quietStart, quiet_end: next.quietEnd, muted: JSON.stringify(next.muted.filter((k) => KINDS.includes(k))), notify: next.notify ? 1 : 0 });
   }
 
+  /**
+   * A notification about a suggestion ends when the suggestion is put away: any answer in the app (Show me, Cheaper,
+   * Another weekend, Not now, Stop) sets `dismissed_at`, and a suggestion is only kept for a week. There is no button.
+   */
+  handleSubject(app, 'planner', {
+    topics: ['discover'],
+    state(about, memberId) {
+      const row = q.get.get(about.id, memberId) as Row | undefined;
+      if (!row) return { open: false, how: 'gone' };
+      if (row.dismissed_at) return { open: false, how: 'done', by: memberId };
+      return row.created_at < new Date(Date.now() - SUGGESTION_DAYS * 86_400_000).toISOString() ? { open: false, how: 'expired' } : { open: true };
+    },
+  });
+
   function quiet(p: ProactiveSettings, at = new Date()): boolean {
     const now = minutesOf(localTime(tz(), at));
     const a = minutesOf(p.quietStart);
@@ -90,7 +107,7 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
     if (app.config.demo) return prefs(member).enabled ? demoSample(member) : null;
     const p = prefs(member);
     if (!p.enabled || p.frequency === 'off' || quiet(p)) return null;
-    const row = q.open.get(member, new Date(Date.now() - 7 * 86_400_000).toISOString()) as Row | undefined;
+    const row = q.open.get(member, new Date(Date.now() - SUGGESTION_DAYS * 86_400_000).toISOString()) as Row | undefined;
     if (!row || p.muted.includes(row.kind)) return null;
     return toSuggestion(row);
   }
@@ -167,7 +184,7 @@ export function proactiveService(app: FastifyInstance, planner: Planner, events:
       const res = q.insert.run(id, member, c.kind, c.key, c.title, c.reason, JSON.stringify(c.request), nowIso());
       if (!res.changes) continue; // already suggested once: never twice
       if (p.notify && !quiet(p)) {
-        await app.services.notify?.send({ kind: 'digest', title: c.title, body: c.reason, url: '/discover/plan', memberIds: [member], dedupeKey: `planner:${c.key}`, pref: 'dailyDigest' }).catch(() => {});
+        await app.services.notify?.send({ kind: 'digest', title: c.title, body: c.reason, url: '/discover/plan', memberIds: [member], dedupeKey: `planner:${c.key}`, pref: 'dailyDigest', about: { type: 'planner', id } }).catch(() => {});
       }
       app.bus.publish('discover');
       return toSuggestion(q.get.get(id, member) as Row);
