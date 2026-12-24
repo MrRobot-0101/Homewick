@@ -119,7 +119,7 @@ jobs:
         run: npm run build
 
       - name: Install a browser for the browser tests
-        run: npx playwright install --with-deps --only-shell chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Browser tests
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
