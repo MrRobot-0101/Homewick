@@ -99,7 +99,20 @@ export function moveToNewVersion(): void {
   if (!currentRegistration || !navigator.serviceWorker.controller) return window.location.reload();
   updateNeeded = true;
   if (reloadPending) applyUpdate();
-  else checkForUpdate();
+  else fetchNewVersion(0);
+}
+
+/** One request is not always enough: it can fail, or be joined to a check the browser had already begun, which then finds nothing. */
+const ASK_AGAIN_MS = [3000, 5000, 8000];
+let askAgain: number | undefined;
+
+function fetchNewVersion(asked: number): void {
+  window.clearTimeout(askAgain);
+  if (reloadPending) return;
+  // One that is being installed will say so itself.
+  if (!currentRegistration?.installing) checkForUpdate();
+  const pause = ASK_AGAIN_MS[asked];
+  if (pause) askAgain = window.setTimeout(() => fetchNewVersion(asked + 1), pause);
 }
 
 /** Run `fn` after the app moves to a different page (in-app navigation or back/forward). */

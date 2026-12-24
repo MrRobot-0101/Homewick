@@ -17,8 +17,11 @@ export interface Gateway {
    * the old version had: they are answered 404 until the app has asked about one (HEAD) and the browser has then fetched
    * the new worker. Browsers also look for a new worker by themselves, at moments a test cannot choose.
    * `takesOverAfterMs`: how long the new worker waits when the page asks it to take over, as on a slow device.
+   * `failsFirst`: the first request for the new worker gets no useful answer.
    */
-  newVersion(gone?: RegExp, takesOverAfterMs?: number): void;
+  newVersion(gone?: RegExp, takesOverAfterMs?: number, failsFirst?: boolean): void;
+  /** How often a browser has asked for the service worker. */
+  workerRequests(): number;
   /** Live streams the server has accepted so far. */
   streams(): number;
   stop(): Promise<void>;
@@ -30,10 +33,13 @@ export async function startGateway(server: TestServer): Promise<Gateway> {
   let workerNote = '';
   let gone: RegExp | null = null;
   let askedAbout = false;
+  let refuseWorker = false;
+  let workerRequests = 0;
   let streams = 0;
   const live = new Set<ServerResponse>();
 
   const gateway = createServer((req, res) => {
+    if (req.url === '/sw.js') workerRequests++;
     if (state === '502') return void res.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad gateway</h1>');
     if (state === 'silent') return;
     if (state === 'cut') return void req.socket.destroy();
@@ -42,6 +48,10 @@ export async function startGateway(server: TestServer): Promise<Gateway> {
       return void res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not_found"}');
     }
     const newer = req.url === '/sw.js' && workerNote !== '';
+    if (newer && askedAbout && refuseWorker) {
+      refuseWorker = false;
+      return void res.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad gateway</h1>');
+    }
     if (newer && askedAbout) gone = null;
     const sent = { ...req.headers };
     if (newer) {
@@ -84,13 +94,15 @@ export async function startGateway(server: TestServer): Promise<Gateway> {
       if (next === 'cut') gateway.closeAllConnections();
       else if (next !== 'silent') for (const res of live) res.destroy();
     },
-    newVersion(files, takesOverAfterMs = 0) {
+    newVersion(files, takesOverAfterMs = 0, failsFirst = false) {
+      refuseWorker = failsFirst;
       gone = files ?? null;
       askedAbout = false;
       // A slow device: the page has asked the new worker to take over, and it does so only later.
       const slow = `const now = self.skipWaiting.bind(self); self.skipWaiting = () => new Promise((done) => setTimeout(done, ${takesOverAfterMs})).then(now);\n`;
       workerNote = `\n// A newer version.\n${takesOverAfterMs ? slow : ''}`;
     },
+    workerRequests: () => workerRequests,
     streams: () => streams,
     async stop() {
       gateway.closeAllConnections();
