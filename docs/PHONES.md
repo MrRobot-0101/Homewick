@@ -199,8 +199,8 @@ Below that, **What to tell me about** lets each person choose:
 | Chores | A nudge at 4pm if any of your chores for the day are not ticked off |
 | Daily summary | One message with the day's events, chores and bins — you choose the time |
 | List changes | When someone else adds to a shared list |
-| Time to leave | A nudge when it is time to set off, worked out from where you are (needs location sharing) |
-| Places | Reminders when you arrive at or leave a saved place |
+| Time to leave (Plus) | A nudge when it is time to set off, worked out from where you are (needs location sharing) |
+| Places (Plus) | Reminders when you arrive at or leave a saved place |
 | Briefings from Ember | Morning, evening and week-ahead updates |
 | Renewal reminders | Insurance, MOT and other renewals coming up, and when a better energy deal appears (grown-ups only) |
 
@@ -242,7 +242,7 @@ where the share sheet does not offer Homewick. Photos can be up to 40 MB each,
 
 ## Seeing Homewick events in Google Calendar
 
-Homewick publishes the family calendar as a standard calendar feed (an "ICS"
+Free and Plus both support read-only calendar feeds. Homewick publishes the family calendar as a standard calendar feed (an "ICS"
 link) that Google Calendar, Apple Calendar, Outlook and most other calendar
 apps can subscribe to. Your Homewick events then sit alongside your work diary.
 
@@ -302,6 +302,8 @@ shared by mistake, an admin can reset it on the same settings page; the old
 link stops working at once and each calendar app needs the new one.
 
 ## Showing Google and school calendars inside Homewick
+
+Free and Plus both support ICS imports and subscriptions. Two-way Google Calendar synchronisation requires Plus; see [the integration guide](INTEGRATIONS.md#google-calendar-two-way-sync).
 
 The other direction: bring calendars from elsewhere *into* Homewick, so a school
 term calendar, a club's fixtures or someone's own Google Calendar appear on
@@ -363,9 +365,7 @@ installing if it asks.
 ## Location sharing
 
 Location is **off for everyone until they switch it on themselves**, under
-**Settings → Location → Share my location**. It powers two things: "time to
-leave" nudges before events, and reminders when you arrive at or leave a saved
-place.
+**Settings → Location → Share my location**. Sharing and saved places are included in Free; the automatic "time to leave" nudges and reminders when you arrive at or leave a saved place require Plus.
 
 A phone only sends its location **while Homewick is open on it**; Homewick keeps
 only the latest position, never a trail; and switching sharing off deletes it
