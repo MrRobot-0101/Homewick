@@ -116,7 +116,7 @@ test('snow only falls when asked, briefly, and never at night, offline, out of s
   await setDisplay(admin.page, { seasonal: { movement: true } });
   await toDrift(page);
   await expect(pieces(page)).toHaveCount(10);
-  await expect.poll(() => moving(page)).toBe(20);
+  await expect.poll(() => moving(page)).toBe(10);
   const size = () => page.evaluate(() => document.querySelectorAll('.wd-season *').length);
   const most = await size();
   // The next minute they are off the page, not just out of sight.

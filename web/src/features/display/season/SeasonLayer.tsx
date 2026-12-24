@@ -5,13 +5,13 @@
  * only seen where the board itself shows (around the panels and behind the clock), and it can never cover text, a
  * photo, a warning or anything to tap. Drawn here in SVG with colours from season.css: nothing is downloaded.
  *
- * Movement is a handful of pieces that fall once, by CSS transform and opacity, and are then taken off the page.
+ * Movement is a handful of pieces that fall once, by CSS transform, and are then taken off the page.
  */
 import { memo, useSyncExternalStore } from 'react';
 import { SEASON_INFO, type SeasonDrift, type SeasonTheme } from '@homewick/shared';
 import { useClock } from '../time';
 import { Garland, Ground } from './art';
-import { DRIFT_PIECES, driftMinute, mayMove } from './movement';
+import { DRIFT, driftMinute, mayMove } from './movement';
 import './season.css';
 
 const onVisibility = (notify: () => void) => {
@@ -52,10 +52,10 @@ function Drift({ kind, night, stale, preview }: { kind: SeasonDrift; night: bool
   );
 }
 
-/** Spread by hand-picked steps rather than at random, so every screen and every screenshot looks the same. All are gone within 50 seconds. */
-const PIECES = Array.from({ length: DRIFT_PIECES }, (_, i) => ({
-  left: `${(i * 37 + 6) % 98}%`,
-  animationDelay: `${(i * 23) % 10}s, ${(i * 23) % 10}s`,
-  animationDuration: `${26 + ((i * 7) % 5) * 3}s, ${26 + ((i * 7) % 5) * 3}s`,
-  fontSize: `calc(var(--u) * ${0.7 + ((i * 3) % 4) * 0.2})`,
+const PIECES = DRIFT.map((p) => ({
+  left: `${p.left}%`,
+  fontSize: `calc(var(--u) * ${p.size})`,
+  animationDelay: `${p.delay}s`,
+  animationDuration: `${p.seconds}s`,
+  animationTimingFunction: `steps(${p.stepsEachHalf})`,
 }));

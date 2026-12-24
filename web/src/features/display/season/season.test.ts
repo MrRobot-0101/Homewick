@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { contrastRatio, defaultSeasonal, PALETTE_IDS, PALETTES, SEASON_INFO, SEASON_THEMES, seasonToShow } from '@homewick/shared';
 import { dayAt } from '../time';
-import { driftMinute, DRIFT_EVERY_MINUTES, DRIFT_PIECES, mayMove } from './movement';
+import { DRIFT, driftMinute, DRIFT_EVERY_MINUTES, DRIFT_PIECES, DRIFT_STEPS_A_SECOND, mayMove } from './movement';
 
 const css = readFileSync(new URL('./season.css', import.meta.url), 'utf8');
 
@@ -23,12 +23,21 @@ describe('when snow, petals or leaves drift by', () => {
     expect(driftMinute(start + 60_000, true)).not.toBe(0);
   });
 
-  it('stays small and cheap: a few pieces, once each, moved by transform and opacity alone', () => {
+  it('stays small and cheap: a few pieces, once each, moved by transform alone', () => {
     expect(DRIFT_PIECES).toBeLessThanOrEqual(12);
     expect(css).not.toMatch(/infinite|filter|url\(|@import/);
     const frames = [...css.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n?\}\n/g)].map((m) => m[1]!).join(' ');
     const properties = new Set([...frames.matchAll(/([\w-]+):/g)].map((m) => m[1]));
-    expect([...properties].sort()).toEqual(['opacity', 'transform']);
+    expect([...properties].sort()).toEqual(['transform']);
+  });
+
+  it('moves every piece at the same few moments a second, and is over within the minute', () => {
+    expect(DRIFT_STEPS_A_SECOND).toBeLessThanOrEqual(15);
+    for (const p of DRIFT) {
+      expect(Number.isInteger(p.delay) && Number.isInteger(p.stepsEachHalf)).toBe(true);
+      expect((p.stepsEachHalf * 2) / p.seconds).toBe(DRIFT_STEPS_A_SECOND);
+      expect(p.delay + p.seconds).toBeLessThan(50);
+    }
   });
 });
 

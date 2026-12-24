@@ -7,6 +7,21 @@
 export const DRIFT_EVERY_MINUTES = 5;
 /** Never more pieces than this, whatever the size of the screen. */
 export const DRIFT_PIECES = 10;
+/**
+ * How often the pieces move on, a second. A browser redraws the board for every move, and by itself would do that 60
+ * times a second, which a small computer notices. At this speed a step is a pixel or two.
+ */
+export const DRIFT_STEPS_A_SECOND = 15;
+
+/**
+ * When each piece starts, how long it takes and where it falls. Spread by hand-picked steps rather than at random, so
+ * every screen and every screenshot looks the same. Whole seconds, and an even number of them for the two halves of the
+ * fall, so that all the pieces step at the same moments and share one redraw. All are gone within 50 seconds.
+ */
+export const DRIFT = Array.from({ length: DRIFT_PIECES }, (_, i) => {
+  const seconds = 26 + ((i * 7) % 5) * 2;
+  return { left: (i * 37 + 6) % 98, size: 0.7 + ((i * 3) % 4) * 0.2, delay: (i * 23) % 10, seconds, stepsEachHalf: (seconds / 2) * DRIFT_STEPS_A_SECOND };
+});
 
 export interface MovementNow {
   /** The household, or this display, asked for it. */
