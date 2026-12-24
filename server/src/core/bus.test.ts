@@ -67,6 +67,58 @@ describe('the live stream', () => {
   });
 });
 
+describe('a live stream opened just after a change', () => {
+  let t: TestApp;
+  beforeEach(async () => {
+    t = await createTestApp();
+    await t.app.listen({ port: 0, host: '127.0.0.1' });
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await t.close();
+  });
+
+  /** What a new stream is told before anything else happens. */
+  async function toldFirst(cookie: string): Promise<string> {
+    const { port } = t.app.server.address() as { port: number };
+    const ctl = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${port}/api/stream`, { headers: { cookie }, signal: ctl.signal });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    const reading = (async () => {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        text += decoder.decode(value);
+      }
+    })().catch(() => undefined);
+    await vi.waitFor(() => expect(text).toContain('retry:'));
+    await new Promise((done) => setTimeout(done, 50));
+    ctl.abort();
+    await reading;
+    return text;
+  }
+
+  it('is told about it, if it may hear of it, and not about older changes', async () => {
+    const child = await t.addMember({ name: 'Sam', role: 'child' });
+    const start = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(start);
+    t.app.bus.publish('pets');
+    clock.mockReturnValue(start + 61_000);
+    t.app.bus.publish('events');
+    t.app.bus.publish('events');
+    t.app.bus.publish('money');
+    const mine = await toldFirst(t.cookie);
+    expect(mine.match(/"events"/g)).toHaveLength(1);
+    expect(mine).toContain('"money"');
+    expect(mine).not.toContain('"pets"');
+    const theirs = await toldFirst(child.cookie);
+    expect(theirs).toContain('"events"');
+    expect(theirs).not.toContain('"money"');
+  });
+});
+
 describe('a live stream when someone is signed out, or may see less', () => {
   let t: TestApp;
   beforeEach(async () => {

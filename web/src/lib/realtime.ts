@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { QueryKey } from '@tanstack/react-query';
+import type { Query, QueryKey } from '@tanstack/react-query';
 import type { StreamMessage, Topic } from '@homewick/shared';
 import { queryClient } from './queryClient';
 import { accessHeadersActive } from '../native/accessHeaders';
@@ -54,6 +54,28 @@ export function renewLiveStream(lostAt: number): void {
 /** How long to wait before asking again for a stream that was refused: 5 seconds, doubling to 2 minutes, plus up to half as much again so that a household's screens do not all ask at once. */
 export const streamRetryDelay = (failures: number, random = Math.random()): number => Math.min(5_000 * 2 ** failures, 120_000) * (1 + random / 2);
 
+/** First reads that will be done again as soon as they are answered. */
+const again = new WeakSet<Query>();
+
+/**
+ * Something changed: read every query under `queryKey` again. A query still on its first read is not started afresh
+ * by that, it goes on waiting for the answer already on its way, which may be from before the change. So it is read
+ * once more after that answer.
+ */
+export function refresh(queryKey: QueryKey): void {
+  const first = queryClient.getQueryCache().findAll({ queryKey, fetchStatus: 'fetching', predicate: (q) => q.state.data === undefined && !again.has(q) });
+  void queryClient.invalidateQueries({ queryKey });
+  for (const query of first) {
+    again.add(query);
+    const answered = () => {
+      again.delete(query);
+      void queryClient.invalidateQueries({ predicate: (q) => q === query });
+    };
+    // A read that failed has nothing out of date to show, and is tried again in its own time.
+    query.promise?.then(answered, () => again.delete(query));
+  }
+}
+
 /**
  * Subscribes to the server's SSE stream while mounted and invalidates every
  * query whose key starts with the changed topic. So: always make the FIRST
@@ -77,8 +99,8 @@ export function useRealtime(enabled: boolean): void {
       es.onmessage = (e: { data: string }) => {
         try {
           const msg = JSON.parse(e.data) as StreamMessage;
-          queryClient.invalidateQueries({ queryKey: [msg.topic] });
-          for (const queryKey of ALSO_STALE[msg.topic] ?? []) queryClient.invalidateQueries({ queryKey });
+          refresh([msg.topic]);
+          for (const queryKey of ALSO_STALE[msg.topic] ?? []) refresh(queryKey);
           // Something may have been dealt with elsewhere: take down what is still on this device's screen.
           if (msg.topic === 'notifications') syncScreenSoon();
         } catch {

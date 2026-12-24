@@ -19,6 +19,11 @@
 - **Moving to a new version** no longer depends on one request getting through. If a page needs the new version and the first
   request for it is lost, Homewick asks again, instead of leaving you with a "Try again" button.
 
+**Live updates**
+
+- **A change made while a page or wall display is still starting** now shows straight away. It could be missed until the next
+  regular check, a few minutes later.
+
 ## 0.9.14
 
 **This version brings everything in 0.9.11, 0.9.12 and 0.9.13 below.** Those three were not published by themselves, so an
