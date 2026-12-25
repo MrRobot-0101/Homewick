@@ -3,7 +3,8 @@ import { format, parseISO } from 'date-fns';
 import { CalendarClock, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { BinCollection, IsoDate } from '@homewick/shared';
-import { COLLECTED_BY_HOUR, nextBins } from '../bins';
+import { nextBins } from '../bins';
+import { useSettings } from '../../../lib/hooks';
 import { useHour } from '../time';
 import { showNotice } from '../kiosk';
 import { PutOutControl } from '../../home/PutOutControl';
@@ -13,6 +14,7 @@ import { CollectionNotes } from '../../home/CollectionNotes';
 /** The next bin collection as a slim strip, loud only when someone needs to do something about it. */
 export function BinsPanel({ day, collections }: { day: IsoDate; collections: BinCollection[] }) {
   const hour = useHour();
+  const lookOnly = useSettings()?.display.lookOnly === true;
   const found = nextBins(collections, day, hour);
   if (!found) return null;
   const { next, after, inDays, tonight, urgent } = found;
@@ -24,7 +26,7 @@ export function BinsPanel({ day, collections }: { day: IsoDate; collections: Bin
   let sub: string;
   if (today) {
     title = 'Bin day today';
-    sub = hour < COLLECTED_BY_HOUR ? 'Make sure they’re out' : format(date, 'EEEE d MMMM');
+    sub = urgent ? 'Make sure they’re out' : format(date, 'EEEE d MMMM');
   } else if (tonight) {
     title = 'Put the bins out tonight';
     sub = `Collected tomorrow, ${format(date, 'EEEE')}`;
@@ -60,7 +62,7 @@ export function BinsPanel({ day, collections }: { day: IsoDate; collections: Bin
             </li>
           ))}
         </ul>
-        <PutOutControl collection={next as Collection} now={new Date(`${day}T12:00:00`)} by={null} variant="wall" onError={(_err, out) => showNotice(out ? 'Couldn’t mark the bins as put out — try again in a moment' : 'Couldn’t undo that — try again in a moment')} />
+        <PutOutControl collection={next as Collection} now={new Date(`${day}T12:00:00`)} by={null} variant="wall" readOnly={lookOnly} onError={(_err, out) => showNotice(out ? 'Couldn’t mark the bins as put out — try again in a moment' : 'Couldn’t undo that — try again in a moment')} />
         {after && (
           <p className="wd-bins__after">
             Then {format(parseISO(after.date), 'EEE d MMM')}: {after.bins.map((b) => b.name).join(', ')}

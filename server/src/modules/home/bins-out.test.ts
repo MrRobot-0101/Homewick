@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppNotification, Bin, BinCollection, Member } from '@homewick/shared';
+import type { AppNotification, Bin, BinCollection, DisplayLink, HouseholdSettings, Member } from '@homewick/shared';
 
 const push = vi.hoisted(() => ({
   sendNotification: vi.fn(async (..._args: unknown[]) => ({ statusCode: 201, body: '', headers: {} })),
@@ -70,6 +70,18 @@ describe('saying the bins are out', () => {
   it('works from the wall display, with nobody named', async () => {
     const display = (await t.pairDisplay('Kitchen')).cookie;
     expect((await out(display, TUESDAY)).body.putOut).toMatchObject({ by: null });
+  });
+
+  it('is refused on a display that is only for looking at, which is told so', async () => {
+    const paired = await t.pairDisplay('Hallway');
+    const lookOnly = async () => (await as<HouseholdSettings>(paired.cookie, 'GET', '/api/settings')).body.display.lookOnly;
+    expect(await lookOnly()).toBeUndefined();
+    const [link] = (await t.api<DisplayLink[]>('GET', '/api/auth/display-links')).body;
+    expect((await t.api('PATCH', `/api/auth/display-links/${link!.id}`, { config: { allowTicks: false } })).status).toBe(200);
+    expect(await lookOnly()).toBe(true);
+    expect((await out(paired.cookie, TUESDAY)).status).toBe(403);
+    // Only the display is told: it is not a household setting.
+    expect((await t.api<HouseholdSettings>('GET', '/api/settings')).body.display.lookOnly).toBeUndefined();
   });
 
   it('is only for a real collection today or tomorrow', async () => {

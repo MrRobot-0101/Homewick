@@ -24,10 +24,11 @@ interface Phrase {
   urgent: boolean;
 }
 
-function phrase(date: IsoDate, now: Date): Phrase {
+export function phrase(date: IsoDate, now: Date, putOut = false): Phrase {
   const d = parseISO(date);
   const days = differenceInCalendarDays(d, now);
-  if (days <= 0) return { title: 'Today', sub: 'It’s collection day', urgent: now.getHours() < 10 };
+  if (days <= 0) return { title: 'Today', sub: 'It’s collection day', urgent: !putOut && now.getHours() < 10 };
+  if (days === 1 && putOut) return { title: 'Tomorrow', sub: format(d, 'EEEE d MMM'), urgent: false };
   if (days === 1) {
     return now.getHours() >= PUT_OUT_FROM_HOUR
       ? { title: 'Tonight — put them out', sub: `Collected tomorrow, ${format(d, 'EEEE d MMM')}`, urgent: true }
@@ -92,7 +93,7 @@ export function BinsCard({ now }: { now: Date }) {
     );
   }
 
-  const p = phrase(next.date, now);
+  const p = phrase(next.date, now, Boolean(next.putOut));
   return (
     <HomeCard title="Bins" className={clsx('home-bins', p.urgent && 'is-urgent')}>
       <div className="home-bins__when">

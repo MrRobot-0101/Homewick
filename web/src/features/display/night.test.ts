@@ -64,4 +64,12 @@ describe('when the bins are urgent', () => {
     expect(nextBins(week, '2026-06-16', 12)).toMatchObject({ urgent: false, next: { date: '2026-06-23' } });
     expect(nextBins([], '2026-06-15', 18)).toBeNull();
   });
+
+  it('not once someone has put them out, the evening before or on the day', () => {
+    const out = [{ ...on('2026-06-16'), putOut: { by: null, at: '2026-06-15T17:00:00.000Z' } }, on('2026-06-23')];
+    expect(nextBins(out, '2026-06-15', 18)).toMatchObject({ urgent: false, tonight: false, inDays: 1, next: { date: '2026-06-16' } });
+    expect(nextBins(out, '2026-06-16', 7)).toMatchObject({ urgent: false, inDays: 0 });
+    // Taken back with Undo: there to do again.
+    expect(nextBins([{ ...on('2026-06-16'), putOut: null }], '2026-06-15', 18)).toMatchObject({ urgent: true, tonight: true });
+  });
 });

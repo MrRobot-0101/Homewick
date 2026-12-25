@@ -642,6 +642,12 @@ describe('dueReminders', () => {
     });
     expect(digests[0].body.split('\n')).toEqual(['All day: Non-uniform day', '09:00 Swimming', 'Chore: Water the plants', 'Bin day: Garden waste', 'Bins out tonight: Recycling']);
 
+    // Already put out: nothing left to say about them.
+    stubBins([collection('2026-07-01', ['Garden waste']), { ...collection('2026-07-02', ['Recycling']), putOut: { by: null, at: '2026-07-01T05:00:00.000Z' } }]);
+    const later = dueReminders(t.app, '2026-07-01T00:00:00.000Z', '2026-07-01T12:00:00.000Z').find((r) => r.kind === 'digest');
+    expect(later?.body).toContain('Bin day: Garden waste');
+    expect(later?.body).not.toContain('Bins out tonight');
+
     await setPrefs(t.cookie, { dailyDigestTime: '06:45' });
     expect(dueReminders(t.app, '2026-07-01T05:44:00.000Z', '2026-07-01T05:45:00.000Z').map((r) => r.id)).toEqual(['digest:2026-07-01']);
   });

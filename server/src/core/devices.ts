@@ -264,6 +264,7 @@ export function settingsForViewer(req: FastifyRequest, s: HouseholdSettings): Ho
       // The display's own look, resolved, so the display only has to read `display.palette` and `display.theme`.
       ...(eff ? { palette: eff.palette, theme: eff.theme } : { palette: displayLook(DEFAULT_DISPLAY_CONFIG, s).palette }),
       seasonal: { ...cleanSeasonal(s.display.seasonal), ...d?.config.seasonal },
+      ...(d && !d.config.allowTicks ? { lookOnly: true } : {}),
     },
     disabledModules: eff ? MODULE_KEYS.filter((k) => !eff.areas.includes(k)) : [...MODULE_KEYS],
   };

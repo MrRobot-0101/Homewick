@@ -334,7 +334,7 @@ export async function gatherFacts(app: FastifyInstance, { kind, memberId, now, d
 
   const binNames = (c: BinCollection | undefined) => (c ? c.bins.map((b) => b.name) : []);
   const binsToday = binNames(bins.find((c) => c.date === today));
-  const binsTonight = binNames(bins.find((c) => c.date === tomorrow));
+  const binsTonight = binNames(bins.find((c) => c.date === tomorrow && !c.putOut));
   const binsAhead = kind === 'weekly' ? bins.filter((c) => inFocus(c.date)).map((c) => ({ date: c.date, bins: binNames(c) })) : [];
 
   const choreFacts = chores

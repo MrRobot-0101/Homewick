@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { phrase } from './BinsCard';
 import { canPutOut, markPutOut, putOutText, type Collection } from './binsOut';
 
 const bin = { id: 'b1', name: 'Green', color: '#0a0', icon: '' };
@@ -38,5 +39,16 @@ describe('markPutOut', () => {
     const other = { bins: [] };
     expect(markPutOut(other, '2026-12-21', null)).toBe(other);
     expect(markPutOut(undefined, '2026-12-21', null)).toBeUndefined();
+  });
+});
+
+describe('what the Bins card says', () => {
+  const evening = new Date(2026, 11, 21, 18, 0);
+  const morning = new Date(2026, 11, 22, 7, 0);
+  it('asks for them to be put out until someone has', () => {
+    expect(phrase('2026-12-22', evening)).toMatchObject({ title: 'Tonight — put them out', urgent: true });
+    expect(phrase('2026-12-22', evening, true)).toEqual({ title: 'Tomorrow', sub: 'Tuesday 22 Dec', urgent: false });
+    expect(phrase('2026-12-22', morning).urgent).toBe(true);
+    expect(phrase('2026-12-22', morning, true)).toMatchObject({ title: 'Today', urgent: false });
   });
 });

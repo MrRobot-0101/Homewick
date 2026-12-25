@@ -803,6 +803,13 @@ describe('assistant module', () => {
       expect((await gatherFacts(t.app, { kind: 'morning', memberId: t.admin.id, now: NOW })).renewals).toEqual([]);
     });
 
+    it('does not send anyone out with bins that are already out', async () => {
+      const monday = busyMonday(t.admin.id);
+      stubServices(t, { ...monday, bins: monday.bins!.map((c) => ({ ...c, putOut: { by: null, at: '2026-06-08T06:00:00.000Z' } })) });
+      expect((await gatherFacts(t.app, { kind: 'morning', memberId: t.admin.id, now: NOW })).binsTonight).toEqual([]);
+      expect((await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' })).body.text).not.toContain('out tonight');
+    });
+
     it('lets the model write the briefing when enabled, and falls back to rules when it fails', async () => {
       stubServices(t, busyMonday(t.admin.id));
       setApiKey(t, 'sk-ant-test');
