@@ -571,7 +571,7 @@ have no **Put out** button there: use a phone.
   what it last knew. The time is when Homewick itself last answered, even if the display is
   showing a saved copy. Screen readers can read it from the same corner.
 - **Ember is still on the display.** Its briefing sits just under the clock.
-  When the calendar changes, the briefing changes with it. Ember's flame stays
+  When the calendar or the bins change, the briefing changes with them. Ember's flame stays
   still there, because its animation kept the screen redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net, or every 30

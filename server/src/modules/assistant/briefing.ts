@@ -764,7 +764,7 @@ export interface GenerateInput extends GatherInput {
 
 /** Gather, compose (AI when possible, rules otherwise), store, and tell clients. */
 export async function generateBriefing(app: FastifyInstance, state: AssistantState, input: GenerateInput): Promise<Briefing> {
-  // Noted before the calendar is read: a change made while this is written makes it stale again.
+  // Noted before the calendar and bins are read: a change made while this is written makes it stale again.
   const version = state.eventsVersion;
   const facts = await gatherFacts(app, input);
   const rules = composeRules(facts);

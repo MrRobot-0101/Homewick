@@ -58,7 +58,7 @@ export interface AssistantState {
   toolLimiter: ToolRateLimiter;
   /** How often an open reply sends a sign of life and checks who it is for (chat.ts). */
   chatPulseMs: number;
-  /** Counts calendar changes since the server started, so the wall display's briefing is rewritten after one. */
+  /** Counts changes to the calendar and the bins since the server started, so the wall display's briefing is rewritten after one. */
   eventsVersion: number;
   /** `eventsVersion` when the household (wall display) briefing was last written. */
   householdBriefingVersion: number;

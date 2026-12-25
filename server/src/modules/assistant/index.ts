@@ -171,7 +171,7 @@ const mod: HomewickModule = {
       }
       // The wall display shows this all day, so never hand it yesterday's news, or "nothing in the calendar"
       // once something has been added: when the latest household briefing is from another day (or missing),
-      // or the calendar has changed since it was written, write a fresh rules-based one on the spot.
+      // or the calendar or the bins have changed since it was written, write a fresh rules-based one on the spot.
       const now = state.now();
       const today = localDate(app.settings.get().timezone, now);
       const latest = store.latestBriefing(null);
@@ -207,12 +207,13 @@ const mod: HomewickModule = {
       },
     };
 
-    // A calendar change (here, from a feed or from Google) makes the wall display's briefing stale: count it, and
+    // A calendar change (here, from a feed or from Google), or one to the bins, which it says to put out until someone
+    // has, makes the wall display's briefing stale: count it, and
     // tell screens showing it to ask again (the request above then rewrites it).
     const publish = app.bus.publish.bind(app.bus);
     app.bus.publish = (topic) => {
       publish(topic);
-      if (topic === 'events') {
+      if (topic === 'events' || topic === 'bins') {
         state.eventsVersion += 1;
         publish('assistant');
       }
