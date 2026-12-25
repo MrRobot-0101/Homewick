@@ -403,7 +403,7 @@ The panels are:
 | Dinner tonight | Tonight's meal, who is cooking, what to take out of the freezer and food to use up soon |
 | Today's plans | Everyone's events for today |
 | Coming up | The next few days at a glance |
-| Bin day | Which bins go out next |
+| Bin day | Which bins go out next, with **Put out** for today's or tomorrow's collection |
 | At home | Who is in, the heating, anything left open and when the washing has finished |
 | Chores | Today's jobs, to tick off on a touch screen |
 | Pets | Who has been fed and walked today, to tick off on a touch screen |
@@ -468,7 +468,7 @@ Seasonal appearance**.
 Christmas, New Year, Easter, Halloween and Bonfire Night show in place of the
 season they fall in. Untick Christmas and you have winter instead. Valentine's
 Day and the days of St David, St Patrick, St George and St Andrew are there to
-add; each is only a garland, for the day. Scotland and Northern Ireland go by the
+add; each is a garland and a light tint, for the day. Scotland and Northern Ireland go by the
 bank holiday region in **Settings → Household**. To see a theme before its time,
 use the links under the setting to open it in the preview.
 
@@ -497,7 +497,7 @@ and it brightens for a few seconds so you can read it, then settles again.
 
 For a darker screen, switch on **Show only the clock at night** in **Settings →
 Wall display**. The display then shows a dim clock on black. The bins appear
-under it while they need putting out. Touch the screen, or press a key, to see
+under it when there is a collection in the morning. Touch the screen, or press a key, to see
 the whole board for a minute.
 
 When the night hours end, the display gets everything afresh and the photos
@@ -525,6 +525,9 @@ screen:
 - **Chores** — tap a chore to tick it off. If it is a job anyone can do, the
   display asks **Who did it?** with everyone's face to choose from. Tap a
   ticked chore again to undo it.
+- **Bins** — tap **Put out** once they are out, for today's or tomorrow's
+  collection. The evening reminder is then not sent, or goes away if it was.
+  **Undo** takes it back.
 - **Lists** — tap an item on a pinned list to tick it off. It stays on
   screen, crossed out, for a few seconds in case you want to tap it again to
   undo, then slips away.
@@ -550,7 +553,8 @@ Nothing else can be changed from the wall: a paired display cannot add or
 edit events, open albums or reach Settings. Visitors can tick things off and
 switch those lights too. For a screen they pass, switch off **Anyone can tick
 things off** in that display's settings: it is then for looking at, apart from
-things done with a PIN. Events can still be opened.
+things done with a PIN. Events can still be opened. **Put out** still shows on
+the bins there, but does not work: use a phone.
 
 ## Good to know
 
