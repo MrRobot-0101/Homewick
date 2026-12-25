@@ -131,10 +131,14 @@ describe('when the live stream ends', () => {
     await vi.waitFor(() => expect(refetch.mock.calls).toEqual([[{ queryKey: ['auth-status'] }]]));
   });
 
-  it('refreshes the household briefing when the calendar changes, as a wall display is not told about Ember', () => {
+  it('refreshes the household briefing when the calendar or the bins change, as a wall display is not told about Ember', () => {
     useRealtime(true);
     FakeEventSource.last.onmessage?.({ data: '{"topic":"events"}' });
     expect(refetch.mock.calls).toEqual([[{ queryKey: ['events'] }], [{ queryKey: assistantKeys.briefing('household') }]]);
+    refetch.mockClear();
+    // It also says to put the bins out, until someone has.
+    FakeEventSource.last.onmessage?.({ data: '{"topic":"bins"}' });
+    expect(refetch.mock.calls).toEqual([[{ queryKey: ['bins'] }], [{ queryKey: assistantKeys.briefing('household') }]]);
     refetch.mockClear();
     FakeEventSource.last.onmessage?.({ data: '{"topic":"lists"}' });
     expect(refetch.mock.calls).toEqual([[{ queryKey: ['lists'] }]]);

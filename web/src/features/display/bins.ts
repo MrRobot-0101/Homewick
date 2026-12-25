@@ -11,7 +11,9 @@ export interface NextBins {
   next: BinCollection;
   after: BinCollection | undefined;
   inDays: number;
+  /** Collected tomorrow, and still to be put out this evening. */
   tonight: boolean;
+  /** They need putting out now. Never once someone has said they are out. */
   urgent: boolean;
 }
 
@@ -22,6 +24,7 @@ export function nextBins(collections: BinCollection[], day: IsoDate, hour: numbe
   const next = upcoming[index];
   if (!next) return null;
   const inDays = differenceInCalendarDays(parseISO(next.date), parseISO(day));
-  const tonight = inDays === 1 && hour >= PUT_OUT_FROM_HOUR;
-  return { next, after: upcoming[index + 1], inDays, tonight, urgent: tonight || (inDays === 0 && hour < COLLECTED_BY_HOUR) };
+  const toDo = !next.putOut;
+  const tonight = toDo && inDays === 1 && hour >= PUT_OUT_FROM_HOUR;
+  return { next, after: upcoming[index + 1], inDays, tonight, urgent: tonight || (toDo && inDays === 0 && hour < COLLECTED_BY_HOUR) };
 }

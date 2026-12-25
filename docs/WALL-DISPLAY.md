@@ -497,7 +497,7 @@ and it brightens for a few seconds so you can read it, then settles again.
 
 For a darker screen, switch on **Show only the clock at night** in **Settings →
 Wall display**. The display then shows a dim clock on black. The bins appear
-under it when there is a collection in the morning. Touch the screen, or press a key, to see
+under it while they need putting out, and go once someone has pressed **Put out**. Touch the screen, or press a key, to see
 the whole board for a minute.
 
 When the night hours end, the display gets everything afresh and the photos
@@ -553,8 +553,8 @@ Nothing else can be changed from the wall: a paired display cannot add or
 edit events, open albums or reach Settings. Visitors can tick things off and
 switch those lights too. For a screen they pass, switch off **Anyone can tick
 things off** in that display's settings: it is then for looking at, apart from
-things done with a PIN. Events can still be opened. **Put out** still shows on
-the bins there, but does not work: use a phone.
+things done with a PIN. Events can still be opened. The bins
+have no **Put out** button there: use a phone.
 
 ## Good to know
 
@@ -571,7 +571,7 @@ the bins there, but does not work: use a phone.
   what it last knew. The time is when Homewick itself last answered, even if the display is
   showing a saved copy. Screen readers can read it from the same corner.
 - **Ember is still on the display.** Its briefing sits just under the clock.
-  When the calendar changes, the briefing changes with it. Ember's flame stays
+  When the calendar or the bins change, the briefing changes with them. Ember's flame stays
   still there, because its animation kept the screen redrawing all day.
 - **Polling.** While its live connection is up, the display hears about changes at
   once and only checks for them every 5 minutes as a safety net, or every 30

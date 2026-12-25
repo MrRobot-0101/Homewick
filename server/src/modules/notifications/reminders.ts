@@ -446,7 +446,7 @@ function digestBody(input: {
   const today = input.bins.find((c) => c.date === day);
   if (today) lines.push(`Bin day: ${today.bins.map((b) => b.name).join(' + ')}`);
   const tomorrow = input.bins.find((c) => c.date === addDays(day, 1));
-  if (tomorrow) lines.push(`Bins out tonight: ${tomorrow.bins.map((b) => b.name).join(' + ')}`);
+  if (tomorrow && !tomorrow.putOut) lines.push(`Bins out tonight: ${tomorrow.bins.map((b) => b.name).join(' + ')}`);
 
   return lines.length ? lines.join('\n') : 'Nothing in the diary today. Enjoy the quiet.';
 }

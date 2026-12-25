@@ -1039,7 +1039,7 @@ const TOOL_DEFS: ToolDef[] = [
     name: 'get_bins',
     label: 'Checking bin day…',
     description:
-      'Upcoming bin collections: which bins go out on which days. Bins usually need to go out the evening before the collection date. A collection may carry `notes`: a bank holiday caution (the date is NOT changed), a council notice that moved it (say the council\'s explanation), or a warning that the council has published changes Homewick cannot apply. Repeat those notes faithfully with their link; never say a collection has moved or will move unless a note says so.',
+      'Upcoming bin collections: which bins go out on which days. Bins usually need to go out the evening before the collection date. `alreadyPutOut` means someone has put them out: never tell anyone to do it again. A collection may carry `notes`: a bank holiday caution (the date is NOT changed), a council notice that moved it (say the council\'s explanation), or a warning that the council has published changes Homewick cannot apply. Repeat those notes faithfully with their link; never say a collection has moved or will move unless a note says so.',
     schema: {
       type: 'object',
       properties: { days: { type: 'integer', minimum: 1, maximum: 60, description: 'How many days ahead to look (default 14).' } },
@@ -1057,6 +1057,7 @@ const TOOL_DEFS: ToolDef[] = [
             day: shortDate(c.date),
             bins: c.bins.map((b) => b.name),
             ...(c.moved ? { movedFromUsualDay: true } : {}),
+            ...(c.putOut ? { alreadyPutOut: true } : {}),
             // The council's own words, exactly as shown to the household: pass them on, never invent a change.
             ...(c.notes?.length ? { notes: c.notes.map((n) => ({ kind: n.kind, text: n.text, ...(n.originalDate ? { councilPageStillShows: n.originalDate } : {}), ...(n.url ? { link: n.url } : {}) })) } : {}),
           })),

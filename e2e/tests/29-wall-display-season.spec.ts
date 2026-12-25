@@ -10,8 +10,12 @@ type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
 const season = (page: Page) => page.locator('.wd-season');
 const pieces = (page: Page) => page.locator('.wd-drift > i');
 const moving = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && /^wd-drift/.test((a as CSSAnimation).animationName ?? '')).length);
-/** To the start of a minute that has movement (one in five), whatever the time now. */
-const toDrift = async (page: Page) => page.clock.runFor(await page.evaluate(() => (5 - (Math.floor(Date.now() / 60_000) % 5)) * 60_000 - (Date.now() % 60_000) + 1_500));
+/**
+ * To the start of a minute that has movement (one in five), whatever the time now. A jump, as when a screen wakes up:
+ * played through at speed, the seconds the display gives the server to answer are over before it can, so the display
+ * thinks it is offline, and then nothing falls.
+ */
+const toDrift = async (page: Page) => page.clock.fastForward(await page.evaluate(() => (5 - (Math.floor(Date.now() / 60_000) % 5)) * 60_000 - (Date.now() % 60_000) + 1_500));
 
 /** The biggest difference in any colour of any pixel, 0 to 255. A repaint can round a few pixels the other way, by one. */
 async function furthestApart(a: Buffer, b: Buffer): Promise<number> {
@@ -120,7 +124,8 @@ test('snow only falls when asked, briefly, and never at night, offline, out of s
   const size = () => page.evaluate(() => document.querySelectorAll('.wd-season *').length);
   const most = await size();
   // The next minute they are off the page, not just out of sight.
-  await page.clock.runFor('01:00');
+  await page.clock.fastForward('01:00');
+  await expect(page.locator('.wd-offline')).toHaveCount(0);
   await expect(pieces(page)).toHaveCount(0);
 
   // Hour after hour and theme after theme, there is never more than one lot.
@@ -168,9 +173,10 @@ test('snow only falls when asked, briefly, and never at night, offline, out of s
 
   // Night: the dimmed board keeps its artwork, still. The night clock is a clock on black.
   await page.clock.setSystemTime(londonAt('21:03'));
-  await page.clock.runFor('01:00');
+  await page.clock.fastForward('01:00');
   await expect(page.locator('.wd--night')).toBeVisible();
   await toDrift(page);
+  await expect(page.locator('.wd-offline')).toHaveCount(0);
   await expect(pieces(page)).toHaveCount(0);
   await expect(season(page)).toBeVisible();
   await setDisplay(admin.page, { nightView: 'clock' });

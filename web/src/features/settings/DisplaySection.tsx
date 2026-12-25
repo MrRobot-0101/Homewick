@@ -430,7 +430,7 @@ function DisplayConfigDialog({ link, household, onClose }: { link: DisplayLink; 
           checked={allowTicks}
           onChange={setAllowTicks}
           label="Anyone can tick things off"
-          description="Chores, list items and pet feeds."
+          description="Chores, list items, pet feeds and walks, and putting the bins out."
         />
         {!more ? (
           <Button variant="ghost" onClick={() => setMore(true)}>

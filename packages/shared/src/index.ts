@@ -441,6 +441,8 @@ export interface DisplaySettings {
    * own layout or the household's; for a member, the household default with its schedule). Ignored when sent.
    */
   layout?: DisplayLayoutPlan;
+  /** Read-only, for a wall display's own session: true when nobody may tick things off there without a PIN. Ignored when sent. */
+  lookOnly?: boolean;
   /** List IDs pinned to the display (e.g. the shopping list). */
   pinnedListIds: ID[];
   /** "HH:mm" local. From this time the dinner panel looks ahead to tomorrow's meal. Default "20:00". */

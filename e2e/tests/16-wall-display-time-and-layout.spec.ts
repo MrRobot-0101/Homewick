@@ -122,7 +122,7 @@ test('a screen left on another time zone rests and wakes by the household’s ni
   await expect.poll(() => asked).toEqual(expect.arrayContaining(['/api/events', '/api/settings']));
 });
 
-test('Ember’s briefing on the wall follows a calendar change at once', async ({ server, newDevice }) => {
+test('Ember’s briefing on the wall follows a change to the calendar or the bins at once', async ({ server, newDevice }) => {
   const person = madeUpPerson();
   const admin = await newDevice();
   await setUpHousehold(admin.page, server, person);
@@ -139,6 +139,14 @@ test('Ember’s briefing on the wall follows a calendar change at once', async (
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
   expect((await post('/api/events', { title: 'Piano recital', allDay: true, start: day, end: day })).ok()).toBe(true);
   // The wall's own safety-net check is five minutes away; this has to come from the calendar change.
+  await expect(briefing).toContainText('Piano recital');
+
+  // The same goes for the bins, until somebody has put them out.
+  const tomorrow = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  expect((await post('/api/bins', { name: 'Recycling', rrule: 'FREQ=WEEKLY', startDate: tomorrow })).ok()).toBe(true);
+  await expect(briefing).toContainText('out tonight');
+  expect((await post('/api/bins/out', { date: tomorrow })).ok()).toBe(true);
+  await expect(briefing).not.toContainText('out tonight');
   await expect(briefing).toContainText('Piano recital');
 });
 

@@ -16,6 +16,7 @@ import type {
   WeatherForecast,
 } from '@homewick/shared';
 import { createTestApp, type TestApp } from '../../test/helpers.js';
+import { addDays, localDate } from '../../core/util.js';
 import { renewalsState } from '../renewals/state.js';
 import { composeRules, findClashes, gatherFacts, parseAiBriefing, toEv } from './briefing.js';
 import { DISABLED_MESSAGE, MAX_MESSAGE_CHARS, MAX_TOOL_ROUNDS } from './chat.js';
@@ -660,6 +661,20 @@ describe('assistant module', () => {
       // Nothing changed since: the same one is served.
       expect((await as<Briefing>(t, cookie, 'GET', '/api/assistant/briefing?scope=household')).body.id).toBe(fresh.body.id);
     });
+
+    it('is written again once the bins are put out, and when that is taken back', async () => {
+      // The bins go by the real clock, so the briefing does too here. Tomorrow, where the household lives.
+      assistantState(t.app).now = () => new Date();
+      const tomorrow = addDays(localDate('Europe/London', new Date()), 1);
+      await t.api('POST', '/api/bins', { name: 'Recycling', rrule: 'FREQ=WEEKLY', startDate: tomorrow });
+      const cookie = (await t.pairDisplay('Kitchen')).cookie;
+      const wall = async () => (await as<Briefing>(t, cookie, 'GET', '/api/assistant/briefing?scope=household')).body.text;
+      expect(await wall()).toContain('Recycling bin goes out tonight');
+      expect((await as(t, cookie, 'POST', '/api/bins/out', { date: tomorrow })).status).toBe(200);
+      expect(await wall()).not.toContain('out tonight');
+      expect((await as(t, cookie, 'DELETE', `/api/bins/out?date=${tomorrow}`)).status).toBe(200);
+      expect(await wall()).toContain('Recycling bin goes out tonight');
+    });
   });
 
   describe('prefs', () => {
@@ -801,6 +816,13 @@ describe('assistant module', () => {
       expect(await generate(t.cookie)).toContain('Good morning, Alex');
       t.app.services.renewals = undefined;
       expect((await gatherFacts(t.app, { kind: 'morning', memberId: t.admin.id, now: NOW })).renewals).toEqual([]);
+    });
+
+    it('does not send anyone out with bins that are already out', async () => {
+      const monday = busyMonday(t.admin.id);
+      stubServices(t, { ...monday, bins: monday.bins!.map((c) => ({ ...c, putOut: { by: null, at: '2026-06-08T06:00:00.000Z' } })) });
+      expect((await gatherFacts(t.app, { kind: 'morning', memberId: t.admin.id, now: NOW })).binsTonight).toEqual([]);
+      expect((await t.api<Briefing>('POST', '/api/assistant/briefing/generate', { kind: 'morning' })).body.text).not.toContain('out tonight');
     });
 
     it('lets the model write the briefing when enabled, and falls back to rules when it fails', async () => {
@@ -1394,6 +1416,14 @@ describe('assistant module', () => {
       expect(where.content).toContain('At School');
       expect(where.content).not.toContain('51.45');
       expect(where.content).not.toContain('latitude');
+
+      const bins: InjectFn = async () =>
+        json(200, [
+          { date: '2026-06-09', bins: [{ id: 'b1', name: 'Recycling' }], moved: false, putOut: { by: robin.member.id, at: '2026-06-08T17:00:00.000Z' } },
+          { date: '2026-06-16', bins: [{ id: 'b1', name: 'Recycling' }], moved: false },
+        ]);
+      const { collections } = JSON.parse((await runTool('get_bins', {}, context(bins))).content) as { collections: { alreadyPutOut?: boolean }[] };
+      expect(collections.map((c) => c.alreadyPutOut)).toEqual([true, undefined]);
 
       const missing: InjectFn = async () => json(404, { error: 'not_found', message: 'Not found' });
       for (const [name, input] of [

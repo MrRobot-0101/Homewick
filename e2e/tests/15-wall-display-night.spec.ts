@@ -120,6 +120,27 @@ test('the night clock keeps urgent bins up, and a touch shows the board for a mi
   await screen.page.clock.fastForward('01:05');
   await expect(today).toBeHidden();
   await expect(bins).toBeVisible();
+
+  // Put out on the board: the wall stops asking, and the night clock has only the time.
+  await clock.click();
+  await screen.page.getByRole('button', { name: 'Mark the bins as put out' }).click();
+  await expect(screen.page.getByRole('button', { name: 'Undo: bins put out' })).toBeVisible();
+  await expect(screen.page.getByText('Bins tomorrow')).toBeVisible();
+  await expect(bins).toBeHidden();
+  await screen.page.clock.fastForward('01:05');
+  await expect(today).toBeHidden();
+  await expect(clock).toBeVisible();
+  await expect(screen.page.locator('.wd-bins')).toHaveCount(0);
+
+  // On a screen that is only for looking at, there is no button that could not work.
+  const undone = await admin.page.request.delete(`/api/bins/out?date=${tomorrow}`);
+  expect(undone.ok()).toBe(true);
+  await expect(bins).toBeVisible();
+  const [link] = (await (await admin.page.request.get('/api/auth/display-links')).json()) as { id: string }[];
+  const changed = await admin.page.request.patch(`/api/auth/display-links/${link!.id}`, { data: { config: { allowTicks: false } } });
+  expect(changed.ok()).toBe(true);
+  await expect(screen.page.getByRole('button', { name: 'Mark the bins as put out' })).toHaveCount(0);
+  await expect(bins).toBeVisible();
 });
 
 test('a night photo change finishes its fade before the old photo goes', async ({ server, newDevice }) => {

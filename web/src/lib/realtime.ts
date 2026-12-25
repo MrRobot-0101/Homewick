@@ -9,11 +9,12 @@ import { syncScreen, syncScreenSoon } from '../pwa/screen';
 
 /**
  * What a topic makes out of date besides its own queries. Ember's household briefing is rewritten when the calendar
- * changes, but a wall display never hears the `assistant` topic (that would give away that someone is using Ember),
- * so it asks again when it hears about the calendar change itself.
+ * or the bins change, but a wall display never hears the `assistant` topic (that would give away that someone is using Ember),
+ * so it asks again when it hears about that change itself.
  */
 const ALSO_STALE: Partial<Record<Topic, QueryKey[]>> = {
   events: [['assistant', 'briefing', 'household']],
+  bins: [['assistant', 'briefing', 'household']],
 };
 
 /**

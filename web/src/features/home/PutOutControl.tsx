@@ -7,12 +7,12 @@ import { canPutOut, putOutText, useBinPutOut, type Collection } from './binsOut'
 /**
  * "Put out" on the bin card for today's or tomorrow's collection; once someone has, "Put out by Sam" with Undo.
  * Shared by Today (`variant="home"`) and the wall display (`variant="wall"`, where `by` is null). Renders nothing
- * for a collection further away.
+ * for a collection further away. `readOnly` (a display that is only for looking at) says who did it, with no button.
  */
-export function PutOutControl({ collection, now, by, variant, onError }: { collection: Collection; now: Date; by: ID | null; variant: 'home' | 'wall'; onError: (err: unknown, out: boolean) => void }) {
+export function PutOutControl({ collection, now, by, variant, readOnly = false, onError }: { collection: Collection; now: Date; by: ID | null; variant: 'home' | 'wall'; readOnly?: boolean; onError: (err: unknown, out: boolean) => void }) {
   const members = useMemberMap();
   const mutation = useBinPutOut(by);
-  if (!canPutOut(collection.date, now)) return null;
+  if (!canPutOut(collection.date, now) || (readOnly && !collection.putOut)) return null;
 
   const send = (out: boolean) => mutation.mutate({ date: collection.date, out }, { onError: (err) => onError(err, out) });
   const cls = variant === 'home' ? 'home-bins__out' : 'wd-bins__out';
@@ -26,18 +26,20 @@ export function PutOutControl({ collection, now, by, variant, onError }: { colle
       <span key="who" role="status">
         {putOut ? putOutText(putOut, (id) => members.get(id)?.name) : ''}
       </span>
-      <button
-        key="press"
-        type="button"
-        className={putOut ? `${cls}-undo` : `${cls}-btn`}
-        aria-label={putOut ? 'Undo: bins put out' : 'Mark the bins as put out'}
-        aria-disabled={waiting}
-        onClick={() => {
-          if (!waiting) send(!putOut);
-        }}
-      >
-        {putOut ? 'Undo' : 'Put out'}
-      </button>
+      {!readOnly && (
+        <button
+          key="press"
+          type="button"
+          className={putOut ? `${cls}-undo` : `${cls}-btn`}
+          aria-label={putOut ? 'Undo: bins put out' : 'Mark the bins as put out'}
+          aria-disabled={waiting}
+          onClick={() => {
+            if (!waiting) send(!putOut);
+          }}
+        >
+          {putOut ? 'Undo' : 'Put out'}
+        </button>
+      )}
     </p>
   );
 }

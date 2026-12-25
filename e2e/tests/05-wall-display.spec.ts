@@ -92,6 +92,12 @@ test('a wall display that loses the server says so within about a minute, with t
   await pairWallDisplay(admin.page, page, person.pin);
   const pairedAt = Date.now();
   await settleServiceWorker(page);
+  // The calendar is read in two parts, the events and the dated reminders. The connection is only cut once both are in:
+  // a wall that never had one of them says "Calendar unavailable", as it should.
+  await page.waitForFunction(() => {
+    const read = performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname);
+    return read.includes('/api/events') && read.includes('/api/agenda');
+  });
   const corner = page.locator('.wd-update');
   const dot = page.locator('.wd-offline');
   await expect(corner).toHaveAccessibleName(/^Last updated \d\d:\d\d$/);
