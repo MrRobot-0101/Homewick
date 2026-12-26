@@ -619,7 +619,7 @@ To see that it worked: **Settings → About Homewick** shows the version, and **
 (`:latest-council`).
 
 **Staying on one release.** To stop following the newest release, name one in `.env`, for example
-`HOMEWICK_TAG=0.9.18`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
+`HOMEWICK_TAG=0.9.19`; `docker compose pull` then only ever fetches that one. Remove the line to follow the
 newest release again.
 
 **`latest` is always the newest stable release.** It only moves when a stable release is published, and never

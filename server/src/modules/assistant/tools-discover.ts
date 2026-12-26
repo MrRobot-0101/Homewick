@@ -146,7 +146,7 @@ export function pickAction(c: ThingCandidate, why: string | null): AssistantActi
     notable: c.notable,
     facilities: c.facilities.slice(0, 6),
     url: c.url,
-    credits: c.credits.slice(0, 4),
+    credits: c.credits.slice(0, 6),
   };
   return { kind: 'pick', label: oneLine(c.name, 120), url: c.url ?? '/discover', pick: { type: 'place', place, why } };
 }

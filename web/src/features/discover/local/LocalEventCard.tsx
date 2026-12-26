@@ -9,7 +9,7 @@ import { useTimeFormatter } from '../../../lib/hooks';
 import { Button, Card, IconButton, useHeadingTag } from '../../../ui';
 import { CoverImage } from '../CoverImage';
 import { formatDistance, safeUrl } from '../format';
-import { PROVIDER_CREDITS } from '../ProviderCredits';
+import { PROVIDER_CREDITS, PublisherCredits } from '../ProviderCredits';
 import { useHideListings, useMark } from './data';
 import { LOCAL_CATEGORY_EMOJI, LOCAL_CATEGORY_LABEL, STATUS_LABEL, localDays, localPrice, localTimes, mainCategory, placeCount, placeOf } from './format';
 import { rememberScroll } from './scroll';
@@ -86,7 +86,7 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
             <li className="lev-also">
               <ListChecks size={15} aria-hidden="true" />
               <span>
-                {others.length + 1} showings{venues > 1 ? ` at ${venues} venues` : ''}
+                {others.length + 1} {e.session ? 'dates' : 'showings'}{venues > 1 ? ` at ${venues} venues` : ''}
               </span>
             </li>
           )}
@@ -116,11 +116,16 @@ export function LocalEventCard({ event: e, today, units, onAdd }: { event: Local
           })}
           <SimulatedTag label="Sample (demo)" title="Made-up demo listing, not a real event" />
         </p>
+        {e.publisherCredits && (
+          <p className="lev-source muted">
+            <PublisherCredits credits={e.publisherCredits} />
+          </p>
+        )}
       </div>
       <div className="dsc-card__actions dsc-event__actions lev-card__actions">
         {canAct && several && (
           <Button icon={<ListChecks size={18} />} onClick={() => setChoosing(true)}>
-            Choose showing
+            {e.session ? 'All dates' : 'Choose showing'}
           </Button>
         )}
         {canAct && !several && e.status !== 'cancelled' && (

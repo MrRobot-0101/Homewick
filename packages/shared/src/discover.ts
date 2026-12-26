@@ -135,6 +135,15 @@ export interface LocalEventSourceLink {
   url: string;
 }
 
+/** A publisher whose open data a listing comes from: shown wherever the listing is. */
+export interface PublisherCredit {
+  name: string;
+  /** The publisher's page about the data. */
+  url: string;
+  /** CC BY 4.0. */
+  licenceUrl: string;
+}
+
 export interface LocalEvent {
   id: ID;
   /** Stable calendar identifier: "<hash>@homewick" ("@hearth" for ones made before 0.8.7). */
@@ -183,6 +192,12 @@ export interface LocalEvent {
    * event. Empty for the household's own sources.
    */
   credits?: string[];
+  /** A dated class or session (What's On lists these on their own). */
+  session?: boolean;
+  /** Publishers to credit, with their links. */
+  publisherCredits?: PublisherCredit[];
+  /** Every start time that day ("HH:mm"), for a session that runs more than once. */
+  times?: string[];
   firstSeenAt: IsoDateTime;
   updatedAt: IsoDateTime;
   sequence: number;
@@ -228,11 +243,15 @@ export interface LocalEventShowing {
   status: LocalEventStatus;
   saved: boolean;
   calendarEventId: ID | null;
+  publisherCredits?: PublisherCredit[];
+  times?: string[];
 }
 
 export type LocalEventWhen = 'all' | 'this-weekend' | 'next-weekend' | 'this-month';
 
 export interface LocalEventQuery {
+  /** Classes and sessions: left out unless asked for (saved ones are always in the saved list). */
+  sessions?: 'only' | 'hide';
   from?: IsoDate;
   to?: IsoDate;
   when?: LocalEventWhen;
@@ -260,6 +279,8 @@ export interface LocalEventPage {
   /** The household-local range the list covers. */
   from: IsoDate;
   to: IsoDate;
+  /** How many classes and sessions match the other filters. */
+  sessions?: number;
 }
 
 export interface DiscoverHome {

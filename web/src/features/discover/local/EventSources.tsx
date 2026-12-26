@@ -34,6 +34,7 @@ export function EventSources() {
   const groups: [string, DiscoverSourceStatus[]][] = [
     ['Event sources', o.sources.filter((s) => s.kind === 'events')],
     ['Offer sources', o.sources.filter((s) => s.kind === 'offers')],
+    ['Place sources', o.sources.filter((s) => s.kind === 'places')],
   ];
 
   return (

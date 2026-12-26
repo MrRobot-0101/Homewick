@@ -45,6 +45,10 @@ below is for households that run Homewick themselves.
 
 ## Homewick's built-in backups
 
+**Public place listings are not in a backup.** The places Homewick holds for Plan my day and Places near you are copies
+of public listings, so they are left out, which makes backups smaller. After a restore Homewick fetches them again;
+places can take a little while to come back. What your family has hidden or saved is kept.
+
 Homewick backs itself up every night, checks each copy, and shows how it is
 going under **Settings → Backups** (admins only).
 

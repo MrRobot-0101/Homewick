@@ -132,6 +132,7 @@
 .dsc-reason svg { flex: none; margin-top: 2px; color: var(--accent); }
 .dsc-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin-block: calc(-1 * var(--space-1)); }
 .dsc-textlink { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); font-size: var(--text-sm); font-weight: 600; }
+button.dsc-textlink { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .dsc-idea .dsc-card__actions .h-btn { padding-inline: var(--space-3); font-size: var(--text-sm); }
 .dsc-ai { display: flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-3); }
 

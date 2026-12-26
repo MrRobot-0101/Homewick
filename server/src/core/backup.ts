@@ -377,6 +377,23 @@ async function readManifest(dir: string, key: BackupKey | null): Promise<Manifes
   return manifest;
 }
 
+/**
+ * Places held for Plan my day are copies of public listings, fetched again after a restore: left out of the copy, which
+ * is smaller for it and never keeps a listing longer than its source allows. The household's own place source is set
+ * to fetch again at once. The space is given back (VACUUM).
+ */
+function emptyPlaceCache(db: Database.Database): void {
+  try {
+    const gone = db.prepare('DELETE FROM planner_places').run().changes;
+    db.prepare('DELETE FROM planner_regional').run();
+    if (!gone) return;
+    db.prepare("UPDATE discover_sources SET last_attempt_at = NULL, last_success_at = NULL, next_run_at = NULL WHERE id = 'osm-places'").run();
+    db.exec('VACUUM');
+  } catch {
+    /* a database from before the planner */
+  }
+}
+
 /** Write a backup into a hidden working folder, then move it into place. Returns its manifest. Throws with a plain message. */
 export async function createBackup(opts: BackupOptions): Promise<Manifest> {
   // A protected backup's database is copied and checked beside the data, and only its encrypted copy is written to
@@ -446,6 +463,7 @@ async function writeBackup(opts: BackupOptions, scratch: string | null): Promise
       } catch {
         /* a database from before locations */
       }
+      emptyPlaceCache(plain);
     } finally {
       plain.close();
     }

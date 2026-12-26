@@ -1,0 +1,65 @@
+/* Discover → Places near you. Cards are the event cards; only what differs is here. Tokens only. */
+
+.dsc-event__cover.places-card__cover { align-self: start; }
+/* A place has no page of its own, so its whole name is here. */
+.dsc-event.places-card .dsc-card__title { display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
+.places-card .lev-source { margin-top: auto; }
+.places-card .lev-source a, .places-card .dsc-meta a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.places-more { align-self: center; }
+.places-order { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.places-heading { font-size: var(--text-lg); }
+.places-reasons { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.places-reasons li { padding: 2px var(--space-2); border-radius: var(--radius-full); background: var(--surface-2); font-size: var(--text-xs); }
+.places-gone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.places-gone button { min-height: 44px; }
+.places-jump { min-height: 44px; }
+.places-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+
+/* A place has no picture: on a wide screen the icon sits in a low band, not a picture-sized one. */
+@container (min-width: 560px) {
+  .dsc-event__cover.places-card__cover { align-self: stretch; aspect-ratio: 3 / 1; }
+}
+
+/* ───────── Other cinemas, under What's On ───────── */
+.places-cinemas { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); max-width: 640px; }
+.places-cinemas > p { font-size: var(--text-sm); }
+.places-cinemas li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-top: 1px solid var(--border); padding-block: var(--space-1); }
+.places-cinemas__name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.places-cinemas .dsc-textlink { flex: none; }
+
+.places-credit {
+  display: block;
+  color: var(--text-3);
+}
+
+.places-sessions ul {
+  list-style: none;
+  margin: 0 0 var(--space-3, 12px);
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.places-sessions li {
+  display: grid;
+  gap: 2px;
+}
+
+.places-sessions__name {
+  font-weight: 600;
+}
+
+.places-credits {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+}
+
+.places-licence {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.places-hidden ul { list-style: none; margin: 0; padding: 0; }
+.places-hidden li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding-block: var(--space-2); border-bottom: 1px solid var(--border); }
+.places-hidden__name { display: flex; flex: 1 1 12rem; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }

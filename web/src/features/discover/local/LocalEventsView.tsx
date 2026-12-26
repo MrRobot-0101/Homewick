@@ -10,6 +10,7 @@ import { FilterChips } from '../FilterChips';
 import { isIsoDate, toIso } from '../format';
 import { DiscoverPlusLock, QueryError } from '../states';
 import { oneOf, useUrlState } from '../urlState';
+import { OtherCinemas } from '../places/OtherCinemas';
 import { AddLocalSheet } from './AddLocalSheet';
 import { useDiscoverPrefs, useLocalEvents } from './data';
 import { EventsMonth } from './EventsMonth';
@@ -110,7 +111,9 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
   const groupable = GROUPABLE.has(section) && cat === 'all';
   const layout: Layout = oneOf(params.get('layout'), ['grouped', 'date'] as const, catalogue.data?.active ? 'grouped' : 'date');
   // By date, a card leads with its earliest showing and cards sort by that time; by category, with the nearest.
-  const lead = groupable && layout === 'grouped' ? 'nearest' : 'earliest';
+  // Classes and sessions have a list of their own on What's On: they would bury the events.
+  const sessions = section === 'whats-on' && params.get('sessions') === '1';
+  const lead = groupable && layout === 'grouped' && !sessions ? 'nearest' : 'earliest';
 
   const query = useMemo<LocalEventQuery>(() => {
     const out: LocalEventQuery = { ...spec.fixed };
@@ -128,6 +131,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
       } else if (when !== 'all') out.when = when as LocalEventWhen;
     }
     if (cat !== 'all') out.category = cat;
+    if (sessions) out.sessions = 'only';
     if (free) out.free = true;
     if (near) out.maxDistanceKm = Number(near);
     if (budget !== null) {
@@ -143,7 +147,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
     // Long lists are trimmed (the count says so); Days Out filters on the client, so it takes them all.
     if (section !== 'calendar' && !(section === 'days-out' && cat === 'all')) out.limit = 150;
     return out;
-  }, [spec.fixed, section, month, today, when, rawFrom, rawTo, cat, free, near, budget, people, q, lead]);
+  }, [spec.fixed, section, month, today, when, rawFrom, rawTo, cat, free, near, budget, people, q, lead, sessions]);
 
   const { access, loading: licenceLoading } = useFeature('discover.localIntegrations');
   const locked = !licenceLoading && access !== 'full';
@@ -155,7 +159,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
     return all;
   }, [list.data, section, cat]);
 
-  const groups = useMemo(() => (groupable && layout === 'grouped' ? groupEvents(events) : null), [groupable, layout, events]);
+  const groups = useMemo(() => (groupable && layout === 'grouped' && !sessions ? groupEvents(events) : null), [groupable, layout, sessions, events]);
 
   const homeKnown = prefs.data ? prefs.data.home.latitude !== null : true;
   const units = settings?.units ?? 'metric';
@@ -268,7 +272,20 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
         )}
       </div>
 
-      {!locked && section !== 'saved' && <CatalogueNote />}
+      {!locked && section !== 'saved' && <CatalogueNote sessions={!!list.data?.sessions} />}
+
+      {/* Offered only when there are some to show. */}
+      {!locked && section === 'whats-on' && (sessions || !!list.data?.sessions) && (
+        <FilterChips
+          label="What to list"
+          options={[
+            { value: 'events' as const, label: 'Events' },
+            { value: 'sessions' as const, label: 'Classes and sessions' },
+          ]}
+          value={sessions ? 'sessions' : 'events'}
+          onChange={(v) => setParams({ sessions: v === 'sessions' ? '1' : null })}
+        />
+      )}
 
       {locked ? (
         <DiscoverPlusLock />
@@ -286,7 +303,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
           title={section === 'saved' ? 'No saved events' : 'Nothing found'}
           body={
             <>
-              {spec.empty}
+              {sessions ? 'No classes or sessions listed for these dates.' : spec.empty}
               {filtersOn ? ' Try fewer filters.' : ''}
             </>
           }
@@ -309,7 +326,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
       ) : (
         <>
           <p className="dsc-count muted" aria-live="polite">
-            {events.length} {events.length === 1 ? spec.noun[0] : spec.noun[1]}
+            {events.length} {sessions ? (events.length === 1 ? 'class or session' : 'classes and sessions') : events.length === 1 ? spec.noun[0] : spec.noun[1]}
             {list.data && list.data.total > list.data.events.length ? ` (first ${list.data.events.length} of ${list.data.total})` : ''}
             {filtersOn && (
               <>
@@ -320,7 +337,7 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
               </>
             )}
           </p>
-          {groupable && (
+          {groupable && !sessions && (
             <FilterChips
               label="Show events"
               options={[
@@ -357,7 +374,17 @@ export function LocalEventsView({ section }: { section: LocalSection }) {
           )}
         </>
       )}
-      {isAdult && section !== 'saved' && <p className="lev-foot muted">Always check the official page before you go.</p>}
+      {section === 'whats-on' && !locked && (
+        <OtherCinemas maxDistanceKm={near ? Number(near) : undefined} enabled={role !== null && role !== 'display' && (cat === 'cinema' || events.some((e) => e.categories.includes('cinema')))} />
+      )}
+      {isAdult && section !== 'saved' && <p className="lev-foot muted">{sessions ? 'Check and book with the venue.' : 'Always check the official page before you go.'}</p>}
+      {section === 'whats-on' && !locked && (
+        <p className="lev-foot">
+          <Link className="dsc-textlink" to="/discover/credits">
+            Where places come from
+          </Link>
+        </p>
+      )}
       <AddLocalSheet event={adding} onClose={() => setAdding(null)} />
     </div>
   );

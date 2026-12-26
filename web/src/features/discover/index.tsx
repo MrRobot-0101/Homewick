@@ -1,8 +1,8 @@
-import { Suspense, useCallback, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { BadgePercent, CalendarDays, Heart, Lightbulb, RefreshCw, Settings2, Sparkles, Tag, Ticket, TicketCheck, Trees, UtensilsCrossed, Wine } from 'lucide-react';
+import { BadgePercent, CalendarDays, Heart, Lightbulb, MapPinned, RefreshCw, Settings2, Sparkles, Tag, Ticket, TicketCheck, Trees, UtensilsCrossed, Wine } from 'lucide-react';
 import type { IsoDate } from '@homewick/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -19,6 +19,9 @@ import { DiscoverSettings } from './local/DiscoverSettings';
 import { EventDetail } from './local/EventDetail';
 import { EventSources } from './local/EventSources';
 import { LocalEventsView } from './local/LocalEventsView';
+import { PlacesView } from './places/PlacesView';
+import { CreditsPage } from './places/CreditsPage';
+import { HiddenPlacesPage } from './places/HiddenPlacesPage';
 import { oneOf, useUrlState } from './urlState';
 import './discover.css';
 import './local/local.css';
@@ -34,6 +37,7 @@ const FreeTickets = lazyPart(() => import('./offers/FreeTickets'));
 const SECTIONS: { path: string; label: string; icon: ReactNode }[] = [
   { path: 'plan', label: 'Plan my day', icon: <Sparkles size={16} aria-hidden="true" /> },
   { path: '', label: "What's On", icon: <Ticket size={16} aria-hidden="true" /> },
+  { path: 'places', label: 'Places near you', icon: <MapPinned size={16} aria-hidden="true" /> },
   { path: 'days-out', label: 'Days Out', icon: <Trees size={16} aria-hidden="true" /> },
   { path: 'food-drink', label: 'Food & Drink', icon: <UtensilsCrossed size={16} aria-hidden="true" /> },
   { path: 'offers', label: 'Exclusive Offers', icon: <BadgePercent size={16} aria-hidden="true" /> },
@@ -43,6 +47,9 @@ const SECTIONS: { path: string; label: string; icon: ReactNode }[] = [
   // "By month", not "Calendar": the family calendar is something else.
   { path: 'calendar', label: 'By month', icon: <CalendarDays size={16} aria-hidden="true" /> },
 ];
+
+/** Not for a wall display: these are asked for as yourself. */
+const MEMBER_SECTIONS = new Set(['plan', 'places']);
 
 type DaysOutView = 'events' | 'ideas' | 'deals';
 const DAYS_OUT_VIEWS: readonly DaysOutView[] = ['events', 'ideas', 'deals'];
@@ -136,6 +143,16 @@ export default function DiscoverFeature() {
   const legacy = location.pathname.replace(/\/+$/, '') === '/discover' && params.has('tab');
   const daysOut = location.pathname.startsWith('/discover/days-out');
 
+  // On a phone the sections scroll sideways: keep the one being shown in view (only the row moves, never the page).
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = nav.current;
+    const link = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !link || row.scrollWidth <= row.clientWidth) return;
+    const left = link.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+    if (left < row.scrollLeft || left + link.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - (row.clientWidth - link.offsetWidth) / 2);
+  }, [location.pathname]);
+
   return (
     <Page
       className="dsc"
@@ -155,8 +172,8 @@ export default function DiscoverFeature() {
         </span>
       }
     >
-      <nav className="lev-nav" aria-label="Discover sections">
-        {SECTIONS.filter((s) => (role !== 'child' || !GROWN_UP_SECTIONS.has(s.path)) && (member || s.path !== 'plan')).map((s) => (
+      <nav className="lev-nav" aria-label="Discover sections" ref={nav}>
+        {SECTIONS.filter((s) => (role !== 'child' || !GROWN_UP_SECTIONS.has(s.path)) && (member || !MEMBER_SECTIONS.has(s.path))).map((s) => (
           <NavLink key={s.path} to={s.path ? `/discover/${s.path}` : '/discover'} end className={({ isActive }) => clsx('lev-nav__link', isActive && 'is-active')}>
             {s.icon}
             <span>{s.label}</span>
@@ -168,6 +185,9 @@ export default function DiscoverFeature() {
         <Route index element={legacy ? <LegacyTab /> : <LocalEventsView section="whats-on" />} />
         <Route path="plan" element={member ? <PlanHub /> : <Navigate to="/discover" replace />} />
         <Route path="plan/:id" element={member ? <PlanView /> : <Navigate to="/discover" replace />} />
+        <Route path="places" element={member ? <PlacesView /> : <Navigate to="/discover" replace />} />
+        <Route path="places/hidden" element={member ? <HiddenPlacesPage /> : <Navigate to="/discover" replace />} />
+        <Route path="credits" element={<CreditsPage />} />
         <Route path="days-out" element={<DaysOut onAdd={setDraft} />} />
         <Route path="food-drink" element={<LocalEventsView section="food-drink" />} />
         <Route

@@ -605,3 +605,105 @@ export interface PlannerSettings {
   /** A manually chosen leisure allowance per month, pence. Never read from bank data. */
   monthlyAllowanceMinor: number | null;
 }
+
+/* ───────── Places near you ───────── */
+
+/** The one group a place is shown under in "Places near you". */
+export type PlaceGroup = 'cinema-theatre' | 'museums' | 'outdoors' | 'sport' | 'indoor-fun' | 'food' | 'shops' | 'clubs';
+
+export const PLACE_GROUPS: readonly PlaceGroup[] = ['cinema-theatre', 'museums', 'outdoors', 'sport', 'indoor-fun', 'food', 'shops', 'clubs'];
+
+export const PLACE_GROUP_LABEL: Record<PlaceGroup, string> = {
+  'cinema-theatre': 'Cinemas and theatres',
+  museums: 'Museums and attractions',
+  outdoors: 'Parks, playgrounds and beaches',
+  sport: 'Swimming and sport',
+  'indoor-fun': 'Indoor fun',
+  food: 'Cafés and restaurants',
+  shops: 'Markets and shops',
+  clubs: 'Clubs, classes and more',
+};
+
+/** Today's opening, only when the hours can be read for certain. Times are household local "HH:mm". */
+export type PlaceOpening =
+  | { state: 'open'; closes: string | null }
+  | { state: 'opens-later'; opens: string }
+  | { state: 'closed-now' }
+  | { state: 'closed-today' };
+
+export interface NearbyPlace {
+  id: ID;
+  name: string;
+  group: PlaceGroup;
+  /** Plain words for what it is ("Museum", "Cinema", "Café"). */
+  kind: string;
+  town: string | null;
+  distanceKm: number;
+  /** True when the source only knows the area, not the spot. */
+  distanceApprox: boolean;
+  opening: PlaceOpening | null;
+  /**
+   * The hours on the day "best for you now" is about, or today in "nearest first": open or closed then, listed but not to be relied on (for a bank
+   * holiday, or for any other reason), or not listed at all. `open-air`: none listed for somewhere that has none by
+   * nature, such as a park or a beach, so there is nothing to check.
+   */
+  plannedHours: 'open' | 'closed' | 'holiday' | 'unsure' | 'unlisted' | 'open-air';
+  /** Null when not known. */
+  price: 'free' | 'paid' | 'donation' | null;
+  indoor: boolean | null;
+  wheelchair: 'yes' | 'limited' | 'no' | null;
+  dogs: 'yes' | 'leashed' | 'no' | null;
+  /** Only facilities the source says the place has. */
+  facilities: string[];
+  hygiene: { rating: string; date: string; url: string; /** The credit the rating's source asks for. */ credit: string } | null;
+  /** https only. */
+  website: string | null;
+  mapUrl: string;
+  /** The source, and the credit it asks for. */
+  provider: string;
+  /** More than one name when records from several sources were put together. */
+  source: string;
+  attribution: string | null;
+  /** Each source's credit, with the page it links to. */
+  credits: { text: string; url: string | null }[];
+  /** At most three plain reasons it is where it is in "best for you now". */
+  reasons: string[];
+  /** One of the places picked for the top of the page. */
+  recommended: boolean;
+}
+
+/**
+ * Why the list is as it is: `free-plan` (places need Homewick Plus), `no-home` (no home position), `off` (no places
+ * source is switched on), `not-covered` (the catalogue has nothing for this area), `not-yet` (still being collected),
+ * `failing` (nothing usable is held and the last try to get places did not work),
+ * `ok` otherwise (the filters or the distance may still leave nothing).
+ */
+export type NearbyPlacesStatus = 'ok' | 'free-plan' | 'no-home' | 'off' | 'not-covered' | 'not-yet' | 'failing';
+
+export interface NearbyPlacesPage {
+  status: NearbyPlacesStatus;
+  places: NearbyPlace[];
+  /** How many match the filters, across every page. */
+  total: number;
+  offset: number;
+  /** The distance looked within. */
+  radiusKm: number;
+  /** Homewick Cloud (places come from its catalogue). */
+  cloud: boolean;
+  checkedAt: string;
+  /** The day "best for you now" was worked out for: from the evening, tomorrow. */
+  goodFor: 'today' | 'tomorrow';
+}
+
+/** One outside source of places, sessions or facts about them, for the page "Where places come from". */
+export type PlaceDataSource = 'sample' | 'osm' | 'os-greenspace' | 'overture' | 'openactive' | 'food-hygiene' | 'wikidata' | 'datathistle';
+
+export interface PlaceDataSources {
+  /** Only what this household holds information from now, or has switched on. */
+  sources: PlaceDataSource[];
+  /** Some of it came through Homewick Cloud's regional catalogue. */
+  catalogue: boolean;
+}
+
+/** A place the person asking has hidden with "Not for us", with the credit its sources ask for. */
+export type HiddenPlace = Pick<NearbyPlace, 'id' | 'name' | 'kind' | 'town' | 'provider' | 'source' | 'attribution' | 'credits'>;

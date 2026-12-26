@@ -5,7 +5,7 @@ import type { IsoDate, LocalEvent } from '@homewick/shared';
 import { useTimeFormatter } from '../../../lib/hooks';
 import { Button, IconButton, Modal } from '../../../ui';
 import { formatDistance, safeUrl } from '../format';
-import { PROVIDER_CREDITS } from '../ProviderCredits';
+import { PROVIDER_CREDITS, PublisherCredits } from '../ProviderCredits';
 import { useHideListings, useMark } from './data';
 import { STATUS_LABEL, hideBatch, listingsOf, localDays, localPrice, localTimes, placeOf } from './format';
 import { rememberScroll } from './scroll';
@@ -87,6 +87,11 @@ export function ShowingsSheet({ event, today, units, onAdd, onClose }: { event: 
                     );
                   })}
                 </p>
+                {l.publisherCredits && (
+                  <p className="lev-source muted">
+                    <PublisherCredits credits={l.publisherCredits} />
+                  </p>
+                )}
               </div>
               <div className="lev-showing__actions">
                 {l.status !== 'cancelled' &&

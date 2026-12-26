@@ -1,4 +1,6 @@
 import type { CSSProperties } from 'react';
+import type { PublisherCredit } from '@homewick/shared';
+import { safeHref } from '../../lib/safeLink';
 
 /**
  * Credit lines that a provider's terms require next to its data.
@@ -72,6 +74,23 @@ export function NorthernIrelandPostcodeCredit() {
       </a>
     </span>
   );
+}
+
+/** Who published a class or session, under which licence: shown wherever it appears. */
+export function PublisherCredits({ credits }: { credits: PublisherCredit[] | undefined }) {
+  return (credits ?? []).map((c) => (
+    <span key={c.name} className="provider-credit">
+      Source:{' '}
+      <a href={safeHref(c.url)} target="_blank" rel="noopener noreferrer">
+        {c.name}
+      </a>
+      {' · '}
+      <a href={safeHref(c.licenceUrl)} target="_blank" rel="noopener noreferrer">
+        CC BY 4.0
+      </a>
+      , adapted by Homewick
+    </span>
+  ));
 }
 
 /** Providers whose terms require a visual credit, by provider id. */

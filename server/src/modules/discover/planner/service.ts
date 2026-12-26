@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type {
-  CalendarEvent, EventOccurrence, ID, IsoDate, Plan, PlanAssumption, PlanConfirmPreview, PlanEditInput, PlanEditResult, PlanFeedbackInput,
+  CalendarEvent, EventOccurrence, HiddenPlace, ID, IsoDate, LocalEvent, NearbyPlacesPage, NearbyPlacesStatus, Plan, PlanAssumption, PlanConfirmPreview, PlanEditInput, PlanEditResult, PlanFeedbackInput,
   PlanOption, PlanQuestion, PlanRequest, PlanRequestPatch, PlanStartInput, PlanSummary, PlanVoteInput, PlanVoteSummary, PlanWeather, PlannerSettings, SessionRole,
 } from '@homewick/shared';
 import { addDays, badRequest, forbidden, httpError, keyedQueue, localDate, localTime, newId, notFound, nowIso, weekday } from '../../../core/util.js';
@@ -25,8 +25,11 @@ import { buildTimeline, clockLabel, clockWords, dayShort, dayWord, describeOptio
 import { demoPlaces } from './fixtures.js';
 import { clock, minutesOf } from './hours.js';
 import { partyFromIntent, readIntent, stripPrivate } from './intent.js';
-import { isMealPlace, TRANSPORT_LABEL, type PlannerPlace } from './model.js';
+import { isMealPlace, TRANSPORT_LABEL, type PlannerPlace, sourcesOf } from './model.js';
 import { isPrivateKind, modeEffects, MODES } from './modes.js';
+import type { Spot } from './places-merge.js';
+import { hiddenList, nearbyList, nearbyPage, type BestContext, type FilmVenue, type NearbyContext, type NearbyFilter, type NearbyList } from './nearby.js';
+import { merge } from './places-merge.js';
 import { atHomeIdeas, DATE_IDEAS, fromLocalEvent, savedLeads } from './places.js';
 import { DEFAULT_SETTINGS, plannerStore, type FeedbackRow, type PlanRow } from './store.js';
 import { tasteService } from './taste.js';
@@ -85,8 +88,11 @@ export function assumedDay(input: { date: string; today: string; chosen: boolean
   return { date: addDays(input.today, 1), rolled: true };
 }
 const MAX_REQUEST_TEXT = 500;
+/** How long an order of places is used again, and how many are held. */
+const ORDER_MS = 60_000;
+const ORDER_ENTRIES = 4;
 
-export function createPlanner(app: FastifyInstance, deps: { events: EventService; history: ReturnType<typeof ideaHistory>; regionalPlaces?: (near: { latitude: number; longitude: number }, km: number) => PlannerPlace[] }) {
+export function createPlanner(app: FastifyInstance, deps: { events: EventService; history: ReturnType<typeof ideaHistory>; regionalPlaces?: (near: { latitude: number; longitude: number }, km: number) => PlannerPlace[]; /** The same places for browsing: one entry each, with the records behind it. */ spotsNear?: (near: { latitude: number; longitude: number }, km: number) => Promise<Spot[]>; /** The entry one record is part of. */ spotOf?: (placeId: string) => Spot | undefined; /** Records by id, put into entries. */ spotsOf?: (ids: string[]) => Spot[]; /** Why no places are held around home. */ placesStatus?: () => NearbyPlacesStatus }) {
   const db = app.db;
   const store = plannerStore(db);
   const tz = () => app.settings.get().timezone || 'Europe/London';
@@ -397,10 +403,17 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       // Discover's local events. All are listings, so all sit behind the same entitlement.
       if (entitled(app, 'discover.localIntegrations')) {
         for (const p of deps.regionalPlaces?.(origin, reach) ?? []) {
+          // A place with a name we gave it ("Play area") is for browsing, not for planning a day around.
+          if (p.unnamed) continue;
           // A catalogue event is also a Discover listing: the plan shows that listing's own card (0.9.4).
           if (p.kind === 'event') p.listingId = deps.events.store.link(catalogueSourceId(p.provider), p.id)?.eventId ?? null;
           places.push(p);
-          if (!sources.has(p.provider)) sources.set(p.provider, { id: p.provider, label: p.providerLabel, attribution: p.rights.attribution });
+          // One line per source, with each of its credits once.
+          for (const c of sourcesOf(p)) {
+            const held = sources.get(c.provider);
+            if (!held) sources.set(c.provider, { id: c.provider, label: c.label, attribution: c.attribution });
+            else if (c.attribution && !held.attribution?.split(' · ').includes(c.attribution)) held.attribution = [held.attribution, c.attribution].filter(Boolean).join(' · ');
+          }
         }
         try {
           const page = deps.events.list({ from: r.date, to: r.date, includeCancelled: false }, { role: viewer.role, memberId: viewer.memberId });
@@ -462,7 +475,8 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   async function isBankHoliday(date: IsoDate): Promise<boolean> {
     try {
-      return ((await app.services.holidays?.between(date, date)) ?? []).length > 0;
+      // Bank holidays only: hours written for them ("PH off") say nothing about school holidays.
+      return ((await app.services.holidays?.between(date, date)) ?? []).some((h) => h.type === 'bank');
     } catch {
       return false;
     }
@@ -1133,10 +1147,13 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
       // What the person says about a place ("Never suggest again", "Would go back", "Been before") is always kept.
       // Going alone marks it "been" only while learning is on; a new answer still takes back an earlier "never" or
       // "would go back".
+      // A place put together from two sources counts a mark on any of its records, so an answer is about them all.
+      const ids = main?.placeId ? (entryOf(main.placeId)?.ids ?? [main.placeId]) : [];
+      const marked = () => (store.q.marks.all(member) as { place_id: string; mark: string }[]).filter((m) => ids.includes(m.place_id));
       const mark = (place: string, as: 'been' | 'return' | 'never', said = as !== 'been') => {
-        if (said || taste.recording(member)) return void store.q.putMark.run(member, place, as, JSON.stringify(cats), nowIso());
-        const old = (store.q.marks.all(member) as { place_id: string; mark: string }[]).find((m) => m.place_id === place)?.mark;
-        if (old && old !== as && old !== 'been') store.q.dropMark.run(member, place);
+        const keep = said || taste.recording(member);
+        if (keep) for (const id of as === 'never' ? ids : [place]) store.q.putMark.run(member, id, as, JSON.stringify(cats), nowIso());
+        for (const m of marked()) if (m.mark !== as && m.mark !== 'been' && !(keep && m.place_id === place)) store.q.dropMark.run(member, m.place_id);
       };
       // A cancelled outing or one you did not go to says nothing about taste.
       if (f.outcome === 'went') {
@@ -1145,7 +1162,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
           if (verdict === 'would-return') mark(main.placeId, 'return');
           else if (verdict === 'never-suggest-again') mark(main.placeId, 'never');
           // With no verdict, a "would go back" or "never" from before stands.
-          else if (verdict || f.verdict === null || !(store.q.marks.all(member) as { place_id: string }[]).some((m) => m.place_id === main.placeId)) mark(main.placeId, 'been', f.verdict === 'been-before');
+          else if (verdict || f.verdict === null || !marked().length) mark(main.placeId, 'been', f.verdict === 'been-before');
         }
         if (f.verdict === 'would-return') taste.signal(member, cats, 'return');
         if (f.verdict === 'liked-it') taste.signal(member, cats, 'liked');
@@ -1277,7 +1294,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const origin = homeOrigin();
     const places: PlannerPlace[] = [];
     if (app.config.demo) places.push(...demoPlaces(new Date()));
-    else if (origin && entitled(app, 'discover.localIntegrations')) places.push(...(deps.regionalPlaces?.(origin, maxKm) ?? []));
+    else if (origin && entitled(app, 'discover.localIntegrations')) places.push(...(deps.regionalPlaces?.(origin, maxKm) ?? []).filter((p) => !p.unnamed));
     // Catalogue listings carry every showing; Discover keeps one event per listing: join them by the source link.
     const showings = new Map<string, string[]>();
     for (const p of places) {
@@ -1288,8 +1305,11 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     const events: EventInput[] = [];
     try {
       // Listings need the same entitlement as Discover's Events list.
-      const listed = entitled(app, 'discover.localIntegrations') ? deps.events.list({ from, to, includeCancelled: false }, { role: viewer.role, memberId: viewer.memberId }).events : [];
-      for (const e of listed) {
+      const list = (sessions?: 'only') => (entitled(app, 'discover.localIntegrations') ? deps.events.list({ from, to, includeCancelled: false, sessions }, { role: viewer.role, memberId: viewer.memberId }).events : []);
+      // Classes and sessions too, as events: those for families first, then the nearest.
+      const family = (e: LocalEvent) => Number(e.categories.includes('family'));
+      const sessions = list('only').sort((a, b) => family(b) - family(a) || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) || a.start.localeCompare(b.start)).slice(0, 40);
+      for (const e of [...list(), ...sessions]) {
         const sids = e.sources.map((x) => x.sourceId);
         events.push({
           event: e,
@@ -1331,6 +1351,154 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
     return { ...result, from, to, hasHome: !!origin, weather: [...weather].map(([date, w]) => ({ date, ...w })), party: { adults: pt.adults, children: pt.childAges.length } };
   }
 
+  /* ─────────────────────────── Places near you ─────────────────────────── */
+
+  /** Venues with a film coming up, wherever Discover's list would or would not show it. */
+  function filmVenues(): FilmVenue[] {
+    const place = deps.events.postcodes.reader();
+    return deps.events
+      .visibleBetween(today(), addDays(today(), 366))
+      .filter((e) => e.categories.includes('cinema') && e.status !== 'cancelled')
+      .map((e) => {
+        const at = e.latitude !== null && e.longitude !== null ? e : place(e.postcode);
+        return { venue: e.venue, town: e.town, address: e.address, postcode: e.postcode, latitude: at?.latitude ?? null, longitude: at?.longitude ?? null };
+      });
+  }
+
+  /** What "Places near you" lists, one entry per place: all that is held around, and those within the distance. */
+  async function spotsWithin(origin: { latitude: number; longitude: number }, km: number): Promise<{ all: Spot[]; within: Spot[] }> {
+    const all = app.config.demo ? merge(demoPlaces(new Date())) : ((await deps.spotsNear?.(origin, km)) ?? []);
+    return { all, within: all.filter((s) => haversineKm(origin, { latitude: s.place.latitude!, longitude: s.place.longitude! }) <= km) };
+  }
+
+  /**
+   * The order last worked out, so that the next page or a refresh does not put thousands of places in order again. It
+   * is used for a minute, and only while the places held and everything the order goes by (the person, their likes and
+   * hidden places, the filters, the weather, the day) are the same.
+   */
+  const orders = new Map<string, { at: number; all: Spot[]; list: NearbyList }>();
+  function orderFor(key: unknown[], all: Spot[], work: () => NearbyList): NearbyList {
+    const id = JSON.stringify(key, (_k, v: unknown) => (v instanceof Set || v instanceof Map ? [...v] : v));
+    const t = Date.now();
+    const hit = orders.get(id);
+    if (hit && hit.all === all && t >= hit.at && t - hit.at < ORDER_MS) return hit.list;
+    const list = work();
+    const entry = { at: t, all, list };
+    orders.delete(id);
+    orders.set(id, entry);
+    while (orders.size > ORDER_ENTRIES) orders.delete(orders.keys().next().value!);
+    setTimeout(() => void (orders.get(id) === entry && orders.delete(id)), ORDER_MS).unref();
+    return list;
+  }
+
+  /**
+   * The places Plan my day may use, as a list to browse (nearby.ts): the same sources, the same entitlement and members
+   * only. Distances are rounded as events' are; `maxDistanceKm` defaults to Discover's own distance.
+   */
+  async function nearby(input: NearbyFilter & { maxDistanceKm?: number }, viewer: Viewer): Promise<NearbyPlacesPage> {
+    if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Sign in as a member');
+    const radiusKm = input.maxDistanceKm ?? deps.events.homeContext().radiusKm;
+    const page: NearbyPlacesPage = { status: 'ok', places: [], total: 0, offset: input.offset, radiusKm, cloud: app.providers.deployment === 'cloud', checkedAt: new Date().toISOString(), goodFor: 'today' };
+    if (!app.config.demo && !entitled(app, 'discover.localIntegrations')) return { ...page, status: 'free-plan' };
+    // Measured as Discover's Events list measures, from the same home.
+    const origin = deps.events.homeContext().home ?? homeOrigin();
+    if (!origin) return { ...page, status: 'no-home' };
+    const { all, within: places } = await spotsWithin(origin, radiusKm);
+    if (!places.length && !app.config.demo) return { ...page, status: deps.placesStatus?.() ?? 'ok' };
+    const day = today();
+    const minutes = minutesOf(localTime(tz()));
+    const holidays = new Set<IsoDate>();
+    for (const d of [addDays(day, -1), day, addDays(day, 1)]) if (await isBankHoliday(d)) holidays.add(d);
+    const ctx: NearbyContext = {
+      origin,
+      today: day,
+      minutes,
+      bankHoliday: (d) => holidays.has(d),
+      transport: settings().defaultTransport,
+      child: viewer.role === 'child',
+      filmVenues: input.noFilms ? filmVenues() : [],
+      best: await bestContext(viewer, day, minutes, holidays),
+    };
+    const { limit: _limit, offset: _offset, ...filters } = input;
+    // Not by the minute: the order is used for no longer than that anyway.
+    const { minutes: _now, best, ...rest } = ctx;
+    const key = [viewer.memberId, radiusKm, filters, rest, { ...best, minutes: best.goodFor === 'tomorrow' ? best.minutes : 0 }, [...holidays]];
+    // Putting the list in order is a piece of work of its own: others may have a turn first.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return { ...page, ...nearbyPage(places, input, ctx, orderFor(key, all, () => nearbyList(places, input, ctx))) };
+  }
+
+  /** From six in the evening "best for you now" is about tomorrow morning. */
+  const EVENING = 18 * 60;
+  const MORNING = 10 * 60;
+
+  /** What the order goes by besides the places. Only the viewer's own likes and hidden places are used. */
+  async function bestContext(viewer: Viewer, now: IsoDate, clockNow: number, bank: Set<IsoDate>): Promise<BestContext> {
+    const later = clockNow >= EVENING;
+    const day = later ? addDays(now, 1) : now;
+    const weather = await weatherFor(day);
+    const fresh = !!weather && !weather.stale;
+    let sunset: number | null = null;
+    let schoolHoliday = false;
+    try {
+      const forecast = fresh ? await app.services.weather?.forecast() : null;
+      const at = forecast?.daily.find((d) => d.date === day)?.sunset;
+      if (at) sunset = minutesOf(localTime(tz(), new Date(at)));
+      schoolHoliday = ((await app.services.holidays?.between(day, day)) ?? []).some((h) => h.type === 'school');
+    } catch {
+      /* without them the order goes by the usual times and an ordinary school day */
+    }
+    const memberId = viewer.memberId!;
+    const mine = taste.group([memberId], Math.floor(Date.parse(day) / 86_400_000), memberId);
+    return {
+      day,
+      goodFor: later ? 'tomorrow' : 'today',
+      month: Number(day.slice(5, 7)),
+      minutes: later ? MORNING : clockNow,
+      weekday: ![0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()),
+      schoolHoliday,
+      bankHoliday: bank.has(day),
+      rain: fresh ? weather.rainChance : null,
+      sunset,
+      ages: app.listMembers().filter((m) => m.role === 'child').map((m) => ageOn(m.birthday, day)),
+      taste: mine,
+    };
+  }
+
+  /** The entry a record is part of, looked up among its neighbours only. */
+  function entryOf(placeId: string): Spot | undefined {
+    return app.config.demo ? merge(demoPlaces(new Date())).find((s) => s.ids.includes(placeId)) : deps.spotOf?.(placeId);
+  }
+
+  /**
+   * "Not for us" and its Undo: the person's own mark, on every record that makes up the entry, so that it holds
+   * whichever record leads later, here and in plans. Undo puts back what was marked before.
+   */
+  function markPlace(placeId: string, mark: 'never' | null, viewer: Viewer): { hidden: boolean } {
+    if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Sign in as a member');
+    const spot = app.config.demo || entitled(app, 'discover.localIntegrations') ? entryOf(placeId) : undefined;
+    if (mark === 'never') {
+      if (!spot) throw notFound('That place is no longer listed');
+      for (const id of spot.ids) store.q.hideMark.run(viewer.memberId, id, JSON.stringify(spot.place.categories), nowIso());
+    } else {
+      for (const id of spot?.ids ?? [placeId]) {
+        // The one that had another mark gets it back; then anything still hidden is dropped.
+        if (!store.q.unhideMark.run(viewer.memberId, id).changes) store.q.dropHidden.run(viewer.memberId, id);
+      }
+    }
+    app.bus.publish('discover');
+    return { hidden: mark === 'never' };
+  }
+
+  /** What this person has hidden, and nobody else's: what is still held of it, under the same rules as the list. */
+  function hiddenPlaces(viewer: Viewer): HiddenPlace[] {
+    if (viewer.role === 'display' || !viewer.memberId) throw forbidden('Sign in as a member');
+    if (!app.config.demo && !entitled(app, 'discover.localIntegrations')) return [];
+    const ids = new Set((store.q.marks.all(viewer.memberId) as { place_id: string; mark: string }[]).filter((m) => m.mark === 'never').map((m) => m.place_id));
+    const spots = app.config.demo ? merge(demoPlaces(new Date())).filter((s) => s.ids.some((id) => ids.has(id))) : (deps.spotsOf?.([...ids]) ?? []);
+    return hiddenList(spots, viewer.role === 'child');
+  }
+
   /** For Ember: words to describe a plan, with listing details only where the provider allows AI use. */
   function forModel(p: Plan) {
     return p.options.map((o) => ({
@@ -1348,7 +1516,7 @@ export function createPlanner(app: FastifyInstance, deps: { events: EventService
 
   return {
     store, taste, preview, start, get, list, edit, undo, share, vote, confirmPreview, confirm, cancel, remove, feedback, memories, alternatives,
-    settings: settingsFor, saveSettings, forModel, magicWindow, busy, allDayOn, today, tz, homeOrigin, resolve, clockWords, weekday, things,
+    settings: settingsFor, saveSettings, forModel, magicWindow, busy, allDayOn, today, tz, homeOrigin, resolve, clockWords, weekday, things, nearby, markPlace, hiddenPlaces,
   };
 }
 

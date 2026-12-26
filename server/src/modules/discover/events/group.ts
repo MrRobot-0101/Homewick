@@ -83,6 +83,8 @@ function showing(e: LocalEvent): LocalEventShowing {
     currency: e.currency,
     sources: e.sources,
     credits: e.credits ?? [],
+    ...(e.publisherCredits ? { publisherCredits: e.publisherCredits } : {}),
+    ...(e.times ? { times: e.times } : {}),
     url: e.url,
     bookingUrl: e.bookingUrl,
     status: e.status,

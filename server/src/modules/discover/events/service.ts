@@ -10,7 +10,7 @@ import type {
   LocalEventQuery,
   SessionRole,
 } from '@homewick/shared';
-import { addDays, localDate, weekday } from '../../../core/util.js';
+import { addDays, localDate, localTime, weekday, zonedToUtc } from '../../../core/util.js';
 import { CATALOGUE_SOURCE_PREFIX, isCatalogueSource } from '../../../core/providers/service.js';
 import type { HomeContext } from '../sources/runner.js';
 import { ALL_CATEGORIES, CATEGORY_LABELS, coarsePoint, distanceFrom, inAreas } from './model.js';
@@ -114,6 +114,12 @@ export function createEventService(app: FastifyInstance) {
   /** Children are not shown events their listing says are for adults only. */
   const childMaySee = (eventId: string, role: SessionRole | undefined): boolean => role !== 'child' || !adultsOnly(ageMinOf(eventId));
 
+  /** A class or session: every listing shown for it is one. One also listed as an event elsewhere is an event. */
+  function isSession(eventId: string): boolean {
+    const links = visibleLinks(eventId);
+    return links.length > 0 && links.every((l) => l.data.session);
+  }
+
   /** Upcoming events with a shown listing from the regional catalogue, and the providers among them that ask for a credit. */
   function catalogueSummary(): { events: number; credits: string[] } {
     const t = today();
@@ -123,7 +129,8 @@ export function createEventService(app: FastifyInstance) {
     for (const sid of store.sourceIdsWithPrefix(CATALOGUE_SOURCE_PREFIX)) {
       if (!app.providers.sourceVisible(sid)) continue;
       for (const l of store.linksForSource(sid)) {
-        if (l.data.endDate < t) continue;
+        // Classes and sessions are counted on their own chip, and carry their own credit on each card.
+        if (l.data.endDate < t || l.data.session) continue;
         events.add(l.eventId);
         const provider = sid.slice(CATALOGUE_SOURCE_PREFIX.length);
         if (CREDITED.has(provider)) credits.add(provider);
@@ -241,6 +248,8 @@ export function createEventService(app: FastifyInstance) {
       sources: [...new Map(all.map((l) => [l.sourceId, { sourceId: l.sourceId, label: l.label, url: l.data.url }])).values()],
       ageMin: ((ages) => (ages.length ? Math.max(...ages) : null))(shown.map((l) => l.data.ageMin).filter((n): n is number => typeof n === 'number')),
       credits: [...new Set(shown.filter((l) => isCatalogueSource(l.sourceId)).map((l) => l.sourceId.slice(CATALOGUE_SOURCE_PREFIX.length)).filter((p) => CREDITED.has(p)))],
+      ...(all.length && all.every((l) => l.data.session) ? { session: true, times: all[0]!.data.times } : {}),
+      ...((c) => (c.length ? { publisherCredits: c } : {}))([...new Map(shown.flatMap((l) => (l.data.publisherCredit ? [[l.data.publisherCredit.name, l.data.publisherCredit] as const] : []))).values()]),
       firstSeenAt: e.firstSeenAt,
       updatedAt: e.updatedAt,
       sequence: e.sequence,
@@ -287,6 +296,19 @@ export function createEventService(app: FastifyInstance) {
     return true;
   }
 
+  /**
+   * A session listing without the times that have passed today: null when none is left, so that a later day leads
+   * instead.
+   */
+  function stillToCome(e: LocalEvent, today: string, now: string): LocalEvent | null {
+    if (e.startDate !== today) return e;
+    const times = e.times ?? (e.startTime ? [e.startTime] : []);
+    const left = times.filter((time) => time >= now);
+    if (left.length === times.length) return e;
+    if (!left.length) return null;
+    return { ...e, times: left, startTime: left[0]!, start: zonedToUtc(tz(), today, left[0]!).toISOString() };
+  }
+
   /** `max` is the most events returned; the calendar asks for every one in its range. */
   function list(q: LocalEventQuery, viewer: Viewer, max = MAX_LIST): LocalEventPage {
     const t = today();
@@ -302,6 +324,7 @@ export function createEventService(app: FastifyInstance) {
     const out: LocalEvent[] = [];
     const place = postcodes.reader();
     const chosen = q.maxDistanceKm !== undefined || radiusChosen();
+    const now = localTime(tz());
     for (const e of visibleBetween(from, to)) {
       const m = marks.get(e.id);
       if (q.saved && !m?.has('saved')) continue;
@@ -311,6 +334,8 @@ export function createEventService(app: FastifyInstance) {
       if (!childMaySee(e.id, viewer.role)) continue;
       if (!q.saved && !inScope(e, home, q.maxDistanceKm ?? p.radiusKm, q.area ? [q.area] : p.areas, p.categories, place, chosen)) continue;
       if (q.category && !e.categories.includes(q.category)) continue;
+      // A class for adults only is not a family one, whatever its title says.
+      if (q.category === 'family' && isSession(e.id) && adultsOnly(ageMinOf(e.id))) continue;
       if (q.free && !e.free) continue;
       if (words.length) {
         const hay = `${e.title} ${e.venue} ${e.town} ${e.description} ${e.categories.map((c) => CATEGORY_LABELS[c]).join(' ')}`.toLowerCase();
@@ -320,17 +345,23 @@ export function createEventService(app: FastifyInstance) {
         const people = Math.max(1, q.people ?? 2);
         if (!e.free && (e.priceMin === null || e.currency !== 'GBP' || Math.round(e.priceMin * 100) * people / 100 > q.budget)) continue;
       }
-      out.push(toLocal(e, m, cal.get(e.id) ?? null, home, place));
+      const local = toLocal(e, m, cal.get(e.id) ?? null, home, place);
+      // The saved list stays as it was saved.
+      const shownNow = local.session && !q.saved ? stillToCome(local, t, now) : local;
+      if (shownNow) out.push(shownNow);
     }
     if (q.maxDistanceKm !== undefined) {
       // An explicit distance filter needs a known distance.
       for (let i = out.length - 1; i >= 0; i--) if (out[i].distanceKm === null) out.splice(i, 1);
     }
     out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+    const sessions = out.filter((e) => e.session).length;
+    // Classes and sessions would bury the events: they are listed when asked for. A saved one is in the saved list.
+    const wanted = q.saved ? out : out.filter((e) => (q.sessions === 'only') === !!e.session);
     // Saved lists stay one row per listing: each was saved on its own.
-    const shown = q.group && !q.saved ? groupShowings(out, q.lead ?? 'nearest') : out;
+    const shown = q.group && !q.saved ? groupShowings(wanted, q.lead ?? 'nearest') : wanted;
     const limit = Math.min(max, q.limit ?? max);
-    return { events: shown.slice(0, limit), total: shown.length, from, to };
+    return { events: shown.slice(0, limit), total: shown.length, from, to, sessions };
   }
 
   function get(id: string, viewer: Viewer): LocalEvent | null {
@@ -354,6 +385,7 @@ export function createEventService(app: FastifyInstance) {
       const m = marks.get(e.id);
       if (m?.has('hidden')) return false;
       if (mp.includeSaved && m?.has('saved')) return true;
+      if (isSession(e.id)) return false;
       if (!inScope(e, home, mp.radiusKm ?? p.radiusKm, mp.areas.length ? mp.areas : p.areas, mp.categories, place, chosen)) return false;
       if (mp.onlyFree && !e.free) return false;
       // The limit is in pounds: a price in another currency counts as not known.
@@ -368,7 +400,7 @@ export function createEventService(app: FastifyInstance) {
     const home = homeContext().home;
     const place = postcodes.reader();
     const chosen = radiusChosen();
-    return visibleBetween(from, to, true).filter((e) => inScope(e, home, p.radiusKm, p.areas, category ? [category] : p.categories, place, chosen) && (!category || e.categories.includes(category)));
+    return visibleBetween(from, to, true).filter((e) => !isSession(e.id) && inScope(e, home, p.radiusKm, p.areas, category ? [category] : p.categories, place, chosen) && (!category || e.categories.includes(category)));
   }
 
   function layer(from: string, to: string, viewer: Viewer): CalendarLayerEvent[] {

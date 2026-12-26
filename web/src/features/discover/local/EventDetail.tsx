@@ -9,7 +9,7 @@ import { CoverImage } from '../CoverImage';
 import { formatDistance, safeUrl, toIso } from '../format';
 import { AddLocalSheet } from './AddLocalSheet';
 import { useLocalEvent, useMark } from './data';
-import { NorthernIrelandPostcodeCredit, PostcodeCredit, PROVIDER_CREDITS } from '../ProviderCredits';
+import { NorthernIrelandPostcodeCredit, PostcodeCredit, PROVIDER_CREDITS, PublisherCredits } from '../ProviderCredits';
 import { LOCAL_CATEGORY_EMOJI, LOCAL_CATEGORY_LABEL, STATUS_LABEL, localDays, localPrice, localTimes, mainCategory } from './format';
 import { isRefusal } from '../../../lib/api';
 
@@ -159,6 +159,11 @@ export function EventDetail() {
             ))}
             <span className="muted"> · last changed {new Date(e.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
           </div>
+          {e.publisherCredits && (
+            <p className="lev-detail__credit muted">
+              <PublisherCredits credits={e.publisherCredits} />
+            </p>
+          )}
           {(e.credits ?? []).filter((c) => PROVIDER_CREDITS[c]).map((c) => {
             const Credit = PROVIDER_CREDITS[c]!;
             return (

@@ -311,6 +311,8 @@ export function createEventIngest(deps: EventIngestDeps) {
       });
       const existing = store.get(eventId);
       const r = rebuild(eventId, existing);
+      // Saved or hidden before it went out of the list: it still is.
+      if (meta.exact) store.restoreMarks(meta.sourceId, n.sourceEventId, eventId);
       if (dup) out.duplicatesRemoved += 1;
       else if (existing) out.updated += 1;
       else out.added += 1;
@@ -322,6 +324,8 @@ export function createEventIngest(deps: EventIngestDeps) {
       for (const l of store.linksForSource(meta.sourceId)) {
         if (seen.has(l.sourceEventId)) continue;
         yield* pause();
+        // The event goes with its last listing, and its marks with it: remember them in case it comes back.
+        if (store.links(l.eventId).length === 1) store.keepMarks(l.sourceId, l.sourceEventId, l.eventId, l.data.endDate);
         store.deleteLink(l.sourceId, l.sourceEventId);
         const r = rebuild(l.eventId, store.get(l.eventId));
         if (r.changed) out.updated += 1;

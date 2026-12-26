@@ -75,6 +75,7 @@ export const SIGNED_OUT_BODY_MS = 60_000;
 
 /**
  * Reads that hold health data, what was said to Ember, or where someone is: answered with `Cache-Control: no-store`.
+ * So is "Places near you", whose sources limit how long their places may be kept.
  * The web app's offline cache leaves the same addresses out (web/src/pwa/cachePolicy.ts); this covers older apps
  * still running an earlier service worker, and anything between the browser and Homewick.
  */
@@ -88,6 +89,7 @@ const NEVER_STORED: RegExp[] = [
   /^\/api\/(search|trash|geocode)(\/|$)/,
   /^\/api\/smarthome(\/(?!status$)|$)/,
   /^\/api\/discover\/planner\/areas$/,
+  /^\/api\/discover\/places(\/|$)/,
   // The activity log (sign-ins and devices, who logged a dose), and the reminders still to come.
   /^\/api\/activity(\/|$)/,
   /^\/api\/notifications\/upcoming$/,

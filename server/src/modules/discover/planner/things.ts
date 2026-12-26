@@ -19,7 +19,8 @@ import { entryCost, partySize, pounds, type Party } from './costs.js';
 import type { GroupTaste } from './engine.js';
 import { clock, hoursOn, openAt, planningHours, type DayHours } from './hours.js';
 import { localDateOf, localMinutesOf } from './engine.js';
-import { isMealPlace, type PlannerPlace } from './model.js';
+import { isMealPlace, type PlannerPlace, type SpotKind } from './model.js';
+import { attributionsOf, hasMark, isVetoed, sourceLabels } from './model.js';
 import { estimateLeg, haversineKm, type Point } from './travel.js';
 import { onlyFallbackCategory } from '../events/model.js';
 import { formatMoney } from '../text.js';
@@ -131,6 +132,9 @@ export interface ThingsResult {
 
 /* ─────────────────────────────── Shared quality signals (also used by Plan my day) ─────────────────────────────── */
 
+/** The credit shown wherever a rating is. */
+export const HYGIENE_CREDIT = 'Food hygiene rating: Food Standards Agency (Open Government Licence)';
+
 const HYGIENE_POINTS: Record<string, number> = { '5': 8, '4': 5, '3': 0, '2': -15, '1': -25, '0': -30, Pass: 5, 'Pass and Eat Safe': 7, 'Improvement Required': -15 };
 
 /** A food place's hygiene rating as points (none known: a small nudge down). */
@@ -150,6 +154,9 @@ export const hasLittleOnes = (party: Party): boolean => party.childAges.some((a)
 export function qualityScore(p: PlannerPlace, party: Party, opts: { dayOut?: boolean } = {}): number {
   let s = hygienePoints(p);
   const x = p.extras;
+  // One of a chain is much like the rest; two sources that agree are less likely to be out of date.
+  if (p.chain) s -= 6;
+  if ((p.providers?.length ?? 1) >= 2) s += 3;
   if (x?.notable && !isMealPlace(p)) s += 4;
   if (opts.dayOut) s += dayOutScore(p);
   const kids = party.childAges.length > 0;
@@ -259,10 +266,19 @@ const FACILITY_WORDS: Record<string, string> = {
   highchair: 'high chairs', changingTable: 'baby changing', kidsArea: 'play area', outdoorSeating: 'outdoor seating', toilets: 'toilets',
 };
 
-function placeWhat(p: PlannerPlace): string {
+const KIND_WHAT: Record<SpotKind, string> = {
+  playground: 'Playground', park: 'Park', beach: 'Beach', woods: 'Woodland', swim: 'Swimming', softplay: 'Soft play', active: 'Indoor fun', museum: 'Museum',
+  library: 'Library', zoo: 'Zoo or aquarium', attraction: 'Attraction', history: 'Historic site', show: 'Cinema or theatre', view: 'Viewpoint',
+  sports: 'Sports centre', market: 'Market', cafe: 'Café', eat: 'Restaurant',
+};
+
+export function placeWhat(p: PlannerPlace): string {
+  // The source's own words come first, then its tag, then the kind it gives.
+  if (p.label) return p.label;
   const tag = p.extras?.osmTag;
   if (tag && WHAT[tag]) return WHAT[tag]!;
   if (tag?.startsWith('historic')) return 'Historic site';
+  if (p.placeKind) return KIND_WHAT[p.placeKind];
   for (const c of p.categories) if (CAT_WHAT[c]) return CAT_WHAT[c]!;
   return p.kind === 'seasonal' ? 'Seasonal idea' : 'Place';
 }
@@ -363,7 +379,7 @@ function tasteScore(cats: string[], taste: GroupTaste): { points: number; liked:
 function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext, dates: IsoDate[]): Scored | null {
   if (p.status !== 'open' || p.kind === 'event' || p.kind === 'at-home' || p.kind === 'lead') return null;
   if (p.latitude === null || p.longitude === null) return null;
-  if (ctx.taste.vetoes.has(p.id) || p.categories.some((c) => ctx.taste.vetoCategories.has(c))) return null;
+  if (isVetoed(p, ctx.taste)) return null;
   const meal = isMealPlace(p);
   if (q.purpose === 'event' || (q.purpose === 'meal' && !meal) || (q.purpose === 'activity' && meal)) return null;
   if (!matchesCategories(p.categories, q) || !matchesText(p.name, p.categories, q)) return null;
@@ -427,7 +443,7 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
   const w = weatherPoints(p.indoor ?? (p.categories.some((c) => OUTDOOR.has(c)) ? false : null), ctx.weather.get(date)?.rainChance ?? null);
   s += w.points;
   if (w.reason) reasons.push(w.reason);
-  if (ctx.taste.wouldReturn.has(p.id)) { s += 4; tasteReasons.push('you said you would go back'); }
+  if (hasMark(ctx.taste.wouldReturn, p)) { s += 4; tasteReasons.push('you said you would go back'); }
   const quality = qualityScore(p, ctx.party, { dayOut: q.dayOut });
   s += quality;
   const hy = meal ? p.extras?.hygiene : null;
@@ -473,9 +489,9 @@ function scorePlaceCandidate(p: PlannerPlace, q: ThingsQuery, ctx: ThingsContext
     saved: false,
     reasons,
     tasteReasons,
-    source: p.providerLabel,
-    attribution: p.rights.attribution,
-    credits: [p.rights.attribution, hy ? 'Food hygiene rating: Food Standards Agency (Open Government Licence)' : null, p.extras?.wikidata ? 'Wikidata' : null].filter((x): x is string => !!x),
+    source: sourceLabels(p),
+    attribution: attributionsOf(p).join(' · ') || null,
+    credits: [...attributionsOf(p), hy ? HYGIENE_CREDIT : null, p.extras?.wikidata ? 'Wikidata' : null].filter((x): x is string => !!x),
     url: p.website ?? p.evidenceUrl,
     score: s,
     group: meal ? 'food' : (p.categories[0] ?? 'place'),
@@ -495,7 +511,11 @@ function scoreEventCandidate(input: EventInput, q: ThingsQuery, ctx: ThingsConte
   if (!date) return null;
   const inWindow = (m: number) => !(q.start && m < toMin(q.start)) && !(q.end && m >= toMin(q.end)) && !(date === ctx.today && m < ctx.nowMinutes - 15);
   let times: string[] = [];
-  if (input.performances?.length) {
+  if (e.times?.length && date === e.startDate) {
+    // A session with its times for the day.
+    times = e.times.filter((t) => inWindow(toMin(t)));
+    if (!times.length) return null;
+  } else if (input.performances?.length) {
     // Each showing on that day, inside the window (cinema times).
     times = input.performances.filter((t) => localDateOf(t, ctx.timezone) === date).map((t) => clock(localMinutesOf(t, ctx.timezone))).filter((t) => inWindow(toMin(t)));
     times = [...new Set(times)].sort();
@@ -620,7 +640,8 @@ export function rankThings(q: ThingsQuery, ctx: ThingsContext): ThingsResult {
     if (!input.picks) { withheld++; continue; }
     const c = scoreEventCandidate(input, q, ctx, dateSet);
     if (!c) continue;
-    const key = `${c.name.toLowerCase()}|${c.date}|${c.town ?? ''}`;
+    // Sessions of one name at two venues are two things.
+    const key = `${c.name.toLowerCase()}|${c.date}|${c.town ?? ''}${input.event.session ? `|${input.event.venue.trim().toLowerCase()}` : ''}`;
     const prior = byShowing.get(key);
     const venue = input.event.venue.trim().toLowerCase();
     venueOf.set(c, venue);

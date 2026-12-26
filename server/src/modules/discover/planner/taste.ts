@@ -291,6 +291,7 @@ export function tasteService(d: TasteDeps) {
     for (const row of store.q.marks.all(member) as { place_id: string; mark: string }[]) {
       if (row.mark !== 'never') store.q.dropMark.run(member, row.place_id); // "Never suggest again" stays: it is a choice, not a guess.
     }
+    store.q.dropBeforeHidden.run(member);
     saveRow(member, { reset_at: d.now().toISOString() });
   }
 

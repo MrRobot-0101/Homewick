@@ -9,24 +9,29 @@
  *
  * Rights travel with each item, exactly as for the planner:
  *  - nothing is kept longer than the provider allows: after every catalogue check, the source's stored listings are
- *    made exactly the items still inside their cache time (`exact` ingest), so a listing goes when its cache row does;
+ *    made exactly the items still inside their cache time (`exact` ingest), so a listing goes when its cache row does.
+ *    Only who saved or hid it is remembered, by its id, until its day has passed (events/store.ts);
  *  - shown only while the catalogue is switched on (`HOMEWICK_REGIONAL=on`). Shadow mode fetches, never shows;
  *  - AI summaries, spoken briefings and calendar feeds (ICS links, which leave the server) only when every item of
  *    that provider allows it (core/providers `setCatalogueSource`). Data Thistle allows none of the first two, so its
  *    events never reach Ember;
  *  - the provider's credit is shown wherever its events appear (web ProviderCredits).
  *
+ * Classes and sessions (provider `openactive`, contract 1.1) come as one item with all its times. They are listed one
+ * day at a time, each with its publisher's credit, so a Saturday and Sunday swim is not shown on the Tuesday.
+ *
  * Privacy: the catalogue is asked for the same coarse areas (geohash-4 cells) as for Plan my day, from the same
  * approximate home position. The only other thing sent is the venues' postcodes, to place them (events/postcodes.ts).
  */
 import type { FastifyInstance } from 'fastify';
 import type { CatalogueEventsStatus, LocalEventStatus } from '@homewick/shared';
-import { addDays, localDate } from '../../../core/util.js';
+import { addDays, localDate, localTime } from '../../../core/util.js';
 import { CATALOGUE_SOURCE_PREFIX, isCatalogueSource, type CatalogueRights } from '../../../core/providers/service.js';
 import type { EventService } from '../events/service.js';
 import type { IngestMeta, IngestResult, SourcedEvent } from '../sources/types.js';
-import { PROVIDER_LABEL, type RegionalItem } from './places.js';
+import { PROVIDER_LABEL, publisherCredit, type RegionalItem } from './places.js';
 import { cellsAround, type PlaceCache } from './regional.js';
+import { haversineKm } from './travel.js';
 
 /** Below the household's own licensed sources (Ticketmaster, Skiddle: 2): when both list an event, theirs leads. */
 export const CATALOGUE_PRIORITY = 1;
@@ -108,6 +113,59 @@ export function catalogueEvent(item: RegionalItem): SourcedEvent | null {
   };
 }
 
+export const SESSIONS_PROVIDER = 'openactive';
+/** How far ahead sessions are listed, and how many at most (the nearest). */
+export const SESSION_DAYS = 14;
+export const MAX_SESSIONS = 400;
+const NO_TOP_AGE = 100;
+
+/** One session item as a listing for each day it is on. Nothing without its publisher's credit. */
+export function sessionEvents(item: RegionalItem, today: string, tz: string): SourcedEvent[] {
+  const credit = publisherCredit(item);
+  const base = catalogueEvent(item);
+  if (!credit || !base || base.allDay) return [];
+  const listed = Array.isArray(item.performances) ? item.performances.filter((t): t is string => typeof t === 'string' && !Number.isNaN(Date.parse(t))) : [];
+  const days = new Map<string, number[]>();
+  const last = addDays(today, SESSION_DAYS - 1);
+  for (const at of listed.length ? listed : [item.start!]) {
+    const t = Date.parse(at);
+    if (Number.isNaN(t)) continue;
+    const day = localDate(tz, new Date(t));
+    if (day < today || day > last) continue;
+    days.set(day, [...(days.get(day) ?? []), t]);
+  }
+  const min = Number.isInteger(item.ageMin) ? (item.ageMin as number) : null;
+  const max = Number.isInteger(item.ageMax) ? (item.ageMax as number) : null;
+  // A top age of 100 or more means there is none: it is not worth saying.
+  const ages =
+    max === null ? '' : max >= NO_TOP_AGE ? (min ? `For ages ${min} and over.` : '') : min === null ? `For ages up to ${max}.` : `For ages ${min} to ${max}.`;
+  const description = [base.description, ages, 'Check and book with the venue.'].filter(Boolean).join(' ');
+  return [...days].map(([day, at]) => {
+    at.sort((a, b) => a - b);
+    return {
+      ...base,
+      sourceEventId: `${item.id}@${day}`,
+      description,
+      start: new Date(at[0]!).toISOString(),
+      end: null,
+      session: true,
+      publisherCredit: credit,
+      times: [...new Set(at.map((t) => localTime(tz, new Date(t))))].slice(0, 40),
+    };
+  });
+}
+
+/** Every session listing to keep: the nearest first where there are too many. */
+function sessionsNearest(items: RegionalItem[], today: string, tz: string, from: { latitude: number; longitude: number } | null): SourcedEvent[] {
+  const km = (e: SourcedEvent) => (from && typeof e.latitude === 'number' && typeof e.longitude === 'number' ? haversineKm(from, { latitude: e.latitude, longitude: e.longitude }) : Infinity);
+  return items
+    .flatMap((i) => sessionEvents(i, today, tz))
+    .map((e) => ({ e, km: km(e) }))
+    .sort((a, b) => (a.km === b.km ? 0 : a.km - b.km) || a.e.start.localeCompare(b.e.start))
+    .slice(0, MAX_SESSIONS)
+    .map((x) => x.e);
+}
+
 /** What a provider's items allow, together: each right only when every item grants it. */
 function combinedRights(items: RegionalItem[], visible: boolean): CatalogueRights {
   const all = (k: 'aiSummaries' | 'spokenBriefings' | 'redistribution') => items.length > 0 && items.every((i) => i.rights?.[k] === true);
@@ -154,7 +212,7 @@ export function catalogueEvents(app: FastifyInstance, deps: CatalogueEventsDeps)
       // One provider's trouble must not leave the others out of date.
       try {
         if (list.length) app.providers.setCatalogueSource(sid, combinedRights(list, on()));
-        const sourced = list.map(catalogueEvent).filter((e): e is SourcedEvent => e !== null);
+        const sourced = provider === SESSIONS_PROVIDER ? sessionsNearest(list, t, deps.events.tz(), deps.origin()) : list.map(catalogueEvent).filter((e): e is SourcedEvent => e !== null);
         const r = deps.ingest(sourced, { sourceId: sid, label: PROVIDER_LABEL[provider] ?? provider, priority: CATALOGUE_PRIORITY, complete: false, exact: true, notModified: false, at, window });
         if (r.added + r.updated + r.cancelled + r.duplicatesRemoved > 0) changed = true;
         if (!list.length) app.providers.setCatalogueSource(sid, null);

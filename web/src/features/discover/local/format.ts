@@ -109,9 +109,11 @@ export function localDays(e: Pick<LocalEvent, 'startDate' | 'endDate'>, today: I
 }
 
 /** "19:30" (or "7:30pm") start, with the finish when known. */
-export function localTimes(e: Pick<LocalEvent, 'allDay' | 'startTime' | 'endTime' | 'startDate'>, fmt: (d: Date | string) => string): string | null {
+export function localTimes(e: Pick<LocalEvent, 'allDay' | 'startTime' | 'endTime' | 'startDate' | 'times'>, fmt: (d: Date | string) => string): string | null {
   if (e.allDay || !e.startTime) return null;
   const at = (t: string) => fmt(parseISO(`${e.startDate}T${t}:00`)).trim();
+  // A session that runs more than once that day: each start.
+  if (e.times && e.times.length > 1) return e.times.map(at).join(', ');
   return e.endTime ? `${at(e.startTime)} – ${at(e.endTime)}` : at(e.startTime);
 }
 

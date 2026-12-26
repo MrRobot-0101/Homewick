@@ -1,0 +1,429 @@
+{
+ "contract": "regional-catalogue/1.1",
+ "cell": "gctf",
+ "generatedAt": "2026-12-26T03:00:00Z",
+ "freshness": [
+  {
+   "provider": "openactive",
+   "fetchedAt": "2026-12-26T03:00:00Z",
+   "staleAfter": "2027-01-09T03:00:00Z",
+   "status": "fresh"
+  },
+  {
+   "provider": "os-greenspace",
+   "fetchedAt": "2026-12-26T03:00:00Z",
+   "staleAfter": "2027-01-09T03:00:00Z",
+   "status": "fresh"
+  },
+  {
+   "provider": "osm-overpass",
+   "fetchedAt": "2026-12-26T03:00:00Z",
+   "staleAfter": "2027-01-09T03:00:00Z",
+   "status": "fresh"
+  },
+  {
+   "provider": "overture",
+   "fetchedAt": "2026-12-26T03:00:00Z",
+   "staleAfter": "2027-01-09T03:00:00Z",
+   "status": "fresh"
+  }
+ ],
+ "items": [
+  {
+   "id": "openactive:3f9a0c1d2e4b5a6978879605",
+   "type": "event",
+   "provider": "openactive",
+   "name": "Family Swim",
+   "categories": [
+    "swimming",
+    "sport",
+    "family"
+   ],
+   "location": {
+    "lat": 53.7952,
+    "lon": -3.0402,
+    "accuracy": "exact",
+    "town": "Saltmere",
+    "postcode": "ZZ9 9ZX"
+   },
+   "evidenceUrl": "https://book.example.org/family-swim",
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "Source: Saltmere Leisure, CC BY 4.0, adapted by Homewick",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 1440,
+    "redistribution": true
+   },
+   "start": "2027-01-09T12:45:00Z",
+   "end": "2027-01-10T12:00:00Z",
+   "allDay": false,
+   "performances": [
+    "2027-01-09T12:45:00Z",
+    "2027-01-09T14:00:00Z",
+    "2027-01-10T10:45:00Z",
+    "2027-01-10T12:00:00Z"
+   ],
+   "placeId": "openactive-place:7c1e22ab90d4",
+   "fee": "paid",
+   "prices": [
+    {
+     "amountMinor": 450,
+     "currency": "GBP",
+     "basis": "person",
+     "evidence": "provider",
+     "checkedAt": "2026-12-26T03:00:00Z"
+    }
+   ],
+   "ageMin": null,
+   "ageMax": null,
+   "provenance": [
+    {
+     "provider": "openactive",
+     "venue": "Saltmere Baths"
+    }
+   ],
+   "credit": {
+    "name": "Saltmere Leisure",
+    "url": "https://data.example.org/OpenActive/",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/"
+   }
+  },
+  {
+   "id": "os-greenspace:0E4C1A2B-0000-4000-8000-000000000001",
+   "type": "place",
+   "provider": "os-greenspace",
+   "name": "Play area, Marram Park",
+   "categories": [
+    "playground"
+   ],
+   "placeKind": "playground",
+   "location": {
+    "lat": 53.8251,
+    "lon": -3.0352,
+    "accuracy": "exact",
+    "town": "",
+    "postcode": null
+   },
+   "evidenceUrl": null,
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "Contains OS data © Crown copyright and database right 2026, Open Government Licence v3.0",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 30,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "label": "Play area",
+   "areaHa": 0.12
+  },
+  {
+   "id": "os-greenspace:0E4C1A2B-0000-4000-8000-000000000002",
+   "type": "place",
+   "provider": "os-greenspace",
+   "name": "Play area",
+   "categories": [
+    "playground"
+   ],
+   "placeKind": "playground",
+   "location": {
+    "lat": 53.8142,
+    "lon": -3.0301,
+    "accuracy": "exact",
+    "town": "",
+    "postcode": null
+   },
+   "evidenceUrl": null,
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "Contains OS data © Crown copyright and database right 2026, Open Government Licence v3.0",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 30,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "label": "Play area",
+   "areaHa": 0.05,
+   "unnamed": true
+  },
+  {
+   "id": "os-greenspace:0E4C1A2B-0000-4000-8000-000000000003",
+   "type": "place",
+   "provider": "os-greenspace",
+   "name": "Marram Park",
+   "categories": [
+    "park",
+    "walk"
+   ],
+   "placeKind": "park",
+   "location": {
+    "lat": 53.8255,
+    "lon": -3.0349,
+    "accuracy": "exact",
+    "town": "",
+    "postcode": null
+   },
+   "evidenceUrl": null,
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "Contains OS data © Crown copyright and database right 2026, Open Government Licence v3.0",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 45,
+    "max": 120,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "label": "Park",
+   "areaHa": 9.1
+  },
+  {
+   "id": "osm-overpass:node/900000002",
+   "type": "place",
+   "provider": "osm-overpass",
+   "name": "Big Bean",
+   "categories": [
+    "cafe",
+    "food"
+   ],
+   "placeKind": "cafe",
+   "location": {
+    "lat": 53.8205,
+    "lon": -3.0419,
+    "accuracy": "exact",
+    "town": "",
+    "postcode": null
+   },
+   "evidenceUrl": "https://www.openstreetmap.org/node/900000002",
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "© OpenStreetMap contributors, ODbL",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 30,
+    "max": 60,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "osmTag": "amenity=cafe",
+   "chain": true
+  },
+  {
+   "id": "osm-overpass:way/900000001",
+   "type": "place",
+   "provider": "osm-overpass",
+   "name": "Beach near Saltmere",
+   "categories": [
+    "beach",
+    "walk"
+   ],
+   "placeKind": "beach",
+   "location": {
+    "lat": 53.8201,
+    "lon": -3.0512,
+    "accuracy": "approximate",
+    "town": "",
+    "postcode": null
+   },
+   "evidenceUrl": "https://www.openstreetmap.org/way/900000001",
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "© OpenStreetMap contributors, ODbL",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 90,
+    "max": 240,
+    "basis": "category-default"
+   },
+   "indoor": false,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "osmTag": "natural=beach",
+   "unnamed": true
+  },
+  {
+   "id": "overture:1db7228a-0000-481e-b544-000000000001",
+   "type": "place",
+   "provider": "overture",
+   "name": "Neptune Bowl",
+   "categories": [
+    "sport",
+    "family",
+    "rainy-day"
+   ],
+   "placeKind": "active",
+   "location": {
+    "lat": 53.8162,
+    "lon": -3.0061,
+    "accuracy": "approximate",
+    "town": "Saltmere",
+    "postcode": "ZZ9 9ZZ"
+   },
+   "evidenceUrl": null,
+   "website": "https://bowl.example.org/",
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "Overture Maps Foundation, overturemaps.org; data from Meta, CDLA-Permissive-2.0",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 60,
+    "max": 120,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "label": "Bowling"
+  },
+  {
+   "id": "overture:1db7228a-0000-481e-b544-000000000002",
+   "type": "place",
+   "provider": "overture",
+   "name": "Curry Lane",
+   "categories": [
+    "food"
+   ],
+   "placeKind": "eat",
+   "location": {
+    "lat": 53.8219,
+    "lon": -3.0439,
+    "accuracy": "approximate",
+    "town": "Saltmere",
+    "postcode": "ZZ9 9ZY"
+   },
+   "evidenceUrl": null,
+   "website": null,
+   "lastCheckedAt": "2026-12-26T03:00:00Z",
+   "status": "open",
+   "rights": {
+    "attribution": "Overture Maps Foundation, overturemaps.org; data from AllThePlaces, CC0-1.0",
+    "aiSummaries": true,
+    "spokenBriefings": true,
+    "cacheMaxMinutes": 10080,
+    "redistribution": true
+   },
+   "openingHours": null,
+   "seasonalMonths": null,
+   "typicalMinutes": {
+    "min": 60,
+    "max": 90,
+    "basis": "category-default"
+   },
+   "indoor": true,
+   "fee": "unknown",
+   "prices": [],
+   "dogs": "unknown",
+   "wheelchair": "unknown",
+   "ageMin": null,
+   "parking": {
+    "available": null,
+    "feeKnown": false
+   },
+   "label": "Restaurant"
+  }
+ ],
+ "next": null
+}

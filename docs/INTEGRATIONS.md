@@ -141,6 +141,14 @@ Cloud **regional catalogue**, which is asked about a coarse area (about 40 by
 before the update are hidden, not deleted. A self-hosted server is unchanged:
 OpenStreetMap places are off until an admin switches them on.
 
+Once a day it asks for named places within the Discover distance (at most 40 km): parks, play areas, beaches, places to
+eat (cafés, restaurants, pubs and takeaways), indoor play, bowling, museums, sport and other places to go. What is
+within 5 km is asked for first, and parks, play areas and beaches and places to eat each have their own limit, so a busy
+area gives the nearest and not everything.
+
+Once on, they feed Plan my day, Ember and **Discover → Places near you** (Homewick Plus). **Where places come from**
+in Discover names only the sources your home has information from, or has switched on.
+
 ### On Homewick Cloud: regional catalogue events in Discover
 
 From 0.9.2, events in the Homewick Cloud **regional catalogue** (today from Data Thistle) appear in Discover's
@@ -191,6 +199,17 @@ Ember's **find things to do** (0.9.3) ranks these places and Discover's events f
 reach Ember only **to choose from** ("Ember picks, app shows"): title, kind, day and time, price, town, age limit and
 a short reference, never a description or link; each one Ember suggests is shown as Data Thistle's own card with its
 credit. See docs/EMBER.md, "Things to do".
+
+### On Homewick Cloud: OS Open Greenspace, and classes and sessions
+
+These come through the regional catalogue too, and appear only once Homewick Cloud has switched them on. Your server
+asks only about the same coarse areas as before.
+
+- **OS Open Greenspace** adds parks and play areas. Credit: Contains OS data © Crown copyright and
+  database right, Open Government Licence v3.0.
+- **Classes and sessions** are dated sessions that leisure centres, councils and clubs publish as OpenActive data
+  (CC BY 4.0). Each names its publisher and links to the licence. They are listed under **What's On → Classes and
+  sessions** and, a few for this week, under Places near you. Plan my day does not use them.
 
 ### Requests, caching and back-off
 

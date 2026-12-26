@@ -268,6 +268,11 @@ export interface SourcedEvent {
   updatedAt?: string | null;
   /** Youngest age the source says it is for (18 for "adults only"), only when the source says so. */
   ageMin?: number | null;
+  /* Dated classes and sessions only (the regional catalogue). */
+  session?: boolean;
+  publisherCredit?: { name: string; url: string; licenceUrl: string };
+  /** Every start time that day, "HH:mm" household-local. */
+  times?: string[];
 }
 
 export type EventSourceAdapter = SourceAdapter<SourcedEvent> & { kind: 'events' };
