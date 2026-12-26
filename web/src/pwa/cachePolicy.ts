@@ -35,6 +35,8 @@ export const API_NEVER_CACHED: RegExp[] = [
   /^\/api\/(search|trash|geocode)(\/|$)/,
   /^\/api\/smarthome(\/(?!status$)|$)/,
   /^\/api\/discover\/planner\/areas$/,
+  // The providers of these places limit how long they may be kept, and the server drops them then.
+  /^\/api\/discover\/places(\/|$)/,
   /^\/api\/admin(\/|$)/,
   /^\/api\/activity(\/|$)/,
   /^\/api\/notifications\/upcoming$/,

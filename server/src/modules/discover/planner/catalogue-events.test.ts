@@ -8,6 +8,7 @@ import type { CatalogueEventsStatus, LocalEvent } from '@homewick/shared';
 import { addDays, localDate, weekday } from '../../../core/util.js';
 import { createTestApp, TEST_PIN, type TestApp } from '../../../test/helpers.js';
 import { categorise } from '../events/model.js';
+import { EventStore } from '../events/store.js';
 import { catalogueEvent } from './catalogue-events.js';
 import { BLACKPOOL } from './fixtures.js';
 import type { RegionalItem } from './places.js';
@@ -227,6 +228,35 @@ describe('Discover on Homewick Cloud with the catalogue switched on', () => {
     expect(r.statusCode).toBe(403);
     const ok = await t.app.inject({ method: 'POST', url: '/api/discover/catalogue/refresh', headers: { cookie: sam.cookie }, payload: {} });
     expect(ok.statusCode).toBe(200);
+  });
+
+  it('keeps who saved or hid a listing while it is away, for when it comes back', async () => {
+    const find = async (title: string, query = '') => byTitle((await t.api('GET', `/api/discover/local${query}`)).body.events, title);
+    const kept = () => (t.app.db.prepare('SELECT COUNT(*) AS n FROM discover_kept_marks').get() as { n: number }).n;
+    const away = async () => {
+      serve = () => items().filter((i) => i.name !== 'Knit and Natter' && i.name !== 'Lantern Walk');
+      await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
+    };
+    const back = async () => {
+      serve = items;
+      await t.api('POST', '/api/discover/catalogue/refresh', { force: true });
+    };
+    await back();
+    await t.api('PUT', `/api/discover/local/${(await find('Knit and Natter'))!.id}/saved`, { on: true });
+    await t.api('PUT', `/api/discover/local/${(await find('Lantern Walk'))!.id}/hidden`, { on: true });
+    await away();
+    expect(await find('Knit and Natter', '?saved=true')).toBeUndefined();
+    await back();
+    expect(await find('Knit and Natter', '?saved=true')).toMatchObject({ saved: true });
+    expect(await find('Lantern Walk')).toBeUndefined();
+    expect(await find('Lantern Walk', '?includeHidden=true')).toMatchObject({ hidden: true });
+    expect(kept()).toBe(0);
+    // Once the listing's day has passed there is nothing left to remember.
+    await away();
+    expect(kept()).toBeGreaterThan(0);
+    new EventStore(t.app.db).deleteEndedBefore(addDays(saturday(), 10));
+    expect(kept()).toBe(0);
+    await back();
   });
 
   it('a location name with no coordinates is said plainly, and nothing is listed', async () => {

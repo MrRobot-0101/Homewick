@@ -15,7 +15,8 @@ import { createHash } from 'node:crypto';
 import { addDays, zonedToUtc } from '../../../core/util.js';
 import { entryCost, faresCost, fuelCost, mealCost, parkingCost, partySize, pounds, summarise, type Party } from './costs.js';
 import { clock, fitWithin, hoursNote, hoursOn, minutesOf, planningHours, type DayHours } from './hours.js';
-import { CATEGORY_LABEL, GENTLE, isMealPlace, WALKING, type PlannerPlace } from './model.js';
+import { CATEGORY_LABEL, GENTLE, isMealPlace, WALKING, type PlannerPlace, attributionsOf, sourceLabels } from './model.js';
+import { hasMark, isVetoed } from './model.js';
 import { MIN_DAY_OUT_MINUTES, type ModeEffects } from './modes.js';
 import { dayOutScore, EVENING_MEAL_END, eveningMealPlace, hasLittleOnes, hygienePoints, isDayOutPlace, qualityScore } from './things.js';
 import { directionsUrl, estimateLeg, type Point } from './travel.js';
@@ -116,8 +117,8 @@ export function hoursFor(p: PlannerPlace, input: EngineInput): DayHours {
 const LEFT_OUT = 'not one for this plan';
 
 const askedToLeaveOut = (p: PlannerPlace, input: EngineInput): boolean =>
-  input.request.exclusions.includes(p.id) || p.categories.some((c) => input.request.exclusions.includes(c)) ||
-  input.taste.vetoes.has(p.id) || p.categories.some((c) => input.taste.vetoCategories.has(c));
+  (p.ids ?? [p.id]).some((id) => input.request.exclusions.includes(id)) || p.categories.some((c) => input.request.exclusions.includes(c)) ||
+  isVetoed(p, input.taste);
 
 const inPartOfYear = (date: string, part: { from: string; to: string }): boolean => {
   const day = date.slice(5);
@@ -162,7 +163,7 @@ export function excludedBecause(p: PlannerPlace, input: EngineInput, role: 'main
   if (p.ageMin !== null && party.childAges.some((a) => a < 0 || a < p.ageMin!)) return `for ages ${p.ageMin} and over`;
   if (effects.adultsOnly && party.childAges.length) return 'grown-ups only';
   if (effects.freeEntryOnly && role !== 'meal' && p.fee !== 'free') return 'not free';
-  if (effects.beenThereOnly && role === 'main' && !taste.wouldReturn.has(p.id) && !taste.beenBefore.has(p.id)) return 'not somewhere you have been';
+  if (effects.beenThereOnly && role === 'main' && !hasMark(taste.wouldReturn, p) && !hasMark(taste.beenBefore, p)) return 'not somewhere you have been';
   if (point(p) === null) return 'no location';
   return null;
 }
@@ -445,8 +446,8 @@ function makeStop(id: string, p: PlannerPlace, role: Slot['role'], start: number
       bookingUrl: p.bookingUrl,
       directionsUrl: at ? directionsUrl(at, input.request.transport) : null,
       evidenceUrl: p.evidenceUrl,
-      attribution: p.rights.attribution,
-      source: p.providerLabel,
+      attribution: attributionsOf(p).join(' · ') || null,
+      source: sourceLabels(p),
       lastCheckedAt: p.lastCheckedAt,
       freshness: p.freshness,
       aiAllowed: p.rights.aiSummaries,
@@ -590,10 +591,10 @@ export function scorePlace(p: PlannerPlace, input: EngineInput): number {
   let s = 50;
   for (const c of p.categories) s += Math.min(20, taste.weights[c] ?? 0) * 0.6 + (effects.categoryBoost[c] ?? 0);
   const novelty = effects.novelty ?? request.novelty;
-  const been = taste.beenBefore.has(p.id) || taste.wouldReturn.has(p.id);
+  const been = hasMark(taste.beenBefore, p) || hasMark(taste.wouldReturn, p);
   if (novelty === 'new') s += been ? -12 : 8;
-  else if (novelty === 'familiar') s += taste.wouldReturn.has(p.id) ? 12 : been ? 6 : 0;
-  else if (taste.wouldReturn.has(p.id)) s += 4;
+  else if (novelty === 'familiar') s += hasMark(taste.wouldReturn, p) ? 12 : been ? 6 : 0;
+  else if (hasMark(taste.wouldReturn, p)) s += 4;
   if (weather && weather.rainChance !== null) {
     if (weather.rainChance >= 60) s += p.indoor ? 12 : p.indoor === false ? -15 : -4;
     else if (weather.rainChance < 20 && p.indoor === false) s += 4;
@@ -640,7 +641,7 @@ function scoreBuilt(b: { option: PlanOption; main: PlannerPlace }, input: Engine
 }
 
 function noveltyClass(p: PlannerPlace, taste: GroupTaste): PlanOption['novelty'] {
-  if (taste.beenBefore.has(p.id) || taste.wouldReturn.has(p.id)) return 'familiar';
+  if (hasMark(taste.beenBefore, p) || hasMark(taste.wouldReturn, p)) return 'familiar';
   const strong = p.categories.some((c) => (taste.weights[c] ?? 0) >= 8);
   if (strong) return 'familiar';
   if (p.categories.some((c) => (taste.weights[c] ?? 0) > 0)) return 'related';

@@ -36,6 +36,10 @@ export interface NormalEvent {
   organiser: string | null;
   /** Only present when the source gives one (kept out otherwise, so stored listings hash as before). */
   ageMin?: number;
+  /* Classes and sessions; present only for those. */
+  session?: boolean;
+  publisherCredit?: { name: string; url: string; licenceUrl: string };
+  times?: string[];
 }
 
 const LOCAL_DT = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
@@ -178,6 +182,9 @@ export function normaliseEvent(e: SourcedEvent, householdTz: string): { event: N
       tags: (e.tags ?? []).map((t) => cleanText(t, 60)).filter(Boolean).slice(0, 20),
       organiser: e.organiser ? cleanText(e.organiser, 120) || null : null,
       ...(Number.isInteger(e.ageMin) && e.ageMin! >= 0 && e.ageMin! <= 21 ? { ageMin: e.ageMin! } : {}),
+      ...(e.session ? { session: true } : {}),
+      ...(e.publisherCredit ? { publisherCredit: e.publisherCredit } : {}),
+      ...(e.times?.length ? { times: e.times.filter((t) => /^\d{2}:\d{2}$/.test(t)).slice(0, 40) } : {}),
     },
   };
 }

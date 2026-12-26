@@ -218,6 +218,7 @@ const EXCLUDED_TABLES = new Set([
   'planner_regional',
   'discover_idea_taps',
   'discover_event_marks',
+  'discover_kept_marks',
   // Which browsers and phones are trusted, and who has used each, is the server's own bookkeeping, like sign-ins.
   'devices',
   'auth_device_members',

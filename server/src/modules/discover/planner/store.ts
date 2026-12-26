@@ -165,6 +165,23 @@ export const plannerMigrations: Migration[] = [
       );
     `,
   },
+  {
+    // What a mark was before "Not for us" replaced it, so that Undo puts it back.
+    id: 'planner-002-mark-before-hidden',
+    sql: 'ALTER TABLE planner_place_marks ADD COLUMN before_hidden TEXT;',
+  },
+  {
+    // Held places are picked by position before they are read. The catalogue is asked again at the next check
+    // (there may be more to have); what is held stays on screen until then.
+    id: 'planner-003-place-positions',
+    sql: `
+      ALTER TABLE planner_places ADD COLUMN lat REAL;
+      ALTER TABLE planner_places ADD COLUMN lon REAL;
+      ALTER TABLE planner_places ADD COLUMN type TEXT;
+      UPDATE planner_places SET lat = json_extract(body, '$.location.lat'), lon = json_extract(body, '$.location.lon'), type = json_extract(body, '$.type') WHERE json_valid(body);
+      UPDATE planner_regional SET etag = NULL, next_try_at = '1970-01-01T00:00:00.000Z';
+    `,
+  },
 ];
 
 export const DEFAULT_SETTINGS: PlannerSettings = {
@@ -263,7 +280,12 @@ export function plannerStore(db: Database.Database) {
       ON CONFLICT(plan_id, member_id) DO UPDATE SET outcome = excluded.outcome, verdict = excluded.verdict, reasons = excluded.reasons, memory = excluded.memory, album_id = excluded.album_id, created_at = excluded.created_at`),
     marks: db.prepare('SELECT place_id, mark, categories FROM planner_place_marks WHERE member_id = ?'),
     putMark: db.prepare(`INSERT INTO planner_place_marks (member_id, place_id, mark, categories, created_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(member_id, place_id) DO UPDATE SET mark = excluded.mark, categories = excluded.categories, created_at = excluded.created_at`),
+      ON CONFLICT(member_id, place_id) DO UPDATE SET mark = excluded.mark, categories = excluded.categories, created_at = excluded.created_at, before_hidden = NULL`),
+    hideMark: db.prepare(`INSERT INTO planner_place_marks (member_id, place_id, mark, categories, created_at) VALUES (?, ?, 'never', ?, ?)
+      ON CONFLICT(member_id, place_id) DO UPDATE SET before_hidden = CASE WHEN mark = 'never' THEN before_hidden ELSE mark END, mark = 'never', categories = excluded.categories`),
+    unhideMark: db.prepare("UPDATE planner_place_marks SET mark = before_hidden, before_hidden = NULL WHERE member_id = ? AND place_id = ? AND mark = 'never' AND before_hidden IS NOT NULL"),
+    dropHidden: db.prepare("DELETE FROM planner_place_marks WHERE member_id = ? AND place_id = ? AND mark = 'never'"),
+    dropBeforeHidden: db.prepare('UPDATE planner_place_marks SET before_hidden = NULL WHERE member_id = ?'),
     dropMark: db.prepare('DELETE FROM planner_place_marks WHERE member_id = ? AND place_id = ?'),
     taste: db.prepare('SELECT * FROM planner_taste WHERE member_id = ?'),
     putTaste: db.prepare(`INSERT INTO planner_taste (member_id, explicit, learning, paused_until, reset_at, onboarded, temporary, updated_at)

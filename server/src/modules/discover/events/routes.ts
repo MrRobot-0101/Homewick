@@ -21,7 +21,7 @@ import { FeedTokens } from '../feeds/tokens.js';
 import { AREAS, ALL_CATEGORIES, CATEGORY_LABELS } from './model.js';
 import { DEMO_AREAS } from '../sources/demo.js';
 import type { EventService, Viewer } from './service.js';
-import type { EventRow } from './store.js';
+import type { EventRow, LinkRow } from './store.js';
 
 /**
  * Local events: the list and filters, saved/hidden, "Add to calendar", household and personal settings,
@@ -50,6 +50,7 @@ const listQuery = z.object({
   includeCancelled: bool,
   group: bool,
   lead: z.preprocess(blank, z.enum(['earliest', 'nearest']).optional()),
+  sessions: z.preprocess(blank, z.enum(['only', 'hide']).optional()),
   limit: z.preprocess(blank, z.coerce.number().int().min(1).max(500).optional()),
 });
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/, 'Not an event id') });
@@ -99,7 +100,12 @@ function memberOnly(req: FastifyRequest): string {
 }
 
 /** The text a calendar app shows for one event: every field the family asked for. */
-export function feedDescription(e: EventRow, sources: { label: string; url: string }[]): string {
+type FeedSource = { label: string; url: string; publisher?: { name: string; url: string; licenceUrl: string } };
+
+/** A listing as a source to name: with its publisher where the data is published under CC BY 4.0. */
+const feedSource = (l: LinkRow): FeedSource => ({ label: l.label, url: l.data.url, ...(l.data.publisherCredit ? { publisher: l.data.publisherCredit } : {}) });
+
+export function feedDescription(e: EventRow, sources: FeedSource[]): string {
   const lines: string[] = [];
   if (e.statusNote) lines.push(e.statusNote, '');
   if (e.description) lines.push(e.description, '');
@@ -115,11 +121,14 @@ export function feedDescription(e: EventRow, sources: { label: string; url: stri
   lines.push(`Event page: ${e.url}`);
   if (e.bookingUrl && e.bookingUrl !== e.url) lines.push(`Booking: ${e.bookingUrl}`);
   lines.push(`Source: ${sources.map((s) => `${s.label} (${s.url})`).join('; ')}`);
+  for (const p of new Map(sources.flatMap((s) => (s.publisher ? [[s.publisher.name, s.publisher] as const] : []))).values()) {
+    lines.push(`Source: ${p.name} (${p.url}), CC BY 4.0 (${p.licenceUrl}), adapted by Homewick`);
+  }
   lines.push('Found by Homewick Discover. Check details with the organiser before you go.');
   return lines.join('\n');
 }
 
-export function toFeedItem(e: EventRow, sources: { label: string; url: string }[]): FeedItem {
+export function toFeedItem(e: EventRow, sources: FeedSource[]): FeedItem {
   return {
     uid: e.uid,
     title: e.title,
@@ -203,7 +212,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     if (!app.services.calendar) throw httpError(503, 'calendar_unavailable', 'The calendar is not available right now');
     const existing = svc.liveCalendarLinks().get(id);
     if (existing) throw httpError(409, 'already_added', 'That event is already on the calendar');
-    const sources = svc.visibleLinks(id).map((l) => ({ label: l.label, url: l.data.url }));
+    const sources = svc.visibleLinks(id).map(feedSource);
     const allDay = input.allDay ?? e.allDay;
     const timedEnd = e.endUtc ?? new Date(Date.parse(e.startUtc) + 3_600_000).toISOString();
     const payload = {
@@ -445,7 +454,7 @@ export function registerEventRoutes(app: FastifyInstance, svc: EventService) {
     const tz = svc.tz();
     const from = addDays(svc.today(), -7);
     const to = addDays(svc.today(), 400);
-    const links = (e: EventRow) => [...new Map(svc.store.links(e.id).filter((l) => app.providers.sourceAllowsFeeds(l.sourceId)).map((l) => [l.sourceId, { label: l.label, url: l.data.url }])).values()];
+    const links = (e: EventRow) => [...new Map(svc.store.links(e.id).filter((l) => app.providers.sourceAllowsFeeds(l.sourceId)).map((l) => [l.sourceId, feedSource(l)])).values()];
     const items = (rows: EventRow[]) => rows.slice(0, 3000).map((e) => toFeedItem(e, links(e)));
     if (tok.kind === 'member') {
       if (key !== 'me' || !tok.memberId) throw notFound('Not found');

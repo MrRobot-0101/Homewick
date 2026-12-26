@@ -90,7 +90,8 @@ describe('the regional catalogue client', () => {
       expect(u.pathname).toMatch(/^\/v1\/regions\/[0-9b-hjkmnp-z]{4}\/bundle$/);
       expect([...u.searchParams.keys()].sort()).toEqual(['from', 'kinds', 'limit', 'to']);
       expect(c.headers.authorization).toBe(`Bearer ${TOKEN}`);
-      expect(c.headers['homewick-contract']).toBe('regional-catalogue/1.0');
+      expect(c.headers['homewick-contract']).toBe('regional-catalogue/1.1');
+      expect(u.searchParams.get('limit')).toBe('500');
       expect(c.url).not.toMatch(/53\.82|-3\.04|Alex|member/i);
     }
   });

@@ -1,5 +1,39 @@
 # What's new in Homewick
 
+## 0.9.19
+
+This update adds **Places near you** to Discover: parks, play areas, museums, places to eat and more around home, with the
+ones that suit today at the top. What's On and Plan my day are better at places too.
+
+**Worth knowing before you update**
+
+- **Places near you is part of Homewick Plus.**
+- **If you run Homewick yourself,** it uses OpenStreetMap places, which stay off until an admin switches them on, both in Settings → Integrations → Data providers and under Place sources in Discover.
+- **OS Open Greenspace (more parks and play areas) and classes and sessions come through Homewick Cloud.** They appear once Homewick Cloud has switched them on.
+- **Backups no longer hold copies of public place listings.** After a restore, Homewick fetches them again, so places can take a little while to come back.
+
+**Places near you**
+
+- **Best for you** goes by opening times, the weather, school days, who is at home and what you like, and each card says why. From 6pm it looks ahead to tomorrow morning. **Nearest first** is one tap away. It is worked out on your Homewick server, without AI.
+- Search, pick a kind of place, or show only what is open now, free or indoors, or within a distance of home.
+- A place known from more than one source shows once, with each source credited. Food places show their food hygiene rating where there is one.
+- **Not for us** hides a place for you only, with **Undo**, and your plans will not suggest it. **Places you have hidden** lists them, each with **Show again**.
+- Where opening times for the day are not listed or may differ, the card says to check first. Parks, beaches, play areas and other open-air places with no opening times do not, unless they charge to get in.
+- **If you run Homewick yourself,** OpenStreetMap places now include restaurants, pubs, takeaways, indoor play and bowling. In built-up areas, parks and play areas are no longer crowded out, and what is near home is asked for first.
+- **Where places come from** lists the sources your home has information from, with their licences.
+
+**What's On**
+
+- When you are looking at films, cinemas near you with no film times are listed underneath, so you can check with them.
+- **Classes and sessions** from leisure centres and clubs, by day, each naming who published it (Homewick Cloud, once switched on). Places near you shows a few for this week when there are enough. Check and book with the venue. Times that have already passed today are left out, and classes for adults only are not listed as family ones.
+- A listing from Homewick Cloud that you saved or hid stays saved or hidden if it drops out of the list for a while and comes back.
+
+**Plan my day**
+
+- School holidays are no longer treated as bank holidays, so a place that is only closed on bank holidays is not left out in the school holidays.
+- Plans and Ember credit every source that had a part in a place.
+- If you hid a place and later say you would go back after an outing there, it is shown again.
+
 ## 0.9.18
 
 This update gives parents a firmer say over what children can see and change, and takes more care of backups, private

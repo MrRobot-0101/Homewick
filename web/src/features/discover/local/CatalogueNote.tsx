@@ -20,7 +20,7 @@ export function useCatalogueStatus(enabled = true) {
  * admin can ask for everything now), says plainly when the household has no home position to look near, and carries
  * the credit a provider's terms require where its listings appear. Renders nothing elsewhere.
  */
-export function CatalogueNote() {
+export function CatalogueNote({ sessions = false }: { /** Classes and sessions are listed, which are counted apart. */ sessions?: boolean }) {
   const { role, isAdmin } = useAuth();
   const member = role !== null && role !== 'display';
   const qc = useQueryClient();
@@ -56,6 +56,7 @@ export function CatalogueNote() {
     );
   }
   if (!s.events && !isAdmin) return null;
+  const none = sessions ? 'Includes classes and sessions from Homewick Cloud.' : 'No local listings from Homewick Cloud for your area yet.';
   const credits = s.credits.filter((c) => PROVIDER_CREDITS[c]);
   return (
     <div className="lev-catalogue muted">
@@ -74,7 +75,7 @@ export function CatalogueNote() {
             })}
           </>
         ) : (
-          'No local listings from Homewick Cloud for your area yet.'
+          none
         )}
       </p>
       {isAdmin && (

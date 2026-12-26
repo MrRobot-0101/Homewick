@@ -5,7 +5,7 @@ import type { AssistantAction, EmberPick, EmberPickPlace, EmberPickPlan } from '
 import { useSettings, useTimeFormatter } from '../../lib/hooks';
 import { clockLabel, planTotalLabel } from '../discover/plan/format';
 import { safeUrl, shortDay } from '../discover/format';
-import { PROVIDER_CREDITS } from '../discover/ProviderCredits';
+import { PROVIDER_CREDITS, PublisherCredits } from '../discover/ProviderCredits';
 import { useLocalEvent } from '../discover/local/data';
 import { localDays, localPrice, localTimes } from '../discover/local/format';
 // The card is also drawn in Plan my day's timeline, which may load before the chat.
@@ -95,6 +95,11 @@ export function EventPick({ id, showing = null, compact = false }: { id: string;
           </>
         )}
       </p>
+      {e.publisherCredits && (
+        <p className="ember-pick__credit muted">
+          <PublisherCredits credits={e.publisherCredits} />
+        </p>
+      )}
       {(e.credits ?? []).filter((c) => PROVIDER_CREDITS[c]).map((c) => {
         const Credit = PROVIDER_CREDITS[c]!;
         return (

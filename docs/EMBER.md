@@ -419,6 +419,13 @@ the planner runs on your Homewick server.
 journey, a later return, another day) for you to choose, and clearly labelled fallbacks: an at-home idea, a saved
 idea, or a lead to check yourself. Age limits, access needs, the dog and things you ruled out are never relaxed.
 
+**School holidays and bank holidays.** Opening hours written for bank holidays are read for bank holidays only, not
+for your school holidays.
+
+**Places near you** (Discover) lists the same places for browsing. Its "Best for you" order is worked out on your
+Homewick server, without AI. A place someone hides with **Not for us** is left out of their plans too, until they
+choose **Show again** under **Places you have hidden**.
+
 **Where places come from.** Discover's local listings (with their own licences), built-in at-home ideas, your
 bucket list, and, when switched on, **OpenStreetMap places** (Discover → sources; off until an admin switches it
 on; © OpenStreetMap contributors, ODbL; self-hosted only, as it sends the home's location to a public server). On Homewick Cloud the operator can switch on a shared **regional

@@ -52,6 +52,8 @@ export interface PlannerPlace {
   longitude: number | null;
   accuracy: 'exact' | 'approximate' | 'area' | 'none';
   town: string | null;
+  /** When the source gives one. */
+  postcode?: string;
   openingHours: string | null;
   seasonalMonths: number[] | null;
   typicalMinutes: { min: number; max: number; basis: 'provider' | 'category-default' };
@@ -81,6 +83,79 @@ export interface PlannerPlace {
   extras?: PlaceExtras;
   /** The Discover listing this event is (its event id), when Discover holds it: plans show its card (0.9.4). */
   listingId?: string | null;
+  /* Places only, from a source that says (Homewick Cloud's regional catalogue). Absent means not known. */
+  placeKind?: SpotKind;
+  /** Plain words for what it is, from the source. */
+  label?: string;
+  /** The name is one given to it ("Play area"), not the place's own. */
+  unnamed?: boolean;
+  areaHa?: number;
+  /** One of a chain. */
+  chain?: boolean;
+  /* Set where records from several sources were put into one entry (places-merge.ts). */
+  ids?: string[];
+  providers?: string[];
+  /** Each source of those records, with the credit it asks for: what one lends the entry is credited too. */
+  credits?: PlaceSource[];
+}
+
+export interface PlaceSource {
+  provider: string;
+  label: string;
+  attribution: string | null;
+}
+
+/** Everyone who had a part in a place, each credit once. */
+export const sourcesOf = (p: Pick<PlannerPlace, 'credits' | 'provider' | 'providerLabel' | 'rights'>): PlaceSource[] =>
+  p.credits ?? [{ provider: p.provider, label: p.providerLabel, attribution: p.rights.attribution }];
+export const sourceLabels = (p: Parameters<typeof sourcesOf>[0]): string => [...new Set(sourcesOf(p).map((s) => s.label))].join(', ');
+export const attributionsOf = (p: Parameters<typeof sourcesOf>[0]): string[] => [...new Set(sourcesOf(p).map((s) => s.attribution).filter((a): a is string => !!a))];
+
+/** Is this place in the set, under the id of any of its records? A mark counts whichever record leads. */
+export const hasMark = (marks: ReadonlySet<string>, p: Pick<PlannerPlace, 'id' | 'ids'>): boolean => (p.ids ?? [p.id]).some((id) => marks.has(id));
+
+/** Has someone said never to suggest it, or a category of it? */
+export const isVetoed = (p: Pick<PlannerPlace, 'id' | 'ids' | 'categories'>, taste: { vetoes: ReadonlySet<string>; vetoCategories: ReadonlySet<string> }): boolean =>
+  hasMark(taste.vetoes, p) || p.categories.some((c) => taste.vetoCategories.has(c));
+
+/** What sort of place to go it is. */
+export type SpotKind =
+  | 'playground' | 'park' | 'beach' | 'woods' | 'swim' | 'softplay' | 'active' | 'museum' | 'library'
+  | 'zoo' | 'attraction' | 'history' | 'show' | 'view' | 'sports' | 'market' | 'cafe' | 'eat';
+
+/** The whole `placeKind` vocabulary. */
+export const SPOT_KINDS: ReadonlySet<string> = new Set<SpotKind>([
+  'playground', 'park', 'beach', 'woods', 'swim', 'softplay', 'active', 'museum', 'library',
+  'zoo', 'attraction', 'history', 'show', 'view', 'sports', 'market', 'cafe', 'eat',
+]);
+
+const TAG_KIND: Record<string, SpotKind> = {
+  'leisure=playground': 'playground', 'leisure=park': 'park', 'leisure=garden': 'park', 'natural=beach': 'beach', 'natural=wood': 'woods',
+  'leisure=nature_reserve': 'woods', 'leisure=swimming_pool': 'swim', 'leisure=water_park': 'swim', 'leisure=indoor_play': 'softplay',
+  'leisure=trampoline_park': 'active', 'leisure=bowling_alley': 'active', 'leisure=miniature_golf': 'active', 'leisure=amusement_arcade': 'active',
+  'tourism=museum': 'museum', 'tourism=gallery': 'museum', 'tourism=zoo': 'zoo', 'tourism=aquarium': 'zoo', 'tourism=theme_park': 'zoo',
+  'tourism=attraction': 'attraction', 'amenity=cinema': 'show', 'amenity=theatre': 'show', 'tourism=viewpoint': 'view', 'tourism=picnic_site': 'view',
+  'man_made=pier': 'view', 'leisure=sports_centre': 'sports', 'amenity=marketplace': 'market', 'amenity=library': 'library', 'amenity=cafe': 'cafe',
+  'amenity=ice_cream': 'cafe', 'amenity=restaurant': 'eat', 'amenity=pub': 'eat', 'amenity=fast_food': 'eat', 'amenity=bar': 'eat',
+};
+/** For a source that gives no kind or tag: the first category that says, in this order. */
+const CATEGORY_KIND: [string, SpotKind][] = [
+  ['cinema', 'show'], ['theatre', 'show'], ['swimming', 'swim'], ['sport', 'sports'], ['museum', 'museum'], ['gallery', 'museum'], ['animals', 'zoo'],
+  ['market', 'market'], ['shop', 'market'], ['cafe', 'cafe'], ['food', 'eat'], ['playground', 'playground'], ['beach', 'beach'], ['woodland', 'woods'],
+  ['park', 'park'], ['scenic', 'view'], ['picnic', 'view'], ['heritage', 'history'],
+];
+
+/** The source's own kind, else its OpenStreetMap tag, else its categories. Null for a club, a class and the like. */
+export function kindOf(p: Pick<PlannerPlace, 'placeKind' | 'extras' | 'categories'>): SpotKind | null {
+  if (p.placeKind) return p.placeKind;
+  const tag = p.extras?.osmTag;
+  if (tag) {
+    if (tag === 'historic' || tag.startsWith('historic=')) return 'history';
+    if (Object.hasOwn(TAG_KIND, tag)) return TAG_KIND[tag]!;
+  }
+  // A farm shop comes as "farm" and "food".
+  if (p.categories.includes('farm') && p.categories.includes('food') && !p.categories.includes('animals')) return 'market';
+  return CATEGORY_KIND.find(([c]) => p.categories.includes(c))?.[1] ?? null;
 }
 
 /** Categories that mean walking a fair way. */

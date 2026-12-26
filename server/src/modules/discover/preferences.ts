@@ -72,6 +72,7 @@ export function ideaHistory(app: FastifyInstance) {
     db.prepare(`DELETE FROM planner_signals WHERE member_id = ?${keptDays}`).run(member, ...days.flat());
     if (!times.some((t) => t.since === '')) db.prepare('DELETE FROM planner_taste_topics WHERE member_id = ?').run(member);
     db.prepare(`DELETE FROM planner_place_marks WHERE member_id = ? AND mark <> 'never'${keptTimes}`).run(member, ...moments);
+    db.prepare('UPDATE planner_place_marks SET before_hidden = NULL WHERE member_id = ?').run(member);
     db.prepare(`DELETE FROM planner_proactive WHERE member_id = ?${keptTimes}`).run(member, ...moments);
   });
   function enabled(member: string) {

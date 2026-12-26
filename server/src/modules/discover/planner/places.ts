@@ -12,7 +12,7 @@
 import type { LocalEvent } from '@homewick/shared';
 import { addDays } from '../../../core/util.js';
 import { CATALOGUE } from '../catalogue.js';
-import { DEFAULT_MINUTES, type PlaceExtras, type PlacePrice, type PlaceRights, type PlannerPlace } from './model.js';
+import { DEFAULT_MINUTES, SPOT_KINDS, type PlaceExtras, type PlacePrice, type PlaceRights, type PlannerPlace, type SpotKind } from './model.js';
 
 /** One item of a `regional-catalogue/1.0` bundle (see the contract). Unknown fields are ignored. */
 export interface RegionalItem {
@@ -56,6 +56,37 @@ export interface RegionalItem {
   hygiene?: { rating?: unknown; date?: unknown; scheme?: unknown; url?: unknown } | null;
   notable?: boolean;
   wikidata?: { label?: unknown; description?: unknown } | null;
+  /** `regional-catalogue/1.1`, all optional: places. */
+  placeKind?: unknown;
+  label?: unknown;
+  unnamed?: unknown;
+  areaHa?: unknown;
+  chain?: unknown;
+  /** `regional-catalogue/1.1`: dated classes and sessions. */
+  ageMax?: unknown;
+  credit?: { name?: unknown; url?: unknown; licenceUrl?: unknown } | null;
+}
+
+/** The facts contract 1.1 adds to a place, each kept only in the shape agreed (provider data is untrusted). */
+function placeFacts(item: RegionalItem): Pick<PlannerPlace, 'placeKind' | 'label' | 'unnamed' | 'areaHa' | 'chain'> {
+  const label = typeof item.label === 'string' ? clean(item.label, 30) : '';
+  return {
+    ...(typeof item.placeKind === 'string' && SPOT_KINDS.has(item.placeKind) ? { placeKind: item.placeKind as SpotKind } : {}),
+    ...(label ? { label } : {}),
+    ...(item.unnamed === true ? { unnamed: true } : {}),
+    ...(typeof item.areaHa === 'number' && Number.isFinite(item.areaHa) && item.areaHa > 0 && item.areaHa < 1e6 ? { areaHa: item.areaHa } : {}),
+    ...(item.chain === true ? { chain: true } : {}),
+  };
+}
+
+/** The publisher of a session, with its dataset page and licence. Null unless all three are there: it must be shown. */
+export function publisherCredit(item: RegionalItem): { name: string; url: string; licenceUrl: string } | null {
+  const c = item.credit;
+  if (!c || typeof c.name !== 'string') return null;
+  const name = clean(c.name, 120);
+  const url = https(typeof c.url === 'string' ? c.url : null);
+  const licenceUrl = https(typeof c.licenceUrl === 'string' ? c.licenceUrl : null);
+  return name && url && licenceUrl ? { name, url, licenceUrl } : null;
 }
 
 const FACILITY_KEYS = ['highchair', 'changingTable', 'kidsArea', 'outdoorSeating', 'toilets', 'servesFood'] as const;
@@ -83,6 +114,9 @@ export function extrasOf(item: RegionalItem): PlaceExtras | undefined {
 
 export const PROVIDER_LABEL: Record<string, string> = {
   'osm-overpass': 'OpenStreetMap',
+  'os-greenspace': 'OS Open Greenspace',
+  overture: 'Overture Maps',
+  openactive: 'OpenActive',
   'builtin-seasonal': 'Homewick',
   datathistle: 'Data Thistle',
   fixture: 'Sample data',
@@ -133,6 +167,7 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
     longitude: lon,
     accuracy: item.location.accuracy ?? 'approximate',
     town: typeof item.location.town === 'string' && item.location.town ? clean(item.location.town, 100) : null,
+    ...(typeof item.location.postcode === 'string' && item.location.postcode ? { postcode: clean(item.location.postcode, 12) } : {}),
     openingHours: typeof item.openingHours === 'string' ? item.openingHours.slice(0, 255) : null,
     seasonalMonths: Array.isArray(item.seasonalMonths) ? item.seasonalMonths.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12) : null,
     typicalMinutes: item.typicalMinutes && typeof item.typicalMinutes.min === 'number' && typeof item.typicalMinutes.max === 'number' && item.typicalMinutes.min > 0 && item.typicalMinutes.max >= item.typicalMinutes.min ? item.typicalMinutes : defaultMinutes(categories),
@@ -164,6 +199,7 @@ export function fromRegionalItem(item: RegionalItem, staleAfter: string | null, 
     season: item.type === 'seasonal' && item.fromDate && item.toDate ? { from: item.fromDate, to: item.toDate } : null,
     description: typeof item.note === 'string' ? clean(item.note, 300) : null,
     ...(item.type === 'place' ? ((x) => (x ? { extras: x } : {}))(extrasOf(item)) : {}),
+    ...(item.type === 'place' ? placeFacts(item) : {}),
   };
 }
 

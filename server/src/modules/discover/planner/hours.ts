@@ -24,6 +24,8 @@ export interface DayHours {
    * midnight here; planning treats it as open in the daytime only (`daytimeHours`), never into the evening.
    */
   closeUnknown?: boolean;
+  /** How long past midnight the latest opening runs, in minutes. The intervals themselves stop at midnight. */
+  pastMidnight?: number;
 }
 
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -54,6 +56,7 @@ interface Rule {
   /** Joined to the rule before by a comma: adds to the day's hours instead of replacing them (the OSM rule). */
   additional?: boolean;
   closeUnknown?: boolean;
+  pastMidnight?: number;
 }
 
 function expand<T>(list: T[], token: string, index: (s: string) => number, wrap: number): Set<number> | null {
@@ -123,6 +126,7 @@ function parseRule(raw: string): Rule | null {
     let b = toMinutes(m[2]!, true);
     if (a === null || b === null) return null;
     if (b <= a) b += 1440; // past midnight
+    if (b > 1440) rule.pastMidnight = Math.max(rule.pastMidnight ?? 0, b - 1440);
     intervals.push([a, Math.min(b, 1440)]);
   }
   return { ...rule, intervals };
@@ -163,13 +167,16 @@ export function hoursOn(spec: string | null | undefined, date: string, isBankHol
   const month = Number(date.slice(5, 7));
   let intervals: [number, number][] = [];
   let closeUnknown = false;
+  let pastMidnight = 0;
   let holidayRule = false;
   const apply = (r: Rule) => {
     if (r.additional) intervals = [...intervals, ...(r.intervals ?? [])].sort((a, b) => a[0] - b[0]);
     else {
       intervals = r.intervals ?? [];
       closeUnknown = false;
+      pastMidnight = 0;
     }
+    pastMidnight = Math.max(pastMidnight, r.pastMidnight ?? 0);
     if (r.closeUnknown) closeUnknown = true;
   };
   for (const r of rules) {
@@ -183,7 +190,7 @@ export function hoursOn(spec: string | null | undefined, date: string, isBankHol
     }
     if (matchesDay && !(holidayRule && isBankHoliday)) apply(r);
   }
-  return { known: true, intervals, holidayUncertain: isBankHoliday && !holidayRule, ...(closeUnknown && intervals.length ? { closeUnknown: true } : {}) };
+  return { known: true, intervals, holidayUncertain: isBankHoliday && !holidayRule, ...(closeUnknown && intervals.length ? { closeUnknown: true } : {}), ...(pastMidnight ? { pastMidnight } : {}) };
 }
 
 /**

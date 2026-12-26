@@ -90,7 +90,7 @@ export const PROVIDERS: ProviderDefinition[] = [
     licence: {
       status: 'approved',
       summary:
-        'Permanent places (parks, beaches, woods, museums, viewpoints, cafés) from OpenStreetMap, under the Open Database Licence 1.0: commercial use, caching and sharing allowed with attribution, and any database made from it stays under ODbL. ' +
+        'Permanent places (parks, beaches, woods, museums, viewpoints, cafés, restaurants, pubs) from OpenStreetMap, under the Open Database Licence 1.0: commercial use, caching and sharing allowed with attribution, and any database made from it stays under ODbL. ' +
         'The public Overpass instance asks for light use (well under 10,000 requests and 1 GB a day) and an identifying User-Agent. Plans and AI answers may use the data; "© OpenStreetMap contributors" is shown wherever it appears. ' +
         'Live coverage not yet verified from a Homewick server: the adapter is marked unverified.',
       documentation: ['https://www.openstreetmap.org/copyright', 'https://opendatacommons.org/licenses/odbl/1-0/', 'https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances', 'https://dev.overpass-api.de/overpass-doc/en/preface/commons.html'],

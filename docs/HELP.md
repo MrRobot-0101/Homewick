@@ -538,6 +538,8 @@ your pharmacist or doctor.
   admin has switched on. On **Homewick Cloud** it also lists events from Homewick
   Cloud's shared listings (today from Data Thistle, whose logo and **Add or
   update an event** link appear with them).
+- **Cinemas without film times.** When you look at films, other cinemas near you
+  are listed underneath, so you can check with them.
 - **By category or by date.** On Homewick Cloud the list is grouped under
   headings: Cinema, Family & kids, Workshops & classes, Music, comedy & theatre,
   Community, Sport & exhibitions, Food & drink and Other. Choose **By date** for
@@ -567,6 +569,37 @@ your pharmacist or doctor.
   pick. **Hide all** hides every showing at once. A message offers **Undo**. For
   more than 100 showings it says **Hide first 100** instead. Different events with the
   same name, such as a library workshop and a film, stay separate.
+
+### Places near you
+
+**Discover → Places near you** lists places around home, such as parks, play
+areas, museums, sports centres, cinemas and places to eat. It is part of
+Homewick Plus. It is for family members, not the wall display.
+
+- **Best for you** puts first what suits now: opening times, the weather, school
+  days, who is at home and what you like. Each card says why. From 6pm it looks
+  ahead to tomorrow morning. **Nearest first** lists by distance instead. It is
+  worked out on your Homewick server, without AI.
+- Search by name or town, choose a kind of place, or use **All filters** for
+  distance from home, **Open now**, **Free only** and **Indoors only**.
+- **Check first.** Where opening times are not listed or may differ, the card
+  says so. Parks, beaches, play areas and other open-air places with no opening
+  times don't, unless they charge to get in. Check with the place before you go.
+- **Not for us** hides a place for you only, and your plans won't suggest it.
+  **Undo** brings it back straight away. Later, open **Places you have hidden**
+  at the bottom of the page and choose **Show again**. A place Homewick no longer
+  holds information about isn't listed there until it does again.
+- **No places?** The page says why. If you run Homewick yourself, an admin
+  switches on **OpenStreetMap places** in **Settings → Integrations → Data
+  providers** and then under **Place sources** in Discover.
+- **Classes and sessions.** On Homewick Cloud, once it has switched them on,
+  dated sessions from leisure centres and clubs are listed under **What's On →
+  Classes and sessions**, each naming who published it. A few for this week show
+  under Places near you when there are enough. Times that have already passed
+  today are left out. Check and book with the venue. Plan my day doesn't use
+  them.
+- **Where places come from**, at the bottom of the page, lists the sources your
+  home has information from, with their licences.
 
 ### Plan my day
 

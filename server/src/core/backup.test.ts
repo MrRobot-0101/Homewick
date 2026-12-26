@@ -478,6 +478,30 @@ describe('what goes into a backup, and what stays', () => {
     expect((app.db.prepare('SELECT COUNT(*) AS n FROM location_last').get() as { n: number }).n).toBe(1);
   });
 
+  it('leaves the held public places out of the copy: they are fetched again', async () => {
+    const { app } = await household();
+    app.db.prepare("INSERT INTO planner_places (id, provider, cell, body, fetched_at, expires_at) VALUES ('r:gctf:a:1', 'a', 'gctf', '{}', 'x', '2999-01-01T00:00:00Z')").run();
+    app.db.prepare("INSERT INTO planner_regional (cell, etag) VALUES ('gctf', 'v1')").run();
+    // A home's own OpenStreetMap places, a few megabytes of them, fetched a moment ago.
+    const put = app.db.prepare("INSERT INTO planner_places (id, provider, cell, body, fetched_at, expires_at) VALUES (?, 'osm-overpass', 'local', ?, 'x', '2999-01-01T00:00:00Z')");
+    for (let i = 0; i < 500; i++) put.run(`osm-overpass:node/${i}`, 'x'.repeat(8000));
+    app.db.prepare("INSERT OR IGNORE INTO discover_sources (id) VALUES ('osm-places')").run();
+    app.db.prepare("UPDATE discover_sources SET last_attempt_at = 'x', last_success_at = 'x', next_run_at = 'y' WHERE id = 'osm-places'").run();
+    const ctl = backupControl(app);
+    expect((await ctl.run('manual')).state).toBe('verified');
+    const [b] = await scanBackups(ctl.dir);
+    const copy = new Database(path.join(ctl.dir, b!.name, 'homewick.db'), { readonly: true });
+    for (const table of ['planner_places', 'planner_regional']) expect((copy.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n).toBe(0);
+    // So the household's own source fetches again after a restore.
+    expect(copy.prepare("SELECT last_attempt_at, last_success_at, next_run_at FROM discover_sources WHERE id = 'osm-places'").get()).toEqual({ last_attempt_at: null, last_success_at: null, next_run_at: null });
+    // And the room the places took is given back.
+    const bytes = (db: Database.Database) => (db.pragma('page_count', { simple: true }) as number) * (db.pragma('page_size', { simple: true }) as number);
+    expect(bytes(app.db) - bytes(copy)).toBeGreaterThan(3_000_000);
+    copy.close();
+    expect((app.db.prepare('SELECT COUNT(*) AS n FROM planner_places').get() as { n: number }).n).toBe(501);
+    expect(app.db.prepare("SELECT last_success_at FROM discover_sources WHERE id = 'osm-places'").get()).toEqual({ last_success_at: 'x' });
+  });
+
   it('keeps the backup just made, whatever dates the other folders give', async () => {
     const { app } = await household();
     const ctl = backupControl(app);

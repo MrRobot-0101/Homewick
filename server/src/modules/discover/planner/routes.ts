@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { CatalogueEventsStatus, ChildLearning, Plan, PlanConfirmPreview, PlanEditResult, PlanSummary, PlannerSettings, ProactiveSettings, ProactiveSuggestion, TasteProfile } from '@homewick/shared';
+import { PLACE_GROUPS, type CatalogueEventsStatus, type ChildLearning, type HiddenPlace, type NearbyPlacesPage, type PlaceDataSources, type PlaceGroup, type Plan, type PlanConfirmPreview, type PlanEditResult, type PlanSummary, type PlannerSettings, type ProactiveSettings, type ProactiveSuggestion, type TasteProfile } from '@homewick/shared';
 import { badRequest, forbidden, httpError, isRealDay, notFound, parse } from '../../../core/util.js';
 import { createRateLimiter, GEOCODE_RATE_LIMIT } from '../../home/geocode.js';
 import type { EventService } from '../events/service.js';
@@ -120,11 +120,26 @@ const thingsSchema = z.object({
   transport: travel.optional(),
 }).strict().refine((q) => q.to >= q.from, 'to: must not be before from');
 
+const flag = z.enum(['1', 'true', '0', 'false', '']).transform((v) => v === '1' || v === 'true').optional();
+const placeMark = z.object({ placeId: z.string().min(1).max(250), mark: z.enum(['never']).nullable() }).strict();
+const placesQuery = z.object({
+  sort: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['best', 'near']).default('best')),
+  group: z.preprocess((v) => (v === '' ? undefined : v), z.enum(PLACE_GROUPS as [PlaceGroup, ...PlaceGroup[]]).optional()),
+  q: z.string().trim().max(100).optional(),
+  maxDistanceKm: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().min(1).max(500).optional()),
+  openNow: flag,
+  free: flag,
+  indoor: flag,
+  noFilms: flag,
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+});
+
 export function registerPlanner(
   app: FastifyInstance,
   deps: { events: EventService; history: ReturnType<typeof ideaHistory>; runner: SourceRunner; ingestEvents: (items: SourcedEvent[], meta: IngestMeta) => IngestResult },
 ) {
-  const planner = createPlanner(app, { events: deps.events, history: deps.history, regionalPlaces: (p, km) => cache.near(p, km) });
+  const planner = createPlanner(app, { events: deps.events, history: deps.history, regionalPlaces: (p, km) => cache.near(p, km), spotsNear: (p, km) => cache.spotsNearSoon(p, km), spotOf: (id) => cache.spotOf(id), spotsOf: (ids) => cache.spotsOf(ids), placesStatus: () => cache.placesStatus() });
   const cache = placeCache(app, planner.store);
   /** The radius the catalogue is asked about: the planner's reach, as before (Discover adds no areas). */
   const regionalKm = () => {
@@ -194,6 +209,17 @@ export function registerPlanner(
 
   /* ── Things to do (Ember's find_things_to_do; also usable by the app) ── */
   app.post('/api/discover/things', async (req) => planner.things(parse(thingsSchema, req.body ?? {}), viewer(req)));
+
+  /* ── Where places come from: whose information is held here. Not personal, so a wall display may read it too ── */
+  app.get('/api/discover/credits', async (): Promise<PlaceDataSources> => cache.dataSources());
+
+  /* ── Places near you (what the server already holds; hiding one, and showing it again, are all that is written) ── */
+  app.get('/api/discover/places', async (req): Promise<NearbyPlacesPage> => planner.nearby(parse(placesQuery, req.query), viewer(req)));
+  app.get('/api/discover/places/hidden', async (req): Promise<HiddenPlace[]> => planner.hiddenPlaces(viewer(req)));
+  app.post('/api/discover/places/mark', async (req) => {
+    const b = parse(placeMark, req.body);
+    return planner.markPlace(b.placeId, b.mark, viewer(req));
+  });
 
   /* ── Plans ── */
   app.post('/api/discover/plans/preview', async (req): Promise<Plan> => {

@@ -114,6 +114,22 @@ export const eventMigrations: Migration[] = [
       );
     `,
   },
+  {
+    // Saved and hidden marks of a catalogue listing that has left the list, until its day has passed: they apply
+    // again when the same listing comes back. Only the listing's id and date are kept, nothing of what it said.
+    id: 'discover-016-kept-marks',
+    sql: `
+      CREATE TABLE discover_kept_marks (
+        source_id       TEXT NOT NULL,
+        source_event_id TEXT NOT NULL,
+        member_id       TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        mark            TEXT NOT NULL,
+        at              TEXT NOT NULL,
+        until_date      TEXT NOT NULL,
+        PRIMARY KEY (source_id, source_event_id, member_id, mark)
+      );
+    `,
+  },
 ];
 
 export interface EventRow {
@@ -289,9 +305,31 @@ export class EventStore {
     this.db.prepare('DELETE FROM discover_events WHERE id = ?').run(id);
   }
 
+  /** Remember the marks on an event that is about to go with this listing, until `until` (a local date). */
+  keepMarks(sourceId: string, sourceEventId: string, eventId: string, until: string): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO discover_kept_marks (source_id, source_event_id, member_id, mark, at, until_date)
+         SELECT ?, ?, member_id, mark, at, ? FROM discover_event_marks WHERE event_id = ?`,
+      )
+      .run(sourceId, sourceEventId, until, eventId);
+  }
+
+  /** A listing is back: its remembered marks go on the event it is now part of. */
+  restoreMarks(sourceId: string, sourceEventId: string, eventId: string): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO discover_event_marks (event_id, member_id, mark, at)
+         SELECT ?, member_id, mark, at FROM discover_kept_marks WHERE source_id = ? AND source_event_id = ?`,
+      )
+      .run(eventId, sourceId, sourceEventId);
+    this.db.prepare('DELETE FROM discover_kept_marks WHERE source_id = ? AND source_event_id = ?').run(sourceId, sourceEventId);
+  }
+
   /** Remove events that ended before `date` (and their links, marks; calendar links are kept as history). */
   deleteEndedBefore(date: string): number {
     this.revision += 1;
+    this.db.prepare('DELETE FROM discover_kept_marks WHERE until_date < ?').run(date);
     return this.db.prepare('DELETE FROM discover_events WHERE end_date < ?').run(date).changes;
   }
 
